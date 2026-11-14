@@ -1,0 +1,74 @@
+[
+ {
+  "id": "P11",
+  "name": "Price change 500->550 AFTER add-to-cart",
+  "expected": "cart display and order snapshot agree (both old or both new price)",
+  "actual": "cart_before_change_500=True cart_after_shows_550=True snapshot=550",
+  "result": "PASS",
+  "evidence": "cart_after_550=True snap=550"
+ },
+ {
+  "id": "PF1",
+  "name": "Menu page with 122 active items (load time)",
+  "expected": "renders < 1500ms locally",
+  "actual": "times_ms=[18, 17, 18]",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "PF1b",
+  "name": "Takeout menu with 122 items",
+  "expected": "renders < 1500ms",
+  "actual": "times_ms=[16, 16, 15]",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "PF2",
+  "name": "10 concurrent order placements (10 tables, 2x cola each)",
+  "expected": "all succeed; every total exactly 600",
+  "actual": "{'QA-TE': (200, '600'), 'QA-P2': (200, '600'), 'QA-P5': (200, '600'), 'QA-P4': (200, '600'), 'QA-P0': (200, '600'), 'QA-P1': (200, '600'), 'QA-P3': (200, '600'), 'QA-TA': (200, '600'), 'QA-TB': (200, '600'), 'QA-TD': (200, '600')} wall_ms=513",
+  "result": "PASS",
+  "evidence": "{'QA-TE': (200, '600'), 'QA-P2': (200, '600'), 'QA-P5': (200, '600'), 'QA-P4': (200, '600'), 'QA-P0': (200, '600'), 'QA-P1': (200, '600'), 'QA-P3': (200, '600'), 'QA-TA': (200, '600'), 'QA-TB': (200, '600'), 'QA-TD': (200, '600')}"
+ },
+ {
+  "id": "PF3-admin orders",
+  "name": "admin orders load time",
+  "expected": "< 1000ms, status 200",
+  "actual": "51ms status=200 bytes=51920",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "PF3-admin billing",
+  "name": "admin billing load time",
+  "expected": "< 1000ms, status 200",
+  "actual": "138ms status=200 bytes=9978",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "PF3-admin items",
+  "name": "admin items load time",
+  "expected": "< 1000ms, status 200",
+  "actual": "5ms status=200 bytes=7206",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "PF3-item page",
+  "name": "item page load time",
+  "expected": "< 1000ms, status 200",
+  "actual": "11ms status=200 bytes=5336",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "PF3-cart",
+  "name": "cart load time",
+  "expected": "< 1000ms, status 200",
+  "actual": "5ms status=200 bytes=2046",
+  "result": "PASS",
+  "evidence": ""
+ }
+]

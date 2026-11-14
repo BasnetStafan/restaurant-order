@@ -3,7 +3,7 @@
 //! same-page edit contract as the category screens.
 
 use axum::Form;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -11,10 +11,12 @@ use sqlx::PgPool;
 use crate::config::CONFIG;
 use crate::controllers::render;
 use crate::error::AppError;
+use crate::messages::{IMAGE_FILE_REQUIRED_MESSAGE, IMAGE_STORE_FAILED_MESSAGE};
 use crate::models::menu::MenuCategory;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::menu_repository;
 use crate::services::catalog_admin::{self, ItemForm};
+use crate::services::image_upload::{self, UploadError};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::items::{ItemEditTemplate, ItemListTemplate, ItemRow, SelectOption};
@@ -75,10 +77,12 @@ fn form_template(
     saved: bool,
     form_values: FormValues,
     errors: Vec<FieldError>,
+    image_error: Option<String>,
 ) -> ItemEditTemplate {
     ItemEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        nav: "items",
         heading: heading.to_string(),
         action,
         saved,
@@ -97,6 +101,14 @@ fn form_template(
             ],
             &form_values.printer_target,
         ),
+        highlight_options: options(
+            vec![
+                (String::new(), "None".to_string()),
+                ("popular".to_string(), "Popular".to_string()),
+                ("recommended".to_string(), "Recommended".to_string()),
+            ],
+            &form_values.highlight,
+        ),
         name: form_values.name,
         name_en: form_values.name_en,
         description: form_values.description,
@@ -106,6 +118,13 @@ fn form_template(
         is_sold_out: form_values.is_sold_out,
         is_active: form_values.is_active,
         errors,
+        item_id: form_values.item_id,
+        image_thumb: form_values
+            .image_path
+            .as_deref()
+            .map(crate::image_paths::thumb_path),
+        image_path: form_values.image_path,
+        image_error,
     }
 }
 
@@ -128,12 +147,18 @@ struct FormValues {
     tax_rate: String,
     /// Printer-target select value.
     printer_target: String,
+    /// Highlight select value.
+    highlight: String,
     /// Display order field value, as typed.
     display_order: String,
     /// Sold-out checkbox state.
     is_sold_out: bool,
     /// Active checkbox state.
     is_active: bool,
+    /// Item ID on the edit page (None for the create form).
+    item_id: Option<i64>,
+    /// Attached image path, when the item has one.
+    image_path: Option<String>,
 }
 
 impl From<&ItemForm> for FormValues {
@@ -147,9 +172,12 @@ impl From<&ItemForm> for FormValues {
             price_yen: form.price_yen.clone(),
             tax_rate: form.tax_rate.clone(),
             printer_target: form.printer_target.clone(),
+            highlight: form.highlight.clone(),
             display_order: form.display_order.clone(),
             is_sold_out: form.is_sold_out.is_some(),
             is_active: form.is_active.is_some(),
+            item_id: None,
+            image_path: None,
         }
     }
 }
@@ -193,11 +221,17 @@ pub async fn list(
             printer_target: item.printer_target,
             sold_out: item.is_sold_out,
             status_label: if item.is_active { "Active" } else { "Inactive" }.to_string(),
+            state_class: if item.is_active {
+                "status-public"
+            } else {
+                "status-archived"
+            },
         })
         .collect();
     render(ItemListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name,
+        nav: "items",
         category_options: filter_options,
         rows,
     })
@@ -222,18 +256,22 @@ pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentSt
         price_yen: String::new(),
         tax_rate: "10".to_string(),
         printer_target: "kitchen".to_string(),
+        highlight: String::new(),
         display_order: "0".to_string(),
         is_sold_out: false,
         is_active: true,
+        item_id: None,
+        image_path: None,
     };
     render(form_template(
         &staff,
         &categories,
         "New Item",
-        "/staff/items".to_string(),
+        "/admin/items".to_string(),
         false,
         values,
         Vec::new(),
+        None,
     ))
 }
 
@@ -254,7 +292,7 @@ pub async fn create(
                 Some(form.name.trim()),
             )
             .await;
-            Redirect::to(&format!("/staff/items/{id}/edit?saved=1")).into_response()
+            Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
             let categories = match load_categories(&pool).await {
@@ -265,10 +303,11 @@ pub async fn create(
                 &staff,
                 &categories,
                 "New Item",
-                "/staff/items".to_string(),
+                "/admin/items".to_string(),
                 false,
                 FormValues::from(&form),
                 errors,
+                None,
             ))
         }
         Err(e) => super::server_error("item create failed", &e),
@@ -282,17 +321,31 @@ pub async fn edit_page(
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
-    let categories = match load_categories(&pool).await {
+    render_edit(&pool, &staff, id, query.saved.is_some(), None).await
+}
+
+/// Renders the edit form for one item; shared by the edit
+/// page itself and the image handlers, which re-render it
+/// with an upload refusal in place of a redirect.
+async fn render_edit(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    id: i64,
+    saved: bool,
+    image_error: Option<String>,
+) -> Response {
+    let categories = match load_categories(pool).await {
         Ok(categories) => categories,
         Err(e) => return super::server_error("item screen category load failed", &e),
     };
-    let item = match menu_repository::find_item(&pool, id).await {
+    let item = match menu_repository::find_item(pool, id).await {
         Ok(Some(item)) => item,
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("item load failed", &e),
     };
     let values = FormValues {
         category_id: item.category_id.to_string(),
+        image_path: item.image_path,
         name: item.name,
         name_en: item.name_en.unwrap_or_default(),
         description: item.description.unwrap_or_default(),
@@ -300,19 +353,135 @@ pub async fn edit_page(
         price_yen: item.price_yen.to_string(),
         tax_rate: item.tax_rate.to_string(),
         printer_target: item.printer_target,
+        highlight: item.highlight,
         display_order: item.display_order.to_string(),
         is_sold_out: item.is_sold_out,
         is_active: item.is_active,
+        item_id: Some(id),
     };
     render(form_template(
-        &staff,
+        staff,
         &categories,
         "Edit Item",
-        format!("/staff/items/{id}"),
-        query.saved.is_some(),
+        format!("/admin/items/{id}"),
+        saved,
         values,
         Vec::new(),
+        image_error,
     ))
+}
+
+/// Attaches an uploaded image to one item: the EC upload
+/// flow (magic-byte type check, first-5 + UUID filename,
+/// derivatives) on its own endpoint, so the edit form and
+/// its save flow are untouched. Replacing an image removes
+/// the previous file and its derivatives.
+pub async fn upload_image(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    mut multipart: Multipart,
+) -> Response {
+    let item = match menu_repository::find_item(&pool, id).await {
+        Ok(Some(item)) => item,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("image upload load failed", &e),
+    };
+    let mut upload: Option<(Option<String>, Vec<u8>)> = None;
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => {
+                if field.name() == Some("image") {
+                    let name = field.file_name().map(str::to_string);
+                    match field.bytes().await {
+                        Ok(bytes) => upload = Some((name, bytes.to_vec())),
+                        Err(e) => tracing::warn!("image field read failed: {e}"),
+                    }
+                }
+            }
+            Ok(None) => break,
+            Err(e) => {
+                tracing::warn!("multipart read failed: {e}");
+                break;
+            }
+        }
+    }
+    let Some((original_name, bytes)) = upload else {
+        return render_edit(
+            &pool,
+            &staff,
+            id,
+            false,
+            Some(IMAGE_FILE_REQUIRED_MESSAGE.to_string()),
+        )
+        .await;
+    };
+    match image_upload::store_image(original_name.as_deref(), &bytes).await {
+        Ok(stored) => {
+            if let Err(e) =
+                menu_repository::update_item_image(&pool, id, Some(&stored.path), staff.id).await
+            {
+                image_upload::delete_stored_image(&stored.path);
+                return super::server_error("image attach failed", &e);
+            }
+            if let Some(old) = item.image_path.as_deref() {
+                image_upload::delete_stored_image(old);
+            }
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "menu_item.image",
+                Some("menu_item"),
+                Some(id),
+                Some(&stored.filename),
+            )
+            .await;
+            Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
+        }
+        Err(UploadError::Refused(message)) => {
+            render_edit(&pool, &staff, id, false, Some(message)).await
+        }
+        Err(UploadError::Internal) => {
+            render_edit(
+                &pool,
+                &staff,
+                id,
+                false,
+                Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
+            )
+            .await
+        }
+    }
+}
+
+/// Removes one item's image: clears the path and deletes
+/// the stored file and its derivatives.
+pub async fn remove_image(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    let item = match menu_repository::find_item(&pool, id).await {
+        Ok(Some(item)) => item,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("image remove load failed", &e),
+    };
+    if let Err(e) = menu_repository::update_item_image(&pool, id, None, staff.id).await {
+        return super::server_error("image remove failed", &e);
+    }
+    if let Some(old) = item.image_path.as_deref() {
+        image_upload::delete_stored_image(old);
+    }
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "menu_item.image_remove",
+        Some("menu_item"),
+        Some(id),
+        item.image_path.as_deref(),
+    )
+    .await;
+    Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
 }
 
 /// Saves one item, back to its own edit page.
@@ -333,21 +502,27 @@ pub async fn update(
                 Some(form.name.trim()),
             )
             .await;
-            Redirect::to(&format!("/staff/items/{id}/edit?saved=1")).into_response()
+            Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
             let categories = match load_categories(&pool).await {
                 Ok(categories) => categories,
                 Err(e) => return super::server_error("item screen category load failed", &e),
             };
+            let mut values = FormValues::from(&form);
+            if let Ok(Some(item)) = menu_repository::find_item(&pool, id).await {
+                values.item_id = Some(id);
+                values.image_path = item.image_path;
+            }
             render(form_template(
                 &staff,
                 &categories,
                 "Edit Item",
-                format!("/staff/items/{id}"),
+                format!("/admin/items/{id}"),
                 false,
-                FormValues::from(&form),
+                values,
                 errors,
+                None,
             ))
         }
         Err(AppError::NotFound) => super::not_found(),
@@ -382,5 +557,5 @@ pub async fn toggle_sold_out(
         Some(if sold_out { "sold out" } else { "back on sale" }),
     )
     .await;
-    Redirect::to(&format!("/staff/items?category={}", item.category_id)).into_response()
+    Redirect::to(&format!("/admin/items?category={}", item.category_id)).into_response()
 }

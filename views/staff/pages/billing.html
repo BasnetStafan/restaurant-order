@@ -1,0 +1,31 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Billing{% endblock %}
+{% block content %}
+<h1 class="admin-h1">Billing</h1>
+<p class="admin-note">One row per live table session with something to settle. Open a session to freeze its bill, record a counter payment, or unlock it back to ordering.</p>
+{% if let Some(message) = page_error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+{% if rows.is_empty() %}
+<p class="admin-empty">No sessions to bill.</p>
+{% else %}
+<table class="admin-table">
+  <thead>
+    <tr><th>Session</th><th>Table</th><th>State</th><th>Total</th><th>Paid</th><th>Remaining</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>#{{ row.session_id }}</td>
+      <td>{{ row.table_label }}</td>
+      <td><span class="admin-badge {{ row.state_class }}">{{ row.state }}</span>{% if !row.register_note.is_empty() %} <span class="admin-badge">{{ row.register_note }}</span>{% endif %}</td>
+      <td class="num">{{ row.total_text }}</td>
+      <td class="num">{{ row.paid_text }}</td>
+      <td class="num">{{ row.remaining_text }}</td>
+      <td><a href="/admin/billing/{{ row.session_id }}">Open</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

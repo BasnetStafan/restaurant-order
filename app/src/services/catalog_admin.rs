@@ -55,6 +55,10 @@ pub struct ItemForm {
     pub is_sold_out: Option<String>,
     /// Checkbox: present when the item is active.
     pub is_active: Option<String>,
+    /// Card highlight from the select: "", "popular" or
+    /// "recommended".
+    #[serde(default)]
+    pub highlight: String,
 }
 
 /// Trims a required text field and records its error, if any.
@@ -213,6 +217,8 @@ struct ItemInput {
     is_active: bool,
     /// Parsed display order.
     display_order: i32,
+    /// Card highlight flag, validated.
+    highlight: &'static str,
 }
 
 /// Validates the item form, including that the chosen
@@ -285,6 +291,15 @@ async fn item_input(pool: &PgPool, form: &ItemForm) -> Result<ItemInput, AppErro
         is_sold_out: form.is_sold_out.is_some(),
         is_active: form.is_active.is_some(),
         display_order: parse_display_order(&mut errors, &form.display_order),
+        highlight: match form.highlight.trim() {
+            "" => "",
+            "popular" => "popular",
+            "recommended" => "recommended",
+            _ => {
+                errors.push(FieldError::new("highlight", "Choose a highlight."));
+                ""
+            }
+        },
     };
     if errors.is_empty() {
         Ok(input)
@@ -308,6 +323,7 @@ pub async fn create_item(pool: &PgPool, form: &ItemForm, staff_id: i64) -> Resul
         is_sold_out: input.is_sold_out,
         is_active: input.is_active,
         display_order: input.display_order,
+        highlight: input.highlight,
     };
     menu_repository::insert_item(pool, &values, staff_id).await
 }
@@ -335,6 +351,7 @@ pub async fn update_item(
         is_sold_out: input.is_sold_out,
         is_active: input.is_active,
         display_order: input.display_order,
+        highlight: input.highlight,
     };
     menu_repository::update_item(pool, id, &values, staff_id).await
 }

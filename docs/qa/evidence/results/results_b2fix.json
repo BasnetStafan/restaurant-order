@@ -1,0 +1,18 @@
+[
+ {
+  "id": "P5",
+  "name": "Add ramen (both valid option groups) + forged price/total fields",
+  "expected": "line created; forged fields ignored",
+  "actual": "status=200 lines=1",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P5b",
+  "name": "Order snapshot unit/total after forged-field add",
+  "expected": "unit 900, qty 2, line 1800, total 1800",
+  "actual": "order=27 row=900/2/1800 total=1800",
+  "result": "PASS",
+  "evidence": ""
+ }
+]

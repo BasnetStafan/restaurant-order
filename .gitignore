@@ -2,3 +2,4 @@
 .env
 logs/
 views/assets/images/uploads/
+tools/

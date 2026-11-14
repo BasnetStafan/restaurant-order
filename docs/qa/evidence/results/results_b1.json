@@ -1,0 +1,130 @@
+[
+ {
+  "id": "A1",
+  "name": "Staff orders page without session",
+  "expected": "redirect to login / login form, no order data",
+  "actual": "status 200, orders-data=False",
+  "result": "PASS",
+  "evidence": "url=http://127.0.0.1:3200/admin"
+ },
+ {
+  "id": "A2",
+  "name": "Staff table-create POST without session",
+  "expected": "no table created",
+  "actual": "before=0 after=0 status=403",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "A3",
+  "name": "Forged table token (64 hex, nonexistent)",
+  "expected": "polite error, no menu access",
+  "actual": "entry=200 menu_status=200 menu_has_items=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "A4",
+  "name": "Inactive table token entry",
+  "expected": "polite refusal, no menu",
+  "actual": "status=200 menu_link=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "SETUP-A",
+  "name": "A adds ramen+大盛り+激辛",
+  "expected": "cart line total unit 1050",
+  "actual": "",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "I1",
+  "name": "B cart must not contain A items",
+  "expected": "no ramen line in B cart",
+  "actual": "B cart has ramen=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I2",
+  "name": "B tampers A cart line quantity via line_id",
+  "expected": "A line unchanged (qty 1)",
+  "actual": "A rows after=",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "SETUP-A2",
+  "name": "A places order",
+  "expected": "order row created",
+  "actual": "order_id=23",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I3",
+  "name": "B order history must not list A order",
+  "expected": "A order absent",
+  "actual": "B /orders mentions order 23=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I4",
+  "name": "B reorders A order id (IDOR)",
+  "expected": "refused, B cart stays empty",
+  "actual": "status=200 B rows=''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I5",
+  "name": "B bill page must not show A total",
+  "expected": "no ¥1,050 on B bill",
+  "actual": "B bill has 1,050=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I6",
+  "name": "Customer session POSTs staff billing pay",
+  "expected": "no payment recorded",
+  "actual": "payments 7->7 status=403",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "SETUP-T",
+  "name": "Takeout pay-at-pickup order",
+  "expected": "pickup number issued",
+  "actual": "pickup=T-008",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I7",
+  "name": "Takeout status with WRONG phone",
+  "expected": "no order details leaked",
+  "actual": "status=403 shows_cola=False shows_name=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I8",
+  "name": "Takeout status with EMPTY phone",
+  "expected": "no order details leaked",
+  "actual": "status=403 shows_cola=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "I9",
+  "name": "Takeout status with CORRECT phone",
+  "expected": "order details shown",
+  "actual": "status=403 shows_cola=False",
+  "result": "FAIL",
+  "evidence": ""
+ }
+]

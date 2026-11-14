@@ -1,0 +1,292 @@
+//! Customer-surface controllers: dine-in ordering here,
+//! takeout in Session 4.
+
+pub mod billing;
+pub mod dine_in;
+pub mod info;
+pub mod takeout;
+
+use axum::http::HeaderMap;
+use axum::response::Response;
+use sqlx::PgPool;
+use tower_sessions::Session;
+
+use crate::controllers::render;
+use crate::error::AppError;
+use crate::models::ordering::{CartLineWithOptions, OrderItemWithOptions, TableSession};
+use crate::models::table::DiningTable;
+use crate::repositories::{cms_repository, table_repository, table_session_repository};
+use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID};
+use crate::views::customer::dinein::TableErrorTemplate;
+use crate::views::customer::{CustomerChrome, InfoLink, NoticeBand};
+
+/// Session key for the one-shot customer flash message: set
+/// by a POST that redirects to a board page (the detail-page
+/// add landing back on the menu), taken by that page's next
+/// render so the confirmation shows exactly once - the staff
+/// surface's flash-slot pattern, carried over.
+const FLASH_MESSAGE: &str = "flash_message";
+
+/// Stores the one-shot flash message for the next render.
+pub async fn set_flash_message(session: &Session, message: String) {
+    let _ = session.insert(FLASH_MESSAGE, message).await;
+}
+
+/// Takes the one-shot flash message, clearing it so it is
+/// shown exactly once.
+pub async fn take_flash_message(session: &Session) -> Option<String> {
+    let value = session.get::<String>(FLASH_MESSAGE).await.ok().flatten();
+    if value.is_some() {
+        let _ = session.remove::<String>(FLASH_MESSAGE).await;
+    }
+    value
+}
+
+/// Whether the phone session's toggle is on English.
+pub async fn is_en(session: &Session) -> bool {
+    session
+        .get::<String>(SESSION_LANG)
+        .await
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("en")
+}
+
+/// The table binding of this phone: the table and its live
+/// session, resolved from the phone session's stored table
+/// session ID.
+pub struct TableContext {
+    /// The bound dining table.
+    pub table: DiningTable,
+    /// The table's live session.
+    pub table_session: TableSession,
+}
+
+/// Loads the table binding, or None when the phone never
+/// scanned a QR (or the sitting has closed).
+pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
+    let ts_id = session
+        .get::<i64>(SESSION_TABLE_SESSION_ID)
+        .await
+        .ok()
+        .flatten()?;
+    let table_session = table_session_repository::find_by_id(pool, ts_id)
+        .await
+        .ok()
+        .flatten()?;
+    if table_session.status == "closed" {
+        return None;
+    }
+    let table = table_repository::find_table(pool, table_session.table_id)
+        .await
+        .ok()
+        .flatten()?;
+    Some(TableContext {
+        table,
+        table_session,
+    })
+}
+
+/// Renders the polite refusal page with a messages.rs text.
+pub fn error_page(message: String) -> Response {
+    render(TableErrorTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        message,
+    })
+}
+
+/// Picks the display text for a bilingual field: the
+/// English text when English is active and an English
+/// text is registered, else the Japanese text (the JA
+/// fallback the customer surface guarantees).
+pub fn pick_text<'a>(ja: &'a str, en_text: Option<&'a str>, en: bool) -> &'a str {
+    if en
+        && let Some(text) = en_text
+        && !text.trim().is_empty()
+    {
+        return text;
+    }
+    ja
+}
+
+/// Loads the customer chrome (layout footer data): the DB
+/// shop profile (Phase B; the config shop name is the
+/// fallback when the profile name is blank) and the
+/// published content-page links. Profile/page load
+/// failures degrade to the config name and no links —
+/// the footer must never take a page down.
+pub async fn customer_chrome(pool: &PgPool, en: bool) -> CustomerChrome {
+    let profile = cms_repository::get_profile(pool).await.ok();
+    let info_links = cms_repository::published_pages(pool)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(|page| InfoLink {
+            href: format!("/info/{}", page.slug),
+            label: pick_text(&page.title, page.title_en.as_deref(), en).to_string(),
+        })
+        .collect();
+    match profile {
+        Some(profile) => CustomerChrome {
+            shop_name: if profile.shop_name.trim().is_empty() {
+                crate::config::CONFIG.shop_name.clone()
+            } else {
+                profile.shop_name
+            },
+            phone: profile.phone,
+            address: profile.address,
+            opening_hours: profile.opening_hours,
+            info_links,
+        },
+        None => CustomerChrome {
+            shop_name: crate::config::CONFIG.shop_name.clone(),
+            phone: String::new(),
+            address: String::new(),
+            opening_hours: String::new(),
+            info_links,
+        },
+    }
+}
+
+/// The menu notice band: the published DB notices in
+/// display order, language-resolved. The config
+/// announcement survives as a single fallback entry only
+/// when no notice is published (Phase B brief).
+pub async fn menu_notices(pool: &PgPool, en: bool) -> Vec<NoticeBand> {
+    let notices = cms_repository::published_notices(pool)
+        .await
+        .unwrap_or_default();
+    if notices.is_empty() {
+        let fallback = crate::config::CONFIG.customer_notice.trim();
+        if fallback.is_empty() {
+            return Vec::new();
+        }
+        return vec![NoticeBand {
+            title: String::new(),
+            body: fallback.to_string(),
+        }];
+    }
+    notices
+        .iter()
+        .map(|notice| NoticeBand {
+            title: pick_text(&notice.title, notice.title_en.as_deref(), en).to_string(),
+            body: pick_text(&notice.body, notice.body_en.as_deref(), en).to_string(),
+        })
+        .collect()
+}
+
+/// Whether the request came from htmx (the add-to-cart
+/// answer switches to fragments then, the EC pattern).
+pub fn is_hx(headers: &HeaderMap) -> bool {
+    headers
+        .get("hx-request")
+        .and_then(|value| value.to_str().ok())
+        == Some("true")
+}
+
+/// Renders one Askama template to a string (the fragment
+/// answers for htmx swaps). Templates are compile-time
+/// checked; a render failure is logged and yields an
+/// empty fragment rather than failing the request.
+pub fn fragment<T: askama::Template>(view: T) -> String {
+    match view.render() {
+        Ok(html) => html,
+        Err(error) => {
+            tracing::error!("fragment render failed: {error}");
+            String::new()
+        }
+    }
+}
+
+/// The per-tax-class summary rows of a cart: (rate label,
+/// class subtotal, tax included in it) - the EC cart's
+/// tax-inclusion presentation, the tax computed once per
+/// class per the shared tax model.
+pub fn tax_summary_rows(lines: &[CartLineWithOptions]) -> Vec<(String, String, String)> {
+    let mode = crate::models::tax::TaxRounding::configured();
+    let mut classes: Vec<(i32, i64)> = Vec::new();
+    for line in lines {
+        let subtotal = line.line_total_yen();
+        match classes
+            .iter_mut()
+            .find(|(rate, _)| *rate == line.line.tax_rate)
+        {
+            Some(entry) => entry.1 += subtotal,
+            None => classes.push((line.line.tax_rate, subtotal)),
+        }
+    }
+    classes.sort_by_key(|(rate, _)| std::cmp::Reverse(*rate));
+    classes
+        .into_iter()
+        .map(|(rate, subtotal)| {
+            let tax = crate::models::tax::tax_from_inclusive(subtotal, rate, mode);
+            (
+                format!("{rate}%"),
+                crate::pricing::display_price(subtotal),
+                crate::pricing::display_price(tax),
+            )
+        })
+        .collect()
+}
+
+/// Puts a placed order's lines back into a cart (the
+/// session-based reorder: the restaurant form of the EC
+/// reorder-from-history, without an account). Each line's
+/// snapshot options are resolved against the item's
+/// current option groups by name; a line that no longer
+/// resolves (item gone, sold out, group renamed or added)
+/// is skipped. Returns true when anything was skipped.
+pub async fn reorder_lines(
+    pool: &PgPool,
+    owner: &crate::repositories::cart_repository::CartOwner,
+    lines: &[OrderItemWithOptions],
+) -> Result<bool, AppError> {
+    let mut skipped = false;
+    for line in lines {
+        let Some(item_id) = line.item.item_id else {
+            skipped = true;
+            continue;
+        };
+        let groups =
+            crate::repositories::options_repository::list_for_item(pool, item_id, true).await?;
+        let mut chosen: Vec<i64> = Vec::new();
+        let mut resolved = true;
+        for group in &groups {
+            if group.values.is_empty() {
+                continue;
+            }
+            let value = line
+                .options
+                .iter()
+                .find(|o| o.option_name == group.group.name)
+                .and_then(|snap| group.values.iter().find(|v| v.name == snap.value_name));
+            match value {
+                Some(value) => chosen.push(value.id),
+                None => {
+                    resolved = false;
+                    break;
+                }
+            }
+        }
+        if !resolved {
+            skipped = true;
+            continue;
+        }
+        match crate::services::ordering_service::add_to_cart(
+            pool,
+            owner,
+            item_id,
+            line.item.quantity,
+            line.item.note.as_deref(),
+            &chosen,
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(AppError::Conflict(_)) => skipped = true,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(skipped)
+}

@@ -1,7 +1,9 @@
 //! HTTP controllers: the only layer that renders templates.
 
+pub mod customer;
 pub mod home;
 pub mod staff;
+pub mod webhook;
 
 use askama::Template;
 use axum::http::StatusCode;

@@ -55,6 +55,8 @@ pub struct MenuItem {
     pub is_active: bool,
     /// Optional uploaded image path (image upload arrives later).
     pub image_path: Option<String>,
+    /// Card highlight flag: "", "popular" or "recommended".
+    pub highlight: String,
     /// Sort key within the category; lower shows first.
     pub display_order: i32,
     /// Row creation time.

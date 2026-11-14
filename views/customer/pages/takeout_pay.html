@@ -1,0 +1,14 @@
+{% extends "customer/layouts/takeout.html" %}
+{% block title %}{{ t.pay_title }}{% endblock %}
+{% block content %}
+<h1 class="customer-h1">{{ t.pay_title }}</h1>
+{% if let Some(message) = error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+<p>{{ t.pickup_number }}: <strong>{{ pickup_number }}</strong></p>
+<p>{{ t.total }}: <strong>{{ total_text }}</strong></p>
+<p>{{ t.pay_note }}</p>
+<form method="post" action="/takeout/pay/{{ order_id }}" class="customer-form">
+  <button type="submit" class="primary-button">{{ t.pay_button }}</button>
+</form>
+{% endblock %}

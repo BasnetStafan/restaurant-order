@@ -49,7 +49,8 @@ pub async fn bootstrap_staff(pool: &PgPool) -> Result<(), AppError> {
     let email = email.trim().to_lowercase();
     let hash = password::hash_password_async(pass).await?;
     let id =
-        staff_repository::insert_staff(pool, &email, &hash, &CONFIG.staff_display_name()).await?;
+        staff_repository::insert_staff(pool, &email, &hash, &CONFIG.staff_display_name(), None)
+            .await?;
     tracing::info!(staff_id = id, "bootstrap staff account created");
     Ok(())
 }

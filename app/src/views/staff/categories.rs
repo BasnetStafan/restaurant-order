@@ -16,6 +16,8 @@ pub struct CategoryRow {
     pub display_order: i32,
     /// "Active" or "Inactive".
     pub status_label: String,
+    /// Badge modifier (the EC state classes).
+    pub state_class: &'static str,
     /// Last update, as JST wall-clock text.
     pub updated_text: String,
 }
@@ -28,6 +30,8 @@ pub struct CategoryListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
     /// All categories, in display order.
     pub rows: Vec<CategoryRow>,
 }
@@ -43,6 +47,8 @@ pub struct CategoryEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
     /// Page heading: "New Category" or "Edit Category".
     pub heading: String,
     /// Form POST target.

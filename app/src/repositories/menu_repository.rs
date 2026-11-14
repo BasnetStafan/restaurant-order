@@ -43,6 +43,8 @@ pub struct ItemValues<'a> {
     pub is_active: bool,
     /// Sort key within the category.
     pub display_order: i32,
+    /// Card highlight flag: "", "popular" or "recommended".
+    pub highlight: &'a str,
 }
 
 /// Every category, in display order.
@@ -143,7 +145,7 @@ pub async fn find_item(pool: &PgPool, id: i64) -> Result<Option<MenuItem>, AppEr
     let item = sqlx::query_as::<_, MenuItem>(
         "SELECT id, category_id, name, name_en, description, description_en, \
          price_yen, tax_rate, printer_target, is_sold_out, is_active, image_path, \
-         display_order, created_at, updated_at FROM menu_items WHERE id = $1",
+         highlight, display_order, created_at, updated_at FROM menu_items WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -160,7 +162,7 @@ pub async fn insert_item(
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO menu_items (category_id, name, name_en, description, description_en, \
          price_yen, tax_rate, printer_target, is_sold_out, is_active, display_order, \
-         updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+         updated_by, highlight) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
     )
     .bind(values.category_id)
     .bind(values.name)
@@ -174,6 +176,7 @@ pub async fn insert_item(
     .bind(values.is_active)
     .bind(values.display_order)
     .bind(updated_by)
+    .bind(values.highlight)
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -191,7 +194,7 @@ pub async fn update_item(
         "UPDATE menu_items SET category_id = $2, name = $3, name_en = $4, \
          description = $5, description_en = $6, price_yen = $7, tax_rate = $8, \
          printer_target = $9, is_sold_out = $10, is_active = $11, display_order = $12, \
-         updated_by = $13 WHERE id = $1",
+         updated_by = $13, highlight = $14 WHERE id = $1",
     )
     .bind(id)
     .bind(values.category_id)
@@ -206,8 +209,27 @@ pub async fn update_item(
     .bind(values.is_active)
     .bind(values.display_order)
     .bind(updated_by)
+    .bind(values.highlight)
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+/// Sets (or clears) one item's image path: the image
+/// upload flow's attach step, kept apart from update_item
+/// so the edit form never carries the path.
+pub async fn update_item_image(
+    pool: &PgPool,
+    id: i64,
+    image_path: Option<&str>,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE menu_items SET image_path = $2, updated_by = $3 WHERE id = $1")
+        .bind(id)
+        .bind(image_path)
+        .bind(updated_by)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -225,4 +247,22 @@ pub async fn set_item_sold_out(
         .execute(pool)
         .await?;
     Ok(())
+}
+
+/// Every active item as a full row (the customer menu needs
+/// descriptions, which the staff list row omits), in menu
+/// order.
+pub async fn list_active_items(pool: &PgPool) -> Result<Vec<MenuItem>, AppError> {
+    let items = sqlx::query_as::<_, MenuItem>(
+        "SELECT i.id, i.category_id, i.name, i.name_en, i.description, \
+         i.description_en, i.price_yen, i.tax_rate, i.printer_target, \
+         i.is_sold_out, i.is_active, i.image_path, i.highlight, i.display_order, \
+         i.created_at, i.updated_at \
+         FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
+         WHERE i.is_active AND c.is_active \
+         ORDER BY c.display_order, c.id, i.display_order, i.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(items)
 }

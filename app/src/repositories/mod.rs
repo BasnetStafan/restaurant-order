@@ -1,6 +1,14 @@
 //! Database repositories: the only layer that writes SQL.
 
 pub mod audit_repository;
+pub mod cart_repository;
+pub mod cms_repository;
 pub mod menu_repository;
+pub mod options_repository;
+pub mod order_repository;
+pub mod payment_repository;
+pub mod print_job_repository;
+pub mod staff_call_repository;
 pub mod staff_repository;
 pub mod table_repository;
+pub mod table_session_repository;

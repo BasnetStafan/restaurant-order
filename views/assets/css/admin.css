@@ -919,6 +919,46 @@ button.danger,
     background: var(--surface);
 }
 
+/* Inline row forms: one control paired with its submit button
+   inside a table cell (table rename, order cancel reason,
+   attached-group display order). EC gives its context forms
+   (.admin-status-form, .admin-refund-form) control rules in
+   the shared metrics rather than restyling per page; this
+   app's row forms share one class in the same language, at
+   the .admin-filters tier. The order cancel form takes this
+   class, not .admin-cancel-form: admin.js binds a
+   confirmation to that class and the cancel form already
+   confirms inline. */
+.admin-inline-form {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.admin-inline-form input[type="text"],
+.admin-inline-form input[type="number"],
+.admin-inline-form input[type="date"],
+.admin-inline-form input[type="datetime-local"],
+.admin-inline-form input[type="time"],
+.admin-inline-form input[type="search"],
+.admin-inline-form input[type="email"],
+.admin-inline-form input[type="password"],
+.admin-inline-form input[type="tel"],
+.admin-inline-form input[type="url"],
+.admin-inline-form select,
+.admin-inline-form textarea {
+    padding: 9px 11px;
+    min-height: 40px;
+    box-sizing: border-box;
+    border: 1px solid #c9c2b6;
+    border-radius: var(--r-sm);
+    font: inherit;
+    font-weight: 400;
+    line-height: 1.4;
+    background: var(--surface);
+    max-width: 100%;
+}
+
 .admin-cancel-form {
     margin-top: 18px;
     display: flex;
@@ -1329,6 +1369,9 @@ button.danger,
 .admin-filters input:hover,
 .admin-filters select:hover,
 .admin-status-form select:hover,
+.admin-inline-form input:hover,
+.admin-inline-form select:hover,
+.admin-inline-form textarea:hover,
 .admin-status-form input[type="text"]:hover {
     border-color: #a79d8a;
 }
@@ -1348,6 +1391,9 @@ button.danger,
 .admin-filters input:focus,
 .admin-filters select:focus,
 .admin-status-form select:focus,
+.admin-inline-form input:focus,
+.admin-inline-form select:focus,
+.admin-inline-form textarea:focus,
 .admin-status-form input[type="text"]:focus {
     border-color: var(--accent);
     box-shadow: var(--focus-ring);
@@ -2377,3 +2423,35 @@ button.danger,
 .admin-tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .admin-tag-chip { display: inline-flex; align-items: center; gap: 4px; background: #eef2f0; border: 1px solid var(--line); border-radius: var(--r-pill); padding: 2px 6px 2px 10px; }
 .admin-tag-chip button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1; }
+
+/* ============================================================
+   Restaurant staff additions
+   ------------------------------------------------------------
+   Rules for the pieces the bring-in pass added on top of
+   the EC admin layer: the menu item image section on the
+   item edit page. Same tokens, no rule above edited.
+   ============================================================ */
+
+.item-image-section {
+    margin-top: 28px;
+}
+
+.item-image-preview {
+    display: block;
+    max-width: 260px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background-color: var(--tint);
+}
+
+/* QA fix (2026-11-14): on phone/tablet widths the wide admin
+   tables made the whole page scroll sideways. The table itself
+   becomes the sideways scroller - columns and layout are
+   unchanged, and desktop widths are untouched. */
+@media (max-width: 860px) {
+    .admin-table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+}

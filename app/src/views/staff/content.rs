@@ -1,0 +1,167 @@
+//! Template structs for the staff content (CMS) pages:
+//! the shop profile, notices and content pages.
+
+use askama::Template;
+
+use crate::validation::FieldError;
+
+/// The shop-profile settings form.
+#[derive(Template)]
+#[template(path = "staff/pages/shop_settings.html")]
+pub struct ShopSettingsTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// Whether to show the "saved" notice (after the PRG
+    /// redirect back to this page).
+    pub saved: bool,
+    /// Shop name field value.
+    pub shop_name: String,
+    /// Phone field value.
+    pub phone: String,
+    /// Address field value.
+    pub address: String,
+    /// Opening-hours field value.
+    pub opening_hours: String,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+}
+
+/// One row of the notice list.
+pub struct NoticeRow {
+    /// Notice ID (edit link target).
+    pub id: i64,
+    /// Registered title, or "(no title)".
+    pub title: String,
+    /// Registered body (shown truncated by CSS).
+    pub body: String,
+    /// "Published" or "Hidden".
+    pub state_label: String,
+    /// Badge modifier (the EC notice classes).
+    pub state_class: &'static str,
+    /// Display order in the band.
+    pub display_order: i32,
+    /// Last update, as JST wall-clock text.
+    pub updated_text: String,
+}
+
+/// The notice list page.
+#[derive(Template)]
+#[template(path = "staff/pages/notices.html")]
+pub struct NoticeListTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// All notices, in band order.
+    pub rows: Vec<NoticeRow>,
+}
+
+/// The notice create/edit form. One struct for both, like
+/// the category form: values come from the record, the
+/// rejected submission, or blank, so typed input is never
+/// lost.
+#[derive(Template)]
+#[template(path = "staff/pages/notice_edit.html")]
+pub struct NoticeEditTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// Page heading: "New Notice" or "Edit Notice".
+    pub heading: String,
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Title field value.
+    pub title: String,
+    /// Body field value.
+    pub body: String,
+    /// English title field value.
+    pub title_en: String,
+    /// English body field value.
+    pub body_en: String,
+    /// Display order field value, as typed.
+    pub display_order: String,
+    /// Published checkbox state.
+    pub is_published: bool,
+    /// The delete form target on the edit page; None when
+    /// creating.
+    pub delete_action: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+}
+
+/// One row of the content-page list.
+pub struct ContentPageRow {
+    /// Page ID (edit link target).
+    pub id: i64,
+    /// Registered title.
+    pub title: String,
+    /// The customer URL path, /info/{slug}.
+    pub url_path: String,
+    /// "Published" or "Draft".
+    pub state_label: String,
+    /// Badge modifier (the EC state classes).
+    pub state_class: &'static str,
+    /// Last update, as JST wall-clock text.
+    pub updated_text: String,
+}
+
+/// The content-page list.
+#[derive(Template)]
+#[template(path = "staff/pages/content_pages.html")]
+pub struct ContentPageListTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// All pages, by slug.
+    pub rows: Vec<ContentPageRow>,
+}
+
+/// The content-page create/edit form. Same one-struct
+/// contract as the notice form.
+#[derive(Template)]
+#[template(path = "staff/pages/content_page_edit.html")]
+pub struct ContentPageEditTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// Page heading: "New Page" or "Edit Page".
+    pub heading: String,
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Slug field value.
+    pub slug: String,
+    /// Title field value.
+    pub title: String,
+    /// English title field value.
+    pub title_en: String,
+    /// Body field value.
+    pub body: String,
+    /// English body field value.
+    pub body_en: String,
+    /// Published checkbox state.
+    pub is_published: bool,
+    /// The delete form target on the edit page; None when
+    /// creating.
+    pub delete_action: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+}

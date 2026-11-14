@@ -1,0 +1,545 @@
+//! Staff option screens (Phase D): the registry
+//! (/admin/options — groups and values, registered once)
+//! and an item's attachment page
+//! (/admin/items/{id}/options — attach/detach + order).
+//! Every mutation redirects back to the same page (PRG);
+//! refusals re-render the page with the reason.
+
+use axum::Form;
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use sqlx::PgPool;
+
+use crate::controllers::render;
+use crate::error::AppError;
+use crate::models::staff::StaffIdentity;
+use crate::pricing::display_price;
+use crate::repositories::{menu_repository, options_repository};
+use crate::services::options_admin::{
+    self, AttachForm, AttachmentOrderForm, OptionGroupForm, OptionValueForm,
+};
+use crate::session::CurrentStaff;
+use crate::validation::FieldError;
+use crate::views::staff::jst_text;
+use crate::views::staff::options::{
+    AttachedView, ItemOptionsTemplate, OptionGroupEditTemplate, OptionRegistryTemplate, PickerView,
+    RegistryRow, ValueView,
+};
+
+/// The ?saved=1 flag the PRG redirects carry.
+#[derive(Debug, Deserialize)]
+pub struct SavedQuery {
+    /// Present after a successful save redirect.
+    pub saved: Option<String>,
+}
+
+/// Formats one price delta the staff way: "+￥100",
+/// "−￥100", "±0".
+fn delta_text(delta: i64) -> String {
+    if delta > 0 {
+        format!("+{}", display_price(delta))
+    } else if delta < 0 {
+        format!("−{}", display_price(-delta))
+    } else {
+        "±0".to_string()
+    }
+}
+
+/// A group's values as one summary line.
+async fn values_summary(pool: &PgPool, group_id: i64) -> String {
+    match options_repository::list_values(pool, group_id, false).await {
+        Ok(values) => values
+            .iter()
+            .map(|v| format!("{} {}", v.name, delta_text(v.price_delta_yen)))
+            .collect::<Vec<_>>()
+            .join(" · "),
+        Err(_) => String::new(),
+    }
+}
+
+// ---------------------------------------------------------------------
+// The registry.
+
+/// Renders the registry list.
+async fn render_registry(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    message: Option<String>,
+) -> Response {
+    let groups = match options_repository::list_groups(pool).await {
+        Ok(groups) => groups,
+        Err(e) => return super::server_error("option registry load failed", &e),
+    };
+    let mut rows = Vec::new();
+    for group in groups {
+        let attachment_count = options_repository::attachment_count(pool, group.id)
+            .await
+            .unwrap_or(0);
+        rows.push(RegistryRow {
+            updated_text: jst_text(group.updated_at),
+            values_summary: values_summary(pool, group.id).await,
+            attachment_count,
+            name_en: group.name_en.clone().unwrap_or_else(|| "-".to_string()),
+            id: group.id,
+            name: group.name.clone(),
+        });
+    }
+    render(OptionRegistryTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "options",
+        rows,
+        message,
+    })
+}
+
+/// GET /admin/options — the registry list.
+pub async fn registry_list(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    render_registry(&pool, &staff, None).await
+}
+
+/// Builds the group editor (shared by new/edit/refusals).
+#[allow(clippy::too_many_arguments)]
+async fn group_edit_template(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    group_id: Option<i64>,
+    name: String,
+    name_en: String,
+    saved: bool,
+    message: Option<String>,
+    errors: Vec<FieldError>,
+) -> OptionGroupEditTemplate {
+    let values = match group_id {
+        Some(id) => options_repository::list_values(pool, id, false)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|value| ValueView {
+                id: value.id,
+                name: value.name,
+                name_en: value.name_en.unwrap_or_else(|| "-".to_string()),
+                delta_text: delta_text(value.price_delta_yen),
+                display_order: value.display_order,
+                status_label: if value.is_active {
+                    "Active"
+                } else {
+                    "Inactive"
+                }
+                .to_string(),
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    OptionGroupEditTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "options",
+        heading: if group_id.is_some() {
+            "Edit Option Group"
+        } else {
+            "New Option Group"
+        }
+        .to_string(),
+        action: match group_id {
+            Some(id) => format!("/admin/options/{id}"),
+            None => "/admin/options".to_string(),
+        },
+        saved,
+        name,
+        name_en,
+        group_id,
+        values,
+        message,
+        delete_action: group_id.map(|id| format!("/admin/options/{id}/delete")),
+        errors,
+    }
+}
+
+/// GET /admin/options/new — the blank group form.
+pub async fn registry_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
+    // No pool work needed for the blank form; the template
+    // builder still takes the pool for a uniform shape, so
+    // build the struct directly here.
+    render(OptionGroupEditTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "options",
+        heading: "New Option Group".to_string(),
+        action: "/admin/options".to_string(),
+        saved: false,
+        name: String::new(),
+        name_en: String::new(),
+        group_id: None,
+        values: Vec::new(),
+        message: None,
+        delete_action: None,
+        errors: Vec::new(),
+    })
+}
+
+/// POST /admin/options — creates a registry group.
+pub async fn registry_create(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<OptionGroupForm>,
+) -> Response {
+    match options_admin::create_group(&pool, &form, staff.id).await {
+        Ok(id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "option_group.create",
+                Some("option_group"),
+                Some(id),
+                Some(form.name.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Validation(errors)) => render(
+            group_edit_template(
+                &pool,
+                &staff,
+                None,
+                form.name,
+                form.name_en,
+                false,
+                None,
+                errors,
+            )
+            .await,
+        ),
+        Err(e) => super::server_error("option group create failed", &e),
+    }
+}
+
+/// GET /admin/options/{id}/edit — the group editor.
+pub async fn registry_edit_page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Query(query): Query<SavedQuery>,
+) -> Response {
+    let group = match options_repository::find_group(&pool, id).await {
+        Ok(Some(group)) => group,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("option group load failed", &e),
+    };
+    render(
+        group_edit_template(
+            &pool,
+            &staff,
+            Some(id),
+            group.name,
+            group.name_en.unwrap_or_default(),
+            query.saved.is_some(),
+            None,
+            Vec::new(),
+        )
+        .await,
+    )
+}
+
+/// POST /admin/options/{id} — renames a registry group.
+pub async fn registry_update(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<OptionGroupForm>,
+) -> Response {
+    match options_admin::update_group(&pool, id, &form, staff.id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "option_group.update",
+                Some("option_group"),
+                Some(id),
+                Some(form.name.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Validation(errors)) => render(
+            group_edit_template(
+                &pool,
+                &staff,
+                Some(id),
+                form.name,
+                form.name_en,
+                false,
+                None,
+                errors,
+            )
+            .await,
+        ),
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("option group update failed", &e),
+    }
+}
+
+/// POST /admin/options/{id}/delete — deletes a group that
+/// no item attaches (the service guards this).
+pub async fn registry_delete(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    match options_admin::delete_group(&pool, id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "option_group.delete",
+                Some("option_group"),
+                Some(id),
+                None,
+            )
+            .await;
+            Redirect::to("/admin/options").into_response()
+        }
+        Err(AppError::Conflict(message)) => render_registry(&pool, &staff, Some(message)).await,
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("option group delete failed", &e),
+    }
+}
+
+/// POST /admin/options/{id}/values — adds a value.
+pub async fn value_create(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<OptionValueForm>,
+) -> Response {
+    match options_admin::create_value(&pool, id, &form, staff.id).await {
+        Ok(_) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "option_value.create",
+                Some("option_group"),
+                Some(id),
+                Some(form.name.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Validation(errors)) => {
+            let group = options_repository::find_group(&pool, id)
+                .await
+                .ok()
+                .flatten();
+            match group {
+                Some(group) => render(
+                    group_edit_template(
+                        &pool,
+                        &staff,
+                        Some(id),
+                        group.name,
+                        group.name_en.unwrap_or_default(),
+                        false,
+                        None,
+                        errors,
+                    )
+                    .await,
+                ),
+                None => super::not_found(),
+            }
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("option value create failed", &e),
+    }
+}
+
+/// POST /admin/options/{id}/values/{vid}/delete.
+pub async fn value_delete(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path((id, value_id)): Path<(i64, i64)>,
+) -> Response {
+    match options_admin::delete_value(&pool, id, value_id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "option_value.delete",
+                Some("option_group"),
+                Some(id),
+                None,
+            )
+            .await;
+            Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Conflict(message)) => {
+            let group = options_repository::find_group(&pool, id)
+                .await
+                .ok()
+                .flatten();
+            match group {
+                Some(group) => render(
+                    group_edit_template(
+                        &pool,
+                        &staff,
+                        Some(id),
+                        group.name,
+                        group.name_en.unwrap_or_default(),
+                        false,
+                        Some(message),
+                        Vec::new(),
+                    )
+                    .await,
+                ),
+                None => super::not_found(),
+            }
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("option value delete failed", &e),
+    }
+}
+
+// ---------------------------------------------------------------------
+// An item's attachments.
+
+/// Renders an item's options (attachment) page.
+async fn render_item_page(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    item_id: i64,
+    message: Option<String>,
+    errors: Vec<FieldError>,
+) -> Response {
+    let item = match menu_repository::find_item(pool, item_id).await {
+        Ok(Some(item)) => item,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("options item load failed", &e),
+    };
+    let attachments = match options_repository::list_attachments(pool, item_id).await {
+        Ok(rows) => rows,
+        Err(e) => return super::server_error("attachments load failed", &e),
+    };
+    let mut attached = Vec::new();
+    let mut attached_ids = Vec::new();
+    for (group, order) in attachments {
+        attached_ids.push(group.id);
+        attached.push(AttachedView {
+            values_summary: values_summary(pool, group.id).await,
+            group_id: group.id,
+            name: group.name,
+            name_en: group.name_en.unwrap_or_else(|| "-".to_string()),
+            display_order: order,
+        });
+    }
+    let available = match options_repository::list_groups(pool).await {
+        Ok(groups) => {
+            let mut picker = Vec::new();
+            for group in groups {
+                if attached_ids.contains(&group.id) {
+                    continue;
+                }
+                picker.push(PickerView {
+                    id: group.id,
+                    label: format!("{} — {}", group.name, values_summary(pool, group.id).await),
+                });
+            }
+            picker
+        }
+        Err(e) => return super::server_error("registry load failed", &e),
+    };
+    render(ItemOptionsTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "items",
+        item_id,
+        item_name: item.name,
+        attached,
+        available,
+        message,
+        errors,
+    })
+}
+
+/// GET /admin/items/{id}/options — the attachment page.
+pub async fn page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(item_id): Path<i64>,
+) -> Response {
+    render_item_page(&pool, &staff, item_id, None, Vec::new()).await
+}
+
+/// POST /admin/items/{id}/options/attach.
+pub async fn attach(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(item_id): Path<i64>,
+    Form(form): Form<AttachForm>,
+) -> Response {
+    match options_admin::attach_group(&pool, item_id, &form).await {
+        Ok(group_id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "menu_item_option.attach",
+                Some("menu_item"),
+                Some(item_id),
+                Some(&format!("group {group_id}")),
+            )
+            .await;
+            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+        }
+        Err(AppError::Validation(errors)) => {
+            render_item_page(&pool, &staff, item_id, None, errors).await
+        }
+        Err(AppError::Conflict(message)) => {
+            render_item_page(&pool, &staff, item_id, Some(message), Vec::new()).await
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("option attach failed", &e),
+    }
+}
+
+/// POST /admin/items/{id}/options/{gid}/detach.
+pub async fn detach(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path((item_id, group_id)): Path<(i64, i64)>,
+) -> Response {
+    match options_admin::detach_group(&pool, item_id, group_id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "menu_item_option.detach",
+                Some("menu_item"),
+                Some(item_id),
+                Some(&format!("group {group_id}")),
+            )
+            .await;
+            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("option detach failed", &e),
+    }
+}
+
+/// POST /admin/items/{id}/options/{gid}/order.
+pub async fn set_order(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path((item_id, group_id)): Path<(i64, i64)>,
+    Form(form): Form<AttachmentOrderForm>,
+) -> Response {
+    match options_admin::set_attachment_order(&pool, item_id, group_id, &form).await {
+        Ok(()) => Redirect::to(&format!("/admin/items/{item_id}/options")).into_response(),
+        Err(AppError::Validation(errors)) => {
+            render_item_page(&pool, &staff, item_id, None, errors).await
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("attachment order failed", &e),
+    }
+}

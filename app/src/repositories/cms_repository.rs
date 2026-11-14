@@ -1,0 +1,300 @@
+//! Content-management persistence: shop profile, notices and
+//! content pages. The only layer that writes CMS SQL.
+
+use sqlx::PgPool;
+
+use crate::error::AppError;
+use crate::models::cms::{ContentPage, Notice, ShopProfile};
+
+const PROFILE_COLUMNS: &str = "shop_name, phone, address, opening_hours, updated_at";
+const NOTICE_COLUMNS: &str = "id, title, body, title_en, body_en, is_published, \
+    display_order, created_at, updated_at";
+const PAGE_COLUMNS: &str = "id, slug, title, title_en, body, body_en, is_published, \
+    created_at, updated_at";
+
+/// The shop profile (the table's single row, seeded by the
+/// migration; an absent row reads as an empty profile).
+pub async fn get_profile(pool: &PgPool) -> Result<ShopProfile, AppError> {
+    let profile = sqlx::query_as::<_, ShopProfile>(&format!(
+        "SELECT {PROFILE_COLUMNS} FROM shop_profile WHERE id = 1"
+    ))
+    .fetch_optional(pool)
+    .await?;
+    Ok(profile.unwrap_or(ShopProfile {
+        shop_name: String::new(),
+        phone: String::new(),
+        address: String::new(),
+        opening_hours: String::new(),
+        updated_at: chrono::Utc::now(),
+    }))
+}
+
+/// The values one profile save writes.
+pub struct ProfileValues {
+    /// Display name of the shop.
+    pub shop_name: String,
+    /// Contact phone number, as displayed.
+    pub phone: String,
+    /// Street address, as displayed.
+    pub address: String,
+    /// Opening-hours text, as displayed.
+    pub opening_hours: String,
+}
+
+/// Saves the shop profile.
+pub async fn update_profile(
+    pool: &PgPool,
+    values: &ProfileValues,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE shop_profile SET shop_name = $1, phone = $2, address = $3, \
+         opening_hours = $4, updated_by = $5 WHERE id = 1",
+    )
+    .bind(&values.shop_name)
+    .bind(&values.phone)
+    .bind(&values.address)
+    .bind(&values.opening_hours)
+    .bind(updated_by)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Every notice for the staff list, in band order.
+pub async fn list_notices(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
+    let notices = sqlx::query_as::<_, Notice>(&format!(
+        "SELECT {NOTICE_COLUMNS} FROM notices ORDER BY display_order, id"
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(notices)
+}
+
+/// Published notices only, in band order (the customer menus).
+pub async fn published_notices(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
+    let notices = sqlx::query_as::<_, Notice>(&format!(
+        "SELECT {NOTICE_COLUMNS} FROM notices WHERE is_published \
+         ORDER BY display_order, id"
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(notices)
+}
+
+/// One notice by ID.
+pub async fn find_notice(pool: &PgPool, id: i64) -> Result<Option<Notice>, AppError> {
+    let notice = sqlx::query_as::<_, Notice>(&format!(
+        "SELECT {NOTICE_COLUMNS} FROM notices WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(notice)
+}
+
+/// The values one notice save writes.
+pub struct NoticeValues {
+    /// Title as registered (Japanese); may be empty.
+    pub title: String,
+    /// Body as registered (Japanese).
+    pub body: String,
+    /// Optional English title.
+    pub title_en: Option<String>,
+    /// Optional English body.
+    pub body_en: Option<String>,
+    /// Whether the notice is on the customer menus.
+    pub is_published: bool,
+    /// Sort key within the band.
+    pub display_order: i32,
+}
+
+/// Inserts one notice; returns its new ID.
+pub async fn insert_notice(
+    pool: &PgPool,
+    values: &NoticeValues,
+    updated_by: i64,
+) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO notices (title, body, title_en, body_en, is_published, \
+         display_order, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+    )
+    .bind(&values.title)
+    .bind(&values.body)
+    .bind(&values.title_en)
+    .bind(&values.body_en)
+    .bind(values.is_published)
+    .bind(values.display_order)
+    .bind(updated_by)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Updates one notice.
+pub async fn update_notice(
+    pool: &PgPool,
+    id: i64,
+    values: &NoticeValues,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE notices SET title = $1, body = $2, title_en = $3, body_en = $4, \
+         is_published = $5, display_order = $6, updated_by = $7 WHERE id = $8",
+    )
+    .bind(&values.title)
+    .bind(&values.body)
+    .bind(&values.title_en)
+    .bind(&values.body_en)
+    .bind(values.is_published)
+    .bind(values.display_order)
+    .bind(updated_by)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Deletes one notice.
+pub async fn delete_notice(pool: &PgPool, id: i64) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM notices WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Every content page for the staff list, by slug.
+pub async fn list_pages(pool: &PgPool) -> Result<Vec<ContentPage>, AppError> {
+    let pages = sqlx::query_as::<_, ContentPage>(&format!(
+        "SELECT {PAGE_COLUMNS} FROM content_pages ORDER BY slug"
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(pages)
+}
+
+/// Published pages only (the customer footer links).
+pub async fn published_pages(pool: &PgPool) -> Result<Vec<ContentPage>, AppError> {
+    let pages = sqlx::query_as::<_, ContentPage>(&format!(
+        "SELECT {PAGE_COLUMNS} FROM content_pages WHERE is_published ORDER BY slug"
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(pages)
+}
+
+/// One content page by ID.
+pub async fn find_page(pool: &PgPool, id: i64) -> Result<Option<ContentPage>, AppError> {
+    let page = sqlx::query_as::<_, ContentPage>(&format!(
+        "SELECT {PAGE_COLUMNS} FROM content_pages WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(page)
+}
+
+/// One published content page by slug (the customer route).
+pub async fn find_published_page_by_slug(
+    pool: &PgPool,
+    slug: &str,
+) -> Result<Option<ContentPage>, AppError> {
+    let page = sqlx::query_as::<_, ContentPage>(&format!(
+        "SELECT {PAGE_COLUMNS} FROM content_pages WHERE slug = $1 AND is_published"
+    ))
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+    Ok(page)
+}
+
+/// The values one content-page save writes.
+pub struct PageValues {
+    /// URL slug (unique).
+    pub slug: String,
+    /// Title as registered (Japanese).
+    pub title: String,
+    /// Optional English title.
+    pub title_en: Option<String>,
+    /// Body as registered (Japanese), plain text.
+    pub body: String,
+    /// Optional English body, plain text.
+    pub body_en: Option<String>,
+    /// Whether the page is served and linked.
+    pub is_published: bool,
+}
+
+/// Inserts one content page; returns its new ID.
+pub async fn insert_page(
+    pool: &PgPool,
+    values: &PageValues,
+    updated_by: i64,
+) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO content_pages (slug, title, title_en, body, body_en, \
+         is_published, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+    )
+    .bind(&values.slug)
+    .bind(&values.title)
+    .bind(&values.title_en)
+    .bind(&values.body)
+    .bind(&values.body_en)
+    .bind(values.is_published)
+    .bind(updated_by)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Updates one content page.
+pub async fn update_page(
+    pool: &PgPool,
+    id: i64,
+    values: &PageValues,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE content_pages SET slug = $1, title = $2, title_en = $3, body = $4, \
+         body_en = $5, is_published = $6, updated_by = $7 WHERE id = $8",
+    )
+    .bind(&values.slug)
+    .bind(&values.title)
+    .bind(&values.title_en)
+    .bind(&values.body)
+    .bind(&values.body_en)
+    .bind(values.is_published)
+    .bind(updated_by)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Deletes one content page.
+pub async fn delete_page(pool: &PgPool, id: i64) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM content_pages WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Whether another page already uses this slug (the edit
+/// form's uniqueness check; `exclude_id` spares the record
+/// being edited).
+pub async fn slug_taken(
+    pool: &PgPool,
+    slug: &str,
+    exclude_id: Option<i64>,
+) -> Result<bool, AppError> {
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM content_pages WHERE slug = $1 \
+         AND ($2::BIGINT IS NULL OR id <> $2))",
+    )
+    .bind(slug)
+    .bind(exclude_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(taken)
+}

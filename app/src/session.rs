@@ -28,8 +28,17 @@ pub const SESSION_CSRF_TOKEN: &str = "csrf_token";
 /// was last reconciled against (see [`crate::csrf`]).
 pub const SESSION_CSRF_FINGERPRINT: &str = "csrf_fingerprint";
 /// Session key for the dine-in front's language choice
-/// ("ja" or "en"); reserved here, written from Session 2.
+/// ("ja" or "en"), kept per phone session.
 pub const SESSION_LANG: &str = "lang";
+/// Session key (customer phone session) for the bound table
+/// session's ID, set by the QR entry point.
+pub const SESSION_TABLE_SESSION_ID: &str = "table_session_id";
+/// Session key (customer phone session) for the takeout cart
+/// key, created on first use in Session 4.
+pub const SESSION_CART_KEY: &str = "cart_key";
+
+/// The phone's own latest takeout order (prepay ownership).
+pub const SESSION_TAKEOUT_ORDER_ID: &str = "takeout_order_id";
 
 /// Generates a 256-bit random token as lowercase hex: CSRF
 /// tokens and dining-table tokens.
@@ -202,7 +211,7 @@ impl FromRequestParts<PgPool> for CurrentStaff {
     ) -> Result<Self, Self::Rejection> {
         match OptionalCurrentStaff::from_request_parts(parts, state).await {
             Ok(OptionalCurrentStaff(Some(staff))) => Ok(Self(staff)),
-            _ => Err(Redirect::to("/staff/login")),
+            _ => Err(Redirect::to("/admin")),
         }
     }
 }

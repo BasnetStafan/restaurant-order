@@ -21,13 +21,17 @@ The database is the docker-compose PostgreSQL (db name
 
 ## Status
 
-Session 0 (foundation) and Session 1 (staff auth + the English
-staff back office: login, dashboard, menu categories/items,
-dining tables with one-time QR tokens, audit log) are in place.
-The staff surface is at /staff; the first account is created at
+Sessions 0-5 are built and verified (uncommitted, pending
+review): foundation and staff auth (0-1), dine-in QR table
+ordering with options and a shared table cart (2), ESC/POS
+printing with a supervised worker (3), takeout with daily
+pickup numbers (4), and billing with KOMOJU test-mode
+payments - bill freeze, split payments, counter fallback,
+receipts, takeout prepay, the webhook receiver (5). The
+staff surface is at /admin; the first account is created at
 boot from the STAFF_EMAIL / STAFF_PASSWORD pair in .env (only
-while no staff account exists, minimum 12 characters). Phone
-ordering (Session 2) and printing (Session 3) follow the spec
-in docs/RESTAURANT_ORDER_SPEC.md. What was brought in from
+while no staff account exists, minimum 12 characters). The
+full plan and per-session verification notes are in
+docs/RESTAURANT_ORDER_SPEC.md. What was brought in from
 agentic-commerce, and what was deliberately left behind, is
 recorded in docs/BRING_IN_INVENTORY.md.

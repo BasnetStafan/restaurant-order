@@ -1,0 +1,6 @@
+<div class="cart-bar" id="cart-bar"{% if oob %} hx-swap-oob="true"{% endif %}{% if bar.count == 0 %} hidden{% endif %}>
+  <div class="cart-bar-inner">
+    <span class="cart-bar-summary"><span class="cart-badge">{{ bar.count }}</span><span class="cart-bar-total">{{ bar.total_text }}</span></span>
+    <a class="primary-button cart-bar-button" href="{{ bar.href }}">{{ bar.view_label }}</a>
+  </div>
+</div>

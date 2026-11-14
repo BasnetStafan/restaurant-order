@@ -25,6 +25,8 @@ pub struct DashboardTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
     /// How many menu categories exist.
     pub category_count: i64,
     /// How many menu items exist.
@@ -33,4 +35,6 @@ pub struct DashboardTemplate {
     pub table_count: i64,
     /// Recent audit entries, newest first.
     pub audit_rows: Vec<AuditRow>,
+    /// Today's date in JST, long English form.
+    pub today_text: String,
 }

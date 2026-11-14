@@ -37,8 +37,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // exactly once (only while the staff table is empty).
     app::services::staff_auth::bootstrap_staff(&pool).await?;
 
-    // The staff session layer: its own cookie, scoped to /staff.
+    // The staff session layer: its own cookie, scoped to /admin.
     let staff_session_layer = app::session_store::init_staff_session_layer(&pool)?;
+
+    // The customer session layer: its own cookie, scoped to /,
+    // over the same store table.
+    let customer_session_layer = app::session_store::init_customer_session_layer(&pool)?;
 
     // Background tasks are drained after the HTTP server: once serve
     // returns, the watch fires and each loop finishes its pass.
@@ -61,7 +65,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let app = routes::create_router(pool, staff_session_layer);
+    // The print worker (Session 3): drains the print_jobs
+    // queue to the kitchen/counter printers.
+    let print_task = supervise("print worker", shutdown_rx.clone(), {
+        let pool = pool.clone();
+        move || {
+            Some(tokio::spawn(app::services::print_service::run_worker(
+                pool.clone(),
+            )))
+        }
+    });
+
+    // The prepay sweeper (Session 5): abandons stale
+    // awaiting-payment takeout orders.
+    let sweeper_task = supervise("prepay sweeper", shutdown_rx.clone(), {
+        let pool = pool.clone();
+        move || {
+            Some(tokio::spawn(app::services::billing_service::run_sweeper(
+                pool.clone(),
+            )))
+        }
+    });
+
+    let app = routes::create_router(pool, staff_session_layer, customer_session_layer);
     let addr: SocketAddr = format!("{}:{}", CONFIG.bind_host, CONFIG.port).parse()?;
 
     info!("{:<12} - {}", "LISTENING", addr);
@@ -78,6 +104,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = shutdown_watch.send(true);
     drain_background("log retention", Some(retention_task)).await;
     drain_background("expired session cleanup", Some(session_task)).await;
+    drain_background("print worker", Some(print_task)).await;
+    drain_background("prepay sweeper", Some(sweeper_task)).await;
     Ok(())
 }
 

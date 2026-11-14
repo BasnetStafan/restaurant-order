@@ -1,0 +1,557 @@
+//! Staff content (CMS) screens: the shop profile, notices
+//! and content pages — the restaurant form of the EC
+//! store's settings, お知らせ and content sections.
+//!
+//! Edits follow the back-office rule: a save redirects back
+//! to the record's own page with a saved notice, and a
+//! validation failure re-renders it with the typed input
+//! kept and each error under its field. Deletes return to
+//! the list.
+
+use axum::Form;
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use sqlx::PgPool;
+
+use crate::controllers::render;
+use crate::error::AppError;
+use crate::models::staff::StaffIdentity;
+use crate::repositories::cms_repository;
+use crate::services::cms_admin::{self, NoticeForm, PageForm, ShopProfileForm};
+use crate::session::CurrentStaff;
+use crate::validation::FieldError;
+use crate::views::staff::content::{
+    ContentPageEditTemplate, ContentPageListTemplate, ContentPageRow, NoticeEditTemplate,
+    NoticeListTemplate, NoticeRow, ShopSettingsTemplate,
+};
+use crate::views::staff::jst_text;
+
+/// Query of an edit page: the saved flag after a PRG save.
+#[derive(Deserialize)]
+pub struct SavedQuery {
+    /// Present as "?saved=1" after a successful save.
+    pub saved: Option<String>,
+}
+
+// --- Shop profile ---
+
+/// Builds the profile form view from explicit values.
+fn profile_template(
+    staff: &StaffIdentity,
+    saved: bool,
+    shop_name: String,
+    phone: String,
+    address: String,
+    opening_hours: String,
+    errors: Vec<FieldError>,
+) -> ShopSettingsTemplate {
+    ShopSettingsTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "shop",
+        saved,
+        shop_name,
+        phone,
+        address,
+        opening_hours,
+        errors,
+    }
+}
+
+/// The shop-profile settings page.
+pub async fn shop_page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<SavedQuery>,
+) -> Response {
+    let profile = match cms_repository::get_profile(&pool).await {
+        Ok(profile) => profile,
+        Err(e) => return super::server_error("shop profile load failed", &e),
+    };
+    render(profile_template(
+        &staff,
+        query.saved.is_some(),
+        profile.shop_name,
+        profile.phone,
+        profile.address,
+        profile.opening_hours,
+        Vec::new(),
+    ))
+}
+
+/// Saves the shop profile, back to its own page.
+pub async fn shop_save(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<ShopProfileForm>,
+) -> Response {
+    match cms_admin::save_profile(&pool, &form, staff.id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "shop_profile.update",
+                Some("shop_profile"),
+                Some(1),
+                Some(form.shop_name.trim()),
+            )
+            .await;
+            Redirect::to("/admin/content/shop?saved=1").into_response()
+        }
+        Err(AppError::Validation(errors)) => render(profile_template(
+            &staff,
+            false,
+            form.shop_name,
+            form.phone,
+            form.address,
+            form.opening_hours,
+            errors,
+        )),
+        Err(e) => super::server_error("shop profile save failed", &e),
+    }
+}
+
+// --- Notices ---
+
+/// The notice list.
+pub async fn notices_list(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    let notices = match cms_repository::list_notices(&pool).await {
+        Ok(notices) => notices,
+        Err(e) => return super::server_error("notice list load failed", &e),
+    };
+    let rows = notices
+        .into_iter()
+        .map(|notice| NoticeRow {
+            id: notice.id,
+            title: if notice.title.is_empty() {
+                "(no title)".to_string()
+            } else {
+                notice.title
+            },
+            body: notice.body,
+            state_label: if notice.is_published {
+                "Published"
+            } else {
+                "Hidden"
+            }
+            .to_string(),
+            state_class: if notice.is_published {
+                "notice-visible"
+            } else {
+                "notice-hidden"
+            },
+            display_order: notice.display_order,
+            updated_text: jst_text(notice.updated_at),
+        })
+        .collect();
+    render(NoticeListTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name,
+        nav: "notices",
+        rows,
+    })
+}
+
+/// Builds the notice form view from explicit values.
+#[allow(clippy::too_many_arguments)]
+fn notice_template(
+    staff: &StaffIdentity,
+    heading: &str,
+    action: String,
+    saved: bool,
+    title: String,
+    body: String,
+    title_en: String,
+    body_en: String,
+    display_order: String,
+    is_published: bool,
+    delete_action: Option<String>,
+    errors: Vec<FieldError>,
+) -> NoticeEditTemplate {
+    NoticeEditTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "notices",
+        heading: heading.to_string(),
+        action,
+        saved,
+        title,
+        body,
+        title_en,
+        body_en,
+        display_order,
+        is_published,
+        delete_action,
+        errors,
+    }
+}
+
+/// The blank notice form. New notices start published.
+pub async fn notice_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
+    render(notice_template(
+        &staff,
+        "New Notice",
+        "/admin/content/notices".to_string(),
+        false,
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        "0".to_string(),
+        true,
+        None,
+        Vec::new(),
+    ))
+}
+
+/// Creates one notice, then lands on its edit page.
+pub async fn notice_create(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<NoticeForm>,
+) -> Response {
+    match cms_admin::create_notice(&pool, &form, staff.id).await {
+        Ok(id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "notice.create",
+                Some("notice"),
+                Some(id),
+                Some(form.title.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/content/notices/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Validation(errors)) => render(notice_template(
+            &staff,
+            "New Notice",
+            "/admin/content/notices".to_string(),
+            false,
+            form.title,
+            form.body,
+            form.title_en,
+            form.body_en,
+            form.display_order,
+            form.is_published.is_some(),
+            None,
+            errors,
+        )),
+        Err(e) => super::server_error("notice create failed", &e),
+    }
+}
+
+/// The edit form for one notice.
+pub async fn notice_edit_page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Query(query): Query<SavedQuery>,
+) -> Response {
+    let notice = match cms_repository::find_notice(&pool, id).await {
+        Ok(Some(notice)) => notice,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("notice load failed", &e),
+    };
+    render(notice_template(
+        &staff,
+        "Edit Notice",
+        format!("/admin/content/notices/{id}"),
+        query.saved.is_some(),
+        notice.title,
+        notice.body,
+        notice.title_en.unwrap_or_default(),
+        notice.body_en.unwrap_or_default(),
+        notice.display_order.to_string(),
+        notice.is_published,
+        Some(format!("/admin/content/notices/{id}/delete")),
+        Vec::new(),
+    ))
+}
+
+/// Saves one notice, back to its own edit page.
+pub async fn notice_update(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<NoticeForm>,
+) -> Response {
+    match cms_admin::update_notice(&pool, id, &form, staff.id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "notice.update",
+                Some("notice"),
+                Some(id),
+                Some(form.title.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/content/notices/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Validation(errors)) => render(notice_template(
+            &staff,
+            "Edit Notice",
+            format!("/admin/content/notices/{id}"),
+            false,
+            form.title,
+            form.body,
+            form.title_en,
+            form.body_en,
+            form.display_order,
+            form.is_published.is_some(),
+            Some(format!("/admin/content/notices/{id}/delete")),
+            errors,
+        )),
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("notice update failed", &e),
+    }
+}
+
+/// Deletes one notice, back to the list.
+pub async fn notice_delete(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    let notice = match cms_repository::find_notice(&pool, id).await {
+        Ok(Some(notice)) => notice,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("notice load failed", &e),
+    };
+    if let Err(e) = cms_repository::delete_notice(&pool, id).await {
+        return super::server_error("notice delete failed", &e);
+    }
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "notice.delete",
+        Some("notice"),
+        Some(id),
+        Some(&notice.title),
+    )
+    .await;
+    Redirect::to("/admin/content/notices").into_response()
+}
+
+// --- Content pages ---
+
+/// The content-page list.
+pub async fn pages_list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
+    let pages = match cms_repository::list_pages(&pool).await {
+        Ok(pages) => pages,
+        Err(e) => return super::server_error("content page list load failed", &e),
+    };
+    let rows = pages
+        .into_iter()
+        .map(|page| ContentPageRow {
+            id: page.id,
+            title: page.title,
+            url_path: format!("/info/{}", page.slug),
+            state_label: if page.is_published {
+                "Published"
+            } else {
+                "Draft"
+            }
+            .to_string(),
+            state_class: if page.is_published {
+                "status-public"
+            } else {
+                "status-draft"
+            },
+            updated_text: jst_text(page.updated_at),
+        })
+        .collect();
+    render(ContentPageListTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name,
+        nav: "pages",
+        rows,
+    })
+}
+
+/// Builds the content-page form view from explicit values.
+#[allow(clippy::too_many_arguments)]
+fn page_template(
+    staff: &StaffIdentity,
+    heading: &str,
+    action: String,
+    saved: bool,
+    slug: String,
+    title: String,
+    title_en: String,
+    body: String,
+    body_en: String,
+    is_published: bool,
+    delete_action: Option<String>,
+    errors: Vec<FieldError>,
+) -> ContentPageEditTemplate {
+    ContentPageEditTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "pages",
+        heading: heading.to_string(),
+        action,
+        saved,
+        slug,
+        title,
+        title_en,
+        body,
+        body_en,
+        is_published,
+        delete_action,
+        errors,
+    }
+}
+
+/// The blank content-page form. New pages start as drafts.
+pub async fn page_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
+    render(page_template(
+        &staff,
+        "New Page",
+        "/admin/content/pages".to_string(),
+        false,
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        false,
+        None,
+        Vec::new(),
+    ))
+}
+
+/// Creates one content page, then lands on its edit page.
+pub async fn page_create(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<PageForm>,
+) -> Response {
+    match cms_admin::create_page(&pool, &form, staff.id).await {
+        Ok(id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "content_page.create",
+                Some("content_page"),
+                Some(id),
+                Some(form.slug.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/content/pages/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Validation(errors)) => render(page_template(
+            &staff,
+            "New Page",
+            "/admin/content/pages".to_string(),
+            false,
+            form.slug,
+            form.title,
+            form.title_en,
+            form.body,
+            form.body_en,
+            form.is_published.is_some(),
+            None,
+            errors,
+        )),
+        Err(e) => super::server_error("content page create failed", &e),
+    }
+}
+
+/// The edit form for one content page.
+pub async fn page_edit_page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Query(query): Query<SavedQuery>,
+) -> Response {
+    let page = match cms_repository::find_page(&pool, id).await {
+        Ok(Some(page)) => page,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("content page load failed", &e),
+    };
+    render(page_template(
+        &staff,
+        "Edit Page",
+        format!("/admin/content/pages/{id}"),
+        query.saved.is_some(),
+        page.slug,
+        page.title,
+        page.title_en.unwrap_or_default(),
+        page.body,
+        page.body_en.unwrap_or_default(),
+        page.is_published,
+        Some(format!("/admin/content/pages/{id}/delete")),
+        Vec::new(),
+    ))
+}
+
+/// Saves one content page, back to its own edit page.
+pub async fn page_update(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<PageForm>,
+) -> Response {
+    match cms_admin::update_page(&pool, id, &form, staff.id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "content_page.update",
+                Some("content_page"),
+                Some(id),
+                Some(form.slug.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/content/pages/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::Validation(errors)) => render(page_template(
+            &staff,
+            "Edit Page",
+            format!("/admin/content/pages/{id}"),
+            false,
+            form.slug,
+            form.title,
+            form.title_en,
+            form.body,
+            form.body_en,
+            form.is_published.is_some(),
+            Some(format!("/admin/content/pages/{id}/delete")),
+            errors,
+        )),
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("content page update failed", &e),
+    }
+}
+
+/// Deletes one content page, back to the list.
+pub async fn page_delete(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    let page = match cms_repository::find_page(&pool, id).await {
+        Ok(Some(page)) => page,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("content page load failed", &e),
+    };
+    if let Err(e) = cms_repository::delete_page(&pool, id).await {
+        return super::server_error("content page delete failed", &e);
+    }
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "content_page.delete",
+        Some("content_page"),
+        Some(id),
+        Some(&page.slug),
+    )
+    .await;
+    Redirect::to("/admin/content/pages").into_response()
+}

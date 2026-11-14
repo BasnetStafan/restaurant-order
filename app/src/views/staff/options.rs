@@ -1,0 +1,139 @@
+//! Template structs for the staff option screens
+//! (Phase D): the registry list, the registry group
+//! editor, and an item's attachment page.
+
+use askama::Template;
+
+use crate::validation::FieldError;
+
+/// One row of the registry list.
+pub struct RegistryRow {
+    /// Group ID (edit link target).
+    pub id: i64,
+    /// Registered name.
+    pub name: String,
+    /// English name, or "-" when unset.
+    pub name_en: String,
+    /// Its values, summarised ("普通 ±0 · 大盛り +￥100").
+    pub values_summary: String,
+    /// How many items the group is attached to.
+    pub attachment_count: i64,
+    /// Last update, as JST wall-clock text.
+    pub updated_text: String,
+}
+
+/// The option registry list (/admin/options).
+#[derive(Template)]
+#[template(path = "staff/pages/options.html")]
+pub struct OptionRegistryTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// All registered groups, in name order.
+    pub rows: Vec<RegistryRow>,
+    /// A refusal message (deleting an attached group).
+    pub message: Option<String>,
+}
+
+/// One value row on the group editor.
+pub struct ValueView {
+    /// Value ID (delete form target).
+    pub id: i64,
+    /// Registered name.
+    pub name: String,
+    /// English name, or "-" when unset.
+    pub name_en: String,
+    /// Price-delta text, e.g. "+￥100" or "±0".
+    pub delta_text: String,
+    /// Display order.
+    pub display_order: i32,
+    /// "Active" or "Inactive".
+    pub status_label: String,
+}
+
+/// The registry group create/edit form. On the edit page
+/// it also carries the group's values and the add-value
+/// form (group_id set); on the new page it is the bare
+/// form (group_id None).
+#[derive(Template)]
+#[template(path = "staff/pages/option_edit.html")]
+pub struct OptionGroupEditTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// Page heading: "New Option Group" or "Edit Option Group".
+    pub heading: String,
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Name field value.
+    pub name: String,
+    /// English name field value.
+    pub name_en: String,
+    /// The group being edited; None when creating.
+    pub group_id: Option<i64>,
+    /// The group's values (edit page only).
+    pub values: Vec<ValueView>,
+    /// A refusal message (guard outcomes), when any.
+    pub message: Option<String>,
+    /// The delete form target on the edit page; None when
+    /// creating.
+    pub delete_action: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+}
+
+/// One attached group on an item's options page.
+pub struct AttachedView {
+    /// Group ID (form targets).
+    pub group_id: i64,
+    /// Registered name.
+    pub name: String,
+    /// English name, or "-" when unset.
+    pub name_en: String,
+    /// The group's values, summarised for the row.
+    pub values_summary: String,
+    /// Display order on this item.
+    pub display_order: i32,
+}
+
+/// One unattached group in the attach picker.
+pub struct PickerView {
+    /// Group ID (submitted value).
+    pub id: i64,
+    /// Picker label: name plus a value hint.
+    pub label: String,
+}
+
+/// An item's options page (Phase D): the attached groups
+/// with their order, plus the attach picker. Groups and
+/// values themselves are edited in the registry.
+#[derive(Template)]
+#[template(path = "staff/pages/item_options.html")]
+pub struct ItemOptionsTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The item being edited.
+    pub item_id: i64,
+    /// The item's registered name (page heading context).
+    pub item_name: String,
+    /// The attached groups, in display order.
+    pub attached: Vec<AttachedView>,
+    /// The registry groups not yet attached (the picker).
+    pub available: Vec<PickerView>,
+    /// A refusal message (guard outcomes), when any.
+    pub message: Option<String>,
+    /// Validation errors from the last attempt.
+    pub errors: Vec<FieldError>,
+}

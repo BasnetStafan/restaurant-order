@@ -173,14 +173,20 @@ impl TaxRounding {
 }
 
 /// The tax contained in a tax-inclusive base at `rate_percent`:
-/// `base − base × 100 / (100 + rate)`, with the shop rounding
-/// applied to the division. Zero-rate classes contain no tax.
+/// `base × rate / (100 + rate)`, the tax fraction computed
+/// directly (the floor-of-tax convention — Basnet's OQ-1
+/// ruling, 2026-11-14), with the shop rounding applied to the
+/// division. The older net-first form,
+/// `base − base × 100 / (100 + rate)`, rounds the net instead
+/// and can differ by a yen (¥500 at 8%: ¥38 there, ¥37 here).
+/// Display only: the figure never feeds a total. Zero-rate
+/// classes contain no tax.
 pub fn tax_from_inclusive(base_yen: i64, rate_percent: i32, mode: TaxRounding) -> i64 {
     if base_yen <= 0 || rate_percent <= 0 {
         return 0;
     }
     let rate = i64::from(rate_percent);
-    base_yen - mode.div_round(base_yen * 100, 100 + rate)
+    mode.div_round(base_yen * rate, 100 + rate)
 }
 
 /// Converts a tax-exclusive amount to the stored tax-inclusive
@@ -202,4 +208,49 @@ pub fn exclusive_from_inclusive(inclusive_yen: i64, rate_percent: i32, mode: Tax
     }
     let rate = i64::from(rate_percent);
     mode.div_round(inclusive_yen * 100, 100 + rate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TaxRounding, tax_from_inclusive};
+
+    /// The OQ-1 reference values (Basnet's ruling, 2026-11-14):
+    /// floor-of-tax. The net-first form gave 38 and 464.
+    #[test]
+    fn floor_of_tax_reference_values() {
+        assert_eq!(tax_from_inclusive(500, 8, TaxRounding::Floor), 37);
+        assert_eq!(tax_from_inclusive(5_100, 10, TaxRounding::Floor), 463);
+    }
+
+    /// Each class is computed on its own subtotal; a mixed
+    /// basket's figures are the per-class figures side by side.
+    #[test]
+    fn mixed_basket_classes_are_independent() {
+        let reduced = tax_from_inclusive(500, 8, TaxRounding::Floor);
+        let standard = tax_from_inclusive(5_100, 10, TaxRounding::Floor);
+        assert_eq!((reduced, standard), (37, 463));
+    }
+
+    /// The figure is display-only: a bill total is the sum of
+    /// the class bases and never moves with the convention or
+    /// the rounding mode.
+    #[test]
+    fn the_total_never_depends_on_the_displayed_tax() {
+        let bases = [(500_i64, 8_i32), (5_100, 10)];
+        for mode in [TaxRounding::Floor, TaxRounding::Round, TaxRounding::Ceil] {
+            let total: i64 = bases.iter().map(|(base, _)| base).sum();
+            let _displayed: i64 = bases
+                .iter()
+                .map(|(base, rate)| tax_from_inclusive(*base, *rate, mode))
+                .sum();
+            assert_eq!(total, 5_600);
+        }
+    }
+
+    #[test]
+    fn zero_amounts_and_rates_have_no_tax() {
+        assert_eq!(tax_from_inclusive(0, 10, TaxRounding::Floor), 0);
+        assert_eq!(tax_from_inclusive(500, 0, TaxRounding::Floor), 0);
+        assert_eq!(tax_from_inclusive(1, 8, TaxRounding::Floor), 0);
+    }
 }

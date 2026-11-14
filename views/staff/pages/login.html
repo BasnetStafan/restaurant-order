@@ -3,27 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Staff Login - Restaurant Order</title>
+<title>Log in | RESTAURANT ORDER Admin</title>
 <link rel="icon" href="/assets/images/favicon.svg">
-<link rel="stylesheet" href="/assets/css/design.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
-<script src="/assets/js/app.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
-<body>
-<main class="admin-login">
-  <h1 class="admin-h1">Staff Login</h1>
-  {% if let Some(message) = error %}
-  <p class="form-error">{{ message }}</p>
-  {% endif %}
-  <form method="post" action="/staff/login">
-    <label>Email
-      <input type="email" name="email" autocomplete="username">
-    </label>
-    <label>Password
-      <input type="password" name="password" autocomplete="current-password">
-    </label>
-    <button type="submit" class="primary-button">Log in</button>
-  </form>
+<body class="admin-body">
+<main class="admin-bare">
+    <div class="admin-card">
+        <p class="admin-login-brand">RESTAURANT ORDER<span>Admin</span></p>
+        <h1 class="admin-login-title">Log in</h1>
+        {% if let Some(message) = error %}
+        <p class="form-error" role="alert">{{ message }}</p>
+        {% endif %}
+        <form method="post" action="/admin" class="admin-login-form">
+            <label>Email <span class="badge-required">Required</span>
+                <input type="email" name="email" value="" autocomplete="username" aria-required="true">
+            </label>
+            <label>Password <span class="badge-required">Required</span>
+                <input type="password" name="password" value="" autocomplete="current-password" aria-required="true">
+            </label>
+            <button type="submit" class="primary-button">Log in</button>
+        </form>
+    </div>
 </main>
 </body>
 </html>

@@ -109,6 +109,45 @@ pub struct Config {
     pub app_role: AppRole,
     /// How yen amounts are displayed, either "￥" or "円".
     pub yen_symbol: String,
+    /// The shop name printed at the top of tickets and
+    /// receipts.
+    #[serde(default = "default_shop_name")]
+    pub shop_name: String,
+    /// A one-line notice shown as a band on the customer
+    /// menu pages (the restaurant form of the EC store's
+    /// announcement band): opening hours, a seasonal note,
+    /// a closure. Empty hides the band.
+    #[serde(default)]
+    pub customer_notice: String,
+    /// Kitchen printer host (ESC/POS over raw TCP).
+    #[serde(default = "default_printer_host")]
+    pub kitchen_printer_host: String,
+    /// Counter (receipt) printer host.
+    #[serde(default = "default_printer_host")]
+    pub counter_printer_host: String,
+    /// Raw TCP port both printers listen on.
+    #[serde(default = "default_printer_port")]
+    pub printer_port: u16,
+    /// KOMOJU secret key (Session 5, payments). A secret: it
+    /// comes from the KOMOJU_SECRET_KEY environment variable
+    /// at load, never from config.toml.
+    #[serde(skip)]
+    pub komoju_secret_key: Option<String>,
+    /// KOMOJU public key (KOMOJU_PUBLIC_KEY).
+    #[serde(skip)]
+    pub komoju_public_key: Option<String>,
+    /// KOMOJU webhook signing secret (KOMOJU_WEBHOOK_SECRET).
+    #[serde(skip)]
+    pub komoju_webhook_secret: Option<String>,
+    /// KOMOJU API base URL override (tests / staging); the
+    /// production default applies when absent.
+    #[serde(default)]
+    pub komoju_api_base_url: Option<String>,
+    /// The public base URL of this app (no trailing slash),
+    /// used to build payment return URLs. In the shop this is
+    /// the LAN address phones reach; in dev, localhost.
+    #[serde(default = "default_public_base_url")]
+    pub public_base_url: String,
     /// Port the HTTP server listens on.
     pub port: u16,
     /// Database connection settings, without any password.
@@ -169,6 +208,14 @@ pub struct Config {
     /// privileged surface.
     #[serde(default = "default_staff_session_ttl")]
     pub staff_session_ttl: String,
+    /// How long a customer phone session may sit idle before
+    /// it expires, in the same duration form (for example
+    /// "12h"; sliding). A phone at a table keeps its table
+    /// binding and language choice for the sitting; far longer
+    /// than the staff span, because the phone is not a
+    /// privileged surface.
+    #[serde(default = "default_customer_session_ttl")]
+    pub customer_session_ttl: String,
     /// How often the expired-session cleanup deletes
     /// session rows past their expiry, in the same
     /// duration form (for example "20m"). The lifetimes
@@ -210,6 +257,30 @@ fn default_staff_session_ttl() -> String {
 /// Returns the default expired-session cleanup interval:
 /// twenty minutes, so a dead session's row never lingers
 /// long in the store's largest table.
+/// Returns the default customer session idle lifetime: 12h.
+fn default_public_base_url() -> String {
+    "http://127.0.0.1:3200".to_string()
+}
+
+fn default_shop_name() -> String {
+    "レストラン".to_string()
+}
+
+/// Localhost: the dev default reaches a capture listener, and
+/// in the shop the server PC sits beside the printers — the
+/// real LAN addresses go into config.toml at deploy time.
+fn default_printer_host() -> String {
+    "127.0.0.1".to_string()
+}
+
+fn default_printer_port() -> u16 {
+    9100
+}
+
+fn default_customer_session_ttl() -> String {
+    "12h".to_string()
+}
+
 fn default_session_cleanup_interval() -> String {
     "20m".to_string()
 }
@@ -245,10 +316,43 @@ impl Config {
         parse_ttl(&self.staff_session_ttl).expect("staff_session_ttl validated at load")
     }
 
+    /// The customer session idle lifetime as a duration,
+    /// parsed from `customer_session_ttl`. Same load-time
+    /// validation guarantee as the staff lifetime.
+    pub fn customer_session_ttl_duration(&self) -> std::time::Duration {
+        parse_ttl(&self.customer_session_ttl).expect("customer_session_ttl validated at load")
+    }
+
     /// The expired-session cleanup interval as a
     /// duration, parsed from `session_cleanup_interval`.
     /// Same load-time validation guarantee as the
     /// session lifetimes.
+    /// The TCP endpoint for a print target ("kitchen" or
+    /// "counter"): (host, port) from the printer fields.
+    /// Whether the KOMOJU keys for hosted payments are all
+    /// present (Session 5). Absent keys disable the prepay
+    /// choice and the payment endpoints answer 404-ish
+    /// refusals rather than half-working flows.
+    pub fn komoju_configured(&self) -> bool {
+        self.komoju_secret_key.is_some() && self.komoju_webhook_secret.is_some()
+    }
+
+    /// The KOMOJU API base URL (no trailing slash).
+    pub fn komoju_api_base_url(&self) -> String {
+        self.komoju_api_base_url
+            .clone()
+            .unwrap_or_else(|| "https://komoju.com".to_string())
+    }
+
+    pub fn printer_endpoint(&self, target: &str) -> (String, u16) {
+        let host = if target == "counter" {
+            self.counter_printer_host.clone()
+        } else {
+            self.kitchen_printer_host.clone()
+        };
+        (host, self.printer_port)
+    }
+
     pub fn session_cleanup_interval_duration(&self) -> std::time::Duration {
         parse_ttl(&self.session_cleanup_interval)
             .expect("session_cleanup_interval validated at load")
@@ -294,6 +398,7 @@ impl Config {
         }
         for (key, value) in [
             ("staff_session_ttl", &self.staff_session_ttl),
+            ("customer_session_ttl", &self.customer_session_ttl),
             ("session_cleanup_interval", &self.session_cleanup_interval),
         ] {
             if parse_ttl(value).is_none() {
@@ -376,6 +481,10 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         panic!("Invalid configuration");
     });
 
+    let mut config = config;
+    config.komoju_secret_key = non_empty_env("KOMOJU_SECRET_KEY");
+    config.komoju_public_key = non_empty_env("KOMOJU_PUBLIC_KEY");
+    config.komoju_webhook_secret = non_empty_env("KOMOJU_WEBHOOK_SECRET");
     config.validate();
     eprintln!("Loaded configuration from {}", config_path.display());
     config

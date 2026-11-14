@@ -1,0 +1,9 @@
+{% extends "customer/layouts/takeout.html" %}
+{% block title %}{{ t.order_placed_title }}{% endblock %}
+{% block content %}
+<h1 class="customer-h1">{{ t.order_placed_title }}</h1>
+<p>{{ t.pickup_number }}</p>
+<p class="pickup-number">{{ pickup_number }}</p>
+<p>{{ t.done_note }}</p>
+<p>{{ t.done_status_before }}<a href="/takeout/status">{{ t.status_title }}</a>{{ t.done_status_after }}</p>
+{% endblock %}

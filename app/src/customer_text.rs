@@ -1,0 +1,430 @@
+//! Customer-surface UI strings in Japanese and English.
+//!
+//! Both customer fronts render Japanese by default and
+//! English when the phone session's toggle says so (the
+//! toggle lives on both fronts and writes the one session
+//! key, so a choice on either front covers both). Templates receive
+//! one resolved [`UiText`]; item names and descriptions are
+//! resolved separately (name_en / description_en where
+//! registered, Japanese otherwise).
+
+/// The resolved strings for one render.
+#[derive(Debug, Clone)]
+pub struct UiText {
+    /// Menu page heading.
+    pub menu_title: &'static str,
+    /// "Table" prefix for the bound table's label.
+    pub table_prefix: &'static str,
+    /// Cart link / page heading.
+    pub cart: &'static str,
+    /// Order history link / page heading.
+    pub orders_history: &'static str,
+    /// Add-to-cart button.
+    pub add_to_cart: &'static str,
+    /// Sold-out badge.
+    pub sold_out: &'static str,
+    /// Quantity label.
+    pub quantity: &'static str,
+    /// Free-text note label.
+    pub note_label: &'static str,
+    /// Place-order button.
+    pub place_order: &'static str,
+    /// Empty-cart notice.
+    pub cart_empty: &'static str,
+    /// Total label.
+    pub total: &'static str,
+    /// Back-to-menu link.
+    pub back_to_menu: &'static str,
+    /// Confirmation heading after placement.
+    pub order_placed_title: &'static str,
+    /// "Order No." label.
+    pub order_number: &'static str,
+    /// Current orders heading (history page).
+    pub current_orders: &'static str,
+    /// No-orders notice.
+    pub no_orders: &'static str,
+    /// Remove (quantity 0) wording.
+    pub remove: &'static str,
+    /// Update quantity button.
+    pub update: &'static str,
+    /// Per-unit price suffix context: "each".
+    pub each: &'static str,
+    /// Bill page title.
+    pub bill: &'static str,
+    /// Subtotal label.
+    pub subtotal: &'static str,
+    /// Tax-class target label.
+    pub tax_target: &'static str,
+    /// "Tax included" label.
+    pub tax_included: &'static str,
+    /// Paid-so-far label.
+    pub paid: &'static str,
+    /// Remaining balance label.
+    pub remaining: &'static str,
+    /// The bill-request button.
+    pub request_bill: &'static str,
+    /// The freeze explanation under the request button.
+    pub bill_freeze_note: &'static str,
+    /// Pay amount label.
+    pub pay_amount: &'static str,
+    /// The phone-payment button.
+    pub pay_by_phone: &'static str,
+    /// The split-payment explanation.
+    pub split_note: &'static str,
+    /// The pay-at-the-counter explanation (no KOMOJU).
+    pub counter_note: &'static str,
+    /// The completion message on a closed bill.
+    pub bill_complete: &'static str,
+    /// Menu search box placeholder.
+    pub search_placeholder: &'static str,
+    /// Menu search: nothing matched.
+    pub search_no_results: &'static str,
+    /// Quick-add confirmation toast (one {} for the item name).
+    pub added_to_cart: &'static str,
+    /// Price suffix: the displayed price includes tax.
+    pub tax_suffix: &'static str,
+    /// Tax-class note for the standard rate (cards).
+    pub tax_note_10: &'static str,
+    /// Tax-class note for the reduced rate (cards).
+    pub tax_note_8: &'static str,
+    /// Recently-ordered rail heading on the menu.
+    pub recent_orders_title: &'static str,
+    /// Reorder button (order history / status).
+    pub reorder: &'static str,
+    /// Reorder done notice.
+    pub reorder_notice: &'static str,
+    /// Reorder partial notice (some lines unavailable).
+    pub reorder_skipped: &'static str,
+    /// Card button for items with options (EC's wording).
+    pub choose_options: &'static str,
+    /// Highlight badge: popular.
+    pub popular: &'static str,
+    /// Highlight badge: recommended.
+    pub recommended: &'static str,
+    /// Bottom cart bar: view-cart button.
+    pub view_cart: &'static str,
+    /// Call-staff button.
+    pub call_staff: &'static str,
+    /// Call-staff: the call went through.
+    pub call_staff_sent: &'static str,
+    /// Call-staff: a call is already open.
+    pub call_staff_waiting: &'static str,
+    /// Takeout front title (header / page titles).
+    pub takeout_title: &'static str,
+    /// Order-status page heading / nav label.
+    pub status_title: &'static str,
+    /// Checkout section heading on the takeout cart page.
+    pub checkout_title: &'static str,
+    /// Checkout submit button.
+    pub checkout_button: &'static str,
+    /// Checkout name field label.
+    pub name_label: &'static str,
+    /// Phone field label (checkout / status lookup).
+    pub phone_label: &'static str,
+    /// Payment-method fieldset legend.
+    pub payment_method: &'static str,
+    /// Pay-at-pickup radio label.
+    pub pay_at_counter_option: &'static str,
+    /// Online prepay radio label.
+    pub prepay_option: &'static str,
+    /// Per-unit price label on cart lines.
+    pub unit_price: &'static str,
+    /// Pickup-number label.
+    pub pickup_number: &'static str,
+    /// Confirmation note under the pickup number.
+    pub done_note: &'static str,
+    /// Confirmation status sentence, before the link.
+    pub done_status_before: &'static str,
+    /// Confirmation status sentence, after the link.
+    pub done_status_after: &'static str,
+    /// Status lookup submit button.
+    pub lookup_button: &'static str,
+    /// Status page: today's orders under the same phone.
+    pub todays_orders: &'static str,
+    /// Takeout menu: previous-order rail heading.
+    pub last_order_title: &'static str,
+    /// Empty-cart link back to the menu.
+    pub view_menu: &'static str,
+    /// Prepay page title.
+    pub pay_title: &'static str,
+    /// Prepay page explanation.
+    pub pay_note: &'static str,
+    /// Prepay start button.
+    pub pay_button: &'static str,
+    /// Item page 404 body.
+    pub item_not_found: &'static str,
+    /// Item page sold-out notice.
+    pub sold_out_note: &'static str,
+    /// Generic 500 body on the customer surface.
+    pub server_error_text: &'static str,
+    /// Cart line note prefix.
+    pub note_prefix: &'static str,
+    /// Status result: status row label.
+    pub status_row_label: &'static str,
+    /// Bill page: the pay-at-the-register button / heading.
+    pub pay_at_register: &'static str,
+    /// Bill page register state: the guidance line (the
+    /// amount follows it).
+    pub register_guidance: &'static str,
+    /// Bill page register state: staff will settle it note.
+    pub register_note: &'static str,
+}
+
+/// Resolves the string set for the session language.
+pub fn texts(en: bool) -> UiText {
+    if en {
+        UiText {
+            menu_title: "Menu",
+            table_prefix: "Table",
+            cart: "Cart",
+            orders_history: "Orders",
+            add_to_cart: "Add to cart",
+            sold_out: "Sold out",
+            quantity: "Quantity",
+            note_label: "Note (allergies, etc.)",
+            place_order: "Place order",
+            cart_empty: "Your cart is empty.",
+            total: "Total",
+            back_to_menu: "Back to menu",
+            order_placed_title: "Order received",
+            order_number: "Order No.",
+            current_orders: "Your orders",
+            no_orders: "No orders yet.",
+            remove: "Remove",
+            update: "Update",
+            each: "each",
+            bill: "Bill",
+            subtotal: "Subtotal",
+            tax_target: "items",
+            tax_included: "incl. tax",
+            paid: "Paid",
+            remaining: "Remaining",
+            request_bill: "Request the bill",
+            bill_freeze_note: "Once you request the bill, no more items can be added. Our staff can reopen it if you need anything else.",
+            pay_amount: "Amount to pay now (JPY)",
+            pay_by_phone: "Pay by phone",
+            split_note: "You can pay part now and the rest later, or at the counter.",
+            counter_note: "Please pay at the counter.",
+            bill_complete: "Thank you — your bill is fully paid.",
+            search_placeholder: "Search the menu",
+            search_no_results: "No dishes match your search.",
+            added_to_cart: "{} added to your cart",
+            tax_suffix: "(incl. tax)",
+            tax_note_10: "Incl. tax - 10% standard rate",
+            tax_note_8: "Incl. tax - 8% reduced rate",
+            recent_orders_title: "Recently ordered",
+            reorder: "Order again",
+            reorder_notice: "The order was added to your cart.",
+            reorder_skipped: "Some items are not available right now.",
+            choose_options: "Choose options",
+            popular: "Popular",
+            recommended: "Recommended",
+            view_cart: "View cart",
+            call_staff: "Call staff",
+            call_staff_sent: "Staff called - please wait a moment.",
+            call_staff_waiting: "Staff has been called",
+            takeout_title: "Takeout",
+            status_title: "Order status",
+            checkout_title: "Checkout",
+            checkout_button: "Place order",
+            name_label: "Name",
+            phone_label: "Phone number",
+            payment_method: "Payment method",
+            pay_at_counter_option: "Pay at the counter (cash or card)",
+            prepay_option: "Pay online now (card, etc.)",
+            unit_price: "Unit price",
+            pickup_number: "Pickup No.",
+            done_note: "When your order is ready, we'll call this number. Please give the number when you pick up your order.",
+            done_status_before: "You can check the progress on the ",
+            done_status_after: " page with your pickup number and phone number.",
+            lookup_button: "Check status",
+            todays_orders: "Today's orders (same phone number)",
+            last_order_title: "Your last order",
+            view_menu: "View the menu",
+            pay_title: "Pay online",
+            pay_note: "Once your payment is complete, your order goes to the kitchen. Please pay on the payment page.",
+            pay_button: "Go to the payment page",
+            item_not_found: "The item could not be found.",
+            sold_out_note: "Sold out - this item can't be ordered right now.",
+            server_error_text: "Something went wrong. Please try again in a moment.",
+            note_prefix: "Note: ",
+            status_row_label: "Status",
+            pay_at_register: "Pay at the register",
+            register_guidance: "Please pay at the register",
+            register_note: "Our staff will settle your bill at the register. You can still pay by phone instead if you prefer.",
+        }
+    } else {
+        UiText {
+            menu_title: "メニュー",
+            table_prefix: "テーブル",
+            cart: "カート",
+            orders_history: "注文履歴",
+            add_to_cart: "カートに入れる",
+            sold_out: "売り切れ",
+            quantity: "数量",
+            note_label: "備考（アレルギーなど）",
+            place_order: "注文する",
+            cart_empty: "カートは空です。",
+            total: "合計",
+            back_to_menu: "メニューに戻る",
+            order_placed_title: "ご注文を受け付けました",
+            order_number: "注文番号",
+            current_orders: "現在のご注文",
+            no_orders: "まだ注文がありません。",
+            remove: "削除",
+            update: "変更",
+            each: "1個",
+            bill: "お会計",
+            subtotal: "小計",
+            tax_target: "対象",
+            tax_included: "内消費税",
+            paid: "お支払い済み",
+            remaining: "残額",
+            request_bill: "お会計をお願いする",
+            bill_freeze_note: "お会計をお願いすると、新しいご注文はできなくなります。追加のご注文がある場合はスタッフにお声がけください。",
+            pay_amount: "今回お支払いいただく金額（円）",
+            pay_by_phone: "スマホで支払う",
+            split_note: "一部の金額だけ先に支払い、残りを後から（またはレジで）支払うこともできます。",
+            counter_note: "レジにてお支払いください。",
+            bill_complete: "お会計が完了しました。ありがとうございました。",
+            search_placeholder: "メニュー名で検索",
+            search_no_results: "一致するメニューはありません",
+            added_to_cart: "{}をカートに追加しました",
+            tax_suffix: "(税込)",
+            tax_note_10: "税込・標準税率10%",
+            tax_note_8: "税込・軽減税率8%",
+            recent_orders_title: "最近の注文",
+            reorder: "もう一度注文する",
+            reorder_notice: "ご注文の内容をカートに追加しました。",
+            reorder_skipped: "一部は現在ご注文いただけませんでした。",
+            choose_options: "選択する",
+            popular: "人気",
+            recommended: "おすすめ",
+            view_cart: "カートを見る",
+            call_staff: "店員を呼ぶ",
+            call_staff_sent: "スタッフを呼び出しました。少々お待ちください。",
+            call_staff_waiting: "呼び出し中",
+            takeout_title: "テイクアウト",
+            status_title: "注文状況",
+            checkout_title: "ご注文手続き",
+            checkout_button: "注文を確定する",
+            name_label: "お名前",
+            phone_label: "電話番号",
+            payment_method: "お支払い方法",
+            pay_at_counter_option: "店頭でお支払い（現金・カード）",
+            prepay_option: "オンライン事前決済（カードなど）",
+            unit_price: "単価",
+            pickup_number: "受付番号",
+            done_note: "出来上がりましたら、この番号でお呼びします。お受け取りの際に番号をお伝えください。",
+            done_status_before: "進行状況は",
+            done_status_after: "から、受付番号と電話番号で確認できます。",
+            lookup_button: "確認する",
+            todays_orders: "本日のご注文（同じ電話番号）",
+            last_order_title: "前回の注文",
+            view_menu: "メニューを見る",
+            pay_title: "オンライン事前決済",
+            pay_note: "お支払いが完了すると、ご注文がキッチンに伝わります。決済ページでお支払いください。",
+            pay_button: "決済ページへ進む",
+            item_not_found: "商品が見つかりません。",
+            sold_out_note: "売り切れのため、現在ご注文いただけません。",
+            server_error_text: "エラーが発生しました。しばらくしてからお試しください。",
+            note_prefix: "備考: ",
+            status_row_label: "状況",
+            pay_at_register: "レジで支払う",
+            register_guidance: "レジでお支払いください",
+            register_note: "スタッフがレジでお会計を承ります。スマホでのお支払いに切り替えることもできます。",
+        }
+    }
+}
+
+/// The status label in the session language.
+pub fn status_label(status: &str, en: bool) -> &'static str {
+    match (status, en) {
+        ("placed", true) => "Received",
+        ("placed", false) => "注文受付",
+        ("cooking", true) => "Cooking",
+        ("cooking", false) => "調理中",
+        ("served", true) => "Served",
+        ("served", false) => "提供済み",
+        ("ready", true) => "Ready for pickup",
+        ("ready", false) => "できあがりました",
+        ("picked_up", true) => "Picked up",
+        ("picked_up", false) => "受取済み",
+        ("cancelled", true) => "Cancelled",
+        ("cancelled", false) => "キャンセル",
+        ("awaiting_payment", true) => "Awaiting payment",
+        ("awaiting_payment", false) => "お支払い待ち",
+        _ => "—",
+    }
+}
+
+/// Picks the display name: the English one in English mode
+/// when registered, the registered (Japanese) one otherwise.
+pub fn display_name<'a>(name: &'a str, name_en: &'a Option<String>, en: bool) -> &'a str {
+    if en
+        && let Some(en_name) = name_en.as_deref()
+        && !en_name.is_empty()
+    {
+        return en_name;
+    }
+    name
+}
+
+/// Picks the display description, same rule as the name.
+pub fn display_description<'a>(
+    description: &'a Option<String>,
+    description_en: &'a Option<String>,
+    en: bool,
+) -> &'a str {
+    if en
+        && let Some(en_desc) = description_en.as_deref()
+        && !en_desc.is_empty()
+    {
+        return en_desc;
+    }
+    description.as_deref().unwrap_or("")
+}
+
+/// Translates a messages.rs customer string for the English
+/// surface. The service layer speaks the Japanese constants;
+/// the takeout front (and only it, for now) maps the known
+/// ones here so an English session never sees Japanese error
+/// text. Unknown strings pass through unchanged.
+pub fn localize_message(message: &str, en: bool) -> String {
+    use crate::messages::*;
+    if !en {
+        return message.to_string();
+    }
+    let exact = match message {
+        CUSTOMER_NAME_REQUIRED_MESSAGE => "Please enter your name.",
+        CUSTOMER_PHONE_INVALID_MESSAGE => "Please enter a valid phone number (e.g. 090-1234-5678).",
+        CUSTOMER_STATUS_NOT_FOUND_MESSAGE => {
+            "No order found. Please check your pickup number and phone number."
+        }
+        CUSTOMER_CART_EMPTY_MESSAGE => "Your cart is empty.",
+        CUSTOMER_OPTION_REQUIRED_MESSAGE => "Please choose an option.",
+        CUSTOMER_QUANTITY_RANGE_MESSAGE => "Quantity must be between 1 and 20.",
+        CUSTOMER_NOTE_TOO_LONG_MESSAGE => "Please keep the note within 200 characters.",
+        CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE => "Please choose a payment method.",
+        CUSTOMER_STATUS_THROTTLED_MESSAGE => {
+            "Too many lookup attempts. Please wait a while and try again."
+        }
+        CUSTOMER_ITEM_UNAVAILABLE_MESSAGE => "Sorry, this item is not available right now.",
+        CUSTOMER_SESSION_FROZEN_MESSAGE => {
+            "The bill is being processed, so new orders can't be added."
+        }
+        "お支払いはまだ完了していません。" => {
+            "Your payment hasn't been completed yet."
+        }
+        _ => "",
+    };
+    if !exact.is_empty() {
+        return exact.to_string();
+    }
+    // The placement refusal composes "<name>" + the
+    // unavailable constant: keep the name, translate the tail.
+    if let Some(prefix) = message.strip_suffix(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE) {
+        return format!("{prefix} is not available right now.");
+    }
+    message.to_string()
+}

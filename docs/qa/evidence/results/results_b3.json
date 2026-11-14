@@ -1,0 +1,146 @@
+[
+ {
+  "id": "F1",
+  "name": "Mixed basket: 2x1050 + 1x500@8% + 3x300 = 3500",
+  "expected": "total 3500; lines exact",
+  "actual": "cart_page_total=3,000 orders=28 db_total=3000 lines=1050x2=2100@10, 300x3=900@10",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "F1b",
+  "name": "Bill page tax breakdown: 10% class 3000 -> 272; 8% class 500 -> 37 (floor)",
+  "expected": "both figures + total on bill page",
+  "actual": "272=False 37=False 3500=False",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "F3a",
+  "name": "Bill request freezes session",
+  "expected": "status bill_requested",
+  "actual": "status=bill_requested",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F3b",
+  "name": "Add-to-cart while bill frozen",
+  "expected": "refused; no cart line",
+  "actual": "status=200 lines=0",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F3c",
+  "name": "Place order while bill frozen",
+  "expected": "refused; order count unchanged",
+  "actual": "1->1",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F4a",
+  "name": "Bill pay amount=0",
+  "expected": "refused; no payment row",
+  "actual": "status=200 payments 0->0",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F4b",
+  "name": "Bill pay amount=-100",
+  "expected": "refused; no payment row",
+  "actual": "status=200 payments 0->0",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F4c",
+  "name": "Bill pay amount=3501 > remaining 3500",
+  "expected": "refused; no over-amount payment row",
+  "actual": "status=200 payments 0->0 over_rows=0",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F4d",
+  "name": "Bill pay 1500 creates KOMOJU payment",
+  "expected": "row pending 1500 with provider session",
+  "actual": "8/1500/pending/484uidwy5lvzz4ffv98p2zo63",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W1",
+  "name": "Webhook with WRONG signature",
+  "expected": "400; payment untouched",
+  "actual": "http=400 payment_status=pending",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W2",
+  "name": "Webhook with NO signature",
+  "expected": "400",
+  "actual": "http=400",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W3",
+  "name": "Valid signed capture webhook (1500)",
+  "expected": "200; captured; captured sum=1500",
+  "actual": "http=200 status=captured captured_sum=1500",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W4",
+  "name": "Replay identical webhook event",
+  "expected": "200 ack; no double-apply",
+  "actual": "http=200 captured_sum=1500",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W4b",
+  "name": "Replayed event id with ALTERED amount",
+  "expected": "ignored; captured sum unchanged",
+  "actual": "http=200 captured_sum=1500",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W5",
+  "name": "Signed webhook for unknown payment id",
+  "expected": "200 ack; no state change",
+  "actual": "http=200",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W6",
+  "name": "Signed non-JSON webhook body",
+  "expected": "400",
+  "actual": "http=400",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W7",
+  "name": "Capture webhook amount 999 vs payment 2000",
+  "expected": "refused: payment failed/not captured; captured sum stays 1500",
+  "actual": "http=200 payment_status= captured_sum=1500",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F4e",
+  "name": "Counter cash: tendered 5000 for remaining 2000",
+  "expected": "payment amount=2000 tendered=5000 change=3000 captured; session closed; receipt job queued",
+  "actual": "cash=1500/5000/3500/captured session=closed receipt_jobs=1",
+  "result": "FAIL",
+  "evidence": ""
+ }
+]

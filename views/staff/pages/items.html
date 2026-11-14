@@ -3,9 +3,10 @@
 {% block content %}
 <div class="admin-page-head">
   <h1 class="admin-h1">Menu Items</h1>
-  <a class="primary-button admin-new-button" href="/staff/items/new">New Item</a>
+  <a class="primary-button admin-new-button" href="/admin/items/new">New Item</a>
 </div>
-<form method="get" action="/staff/items" class="admin-filters">
+<p class="admin-note">Dishes and drinks as customers see them. Sold-out items stay on the menu, marked and unorderable; inactive items disappear entirely.</p>
+<form method="get" action="/admin/items" class="admin-filters">
   <label>Category
     <select name="category">
       {% for option in category_options %}
@@ -20,20 +21,21 @@
 {% else %}
 <table class="admin-table">
   <thead>
-    <tr><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th></th></tr>
+    <tr><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th></th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td><a href="/staff/items/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td><a href="/admin/items/{{ row.id }}/edit">{{ row.name }}</a></td>
       <td>{{ row.category_name }}</td>
-      <td>{{ row.price_text }}</td>
-      <td>{{ row.tax_rate }}%</td>
+      <td class="num">{{ row.price_text }}</td>
+      <td class="num">{{ row.tax_rate }}%</td>
       <td>{{ row.printer_target }}</td>
-      <td>{{ row.status_label }}</td>
-      <td>{% if row.sold_out %}Sold out{% else %}-{% endif %}</td>
+      <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
+      <td>{% if row.sold_out %}<span class="admin-badge">Sold out</span>{% else %}-{% endif %}</td>
+      <td><a href="/admin/items/{{ row.id }}/options">Options</a></td>
       <td>
-        <form method="post" action="/staff/items/{{ row.id }}/sold-out">
+        <form method="post" action="/admin/items/{{ row.id }}/sold-out">
           {% if row.sold_out %}
           <input type="hidden" name="sold_out" value="false">
           <button type="submit" class="secondary-button">Back on sale</button>

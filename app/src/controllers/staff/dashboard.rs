@@ -46,9 +46,13 @@ pub async fn dashboard(State(pool): State<PgPool>, CurrentStaff(staff): CurrentS
     render(DashboardTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name,
+        nav: "dashboard",
         category_count: categories.len() as i64,
         item_count,
         table_count,
         audit_rows,
+        today_text: crate::models::jst::jst_today()
+            .format("%A, %B %-d, %Y")
+            .to_string(),
     })
 }

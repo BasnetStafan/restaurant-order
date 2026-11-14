@@ -18,7 +18,7 @@ use crate::controllers::render;
 use crate::error::AppError;
 use crate::messages::{STAFF_LOGIN_FAILED_MESSAGE, STAFF_LOGIN_THROTTLED_MESSAGE};
 use crate::services::staff_auth;
-use crate::session::{OptionalCurrentStaff, SESSION_STAFF_ID};
+use crate::session::{CurrentStaff, OptionalCurrentStaff, SESSION_STAFF_ID};
 use crate::views::staff::auth::LoginTemplate;
 
 /// Query of the login page: the failure case, if any.
@@ -28,6 +28,22 @@ pub struct LoginQuery {
     pub error: Option<String>,
 }
 
+/// The single admin entry point (Basnet's shape, matching
+/// the EC store): GET /admin renders the DASHBOARD when
+/// signed in and the LOGIN FORM when signed out - there is
+/// no /admin/login URL. The login form posts back to
+/// /admin itself (the `login` handler below).
+pub async fn entry(
+    State(pool): State<PgPool>,
+    current: OptionalCurrentStaff,
+    Query(query): Query<LoginQuery>,
+) -> Response {
+    match current.0 {
+        Some(staff) => super::dashboard::dashboard(State(pool), CurrentStaff(staff)).await,
+        None => login_page(OptionalCurrentStaff(None), Query(query)).await,
+    }
+}
+
 /// Renders the login page, or bounces a signed-in staff member
 /// to the dashboard.
 pub async fn login_page(
@@ -35,7 +51,7 @@ pub async fn login_page(
     Query(query): Query<LoginQuery>,
 ) -> Response {
     if current.0.is_some() {
-        return Redirect::to("/staff").into_response();
+        return Redirect::to("/admin").into_response();
     }
     let error = match query.error.as_deref() {
         Some("throttled") => Some(STAFF_LOGIN_THROTTLED_MESSAGE.to_string()),
@@ -69,18 +85,23 @@ pub async fn login(
     let ip = addr.ip().to_string();
     let email_key = form.email.trim().to_lowercase();
     if auth_throttle::staff_is_blocked(&email_key, &ip) {
-        return Redirect::to("/staff/login?error=throttled").into_response();
+        return Redirect::to("/admin?error=throttled").into_response();
     }
     match staff_auth::authenticate(&pool, &form.email, &form.password).await {
         Ok(identity) => {
             auth_throttle::staff_record_success(&email_key, &ip);
+            // Rotate the session ID at the privilege boundary:
+            // the anonymous pre-login ID (which an attacker
+            // could have fixed in the victim's browser) must
+            // not become the signed-in one.
+            let _ = session.cycle_id().await;
             let _ = session.insert(SESSION_STAFF_ID, identity.id).await;
             super::audit(&pool, Some(identity.id), "staff.login", None, None, None).await;
-            Redirect::to("/staff").into_response()
+            Redirect::to("/admin").into_response()
         }
         Err(AppError::Conflict(_)) => {
             auth_throttle::staff_record_failure(&email_key, &ip);
-            Redirect::to("/staff/login?error=failed").into_response()
+            Redirect::to("/admin?error=failed").into_response()
         }
         Err(e) => super::server_error("staff login failed", &e),
     }
@@ -94,5 +115,5 @@ pub async fn logout(State(pool): State<PgPool>, session: Session) -> Response {
     if let Some(id) = staff_id {
         super::audit(&pool, Some(id), "staff.logout", None, None, None).await;
     }
-    Redirect::to("/staff/login").into_response()
+    Redirect::to("/admin").into_response()
 }

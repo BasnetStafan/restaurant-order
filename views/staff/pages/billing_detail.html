@@ -1,0 +1,90 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Billing #{{ session_id }}{% endblock %}
+{% block content %}
+<p class="admin-back"><a href="/admin/billing">← Back to billing list</a></p>
+<h1 class="admin-h1">Billing — Table {{ table_label }} (session #{{ session_id }})</h1>
+{% if let Some(message) = page_error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+
+<section class="admin-section" aria-label="Summary">
+  <h2 class="admin-h2">Summary</h2>
+  <table class="admin-table">
+    <tbody>
+      <tr><th>State</th><td><span class="admin-badge">{{ state }}</span>{% if let Some(text) = register_text %} <span class="admin-badge">{{ text }}</span>{% endif %}</td></tr>
+      {% for (rate, subtotal, tax) in tax_rows %}
+      <tr><th>{{ rate }} items</th><td class="num">{{ subtotal }} (tax included: {{ tax }})</td></tr>
+      {% endfor %}
+      <tr><th>Total</th><td class="num"><strong>{{ total_text }}</strong></td></tr>
+      <tr><th>Paid</th><td class="num">{{ paid_text }}</td></tr>
+      <tr><th>Remaining</th><td class="num"><strong>{{ remaining_text }}</strong></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="admin-section" aria-label="Items">
+  <h2 class="admin-h2">Items</h2>
+  {% if lines.is_empty() %}
+  <p class="admin-empty">No items.</p>
+  {% else %}
+  <table class="admin-table">
+    <thead><tr><th>Item</th></tr></thead>
+    <tbody>
+      {% for line in lines %}
+      <tr><td>{{ line }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section class="admin-section" aria-label="Payments">
+  <h2 class="admin-h2">Payments</h2>
+  {% if payments.is_empty() %}
+  <p class="admin-empty">No payments yet.</p>
+  {% else %}
+  <table class="admin-table">
+    <thead><tr><th>Method</th><th>Amount</th><th>Status</th><th>Time (JST)</th></tr></thead>
+    <tbody>
+      {% for (method, amount, status, time) in payments %}
+      <tr><td>{{ method }}</td><td class="num">{{ amount }}</td><td>{{ status }}</td><td>{{ time }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+{% if state == "open" %}
+<section class="admin-section" aria-label="Actions">
+  <h2 class="admin-h2">Actions</h2>
+  <form method="post" action="/admin/billing/{{ session_id }}/start">
+    <button type="submit" class="primary-button">Start billing (freeze ordering)</button>
+  </form>
+</section>
+{% else if state == "bill_requested" %}
+<section class="admin-section" aria-label="Counter payment">
+  <h2 class="admin-h2">Counter payment</h2>
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form">
+    <label>Method
+      <select name="method">
+        <option value="cash">Cash</option>
+        <option value="card_external">Card (external terminal)</option>
+      </select>
+    </label>
+    <label>Tendered (cash only, yen)
+      <input type="number" name="tendered_yen" min="0">
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">Record payment of {{ remaining_text }}</button>
+    </div>
+  </form>
+  <form method="post" action="/admin/billing/{{ session_id }}/unlock">
+    <button type="submit" class="secondary-button">Unlock (back to ordering)</button>
+  </form>
+</section>
+{% else %}
+<section class="admin-section" aria-label="Actions">
+  <p class="admin-note">Session closed.</p>
+</section>
+{% endif %}
+{% endblock %}

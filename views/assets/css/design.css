@@ -2203,7 +2203,7 @@ body.lightbox-open {
     background-color: var(--accent-tint);
 }
 
-/* ===== Mypage hub, favourites, two-factor (2026-11-05) ===== */
+/* ===== Mypage hub, two-factor (2026-11-05) ===== */
 
 /* The hub is wider than the form pages: a menu grid, not a form. */
 .mypage-hub,
@@ -2321,67 +2321,6 @@ body.lightbox-open {
     max-width: 240px;
 }
 
-/* Favourite toggle: card overlay and buybox button. */
-
-.card-favorite {
-    position: absolute;
-    top: 22px;
-    right: 22px;
-    z-index: 2;
-}
-
-.favorite-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border: 1px solid var(--line);
-    background-color: var(--surface);
-    color: var(--muted);
-    border-radius: var(--r-pill);
-    padding: 6px;
-    cursor: pointer;
-    font: inherit;
-    font-size: 13px;
-    line-height: 1;
-    text-decoration: none;
-}
-
-.favorite-button svg {
-    width: 18px;
-    height: 18px;
-    display: block;
-}
-
-.favorite-button:hover {
-    color: var(--accent-dark);
-    border-color: var(--accent);
-}
-
-.favorite-button.is-favorite {
-    color: var(--accent-dark);
-    border-color: var(--accent);
-    background-color: var(--accent-tint);
-}
-
-.favorite-button.is-favorite svg {
-    fill: currentColor;
-}
-
-.favorite-toggle-labelled .favorite-button {
-    padding: 8px 14px;
-}
-
-.favorite-toggle-guest {
-    text-decoration: none;
-}
-
-.buybox-favorite {
-    margin-top: 10px;
-    /* Clear air between the favourite pill and the quantity
-       stepper directly below it (the form carries no top
-       margin of its own, so the pill nearly touched it). */
-    margin-bottom: 14px;
-}
 
 /* Two-factor enrolment and recovery codes. */
 .totp-qr {

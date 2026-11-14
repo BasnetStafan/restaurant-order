@@ -3,8 +3,15 @@
 # They are read from environment variables (see .env.example).
 # This file is read ONCE at startup; restart the app after editing.
 #
-# Printer addresses arrive with Session 3 as typed fields here
-# (kitchen_printer_host, receipt_printer_host, printer_port).
+# Printers (Session 3): ESC/POS over raw TCP. Localhost reaches
+# a dev capture listener; the shop's LAN addresses go here at
+# deploy time.
+shop_name = "レストラン"
+# Customer menu notice band (empty hides it).
+customer_notice = ""
+kitchen_printer_host = "127.0.0.1"
+counter_printer_host = "127.0.0.1"
+printer_port = 9100
 
 # How prices print: the yen sign or the kanji.
 yen_symbol = "￥"
@@ -18,6 +25,13 @@ db_ssl_mode = "disable"
 # per tax class per bill. Dine-in is 10%, takeout food is 8%.
 tax_rounding = "floor"
 staff_per_page = 20
+# Staff surface source-IP allowlist (the IP guard 404s everyone else).
+# Loopback plus the operator's home IP, added 2026-11-14 so the staff
+# screens work through the phone tunnel on home Wi-Fi.
+# TEMPORARY (Basnet, 2026-11-14): staff surface public while testing
+# through the tunnel. Restore the line below to lock it down again.
+# staff_allowed_ips = ["127.0.0.1", "::1", "133.32.133.99"]
+staff_allowed_ips = ["0.0.0.0/0", "::/0"]
 # Uploaded menu photo derivatives: longest edge in pixels.
 image_thumb_max_px = 480
 image_medium_max_px = 1024
@@ -25,6 +39,9 @@ image_jpeg_quality = 82
 # Staff session idle lifetime (sliding) and cleanup cadence.
 staff_session_ttl = "8h"
 session_cleanup_interval = "20m"
+customer_session_ttl = "12h"
+# Payment return URLs are built on this base (Session 5).
+public_base_url = "http://127.0.0.1:3200"
 
 [database]
 host = "localhost"

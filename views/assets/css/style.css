@@ -2,17 +2,17 @@
    Theme tokens follow the top page spec: warm stone paper, soft ink,
    one deep teal accent. Changing the theme means changing these variables. */
 :root {
-    --paper: #FAF8F4;
-    --ink: #232825;
-    --accent: #0F766E;
-    --accent-dark: #084C46;
-    --accent-tint: #E6F4F1;
-    --muted: #6F6A5E;
+    --paper: #F4F4F2;
+    --ink: #1C1C1A;
+    --accent: #B57A1A;
+    --accent-dark: #8A5E12;
+    --accent-tint: #FBF0DA;
+    --muted: #8A8A84;
     --muted-strong: #5C574C;
-    --amber: #D97706;
-    --line: #E5E0D8;
+    --amber: #E8A13A;
+    --line: #E6E6E0;
     --surface: #FFFFFF;
-    --tint: #F6F3EE;
+    --tint: #F0F0EC;
     --tint-strong: #EDE9E1;
     --danger: #B91C1C;
     --danger-bg: #FDECEC;
@@ -25,7 +25,7 @@
     --r-lg: 12px;
     --r-xl: 14px;
     --r-pill: 999px;
-    --focus-ring: 0 0 0 3px rgba(15, 118, 110, 0.15);
+    --focus-ring: 0 0 0 3px rgba(232, 161, 58, 0.35);
     --wrap: 1200px;
 }
 
@@ -308,6 +308,25 @@ main {
 .hero h1 {
     font-size: 32px;
     margin: 0 0 12px;
+}
+
+/* The landing page's shop profile block (Phase B CMS):
+   the registered name, address, phone and hours under
+   the hero, in the hero's quiet type. */
+.shop-profile {
+    padding: 24px 36px;
+    margin-top: 16px;
+}
+
+.shop-profile h2 {
+    font-size: 20px;
+    margin: 0 0 8px;
+}
+
+.shop-profile p {
+    color: var(--muted);
+    line-height: 1.8;
+    margin: 0;
 }
 
 /* The hero's slides: a full-width band cropped to a wide
@@ -1557,3 +1576,1193 @@ img.hero-slide,
     border: 1px solid var(--accent);
     border-radius: var(--r-pill);
 }
+
+/* ============================================================
+   Restaurant customer surface (dine-in + takeout)
+   ------------------------------------------------------------
+   The customer templates carry their own class names; this
+   section dresses them in the same design language as the
+   storefront rules above: the same tokens, the sticky header
+   shell (the layouts reuse .site-header / .site-nav /
+   .nav-link / .cart-badge directly), the flat bordered card,
+   the accent-bar section heading and the accent price type.
+   No token is redefined here and no rule above is edited.
+   The staff surface loads admin.css, never this file.
+   ============================================================ */
+
+/* Page titles: dine-in pages use a bare h1, takeout pages
+   the .customer-h1 class; both read as the checkout h1. */
+.customer-body main > h1,
+.customer-h1 {
+    font-size: 26px;
+    font-weight: 700;
+    margin: 4px 0 18px;
+    letter-spacing: 0.02em;
+}
+
+/* Section titles inside cards and forms: the shared 18px
+   heading, without the accent bar (the bar belongs to the
+   menu category headings below). */
+.customer-h2 {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 22px 0 14px;
+}
+
+/* The header shell itself is .site-header / .site-header-inner
+   from the base layer; only the restaurant pieces are new:
+   the table chip and the shop wordmark. */
+.customer-table {
+    background-color: var(--accent-tint);
+    color: var(--accent-dark);
+    font-size: 14px;
+    font-weight: 700;
+    border-radius: var(--r-pill);
+    padding: 6px 14px;
+    white-space: nowrap;
+}
+
+.customer-shop {
+    color: var(--ink);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    white-space: nowrap;
+}
+
+/* On phones the nav drops to its own row inside the header,
+   like the storefront header wraps. */
+@media (max-width: 640px) {
+    .customer-nav {
+        order: 3;
+        width: 100%;
+    }
+
+    .customer-nav .nav-link {
+        padding: 8px 10px;
+    }
+}
+
+/* Language toggle: a segmented pill in the header. The
+   active language is the raised surface segment, the other
+   sits quiet on the tinted track. */
+.lang-toggle {
+    display: inline-flex;
+    gap: 2px;
+    background-color: var(--tint-strong);
+    border-radius: var(--r-pill);
+    padding: 2px;
+}
+
+.lang-toggle form {
+    display: flex;
+    margin: 0;
+}
+
+.lang-button {
+    border: none;
+    background: transparent;
+    color: var(--muted-strong);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: var(--r-pill);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-button.lang-active {
+    background-color: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-sm);
+}
+
+/* Menu sections: the storefront section rhythm (a generous
+   gap above each category) and the shared accent-bar
+   heading. */
+.menu-category,
+.menu-group {
+    margin-top: 34px;
+}
+
+.menu-category > h2,
+.menu-group > h2 {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0 0 16px;
+    border-left: 4px solid var(--accent);
+    padding-left: 10px;
+}
+
+/* Menu items are the product card without a photo: a flat
+   bordered tile on the product grid, the whole tile the
+   link, name forward and the price in accent type. The
+   grid follows the storefront: auto-fill on wide screens,
+   two-up with tighter tiles on phones. */
+.menu-items,
+.menu-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 20px;
+}
+
+.menu-item {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: box-shadow 0.15s ease;
+}
+
+.menu-item:hover {
+    box-shadow: var(--shadow-md);
+}
+
+.menu-item > a {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 14px;
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.menu-item-name {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.menu-item-price {
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 17px;
+    margin-top: 4px;
+}
+
+.menu-item-desc {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.6;
+    margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+    .menu-items,
+    .menu-list {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+    }
+
+    .menu-item > a {
+        padding: 10px;
+    }
+
+    .menu-item-name {
+        font-size: 14px;
+    }
+}
+
+/* Sold out: the .badge.state chip (ink on the card), and
+   the tile itself drops to the tint with muted type so an
+   unavailable dish reads quiet next to the orderable ones. */
+.sold-out-badge,
+.menu-item .sold-out {
+    display: inline-block;
+    align-self: flex-start;
+    background-color: var(--ink);
+    color: var(--surface);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin-top: 8px;
+}
+
+.menu-item-soldout,
+.menu-item:has(.sold-out) {
+    background-color: var(--tint);
+}
+
+.menu-item-soldout:hover {
+    box-shadow: none;
+}
+
+.menu-item-soldout .menu-item-name,
+.menu-item-soldout .menu-item-price,
+.menu-item:has(.sold-out) .menu-item-name,
+.menu-item:has(.sold-out) .menu-item-price {
+    color: var(--muted);
+}
+
+/* On the item page the sold-out word stands alone as a
+   sentence, so there it is a tinted notice panel instead
+   of the small chip. */
+p.sold-out {
+    background-color: var(--tint);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 14px;
+    border-radius: var(--r-sm);
+    padding: 10px 14px;
+}
+
+p.sold-out-badge {
+    margin: 0 0 14px;
+}
+
+/* Item detail: the detail price type (28px, ink) and the
+   quiet description measure from the product detail page. */
+.item-price {
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 0 0 8px;
+}
+
+.item-desc,
+.item-description {
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.8;
+    margin: 0 0 18px;
+}
+
+/* Customer forms mirror .auth-form exactly: block labels,
+   full-width inputs on the same border and radius, and the
+   shared focus ring on the accent border. */
+.customer-form label {
+    display: block;
+    margin: 14px 0;
+    font-size: 14px;
+}
+
+.customer-form input[type="text"],
+.customer-form input[type="tel"],
+.customer-form input[type="number"],
+.customer-form input[type="email"],
+.customer-form select,
+.customer-form textarea {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 16px;
+    background-color: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+}
+
+.customer-form input:focus,
+.customer-form select:focus,
+.customer-form textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+}
+
+/* Option groups are the variant picker: a bordered panel
+   whose choices are the .picker-card rows - one tappable
+   card per value, the radio kept at its head. */
+.option-group {
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background-color: var(--surface);
+    padding: 14px 16px 16px;
+    margin: 18px 0;
+}
+
+.option-group legend {
+    font-size: 14px;
+    font-weight: 700;
+    padding: 0 6px;
+}
+
+.option-value,
+.customer-form label.option-value {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 12px 14px;
+    margin: 0 0 10px;
+    background-color: var(--surface);
+    cursor: pointer;
+    font-size: 15px;
+}
+
+.option-value:last-child {
+    margin-bottom: 0;
+}
+
+.option-value:hover {
+    border-color: var(--accent);
+}
+
+.option-value input {
+    margin: 0;
+    flex: none;
+    accent-color: var(--accent);
+}
+
+/* The quantity row inside a cart line: a compact label and
+   select beside the update button, on the card's foot. */
+.cart-line-form,
+.inline-form {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.cart-line-form label,
+.inline-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--muted-strong);
+}
+
+.cart-line-form select,
+.inline-form select {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 15px;
+    background-color: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+}
+
+.cart-line-form select:focus,
+.inline-form select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+}
+
+.cart-line-form .secondary-button,
+.inline-form .secondary-button {
+    padding: 8px 16px;
+    font-size: 14px;
+}
+
+/* Button-styled links (the home page take-out call) need
+   the inline-block box a real button gets for free. */
+a.primary-button {
+    display: inline-block;
+}
+
+/* Cart lines: one flat bordered card per line, the name
+   and line total on a shared baseline row, the detail
+   lines quiet underneath in muted type. */
+.cart-lines {
+    list-style: none;
+    margin: 0 0 18px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.cart-line {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 14px 16px;
+}
+
+.cart-line-main,
+.cart-line-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.cart-line-name {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.cart-line-total {
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.cart-line-options,
+.cart-line-note,
+.cart-line-unit,
+.cart-line-meta {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 4px;
+}
+
+.cart-line-qty {
+    font-size: 14px;
+    color: var(--muted-strong);
+    margin-top: 8px;
+}
+
+/* The total row closes the cart, the order history and
+   the bill alike: a ruled line, large type, right set. */
+.cart-total {
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+    margin: 18px 0;
+    font-size: 18px;
+    font-weight: 700;
+    text-align: right;
+}
+
+/* Order history: each round is a card; its status rides
+   in the heading as an accent-tint pill. */
+.order-round {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px 18px;
+    margin-bottom: 14px;
+}
+
+.order-round > h2 {
+    font-size: 17px;
+    font-weight: 700;
+    margin: 0 0 6px;
+}
+
+.order-status {
+    display: inline-block;
+    background-color: var(--accent-tint);
+    color: var(--accent-dark);
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: var(--r-pill);
+    padding: 2px 10px;
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
+.order-time {
+    font-size: 13px;
+    color: var(--muted);
+    margin: 0 0 8px;
+}
+
+.order-round ul {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 15px;
+    line-height: 1.9;
+}
+
+.order-round-total {
+    font-weight: 700;
+    text-align: right;
+    margin: 10px 0 0;
+}
+
+/* The bill: one card per order round, then the summary
+   on the tinted panel the confirm pages use, with the
+   payment rows dashed apart inside it. */
+.bill-order {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px 18px;
+    margin-bottom: 14px;
+}
+
+.bill-order .cart-lines {
+    margin-bottom: 0;
+}
+
+.bill-order .cart-line {
+    border: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    padding: 10px 0;
+}
+
+.bill-order .cart-line:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.bill-order-total {
+    font-weight: 700;
+    text-align: right;
+    margin: 10px 0 0;
+}
+
+.bill-summary {
+    background-color: var(--tint);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px 18px;
+    margin: 18px 0;
+}
+
+.bill-summary > p {
+    margin: 6px 0;
+    font-size: 15px;
+}
+
+.bill-summary .cart-total {
+    margin-bottom: 6px;
+}
+
+.payment-list {
+    list-style: none;
+    margin: 10px 0;
+    padding: 0;
+    font-size: 14px;
+}
+
+.payment-list li {
+    padding: 6px 0;
+    border-bottom: 1px dashed var(--line);
+}
+
+.payment-list li:last-child {
+    border-bottom: none;
+}
+
+.bill-note {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.7;
+}
+
+/* The pay-at-the-register state the bill page leads with
+   once the customer has chosen it. */
+.register-pay-state {
+    background-color: var(--accent-tint);
+    border: 1px solid var(--accent);
+    border-radius: var(--r-lg);
+    padding: 16px;
+    margin: 16px 0;
+}
+
+.register-pay-guidance {
+    font-size: 17px;
+    font-weight: 700;
+    margin: 4px 0;
+}
+
+.bill-done {
+    background-color: var(--accent-tint);
+    border: 1px solid var(--accent);
+    color: var(--accent-dark);
+    border-radius: var(--r-lg);
+    padding: 16px;
+    font-weight: 700;
+    text-align: center;
+}
+
+/* Takeout completion: the pickup number is the page's
+   hero - display type centred on a tinted panel, so it
+   can be read at a glance across the counter. */
+.pickup-number {
+    background-color: var(--tint);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    font-size: 44px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-align: center;
+    padding: 22px 16px;
+    margin: 10px 0 18px;
+}
+
+/* The status lookup result sits on the same tinted panel
+   as the bill summary. */
+.status-result {
+    background-color: var(--tint);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 14px 18px;
+    margin-bottom: 18px;
+}
+
+.status-result p {
+    margin: 6px 0;
+    font-size: 15px;
+}
+
+/* The customer header wraps to two rows on narrow screens
+   (chip and toggle above, nav below); the rows need air
+   between them when they stack. */
+.customer-header .site-header-inner {
+    row-gap: 8px;
+}
+
+
+/* ============================================================
+   Restaurant bring-in components (2026-11-14)
+   ------------------------------------------------------------
+   The EC-parity pieces the bring-in pass added to the
+   customer surface: notice band, menu search, category
+   tabs, recently-ordered rail,
+   quantity steppers, the persistent bottom cart bar,
+   per-class tax summary, call-staff. Built only on the
+   design tokens above (no token is redefined), so a theme
+   change is a token change, not a rewrite. The staff
+   surface never loads this file.
+   ============================================================ */
+
+/* Shop notice band: the EC announcement band's restaurant
+   form (config customer_notice; empty hides it). */
+.shop-notice {
+    background-color: var(--accent-tint);
+    color: var(--accent-dark);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    margin: 0 0 14px;
+}
+
+/* Menu search: one input, styled like the storefront
+   forms; filtering itself is menu.js. */
+.menu-search {
+    margin: 0 0 12px;
+}
+
+.menu-search-input {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    background-color: var(--surface);
+    color: var(--ink);
+}
+
+.menu-search-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+}
+
+.menu-search-empty {
+    color: var(--muted);
+    font-size: 15px;
+    padding: 18px 0;
+}
+
+/* Category tabs: sticky chip row under the header (the
+   sticky offset is measured by menu.js), horizontally
+   scrollable on phones, scroll-spy highlights the
+   current section's chip. */
+.menu-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 90;
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 4px 2px;
+    margin: 0 0 4px;
+    background-color: var(--paper);
+    scrollbar-width: none;
+}
+
+.menu-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.menu-tab {
+    flex: 0 0 auto;
+    padding: 4px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background-color: var(--surface);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.4;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+.menu-tab.is-active {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: var(--surface);
+}
+
+/* Recently-ordered rail: chips back to dishes this
+   sitting (or this phone) already ordered. */
+.recent-rail {
+    margin: 6px 0 2px;
+}
+
+.recent-rail > h2 {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0 0 6px;
+}
+
+.recent-chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+}
+
+.recent-chips::-webkit-scrollbar {
+    display: none;
+}
+
+.recent-chip {
+    flex: 0 0 auto;
+    padding: 4px 12px;
+    border-radius: var(--r-md);
+    background-color: var(--tint);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.4;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+/* The takeout previous-order card. */
+.last-order-card {
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background-color: var(--surface);
+    padding: 12px 14px;
+}
+
+.last-order-meta {
+    font-weight: 700;
+    margin: 0 0 4px;
+}
+
+.last-order-items {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 0 0 10px;
+}
+
+/* Table-service actions on menu/item pages: call-staff
+   sits one tap away, never buried. */
+.table-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 10px 0 16px;
+}
+
+.table-actions form {
+    margin: 0;
+}
+
+.call-staff-active {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 16px;
+    border-radius: var(--r-pill);
+    background-color: var(--accent-tint);
+    color: var(--accent-dark);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+/* Menu cards on the EC product-card: description is
+   secondary, sold-out greys out. */
+.card-desc {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+    margin: 2px 0 6px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.product-card.is-soldout img {
+    filter: grayscale(1);
+    opacity: 0.55;
+}
+
+.product-card.is-soldout h3 a,
+.product-card.is-soldout .price {
+    color: var(--muted);
+}
+
+.tax-suffix {
+    color: var(--muted);
+    font-size: 0.78em;
+    font-weight: 400;
+    margin-left: 4px;
+}
+
+/* Quantity steppers: 44px thumb targets around the
+   shared .qty-input. */
+.qty-step-btn {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    background-color: var(--surface);
+    color: var(--ink);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.qty-step-btn:active {
+    background-color: var(--accent-tint);
+}
+
+.card-cart .qty-stepper {
+    margin-bottom: 8px;
+}
+
+.qty-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.qty-row .qty-stepper {
+    margin-bottom: 0;
+}
+
+.qty-label {
+    font-weight: 600;
+    font-size: 14px;
+}
+
+/* Item page: photo-forward detail, tax lines under the
+   price (the tax-display rule). */
+.item-image {
+    margin: 0 0 14px;
+}
+
+.item-image img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    display: block;
+}
+
+.tax-lines {
+    color: var(--muted);
+    font-size: 13px;
+    margin: 4px 0 10px;
+}
+
+/* Per-class tax summary on the cart pages: the EC
+   cart's tax-inclusion rows. */
+.cart-tax-summary {
+    border-top: 1px dashed var(--line);
+    margin-top: 10px;
+    padding-top: 10px;
+}
+
+.cart-tax-row {
+    display: flex;
+    gap: 14px;
+    color: var(--muted);
+    font-size: 13px;
+    margin: 2px 0;
+}
+
+.cart-tax-row span:last-child {
+    margin-left: auto;
+}
+
+/* The persistent bottom cart bar: count + total + the
+   view-cart action, always one thumb away. Hidden at
+   zero; pages carrying it get bottom room. */
+.cart-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 95;
+    background-color: var(--surface);
+    border-top: 1px solid var(--line);
+    box-shadow: var(--shadow-md);
+}
+
+.cart-bar[hidden] {
+    display: none;
+}
+
+.cart-bar-inner {
+    max-width: var(--wrap);
+    margin: 0 auto;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.cart-bar-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cart-bar-total {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+}
+
+.cart-bar-button {
+    margin-left: auto;
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 22px;
+    font-size: 16px;
+}
+
+.customer-body:has(.cart-bar:not([hidden])) {
+    padding-bottom: 76px;
+}
+
+/* Reorder forms on history/status pages. */
+.reorder-form {
+    margin-top: 10px;
+}
+
+
+/* ============================================================
+   Theme A - "Standard grid" (Basnet's pick, 2026-11-14)
+   ------------------------------------------------------------
+   The chosen customer theme, applied over the sections
+   above: light grey ground (the --paper token), white
+   cards, black/white base with the amber highlight
+   (#E8A13A via the --amber token). Where Theme A differs
+   from the EC defaults it is expressed as token values
+   (the :root block) plus the component adjustments here -
+   no parallel system. Staff surface unaffected (it loads
+   admin.css only).
+   ============================================================ */
+
+/* Header: solid white, as the mockup. */
+.customer-body .site-header {
+    background-color: var(--surface);
+}
+
+/* Table chip: black pill, white text. */
+.customer-table {
+    background-color: var(--ink);
+    color: var(--surface);
+}
+
+/* Primary actions: amber with dark text - the same
+   treatment as the bottom bar's call-to-action. */
+.customer-body .primary-button {
+    background-color: var(--amber);
+    border-color: var(--amber);
+    color: var(--ink);
+}
+
+.customer-body .primary-button:visited {
+    color: var(--ink);
+}
+
+/* Category tabs: white strip; the active tab is black. */
+.menu-tabs {
+    background-color: var(--surface);
+    border-bottom: 1px solid var(--line);
+}
+
+.menu-tab.is-active {
+    background-color: var(--ink);
+    border-color: var(--ink);
+    color: var(--surface);
+}
+
+/* Search: the mockup's 10px-radius box. */
+.menu-search-input {
+    border-radius: var(--r-md);
+}
+
+/* Section headings: plain 16px bold, no accent bar. */
+.menu-category > h2,
+.menu-group > h2 {
+    font-size: 16px;
+    border-left: none;
+    padding-left: 0;
+}
+
+/* Cards: borderless white on the grey ground, the
+   mockup's soft shadow; photo in the wide format. */
+.product-card {
+    border-color: transparent;
+    box-shadow: 0 1px 4px rgba(28, 28, 26, 0.08);
+}
+
+.card-photo {
+    position: relative;
+    display: block;
+}
+
+/* Card photo aspect: 4:3 since Phase C (Basnet: the
+   image section larger, more appealing) — was 2:1 in the
+   original Theme A; at card width the photo grows from
+   ~85px to ~128px tall. The thumb derivative (480px cap)
+   covers the rendered size; the no-image asset rides the
+   same box, and the badge/heart/sold-out overlays are
+   positioned against .card-photo, so they follow. */
+.product-card .card-photo img {
+    aspect-ratio: 4 / 3;
+}
+
+/* The highlight badge rides on the photo, top-left. */
+.product-card .badges {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    margin: 0;
+    z-index: 2;
+}
+
+/* Sold-out: the dark overlay on the photo replaces the
+   greying. */
+.product-card.is-soldout img {
+    filter: none;
+    opacity: 1;
+}
+
+.sold-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(28, 28, 26, 0.45);
+    color: var(--surface);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+}
+
+/* Price row: price + tax note left, round add button
+   right (the mockup's card face). */
+.product-card .price {
+    color: var(--ink);
+    font-size: 15px;
+}
+
+.card-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: auto;
+}
+
+.card-price-block .card-tax-note {
+    margin: 2px 0 0;
+}
+
+.round-add {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 auto;
+    border: none;
+    border-radius: 50%;
+    background-color: var(--ink);
+    color: var(--surface);
+    font-size: 20px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+a.round-add:visited {
+    color: var(--surface);
+}
+
+.round-add:disabled {
+    background-color: var(--disabled);
+    cursor: default;
+}
+
+.card-add-form {
+    margin: 0;
+}
+
+/* Call-staff: the mockup's terracotta chip (a theme
+   constant; the EC token set has no counterpart). */
+.call-staff-button {
+    background-color: #B3543F;
+    border-color: #B3543F;
+    color: var(--surface);
+}
+
+.call-staff-button:visited {
+    color: var(--surface);
+}
+
+/* Bottom cart bar: dark, with the amber call-to-action. */
+.cart-bar {
+    background-color: var(--ink);
+    color: var(--surface);
+    border-top: none;
+}
+
+.cart-bar-total {
+    color: var(--surface);
+}
+
+.cart-bar .cart-badge {
+    background-color: var(--amber);
+    color: var(--ink);
+}
+
+.cart-bar-button {
+    background-color: var(--amber);
+    border-color: var(--amber);
+    color: var(--ink);
+    border-radius: var(--r-md);
+}
+
+.cart-bar-button:visited {
+    color: var(--ink);
+}
+
+/* Card titles hold two lines so price rows align across
+   the grid (the mockup's card face). */
+.product-card h3 {
+    min-height: 40px;
+}
+

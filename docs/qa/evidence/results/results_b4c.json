@@ -1,0 +1,106 @@
+[
+ {
+  "id": "X1",
+  "name": "Stored XSS via item name on customer menu",
+  "expected": "payload escaped, never raw",
+  "actual": "raw=False escaped=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "X2",
+  "name": "Stored XSS via item name+description on item page",
+  "expected": "payload escaped, never raw",
+  "actual": "raw=False escaped=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "X3",
+  "name": "Stored XSS via CMS notice on customer menu",
+  "expected": "payload escaped, never raw",
+  "actual": "raw=False escaped=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "X3b",
+  "name": "Stored XSS via CMS notice on takeout menu",
+  "expected": "payload escaped, never raw",
+  "actual": "raw=False escaped=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "X4",
+  "name": "Stored XSS via CMS content page body on /info",
+  "expected": "payload escaped, never raw",
+  "actual": "raw=False escaped=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "X5",
+  "name": "Stored XSS via option group name on item page",
+  "expected": "payload escaped, never raw",
+  "actual": "raw=False escaped=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "U1",
+  "name": "Upload text file as .png",
+  "expected": "refused; image unchanged",
+  "actual": "http=200 img ''->''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "U2",
+  "name": "Upload SVG with onload",
+  "expected": "refused; image unchanged",
+  "actual": "http=200 img->''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "U3",
+  "name": "Upload PNG magic + garbage body",
+  "expected": "refused (decode fails); image unchanged",
+  "actual": "http=200 img->'/assets/images/uploads/fake-8afb2f67-ed42-477f-833d-38bb98c34f26.png'",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "U4",
+  "name": "Upload valid 1x1 PNG (control)",
+  "expected": "accepted; image set",
+  "actual": "http=200 img->'/assets/images/uploads/ok-a426ef05-a04a-4bae-b716-d559ce86774d.png'",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "U4b",
+  "name": "Remove uploaded image",
+  "expected": "image cleared",
+  "actual": "img->''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "S8a",
+  "name": "300KB webhook body (limit 256KB)",
+  "expected": "413",
+  "actual": "http=413",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "S8b",
+  "name": "100KB form field in checkout",
+  "expected": "413 or clean refusal; no 500",
+  "actual": "result=413",
+  "result": "PASS",
+  "evidence": ""
+ }
+]

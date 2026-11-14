@@ -5,17 +5,15 @@
 //! renders both, and Askama resolves the layout's fields from
 //! the page's own struct.
 
+pub mod accounts;
 pub mod auth;
+pub mod billing;
 pub mod categories;
+pub mod content;
 pub mod dashboard;
 pub mod items;
+pub mod options;
+pub mod orders;
 pub mod tables;
 
-use chrono::{DateTime, FixedOffset, Utc};
-
-/// Formats a stored UTC timestamp as Japan Standard Time
-/// wall-clock text for staff pages.
-pub fn jst_text(ts: DateTime<Utc>) -> String {
-    let jst = FixedOffset::east_opt(9 * 3600).expect("a 9-hour offset is always valid");
-    ts.with_timezone(&jst).format("%Y-%m-%d %H:%M").to_string()
-}
+pub use crate::views::jst_text;

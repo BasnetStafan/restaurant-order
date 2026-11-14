@@ -1,0 +1,60 @@
+{% extends "customer/layouts/dinein.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="breadcrumb">
+  <a href="/menu">{{ t.menu_title }}</a><span class="crumb-sep">›</span>
+  <a href="/menu#cat-{{ category_id }}">{{ category_name }}</a><span class="crumb-sep">›</span>
+  <span>{{ name }}</span>
+</nav>
+<h1>{{ name }}</h1>
+<figure class="item-image">
+  <img src="{{ image_src }}" alt="{{ name }}">
+</figure>
+<p class="detail-price">{{ price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
+<p class="tax-lines">{{ tax_note }} ・ {{ t.tax_included }} {{ tax_amount_text }}</p>
+{% if !description.is_empty() %}<p class="item-desc">{{ description }}</p>{% endif %}
+{% if let Some(message) = error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+{% if sold_out %}
+<p class="sold-out-badge">{{ t.sold_out }}</p>
+<p><a href="/menu">{{ t.back_to_menu }}</a></p>
+{% else %}
+<form method="post" action="/item/{{ item_id }}/add" class="customer-form">
+  {% for group in option_groups %}
+  <fieldset class="option-group">
+    <legend>{{ group.name }}</legend>
+    {% for value in group.values %}
+    <label class="option-value">
+      <input type="radio" name="opt_{{ group.id }}" value="{{ value.id }}"{% if value.checked %} checked{% endif %}>
+      {{ value.name }}{% if !value.delta_text.is_empty() %} ({{ value.delta_text }}){% endif %}
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+  <div class="qty-row">
+    <span class="qty-label">{{ t.quantity }}</span>
+    <div class="qty-stepper">
+      <button type="button" class="qty-step-btn" data-step="-1" aria-label="-">−</button>
+      <input class="qty-input" type="number" name="quantity" value="1" min="1" max="99" inputmode="numeric" aria-label="{{ t.quantity }}">
+      <button type="button" class="qty-step-btn" data-step="1" aria-label="+">+</button>
+    </div>
+  </div>
+  <label>{{ t.note_label }}
+    <input type="text" name="note" maxlength="200">
+  </label>
+  <button type="submit" class="primary-button">{{ t.add_to_cart }}</button>
+</form>
+<p><a href="/menu">{{ t.back_to_menu }}</a></p>
+{% endif %}
+<div class="table-actions">
+  {% if call_active %}
+  <span class="call-staff-active">{{ t.call_staff_waiting }}</span>
+  {% else %}
+  <form method="post" action="/call-staff">
+    <button type="submit" class="secondary-button call-staff-button">{{ t.call_staff }}</button>
+  </form>
+  {% endif %}
+</div>
+{% let oob = false %}{% include "customer/parts/cart_bar.html" %}
+{% endblock %}

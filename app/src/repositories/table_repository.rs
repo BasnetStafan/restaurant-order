@@ -105,3 +105,29 @@ pub async fn set_table_active(
         .await?;
     Ok(())
 }
+
+/// Finds a table by the SHA-256 hash of its QR token: the
+/// dine-in entry point. The raw token is never stored, so the
+/// presented token is hashed and compared in SQL.
+pub async fn find_by_token_hash(
+    pool: &PgPool,
+    token_hash: &str,
+) -> Result<Option<DiningTable>, AppError> {
+    let table = sqlx::query_as::<_, DiningTable>(
+        "SELECT id, label, is_active, created_at, updated_at \
+         FROM dining_tables WHERE token_hash = $1",
+    )
+    .bind(token_hash)
+    .fetch_optional(pool)
+    .await?;
+    Ok(table)
+}
+
+/// Finds one table by ID.
+pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
+    let table = sqlx::query_as::<_, DiningTable>("SELECT * FROM dining_tables WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(table)
+}

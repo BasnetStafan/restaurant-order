@@ -1,0 +1,222 @@
+//! Ordering domain: table sessions, cart lines, orders with
+//! snapshot lines, and print jobs.
+
+use chrono::{DateTime, Utc};
+use sqlx::FromRow;
+
+/// One table's live sitting: opened by the first QR scan,
+/// shared by every phone at the table, frozen by a bill
+/// request and closed when the bill is covered.
+#[derive(Debug, Clone, FromRow)]
+pub struct TableSession {
+    /// Surrogate session ID.
+    pub id: i64,
+    /// The dining table.
+    pub table_id: i64,
+    /// "open", "bill_requested" or "closed".
+    pub status: String,
+    /// When the sitting opened.
+    pub opened_at: DateTime<Utc>,
+    /// When it closed, once closed.
+    pub closed_at: Option<DateTime<Utc>>,
+    /// Row creation time.
+    pub created_at: DateTime<Utc>,
+    /// Last update time, maintained by the shared trigger.
+    pub updated_at: DateTime<Utc>,
+    /// When the customer chose to pay at the register from
+    /// the bill page (the counter-payment intent), if ever.
+    pub register_pay_at: Option<DateTime<Utc>>,
+    /// The remaining balance at the moment of that choice.
+    pub register_pay_amount_yen: Option<i64>,
+}
+
+/// One chosen option on a cart or order line (names and delta
+/// snapshotted at selection time).
+#[derive(Debug, Clone, FromRow)]
+pub struct LineOption {
+    /// The chosen value's ID (cart lines only; order lines
+    /// keep 0 because the snapshot is self-contained).
+    pub option_value_id: i64,
+    /// Option group name snapshot.
+    pub option_name: String,
+    /// Chosen value name snapshot.
+    pub value_name: String,
+    /// Price delta snapshot, whole yen.
+    pub price_delta_yen: i64,
+}
+
+/// One cart line with its item's current display data.
+#[derive(Debug, Clone, FromRow)]
+pub struct CartLine {
+    /// Surrogate line ID.
+    pub id: i64,
+    /// The item (current master row).
+    pub item_id: i64,
+    /// Item name as registered now.
+    pub item_name: String,
+    /// Item English name, when registered.
+    pub item_name_en: Option<String>,
+    /// Current tax-inclusive item price, whole yen.
+    pub item_price_yen: i64,
+    /// The item's tax class (percent).
+    pub tax_rate: i32,
+    /// Print routing: "kitchen" or "counter".
+    pub printer_target: String,
+    /// How many.
+    pub quantity: i32,
+    /// Free-text note (allergies etc.), when given.
+    pub note: Option<String>,
+}
+
+/// A cart line plus its chosen options.
+#[derive(Debug, Clone)]
+pub struct CartLineWithOptions {
+    /// The line.
+    pub line: CartLine,
+    /// Its chosen options.
+    pub options: Vec<LineOption>,
+}
+
+impl CartLineWithOptions {
+    /// Unit price: the item price plus every option delta.
+    pub fn unit_price_yen(&self) -> i64 {
+        self.line.item_price_yen + self.options.iter().map(|o| o.price_delta_yen).sum::<i64>()
+    }
+
+    /// Line total: unit price times quantity.
+    pub fn line_total_yen(&self) -> i64 {
+        self.unit_price_yen() * i64::from(self.line.quantity)
+    }
+}
+
+/// One placed order.
+#[derive(Debug, Clone, FromRow)]
+pub struct Order {
+    /// Surrogate order ID.
+    pub id: i64,
+    /// "dine_in" or "takeout".
+    pub kind: String,
+    /// The table session (dine-in), when any.
+    pub table_session_id: Option<i64>,
+    /// Lifecycle status (see the migration's CHECK list).
+    pub status: String,
+    /// Snapshot total in whole yen.
+    pub total_yen: i64,
+    /// Daily pickup number (takeout only), e.g. T-012.
+    pub pickup_number: Option<String>,
+    /// Customer name (takeout only).
+    pub customer_name: Option<String>,
+    /// Customer phone (takeout only).
+    pub customer_phone: Option<String>,
+    /// How the order is paid: pickup / komoju (takeout);
+    /// NULL for dine-in (billing is per table session).
+    pub payment_method: Option<String>,
+    /// When the order was placed.
+    pub created_at: DateTime<Utc>,
+    /// Last update time, maintained by the shared trigger.
+    pub updated_at: DateTime<Utc>,
+}
+
+/// One snapshot line of a placed order.
+#[derive(Debug, Clone, FromRow)]
+pub struct OrderItem {
+    /// Surrogate line ID.
+    pub id: i64,
+    /// The placed item's master ID, when it still exists.
+    pub item_id: Option<i64>,
+    /// Item name snapshot.
+    pub name: String,
+    /// Item English name snapshot.
+    pub name_en: Option<String>,
+    /// Unit price snapshot (options included), whole yen.
+    pub unit_price_yen: i64,
+    /// How many.
+    pub quantity: i32,
+    /// Tax class snapshot (percent).
+    pub tax_rate: i32,
+    /// Printer the line was routed to at placement time.
+    pub printer_target: String,
+    /// Line total snapshot, whole yen.
+    pub line_total_yen: i64,
+    /// Free-text note snapshot.
+    pub note: Option<String>,
+}
+
+/// An order line plus its option snapshots.
+#[derive(Debug, Clone)]
+pub struct OrderItemWithOptions {
+    /// The line.
+    pub item: OrderItem,
+    /// Its chosen options.
+    pub options: Vec<LineOption>,
+}
+
+/// An order plus its lines.
+#[derive(Debug, Clone)]
+pub struct OrderWithItems {
+    /// The order.
+    pub order: Order,
+    /// Its snapshot lines.
+    pub items: Vec<OrderItemWithOptions>,
+}
+
+/// One print job. Inserted with the order (or the bill) in
+/// the same transaction; claimed by the print worker.
+#[derive(Debug, Clone, FromRow)]
+pub struct PrintJob {
+    /// Surrogate job ID.
+    pub id: i64,
+    /// The order the paper belongs to, when order-shaped.
+    pub order_id: Option<i64>,
+    /// The table session the paper belongs to (receipts).
+    pub table_session_id: Option<i64>,
+    /// "kitchen" or "counter".
+    pub target: String,
+    /// "kitchen", "receipt" or "reprint".
+    pub kind: String,
+    /// "pending", "printed" or "failed".
+    pub status: String,
+    /// Delivery attempts so far.
+    pub attempts: i32,
+    /// The last failure's message, when any.
+    pub last_error: Option<String>,
+    /// When it printed, once printed.
+    pub printed_at: Option<DateTime<Utc>>,
+    /// When the worker may next try this job (backoff after a
+    /// failure; placement time for a fresh job).
+    pub next_attempt_at: DateTime<Utc>,
+    /// Row creation time.
+    pub created_at: DateTime<Utc>,
+    /// Last update time, maintained by the shared trigger.
+    pub updated_at: DateTime<Utc>,
+}
+
+/// One payment against a table session (dine-in billing) or
+/// an order (takeout prepay).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Payment {
+    /// Surrogate ID; also the KOMOJU external_order_num.
+    pub id: i64,
+    /// Owning table session (dine-in).
+    pub table_session_id: Option<i64>,
+    /// Owning order (takeout prepay).
+    pub order_id: Option<i64>,
+    /// komoju / cash / card_external.
+    pub method: String,
+    /// The amount this payment covers, whole yen.
+    pub amount_yen: i64,
+    /// Cash handed over (counter cash payments).
+    pub tendered_yen: Option<i64>,
+    /// Change returned (counter cash payments).
+    pub change_yen: Option<i64>,
+    /// KOMOJU session ID (komoju payments).
+    pub komoju_session_id: Option<String>,
+    /// KOMOJU payment ID, once sighted.
+    pub komoju_payment_id: Option<String>,
+    /// pending / captured / failed / cancelled.
+    pub status: String,
+    /// When the payment row was created.
+    pub created_at: DateTime<Utc>,
+    /// Last update wall time.
+    pub updated_at: DateTime<Utc>,
+}

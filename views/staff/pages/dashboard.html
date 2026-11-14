@@ -2,39 +2,43 @@
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <h1 class="admin-h1">Dashboard</h1>
-<section class="admin-cards">
-  <div class="admin-card">
-    <p class="admin-card-value">{{ category_count }}</p>
-    <p class="admin-card-label"><a href="/staff/categories">Categories</a></p>
-  </div>
-  <div class="admin-card">
-    <p class="admin-card-value">{{ item_count }}</p>
-    <p class="admin-card-label"><a href="/staff/items">Menu items</a></p>
-  </div>
-  <div class="admin-card">
-    <p class="admin-card-value">{{ table_count }}</p>
-    <p class="admin-card-label"><a href="/staff/tables">Dining tables</a></p>
-  </div>
+<p class="admin-note">The floor, the menu master data and today's billing at a glance. Orders are worked from the Orders screen; bills are settled from Billing.</p>
+<p class="admin-today">{{ today_text }}</p>
+<section class="admin-cards" aria-label="Menu and floor">
+  <a class="admin-stat-card" href="/admin/categories">
+    <p class="admin-stat-label">Categories</p>
+    <p class="admin-stat-value">{{ category_count }}</p>
+  </a>
+  <a class="admin-stat-card" href="/admin/items">
+    <p class="admin-stat-label">Menu items</p>
+    <p class="admin-stat-value">{{ item_count }}</p>
+  </a>
+  <a class="admin-stat-card" href="/admin/tables">
+    <p class="admin-stat-label">Dining tables</p>
+    <p class="admin-stat-value">{{ table_count }}</p>
+  </a>
 </section>
-<h2 class="admin-h2">Recent activity</h2>
-{% if audit_rows.is_empty() %}
-<p class="admin-empty">No activity yet.</p>
-{% else %}
-<table class="admin-table">
-  <thead>
-    <tr><th>Time (JST)</th><th>Staff</th><th>Action</th><th>Target</th><th>Detail</th></tr>
-  </thead>
-  <tbody>
-    {% for row in audit_rows %}
-    <tr>
-      <td>{{ row.time_text }}</td>
-      <td>{{ row.staff_name }}</td>
-      <td>{{ row.action }}</td>
-      <td>{{ row.target_text }}</td>
-      <td>{{ row.detail }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% endif %}
+<section class="admin-section" aria-label="Recent activity">
+  <h2 class="admin-h2">Recent activity</h2>
+  {% if audit_rows.is_empty() %}
+  <p class="admin-empty">No activity yet.</p>
+  {% else %}
+  <table class="admin-table">
+    <thead>
+      <tr><th>Time (JST)</th><th>Staff</th><th>Action</th><th>Target</th><th>Detail</th></tr>
+    </thead>
+    <tbody>
+      {% for row in audit_rows %}
+      <tr>
+        <td>{{ row.time_text }}</td>
+        <td>{{ row.staff_name }}</td>
+        <td>{{ row.action }}</td>
+        <td>{{ row.target_text }}</td>
+        <td>{{ row.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
 {% endblock %}

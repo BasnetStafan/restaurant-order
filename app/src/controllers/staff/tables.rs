@@ -55,12 +55,18 @@ async fn render_list(
                 "Inactive"
             }
             .to_string(),
+            state_class: if table.is_active {
+                "status-public"
+            } else {
+                "status-archived"
+            },
             updated_text: jst_text(table.updated_at),
         })
         .collect();
     render(TableListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        nav: "tables",
         flash_url,
         page_error,
         form_label,
@@ -98,7 +104,7 @@ pub async fn create(
             )
             .await;
             super::set_flash_table_url(&session, created.order_url).await;
-            Redirect::to("/staff/tables").into_response()
+            Redirect::to("/admin/tables").into_response()
         }
         Err(AppError::Validation(errors)) => {
             render_list(&pool, &staff, None, None, form.label, errors).await
@@ -127,7 +133,7 @@ pub async fn rename(
                 Some(form.label.trim()),
             )
             .await;
-            Redirect::to("/staff/tables").into_response()
+            Redirect::to("/admin/tables").into_response()
         }
         Err(AppError::Validation(errors)) => {
             let message = errors
@@ -171,7 +177,7 @@ pub async fn regenerate(
             )
             .await;
             super::set_flash_table_url(&session, order_url).await;
-            Redirect::to("/staff/tables").into_response()
+            Redirect::to("/admin/tables").into_response()
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("token regeneration failed", &e),
@@ -207,5 +213,5 @@ pub async fn set_active(
         None,
     )
     .await;
-    Redirect::to("/staff/tables").into_response()
+    Redirect::to("/admin/tables").into_response()
 }

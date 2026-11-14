@@ -14,6 +14,8 @@ pub struct TableRow {
     pub is_active: bool,
     /// "Active" or "Inactive".
     pub status_label: String,
+    /// Badge modifier (the EC state classes).
+    pub state_class: &'static str,
     /// Last update, as JST wall-clock text.
     pub updated_text: String,
 }
@@ -27,6 +29,8 @@ pub struct TableListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
     /// The one-time ordering URL to print, shown once after a
     /// creation or regeneration (taken from the flash slot).
     pub flash_url: Option<String>,

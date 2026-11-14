@@ -1,0 +1,42 @@
+[
+ {
+  "id": "F1",
+  "name": "Mixed basket re-run: 2x1050@10 + 1x500@8 + 3x300@10",
+  "expected": "total 3500, 3 lines exact",
+  "actual": "db_total=3500 lines=1050x2=2100@10, 500x1=500@8, 300x3=900@10",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F1b",
+  "name": "Bill tax breakdown 10%:3000->272, 8%:500->37 (floor, per class)",
+  "expected": "272 and 37 and 3,500 on bill page",
+  "actual": "272=False 37=False total=True",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "F2a",
+  "name": "Split part 1: capture 1500 of 3500",
+  "expected": "captured sum 1500; session still open for 2000",
+  "actual": "http=200 captured=1500",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "W7",
+  "name": "REAL amount-mismatch: capture 999 against payment 2000",
+  "expected": "payment NOT captured (failed); captured stays 1500",
+  "actual": "http=200 payment_status=failed captured=1500",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "F2b",
+  "name": "Counter cash exact 2000 closes the 3500 bill",
+  "expected": "amount 2000 change 0 captured; session closed",
+  "actual": "cash= session=bill_requested",
+  "result": "FAIL",
+  "evidence": ""
+ }
+]

@@ -1,0 +1,65 @@
+{% extends "customer/layouts/takeout.html" %}
+{% block title %}{{ t.menu_title }}{% endblock %}
+{% block content %}
+<h1 class="customer-h1">{{ t.menu_title }}</h1>
+{% for n in notices %}
+<p class="shop-notice">{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</p>
+{% endfor %}
+{% if let Some(message) = flash %}
+<p class="flash-message" role="status">{{ message }}</p>
+{% endif %}
+<div class="menu-search">
+  <input type="search" class="menu-search-input" data-menu-search placeholder="{{ t.search_placeholder }}" aria-label="{{ t.search_placeholder }}">
+</div>
+<nav class="menu-tabs" data-menu-tabs aria-label="{{ t.menu_title }}">
+  {% for group in groups %}
+  <a class="menu-tab" href="#cat-{{ group.id }}">{{ group.name }}</a>
+  {% endfor %}
+</nav>
+{% if let Some(last) = last_order %}
+<section class="recent-rail">
+  <h2>{{ t.last_order_title }}</h2>
+  <div class="last-order-card">
+    <p class="last-order-meta">{{ t.pickup_number }} {{ last.pickup_number }} ・ {{ last.total_text }}</p>
+    <p class="last-order-items">{{ last.item_names|join("、") }}</p>
+    <form method="post" action="/takeout/reorder/{{ last.order_id }}">
+      <button type="submit" class="secondary-button">{{ t.reorder }}</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% for group in groups %}
+<section class="menu-category" id="cat-{{ group.id }}" data-menu-section>
+  <h2>{{ group.name }}</h2>
+  <div class="product-grid">
+    {% for item in group.items %}
+    <article class="product-card{% if item.sold_out %} is-soldout{% endif %}" data-menu-card data-name="{{ item.name }}">
+      <a class="card-photo" href="/takeout/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% endif %}</a>
+      {% if !item.highlight_label.is_empty() %}
+      <div class="badges"><span class="badge promo">{{ item.highlight_label }}</span></div>
+      {% endif %}
+      <h3><a href="/takeout/item/{{ item.id }}">{{ item.name }}</a></h3>
+      <div class="card-row">
+        <div class="card-price-block">
+          <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
+          <p class="card-tax-note">{{ item.tax_note }}</p>
+        </div>
+        {% if item.sold_out %}
+        <button type="button" class="round-add" disabled aria-label="{{ t.sold_out }}">+</button>
+        {% else if item.has_options %}
+        <a href="/takeout/item/{{ item.id }}" class="round-add" aria-label="{{ t.choose_options }}">+</a>
+        {% else %}
+        <form method="post" action="/takeout/item/{{ item.id }}/add" hx-post="/takeout/item/{{ item.id }}/add" hx-swap="none" class="card-add-form">
+          <input type="hidden" name="quantity" value="1">
+          <button type="submit" class="round-add" aria-label="{{ t.add_to_cart }}">+</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<p class="menu-search-empty" data-search-empty hidden>{{ t.search_no_results }}</p>
+{% let oob = false %}{% include "customer/parts/cart_bar.html" %}
+{% endblock %}

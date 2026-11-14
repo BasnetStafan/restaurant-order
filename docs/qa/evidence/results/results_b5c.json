@@ -1,0 +1,26 @@
+[
+ {
+  "id": "N3a2",
+  "name": "Pay page POST creates KOMOJU session + payment row",
+  "expected": "pending 600 with session id",
+  "actual": "order=36 payment=13/600/pending/brdscz73a341ahob7hzduiklm http=200",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "N3c",
+  "name": "Prepay capture: order released, printed, listed",
+  "expected": "placed + >=1 print job + on floor board",
+  "actual": "http=200 status=placed jobs=1 listed=False",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "N3d",
+  "name": "Return from KOMOJU without capture",
+  "expected": "order stays awaiting_payment (return page does not trust the redirect)",
+  "actual": "status=awaiting_payment",
+  "result": "PASS",
+  "evidence": ""
+ }
+]

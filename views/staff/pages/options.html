@@ -1,0 +1,33 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Options{% endblock %}
+{% block content %}
+<div class="admin-page-head">
+  <h1 class="admin-h1">Options</h1>
+  <a class="primary-button admin-new-button" href="/admin/options/new">New Option Group</a>
+</div>
+<p class="admin-note">Option groups are registered once here, then attached to menu items from each item's Options page. A group attached to an item offers its values on the item's customer page; the customer picks exactly one value per group. Renaming a group is safe — carts and orders keep the name they were placed with.</p>
+{% if let Some(text) = message %}
+<p class="admin-flash">{{ text }}</p>
+{% endif %}
+{% if rows.is_empty() %}
+<p class="admin-empty">No option groups registered yet.</p>
+{% else %}
+<table class="admin-table">
+  <thead>
+    <tr><th>Group</th><th>English name</th><th>Values</th><th>Attached to</th><th>Updated (JST)</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="/admin/options/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td>{{ row.name_en }}</td>
+      <td>{{ row.values_summary }}</td>
+      <td class="num">{{ row.attachment_count }} item(s)</td>
+      <td>{{ row.updated_text }}</td>
+      <td><a href="/admin/options/{{ row.id }}/edit">Edit</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -46,7 +46,7 @@ use crate::session::SESSION_STAFF_ID;
 pub enum Surface {
     /// The customer-facing ordering pages.
     Customer,
-    /// The `/staff` back office.
+    /// The `/admin` back office.
     Staff,
     /// The provider webhook receiver: no session stack, so its
     /// lines read as guest with no fingerprint.
@@ -70,12 +70,23 @@ impl Surface {
 /// latency — plus `admin` on the admin surface — under the privacy
 /// rules above. The request ID is also returned in the
 /// `x-request-id` header, so a report matches exactly one line.
+/// The path as recorded in request logs. A dining-table
+/// token is a credential: `/t/<token>` is logged without it,
+/// so old log files never become a way into a table session.
+fn redact_path(path: &str) -> String {
+    if path.starts_with("/t/") {
+        "/t/<redacted>".to_string()
+    } else {
+        path.to_string()
+    }
+}
+
 pub async fn request_log(State(surface): State<Surface>, req: Request, next: Next) -> Response {
     use tracing::Instrument as _;
 
     let request_id = Uuid::new_v4();
     let method = req.method().clone();
-    let path = req.uri().path().to_owned();
+    let path = redact_path(req.uri().path());
     let started = Instant::now();
 
     // The session layer sits outside this middleware, so the handle

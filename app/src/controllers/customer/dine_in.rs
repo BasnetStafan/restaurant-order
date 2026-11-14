@@ -1,0 +1,708 @@
+//! Dine-in customer flow: QR entry, menu, item/option
+//! picker, the shared cart, placement and the sitting's
+//! order history. Japanese by default; the session toggle
+//! switches the UI text and item names to English.
+
+use std::collections::HashMap;
+
+use axum::Form;
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use sqlx::PgPool;
+use tower_sessions::Session;
+
+use super::{
+    TableContext, error_page, fragment, is_en, is_hx, reorder_lines, set_flash_message,
+    table_context, take_flash_message, tax_summary_rows,
+};
+use crate::controllers::render;
+use crate::customer_text::{UiText, display_description, display_name, status_label, texts};
+use crate::error::AppError;
+use crate::image_paths;
+use crate::messages::{CUSTOMER_NO_TABLE_SESSION_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE};
+use crate::pricing::display_price;
+use crate::repositories::cart_repository::{self, CartOwner};
+use crate::repositories::{
+    menu_repository, options_repository, order_repository, staff_call_repository,
+};
+use crate::services::ordering_service::{self, cart_totals};
+use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID};
+use crate::views::customer::dinein::{
+    CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView, CartTemplate, CartToastTemplate,
+    ItemTemplate, MenuGroup, MenuListItem, MenuTemplate, OptionGroupView, OptionValueView,
+    OrdersTemplate, RecentOrderView, RoundView,
+};
+use crate::views::jst_text;
+
+/// The QR entry point: resolves the token, opens or joins
+/// the table's session, binds it to this phone, and goes to
+/// the menu. A bad or inactive table gets the polite refusal.
+pub async fn entry(
+    State(pool): State<PgPool>,
+    session: Session,
+    Path(token): Path<String>,
+) -> Response {
+    match ordering_service::resolve_table(&pool, &token).await {
+        Ok(table) => match ordering_service::open_table_session(&pool, table.id).await {
+            Ok(table_session) => {
+                let _ = session
+                    .insert(SESSION_TABLE_SESSION_ID, table_session.id)
+                    .await;
+                Redirect::to("/menu").into_response()
+            }
+            Err(e) => server_error("table session open failed", &e),
+        },
+        Err(AppError::Conflict(message)) => error_page(message),
+        Err(e) => server_error("table resolution failed", &e),
+    }
+}
+
+/// The language toggle form.
+#[derive(Deserialize)]
+pub struct LangForm {
+    /// "ja" or "en".
+    pub lang: String,
+}
+
+/// Sets the phone session's language and returns to the menu.
+pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response {
+    let lang = if form.lang == "en" { "en" } else { "ja" };
+    let _ = session.insert(SESSION_LANG, lang).await;
+    Redirect::to("/menu").into_response()
+}
+
+/// Loads the table binding; callers render the refusal page
+/// on None.
+async fn require_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
+    table_context(pool, session).await
+}
+
+/// The refusal response for a phone with no table binding.
+fn no_context_response() -> Response {
+    error_page(CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string())
+}
+
+/// The shared cart's lines and totals for the layout badge
+/// and pages.
+async fn cart_lines(
+    pool: &PgPool,
+    ctx: &TableContext,
+) -> Result<Vec<crate::models::ordering::CartLineWithOptions>, AppError> {
+    cart_repository::list_lines(pool, &CartOwner::TableSession(ctx.table_session.id)).await
+}
+
+/// Builds one menu card (shared with the takeout front,
+/// which passes the Japanese texts): image, tax note,
+/// options flag and highlight badge.
+pub fn menu_card(
+    item: &crate::models::menu::MenuItem,
+    en: bool,
+    t: &UiText,
+    option_item_ids: &[i64],
+) -> MenuListItem {
+    MenuListItem {
+        id: item.id,
+        name: display_name(&item.name, &item.name_en, en).to_string(),
+        description: display_description(&item.description, &item.description_en, en).to_string(),
+        price_text: display_price(item.price_yen),
+        sold_out: item.is_sold_out,
+        image_src: match &item.image_path {
+            Some(path) => image_paths::thumb_path(path),
+            None => "/assets/images/no-image.svg".to_string(),
+        },
+        tax_note: if item.tax_rate == 8 {
+            t.tax_note_8.to_string()
+        } else {
+            t.tax_note_10.to_string()
+        },
+        has_options: option_item_ids.contains(&item.id),
+        highlight_label: match item.highlight.as_str() {
+            "popular" => t.popular.to_string(),
+            "recommended" => t.recommended.to_string(),
+            _ => String::new(),
+        },
+    }
+}
+
+/// The bottom cart bar's data (shared with takeout).
+pub fn cart_bar(count: i32, total: i64, href: &str, t: &UiText) -> CartBarView {
+    CartBarView {
+        count,
+        total_text: display_price(total),
+        href: href.to_string(),
+        view_label: t.view_cart.to_string(),
+    }
+}
+
+/// The quick-add answer for htmx submits (the EC pattern):
+/// an out-of-band toast when the cart grew, plus the badge
+/// and bottom-bar swaps. A refused add swaps the badge
+/// only - the same silence EC keeps for capped adds.
+async fn add_answer(
+    pool: &PgPool,
+    ctx: &TableContext,
+    en: bool,
+    item_id: i64,
+    prev_count: i32,
+    added: bool,
+) -> Response {
+    let lines = match cart_lines(pool, ctx).await {
+        Ok(lines) => lines,
+        Err(e) => return server_error("cart load failed", &e),
+    };
+    let (count, total) = cart_totals(&lines);
+    let t = texts(en);
+    let mut body = String::new();
+    if added && count > prev_count {
+        let name = match menu_repository::find_item(pool, item_id).await {
+            Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
+            _ => String::new(),
+        };
+        body.push_str(&fragment(CartToastTemplate {
+            message: t.added_to_cart.replace("{}", &name),
+        }));
+    }
+    body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
+    body.push_str(&fragment(CartBarTemplate {
+        bar: cart_bar(count, total, "/cart", &t),
+        oob: true,
+    }));
+    body.into_response()
+}
+
+/// The menu page: active categories and items in order,
+/// sold-out items shown but not orderable.
+pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    let en = is_en(&session).await;
+    let categories = match menu_repository::list_categories(&pool).await {
+        Ok(categories) => categories,
+        Err(e) => return server_error("menu category load failed", &e),
+    };
+    let items = match menu_repository::list_active_items(&pool).await {
+        Ok(items) => items,
+        Err(e) => return server_error("menu item load failed", &e),
+    };
+    let lines = match cart_lines(&pool, &ctx).await {
+        Ok(lines) => lines,
+        Err(e) => return server_error("cart load failed", &e),
+    };
+    let (cart_count, cart_total) = cart_totals(&lines);
+    let t = texts(en);
+    let option_item_ids = match options_repository::item_ids_with_options(&pool).await {
+        Ok(ids) => ids,
+        Err(e) => return server_error("menu option index load failed", &e),
+    };
+
+    let mut groups: Vec<MenuGroup> = Vec::new();
+    for category in categories.iter().filter(|c| c.is_active) {
+        let group_items: Vec<MenuListItem> = items
+            .iter()
+            .filter(|i| i.category_id == category.id)
+            .map(|item| menu_card(item, en, &t, &option_item_ids))
+            .collect();
+        if !group_items.is_empty() {
+            groups.push(MenuGroup {
+                id: category.id,
+                name: display_name(&category.name, &category.name_en, en).to_string(),
+                items: group_items,
+            });
+        }
+    }
+
+    // The recently-ordered rail: this sitting's own rounds,
+    // newest items first, only items still on the menu.
+    let mut recent_orders: Vec<RecentOrderView> = Vec::new();
+    if let Ok(orders) = order_repository::list_for_table_session(&pool, ctx.table_session.id).await
+    {
+        for order in orders.iter().rev() {
+            if let Ok(order_lines) = order_repository::list_items(&pool, order.id).await {
+                for line in &order_lines {
+                    let Some(item_id) = line.item.item_id else {
+                        continue;
+                    };
+                    if recent_orders.iter().any(|r| r.id == item_id) {
+                        continue;
+                    }
+                    if let Some(item) = items.iter().find(|i| i.id == item_id) {
+                        recent_orders.push(RecentOrderView {
+                            id: item_id,
+                            name: display_name(&item.name, &item.name_en, en).to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    recent_orders.truncate(8);
+    let call_active = staff_call_repository::has_open_call(&pool, ctx.table_session.id)
+        .await
+        .unwrap_or(false);
+
+    let bar = cart_bar(cart_count, cart_total, "/cart", &t);
+    render(MenuTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t,
+        table_label: ctx.table.label.clone(),
+        cart_count,
+        groups,
+        notices: super::menu_notices(&pool, en).await,
+        chrome: super::customer_chrome(&pool, en).await,
+        recent_orders,
+        bar,
+        call_active,
+        flash: take_flash_message(&session).await,
+    })
+}
+
+/// Renders the item page (shared by the GET and a refused
+/// add, which keeps the customer's place).
+async fn render_item(
+    pool: &PgPool,
+    ctx: &TableContext,
+    item_id: i64,
+    en: bool,
+    error: Option<String>,
+) -> Response {
+    let item = match menu_repository::find_item(pool, item_id).await {
+        Ok(Some(item)) if item.is_active => item,
+        Ok(_) => return error_page(crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string()),
+        Err(e) => return server_error("item load failed", &e),
+    };
+    let groups = match options_repository::list_for_item(pool, item_id, true).await {
+        Ok(groups) => groups,
+        Err(e) => return server_error("item options load failed", &e),
+    };
+    let lines = match cart_lines(pool, ctx).await {
+        Ok(lines) => lines,
+        Err(e) => return server_error("cart load failed", &e),
+    };
+    let (cart_count, cart_total) = cart_totals(&lines);
+    let option_groups = groups
+        .into_iter()
+        .filter(|g| !g.values.is_empty())
+        .map(|group| OptionGroupView {
+            id: group.group.id,
+            name: display_name(&group.group.name, &group.group.name_en, en).to_string(),
+            values: group
+                .values
+                .iter()
+                .enumerate()
+                .map(|(idx, value)| OptionValueView {
+                    id: value.id,
+                    name: display_name(&value.name, &value.name_en, en).to_string(),
+                    delta_text: if value.price_delta_yen > 0 {
+                        format!("+{}", display_price(value.price_delta_yen))
+                    } else if value.price_delta_yen < 0 {
+                        format!("−{}", display_price(-value.price_delta_yen))
+                    } else {
+                        String::new()
+                    },
+                    checked: idx == 0,
+                })
+                .collect(),
+        })
+        .collect();
+    let category_name = match menu_repository::find_category(pool, item.category_id).await {
+        Ok(Some(category)) => display_name(&category.name, &category.name_en, en).to_string(),
+        _ => String::new(),
+    };
+    let call_active = staff_call_repository::has_open_call(pool, ctx.table_session.id)
+        .await
+        .unwrap_or(false);
+    let tax_amount = crate::models::tax::tax_from_inclusive(
+        item.price_yen,
+        item.tax_rate,
+        crate::models::tax::TaxRounding::configured(),
+    );
+    render(ItemTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: texts(en),
+        table_label: ctx.table.label.clone(),
+        cart_count,
+        chrome: super::customer_chrome(pool, en).await,
+        item_id: item.id,
+        name: display_name(&item.name, &item.name_en, en).to_string(),
+        description: display_description(&item.description, &item.description_en, en).to_string(),
+        price_text: display_price(item.price_yen),
+        sold_out: item.is_sold_out,
+        option_groups,
+        error,
+        image_src: match &item.image_path {
+            Some(path) => image_paths::medium_path(path),
+            None => "/assets/images/no-image.svg".to_string(),
+        },
+        tax_note: if item.tax_rate == 8 {
+            texts(en).tax_note_8.to_string()
+        } else {
+            texts(en).tax_note_10.to_string()
+        },
+        tax_amount_text: display_price(tax_amount),
+        category_id: item.category_id,
+        category_name,
+        bar: cart_bar(cart_count, cart_total, "/cart", &texts(en)),
+        call_active,
+    })
+}
+
+/// The item detail / option picker page.
+pub async fn item_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    Path(item_id): Path<i64>,
+) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    let en = is_en(&session).await;
+    render_item(&pool, &ctx, item_id, en, None).await
+}
+
+/// Adds one item (with its chosen options) to the shared
+/// cart. The form is a map: option radios are named
+/// `opt_<group_id>` and cannot be a static struct.
+pub async fn add_to_cart(
+    State(pool): State<PgPool>,
+    session: Session,
+    headers: HeaderMap,
+    Path(item_id): Path<i64>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    let en = is_en(&session).await;
+    if ctx.table_session.status != "open" {
+        if is_hx(&headers) {
+            return fragment(CartToastTemplate {
+                message: CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
+            })
+            .into_response();
+        }
+        return render_item(
+            &pool,
+            &ctx,
+            item_id,
+            en,
+            Some(CUSTOMER_SESSION_FROZEN_MESSAGE.to_string()),
+        )
+        .await;
+    }
+    // A non-numeric quantity is a validation error, never a
+    // silent 1: parsing to 0 drops into the service's range
+    // check, which answers with the standard quantity
+    // message. A missing field defaults to 1.
+    let quantity: i32 = match form.get("quantity") {
+        None => 1,
+        Some(v) => v.parse().unwrap_or(0),
+    };
+    let chosen: Vec<i64> = form
+        .iter()
+        .filter(|(key, _)| key.starts_with("opt_"))
+        .filter_map(|(_, value)| value.parse().ok())
+        .collect();
+    let note = form.get("note").map(String::as_str);
+    let prev_count = cart_lines(&pool, &ctx)
+        .await
+        .map(|lines| cart_totals(&lines).0)
+        .unwrap_or(0);
+    match ordering_service::add_to_cart(
+        &pool,
+        &CartOwner::TableSession(ctx.table_session.id),
+        item_id,
+        quantity,
+        note,
+        &chosen,
+    )
+    .await
+    {
+        Ok(()) => {
+            if is_hx(&headers) {
+                add_answer(&pool, &ctx, en, item_id, prev_count, true).await
+            } else {
+                let name = match menu_repository::find_item(&pool, item_id).await {
+                    Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
+                    _ => String::new(),
+                };
+                set_flash_message(&session, texts(en).added_to_cart.replace("{}", &name)).await;
+                Redirect::to("/menu").into_response()
+            }
+        }
+        Err(AppError::Conflict(message)) => {
+            if is_hx(&headers) {
+                add_answer(&pool, &ctx, en, item_id, prev_count, false).await
+            } else {
+                render_item(&pool, &ctx, item_id, en, Some(message)).await
+            }
+        }
+        Err(e) => server_error("add to cart failed", &e),
+    }
+}
+
+/// Builds the cart page (shared by the GET and a refused
+/// placement).
+async fn render_cart(
+    pool: &PgPool,
+    ctx: &TableContext,
+    en: bool,
+    error: Option<String>,
+) -> Response {
+    let lines = match cart_lines(pool, ctx).await {
+        Ok(lines) => lines,
+        Err(e) => return server_error("cart load failed", &e),
+    };
+    let (cart_count, total) = cart_totals(&lines);
+    let views = lines
+        .iter()
+        .map(|line| CartLineView {
+            line_id: line.line.id,
+            name: display_name(&line.line.item_name, &line.line.item_name_en, en).to_string(),
+            options_text: line
+                .options
+                .iter()
+                .map(|o| format!("{}: {}", o.option_name, o.value_name))
+                .collect::<Vec<_>>()
+                .join(" / "),
+            unit_price_text: display_price(line.unit_price_yen()),
+            quantity: line.line.quantity,
+            line_total_text: display_price(line.line_total_yen()),
+            note: line.line.note.clone().unwrap_or_default(),
+        })
+        .collect();
+    let frozen = ctx.table_session.status != "open";
+    render(CartTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: texts(en),
+        table_label: ctx.table.label.clone(),
+        cart_count,
+        chrome: super::customer_chrome(pool, en).await,
+        lines: views,
+        total_text: display_price(total),
+        tax_rows: tax_summary_rows(&lines),
+        error,
+        frozen,
+        frozen_message: CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
+    })
+}
+
+/// The shared cart page.
+pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    let en = is_en(&session).await;
+    render_cart(&pool, &ctx, en, None).await
+}
+
+/// The quantity-update form on the cart page.
+#[derive(Deserialize)]
+pub struct LineQuantityForm {
+    /// The cart line to change.
+    pub line_id: i64,
+    /// The new quantity (0 removes the line).
+    pub quantity: i32,
+}
+
+/// Changes one cart line's quantity (0 removes it) and
+/// returns to the cart.
+pub async fn update_line(
+    State(pool): State<PgPool>,
+    session: Session,
+    Form(form): Form<LineQuantityForm>,
+) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    if ctx.table_session.status != "open" {
+        let en = is_en(&session).await;
+        return render_cart(
+            &pool,
+            &ctx,
+            en,
+            Some(CUSTOMER_SESSION_FROZEN_MESSAGE.to_string()),
+        )
+        .await;
+    }
+    match cart_repository::set_quantity(
+        &pool,
+        &CartOwner::TableSession(ctx.table_session.id),
+        form.line_id,
+        form.quantity,
+    )
+    .await
+    {
+        Ok(()) => Redirect::to("/cart").into_response(),
+        Err(e) => server_error("cart update failed", &e),
+    }
+}
+
+/// Places the order: the service transaction inserts the
+/// order, its lines and its print jobs atomically. Success
+/// lands on the history page with a confirmation banner.
+pub async fn place_order(State(pool): State<PgPool>, session: Session) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    match ordering_service::place_dine_in_order(&pool, ctx.table_session.id).await {
+        Ok(order_id) => Redirect::to(&format!("/orders?placed={order_id}")).into_response(),
+        Err(AppError::Conflict(message)) => {
+            let en = is_en(&session).await;
+            render_cart(&pool, &ctx, en, Some(message)).await
+        }
+        Err(e) => server_error("order placement failed", &e),
+    }
+}
+
+/// Query of the history page: the just-placed order, if any.
+#[derive(Deserialize)]
+pub struct OrdersQuery {
+    /// Present as ?placed=ID right after a placement.
+    pub placed: Option<i64>,
+    /// Present as ?reorder=added|partial after a reorder.
+    pub reorder: Option<String>,
+}
+
+/// The sitting's order history with live statuses.
+pub async fn orders_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    Query(query): Query<OrdersQuery>,
+) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    let en = is_en(&session).await;
+    let orders = match order_repository::list_for_table_session(&pool, ctx.table_session.id).await {
+        Ok(orders) => orders,
+        Err(e) => return server_error("order history load failed", &e),
+    };
+    let lines = match cart_lines(&pool, &ctx).await {
+        Ok(lines) => lines,
+        Err(e) => return server_error("cart load failed", &e),
+    };
+    let (cart_count, _) = cart_totals(&lines);
+    let mut rounds: Vec<RoundView> = Vec::new();
+    let mut grand_total: i64 = 0;
+    for order in &orders {
+        if order.status != "cancelled" {
+            grand_total += order.total_yen;
+        }
+        let items = match order_repository::list_items(&pool, order.id).await {
+            Ok(items) => items,
+            Err(e) => return server_error("order lines load failed", &e),
+        };
+        rounds.push(RoundView {
+            id: order.id,
+            status_label: status_label(&order.status, en).to_string(),
+            time_text: jst_text(order.created_at),
+            lines: items
+                .iter()
+                .map(|line| {
+                    format!(
+                        "{} ×{} — {}",
+                        display_name(&line.item.name, &line.item.name_en, en),
+                        line.item.quantity,
+                        display_price(line.item.line_total_yen)
+                    )
+                })
+                .collect(),
+            total_text: display_price(order.total_yen),
+            reorderable: ctx.table_session.status == "open" && order.status != "cancelled",
+        });
+    }
+    render(OrdersTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: texts(en),
+        table_label: ctx.table.label.clone(),
+        cart_count,
+        chrome: super::customer_chrome(&pool, en).await,
+        placed_id: query.placed,
+        reorder_notice: query.reorder.as_deref().map(|key| {
+            if key == "partial" {
+                texts(en).reorder_skipped.to_string()
+            } else {
+                texts(en).reorder_notice.to_string()
+            }
+        }),
+        rounds,
+        grand_total_text: display_price(grand_total),
+    })
+}
+
+/// A plain 500 for customer-surface failures: details to the
+/// log only.
+fn server_error(context: &str, err: &AppError) -> Response {
+    tracing::error!("{context}: {err}");
+    (
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        "Internal Server Error",
+    )
+        .into_response()
+}
+
+/// POST /orders/{id}/reorder - order-again: puts one past
+/// round's lines back into the shared cart. Lines that no
+/// longer resolve are skipped and reported on the history
+/// page (the ?reorder=partial notice).
+pub async fn reorder(
+    State(pool): State<PgPool>,
+    session: Session,
+    Path(order_id): Path<i64>,
+) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    let order = match order_repository::find(&pool, order_id).await {
+        Ok(Some(order))
+            if order.table_session_id == Some(ctx.table_session.id)
+                && order.kind == "dine_in"
+                && order.status != "cancelled" =>
+        {
+            order
+        }
+        Ok(_) => {
+            return error_page(crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string());
+        }
+        Err(e) => return server_error("reorder load failed", &e),
+    };
+    let lines = match order_repository::list_items(&pool, order.id).await {
+        Ok(lines) => lines,
+        Err(e) => return server_error("reorder lines load failed", &e),
+    };
+    match reorder_lines(
+        &pool,
+        &CartOwner::TableSession(ctx.table_session.id),
+        &lines,
+    )
+    .await
+    {
+        Ok(skipped) => Redirect::to(if skipped {
+            "/orders?reorder=partial"
+        } else {
+            "/orders?reorder=added"
+        })
+        .into_response(),
+        Err(e) => server_error("reorder failed", &e),
+    }
+}
+
+/// POST /call-staff - the table-side staff call: one open
+/// call per table session; the floor screen lists it
+/// until a staff member resolves it.
+pub async fn call_staff(State(pool): State<PgPool>, session: Session) -> Response {
+    let Some(ctx) = require_context(&pool, &session).await else {
+        return no_context_response();
+    };
+    match staff_call_repository::open_call(&pool, ctx.table_session.id).await {
+        Ok(_) => Redirect::to("/menu").into_response(),
+        Err(e) => server_error("staff call failed", &e),
+    }
+}

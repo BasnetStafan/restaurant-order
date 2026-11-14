@@ -3,31 +3,51 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Staff{% endblock %} - Restaurant Order</title>
+<title>{% block title %}Admin{% endblock %} | RESTAURANT ORDER Admin</title>
 <link rel="icon" href="/assets/images/favicon.svg">
-<link rel="stylesheet" href="/assets/css/design.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
 <script src="/assets/js/htmx.min.js" defer></script>
-<script src="/assets/js/app.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
-<body>
-<header class="admin-header">
-  <nav class="admin-nav">
-    <a href="/staff">Dashboard</a>
-    <a href="/staff/categories">Categories</a>
-    <a href="/staff/items">Items</a>
-    <a href="/staff/tables">Tables</a>
-  </nav>
-  <div class="admin-user">
-    <span>{{ staff_name }}</span>
-    <form method="post" action="/staff/logout">
-      <button type="submit" class="secondary-button">Log out</button>
-    </form>
-  </div>
-</header>
-<main class="admin-main">
-{% block content %}{% endblock %}
-</main>
+<body class="admin-body">
+<div class="admin-shell">
+    <aside class="admin-sidebar" data-admin-sidebar>
+        <a class="admin-brand" href="/admin">RESTAURANT ORDER<span>Admin</span></a>
+        <button type="button" class="admin-nav-toggle" data-nav-toggle aria-expanded="true">Close menu</button>
+        <div class="admin-nav-search">
+            <input type="search" class="admin-nav-search-input" data-nav-search placeholder="Search the menu" aria-label="Search the admin menu">
+        </div>
+        <nav class="admin-nav" aria-label="Admin menu">
+            <a href="/admin"{% if nav == "dashboard" %} class="active" aria-current="page"{% endif %}>Dashboard</a>
+            <p class="admin-nav-heading">Operations</p>
+            <a href="/admin/orders"{% if nav == "orders" %} class="active" aria-current="page"{% endif %}>Orders</a>
+            <a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}>Billing</a>
+            <a href="/admin/tables"{% if nav == "tables" %} class="active" aria-current="page"{% endif %}>Tables</a>
+            <p class="admin-nav-heading">Menu</p>
+            <a href="/admin/categories"{% if nav == "categories" %} class="active" aria-current="page"{% endif %}>Categories</a>
+            <a href="/admin/items"{% if nav == "items" %} class="active" aria-current="page"{% endif %}>Items</a>
+            <a href="/admin/options"{% if nav == "options" %} class="active" aria-current="page"{% endif %}>Options</a>
+            <p class="admin-nav-heading">Content</p>
+            <a href="/admin/content/shop"{% if nav == "shop" %} class="active" aria-current="page"{% endif %}>Shop Profile</a>
+            <a href="/admin/content/notices"{% if nav == "notices" %} class="active" aria-current="page"{% endif %}>Notices</a>
+            <a href="/admin/content/pages"{% if nav == "pages" %} class="active" aria-current="page"{% endif %}>Pages</a>
+            <p class="admin-nav-heading">Staff</p>
+            <a href="/admin/staff"{% if nav == "staff" %} class="active" aria-current="page"{% endif %}>Staff Accounts</a>
+            <p class="admin-nav-empty" data-nav-empty hidden>No matching menu entries</p>
+        </nav>
+        <div class="admin-side-foot">
+            <p class="admin-user">{{ staff_name }}</p>
+            <form method="post" action="/admin/logout">
+                <button type="submit" class="admin-logout-button">Log out</button>
+            </form>
+            <a class="admin-storelink" href="/" target="_blank" rel="noopener">View the storefront</a>
+        </div>
+    </aside>
+    <button type="button" class="admin-nav-open" data-nav-toggle hidden>☰ Open menu</button>
+    <main class="admin-main">
+        {% block content %}{% endblock %}
+    </main>
+</div>
 </body>
 </html>

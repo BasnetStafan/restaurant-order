@@ -1,0 +1,26 @@
+[
+ {
+  "id": "R7",
+  "name": "bogus payment_method refused, no order",
+  "expected": "error + count unchanged",
+  "actual": "orders 17->17",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "R8",
+  "name": "corrupt image refused",
+  "expected": "image_path unchanged",
+  "actual": "NULL -> NULL",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "R9",
+  "name": "bill ?message= ignored",
+  "expected": "injected text absent",
+  "actual": "absent",
+  "result": "PASS",
+  "evidence": ""
+ }
+]

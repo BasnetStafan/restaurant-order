@@ -1549,7 +1549,7 @@ document.querySelectorAll("form[data-role-form]").forEach((form) => {
             }
             if (button.classList.contains("admin-nav-toggle")) {
                 button.setAttribute("aria-expanded", collapsed ? "false" : "true");
-                button.textContent = collapsed ? "メニューを開く" : "メニューを閉じる";
+                button.textContent = collapsed ? "Open menu" : "Close menu";
             }
         });
     };
@@ -2188,3 +2188,39 @@ document.addEventListener("change", (event) => {
             box.checked = master.checked;
         });
 });
+
+
+// ------------------------------------------------------------------
+// Restaurant addition (bring-in pass, 2026-11-14): multipart
+// forms marked data-csrf-header (the menu-item image upload)
+// submit via fetch with the token in the x-csrf-token header -
+// the CSRF middleware's upload contract, the same pattern as
+// the product image upload above. The body is never the token
+// carrier for multipart. The server's answer (a redirect to
+// the edit page, or the edit page re-rendered with the
+// refusal) replaces the current document, so the plain-form
+// behaviour, including per-field errors, is preserved exactly.
+// ------------------------------------------------------------------
+(() => {
+    document.querySelectorAll("form[data-csrf-header]").forEach((form) => {
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const tokenInput = form.querySelector('input[name="csrf_token"]');
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    headers: {
+                        "x-csrf-token": tokenInput ? tokenInput.value : "",
+                    },
+                    body: new FormData(form),
+                });
+                const html = await response.text();
+                document.open();
+                document.write(html);
+                document.close();
+            } catch (error) {
+                form.submit();
+            }
+        });
+    });
+})();

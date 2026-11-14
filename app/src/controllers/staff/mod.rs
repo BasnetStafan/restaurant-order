@@ -1,10 +1,15 @@
 //! Staff-surface controllers (English back office): sign-in,
 //! the dashboard, and the master-data screens.
 
+pub mod accounts;
 pub mod auth;
+pub mod billing;
 pub mod categories;
+pub mod content;
 pub mod dashboard;
 pub mod items;
+pub mod options;
+pub mod orders;
 pub mod tables;
 
 use axum::http::StatusCode;

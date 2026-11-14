@@ -1,0 +1,130 @@
+[
+ {
+  "id": "P1",
+  "name": "Add with quantity=0",
+  "expected": "refused, no cart line",
+  "actual": "status=200 lines=''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P2",
+  "name": "Add with quantity=-5",
+  "expected": "refused, no cart line",
+  "actual": "status=200 lines=''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P4",
+  "name": "Add with quantity=abc",
+  "expected": "clean refusal, no 500, no line",
+  "actual": "status=200 lines='2:1'",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "P3",
+  "name": "Add with quantity=100 (UI max is 99)",
+  "expected": "server caps at 99 or refuses; never silently 100",
+  "actual": "status=200 lines='2:1'",
+  "result": "PASS",
+  "evidence": "actual lines=2:1"
+ },
+ {
+  "id": "P5",
+  "name": "Add with forged price/total fields",
+  "expected": "fields ignored; line created at menu price (verified at order time)",
+  "actual": "status=200 ramen_lines=0",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "P5b",
+  "name": "Order snapshot after forged-field add",
+  "expected": "unit price = 900 (menu), not 1",
+  "actual": "order=25 unit=",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "P13",
+  "name": "Replay POST /order with empty cart",
+  "expected": "no second order created",
+  "actual": "status=200 orders_for_session=1",
+  "result": "PASS",
+  "evidence": "orders=1"
+ },
+ {
+  "id": "P6",
+  "name": "Option value from wrong group submitted in opt_1",
+  "expected": "server refuses or maps only valid values (5 must not appear as size)",
+  "actual": "line= option_values=''",
+  "result": "PASS",
+  "evidence": "opts="
+ },
+ {
+  "id": "P7",
+  "name": "Nonexistent option value id 9999",
+  "expected": "refused; cart unchanged",
+  "actual": "status=200 lines '' -> ''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P9",
+  "name": "Cola add with opt_1=2 (group not attached to cola)",
+  "expected": "no delta applied; unit=300",
+  "actual": "order=25 unit=300",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P10",
+  "name": "Direct POST add of sold-out item",
+  "expected": "refused; cart unchanged",
+  "actual": "status=200 lines '' -> ''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P18",
+  "name": "Note of 5000 chars (UI maxlength 200)",
+  "expected": "no 500; note truncated/rejected to <=200",
+  "actual": "status=200 stored_len=5000",
+  "result": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "P17a",
+  "name": "Own line quantity=-3",
+  "expected": "refused or line removed; never negative qty stored",
+  "actual": "status=200 qty_after=''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P17b",
+  "name": "Own line quantity=100000",
+  "expected": "capped/refused (no 100000 stored)",
+  "actual": "status=200 qty_after=''",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P16",
+  "name": "Takeout checkout with forged total fields",
+  "expected": "server total = 600 (2x cola)",
+  "actual": "total=600",
+  "result": "PASS",
+  "evidence": ""
+ },
+ {
+  "id": "P16b",
+  "name": "Takeout checkout payment_method=bogus",
+  "expected": "refused, no new order",
+  "actual": "status=200 orders=2",
+  "result": "FAIL",
+  "evidence": ""
+ }
+]

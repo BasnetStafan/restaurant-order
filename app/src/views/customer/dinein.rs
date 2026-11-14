@@ -1,0 +1,304 @@
+//! Template structs for the dine-in customer pages. Every
+//! page struct carries the layout's fields: the resolved UI
+//! strings, the bound table's label and the cart count.
+
+use askama::Template;
+
+use super::{CustomerChrome, NoticeBand};
+use crate::customer_text::UiText;
+
+/// One category block on the menu page.
+pub struct MenuGroup {
+    /// Category ID (the board anchor is `cat-<id>`).
+    pub id: i64,
+    /// Category display name (language-resolved).
+    pub name: String,
+    /// Its items.
+    pub items: Vec<MenuListItem>,
+}
+
+/// One item card on the menu page.
+pub struct MenuListItem {
+    /// Item ID (detail link target).
+    pub id: i64,
+    /// Display name (language-resolved).
+    pub name: String,
+    /// Display description (language-resolved, may be empty).
+    pub description: String,
+    /// Formatted price.
+    pub price_text: String,
+    /// Sold out: shown, greyed, not orderable.
+    pub sold_out: bool,
+    /// Card image: the thumbnail derivative of the item's
+    /// image, or the no-image asset when unset.
+    pub image_src: String,
+    /// Tax-class note under the price (the tax-display rule).
+    pub tax_note: String,
+    /// Whether the item has option groups (the card then
+    /// links to the item page instead of quick-adding).
+    pub has_options: bool,
+    /// Highlight badge label ("人気" / "おすすめ" / localized),
+    /// empty when the item carries no highlight flag.
+    pub highlight_label: String,
+}
+
+/// The dine-in menu page.
+#[derive(Template)]
+#[template(path = "customer/pages/menu.html")]
+pub struct MenuTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The bound table's label.
+    pub table_label: String,
+    /// Items in the shared cart.
+    pub cart_count: i32,
+    /// Category blocks in display order.
+    pub groups: Vec<MenuGroup>,
+    /// The notice band: published notices (Phase B); the
+    /// config announcement appears only when none are
+    /// published. Empty hides the band.
+    pub notices: Vec<NoticeBand>,
+    /// Footer data (shop profile + page links).
+    pub chrome: CustomerChrome,
+    /// This sitting's recently ordered items (the rail).
+    pub recent_orders: Vec<RecentOrderView>,
+    /// The persistent bottom cart bar.
+    pub bar: CartBarView,
+    /// Whether a staff call is currently open for the table.
+    pub call_active: bool,
+    /// One-shot flash message (a detail-page add landed back
+    /// here), rendered as a toast; None on a plain visit.
+    pub flash: Option<String>,
+}
+
+/// One option group on the item page.
+pub struct OptionGroupView {
+    /// Group ID (form field suffix).
+    pub id: i64,
+    /// Display name (language-resolved).
+    pub name: String,
+    /// Its selectable values.
+    pub values: Vec<OptionValueView>,
+}
+
+/// One selectable option value.
+pub struct OptionValueView {
+    /// Value ID (submitted value).
+    pub id: i64,
+    /// Display name (language-resolved).
+    pub name: String,
+    /// Price-delta text, e.g. "+￥100"; empty for no delta.
+    pub delta_text: String,
+    /// Whether this value is pre-selected (the first).
+    pub checked: bool,
+}
+
+/// The item detail / option picker page.
+#[derive(Template)]
+#[template(path = "customer/pages/item.html")]
+pub struct ItemTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The bound table's label.
+    pub table_label: String,
+    /// Items in the shared cart.
+    pub cart_count: i32,
+    /// Footer data (shop profile + page links).
+    pub chrome: CustomerChrome,
+    /// Item ID (form target).
+    pub item_id: i64,
+    /// Display name (language-resolved).
+    pub name: String,
+    /// Display description (language-resolved).
+    pub description: String,
+    /// Formatted price.
+    pub price_text: String,
+    /// Sold out: the add form is not rendered.
+    pub sold_out: bool,
+    /// Option groups with values.
+    pub option_groups: Vec<OptionGroupView>,
+    /// A refusal message from the last add attempt, if any.
+    pub error: Option<String>,
+    /// Detail image: the medium derivative, or the
+    /// no-image asset when unset.
+    pub image_src: String,
+    /// Tax-class note beside the price.
+    pub tax_note: String,
+    /// The tax included in the price, formatted (the
+    /// tax-display rule: 内消費税).
+    pub tax_amount_text: String,
+    /// Owning category ID (breadcrumb anchor target).
+    pub category_id: i64,
+    /// Owning category name, language-resolved (breadcrumb).
+    pub category_name: String,
+    /// The persistent bottom cart bar.
+    pub bar: CartBarView,
+    /// Whether a staff call is currently open for the table.
+    pub call_active: bool,
+}
+
+/// One line on the cart page.
+pub struct CartLineView {
+    /// Cart line ID (update form target).
+    pub line_id: i64,
+    /// Display name (language-resolved where the snapshot of
+    /// names allows; cart lines show the registered name and
+    /// the English name when the toggle is on).
+    pub name: String,
+    /// Chosen options summary, e.g. "サイズ: 大盛り".
+    pub options_text: String,
+    /// Formatted unit price.
+    pub unit_price_text: String,
+    /// Quantity.
+    pub quantity: i32,
+    /// Formatted line total.
+    pub line_total_text: String,
+    /// The free-text note, when given.
+    pub note: String,
+}
+
+/// The shared cart page.
+#[derive(Template)]
+#[template(path = "customer/pages/cart.html")]
+pub struct CartTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The bound table's label.
+    pub table_label: String,
+    /// Items in the shared cart.
+    pub cart_count: i32,
+    /// Footer data (shop profile + page links).
+    pub chrome: CustomerChrome,
+    /// The cart lines.
+    pub lines: Vec<CartLineView>,
+    /// Formatted cart total.
+    pub total_text: String,
+    /// Per-tax-class rows: (rate label, subtotal, included
+    /// tax) - the EC cart's 内消費税 summary.
+    pub tax_rows: Vec<(String, String, String)>,
+    /// A refusal message from the last placement attempt.
+    pub error: Option<String>,
+    /// Whether ordering is currently frozen (bill requested).
+    pub frozen: bool,
+    /// The frozen notice (from messages.rs) when frozen.
+    pub frozen_message: String,
+}
+
+/// One placed round on the history page.
+pub struct RoundView {
+    /// Order ID.
+    pub id: i64,
+    /// Status label (language-resolved).
+    pub status_label: String,
+    /// Placement time as JST text.
+    pub time_text: String,
+    /// Formatted line summaries ("name ×2 — total").
+    pub lines: Vec<String>,
+    /// Formatted round total.
+    pub total_text: String,
+    /// Whether the round can be reordered into the cart.
+    pub reorderable: bool,
+}
+
+/// The table session's order history page.
+#[derive(Template)]
+#[template(path = "customer/pages/orders.html")]
+pub struct OrdersTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The bound table's label.
+    pub table_label: String,
+    /// Items in the shared cart.
+    pub cart_count: i32,
+    /// Footer data (shop profile + page links).
+    pub chrome: CustomerChrome,
+    /// The just-placed order's ID (confirmation banner).
+    pub placed_id: Option<i64>,
+    /// A reorder outcome notice, when a reorder just ran.
+    pub reorder_notice: Option<String>,
+    /// All rounds of the sitting, oldest first.
+    pub rounds: Vec<RoundView>,
+    /// Formatted grand total of all rounds.
+    pub grand_total_text: String,
+}
+
+/// The polite refusal page (bad QR, inactive table, lost
+/// binding): a single message on the plain customer layout.
+#[derive(Template)]
+#[template(path = "customer/pages/table_error.html")]
+pub struct TableErrorTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The message to show (from messages.rs).
+    pub message: String,
+}
+
+/// The persistent bottom cart bar (the QR-ordering
+/// standard): cart count and total with the view-cart
+/// action, always one thumb away while ordering.
+pub struct CartBarView {
+    /// Items in the cart.
+    pub count: i32,
+    /// Formatted cart total.
+    pub total_text: String,
+    /// The cart page this bar leads to.
+    pub href: String,
+    /// The button label (language-resolved).
+    pub view_label: String,
+}
+
+/// One entry of the menu's recently-ordered rail.
+pub struct RecentOrderView {
+    /// Item ID (the chip links to the item page).
+    pub id: i64,
+    /// Display name (language-resolved).
+    pub name: String,
+}
+
+/// The add-to-cart confirmation toast fragment, swapped
+/// out-of-band by the quick-add answer (the EC pattern:
+/// views/storefront/parts/cart_toast.html there).
+#[derive(Template)]
+#[template(path = "customer/parts/cart_toast.html")]
+pub struct CartToastTemplate {
+    /// The confirmation message.
+    pub message: String,
+}
+
+/// The header cart badge fragment (the EC pattern:
+/// parts/cart_badge.html there).
+#[derive(Template)]
+#[template(path = "customer/parts/cart_badge.html")]
+pub struct CartBadgeTemplate {
+    /// Items in the cart.
+    pub count: i32,
+    /// Whether this copy is an out-of-band replacement.
+    pub oob: bool,
+}
+
+/// The bottom cart bar fragment, included by pages and
+/// swapped out-of-band by the quick-add answer.
+#[derive(Template)]
+#[template(path = "customer/parts/cart_bar.html")]
+pub struct CartBarTemplate {
+    /// The bar's data.
+    pub bar: CartBarView,
+    /// Whether this copy is an out-of-band replacement.
+    pub oob: bool,
+}

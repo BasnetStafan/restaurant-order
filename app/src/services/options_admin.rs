@@ -1,0 +1,288 @@
+//! Staff option administration (Phase D): the registry
+//! (groups + values, registered once) and the attachments
+//! (which groups an item offers, in which order).
+//! Validation mirrors the catalog services: per-field
+//! errors, typed input kept on refusal.
+
+use serde::Deserialize;
+use sqlx::PgPool;
+
+use crate::error::AppError;
+use crate::repositories::{menu_repository, options_repository};
+use crate::validation::FieldError;
+
+/// The registry-group create/edit form.
+#[derive(Debug, Deserialize)]
+pub struct OptionGroupForm {
+    /// Group name as registered (Japanese).
+    pub name: String,
+    /// Optional English name.
+    pub name_en: String,
+}
+
+/// The option-value create form.
+#[derive(Debug, Deserialize)]
+pub struct OptionValueForm {
+    /// Value name as registered (Japanese).
+    pub name: String,
+    /// Optional English name.
+    pub name_en: String,
+    /// Signed price delta in whole yen, typed as text
+    /// (may be negative; blank means 0).
+    pub price_delta_yen: String,
+    /// Display order, typed as text and parsed here.
+    pub display_order: String,
+}
+
+/// The attach form on an item's options page: one
+/// registered group, chosen from the picker.
+#[derive(Debug, Deserialize)]
+pub struct AttachForm {
+    /// The registry group to attach (from the picker).
+    pub group_id: String,
+    /// Display order on the item, typed as text.
+    pub display_order: String,
+}
+
+/// The per-attachment display-order form.
+#[derive(Debug, Deserialize)]
+pub struct AttachmentOrderForm {
+    /// Display order on the item, typed as text.
+    pub display_order: String,
+}
+
+/// Trims a required name field.
+fn required_name(errors: &mut Vec<FieldError>, raw: &str) -> String {
+    let value = raw.trim().to_string();
+    if value.is_empty() {
+        errors.push(FieldError::new("name", "Name is required."));
+    } else if value.chars().count() > 100 {
+        errors.push(FieldError::new(
+            "name",
+            "Name must be 100 characters or fewer.",
+        ));
+    }
+    value
+}
+
+/// Trims an optional name field to None when blank.
+fn optional_name(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+/// Parses a display-order field: blank means 0.
+fn parse_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return 0;
+    }
+    match raw.parse::<i32>() {
+        Ok(value) => value,
+        Err(_) => {
+            errors.push(FieldError::new(
+                "display_order",
+                "Display order must be a whole number.",
+            ));
+            0
+        }
+    }
+}
+
+/// Proves the item exists before option work.
+async fn require_item(pool: &PgPool, item_id: i64) -> Result<(), AppError> {
+    match menu_repository::find_item(pool, item_id).await? {
+        Some(_) => Ok(()),
+        None => Err(AppError::NotFound),
+    }
+}
+
+/// Proves the registry group exists before option work.
+async fn require_group(pool: &PgPool, group_id: i64) -> Result<(), AppError> {
+    match options_repository::find_group(pool, group_id).await? {
+        Some(_) => Ok(()),
+        None => Err(AppError::NotFound),
+    }
+}
+
+// ---------------------------------------------------------------------
+// Registry groups.
+
+/// Creates one registry group; returns its ID.
+pub async fn create_group(
+    pool: &PgPool,
+    form: &OptionGroupForm,
+    staff_id: i64,
+) -> Result<i64, AppError> {
+    let mut errors = Vec::new();
+    let name = required_name(&mut errors, &form.name);
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    options_repository::insert_group(
+        pool,
+        &name,
+        optional_name(&form.name_en).as_deref(),
+        staff_id,
+    )
+    .await
+}
+
+/// Renames one registry group. Renaming is safe for
+/// history: carts and orders snapshot names at placement.
+pub async fn update_group(
+    pool: &PgPool,
+    group_id: i64,
+    form: &OptionGroupForm,
+    staff_id: i64,
+) -> Result<(), AppError> {
+    require_group(pool, group_id).await?;
+    let mut errors = Vec::new();
+    let name = required_name(&mut errors, &form.name);
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    options_repository::update_group(
+        pool,
+        group_id,
+        &name,
+        optional_name(&form.name_en).as_deref(),
+        staff_id,
+    )
+    .await
+}
+
+/// Deletes one registry group (its values cascade).
+/// Refused while any item still attaches the group —
+/// deleting it would silently strip the option from
+/// those dishes.
+pub async fn delete_group(pool: &PgPool, group_id: i64) -> Result<(), AppError> {
+    require_group(pool, group_id).await?;
+    let attached = options_repository::attachment_count(pool, group_id).await?;
+    if attached > 0 {
+        return Err(AppError::Conflict(format!(
+            "This group is attached to {attached} item(s). Detach it from every item before deleting it."
+        )));
+    }
+    options_repository::delete_group(pool, group_id).await
+}
+
+// ---------------------------------------------------------------------
+// Registry values.
+
+/// Creates one value in a registry group; returns its ID.
+pub async fn create_value(
+    pool: &PgPool,
+    group_id: i64,
+    form: &OptionValueForm,
+    staff_id: i64,
+) -> Result<i64, AppError> {
+    require_group(pool, group_id).await?;
+    let mut errors = Vec::new();
+    let name = required_name(&mut errors, &form.name);
+    let delta = match form.price_delta_yen.trim() {
+        "" => 0,
+        raw => match raw.parse::<i64>() {
+            Ok(value) => value,
+            Err(_) => {
+                errors.push(FieldError::new(
+                    "price_delta_yen",
+                    "Price change must be a whole number of yen.",
+                ));
+                0
+            }
+        },
+    };
+    let display_order = parse_order(&mut errors, &form.display_order);
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    options_repository::insert_value(
+        pool,
+        group_id,
+        &name,
+        optional_name(&form.name_en).as_deref(),
+        delta,
+        display_order,
+        staff_id,
+    )
+    .await
+}
+
+/// Deletes one value of a registry group. Refused while a
+/// live cart line references the value — the cart would
+/// lose the choice it already priced.
+pub async fn delete_value(pool: &PgPool, group_id: i64, value_id: i64) -> Result<(), AppError> {
+    match options_repository::find_value(pool, value_id).await? {
+        Some(value) if value.group_id == group_id => {}
+        _ => return Err(AppError::NotFound),
+    }
+    let refs = options_repository::cart_reference_count(pool, value_id).await?;
+    if refs > 0 {
+        return Err(AppError::Conflict(
+            "This value is in a customer's cart right now and cannot be deleted.".to_string(),
+        ));
+    }
+    options_repository::delete_value(pool, value_id).await
+}
+
+// ---------------------------------------------------------------------
+// Attachments.
+
+/// Attaches one registered group to one item.
+pub async fn attach_group(pool: &PgPool, item_id: i64, form: &AttachForm) -> Result<i64, AppError> {
+    require_item(pool, item_id).await?;
+    let mut errors = Vec::new();
+    let group_id = match form.group_id.trim().parse::<i64>() {
+        Ok(id) => id,
+        Err(_) => {
+            errors.push(FieldError::new("group_id", "Choose a group to attach."));
+            0
+        }
+    };
+    let display_order = parse_order(&mut errors, &form.display_order);
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    require_group(pool, group_id).await?;
+    if options_repository::is_attached(pool, item_id, group_id).await? {
+        return Err(AppError::Conflict(
+            "That group is already attached to this item.".to_string(),
+        ));
+    }
+    options_repository::insert_attachment(pool, item_id, group_id, display_order).await?;
+    Ok(group_id)
+}
+
+/// Detaches one group from one item (the registry entry
+/// itself is untouched).
+pub async fn detach_group(pool: &PgPool, item_id: i64, group_id: i64) -> Result<(), AppError> {
+    require_item(pool, item_id).await?;
+    if !options_repository::is_attached(pool, item_id, group_id).await? {
+        return Err(AppError::NotFound);
+    }
+    options_repository::delete_attachment(pool, item_id, group_id).await
+}
+
+/// Sets one attachment's display order on the item.
+pub async fn set_attachment_order(
+    pool: &PgPool,
+    item_id: i64,
+    group_id: i64,
+    form: &AttachmentOrderForm,
+) -> Result<(), AppError> {
+    require_item(pool, item_id).await?;
+    if !options_repository::is_attached(pool, item_id, group_id).await? {
+        return Err(AppError::NotFound);
+    }
+    let mut errors = Vec::new();
+    let display_order = parse_order(&mut errors, &form.display_order);
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    options_repository::update_attachment_order(pool, item_id, group_id, display_order).await
+}

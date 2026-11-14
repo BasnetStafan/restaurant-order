@@ -5,12 +5,12 @@
 //! (never guessed from the path) — the request log routes on
 //! it. Inside a page stack the order is: compression
 //! (outermost), request logging, the page cache header, CSRF
-//! protection (innermost, staff only in Session 1). The staff
-//! session layer wraps the staff stack, and the staff IP guard
-//! wraps that: a refused source never touches a session.
+//! protection (innermost). Each surface's session layer wraps
+//! its page stack, and the staff IP guard wraps the staff
+//! stack outermost: a refused source never touches a session.
 //!
-//! Session 2 adds the customer session layer and the ordering
-//! routes; Session 5 adds the webhook sibling.
+//! Session 5 adds the webhook sibling (no session, no CSRF —
+//! it authenticates by HMAC signature).
 
 use std::path::PathBuf;
 
@@ -26,6 +26,7 @@ use tower_http::services::ServeDir;
 use tower_sessions::SessionManagerLayer;
 use tower_sessions_sqlx_store::PostgresStore;
 
+use crate::controllers::customer::{billing, dine_in, info, takeout};
 use crate::controllers::staff;
 use crate::logging::{self, Surface};
 use crate::staff_ip_guard;
@@ -48,10 +49,11 @@ pub(crate) fn assets_dir() -> PathBuf {
 }
 
 /// Builds the full application router around the shared pool
-/// and the staff session layer.
+/// and the two session layers.
 pub fn create_router(
     pool: PgPool,
     staff_session_layer: SessionManagerLayer<PostgresStore>,
+    customer_session_layer: SessionManagerLayer<PostgresStore>,
 ) -> Router {
     // Warm the asset fingerprint at boot: computed lazily, its
     // tree read would otherwise land on the first page request.
@@ -66,52 +68,203 @@ pub fn create_router(
         .route("/healthz", get(healthz))
         .with_state(pool.clone());
 
-    // Customer surface: the landing page only in Session 1.
-    // Its session and CSRF layers arrive with ordering in
-    // Session 2; the logging layer is already in place.
-    let customer_routes: Router<PgPool> =
-        Router::new().route("/", get(crate::controllers::home::home));
-    let customer = page_stack(customer_routes, &pool, Surface::Customer);
+    // Customer surface: the landing page, the dine-in flow
+    // bound by the QR entry (/t/{token}), and takeout
+    // (Session 4). Session-backed and CSRF-protected like the
+    // staff surface, under its own cookie.
+    let customer_routes: Router<PgPool> = Router::new()
+        .route("/", get(crate::controllers::home::home))
+        .route("/info/{slug}", get(info::info_page))
+        .route("/t/{token}", get(dine_in::entry))
+        .route("/lang", post(dine_in::set_lang))
+        .route("/menu", get(dine_in::menu))
+        .route("/item/{id}", get(dine_in::item_page))
+        .route("/item/{id}/add", post(dine_in::add_to_cart))
+        .route("/cart", get(dine_in::cart_page))
+        .route("/cart/line", post(dine_in::update_line))
+        .route("/order", post(dine_in::place_order))
+        .route("/orders", get(dine_in::orders_page))
+        .route("/orders/{id}/reorder", post(dine_in::reorder))
+        .route("/call-staff", post(dine_in::call_staff))
+        .route("/bill", get(billing::bill_page))
+        .route("/bill/request", post(billing::request_bill))
+        .route("/bill/pay-at-register", post(billing::pay_at_register))
+        .route("/bill/pay", post(billing::pay))
+        .route("/bill/return", get(billing::pay_return))
+        .route("/takeout", get(takeout::menu))
+        .route("/takeout/lang", post(takeout::set_lang))
+        .route("/takeout/item/{id}", get(takeout::item_page))
+        .route("/takeout/item/{id}/add", post(takeout::add_to_cart))
+        .route("/takeout/cart", get(takeout::cart_page))
+        .route("/takeout/cart/line", post(takeout::update_line))
+        .route("/takeout/checkout", post(takeout::checkout))
+        .route("/takeout/done", get(takeout::done))
+        .route(
+            "/takeout/status",
+            get(takeout::status_page).post(takeout::status_lookup),
+        )
+        .route(
+            "/takeout/pay/{id}",
+            get(takeout::pay_page).post(takeout::pay_start),
+        )
+        .route("/takeout/reorder/{id}", post(takeout::reorder))
+        .route("/takeout/pay/{id}/return", get(takeout::pay_return));
+    let customer = page_stack(
+        customer_routes.layer(axum::middleware::from_fn_with_state(
+            pool.clone(),
+            crate::csrf::protect,
+        )),
+        &pool,
+        Surface::Customer,
+    )
+    .layer(customer_session_layer);
 
     // Staff surface: session-backed, CSRF-protected, IP-guarded.
     let staff_routes: Router<PgPool> = Router::new()
+        .route("/admin", get(staff::auth::entry).post(staff::auth::login))
+        .route("/admin/logout", post(staff::auth::logout))
         .route(
-            "/staff/login",
-            get(staff::auth::login_page).post(staff::auth::login),
-        )
-        .route("/staff/logout", post(staff::auth::logout))
-        .route("/staff", get(staff::dashboard::dashboard))
-        .route(
-            "/staff/categories",
+            "/admin/categories",
             get(staff::categories::list).post(staff::categories::create),
         )
-        .route("/staff/categories/new", get(staff::categories::new_page))
+        .route("/admin/categories/new", get(staff::categories::new_page))
         .route(
-            "/staff/categories/{id}/edit",
+            "/admin/categories/{id}/edit",
             get(staff::categories::edit_page),
         )
-        .route("/staff/categories/{id}", post(staff::categories::update))
+        .route("/admin/categories/{id}", post(staff::categories::update))
         .route(
-            "/staff/items",
+            "/admin/items",
             get(staff::items::list).post(staff::items::create),
         )
-        .route("/staff/items/new", get(staff::items::new_page))
-        .route("/staff/items/{id}/edit", get(staff::items::edit_page))
-        .route("/staff/items/{id}", post(staff::items::update))
+        .route("/admin/items/new", get(staff::items::new_page))
+        .route("/admin/items/{id}/edit", get(staff::items::edit_page))
+        .route("/admin/items/{id}", post(staff::items::update))
         .route(
-            "/staff/items/{id}/sold-out",
+            "/admin/items/{id}/sold-out",
             post(staff::items::toggle_sold_out),
         )
         .route(
-            "/staff/tables",
+            "/admin/items/{id}/image",
+            post(staff::items::upload_image)
+                .layer(axum::extract::DefaultBodyLimit::max(21 * 1024 * 1024)),
+        )
+        .route(
+            "/admin/items/{id}/image/remove",
+            post(staff::items::remove_image),
+        )
+        .route("/admin/items/{id}/options", get(staff::options::page))
+        .route(
+            "/admin/items/{id}/options/attach",
+            post(staff::options::attach),
+        )
+        .route(
+            "/admin/items/{id}/options/{gid}/detach",
+            post(staff::options::detach),
+        )
+        .route(
+            "/admin/items/{id}/options/{gid}/order",
+            post(staff::options::set_order),
+        )
+        .route(
+            "/admin/options",
+            get(staff::options::registry_list).post(staff::options::registry_create),
+        )
+        .route("/admin/options/new", get(staff::options::registry_new_page))
+        .route(
+            "/admin/options/{id}/edit",
+            get(staff::options::registry_edit_page),
+        )
+        .route("/admin/options/{id}", post(staff::options::registry_update))
+        .route(
+            "/admin/options/{id}/delete",
+            post(staff::options::registry_delete),
+        )
+        .route(
+            "/admin/options/{id}/values",
+            post(staff::options::value_create),
+        )
+        .route(
+            "/admin/options/{id}/values/{vid}/delete",
+            post(staff::options::value_delete),
+        )
+        .route(
+            "/admin/tables",
             get(staff::tables::list).post(staff::tables::create),
         )
-        .route("/staff/tables/{id}/rename", post(staff::tables::rename))
+        .route("/admin/tables/{id}/rename", post(staff::tables::rename))
         .route(
-            "/staff/tables/{id}/regenerate",
+            "/admin/tables/{id}/regenerate",
             post(staff::tables::regenerate),
         )
-        .route("/staff/tables/{id}/active", post(staff::tables::set_active));
+        .route("/admin/tables/{id}/active", post(staff::tables::set_active))
+        .route("/admin/orders", get(staff::orders::list))
+        .route(
+            "/admin/calls/{id}/resolve",
+            post(staff::orders::resolve_call),
+        )
+        .route("/admin/orders/{id}/advance", post(staff::orders::advance))
+        .route("/admin/orders/{id}/cancel", post(staff::orders::cancel))
+        .route(
+            "/admin/print-jobs/{id}/reprint",
+            post(staff::orders::reprint),
+        )
+        .route("/admin/billing", get(staff::billing::list))
+        .route("/admin/billing/{id}", get(staff::billing::detail))
+        .route("/admin/billing/{id}/start", post(staff::billing::start))
+        .route("/admin/billing/{id}/pay", post(staff::billing::pay))
+        .route("/admin/billing/{id}/unlock", post(staff::billing::unlock))
+        .route(
+            "/admin/content/shop",
+            get(staff::content::shop_page).post(staff::content::shop_save),
+        )
+        .route(
+            "/admin/content/notices",
+            get(staff::content::notices_list).post(staff::content::notice_create),
+        )
+        .route(
+            "/admin/content/notices/new",
+            get(staff::content::notice_new_page),
+        )
+        .route(
+            "/admin/content/notices/{id}/edit",
+            get(staff::content::notice_edit_page),
+        )
+        .route(
+            "/admin/content/notices/{id}",
+            post(staff::content::notice_update),
+        )
+        .route(
+            "/admin/content/notices/{id}/delete",
+            post(staff::content::notice_delete),
+        )
+        .route(
+            "/admin/content/pages",
+            get(staff::content::pages_list).post(staff::content::page_create),
+        )
+        .route(
+            "/admin/content/pages/new",
+            get(staff::content::page_new_page),
+        )
+        .route(
+            "/admin/content/pages/{id}/edit",
+            get(staff::content::page_edit_page),
+        )
+        .route(
+            "/admin/content/pages/{id}",
+            post(staff::content::page_update),
+        )
+        .route(
+            "/admin/content/pages/{id}/delete",
+            post(staff::content::page_delete),
+        )
+        .route(
+            "/admin/staff",
+            get(staff::accounts::list).post(staff::accounts::create),
+        )
+        .route("/admin/staff/new", get(staff::accounts::new_page))
+        .route("/admin/staff/{id}/edit", get(staff::accounts::edit_page))
+        .route("/admin/staff/{id}", post(staff::accounts::update));
     let staff_router = page_stack(
         staff_routes.layer(axum::middleware::from_fn_with_state(
             pool.clone(),
@@ -126,20 +279,38 @@ pub fn create_router(
         staff_ip_guard::require_allowed_ip,
     ));
 
+    // Webhook surface: KOMOJU deliveries. No session, no
+    // CSRF — the handler verifies the HMAC signature over the
+    // raw body; request logging under the Webhook surface.
+    let webhook: Router = Router::new()
+        .route(
+            "/webhooks/komoju",
+            post(crate::controllers::webhook::komoju)
+                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
+        )
+        .with_state(pool.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            Surface::Webhook,
+            logging::request_log,
+        ));
+
     Router::new()
         .merge(health)
         .merge(assets)
         .merge(customer)
         .merge(staff_router)
+        .merge(webhook)
 }
 
 /// The page stack shared by the page surfaces: the cache
 /// header, the pool state, request logging under the declared
 /// surface, and compression around everything (so it encodes
 /// the final body, after CSRF has rewritten the forms into
-/// it).
+/// it). CSRF is layered by the caller, before this stack, so
+/// it sits innermost.
 fn page_stack(router: Router<PgPool>, pool: &PgPool, surface: Surface) -> Router {
     router
+        .layer(axum::middleware::from_fn(security_headers))
         .layer(axum::middleware::from_fn(default_cache_control))
         .with_state(pool.clone())
         .layer(axum::middleware::from_fn_with_state(
@@ -155,6 +326,43 @@ async fn healthz(State(pool): State<PgPool>) -> StatusCode {
         Ok(_) => StatusCode::OK,
         Err(_) => StatusCode::SERVICE_UNAVAILABLE,
     }
+}
+
+/// Baseline security headers on every page response.
+///
+/// The CSP keeps content first-party. Inline scripts and
+/// styles stay allowed because the templates use inline
+/// confirm handlers and style attributes - all first-party
+/// and Askama-escaped - while `frame-ancestors 'none'` (and
+/// the legacy X-Frame-Options) deny framing outright. No
+/// HSTS here: TLS is terminated upstream (the dev tunnel;
+/// the production reverse proxy at deployment), which is
+/// where the header belongs.
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::HeaderName::from_static("content-security-policy"),
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; \
+             style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+             font-src 'self'; connect-src 'self'; object-src 'none'; \
+             base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+        ),
+    );
+    headers.insert(
+        axum::http::HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        axum::http::HeaderName::from_static("x-frame-options"),
+        HeaderValue::from_static("DENY"),
+    );
+    headers.insert(
+        axum::http::HeaderName::from_static("referrer-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    response
 }
 
 /// Gives pages a private, no-cache default: signed-in HTML is

@@ -32,6 +32,8 @@ pub struct ItemRow {
     pub sold_out: bool,
     /// "Active" or "Inactive".
     pub status_label: String,
+    /// Badge modifier (the EC state classes).
+    pub state_class: &'static str,
 }
 
 /// The item list page, with its category filter.
@@ -42,6 +44,8 @@ pub struct ItemListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
     /// Filter options: "All categories" plus every category.
     pub category_options: Vec<SelectOption>,
     /// The items under the current filter, in menu order.
@@ -58,6 +62,8 @@ pub struct ItemEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
     /// Page heading: "New Item" or "Edit Item".
     pub heading: String,
     /// Form POST target.
@@ -70,6 +76,8 @@ pub struct ItemEditTemplate {
     pub tax_options: Vec<SelectOption>,
     /// Printer-target select options (kitchen / counter).
     pub printer_options: Vec<SelectOption>,
+    /// Highlight select options (none / popular / recommended).
+    pub highlight_options: Vec<SelectOption>,
     /// Name field value.
     pub name: String,
     /// English name field value.
@@ -88,4 +96,15 @@ pub struct ItemEditTemplate {
     pub is_active: bool,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// The item's ID on the edit page; None on the create
+    /// form, where the image section is not offered yet.
+    pub item_id: Option<i64>,
+    /// The item's current image path, when one is attached.
+    pub image_path: Option<String>,
+    /// Thumbnail derivative of the current image, for the
+    /// edit page preview (falls back to the original).
+    pub image_thumb: Option<String>,
+    /// An image-upload refusal to show, when the upload
+    /// handler re-renders this page.
+    pub image_error: Option<String>,
 }

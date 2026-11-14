@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="{% if en %}en{% else %}ja{% endif %}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ t.takeout_title }}{% endblock %} | {{ t.takeout_title }}</title>
+<link rel="icon" href="/assets/images/favicon.svg">
+<link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/assets/css/design.css?v={{ asset_version }}">
+<script src="/assets/js/htmx.min.js" defer></script>
+<script src="/assets/js/app.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/menu.js?v={{ asset_version }}" defer></script>
+</head>
+<body class="customer-body">
+<header class="site-header customer-header">
+  <div class="site-header-inner">
+    <div class="customer-shop">{{ t.takeout_title }}</div>
+    <nav class="site-nav customer-nav">
+      <a class="nav-link" href="/takeout">{{ t.menu_title }}</a>
+      <a class="nav-link" href="/takeout/cart">{{ t.cart }} <span class="cart-badge" id="cart-count"{% if cart_count == 0 %} hidden{% endif %}>{{ cart_count }}</span></a>
+      <a class="nav-link" href="/takeout/status">{{ t.status_title }}</a>
+    </nav>
+    <div class="lang-toggle">
+      <form method="post" action="/takeout/lang">
+        <input type="hidden" name="lang" value="ja">
+        <button type="submit" class="lang-button{% if !en %} lang-active{% endif %}">日本語</button>
+      </form>
+      <form method="post" action="/takeout/lang">
+        <input type="hidden" name="lang" value="en">
+        <button type="submit" class="lang-button{% if en %} lang-active{% endif %}">English</button>
+      </form>
+    </div>
+  </div>
+</header>
+<div id="toast-region" class="toast-region" aria-live="polite"></div>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer class="site-footer">
+  {% if !chrome.address.is_empty() %}<p class="footer-note-line">{{ chrome.address }}</p>{% endif %}
+  {% if !chrome.phone.is_empty() %}<p class="footer-note-line">{{ chrome.phone }}</p>{% endif %}
+  {% if !chrome.opening_hours.is_empty() %}<p class="footer-note-line">{{ chrome.opening_hours }}</p>{% endif %}
+  <div class="footer-inner">
+    <p class="footer-copyright">{{ chrome.shop_name }}</p>
+    {% if !chrome.info_links.is_empty() %}
+    <ul class="footer-nav-list">
+      {% for link in chrome.info_links %}<li><a href="{{ link.href }}">{{ link.label }}</a></li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</footer>
+</body>
+</html>

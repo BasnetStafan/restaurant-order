@@ -1,0 +1,124 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Orders{% endblock %}
+{% block content %}
+<h1 class="admin-h1">Today's Orders</h1>
+<p class="admin-note">The floor board for today: advance each order as the kitchen works it, and answer table calls from here. Cancelled orders stay on the board, marked.</p>
+{% if let Some(message) = page_error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+
+{% if !failed_print_jobs.is_empty() %}
+<section class="admin-section">
+  <h2 class="admin-h2">Printing problems</h2>
+  <table class="admin-table">
+    <thead><tr><th>Job</th><th>Target</th><th>Kind</th><th>Order</th><th>Attempts</th><th>Last error</th><th></th></tr></thead>
+    <tbody>
+      {% for job in failed_print_jobs %}
+      <tr>
+        <td>#{{ job.id }}</td>
+        <td>{{ job.target }}</td>
+        <td>{{ job.kind }}</td>
+        <td>{{ job.order_text }}</td>
+        <td class="num">{{ job.attempts }}</td>
+        <td>{{ job.last_error }}</td>
+        <td>
+          <form method="post" action="/admin/print-jobs/{{ job.id }}/reprint">
+            <button type="submit" class="secondary-button">Reprint</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if !open_calls.is_empty() %}
+<section class="admin-section">
+  <h2 class="admin-h2">Staff calls</h2>
+  <table class="admin-table">
+    <thead><tr><th>Table</th><th>Called at</th><th></th></tr></thead>
+    <tbody>
+      {% for call in open_calls %}
+      <tr>
+        <td>{{ call.table_label }}</td>
+        <td>{{ call.time_text }}</td>
+        <td>
+          <form method="post" action="/admin/calls/{{ call.id }}/resolve">
+            <button type="submit" class="secondary-button">On my way</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<form method="get" action="/admin/orders" class="admin-filters">
+  <label>Kind
+    <select name="kind">
+      {% for option in kind_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="status">
+      {% for option in status_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Table
+    <select name="table_session">
+      {% for option in table_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit" class="secondary-button">Filter</button>
+</form>
+
+{% if rows.is_empty() %}
+<p class="admin-empty">No orders match.</p>
+{% else %}
+<table class="admin-table">
+  <thead>
+    <tr><th>Order</th><th>Time (JST)</th><th>Kind</th><th>Place</th><th>Status</th><th>Total</th><th>Print</th><th>Advance</th><th>Cancel</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>#{{ row.id }}</td>
+      <td>{{ row.time_text }}</td>
+      <td>{{ row.kind_label }}</td>
+      <td>{{ row.place_label }}</td>
+      <td><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span></td>
+      <td class="num">{{ row.total_text }}</td>
+      <td>
+        {% if row.failed_jobs.is_empty() %}-{% else %}
+        <span class="admin-badge">print failed</span>
+        {% for job_id in row.failed_jobs %}
+        <form method="post" action="/admin/print-jobs/{{ job_id }}/reprint">
+          <button type="submit" class="secondary-button">Reprint #{{ job_id }}</button>
+        </form>
+        {% endfor %}
+        {% endif %}
+      </td>
+      <td>
+        {% if let Some((to, label)) = row.next %}
+        <form method="post" action="/admin/orders/{{ row.id }}/advance">
+          <input type="hidden" name="to" value="{{ to }}">
+          <button type="submit" class="primary-button">{{ label }}</button>
+        </form>
+        {% else %}-{% endif %}
+      </td>
+      <td>
+        {% if row.can_cancel %}
+        <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" onsubmit="return confirm('Cancel this order?')">
+          <input type="text" name="reason" placeholder="Reason">
+          <button type="submit" class="secondary-button danger">Cancel</button>
+        </form>
+        {% else %}-{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

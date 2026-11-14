@@ -44,6 +44,7 @@ fn form_template(
     CategoryEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        nav: "categories",
         heading: heading.to_string(),
         action,
         saved,
@@ -74,12 +75,18 @@ pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff)
                 "Inactive"
             }
             .to_string(),
+            state_class: if category.is_active {
+                "status-public"
+            } else {
+                "status-archived"
+            },
             updated_text: jst_text(category.updated_at),
         })
         .collect();
     render(CategoryListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name,
+        nav: "categories",
         rows,
     })
 }
@@ -89,7 +96,7 @@ pub async fn new_page(CurrentStaff(staff): CurrentStaff) -> Response {
     render(form_template(
         &staff,
         "New Category",
-        "/staff/categories".to_string(),
+        "/admin/categories".to_string(),
         false,
         String::new(),
         String::new(),
@@ -116,12 +123,12 @@ pub async fn create(
                 Some(form.name.trim()),
             )
             .await;
-            Redirect::to(&format!("/staff/categories/{id}/edit?saved=1")).into_response()
+            Redirect::to(&format!("/admin/categories/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => render(form_template(
             &staff,
             "New Category",
-            "/staff/categories".to_string(),
+            "/admin/categories".to_string(),
             false,
             form.name,
             form.name_en,
@@ -148,7 +155,7 @@ pub async fn edit_page(
     render(form_template(
         &staff,
         "Edit Category",
-        format!("/staff/categories/{id}"),
+        format!("/admin/categories/{id}"),
         query.saved.is_some(),
         category.name,
         category.name_en.unwrap_or_default(),
@@ -176,12 +183,12 @@ pub async fn update(
                 Some(form.name.trim()),
             )
             .await;
-            Redirect::to(&format!("/staff/categories/{id}/edit?saved=1")).into_response()
+            Redirect::to(&format!("/admin/categories/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => render(form_template(
             &staff,
             "Edit Category",
-            format!("/staff/categories/{id}"),
+            format!("/admin/categories/{id}"),
             false,
             form.name,
             form.name_en,

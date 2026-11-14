@@ -28,7 +28,6 @@ hmac = "0.12"
 # stored form (and the key's env encoding).
 aes-gcm = "0.10"
 base64 = "0.22"
-jsonwebtoken = "9"
 sha2 = "0.10"
 # TOTP two-factor authentication: authenticator apps default
 # to HMAC-SHA-1 (RFC 6238), which sha2 cannot produce; the
@@ -55,16 +54,12 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 # Content page bodies (CMS spec C-2, decision O1): Markdown
 # rendered server-side, raw HTML escaped by construction.
-pulldown-cmark = "0.13"
 async-trait = "0.1"
-lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "tokio1", "tokio1-rustls", "rustls-tls"] }
 time = "0.3"
 configuration = { path = "../configuration" }
-ammonia = "4.2.4"
 # CSV import/export (approved 2026-11-06): the csv crate owns
 # quoting and escaping — product descriptions carry commas,
 # quotes and newlines, so hand-rolled splitting corrupts them.
-csv = "1.4.0"
 # Already in the tree transitively at this version; named
 # directly because csv_xfer decodes Shift_JIS uploads with it.
 encoding_rs = "0.8.44"

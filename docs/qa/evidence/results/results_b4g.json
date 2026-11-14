@@ -1,0 +1,10 @@
+[
+ {
+  "id": "S12b",
+  "name": "Live session of staff deactivated mid-session",
+  "expected": "next request bounced to login",
+  "actual": "was_logged_in=True active=f login_form=True",
+  "result": "PASS",
+  "evidence": ""
+ }
+]

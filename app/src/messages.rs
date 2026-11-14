@@ -24,3 +24,73 @@ pub const STAFF_LOGIN_THROTTLED_MESSAGE: &str =
 /// The bootstrap password is under the length floor; names the
 /// environment variable so the boot log is actionable.
 pub const STAFF_PASSWORD_TOO_SHORT_MESSAGE: &str = "STAFF_PASSWORD must be at least 12 characters.";
+
+/// Customer surface (Japanese): the scanned QR token matches
+/// no table.
+pub const CUSTOMER_TABLE_NOT_FOUND_MESSAGE: &str =
+    "このQRコードは無効です。お手数ですが、スタッフにお声がけください。";
+
+/// Customer surface (Japanese): the scanned table is inactive.
+pub const CUSTOMER_TABLE_INACTIVE_MESSAGE: &str =
+    "このテーブルは現在ご利用いただけません。スタッフにお声がけください。";
+
+/// Customer surface (Japanese): the phone session carries no
+/// table binding (cookie lost, or the link was opened directly).
+pub const CUSTOMER_NO_TABLE_SESSION_MESSAGE: &str =
+    "テーブル情報が確認できません。もう一度、テーブルのQRコードを読み取ってください。";
+
+/// Customer surface (Japanese): the bill has been requested,
+/// so the table session is frozen for new orders.
+pub const CUSTOMER_SESSION_FROZEN_MESSAGE: &str =
+    "お会計の手続き中のため、新しいご注文はできません。";
+
+/// Customer surface (Japanese): the item just became
+/// unavailable (sold out, hidden, or removed).
+pub const CUSTOMER_ITEM_UNAVAILABLE_MESSAGE: &str =
+    "申し訳ありません。この商品は現在ご注文いただけません。";
+
+/// Customer surface (Japanese): ordering with an empty cart.
+pub const CUSTOMER_CART_EMPTY_MESSAGE: &str = "カートに商品がありません。";
+
+/// Customer surface (Japanese): an option group was left
+/// unchosen.
+pub const CUSTOMER_OPTION_REQUIRED_MESSAGE: &str = "オプションを選択してください。";
+
+/// Customer surface (Japanese): quantity outside 1..=20.
+pub const CUSTOMER_QUANTITY_RANGE_MESSAGE: &str = "数量は1〜20で指定してください。";
+
+/// Order-note limit, enforced server-side (the form's
+/// maxlength attribute is only a hint to honest browsers).
+pub const CUSTOMER_NOTE_TOO_LONG_MESSAGE: &str = "備考は200文字以内で入力してください。";
+
+/// Checkout payment-method validation failure.
+pub const CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE: &str = "お支払い方法を選択してください。";
+
+/// Takeout status lookup temporarily refused after repeated
+/// failures for the same phone number.
+pub const CUSTOMER_STATUS_THROTTLED_MESSAGE: &str =
+    "確認の試行が続いています。しばらくしてから再度お試しください。";
+
+/// Takeout checkout: the name is missing.
+pub const CUSTOMER_NAME_REQUIRED_MESSAGE: &str = "お名前を入力してください。";
+/// Takeout checkout: the phone number does not parse.
+pub const CUSTOMER_PHONE_INVALID_MESSAGE: &str =
+    "電話番号を正しく入力してください（例: 090-1234-5678）。";
+/// Takeout status lookup found nothing for the pair today.
+pub const CUSTOMER_STATUS_NOT_FOUND_MESSAGE: &str =
+    "該当するご注文が見つかりませんでした。受付番号と電話番号をご確認ください。";
+
+/// Staff item image upload: no file was submitted.
+pub const IMAGE_FILE_REQUIRED_MESSAGE: &str = "Choose an image file to upload.";
+
+/// Staff item image upload: the file exceeds the size cap
+/// (the cap itself lives with the upload service).
+pub const IMAGE_TOO_LARGE_MESSAGE: &str = "The image must be 20 MB or smaller.";
+
+/// Staff item image upload: the bytes are not one of the
+/// accepted raster types.
+pub const IMAGE_UNSUPPORTED_MESSAGE: &str = "Unsupported image format. Use PNG, JPEG, WebP or GIF.";
+
+/// Staff item image upload: storing the file failed on the
+/// server side.
+pub const IMAGE_STORE_FAILED_MESSAGE: &str = "The image could not be stored. Please try again.";

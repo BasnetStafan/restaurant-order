@@ -30,8 +30,10 @@ phones - no app install, no account:
   choice is kept per phone session and applies to the UI text
   and to menu item English names/descriptions where registered
   (menu_items carries optional name_en / description_en from
-  Session 1). The takeout front is Japanese only for now; the
-  toggle extends to it if a session decides so.
+  Session 1). The takeout front was Japanese only at first;
+  the toggle was extended to it on 2026-11-14 (Basnet's call):
+  both fronts share the one session language key, and every
+  takeout page renders through the same bilingual text set.
 - Staff surface (admin, floor screen, billing screen): English.
 - Kitchen tickets: labels in English, menu item names exactly as
   registered (they may be Japanese).
@@ -172,17 +174,91 @@ a cancel after printing prints a cancellation ticket.
   failed-login redirect, category/item/table CRUD, one-time
   token display, logout), audit rows and updated_by proven in
   the database. First commit made 2026-11-14 at Basnet's approval.
-- **Session 2 - dine-in ordering**: tables + QR tokens, menu
-  display, shared table cart, order placement, order status.
-- **Session 3 - printing**: print_jobs, worker, ESC/POS renderer,
-  preview printer, kitchen monitor, reprint, offline alerts.
-- **Session 4 - takeout**: takeout flow, pickup numbers, status page.
-- **Session 5 - billing + payments**: bill request and freeze,
-  pay-at-table by phone, takeout prepay - the KOMOJU hosted-page
-  machinery (client, payment service, webhook, return re-check)
-  is brought in from agentic-commerce here and adapted; counter
-  payment fallback, split payments, tax breakdown, receipt
-  print, drawer kick, session close.
+- **Session 2 - dine-in ordering (DONE 2026-11-14)**: tables +
+  QR tokens (`/t/{token}` binds the phone session to the
+  table's one live session), menu display with the JA/EN
+  toggle, shared table cart, option groups with staff CRUD,
+  order placement (one transaction: session-row lock, per-line
+  availability re-check, name/price/tax snapshots on
+  `order_items`, one `print_jobs` row per distinct printer
+  target, cart cleared), order history per table session,
+  staff floor list with status advance and cancel-with-reason.
+  A `bill_requested` session already refuses adds and
+  placements (the freeze Session 5 builds on). Verified:
+  check.sh ALL CHECKS PASSED (36 tests), live flow 28/28
+  (incl. two phones sharing one table session, option delta
+  snapshotted into the unit price, illegal-transition
+  refusal, sold-out guard), DB proof of snapshots / pending
+  jobs / audit rows.
+- **Session 3 - printing (DONE 2026-11-14)**: typed printer
+  config (kitchen/counter hosts, port 9100, shop name), ESC/POS
+  renderer (Shift_JIS + kanji mode, cut, drawer-kick bytes
+  ready for Session 5), a supervised worker in the server
+  (one job at a time, 5s/10s connect/write timeouts, retries
+  at 10/20/40/80/120s, failed after 8 attempts), staff
+  visibility on the orders page (failed-job alert + per-order
+  badge) and reprints as NEW jobs stamped 【再印刷】. A cancel
+  queues a fresh kitchen job that renders as a キャンセル
+  ticket. The routing decision is snapshotted onto
+  `order_items.printer_target` so reprints follow the original
+  routing. Verified WITHOUT hardware against a local TCP
+  capture listener: gate green; backlog + new orders printed
+  with the correct per-target item split, decoded Shift_JIS
+  content checked (items, options, cut bytes), reprint stamp
+  proven, printer-down attempts recorded with the connect
+  error, the failed flip at the ceiling, the staff alert, and
+  recovery by reprint. Real-hardware proof waits for the
+  physical printer (Basnet's purchase call).
+- **Session 4 - takeout (DONE 2026-11-14)**: `/takeout` flow
+  (phone-session cart keyed separately from
+  table carts), checkout with name + phone (stored as
+  digits), daily pickup numbers `T-001`… assigned under an
+  advisory lock inside the placement transaction,
+  pay-at-pickup orders printing in the placement transaction,
+  the staff lifecycle cooking → ready → picked_up, and the
+  status page (pickup number + phone, today-scoped). The
+  checkout carries the payment_method field; Session 5's
+  prepay radio appears when KOMOJU is configured. Verified:
+  gate green, live 16/16 (validation refusals, T-001/T-002
+  sequence, tickets printed with the テイクアウト header,
+  status lookup incl. wrong-phone refusal, staff advances).
+- **Session 5 - billing + payments (DONE 2026-11-14)**: bill
+  request and freeze (staff unlock alongside), the itemised
+  bill page with the per-rate tax breakdown (the tax model
+  applied once per class per bill), phone payment via KOMOJU
+  hosted sessions with split payments, the return-page
+  re-check (the redirect is never trusted), the webhook
+  receiver on the Webhook surface (HMAC over the raw body,
+  event-id dedupe ledger, a transient failure forgets the
+  ledger row so KOMOJU's redelivery can apply), amount
+  integrity on every capture sighting (a mismatch fails the
+  payment loudly and closes nothing), counter fallback (cash
+  with tendered/change, external card) on the staff billing
+  screens, session close exactly at full coverage with the
+  receipt job in the same transaction (drawer kick only when
+  cash was paid), takeout prepay (awaiting_payment: no print,
+  hidden from the default kitchen queue; capture flips it to
+  placed and queues the tickets), and the prepay sweeper
+  (30-minute abandonment, 5-minute cadence). KOMOJU keys were
+  copied from the EC project's dev .env (test mode).
+  Verified: gate green; counter billing live (freeze/unlock,
+  cash ¥2,000 tendered on ¥1,600, ¥400 change, receipt decoded
+  with the tax breakdown and drawer-kick bytes); KOMOJU live
+  against the real test-mode API — real hosted sessions
+  created for dine-in split payments (¥500 + ¥800 on ¥1,300)
+  and a takeout prepay (¥600), the unpaid return re-check
+  correctly refusing to capture from the real session state,
+  bad-signature webhook 400, signed crafted
+  payment.captured webhooks (real webhook secret) applying
+  captures idempotently, the amount-mismatch refusal, the
+  session closing with a correct receipt, and the sweeper
+  cancelling an aged abandoned prepay order. NOT proven: a
+  human completing the card entry on KOMOJU's hosted page
+  (needs a browser at the page; the capture-application path
+  it triggers is the same webhook/re-check code proven here),
+  and real webhook DELIVERY from KOMOJU (the dev box has no
+  public inbound URL; delivery mechanics are KOMOJU's side,
+  and the receiver + signature path are proven locally).
 - **Session 6 - hardening + in-store deploy**: printer-offline
   drills, backup of the shop PC, LAN deploy guide, real-hardware
   test.
