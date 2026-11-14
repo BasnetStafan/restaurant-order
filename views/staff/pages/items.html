@@ -1,0 +1,51 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Items{% endblock %}
+{% block content %}
+<div class="admin-page-head">
+  <h1 class="admin-h1">Menu Items</h1>
+  <a class="primary-button admin-new-button" href="/staff/items/new">New Item</a>
+</div>
+<form method="get" action="/staff/items" class="admin-filters">
+  <label>Category
+    <select name="category">
+      {% for option in category_options %}
+      <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit" class="secondary-button">Filter</button>
+</form>
+{% if rows.is_empty() %}
+<p class="admin-empty">No items found.</p>
+{% else %}
+<table class="admin-table">
+  <thead>
+    <tr><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="/staff/items/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td>{{ row.category_name }}</td>
+      <td>{{ row.price_text }}</td>
+      <td>{{ row.tax_rate }}%</td>
+      <td>{{ row.printer_target }}</td>
+      <td>{{ row.status_label }}</td>
+      <td>{% if row.sold_out %}Sold out{% else %}-{% endif %}</td>
+      <td>
+        <form method="post" action="/staff/items/{{ row.id }}/sold-out">
+          {% if row.sold_out %}
+          <input type="hidden" name="sold_out" value="false">
+          <button type="submit" class="secondary-button">Back on sale</button>
+          {% else %}
+          <input type="hidden" name="sold_out" value="true">
+          <button type="submit" class="secondary-button">Mark sold out</button>
+          {% endif %}
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

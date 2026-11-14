@@ -1,0 +1,25 @@
+//! Dining tables for the dine-in QR flow.
+//!
+//! Each table's QR code carries an unguessable token; only its
+//! SHA-256 hash is stored, so a database read never yields a
+//! usable ordering link. The raw token is shown to staff exactly
+//! once, at creation and at regeneration.
+
+use chrono::{DateTime, Utc};
+use sqlx::FromRow;
+
+/// One dining table. The token hash is deliberately not part of
+/// this shape: nothing outside the repository needs it.
+#[derive(Debug, Clone, FromRow)]
+pub struct DiningTable {
+    /// Surrogate table ID.
+    pub id: i64,
+    /// Human label printed on the QR stand (for example "T1").
+    pub label: String,
+    /// Inactive tables refuse new ordering sessions.
+    pub is_active: bool,
+    /// Row creation time.
+    pub created_at: DateTime<Utc>,
+    /// Last update time, maintained by the shared trigger.
+    pub updated_at: DateTime<Utc>,
+}

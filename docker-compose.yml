@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:16
+    container_name: restaurant-db
+    environment:
+      POSTGRES_DB: restaurant_order
+      POSTGRES_USER: restaurant
+      POSTGRES_PASSWORD: agentic_dev_pw
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - restaurant_pgdata:/var/lib/postgresql/data
+  mail:
+    image: axllent/mailpit:latest
+    container_name: restaurant-mail
+    # Local mail catcher for development. It receives the verification
+    # emails so they can be read in its web UI; nothing leaves the machine.
+    # SMTP: localhost:1025  Web UI: http://localhost:8025
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+volumes:
+  restaurant_pgdata:

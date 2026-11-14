@@ -1,0 +1,4 @@
+/target
+.env
+logs/
+views/assets/images/uploads/

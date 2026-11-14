@@ -1,0 +1,147 @@
+//! Staff dining-table administration: label validation and
+//! the QR token lifecycle.
+//!
+//! A table's raw token exists exactly twice in its life: in
+//! the stored hash's preimage at creation/regeneration, and on
+//! the result handed back to the staff member so it can be
+//! printed onto the QR stand. It is never stored or logged.
+
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+
+use crate::error::AppError;
+use crate::hmac_util::hex_encode;
+use crate::repositories::table_repository;
+use crate::session::generate_token;
+use crate::validation::FieldError;
+
+/// Longest table label, in characters.
+const MAX_LABEL_CHARS: usize = 50;
+
+/// The create-table form.
+#[derive(Debug, Deserialize)]
+pub struct TableForm {
+    /// Human label printed on the QR stand (for example "T1").
+    pub label: String,
+}
+
+/// The rename form.
+#[derive(Debug, Deserialize)]
+pub struct LabelForm {
+    /// New label for the table.
+    pub label: String,
+}
+
+/// What a successful creation hands back: the new table's ID
+/// and the one-time ordering URL to print.
+pub struct CreatedTable {
+    /// The new table's ID.
+    pub id: i64,
+    /// The one-time ordering URL (path) carrying the raw token.
+    pub order_url: String,
+}
+
+/// Hashes a raw table token for storage and lookup.
+pub fn token_hash(raw_token: &str) -> String {
+    hex_encode(&Sha256::digest(raw_token.as_bytes()))
+}
+
+/// The ordering URL a raw token unlocks.
+fn order_url(raw_token: &str) -> String {
+    format!("/t/{raw_token}")
+}
+
+/// Whether an error is a uniqueness violation (duplicate label
+/// or token hash).
+fn is_unique_violation(err: &AppError) -> bool {
+    match err {
+        AppError::Db(sqlx::Error::Database(db)) => {
+            db.kind() == sqlx::error::ErrorKind::UniqueViolation
+        }
+        _ => false,
+    }
+}
+
+/// Validates a label: required, within the cap.
+fn validate_label(raw: &str) -> Result<String, AppError> {
+    let label = raw.trim().to_string();
+    if label.is_empty() {
+        return Err(AppError::Validation(vec![FieldError::new(
+            "label",
+            "Label is required.",
+        )]));
+    }
+    if label.chars().count() > MAX_LABEL_CHARS {
+        return Err(AppError::Validation(vec![FieldError::new(
+            "label",
+            "Label must be 50 characters or fewer.",
+        )]));
+    }
+    Ok(label)
+}
+
+/// The validation error a duplicate label maps to.
+fn duplicate_label_error() -> AppError {
+    AppError::Validation(vec![FieldError::new(
+        "label",
+        "A table with this label already exists.",
+    )])
+}
+
+/// Creates one table with a fresh token.
+pub async fn create_table(
+    pool: &PgPool,
+    form: &TableForm,
+    staff_id: i64,
+) -> Result<CreatedTable, AppError> {
+    let label = validate_label(&form.label)?;
+    let raw_token = generate_token();
+    let id = table_repository::insert_table(pool, &label, &token_hash(&raw_token), staff_id)
+        .await
+        .map_err(|e| {
+            if is_unique_violation(&e) {
+                duplicate_label_error()
+            } else {
+                e
+            }
+        })?;
+    Ok(CreatedTable {
+        id,
+        order_url: order_url(&raw_token),
+    })
+}
+
+/// Renames one table.
+pub async fn rename_table(
+    pool: &PgPool,
+    id: i64,
+    form: &LabelForm,
+    staff_id: i64,
+) -> Result<(), AppError> {
+    if table_repository::find_table(pool, id).await?.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let label = validate_label(&form.label)?;
+    table_repository::update_label(pool, id, &label, staff_id)
+        .await
+        .map_err(|e| {
+            if is_unique_violation(&e) {
+                duplicate_label_error()
+            } else {
+                e
+            }
+        })
+}
+
+/// Regenerates one table's token: every previously printed QR
+/// for the table stops working. Returns the one-time ordering
+/// URL for the new token.
+pub async fn regenerate_token(pool: &PgPool, id: i64, staff_id: i64) -> Result<String, AppError> {
+    if table_repository::find_table(pool, id).await?.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let raw_token = generate_token();
+    table_repository::update_token_hash(pool, id, &token_hash(&raw_token), staff_id).await?;
+    Ok(order_url(&raw_token))
+}

@@ -1,0 +1,40 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1 class="admin-h1">Dashboard</h1>
+<section class="admin-cards">
+  <div class="admin-card">
+    <p class="admin-card-value">{{ category_count }}</p>
+    <p class="admin-card-label"><a href="/staff/categories">Categories</a></p>
+  </div>
+  <div class="admin-card">
+    <p class="admin-card-value">{{ item_count }}</p>
+    <p class="admin-card-label"><a href="/staff/items">Menu items</a></p>
+  </div>
+  <div class="admin-card">
+    <p class="admin-card-value">{{ table_count }}</p>
+    <p class="admin-card-label"><a href="/staff/tables">Dining tables</a></p>
+  </div>
+</section>
+<h2 class="admin-h2">Recent activity</h2>
+{% if audit_rows.is_empty() %}
+<p class="admin-empty">No activity yet.</p>
+{% else %}
+<table class="admin-table">
+  <thead>
+    <tr><th>Time (JST)</th><th>Staff</th><th>Action</th><th>Target</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    {% for row in audit_rows %}
+    <tr>
+      <td>{{ row.time_text }}</td>
+      <td>{{ row.staff_name }}</td>
+      <td>{{ row.action }}</td>
+      <td>{{ row.target_text }}</td>
+      <td>{{ row.detail }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

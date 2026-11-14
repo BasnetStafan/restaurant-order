@@ -1,0 +1,107 @@
+//! Dining table persistence. The token hash is written here
+//! and read back by nobody: lookups hash the presented token
+//! and compare inside SQL (Session 2).
+
+use sqlx::PgPool;
+
+use crate::error::AppError;
+use crate::models::table::DiningTable;
+
+/// Every dining table, by label.
+pub async fn list_tables(pool: &PgPool) -> Result<Vec<DiningTable>, AppError> {
+    let tables = sqlx::query_as::<_, DiningTable>(
+        "SELECT id, label, is_active, created_at, updated_at \
+         FROM dining_tables ORDER BY label, id",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(tables)
+}
+
+/// Counts dining tables, for the dashboard.
+pub async fn count_tables(pool: &PgPool) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dining_tables")
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
+
+/// One dining table by ID.
+pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
+    let table = sqlx::query_as::<_, DiningTable>(
+        "SELECT id, label, is_active, created_at, updated_at \
+         FROM dining_tables WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(table)
+}
+
+/// Inserts one table with its token hash; returns its new ID.
+pub async fn insert_table(
+    pool: &PgPool,
+    label: &str,
+    token_hash: &str,
+    updated_by: i64,
+) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO dining_tables (label, token_hash, updated_by) VALUES ($1, $2, $3) \
+         RETURNING id",
+    )
+    .bind(label)
+    .bind(token_hash)
+    .bind(updated_by)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Renames one table.
+pub async fn update_label(
+    pool: &PgPool,
+    id: i64,
+    label: &str,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE dining_tables SET label = $2, updated_by = $3 WHERE id = $1")
+        .bind(id)
+        .bind(label)
+        .bind(updated_by)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Replaces one table's token hash (QR regeneration: every
+/// previously printed code for the table dies here).
+pub async fn update_token_hash(
+    pool: &PgPool,
+    id: i64,
+    token_hash: &str,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE dining_tables SET token_hash = $2, updated_by = $3 WHERE id = $1")
+        .bind(id)
+        .bind(token_hash)
+        .bind(updated_by)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Activates or deactivates one table.
+pub async fn set_table_active(
+    pool: &PgPool,
+    id: i64,
+    is_active: bool,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE dining_tables SET is_active = $2, updated_by = $3 WHERE id = $1")
+        .bind(id)
+        .bind(is_active)
+        .bind(updated_by)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

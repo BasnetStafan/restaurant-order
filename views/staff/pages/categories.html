@@ -1,0 +1,29 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Categories{% endblock %}
+{% block content %}
+<div class="admin-page-head">
+  <h1 class="admin-h1">Categories</h1>
+  <a class="primary-button admin-new-button" href="/staff/categories/new">New Category</a>
+</div>
+{% if rows.is_empty() %}
+<p class="admin-empty">No categories yet.</p>
+{% else %}
+<table class="admin-table">
+  <thead>
+    <tr><th>Name</th><th>English name</th><th>Order</th><th>Status</th><th>Updated (JST)</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="/staff/categories/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td>{{ row.name_en }}</td>
+      <td>{{ row.display_order }}</td>
+      <td>{{ row.status_label }}</td>
+      <td>{{ row.updated_text }}</td>
+      <td><a href="/staff/categories/{{ row.id }}/edit">Edit</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

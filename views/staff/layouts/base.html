@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Staff{% endblock %} - Restaurant Order</title>
+<link rel="icon" href="/assets/images/favicon.svg">
+<link rel="stylesheet" href="/assets/css/design.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
+<script src="/assets/js/htmx.min.js" defer></script>
+<script src="/assets/js/app.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
+</head>
+<body>
+<header class="admin-header">
+  <nav class="admin-nav">
+    <a href="/staff">Dashboard</a>
+    <a href="/staff/categories">Categories</a>
+    <a href="/staff/items">Items</a>
+    <a href="/staff/tables">Tables</a>
+  </nav>
+  <div class="admin-user">
+    <span>{{ staff_name }}</span>
+    <form method="post" action="/staff/logout">
+      <button type="submit" class="secondary-button">Log out</button>
+    </form>
+  </div>
+</header>
+<main class="admin-main">
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

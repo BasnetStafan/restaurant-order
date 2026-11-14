@@ -1,0 +1,34 @@
+# Global application settings for restaurant-order.
+# Secrets such as the database password never go in this file.
+# They are read from environment variables (see .env.example).
+# This file is read ONCE at startup; restart the app after editing.
+#
+# Printer addresses arrive with Session 3 as typed fields here
+# (kitchen_printer_host, receipt_printer_host, printer_port).
+
+# How prices print: the yen sign or the kanji.
+yen_symbol = "￥"
+port = 3200
+log_dir = "logs"
+log_retention_days = 30
+bind_host = "127.0.0.1"
+cookie_secure = false
+db_ssl_mode = "disable"
+# Consumption-tax rounding: "floor" / "round" / "ceil", applied once
+# per tax class per bill. Dine-in is 10%, takeout food is 8%.
+tax_rounding = "floor"
+staff_per_page = 20
+# Uploaded menu photo derivatives: longest edge in pixels.
+image_thumb_max_px = 480
+image_medium_max_px = 1024
+image_jpeg_quality = 82
+# Staff session idle lifetime (sliding) and cleanup cadence.
+staff_session_ttl = "8h"
+session_cleanup_interval = "20m"
+
+[database]
+host = "localhost"
+port = 5432
+name = "restaurant_order"
+user = "restaurant"
+app_user = "restaurant_app"

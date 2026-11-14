@@ -1,0 +1,64 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Tables{% endblock %}
+{% block content %}
+<h1 class="admin-h1">Dining Tables</h1>
+{% if let Some(url) = flash_url %}
+<div class="form-notice">
+  <p><strong>Ordering URL (shown once — print it for the QR code now):</strong></p>
+  <p><code>{{ url }}</code></p>
+  <p>It works on this server's address. It will not be shown again; regenerating the token replaces it.</p>
+</div>
+{% endif %}
+{% if let Some(message) = page_error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+<form method="post" action="/staff/tables" class="admin-form">
+  <label>New table label
+    <input type="text" name="label" value="{{ form_label }}">
+  </label>
+  {% for e in errors %}{% if e.field == "label" %}<p class="field-error">{{ e.message }}</p>{% endif %}{% endfor %}
+  <div class="admin-form-actions">
+    <button type="submit" class="primary-button">Add table</button>
+  </div>
+</form>
+{% if rows.is_empty() %}
+<p class="admin-empty">No tables yet.</p>
+{% else %}
+<table class="admin-table">
+  <thead>
+    <tr><th>Label</th><th>Status</th><th>Updated (JST)</th><th>Rename</th><th>Token</th><th>Activation</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.label }}</td>
+      <td>{{ row.status_label }}</td>
+      <td>{{ row.updated_text }}</td>
+      <td>
+        <form method="post" action="/staff/tables/{{ row.id }}/rename">
+          <input type="text" name="label" value="{{ row.label }}">
+          <button type="submit" class="secondary-button">Rename</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/staff/tables/{{ row.id }}/regenerate" onsubmit="return confirm('Regenerate the token for {{ row.label }}? Every printed QR for this table stops working.')">
+          <button type="submit" class="secondary-button">Regenerate token</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/staff/tables/{{ row.id }}/active">
+          {% if row.is_active %}
+          <input type="hidden" name="active" value="false">
+          <button type="submit" class="secondary-button">Deactivate</button>
+          {% else %}
+          <input type="hidden" name="active" value="true">
+          <button type="submit" class="secondary-button">Activate</button>
+          {% endif %}
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
