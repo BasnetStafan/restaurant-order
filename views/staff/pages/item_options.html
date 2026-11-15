@@ -27,7 +27,7 @@
         </form>
       </td>
       <td>
-        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" onsubmit="return confirm('Detach this group from the item? The group stays in the registry.')">
+        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" class="admin-inline-form" onsubmit="return confirm('Detach this group from the item? The group stays in the registry.')">
           <button type="submit" class="secondary-button danger">Detach</button>
         </form>
       </td>

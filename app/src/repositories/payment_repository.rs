@@ -54,6 +54,39 @@ pub async fn insert_captured_counter(
     Ok(id)
 }
 
+/// The session's live pending payments, oldest first: the
+/// amounts a new payment start must treat as reserved (M3).
+pub async fn live_pendings_for_session(
+    pool: &PgPool,
+    table_session_id: i64,
+) -> Result<Vec<Payment>, AppError> {
+    let payments = sqlx::query_as::<_, Payment>(&format!(
+        "SELECT {COLUMNS} FROM payments
+          WHERE table_session_id = $1 AND status = 'pending' ORDER BY id"
+    ))
+    .bind(table_session_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(payments)
+}
+
+/// The session's pending (reserved) total inside a
+/// transaction (M3: a live pending reserves its amount
+/// against the remaining balance however it is settled).
+pub async fn pending_sum_in_tx(
+    tx: &mut sqlx::PgConnection,
+    table_session_id: i64,
+) -> Result<i64, AppError> {
+    let sum: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_yen)::BIGINT, 0) FROM payments
+          WHERE table_session_id = $1 AND status = 'pending'",
+    )
+    .bind(table_session_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(sum)
+}
+
 /// Finds one payment.
 pub async fn find(pool: &PgPool, id: i64) -> Result<Option<Payment>, AppError> {
     let payment =
@@ -62,6 +95,44 @@ pub async fn find(pool: &PgPool, id: i64) -> Result<Option<Payment>, AppError> {
             .fetch_optional(pool)
             .await?;
     Ok(payment)
+}
+
+/// The live pending payment for an order, when one exists.
+/// Takeout prepay allows at most one (the partial unique
+/// index of migration 20261114000013 is the backstop); a
+/// repeated payment start reuses this row (M2).
+pub async fn find_pending_for_order(
+    pool: &PgPool,
+    order_id: i64,
+) -> Result<Option<Payment>, AppError> {
+    let payment = sqlx::query_as::<_, Payment>(&format!(
+        "SELECT {COLUMNS} FROM payments
+          WHERE order_id = $1 AND status = 'pending'
+          ORDER BY id DESC LIMIT 1"
+    ))
+    .bind(order_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(payment)
+}
+
+/// Fails every pending payment of an order inside the
+/// caller's transaction. Staff cancel runs this alongside
+/// the order's own status write, so the order and its
+/// payments die together (M1) — the same pairing the prepay
+/// sweeper performs when it cancels a stale order.
+pub async fn fail_pending_for_order_in_tx(
+    conn: &mut sqlx::PgConnection,
+    order_id: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE payments SET status = 'failed'
+          WHERE order_id = $1 AND status = 'pending'",
+    )
+    .bind(order_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Finds one payment by its KOMOJU session id.

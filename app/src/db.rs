@@ -1,4 +1,4 @@
-//! Database setup for agentic-commerce.
+//! Database setup for the restaurant order system.
 //!
 //! Builds the shared pool (config plus the `DB_PASSWORD` environment
 //! variable) and applies pending migrations at startup.

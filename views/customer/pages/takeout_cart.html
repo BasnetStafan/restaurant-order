@@ -23,7 +23,7 @@
     <div class="cart-line-note">{{ t.note_prefix }}{{ line.note }}</div>
     {% endif %}
     <div class="cart-line-meta">{{ t.unit_price }} {{ line.unit_price_text }}</div>
-    <form method="post" action="/takeout/cart/line" class="inline-form">
+    <form method="post" action="/takeout/cart/line" class="cart-line-form">
       <input type="hidden" name="line_id" value="{{ line.line_id }}">
       <label>{{ t.quantity }}
         <select name="quantity">
@@ -57,12 +57,12 @@
   <fieldset class="option-group">
     <legend>{{ t.payment_method }}</legend>
     <label class="option-value">
-      <input type="radio" name="payment_method" value="pickup" checked>
+      <input type="radio" name="payment_method" value="pickup"{% if payment_method == "pickup" %} checked{% endif %}>
       {{ t.pay_at_counter_option }}
     </label>
     {% if prepay_available %}
     <label class="option-value">
-      <input type="radio" name="payment_method" value="komoju">
+      <input type="radio" name="payment_method" value="komoju"{% if payment_method == "komoju" %} checked{% endif %}>
       {{ t.prepay_option }}
     </label>
     {% endif %}

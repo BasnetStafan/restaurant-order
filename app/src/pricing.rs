@@ -45,45 +45,6 @@ fn group_thousands(value: i64) -> String {
     format!("{sign}{grouped}")
 }
 
-/// Flat shipping fee in yen (tax included): the DEFAULT the
-/// shop settings start from — the live value is the operator-
-/// editable `shop_settings.shipping_flat_yen`, read through
-/// the fee settings model; this constant is only the
-/// fallback when no settings row can be read.
-pub const SHIPPING_FLAT_YEN: i64 = 550;
-/// Product subtotal at or above which shipping is free:
-/// the settings default, like [`SHIPPING_FLAT_YEN`].
-pub const FREE_SHIPPING_THRESHOLD_YEN: i64 = 5_000;
-/// Cash-on-delivery fee in yen (tax included), flat per
-/// order: the settings default, like [`SHIPPING_FLAT_YEN`].
-pub const COD_FEE_YEN: i64 = 330;
-
-/// The price a product sells at right now: the sale price while
-/// the sale window is open and the sale price undercuts the
-/// regular price, the regular price otherwise. The one
-/// effective-price rule; cards, detail, cart and placement all
-/// price through it (in SQL where the query owns the value, the
-/// same expression is written out — see `crate::repositories::EFFECTIVE_PRICE_SQL`).
-pub fn effective_price_yen(
-    price_yen: i64,
-    sale_price_yen: Option<i64>,
-    sale_starts_at: Option<chrono::DateTime<chrono::Utc>>,
-    sale_ends_at: Option<chrono::DateTime<chrono::Utc>>,
-    now: chrono::DateTime<chrono::Utc>,
-) -> i64 {
-    match sale_price_yen {
-        Some(sale)
-            if sale >= 1
-                && sale < price_yen
-                && sale_starts_at.is_none_or(|t| t <= now)
-                && sale_ends_at.is_none_or(|t| t > now) =>
-        {
-            sale
-        }
-        _ => price_yen,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::format_with_symbol;

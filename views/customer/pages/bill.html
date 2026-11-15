@@ -8,7 +8,7 @@
 
 {% for order in orders %}
 <section class="bill-order">
-  <h2 class="customer-h2">{{ t.order_number }}: {{ order.id }}（{{ order.status_label }}）</h2>
+  <h2 class="customer-h2">{{ t.order_number }}: {{ order.id }}{% if en %} ({{ order.status_label }}){% else %}（{{ order.status_label }}）{% endif %}</h2>
   <ul class="cart-lines">
     {% for line in order.lines %}
     <li class="cart-line">
@@ -28,13 +28,13 @@
 
 <section class="bill-summary">
   {% for (rate, subtotal, tax) in tax_rows %}
-  <p>{{ rate }} {{ t.tax_target }}: {{ subtotal }}（{{ t.tax_included }} {{ tax }}）</p>
+  <p>{{ rate }} {{ t.tax_target }}: {{ subtotal }}{% if en %} ({{ t.tax_included }} {{ tax }}){% else %}（{{ t.tax_included }} {{ tax }}）{% endif %}</p>
   {% endfor %}
   <p class="cart-total">{{ t.total }} <strong>{{ total_text }}</strong></p>
   {% if !payments.is_empty() %}
   <ul class="payment-list">
     {% for payment in payments %}
-    <li>{{ payment.method_label }}: {{ payment.amount_text }}（{{ payment.status_label }}）</li>
+    <li>{{ payment.method_label }}: {{ payment.amount_text }}{% if en %} ({{ payment.status_label }}){% else %}（{{ payment.status_label }}）{% endif %}</li>
     {% endfor %}
   </ul>
   <p>{{ t.paid }}: {{ paid_text }} / {{ t.remaining }}: <strong>{{ remaining_text }}</strong></p>
@@ -42,10 +42,14 @@
 </section>
 
 {% if state == "open" %}
+{% if orders.is_empty() %}
+<p class="empty-state">{{ t.bill_empty }}</p>
+{% else %}
 <form method="post" action="/bill/request" class="customer-form">
   <button type="submit" class="primary-button">{{ t.request_bill }}</button>
 </form>
 <p class="bill-note">{{ t.bill_freeze_note }}</p>
+{% endif %}
 {% else if state == "bill_requested" %}
 {% if register_intent %}
 <section class="register-pay-state">

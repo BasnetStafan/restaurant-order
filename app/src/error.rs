@@ -3,10 +3,9 @@
 //! Before this existed, services invented their own failure shapes
 //! and a database failure could surface as a form-field error.
 //! Services now return [`AppError`]; controllers decide how each
-//! variant is presented, and generic user-facing text lives in
-//! [`AppError::user_message`].
+//! variant is presented, wording every refusal themselves from
+//! the messages module.
 
-use crate::messages::GENERIC_FAILURE_MESSAGE;
 use crate::validation::FieldError;
 
 /// A failure of a service operation.
@@ -35,7 +34,7 @@ impl From<sqlx::Error> for AppError {
 
 impl std::fmt::Display for AppError {
     /// The log-shaped rendering. Customer-facing wording is
-    /// [`AppError::user_message`], never this.
+    /// chosen by the controllers, never this.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotFound => write!(f, "not found"),
@@ -56,17 +55,6 @@ impl std::error::Error for AppError {
 }
 
 impl AppError {
-    /// The user-facing message for failures that are not field
-    /// errors; validation failures are rendered per field instead.
-    pub fn user_message(&self) -> String {
-        match self {
-            Self::NotFound => "お探しの情報が見つかりませんでした。".to_string(),
-            Self::Validation(_) => "入力内容をご確認ください。".to_string(),
-            Self::Conflict(message) => message.clone(),
-            Self::Db(_) => GENERIC_FAILURE_MESSAGE.to_string(),
-        }
-    }
-
     /// Logs a database failure with context and wraps it, so a
     /// `Db` reaching a controller has always been logged once.
     pub fn db(context: &str, e: sqlx::Error) -> Self {

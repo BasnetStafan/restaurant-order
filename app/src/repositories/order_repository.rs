@@ -195,6 +195,30 @@ pub async fn list_items(
 
 /// Every order of one table session, oldest first (the bill
 /// and the history both read rounds in placement order).
+/// The distinct menu items a session has ordered, in
+/// rail order (newest round first, lines in their stored
+/// order, first sighting wins) — ONE query for the menu
+/// page's recently-ordered rail (D7; was one list_items
+/// call per past order, each itself N+1).
+pub async fn recent_item_ids(pool: &PgPool, table_session_id: i64) -> Result<Vec<i64>, AppError> {
+    let rows: Vec<(i64,)> = sqlx::query_as(
+        "SELECT oi.item_id FROM order_items oi \
+         JOIN orders o ON o.id = oi.order_id \
+         WHERE o.table_session_id = $1 AND oi.item_id IS NOT NULL \
+         ORDER BY o.id DESC, oi.id",
+    )
+    .bind(table_session_id)
+    .fetch_all(pool)
+    .await?;
+    let mut ids: Vec<i64> = Vec::new();
+    for (item_id,) in rows {
+        if !ids.contains(&item_id) {
+            ids.push(item_id);
+        }
+    }
+    Ok(ids)
+}
+
 pub async fn list_for_table_session(
     pool: &PgPool,
     table_session_id: i64,
@@ -226,37 +250,153 @@ pub struct StaffOrderRow {
     pub status: String,
     /// Snapshot total, whole yen.
     pub total_yen: i64,
-    /// When placed.
+    /// When the order was placed.
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Today's orders for the staff list (JST day boundary),
-/// optionally narrowed by kind, status or table session.
-pub async fn list_today(
+/// The today filter shared by the staff floor list and its
+/// count: the JST calendar day, with the kind / status /
+/// table-session refinements. A NULL status hides
+/// awaiting_payment (prepay orders are not the floor's
+/// business until they are paid and placed).
+const TODAY_WHERE: &str = "o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+     AT TIME ZONE 'Asia/Tokyo' \
+ AND ($1::TEXT IS NULL OR o.kind = $1) \
+ AND (($2::TEXT IS NULL AND o.status <> 'awaiting_payment') OR o.status = $2) \
+ AND ($3::BIGINT IS NULL OR o.table_session_id = $3)";
+
+/// How many of today's orders match the floor filters
+/// (the pager's total).
+pub async fn count_today(
     pool: &PgPool,
     kind: Option<&str>,
     status: Option<&str>,
     table_session_id: Option<i64>,
+) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM orders o WHERE {TODAY_WHERE}"
+    ))
+    .bind(kind)
+    .bind(status)
+    .bind(table_session_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
+/// One page of today's orders for the staff floor,
+/// newest first.
+pub async fn list_today_paged(
+    pool: &PgPool,
+    kind: Option<&str>,
+    status: Option<&str>,
+    table_session_id: Option<i64>,
+    limit: i64,
+    offset: i64,
 ) -> Result<Vec<StaffOrderRow>, AppError> {
-    let rows = sqlx::query_as::<_, StaffOrderRow>(
+    let rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
         "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, dt.label AS table_label, \
          o.status, o.total_yen, o.created_at \
          FROM orders o \
          LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
          LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
-         WHERE o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-             AT TIME ZONE 'Asia/Tokyo' \
-         AND ($1::TEXT IS NULL OR o.kind = $1) \
-         AND (($2::TEXT IS NULL AND o.status <> 'awaiting_payment') OR o.status = $2) \
-         AND ($3::BIGINT IS NULL OR o.table_session_id = $3) \
-         ORDER BY o.id DESC",
-    )
+         WHERE {TODAY_WHERE} \
+         ORDER BY o.id DESC LIMIT $4 OFFSET $5"
+    ))
     .bind(kind)
     .bind(status)
     .bind(table_session_id)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// The (table session, label) pairs that have orders
+/// today — the floor's table-filter options, from ONE
+/// DISTINCT query instead of a second full list (D3).
+pub async fn list_today_table_options(pool: &PgPool) -> Result<Vec<(i64, String)>, AppError> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT DISTINCT o.table_session_id, dt.label \
+         FROM orders o \
+         JOIN table_sessions ts ON ts.id = o.table_session_id \
+         JOIN dining_tables dt ON dt.id = ts.table_id \
+         WHERE o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+             AT TIME ZONE 'Asia/Tokyo' \
+         ORDER BY o.table_session_id DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// The snapshot lines of MANY orders at once (D2): two
+/// ANY(…) queries — one for the items, one for their
+/// options — grouped by order in memory. The per-order
+/// `list_items` loop made the billing list cost
+/// orders × (1 + items) round trips.
+pub async fn list_items_for_orders(
+    pool: &PgPool,
+    order_ids: &[i64],
+) -> Result<std::collections::HashMap<i64, Vec<OrderItemWithOptions>>, AppError> {
+    let mut by_order: std::collections::HashMap<i64, Vec<OrderItemWithOptions>> =
+        std::collections::HashMap::new();
+    if order_ids.is_empty() {
+        return Ok(by_order);
+    }
+    #[derive(sqlx::FromRow)]
+    struct ItemRow {
+        order_id: i64,
+        #[sqlx(flatten)]
+        item: OrderItem,
+    }
+    let item_rows = sqlx::query_as::<_, ItemRow>(&format!(
+        "SELECT order_id, {ITEM_COLUMNS} FROM order_items \
+         WHERE order_id = ANY($1) ORDER BY order_id, id"
+    ))
+    .bind(order_ids)
+    .fetch_all(pool)
+    .await?;
+    let item_ids: Vec<i64> = item_rows.iter().map(|row| row.item.id).collect();
+    #[derive(sqlx::FromRow)]
+    struct OptionRow {
+        order_item_id: i64,
+        option_name: String,
+        value_name: String,
+        price_delta_yen: i64,
+    }
+    let option_rows = sqlx::query_as::<_, OptionRow>(
+        "SELECT order_item_id, option_name, value_name, price_delta_yen \
+         FROM order_item_options WHERE order_item_id = ANY($1) ORDER BY id",
+    )
+    .bind(&item_ids)
+    .fetch_all(pool)
+    .await?;
+    let mut options_by_item: std::collections::HashMap<i64, Vec<LineOption>> =
+        std::collections::HashMap::new();
+    for row in option_rows {
+        options_by_item
+            .entry(row.order_item_id)
+            .or_default()
+            .push(LineOption {
+                option_value_id: 0,
+                option_name: row.option_name,
+                value_name: row.value_name,
+                price_delta_yen: row.price_delta_yen,
+            });
+    }
+    for row in item_rows {
+        let options = options_by_item.remove(&row.item.id).unwrap_or_default();
+        by_order
+            .entry(row.order_id)
+            .or_default()
+            .push(OrderItemWithOptions {
+                item: row.item,
+                options,
+            });
+    }
+    Ok(by_order)
 }
 
 /// Today's takeout orders placed under one phone number,
@@ -288,17 +428,68 @@ pub async fn find(pool: &PgPool, id: i64) -> Result<Option<Order>, AppError> {
 }
 
 /// Moves an order to a new status, stamping the acting staff.
+/// Moves an order to `status` ONLY from `expected` (M9):
+/// the conditional write is the race guard — two staff
+/// actions (or a staff action and the sweeper) cannot both
+/// win on a stale read. Returns whether the row moved.
 pub async fn set_status(
     pool: &PgPool,
     id: i64,
+    expected: &str,
     status: &str,
     updated_by: Option<i64>,
-) -> Result<(), AppError> {
-    sqlx::query("UPDATE orders SET status = $2, updated_by = $3 WHERE id = $1")
-        .bind(id)
-        .bind(status)
-        .bind(updated_by)
-        .execute(pool)
-        .await?;
-    Ok(())
+) -> Result<bool, AppError> {
+    let done = sqlx::query(
+        "UPDATE orders SET status = $2, updated_by = $3 \
+         WHERE id = $1 AND status = $4",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(updated_by)
+    .bind(expected)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// The same status write inside the caller's transaction,
+/// for writers that must move companion rows atomically
+/// The session's bill total inside a transaction: the sum
+/// of its non-cancelled orders (the live figure; callers
+/// prefer the session's frozen total when one is set).
+pub async fn total_for_session_in_tx(
+    tx: &mut sqlx::PgConnection,
+    table_session_id: i64,
+) -> Result<i64, AppError> {
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(total_yen)::BIGINT, 0) FROM orders
+          WHERE table_session_id = $1 AND status <> 'cancelled'",
+    )
+    .bind(table_session_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(total)
+}
+
+/// (staff cancel also fails the order's pending payments).
+/// The same conditional write inside the caller's
+/// transaction (M9); returns whether the row moved.
+pub async fn set_status_in_tx(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    expected: &str,
+    status: &str,
+    updated_by: Option<i64>,
+) -> Result<bool, AppError> {
+    let done = sqlx::query(
+        "UPDATE orders SET status = $2, updated_by = $3 \
+         WHERE id = $1 AND status = $4",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(updated_by)
+    .bind(expected)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }

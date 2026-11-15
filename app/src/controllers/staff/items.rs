@@ -24,8 +24,14 @@ use crate::views::staff::items::{ItemEditTemplate, ItemListTemplate, ItemRow, Se
 /// Query of the list page: the category filter.
 #[derive(Deserialize)]
 pub struct ListQuery {
-    /// Category ID to narrow to; absent shows everything.
+    /// Category ID to narrow to; absent shows everything
+    /// (an empty value counts as absent: the filter's
+    /// "All categories").
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub category: Option<i64>,
+    /// The list page (1-based; clamped by the pager).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
+    pub page: Option<i64>,
 }
 
 /// Query of the edit page: the saved flag after a PRG save.
@@ -197,10 +203,26 @@ pub async fn list(
         Ok(categories) => categories,
         Err(e) => return super::server_error("item screen category load failed", &e),
     };
-    let items = match menu_repository::list_items(&pool, query.category).await {
+    // One page of items (D6), counted under the same
+    // category filter.
+    let per_page = crate::config::CONFIG.staff_per_page;
+    let total = match menu_repository::count_items_filtered(&pool, query.category).await {
+        Ok(total) => total,
+        Err(e) => return super::server_error("item count failed", &e),
+    };
+    let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
+    let items = match menu_repository::list_items_paged(&pool, query.category, limit, offset).await
+    {
         Ok(items) => items,
         Err(e) => return super::server_error("item list load failed", &e),
     };
+    let pager =
+        crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| match query
+            .category
+        {
+            Some(category) => format!("/admin/items?category={category}&page={page}"),
+            None => format!("/admin/items?page={page}"),
+        });
     let mut filter_options = vec![SelectOption {
         value: String::new(),
         label: "All categories".to_string(),
@@ -234,6 +256,7 @@ pub async fn list(
         nav: "items",
         category_options: filter_options,
         rows,
+        pager,
     })
 }
 

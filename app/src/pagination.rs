@@ -10,3 +10,40 @@
 pub fn total_pages(total: i64, per_page: i64) -> i64 {
     (total + per_page - 1) / per_page
 }
+
+/// The staff list pager: the current page clamped into
+/// range, its "Page x of y" label, and prev/next hrefs
+/// (built by the caller, which owns the filter parameters).
+/// Shared by the orders, billing and items lists so all
+/// three paginate identically (Batch 5).
+#[derive(Debug, Clone)]
+pub struct Pager {
+    /// Total number of pages (at least 1, even when empty).
+    pub total_pages: i64,
+    /// The "Page x of y" label.
+    pub page_text: String,
+    /// Href of the previous page, when there is one.
+    pub prev_href: Option<String>,
+    /// Href of the next page, when there is one.
+    pub next_href: Option<String>,
+}
+
+/// Builds a Pager for `current` (1-based, clamped) over
+/// `total` rows at `per_page` rows a page.
+pub fn pager(current: i64, total: i64, per_page: i64, href_for: impl Fn(i64) -> String) -> Pager {
+    let pages = total_pages(total, per_page).max(1);
+    let page = current.clamp(1, pages);
+    Pager {
+        total_pages: pages,
+        page_text: format!("Page {page} of {pages}"),
+        prev_href: (page > 1).then(|| href_for(page - 1)),
+        next_href: (page < pages).then(|| href_for(page + 1)),
+    }
+}
+
+/// The (limit, offset) for a clamped 1-based page.
+pub fn page_window(current: i64, total: i64, per_page: i64) -> (i64, i64) {
+    let pages = total_pages(total, per_page).max(1);
+    let page = current.clamp(1, pages);
+    (per_page, (page - 1) * per_page)
+}

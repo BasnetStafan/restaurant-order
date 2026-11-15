@@ -14,11 +14,18 @@
 //!   on loopback for every visitor, so the peer alone cannot
 //!   tell visitors apart. Cloudflare's edge sets
 //!   `CF-Connecting-IP` to the true visitor address and a
-//!   visitor cannot forge or strip it in transit, so when the
-//!   header is present it decides. A purely local client could
-//!   forge the header, but local clients are judged by it only
-//!   against the same allowlist, and loopback itself is on the
-//!   list — forging gains a local client nothing.
+//!   visitor cannot forge or strip it in transit — but the
+//!   header is only honoured when the TCP peer is itself
+//!   trusted to relay it: loopback (cloudflared on this host)
+//!   or a proxy named in `trusted_proxy_ips`. From any other
+//!   peer the header is ignored (audit S1): on the in-shop
+//!   LAN deployment, where clients reach the app directly,
+//!   an arbitrary LAN client could otherwise send
+//!   `CF-Connecting-IP: <an allowed address>` and bypass the
+//!   allowlist entirely. The LAN assumption, stated plainly:
+//!   direct clients are judged by their real peer address,
+//!   and only the operator's own proxy hosts may speak for
+//!   other addresses.
 //! - Otherwise the shared [`crate::session::client_ip`] rule
 //!   applies: the first `X-Forwarded-For` entry when
 //!   `TRUST_PROXY_HEADERS=1` (the AWS deployment, where the ALB
@@ -144,13 +151,43 @@ pub fn from_config() -> StaffAllowlist {
     StaffAllowlist(Arc::new(entries))
 }
 
+/// The parsed trusted-proxy list from config, built once.
+/// An invalid entry panics at first use — the same
+/// stop-the-line discipline as the allowlist parse.
+static TRUSTED_PROXIES: std::sync::LazyLock<Vec<Entry>> = std::sync::LazyLock::new(|| {
+    CONFIG
+        .trusted_proxy_ips
+        .iter()
+        .map(|raw| Entry::parse(raw).unwrap_or_else(|e| panic!("config error: {e}")))
+        .collect()
+});
+
+/// Whether the TCP peer may speak for other addresses via
+/// `CF-Connecting-IP`: loopback always (cloudflared runs on
+/// this host), anything else only when config names it.
+fn peer_is_trusted_proxy(peer: &SocketAddr, trusted: &[Entry]) -> bool {
+    let ip = peer.ip();
+    ip.is_loopback() || trusted.iter().any(|entry| entry.matches(&ip))
+}
+
 /// Resolves the effective client IP under the rules in the
 /// module docs. `None` when no usable address exists.
-fn effective_ip(peer: &SocketAddr, headers: &HeaderMap) -> Option<IpAddr> {
-    if let Some(cf) = headers
-        .get("cf-connecting-ip")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<IpAddr>().ok())
+/// Shared with the login and status-lookup throttles
+/// (audit S2): every IP-keyed decision derives from this
+/// one function, so the tunnel cannot collapse all
+/// visitors into a single peer bucket.
+pub fn effective_ip(peer: &SocketAddr, headers: &HeaderMap) -> Option<IpAddr> {
+    effective_ip_with(peer, headers, &TRUSTED_PROXIES)
+}
+
+/// `effective_ip` against an explicit trusted-proxy list
+/// (the unit tests drive this seam).
+fn effective_ip_with(peer: &SocketAddr, headers: &HeaderMap, trusted: &[Entry]) -> Option<IpAddr> {
+    if peer_is_trusted_proxy(peer, trusted)
+        && let Some(cf) = headers
+            .get("cf-connecting-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<IpAddr>().ok())
     {
         return Some(cf);
     }
@@ -186,6 +223,48 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    fn peer(s: &str) -> SocketAddr {
+        s.parse().unwrap()
+    }
+
+    fn headers_with_cf(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("cf-connecting-ip", value.parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn cf_header_from_an_untrusted_peer_is_ignored() {
+        // S1: a direct LAN client forging the header must be
+        // judged by its real peer address, not the forgery.
+        let headers = headers_with_cf("198.51.100.23");
+        let got = effective_ip_with(&peer("203.0.113.9:51000"), &headers, &[]);
+        assert_eq!(got, Some(ip("203.0.113.9")));
+    }
+
+    #[test]
+    fn cf_header_from_loopback_is_honoured() {
+        // The tunnel case: cloudflared is a loopback peer.
+        let headers = headers_with_cf("198.51.100.23");
+        let got = effective_ip_with(&peer("127.0.0.1:51000"), &headers, &[]);
+        assert_eq!(got, Some(ip("198.51.100.23")));
+    }
+
+    #[test]
+    fn cf_header_from_a_named_proxy_is_honoured() {
+        let headers = headers_with_cf("198.51.100.23");
+        let trusted = vec![Entry::parse("203.0.113.0/24").unwrap()];
+        let got = effective_ip_with(&peer("203.0.113.9:51000"), &headers, &trusted);
+        assert_eq!(got, Some(ip("198.51.100.23")));
+    }
+
+    #[test]
+    fn no_cf_header_falls_back_to_the_peer() {
+        let headers = HeaderMap::new();
+        let got = effective_ip_with(&peer("203.0.113.9:51000"), &headers, &[]);
+        assert_eq!(got, Some(ip("203.0.113.9")));
     }
 
     #[test]

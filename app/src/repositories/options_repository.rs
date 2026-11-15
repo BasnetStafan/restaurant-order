@@ -133,6 +133,29 @@ pub async fn value_count(pool: &PgPool, group_id: i64) -> Result<i64, AppError> 
 }
 
 /// How many items a group is attached to.
+/// Every attachment count by group, in ONE grouped query
+/// (D8; the registry list asked per group before).
+pub async fn attachment_counts(pool: &PgPool) -> Result<Vec<(i64, i64)>, AppError> {
+    let rows: Vec<(i64, i64)> =
+        sqlx::query_as("SELECT group_id, COUNT(*) FROM item_option_attachments GROUP BY group_id")
+            .fetch_all(pool)
+            .await?;
+    Ok(rows)
+}
+
+/// Every option value's (group, name, delta) in registry
+/// display order, in ONE query (D8) — the registry list
+/// builds its per-group summary lines from these rows.
+pub async fn all_value_summaries(pool: &PgPool) -> Result<Vec<(i64, String, i64)>, AppError> {
+    let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT group_id, name, price_delta_yen FROM option_values \
+         ORDER BY group_id, display_order, id",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn attachment_count(pool: &PgPool, group_id: i64) -> Result<i64, AppError> {
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM item_option_attachments WHERE group_id = $1")

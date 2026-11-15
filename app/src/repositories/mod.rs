@@ -6,6 +6,7 @@ pub mod cms_repository;
 pub mod menu_repository;
 pub mod options_repository;
 pub mod order_repository;
+pub mod payment_alert_repository;
 pub mod payment_repository;
 pub mod print_job_repository;
 pub mod staff_call_repository;

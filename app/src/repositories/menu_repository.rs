@@ -122,9 +122,29 @@ pub async fn count_items(pool: &PgPool) -> Result<i64, AppError> {
 
 /// Items for the staff list, in menu order, optionally narrowed
 /// to one category.
-pub async fn list_items(
+/// How many items the staff items list shows under a
+/// category filter (the pager's total).
+pub async fn count_items_filtered(
     pool: &PgPool,
     category_id: Option<i64>,
+) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM menu_items i
+          WHERE ($1::BIGINT IS NULL OR i.category_id = $1)",
+    )
+    .bind(category_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
+/// One page of the staff items list, in menu order (D6:
+/// the whole menu no longer loads to show twenty rows).
+pub async fn list_items_paged(
+    pool: &PgPool,
+    category_id: Option<i64>,
+    limit: i64,
+    offset: i64,
 ) -> Result<Vec<MenuItemListRow>, AppError> {
     let items = sqlx::query_as::<_, MenuItemListRow>(
         "SELECT i.id, i.category_id, c.name AS category_name, i.name, i.name_en, \
@@ -132,9 +152,12 @@ pub async fn list_items(
          i.display_order \
          FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
          WHERE ($1::BIGINT IS NULL OR i.category_id = $1) \
-         ORDER BY c.display_order, c.id, i.display_order, i.id",
+         ORDER BY c.display_order, c.id, i.display_order, i.id \
+         LIMIT $2 OFFSET $3",
     )
     .bind(category_id)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(items)

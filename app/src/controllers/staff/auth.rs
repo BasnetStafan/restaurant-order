@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 
 use axum::Form;
 use axum::extract::{ConnectInfo, Query, State};
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -26,6 +27,9 @@ use crate::views::staff::auth::LoginTemplate;
 pub struct LoginQuery {
     /// "failed" or "throttled"; anything else shows no notice.
     pub error: Option<String>,
+    /// The email the failed attempt used, echoed back into
+    /// the form so a refusal never blanks it (U19).
+    pub email: Option<String>,
 }
 
 /// The single admin entry point (Basnet's shape, matching
@@ -61,7 +65,23 @@ pub async fn login_page(
     render(LoginTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         error,
+        email: query.email.clone().unwrap_or_default(),
     })
+}
+
+/// Minimal percent-encoding for a query value (the
+/// email echo): unreserved bytes pass, the rest encode.
+fn urlencoding(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 /// The login form.
@@ -79,13 +99,37 @@ pub struct LoginForm {
 pub async fn login(
     State(pool): State<PgPool>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     session: Session,
     Form(form): Form<LoginForm>,
 ) -> Response {
-    let ip = addr.ip().to_string();
+    // S2: the throttle keys on the EFFECTIVE client IP (the
+    // guard's own derivation), so through the tunnel each
+    // visitor carries their own bucket instead of the whole
+    // shop sharing the loopback peer's.
+    let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| addr.ip().to_string());
     let email_key = form.email.trim().to_lowercase();
     if auth_throttle::staff_is_blocked(&email_key, &ip) {
-        return Redirect::to("/admin?error=throttled").into_response();
+        // A throttled attempt leaves the same forensic row
+        // as a failed one (D12): email only, never the
+        // password or the address beyond the throttle's own
+        // in-memory keying.
+        super::audit(
+            &pool,
+            None,
+            "staff.login_failed",
+            Some("staff"),
+            None,
+            Some(&email_key),
+        )
+        .await;
+        return Redirect::to(&format!(
+            "/admin?error=throttled&email={}",
+            urlencoding(&email_key)
+        ))
+        .into_response();
     }
     match staff_auth::authenticate(&pool, &form.email, &form.password).await {
         Ok(identity) => {
@@ -101,7 +145,22 @@ pub async fn login(
         }
         Err(AppError::Conflict(_)) => {
             auth_throttle::staff_record_failure(&email_key, &ip);
-            Redirect::to("/admin?error=failed").into_response()
+            // The forensic trail for brute force (D12):
+            // one row per failed attempt, email only.
+            super::audit(
+                &pool,
+                None,
+                "staff.login_failed",
+                Some("staff"),
+                None,
+                Some(&email_key),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/admin?error=failed&email={}",
+                urlencoding(&email_key)
+            ))
+            .into_response()
         }
         Err(e) => super::server_error("staff login failed", &e),
     }

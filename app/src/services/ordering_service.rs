@@ -71,6 +71,24 @@ pub async fn add_to_cart(
             CUSTOMER_QUANTITY_RANGE_MESSAGE.to_string(),
         ));
     }
+    // The bill freeze is enforced HERE, not only in the
+    // controllers (M10): every path that puts lines into a
+    // table session's cart — menu add, item page, reorder —
+    // funnels through this function, and a session that is
+    // not open (bill requested, closed, gone) refuses them
+    // all the same way. Placement re-checks under its lock,
+    // so a refusal here can never be raced into an order.
+    if let CartOwner::TableSession(session_id) = owner {
+        let session = table_session_repository::find_by_id(pool, *session_id).await?;
+        match session {
+            Some(session) if session.status == "open" => {}
+            _ => {
+                return Err(AppError::Conflict(
+                    CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
+                ));
+            }
+        }
+    }
     let item = orderable_item(pool, item_id).await?;
     let chosen = validate_choices(pool, &item, chosen_value_ids).await?;
     let note = note.map(str::trim).filter(|n| !n.is_empty());

@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::ordering::TableSession;
 
-const COLUMNS: &str = "id, table_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen";
+const COLUMNS: &str = "id, table_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen, frozen_total_yen, frozen_tax_json";
 
 /// The table's live session (open or bill_requested), if any.
 /// At most one can exist — a partial unique index enforces it.
@@ -53,6 +53,82 @@ pub async fn open_for_table(pool: &PgPool, table_id: i64) -> Result<TableSession
     }
 }
 
+/// Freezes the bill (M6): open → bill_requested and writes
+/// the total/tax snapshot in the same update, so a session
+/// is never bill_requested without its frozen figures.
+/// Returns the rows affected (0 when the session was not
+/// open — a lost request race).
+pub async fn freeze_bill(
+    pool: &PgPool,
+    id: i64,
+    total_yen: i64,
+    tax_json: &str,
+) -> Result<u64, AppError> {
+    let affected = sqlx::query(
+        "UPDATE table_sessions
+            SET status = 'bill_requested', frozen_total_yen = $2, frozen_tax_json = $3
+          WHERE id = $1 AND status = 'open'",
+    )
+    .bind(id)
+    .bind(total_yen)
+    .bind(tax_json)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+/// Unlocks the bill: bill_requested → open and clears the
+/// freeze snapshot, so a later request re-freezes from the
+/// then-current orders. Returns the rows affected.
+pub async fn unlock_bill(pool: &PgPool, id: i64) -> Result<u64, AppError> {
+    let affected = sqlx::query(
+        "UPDATE table_sessions
+            SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL
+          WHERE id = $1 AND status = 'bill_requested'",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+/// One session by ID, locked FOR UPDATE inside the caller's
+/// transaction (the billing money paths serialise on this
+/// row: captures and counter payments cannot interleave).
+pub async fn find_by_id_in_tx(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+) -> Result<Option<TableSession>, AppError> {
+    let session = sqlx::query_as::<_, TableSession>(&format!(
+        "SELECT {COLUMNS} FROM table_sessions WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    Ok(session)
+}
+
+/// Moves a session to a new status inside the caller's
+/// transaction, stamping closed_at when it closes.
+pub async fn set_status_in_tx(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    status: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE table_sessions SET status = $2, \
+         closed_at = CASE WHEN $2 = 'closed' THEN now() ELSE closed_at END \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(status)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 /// Moves a session to a new status, stamping closed_at when
 /// it closes.
 pub async fn set_status(pool: &PgPool, id: i64, status: &str) -> Result<(), AppError> {
@@ -68,17 +144,43 @@ pub async fn set_status(pool: &PgPool, id: i64, status: &str) -> Result<(), AppE
     Ok(())
 }
 
-/// Sessions the billing list cares about: live ones (open /
-/// bill_requested) plus today's closed ones, newest first.
-pub async fn list_billable(pool: &PgPool) -> Result<Vec<TableSession>, AppError> {
-    let sessions = sqlx::query_as::<_, TableSession>(
-        "SELECT * FROM table_sessions
-          WHERE status IN ('open', 'bill_requested')
-             OR (status = 'closed'
-                 AND closed_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo')
-                                   AT TIME ZONE 'Asia/Tokyo'))
-          ORDER BY id DESC",
-    )
+/// The billing list's sessions: live ones (open /
+/// bill_requested) plus today's closed ones, newest first —
+/// the count for the pager. Open sessions with a zero bill
+/// are excluded here (Batch 5): the billing list has never
+/// shown them, and counting them would make the pager lie
+/// about how many rows its pages hold.
+const BILLABLE_WHERE: &str = "(status IN ('open', 'bill_requested') \
+     OR (status = 'closed' \
+         AND closed_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+                           AT TIME ZONE 'Asia/Tokyo'))) \
+ AND (status <> 'open' OR COALESCE(( \
+     SELECT SUM(o.total_yen) FROM orders o \
+      WHERE o.table_session_id = table_sessions.id AND o.status <> 'cancelled'), 0) > 0)";
+
+/// How many sessions the billing list shows (the pager's
+/// total).
+pub async fn count_billable(pool: &PgPool) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM table_sessions WHERE {BILLABLE_WHERE}"
+    ))
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
+/// One page of the billing list's sessions.
+pub async fn list_billable_paged(
+    pool: &PgPool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<TableSession>, AppError> {
+    let sessions = sqlx::query_as::<_, TableSession>(&format!(
+        "SELECT {COLUMNS} FROM table_sessions WHERE {BILLABLE_WHERE}
+          ORDER BY id DESC LIMIT $1 OFFSET $2"
+    ))
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(sessions)

@@ -88,3 +88,75 @@ Total 111,119 yen with the unverified UPS price.
   printer without checking the physical unit.
 - LAN cabling/install sundries estimated at ~5,000 yen
   (unverified - depends on kitchen distance).
+
+
+## Revised plan (Basnet, 2026-11-15) — supersedes the tiers above
+
+Basnet's constraints: the shop already has Wi-Fi (no access-point purchase), no kitchen buzzer, and hosting moves to a VPS. Printing split unchanged: order tickets print in the kitchen, the receipt after checkout prints at the counter, and the cash drawer is kicked by the counter printer.
+
+Consequence of the VPS move: the app can no longer push print jobs directly to printer IPs (a cloud server cannot reach inside the shop LAN). An in-store print bridge is required — a small always-on box on the shop LAN that takes jobs from the VPS and forwards the same ESC/POS bytes to the printers on TCP 9100. Recommended: a Raspberry Pi-class box running a polling print agent (jobs queue safely on the VPS while the shop internet is down and print on reconnect). Alternatives: a budget N100 mini-PC as the bridge, or Epson Server Direct Print (no bridge box, but the print layer must be reworked to Epson's polling protocol). Bridge choice is a Session 6 decision.
+
+### Revised recommended — approx. 108,620 yen (updated 2026-11-15, cheaper-hardware pass)
+- 2x Epson TM-m30III-H (kitchen + counter) — 99,600
+- CMI CB-72IV-3/6 cash drawer — 9,020 (the AirREGI-channel drawer; spec-verified for this setup: DC24V, 6-pin modular connector, maker-stated Epson POS printer support, 3 bill / 6 coin, 330mm wide — same class as the CD-A3336. Test the kick on arrival; worst case is a pin-swap cable. The all-Epson CD-A3336 at 16,371 / 15,660 bizconcie remains the single-vendor alternative.)
+- Print bridge — runs on the shop's existing laptop (0 yen). Optional dedicated Raspberry Pi-class box approx. 13,000 (reliability upgrade, not required)
+
+### Revised minimum — same as recommended
+The cheaper-hardware pass collapsed the two tiers: the drawer swap was the only saving that survives the requirements, so minimum = recommended = approx. 108,620 yen. The old 111,000 tier (generic 11,300 drawer) is superseded.
+
+### Cheaper-hardware pass (2026-11-15, at Basnet's direction)
+Checked whether the AirREGI-class cheaper units can serve this configuration. Drawer: YES — swapped (above). Printers: NO cheaper swap exists. (1) AirREGI's own cheap printers (SII RP-F10 46,310 / MP-B20 26,800, Star mC-Print3) connect by Bluetooth/Lightning to their app — no network interface the bridge can reach — and Star additionally speaks StarPRNT, not ESC/POS. (2) Epson's budget TM-T20III (USB/LAN) costs MORE in Japan's warranted channel (57,860-62,499 yen at POS specialists) than the TM-m30III-H's 49,800 street price; the TM-m30II-H is likewise pricier and discontinued. Grey imports are cheaper overseas but carry no Japan warranty — rejected for a shop's only printers. Conclusion: at 49,800 the TM-m30III-H already IS the cheap network ESC/POS printer in this market; the saving was in the drawer.
+
+### Dropped from the original list
+- Yamaha WLX212 access point (shop has Wi-Fi) — was 25,320
+- OT-BZ20 buzzer (not wanted) — was 11,330
+- In-store server mini-PC (the VPS replaces it) — was 44,500
+- APC BR550S-JP UPS (server no longer in-store) — was 25,340
+- Lenovo staff tablet (staff screens run in any browser; optional) — was 34,980
+
+### Optional / reliability upgrades
+- Buffalo 8-port switch — 6,150 (wire the printers instead of Wi-Fi; fixed IPs or DHCP reservations either way)
+- Small UPS for bridge + router — keeps printing alive through a short power cut (printers themselves stay off it)
+
+Also excluded 2026-11-15 at Basnet's direction: QR stands (already owned — the shop prints the QR codes and uses its existing stands) and thermal paper (already stocked).
+
+Plus the VPS itself (monthly rental, not hardware). All printer/drawer/paper prices are the 2026-11-14 verified figures and get re-checked on the day of ordering.
+
+Amendment (Basnet, 2026-11-15): billing is done in the tablet browser against the VPS app (as the staff screens already work). The tablet itself cannot forward print instructions — browsers cannot open raw printer connections, and an HTTPS page cannot call the printers' LAN endpoints — and printing must not depend on the tablet anyway (kitchen tickets print the moment an order lands, tablet or not). The print agent therefore runs on the shop's existing laptop: no Raspberry Pi purchase is required. The Pi remains an optional reliability upgrade (dedicated, always on, nobody closes its lid). Revised totals above reflect printers + drawer only.
+
+Bridge-capable tablets (checked 2026-11-15): a Windows tablet is the first-class single-device option — full Windows runs the print agent in the background while its browser runs billing (Surface Go 4, N200/8GB/64GB, Windows 11 Pro, from 95,700 yen new on Kakaku.com; used Fujitsu ARROWS Tab Q series is the cheap route, battery wear the known risk). An ANDROID tablet can also act as the bridge — Android permits a persistent foreground service with raw network access — but it needs our agent app installed and battery-optimisation whitelisting, so it is the configure-carefully tier (tablets from roughly 15,000-35,000 yen). An iPad CANNOT be the bridge: iOS suspends background apps within minutes, so it is a billing screen only. Any bridge tablet lives plugged in at the counter with sleep disabled. Worth buying only if the shop's laptop should not be tied to the counter — the laptop already does this job for 0 yen.
+
+Target shape (Basnet, 2026-11-15): ONE counter device that is both the cashier (billing screens in its browser — already how the staff app works) and the print bridge. The cash drawer needs no connection to it: the counter printer kicks the drawer when a cash receipt prints, driven by the agent's job bytes. Windows tablet = the clean version (same Rust agent as elsewhere; Surface Go 4 from 95,700 yen new, used ARROWS Tab Q far cheaper). Android tablet = possible but adds a separate Kotlin agent app to build and maintain, plus battery-whitelisting care. iPad = cashier only, never the bridge. Single-device caveat: if it dies mid-service the cashier screen falls back to any phone instantly, but printing has no fallback — keep the agent installed on the shop laptop as a standby (costs nothing). Totals with a new Surface Go 4: approx. 212,000 yen (printers 99,600 + Epson drawer 16,371 + tablet 95,700); the laptop route stays approx. 116,000 yen.
+
+AirREGI bundle comparison (checked 2026-11-15 against AirREGI's official device pages): their headline bundle (iPad 74,800 / stationary printer 46,310 / drawer 9,020 / total approx. 130,680 yen) does not drop into this configuration, for connection reasons rather than price. The 46,310-yen stationary printer is a Seiko Instruments RP-F10 whose AirREGI connection is Bluetooth or Lightning cable to the iPad app; the 26,800-yen mobile (SII MP-B20) is Bluetooth-only with no auto-cutter and a battery — neither is a network printer a print bridge can reach, and a battery mobile unit is the wrong tool for a kitchen station regardless. Their prices also buy ONE register station; this system needs two stations (kitchen + counter). The 9,020-yen drawer class IS adoptable (a drawer is a 24V solenoid box; match the printer's kick connector). The iPad works for AirREGI because their native app talks to the printer; a browser-based system on a VPS cannot use that path. Apples-to-apples, this system on the shop laptop (bridge 0 yen) with the cheaper drawer class totals approx. 109,000 yen — below the AirREGI bundle, with no subscription.
+
+
+## FINAL revised hardware list (Basnet, 2026-11-15) — supersedes every tier above
+
+Bluetooth is ruled out as a printer transport (Basnet's decision): printers connect by wired LAN (preferred) or Wi-Fi only. Prices re-check on order day, per the standing note at the top of this file.
+
+### To buy — total 108,620 yen
+| Item | Qty | Price (JPY) | Role / connection |
+|---|---|---|---|
+| Epson TM-m30III-H | 2 | 49,800 each = 99,600 | Kitchen order tickets + counter receipts. 80mm, auto-cutter, native ESC/POS over TCP 9100, via wired LAN (preferred) or Wi-Fi |
+| CMI CB-72IV-3/6 cash drawer | 1 | 9,020 | Counter cash drawer, kicked by the counter printer (DC24V, 6-pin modular, Epson-compatible) |
+
+### Already in the shop — 0 yen
+- Existing laptop: print bridge (polling agent) + cashier screen (staff billing in its browser). Stays as the printing standby even if a tablet is bought later.
+- Existing Wi-Fi: customer phones + staff screens (printers wired where possible).
+- QR table stands: already owned (shop prints the QR codes).
+- Thermal paper: already stocked.
+
+### Optional — not in the total
+- Windows tablet as the single counter device (cashier + bridge): Surface Go 4 from 95,700 new, used Fujitsu ARROWS Tab Q cheaper. Only if the laptop should not live at the counter.
+- Dedicated Raspberry Pi-class bridge box: approx. 13,000 (reliability upgrade).
+- Buffalo LSW6-GT-8NS 8-port switch: 6,150 (if wiring both printers and the laptop).
+- Small UPS for bridge + router: keeps printing alive through a short power cut (printers stay off it).
+
+### Recurring
+- VPS rental (monthly): hosts the app; the in-store bridge polls it for print jobs.
+
+### Decided against
+- Bluetooth printer connections of any kind (transport ruled out 2026-11-15), including the AirREGI-channel Bluetooth printers (SII RP-F10 / MP-B20, Star mC-Print3).
+- Yamaha WLX212 access point (shop Wi-Fi exists), OT-BZ20 buzzer (not wanted), in-store server mini-PC and large UPS (the VPS replaces them), staff tablet as a requirement (any browser works).
+- Counter order entry: ordering stays phone-only (Basnet, 2026-11-15); the counter settles, it does not take orders.

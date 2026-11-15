@@ -4,9 +4,7 @@
 <p class="admin-back"><a href="/admin/categories">← Back to categories</a></p>
 <h1 class="admin-h1">{{ heading }}</h1>
 <p class="admin-note">Only active categories appear on the customer menu. The Japanese name is what customers see by default; the English name shows when a customer switches the menu to English.</p>
-{% if saved %}
-<p class="admin-flash">Saved.</p>
-{% endif %}
+{% include "staff/parts/saved_flash.html" %}
 <form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard>
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Basics</h2>

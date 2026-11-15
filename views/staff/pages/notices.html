@@ -23,7 +23,7 @@
       <td>{{ row.updated_text }}</td>
       <td><a href="/admin/content/notices/{{ row.id }}/edit">Edit</a></td>
       <td>
-        <form method="post" action="/admin/content/notices/{{ row.id }}/delete" onsubmit="return confirm('Delete this notice?')">
+        <form method="post" action="/admin/content/notices/{{ row.id }}/delete" class="admin-inline-form" onsubmit="return confirm('Delete this notice?')">
           <button type="submit" class="secondary-button danger">Delete</button>
         </form>
       </td>

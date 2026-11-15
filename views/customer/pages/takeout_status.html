@@ -20,10 +20,10 @@
 {% endif %}
 <form method="post" action="/takeout/status" class="customer-form">
   <label>{{ t.pickup_number }}
-    <input type="text" name="pickup" placeholder="T-001">
+    <input type="text" name="pickup" placeholder="T-001" value="{{ pickup_value }}">
   </label>
   <label>{{ t.phone_label }}
-    <input type="tel" name="phone" placeholder="090-1234-5678">
+    <input type="tel" name="phone" placeholder="090-1234-5678" value="{{ phone_value }}">
   </label>
   <button type="submit" class="primary-button">{{ t.lookup_button }}</button>
 </form>

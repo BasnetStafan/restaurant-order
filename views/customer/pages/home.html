@@ -1,11 +1,11 @@
 {% extends "customer/layouts/base.html" %}
-{% block title %}レストラン注文システム{% endblock %}
+{% block title %}{{ t.landing_title }}{% endblock %}
 {% block content %}
 <main>
   <section class="hero">
-    <h1>レストラン注文システム</h1>
-    <p>店内でのご注文は、お席のQRコードからお願いします。</p>
-    <p><a class="primary-button" href="/takeout">テイクアウトのご注文はこちら</a></p>
+    <h1>{{ t.landing_title }}</h1>
+    <p>{{ t.landing_guidance }}</p>
+    <p><a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a></p>
   </section>
   <section class="shop-profile">
     <h2>{{ chrome.shop_name }}</h2>

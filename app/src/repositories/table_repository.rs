@@ -131,3 +131,21 @@ pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, A
         .await?;
     Ok(table)
 }
+
+/// Labels for many tables in one query (the billing list
+/// shows one label per session row; Batch 5 removed its
+/// per-session lookup).
+pub async fn labels_by_ids(
+    pool: &PgPool,
+    table_ids: &[i64],
+) -> Result<std::collections::HashMap<i64, String>, AppError> {
+    if table_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let rows: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, label FROM dining_tables WHERE id = ANY($1)")
+            .bind(table_ids)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows.into_iter().collect())
+}

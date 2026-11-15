@@ -30,6 +30,15 @@ pub const STAFF_PASSWORD_TOO_SHORT_MESSAGE: &str = "STAFF_PASSWORD must be at le
 pub const CUSTOMER_TABLE_NOT_FOUND_MESSAGE: &str =
     "このQRコードは無効です。お手数ですが、スタッフにお声がけください。";
 
+/// Customer surface (Japanese): the requested page does
+/// not exist (U12 — styled, localized 404s).
+pub const CUSTOMER_PAGE_NOT_FOUND_MESSAGE: &str = "ページが見つかりませんでした。";
+
+/// Customer surface (Japanese): a server error (U12 —
+/// one styled, localized error page per surface).
+pub const CUSTOMER_SERVER_ERROR_MESSAGE: &str =
+    "エラーが発生しました。しばらくしてからお試しください。";
+
 /// Customer surface (Japanese): the scanned table is inactive.
 pub const CUSTOMER_TABLE_INACTIVE_MESSAGE: &str =
     "このテーブルは現在ご利用いただけません。スタッフにお声がけください。";
@@ -64,6 +73,11 @@ pub const CUSTOMER_QUANTITY_RANGE_MESSAGE: &str = "数量は1〜20で指定し�
 pub const CUSTOMER_NOTE_TOO_LONG_MESSAGE: &str = "備考は200文字以内で入力してください。";
 
 /// Checkout payment-method validation failure.
+/// Shown when a payment did not complete; the single
+/// definition for the billing notice, the takeout
+/// redirect and the localizer's key (U16).
+pub const CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE: &str = "お支払いはまだ完了していません。";
+
 pub const CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE: &str = "お支払い方法を選択してください。";
 
 /// Takeout status lookup temporarily refused after repeated

@@ -6,7 +6,6 @@
 //! `exempt` （非課税） and `out_of_scope` （不課税） are distinct
 //! classes that merely share a 0% rate today.
 
-use crate::config::CONFIG;
 use chrono::NaiveDate;
 
 /// One consumption-tax class （標準税率 / 軽減税率 / 非課税 / 不課税）.
@@ -88,33 +87,6 @@ impl TaxRate {
     }
 }
 
-/// A stored per-class breakdown row of one placed order.
-#[derive(Clone, Debug, sqlx::FromRow)]
-pub struct OrderTaxBreakdown {
-    /// Class code snapshot.
-    pub tax_class_code: String,
-    /// Class name snapshot.
-    pub tax_class_name: String,
-    /// Rate percent snapshot.
-    pub rate_percent: i32,
-    /// Tax-inclusive base in yen.
-    pub taxable_base_yen: i64,
-    /// The tax contained in the base, in yen.
-    pub tax_yen: i64,
-}
-
-impl OrderTaxBreakdown {
-    /// The base formatted for display.
-    pub fn formatted_base(&self) -> String {
-        crate::pricing::display_price(self.taxable_base_yen)
-    }
-
-    /// The tax amount formatted for display.
-    pub fn formatted_tax(&self) -> String {
-        crate::pricing::display_price(self.tax_yen)
-    }
-}
-
 /// Display order of the classes in a breakdown: standard first,
 /// then reduced, then the two zero classes.
 pub fn class_rank(code: &str) -> usize {
@@ -152,9 +124,15 @@ impl TaxRounding {
         }
     }
 
-    /// The configured rounding mode of this shop.
+    /// The rounding mode for DISPLAYED tax figures: pinned
+    /// to the floor in code (M16). Basnet's OQ-1 ruling
+    /// (2026-11-14) makes the floor-of-tax display a
+    /// product rule, not an operator knob — a config edit
+    /// must not silently change what customers are shown.
+    /// The `tax_rounding` config value is retained for
+    /// compatibility and no longer read.
     pub fn configured() -> Self {
-        Self::from_config(&CONFIG.tax_rounding)
+        Self::Floor
     }
 
     /// Divides with this rounding: `numer / denom` for

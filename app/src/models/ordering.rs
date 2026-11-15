@@ -28,6 +28,39 @@ pub struct TableSession {
     pub register_pay_at: Option<DateTime<Utc>>,
     /// The remaining balance at the moment of that choice.
     pub register_pay_amount_yen: Option<i64>,
+    /// The bill total frozen at bill-request time (M6);
+    /// NULL while the session is open (or for sessions
+    /// frozen before the freeze existed).
+    pub frozen_total_yen: Option<i64>,
+    /// The per-rate tax rows frozen with the total, as a
+    /// JSON array of [rate, subtotal, tax] triples.
+    pub frozen_tax_json: Option<String>,
+}
+
+/// One staff-visible payment alert (M7): a capture that
+/// could not be applied, raised in the same transaction
+/// that refused it. Staff check the payment in the KOMOJU
+/// dashboard, refund there if the provider took the money,
+/// and then resolve the alert.
+#[derive(Debug, Clone, FromRow)]
+pub struct PaymentAlert {
+    /// Surrogate alert ID.
+    pub id: i64,
+    /// The payment the sighting concerned.
+    pub payment_id: i64,
+    /// Machine reason: amount_mismatch, capture_after_cancel
+    /// or capture_on_failed_payment.
+    pub reason: String,
+    /// Human-readable detail (amounts, order/session IDs).
+    pub detail: String,
+    /// "open" or "resolved".
+    pub status: String,
+    /// When the alert was raised.
+    pub created_at: DateTime<Utc>,
+    /// When staff resolved it, once resolved.
+    pub resolved_at: Option<DateTime<Utc>>,
+    /// The staff member who resolved it.
+    pub resolved_by: Option<i64>,
 }
 
 /// One chosen option on a cart or order line (names and delta
@@ -80,7 +113,13 @@ pub struct CartLineWithOptions {
 impl CartLineWithOptions {
     /// Unit price: the item price plus every option delta.
     pub fn unit_price_yen(&self) -> i64 {
-        self.line.item_price_yen + self.options.iter().map(|o| o.price_delta_yen).sum::<i64>()
+        // Floored at zero (M13): option deltas are staff
+        // input and a large negative delta must never push
+        // a line — and with it a bill or a payment — below
+        // ¥0. This is the one computation point the cart,
+        // placement and the bill all read.
+        (self.line.item_price_yen + self.options.iter().map(|o| o.price_delta_yen).sum::<i64>())
+            .max(0)
     }
 
     /// Line total: unit price times quantity.

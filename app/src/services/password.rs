@@ -38,16 +38,29 @@ pub async fn verify_password_async(password: String, stored_hash: String) -> boo
 /// Hashes a password with Argon2id and a fresh random salt.
 pub fn hash_password(password: &str) -> Result<String, AppError> {
     let salt = SaltString::generate(&mut OsRng);
-    Argon2::default()
+    argon2()
         .hash_password(password.as_bytes(), &salt)
         .map(|h| h.to_string())
         .map_err(|_| AppError::Conflict(PASSWORD_PROCESSING_FAILED_MESSAGE.to_string()))
 }
 
+/// The Argon2id hasher with its cost parameters PINNED
+/// (S6): memory 19,456 KiB, 2 iterations, 1 lane — the
+/// values the library defaults to today, named in code
+/// so a crate upgrade can never silently change the cost
+/// of new hashes. Verification reads the parameters from
+/// each stored PHC string, so existing hashes keep
+/// verifying whatever these constants become.
+fn argon2() -> Argon2<'static> {
+    let params =
+        argon2::Params::new(19_456, 2, 1, None).expect("the pinned Argon2 parameters are valid");
+    Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
+}
+
 /// Verifies a password against a stored Argon2id hash.
 pub fn verify_password(password: &str, stored_hash: &str) -> bool {
     match PasswordHash::new(stored_hash) {
-        Ok(parsed) => Argon2::default()
+        Ok(parsed) => argon2()
             .verify_password(password.as_bytes(), &parsed)
             .is_ok(),
         Err(_) => false,

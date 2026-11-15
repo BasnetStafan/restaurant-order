@@ -10,6 +10,9 @@ pub struct TableRow {
     pub id: i64,
     /// The table's label.
     pub label: String,
+    /// The rename input's value: the label, or the text a
+    /// refused rename was typed with (U8).
+    pub rename_value: String,
     /// Whether the table currently accepts sessions.
     pub is_active: bool,
     /// "Active" or "Inactive".

@@ -19,7 +19,7 @@
         {% endif %}
         <form method="post" action="/admin" class="admin-login-form">
             <label>Email <span class="badge-required">Required</span>
-                <input type="email" name="email" value="" autocomplete="username" aria-required="true">
+                <input type="email" name="email" value="{{ email }}" autocomplete="username" aria-required="true">
             </label>
             <label>Password <span class="badge-required">Required</span>
                 <input type="password" name="password" value="" autocomplete="current-password" aria-required="true">

@@ -93,6 +93,22 @@ pub struct UiText {
     pub reorder: &'static str,
     /// Reorder done notice.
     pub reorder_notice: &'static str,
+    /// Refusal/notice page title (the table-error page).
+    pub notice_title: &'static str,
+    /// "Approximately" marker for per-item tax figures (M15).
+    pub tax_approx: &'static str,
+    /// Toast close button label (U18).
+    pub close_label: &'static str,
+    /// Menu empty state (U11).
+    pub menu_empty: &'static str,
+    /// Bill page with no orders yet (U11).
+    pub bill_empty: &'static str,
+    /// Landing page heading.
+    pub landing_title: &'static str,
+    /// Landing page guidance line (QR at the table).
+    pub landing_guidance: &'static str,
+    /// Landing page takeout call to action.
+    pub landing_takeout_cta: &'static str,
     /// Reorder partial notice (some lines unavailable).
     pub reorder_skipped: &'static str,
     /// Card button for items with options (EC's wording).
@@ -215,6 +231,14 @@ pub fn texts(en: bool) -> UiText {
             recent_orders_title: "Recently ordered",
             reorder: "Order again",
             reorder_notice: "The order was added to your cart.",
+            notice_title: "Notice",
+            tax_approx: "approx. ",
+            close_label: "Close",
+            menu_empty: "No menu items are available right now.",
+            bill_empty: "No orders yet. When you place an order it will appear here.",
+            landing_title: "Restaurant Ordering",
+            landing_guidance: "To order in the restaurant, please scan the QR code at your table.",
+            landing_takeout_cta: "Order takeout here",
             reorder_skipped: "Some items are not available right now.",
             choose_options: "Choose options",
             popular: "Popular",
@@ -296,6 +320,14 @@ pub fn texts(en: bool) -> UiText {
             recent_orders_title: "最近の注文",
             reorder: "もう一度注文する",
             reorder_notice: "ご注文の内容をカートに追加しました。",
+            notice_title: "ご案内",
+            tax_approx: "約",
+            close_label: "閉じる",
+            menu_empty: "ただいま表示できるメニューがありません。",
+            bill_empty: "まだ注文がありません。注文するとここに表示されます。",
+            landing_title: "レストラン注文システム",
+            landing_guidance: "店内でのご注文は、お席のQRコードからお願いします。",
+            landing_takeout_cta: "テイクアウトのご注文はこちら",
             reorder_skipped: "一部は現在ご注文いただけませんでした。",
             choose_options: "選択する",
             popular: "人気",
@@ -387,9 +419,10 @@ pub fn display_description<'a>(
 
 /// Translates a messages.rs customer string for the English
 /// surface. The service layer speaks the Japanese constants;
-/// the takeout front (and only it, for now) maps the known
-/// ones here so an English session never sees Japanese error
-/// text. Unknown strings pass through unchanged.
+/// the customer fronts (takeout, dine-in, the table-error
+/// page) map the known ones here so an English session
+/// never sees Japanese error text. Unknown strings pass
+/// through unchanged.
 pub fn localize_message(message: &str, en: bool) -> String {
     use crate::messages::*;
     if !en {
@@ -410,10 +443,21 @@ pub fn localize_message(message: &str, en: bool) -> String {
             "Too many lookup attempts. Please wait a while and try again."
         }
         CUSTOMER_ITEM_UNAVAILABLE_MESSAGE => "Sorry, this item is not available right now.",
+        CUSTOMER_PAGE_NOT_FOUND_MESSAGE => "That page could not be found.",
+        CUSTOMER_SERVER_ERROR_MESSAGE => "Something went wrong. Please try again in a moment.",
+        CUSTOMER_TABLE_NOT_FOUND_MESSAGE => {
+            "This QR code is invalid. Please ask a member of staff for help."
+        }
+        CUSTOMER_TABLE_INACTIVE_MESSAGE => {
+            "This table is not available right now. Please ask a member of staff for help."
+        }
+        CUSTOMER_NO_TABLE_SESSION_MESSAGE => {
+            "We couldn't confirm your table. Please scan the QR code on your table again."
+        }
         CUSTOMER_SESSION_FROZEN_MESSAGE => {
             "The bill is being processed, so new orders can't be added."
         }
-        "お支払いはまだ完了していません。" => {
+        crate::messages::CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE => {
             "Your payment hasn't been completed yet."
         }
         _ => "",

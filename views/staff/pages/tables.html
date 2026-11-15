@@ -41,25 +41,27 @@
       <td>{{ row.updated_text }}</td>
       <td>
         <form method="post" action="/admin/tables/{{ row.id }}/rename" class="admin-inline-form">
-          <input type="text" name="label" value="{{ row.label }}">
+          <input type="text" name="label" value="{{ row.rename_value }}">
           <button type="submit" class="secondary-button">Rename</button>
         </form>
       </td>
       <td>
-        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" onsubmit="return confirm('Regenerate the token for {{ row.label }}? Every printed QR for this table stops working.')">
+        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form" onsubmit="return confirm('Regenerate the token for {{ row.label }}? Every printed QR for this table stops working.')">
           <button type="submit" class="secondary-button">Regenerate token</button>
         </form>
       </td>
       <td>
-        <form method="post" action="/admin/tables/{{ row.id }}/active">
-          {% if row.is_active %}
+        {% if row.is_active %}
+        <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form" onsubmit="return confirm('Deactivate {{ row.label }}? Its QR code stops working and the table cannot take orders until it is reactivated.')">
           <input type="hidden" name="active" value="false">
           <button type="submit" class="secondary-button">Deactivate</button>
-          {% else %}
+        </form>
+        {% else %}
+        <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form">
           <input type="hidden" name="active" value="true">
           <button type="submit" class="secondary-button">Activate</button>
-          {% endif %}
         </form>
+        {% endif %}
       </td>
     </tr>
     {% endfor %}

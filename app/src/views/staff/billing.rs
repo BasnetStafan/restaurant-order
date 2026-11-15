@@ -37,6 +37,8 @@ pub struct BillingListTemplate {
     pub rows: Vec<BillingRow>,
     /// A page-level error carried over a redirect.
     pub page_error: Option<String>,
+    /// The list pager (Batch 5).
+    pub pager: crate::pagination::Pager,
 }
 
 /// The billing detail for one session.
@@ -71,6 +73,15 @@ pub struct BillingDetailTemplate {
     pub remaining_text: String,
     /// Remaining balance in yen (cash form hint).
     pub remaining_yen: i64,
+    /// What the counter would record right now: the
+    /// remaining balance minus what live phone payments
+    /// already cover (M3), formatted.
+    pub collect_text: String,
+    /// The same, in yen (form guards).
+    pub collect_yen: i64,
+    /// A note naming the amount being paid by phone, when
+    /// a phone payment is in flight.
+    pub pending_text: Option<String>,
     /// The pay-at-the-register intent line ("Paying at
     /// register - ..."), when the customer chose it.
     pub register_text: Option<String>,

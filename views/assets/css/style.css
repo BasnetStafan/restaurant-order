@@ -83,9 +83,6 @@ a:hover {
     color: var(--surface);
 }
 
-.agent-button:visited {
-    color: var(--paper);
-}
 
 .site-logo:hover,
 .nav-link:hover,
@@ -121,18 +118,6 @@ a:hover {
     flex-wrap: wrap;
 }
 
-.site-logo {
-    color: var(--ink);
-    text-decoration: none;
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    transition: color 0.15s ease;
-}
-
-.site-logo:hover {
-    color: var(--accent);
-}
 
 .site-nav {
     display: flex;
@@ -155,95 +140,17 @@ a:hover {
     color: var(--surface);
 }
 
-.nav-link-icon {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.nav-icon {
-    width: 18px;
-    height: 18px;
-    flex: none;
-}
-
-.nav-button {
-    background-color: var(--accent);
-    color: var(--surface);
-    text-decoration: none;
-    font-size: 14px;
-    font-weight: 600;
-    padding: 8px 16px;
-    border-radius: var(--r-pill);
-    margin-left: 6px;
-    transition: background-color 0.15s ease;
-}
-
-.nav-button:hover {
-    background-color: var(--accent-dark);
-}
 
 /* The coupon band sits directly below the header, per the top
    page spec: a full-width promo band whose message and discount
    pill sit together as one centred group. */
-.coupon-band {
-    background-color: var(--amber);
-    color: var(--surface);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    gap: 10px;
-    padding: 8px 20px;
-    font-size: 14px;
-}
 
-.coupon-band-message {
-    min-width: 0;
-}
-
-.coupon-band-amount {
-    flex-shrink: 0;
-    white-space: nowrap;
-    padding: 2px 10px;
-    border-radius: var(--r-pill);
-    background-color: rgba(255, 255, 255, 0.18);
-    font-size: 15px;
-    font-weight: 700;
-}
 
 /* The announcement bar (CMS C-3): the operator's general
    message, rendered at the head of the top page's content
    while its slot is live. The accent band, distinct from the band's
    promo colour so the two never read as one message. */
-.announcement-bar {
-    background-color: var(--accent);
-    color: var(--surface);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 8px 20px;
-    font-size: 14px;
-}
 
-.announcement-link,
-.announcement-link:visited {
-    flex-shrink: 0;
-    white-space: nowrap;
-    padding: 2px 10px;
-    border-radius: var(--r-pill);
-    background-color: rgba(255, 255, 255, 0.18);
-    color: var(--surface);
-    font-size: 15px;
-    font-weight: 700;
-    text-decoration: none;
-}
-
-.announcement-link:hover {
-    text-decoration: underline;
-}
 
 main {
     flex: 1 0 auto;
@@ -265,26 +172,6 @@ main {
     font-size: 13px;
 }
 
-.category-nav ul {
-    list-style: none;
-    padding: 0;
-    display: flex;
-    gap: 16px;
-    flex-wrap: wrap;
-}
-
-.category-nav a {
-    color: var(--ink);
-    text-decoration: none;
-    border-bottom: 1px solid var(--line);
-    padding: 6px 2px;
-    font-size: 14px;
-}
-
-.category-nav a:hover {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-}
 
 .hero {
     padding: 44px 36px;
@@ -337,94 +224,24 @@ main {
    (the hero has no button): the slides stack and crossfade
    on a timer (app.js), with dots to jump; a single image
    renders as the plain band. */
-.hero-slider {
-    position: relative;
-    aspect-ratio: 21 / 9;
-    border-radius: var(--r-xl);
-    overflow: hidden;
-}
 
-.hero-slide {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    transition: opacity 0.8s ease;
-}
-
-img.hero-slide,
-.hero-slide img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-}
 
 .hero-slide.is-active {
     opacity: 1;
     z-index: 1;
 }
 
-.hero-overlay {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 2;
-    padding: 56px 28px 34px;
-    background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
-    pointer-events: none;
-}
-
-.hero-overlay h1 {
-    color: #fff;
-    margin: 0 0 8px;
-}
-
-.hero-overlay p {
-    color: rgba(255, 255, 255, 0.92);
-    margin: 0;
-    max-width: 640px;
-    line-height: 1.8;
-}
-
-.hero-dots {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 10px;
-    z-index: 3;
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-}
-
-.hero-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    border: none;
-    padding: 0;
-    background: rgba(255, 255, 255, 0.55);
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
-    cursor: pointer;
-}
 
 .hero-dot.is-active {
     background: #fff;
 }
 
 @media (max-width: 640px) {
-    .hero-slider {
-        aspect-ratio: 16 / 9;
-    }
+    
 
-    .hero-overlay {
-        padding: 40px 16px 30px;
-    }
+    
 
-    .hero-overlay h1 {
-        font-size: 24px;
-    }
+    
 }
 
 .badges {
@@ -461,112 +278,14 @@ img.hero-slide,
 }
 
 /* The free-space strip is the one dark block on the page, per the top page spec. */
-.free-space-strip {
-    background-color: var(--ink);
-    color: var(--paper);
-    border-radius: var(--r-lg);
-    padding: 28px;
-    margin: 40px 0 0;
-}
 
-.agent-button {
-    display: inline-block;
-    margin-top: 10px;
-    border: 1px solid var(--paper);
-    border-radius: var(--r-sm);
-    padding: 8px 18px;
-    font-size: 14px;
-    color: var(--paper);
-    text-decoration: none;
-}
-
-.feature-banner {
-    text-align: center;
-    margin: 40px 0 0;
-}
-
-.feature-banner a {
-    color: var(--accent);
-    font-weight: 700;
-}
 
 /* The quiet "view all" link under a home section's grid,
    leading to the section's own page. */
-.section-more {
-    text-align: right;
-    margin: 12px 0 0;
-}
 
-.section-more a {
-    color: var(--accent);
-    font-weight: 700;
-}
-
-.news ul {
-    list-style: none;
-    padding: 0;
-}
-
-.news li {
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-    font-size: 14px;
-}
-
-.news time {
-    color: var(--accent);
-    margin-right: 12px;
-}
-
-.news-title {
-    font-weight: 700;
-}
-
-.section-note {
-    font-size: 14px;
-}
 
 /* Auth pages: sign-up, login, mypage. */
-.auth-page {
-    max-width: 560px;
-    margin: 0 auto;
-}
 
-.auth-form label {
-    display: block;
-    margin: 14px 0;
-    font-size: 14px;
-}
-
-.auth-form input[type="email"],
-.auth-form input[type="password"],
-.auth-form input[type="text"],
-.auth-form input[type="tel"],
-.auth-form input[type="date"],
-.auth-form select {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-    margin-top: 6px;
-    padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    font-size: 16px;
-    background-color: var(--surface);
-}
-
-.field-row {
-    display: flex;
-    gap: 16px;
-}
-
-.field-row label {
-    flex: 1;
-}
-
-.checkbox-label {
-    font-size: 14px;
-}
 
 .primary-button {
     background-color: var(--accent);
@@ -591,23 +310,7 @@ img.hero-slide,
    address delete), an outline danger modifier for serious
    in-place actions (TOTP disable, SNS unlink, recovery-code
    regeneration). Colours come from the danger tokens. */
-.danger-button {
-    background-color: var(--danger);
-    color: var(--surface);
-    text-decoration: none;
-    border: 1px solid var(--danger);
-    border-radius: var(--r-md);
-    padding: 12px 24px;
-    font-size: 15px;
-    font-weight: 700;
-    cursor: pointer;
-    margin-top: 10px;
-    transition: background-color 0.15s ease;
-}
 
-.danger-button:hover {
-    background-color: #991B1B;
-}
 
 .secondary-button.danger {
     color: var(--danger);
@@ -655,31 +358,6 @@ img.hero-slide,
     font-size: 14px;
 }
 
-.code-input {
-    letter-spacing: 0.4em;
-    font-size: 22px;
-    text-align: center;
-}
-
-.confirm-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 16px 0;
-    font-size: 14px;
-}
-
-.confirm-table th {
-    text-align: left;
-    width: 35%;
-    padding: 10px;
-    border-bottom: 1px solid var(--line);
-    background-color: var(--surface);
-}
-
-.confirm-table td {
-    padding: 10px;
-    border-bottom: 1px solid var(--line);
-}
 
 .flash-message {
     background-color: var(--accent);
@@ -689,11 +367,6 @@ img.hero-slide,
     font-size: 14px;
 }
 
-.header-greeting {
-    font-size: 13px;
-    color: var(--muted);
-    margin-right: 4px;
-}
 
 .logout-form {
     display: inline-flex;
@@ -707,26 +380,10 @@ img.hero-slide,
    wrapper into the dropdown's anchor and the toggle into the
    visible account icon. The
    home icon inside the logo is phone-only the same way. */
-.account-menu,
-.account-panel {
-    display: contents;
-}
 
-.account-toggle {
-    display: none;
-}
-
-.logo-home-icon {
-    display: none;
-}
 
 /* Logout is a button styled as a nav link, icon included. */
-.link-button {
-    background: none;
-    border: none;
-    cursor: pointer;
-    font: inherit;
-}
+
 
 /* Required and optional marks on form labels (Japanese EC convention):
    a red badge on required items, a grey badge on optional ones. */
@@ -765,13 +422,7 @@ img.hero-slide,
 
 /* Header search box (Product Search Spec): between logo and nav on
    desktop, a full-width second row below 720px. */
-.search-form {
-    position: relative;
-    display: flex;
-    flex: 1;
-    max-width: 346px;
-    margin: 0 16px;
-}
+
 
 .search-input {
     flex: 1;
@@ -783,51 +434,6 @@ img.hero-slide,
     background-color: var(--surface);
 }
 
-.search-button {
-    background-color: var(--accent);
-    color: var(--surface);
-    border: none;
-    font-size: 14px;
-    font-weight: 600;
-    padding: 10px 18px;
-    border-radius: 0 var(--r-pill) var(--r-pill) 0;
-    cursor: pointer;
-}
-
-.search-button:hover {
-    background-color: var(--accent-dark);
-}
-
-.search-suggestions {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    right: 0;
-    z-index: 200;
-}
-
-.suggest-list {
-    list-style: none;
-    margin: 0;
-    padding: 6px 0;
-    background-color: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-    box-shadow: 0 8px 24px rgba(35, 40, 37, 0.12);
-}
-
-.suggest-list a {
-    display: block;
-    padding: 12px 14px;
-    color: var(--ink);
-    text-decoration: none;
-    font-size: 14px;
-}
-
-.suggest-list a:hover {
-    background-color: var(--tint);
-    color: var(--accent);
-}
 
 /* Mid widths (a laptop window, DevTools docked): the account
    links move behind the account icon's dropdown panel - the
@@ -835,46 +441,15 @@ img.hero-slide,
    one header row instead of wrapping onto two. The greeting
    stays beside the icon. */
 @media (max-width: 1420px) {
-    .account-menu {
-        display: block;
-        position: relative;
-    }
+    
 
-    .account-toggle {
-        display: inline-flex;
-        align-items: center;
-        background: none;
-        border: none;
-        cursor: pointer;
-        color: var(--ink);
-        font-size: 0;
-        padding: 8px;
-        border-radius: var(--r-pill);
-    }
+    
 
-    .account-toggle .nav-icon {
-        width: 22px;
-        height: 22px;
-    }
+    
 
-    .account-toggle[aria-expanded="true"] {
-        background-color: var(--accent-tint);
-        color: var(--accent);
-    }
+    
 
-    .account-panel {
-        display: none;
-        position: absolute;
-        right: 0;
-        top: calc(100% + 8px);
-        min-width: 216px;
-        padding: 8px;
-        background-color: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: var(--r-xl);
-        box-shadow: var(--shadow-md);
-        z-index: 120;
-    }
+    
 
     .account-panel.open {
         display: block;
@@ -894,18 +469,9 @@ img.hero-slide,
         display: block;
     }
 
-    .account-panel .link-button {
-        color: var(--ink);
-        font-size: 14px;
-        justify-content: flex-start;
-    }
+    
 
-    .account-panel .nav-button {
-        display: block;
-        text-align: center;
-        margin: 4px 0 0;
-        padding: 12px;
-    }
+    
 }
 
 /* Overflow rule for the header: below the width where logo,
@@ -914,12 +480,7 @@ img.hero-slide,
    pattern as the phone layout below - instead of squeezing
    the row or parking the search above the nav. */
 @media (max-width: 1000px) {
-    .search-form {
-        order: 3;
-        flex-basis: 100%;
-        max-width: none;
-        margin: 4px 0 0;
-    }
+    
 }
 
 @media (max-width: 720px) {
@@ -937,102 +498,48 @@ img.hero-slide,
         gap: 8px 12px;
     }
 
-    .site-logo {
-        font-size: 16px;
-    }
+    
 
     .site-nav {
         flex-wrap: nowrap;
         gap: 2px;
     }
 
-    .header-greeting {
-        display: none;
-    }
+    
 
-    .nav-link-icon {
-        font-size: 0;
-        padding: 8px;
-    }
+    
 
-    .nav-link-icon .nav-icon {
-        width: 22px;
-        height: 22px;
-    }
+    
 
-    .nav-button {
-        padding: 8px 12px;
-        font-size: 13px;
-        white-space: nowrap;
-    }
+    
 
-    .search-form {
-        order: 3;
-        flex-basis: 100%;
-        max-width: none;
-        margin: 4px 0 0;
-    }
+    
 
     .search-input {
         padding: 7px 14px;
     }
 
-    .search-button {
-        padding: 7px 18px;
-    }
+    
 
     /* Phone header shape: a home icon joins the wordmark in
        the logo. Cart and the agent stay visible in the row;
        search and the menu row are unchanged. */
-    .site-logo {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 7px 8px;
-        /* One single header row: the brand pair never wraps
-           onto its own line — the wordmark tightens instead
-           (15px, narrower tracking) so the pair and the icon
-           group share the row down to ~360px widths. */
-        flex: none;
-        white-space: nowrap;
-        font-size: 15px;
-        letter-spacing: 0.06em;
-    }
+    
 
     .site-nav {
         flex: none;
     }
 
-    .logo-home-icon {
-        display: block;
-        width: 24px;
-        height: 24px;
-    }
+    
 
     /* The band sits in the same first-screen stack as the
        header: slightly tighter padding and wrap gap on phones,
        text and discount pill fully intact. */
-    .coupon-band {
-        padding: 6px 20px;
-        gap: 6px;
-    }
+    
 }
 
 /* Search results page. */
-.search-tools {
-    display: flex;
-    align-items: flex-end;
-    gap: 16px;
-    flex-wrap: wrap;
-    margin: 16px 0 24px;
-}
 
-.search-tools select {
-    padding: 8px;
-    font-size: 14px;
-    margin-top: 4px;
-    display: block;
-}
 
 .secondary-button {
     background-color: var(--surface);
@@ -1051,10 +558,6 @@ img.hero-slide,
     color: var(--surface);
 }
 
-.result-count {
-    color: var(--muted);
-    font-size: 14px;
-}
 
 .pagination {
     display: flex;
@@ -1072,23 +575,7 @@ img.hero-slide,
 }
 
 /* Recent searches header row inside the suggestion dropdown. */
-.suggest-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 6px 14px;
-    font-size: 12px;
-    color: var(--muted);
-}
 
-.suggest-clear {
-    background: none;
-    border: none;
-    color: var(--accent);
-    cursor: pointer;
-    font-size: 12px;
-    padding: 0;
-}
 
 /* Header cart badge: teal pill with the total cart quantity. */
 .cart-badge {
@@ -1102,39 +589,7 @@ img.hero-slide,
 }
 
 /* Add-to-cart button on cards and the detail page. */
-.card-cart {
-    margin-top: 10px;
-}
 
-.add-cart-button {
-    /* Flex so the anchor form of this class (the variant
-       card's 選択する) lays out exactly like the button
-       form: full card width, centred label. An anchor is
-       inline by default, which ignored the width and
-       shrank the pill to its text. */
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: 100%;
-    background-color: var(--accent);
-    color: var(--surface);
-    border: none;
-    font-size: 14px;
-    font-weight: 600;
-    padding: 9px 12px;
-    border-radius: var(--r-pill);
-    cursor: pointer;
-}
-
-.add-cart-button:hover:not(:disabled) {
-    background-color: var(--accent-dark);
-}
-
-.add-cart-button:disabled {
-    background-color: var(--disabled);
-    cursor: default;
-}
 
 /* Cart page. */
 .cart-lines {
@@ -1152,29 +607,11 @@ img.hero-slide,
     flex-wrap: wrap;
 }
 
-.cart-line-out {
-    opacity: 0.75;
-}
-
-.cart-thumb {
-    width: 72px;
-    height: 72px;
-    object-fit: cover;
-    border-radius: var(--r-sm);
-}
 
 /* An imageless product's cart cell keeps the thumbnail's
    footprint as an empty frame (its product was edited to a
    draft without images after the line was added). */
-.cart-thumb-none {
-    border: 1px dashed var(--line);
-    box-sizing: border-box;
-}
 
-.cart-line-info {
-    flex: 1;
-    min-width: 160px;
-}
 
 .cart-line-name {
     margin: 0 0 4px;
@@ -1186,11 +623,6 @@ img.hero-slide,
     text-decoration: none;
 }
 
-.cart-line-price {
-    margin: 0;
-    color: var(--muted);
-    font-size: 14px;
-}
 
 .cart-line-qty {
     display: flex;
@@ -1202,26 +634,6 @@ img.hero-slide,
     margin: 0;
 }
 
-.stepper-button {
-    width: 34px;
-    height: 34px;
-    border: 1px solid var(--line);
-    background-color: var(--surface);
-    border-radius: 50%;
-    font-size: 16px;
-    cursor: pointer;
-}
-
-.stepper-button:disabled {
-    opacity: 0.4;
-    cursor: default;
-}
-
-.qty-value {
-    min-width: 24px;
-    text-align: center;
-    font-weight: 600;
-}
 
 .cart-line-total {
     font-weight: 700;
@@ -1230,98 +642,13 @@ img.hero-slide,
     margin: 0;
 }
 
-.text-button {
-    background: none;
-    border: none;
-    color: var(--danger);
-    cursor: pointer;
-    font-size: 13px;
-    padding: 4px;
-}
-
-.totals-grand {
-    border-top: 1px solid var(--line);
-    font-size: 16px !important;
-}
-
-.totals-grand dd {
-    color: var(--accent);
-}
-
-.cart-actions {
-    display: flex;
-    gap: 12px;
-    margin-top: 14px;
-    flex-wrap: wrap;
-}
-
-.cart-actions a {
-    text-decoration: none;
-    text-align: center;
-    flex: 1;
-}
 
 /* Checkout pages. */
-.checkout-lines {
-    list-style: none;
-    margin: 0 0 16px;
-    padding: 0;
-}
 
-.checkout-lines li {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-    font-size: 14px;
-}
-
-.payment-box {
-    background-color: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-    padding: 14px 18px;
-    max-width: 480px;
-}
-
-.confirm-list {
-    margin: 0 0 8px;
-}
-
-.confirm-list > div {
-    display: flex;
-    gap: 16px;
-    padding: 6px 0;
-    font-size: 14px;
-}
-
-.confirm-list dt {
-    color: var(--muted);
-    min-width: 110px;
-}
-
-.confirm-list dd {
-    margin: 0;
-}
-
-.field-pair {
-    display: flex;
-    gap: 10px;
-}
-
-.field-pair input {
-    flex: 1;
-    min-width: 0;
-}
 
 /* The group caption over a paired field (the checkout name
    pair): styled like the form's own labels. */
-.field-label {
-    display: block;
-    font-size: 14px;
-}
+
 
 /* Keyboard focus stays visible in the theme accent; mouse
    focus keeps the browser default. */
@@ -1342,72 +669,11 @@ img.hero-slide,
     text-decoration: none;
 }
 
-.order-history {
-    list-style: none;
-    margin: 0 0 20px;
-    padding: 0;
-}
-
-.coupon-list {
-    list-style: none;
-    margin: 0 0 20px;
-    padding: 0;
-}
-
-.coupon-item {
-    display: flex;
-    gap: 12px;
-    align-items: center;
-    flex-wrap: wrap;
-    padding: 10px 0;
-}
-
-.mypage-coupon-code {
-    font-weight: 700;
-}
-
-.order-history li {
-    display: flex;
-    gap: 16px;
-    align-items: center;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line);
-    font-size: 14px;
-    flex-wrap: wrap;
-}
-
-.order-history .order-number {
-    font-weight: 700;
-}
 
 /* The star bar: a clipped five-star fill shared by the
    storefront and the admin surface — one widget, two surfaces,
    so its CSS lives in this sheet, which both layouts load. */
-.stars-display {
-    position: relative;
-    display: inline-block;
-    font-size: 19px;
-    line-height: 1;
-    letter-spacing: 2px;
-}
 
-.stars-display .stars-bg {
-    color: #D8D2C4;
-}
-
-.stars-display .stars-fg {
-    position: absolute;
-    left: 0;
-    top: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    color: var(--accent);
-}
-
-.stars-sm {
-    font-size: 15px;
-    letter-spacing: 2.5px;
-}
 
 /* Product detail page. */
 .breadcrumb {
@@ -1421,62 +687,16 @@ img.hero-slide,
     text-decoration: none;
 }
 
-.detail-main {
-    display: flex;
-    gap: 32px;
-    flex-wrap: wrap;
-    margin-bottom: 28px;
-}
-
-.detail-image {
-    flex: 1;
-    min-width: 260px;
-}
-
-.detail-thumbs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
-}
-
-.detail-thumb {
-    padding: 0;
-    border: 2px solid transparent;
-    border-radius: var(--r-sm);
-    background: none;
-    cursor: pointer;
-}
 
 .detail-thumb.is-active {
     border-color: var(--accent);
 }
 
-.detail-image .detail-thumbs img {
-    width: 64px;
-    height: 64px;
-    object-fit: cover;
-    border-radius: 6px;
-    display: block;
-}
-
-.detail-buy {
-    flex: 1;
-    min-width: 260px;
-}
-
-.detail-buy h1 {
-    margin: 8px 0;
-}
 
 .detail-price {
     font-size: 24px;
 }
 
-.stock-label {
-    font-weight: 700;
-    color: var(--accent);
-}
 
 .qty-stepper {
     display: flex;
@@ -1494,88 +714,23 @@ img.hero-slide,
     font-size: 15px;
 }
 
-.product-description {
-    white-space: pre-line;
-    max-width: 720px;
-    line-height: 1.8;
-}
-
-.product-detail h2 {
-    margin-top: 28px;
-}
 
 /* Address book (mypage list + checkout picker): saved-address
    cards in the same bordered-card language as the order cards. */
-.address-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 12px;
-}
-.address-card {
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    padding: 14px 16px;
-    background: var(--surface);
-}
-.address-name {
-    font-weight: 700;
-    margin: 0 0 6px;
-}
-.address-body {
-    margin: 0;
-    line-height: 1.65;
-}
-.address-actions {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    align-items: center;
-    margin: 12px 0 0;
-}
+
+
 .inline-form {
     display: inline;
 }
-.checkbox-row {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    font-weight: 400;
-}
-.picker-card {
-    display: block;
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    padding: 12px 14px;
-    margin: 0 0 10px;
-    background: var(--surface);
-    cursor: pointer;
-}
-.picker-card input {
-    margin-right: 8px;
-}
+
 
 /* Contact honeypot: off-screen, never display:none (bots
    check), invisible and unreachable for humans. */
-.hp-field {
-    position: absolute;
-    left: -9999px;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-}
+
 
 /* Product tags on the detail page: small linked pills that
    lead to the tag-filtered listing. */
-.tag-chip {
-    display: inline-block;
-    font-size: 11px;
-    padding: 2px 8px;
-    margin: 2px 4px 2px 0;
-    border: 1px solid var(--accent);
-    border-radius: var(--r-pill);
-}
+
 
 /* ============================================================
    Restaurant customer surface (dine-in + takeout)
@@ -1700,15 +855,7 @@ img.hero-slide,
    link, name forward and the price in accent type. The
    grid follows the storefront: auto-fill on wide screens,
    two-up with tighter tiles on phones. */
-.menu-items,
-.menu-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 20px;
-}
+
 
 .menu-item {
     background-color: var(--surface);
@@ -1734,40 +881,15 @@ img.hero-slide,
     text-decoration: none;
 }
 
-.menu-item-name {
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 1.5;
-}
-
-.menu-item-price {
-    color: var(--accent);
-    font-weight: 700;
-    font-size: 17px;
-    margin-top: 4px;
-}
-
-.menu-item-desc {
-    font-size: 13px;
-    color: var(--muted);
-    line-height: 1.6;
-    margin-top: 6px;
-}
 
 @media (max-width: 640px) {
-    .menu-items,
-    .menu-list {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 12px;
-    }
+    
 
     .menu-item > a {
         padding: 10px;
     }
 
-    .menu-item-name {
-        font-size: 14px;
-    }
+    
 }
 
 /* Sold out: the .badge.state chip (ink on the card), and
@@ -1790,9 +912,6 @@ img.hero-slide,
     background-color: var(--tint);
 }
 
-.menu-item-soldout:hover {
-    box-shadow: none;
-}
 
 .menu-item-soldout .menu-item-name,
 .menu-item-soldout .menu-item-price,
@@ -1819,12 +938,7 @@ p.sold-out-badge {
 
 /* Item detail: the detail price type (28px, ink) and the
    quiet description measure from the product detail page. */
-.item-price {
-    font-size: 28px;
-    font-weight: 700;
-    color: var(--ink);
-    margin: 0 0 8px;
-}
+
 
 .item-desc,
 .item-description {
@@ -2393,16 +1507,7 @@ a.primary-button {
 
 /* Menu cards on the EC product-card: description is
    secondary, sold-out greys out. */
-.card-desc {
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.5;
-    margin: 2px 0 6px;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
+
 
 .product-card.is-soldout img {
     filter: grayscale(1);
@@ -2766,3 +1871,11 @@ a.round-add:visited {
     min-height: 40px;
 }
 
+
+/* Staff list pager (Batch 5): prev/next + page label. */
+.admin-pager {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 16px 0;
+}

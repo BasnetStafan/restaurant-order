@@ -46,16 +46,14 @@ fn delta_text(delta: i64) -> String {
     }
 }
 
-/// A group's values as one summary line.
-async fn values_summary(pool: &PgPool, group_id: i64) -> String {
-    match options_repository::list_values(pool, group_id, false).await {
-        Ok(values) => values
-            .iter()
-            .map(|v| format!("{} {}", v.name, delta_text(v.price_delta_yen)))
-            .collect::<Vec<_>>()
-            .join(" · "),
-        Err(_) => String::new(),
-    }
+/// One group's values as one summary line, from the
+/// batch-loaded rows (D8).
+fn values_summary(rows: &[(i64, String, i64)], group_id: i64) -> String {
+    rows.iter()
+        .filter(|(gid, _, _)| *gid == group_id)
+        .map(|(_, name, delta)| format!("{} {}", name, delta_text(*delta)))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 // ---------------------------------------------------------------------
@@ -71,15 +69,23 @@ async fn render_registry(
         Ok(groups) => groups,
         Err(e) => return super::server_error("option registry load failed", &e),
     };
+    // Attachment counts and value summaries arrive in one
+    // query each (D8; was two queries per group).
+    let counts: std::collections::HashMap<i64, i64> =
+        match options_repository::attachment_counts(pool).await {
+            Ok(rows) => rows.into_iter().collect(),
+            Err(e) => return super::server_error("option registry load failed", &e),
+        };
+    let summaries = match options_repository::all_value_summaries(pool).await {
+        Ok(rows) => rows,
+        Err(e) => return super::server_error("option registry load failed", &e),
+    };
     let mut rows = Vec::new();
     for group in groups {
-        let attachment_count = options_repository::attachment_count(pool, group.id)
-            .await
-            .unwrap_or(0);
         rows.push(RegistryRow {
             updated_text: jst_text(group.updated_at),
-            values_summary: values_summary(pool, group.id).await,
-            attachment_count,
+            values_summary: values_summary(&summaries, group.id),
+            attachment_count: *counts.get(&group.id).unwrap_or(&0),
             name_en: group.name_en.clone().unwrap_or_else(|| "-".to_string()),
             id: group.id,
             name: group.name.clone(),
@@ -157,6 +163,10 @@ async fn group_edit_template(
         message,
         delete_action: group_id.map(|id| format!("/admin/options/{id}/delete")),
         errors,
+        value_name: String::new(),
+        value_name_en: String::new(),
+        value_price_delta: String::new(),
+        value_display_order: String::new(),
     }
 }
 
@@ -173,6 +183,10 @@ pub async fn registry_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         action: "/admin/options".to_string(),
         saved: false,
         name: String::new(),
+        value_name: String::new(),
+        value_name_en: String::new(),
+        value_price_delta: String::new(),
+        value_display_order: String::new(),
         name_en: String::new(),
         group_id: None,
         values: Vec::new(),
@@ -335,8 +349,10 @@ pub async fn value_create(
                 .ok()
                 .flatten();
             match group {
-                Some(group) => render(
-                    group_edit_template(
+                Some(group) => {
+                    // The refused add re-renders with the
+                    // typed values intact (U8).
+                    let mut template = group_edit_template(
                         &pool,
                         &staff,
                         Some(id),
@@ -346,8 +362,13 @@ pub async fn value_create(
                         None,
                         errors,
                     )
-                    .await,
-                ),
+                    .await;
+                    template.value_name = form.name.clone();
+                    template.value_name_en = form.name_en.clone();
+                    template.value_price_delta = form.price_delta_yen.clone();
+                    template.value_display_order = form.display_order.clone();
+                    render(template)
+                }
                 None => super::not_found(),
             }
         }
@@ -422,12 +443,17 @@ async fn render_item_page(
         Ok(rows) => rows,
         Err(e) => return super::server_error("attachments load failed", &e),
     };
+    // The value summaries for every label on this page
+    // come from the one batch query (D8).
+    let summaries = options_repository::all_value_summaries(pool)
+        .await
+        .unwrap_or_default();
     let mut attached = Vec::new();
     let mut attached_ids = Vec::new();
     for (group, order) in attachments {
         attached_ids.push(group.id);
         attached.push(AttachedView {
-            values_summary: values_summary(pool, group.id).await,
+            values_summary: values_summary(&summaries, group.id),
             group_id: group.id,
             name: group.name,
             name_en: group.name_en.unwrap_or_else(|| "-".to_string()),
@@ -443,7 +469,7 @@ async fn render_item_page(
                 }
                 picker.push(PickerView {
                     id: group.id,
-                    label: format!("{} — {}", group.name, values_summary(pool, group.id).await),
+                    label: format!("{} — {}", group.name, values_summary(&summaries, group.id)),
                 });
             }
             picker
@@ -535,7 +561,20 @@ pub async fn set_order(
     Form(form): Form<AttachmentOrderForm>,
 ) -> Response {
     match options_admin::set_attachment_order(&pool, item_id, group_id, &form).await {
-        Ok(()) => Redirect::to(&format!("/admin/items/{item_id}/options")).into_response(),
+        Ok(()) => {
+            // Attach and detach are audited; the reorder
+            // joins them (D12).
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "menu_item_option.reorder",
+                Some("menu_item"),
+                Some(item_id),
+                Some(&format!("group {group_id}")),
+            )
+            .await;
+            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+        }
         Err(AppError::Validation(errors)) => {
             render_item_page(&pool, &staff, item_id, None, errors).await
         }

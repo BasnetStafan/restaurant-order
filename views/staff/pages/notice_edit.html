@@ -4,9 +4,7 @@
 <p class="admin-back"><a href="/admin/content/notices">← Back to notices</a></p>
 <h1 class="admin-h1">{{ heading }}</h1>
 <p class="admin-note">Only published notices appear on the customer menus. Turn publishing off to hide a notice without deleting it. Bodies are plain text — line breaks and tags are shown as typed, never interpreted.</p>
-{% if saved %}
-<p class="admin-flash">Saved.</p>
-{% endif %}
+{% include "staff/parts/saved_flash.html" %}
 <form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard>
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Japanese</h2>

@@ -11,7 +11,7 @@
   <img src="{{ image_src }}" alt="{{ name }}">
 </figure>
 <p class="detail-price">{{ price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-<p class="tax-lines">{{ tax_note }} ・ {{ t.tax_included }} {{ tax_amount_text }}</p>
+<p class="tax-lines">{{ tax_note }} ・ {{ t.tax_included }} {{ t.tax_approx }}{{ tax_amount_text }}</p>
 {% if !description.is_empty() %}<p class="item-desc">{{ description }}</p>{% endif %}
 {% if let Some(message) = error %}
 <p class="form-error">{{ message }}</p>
@@ -36,12 +36,12 @@
     <span class="qty-label">{{ t.quantity }}</span>
     <div class="qty-stepper">
       <button type="button" class="qty-step-btn" data-step="-1" aria-label="-">−</button>
-      <input class="qty-input" type="number" name="quantity" value="1" min="1" max="99" inputmode="numeric" aria-label="{{ t.quantity }}">
+      <input class="qty-input" type="number" name="quantity" value="{{ quantity_value }}" min="1" max="20" inputmode="numeric" aria-label="{{ t.quantity }}">
       <button type="button" class="qty-step-btn" data-step="1" aria-label="+">+</button>
     </div>
   </div>
   <label>{{ t.note_label }}
-    <input type="text" name="note" maxlength="200">
+    <input type="text" name="note" maxlength="200" value="{{ note_value }}">
   </label>
   <button type="submit" class="primary-button">{{ t.add_to_cart }}</button>
 </form>

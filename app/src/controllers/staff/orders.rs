@@ -9,26 +9,36 @@ use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::controllers::render;
+use crate::error::AppError;
 use crate::pricing::display_price;
-use crate::repositories::{order_repository, print_job_repository, staff_call_repository};
+use crate::repositories::{
+    order_repository, payment_alert_repository, payment_repository, print_job_repository,
+    staff_call_repository, table_session_repository,
+};
 use crate::session::CurrentStaff;
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
 use crate::views::staff::orders::{
-    FailedPrintRow, OpenCallView, StaffOrderRowView, StaffOrdersTemplate,
+    FailedPrintRow, OpenCallView, PaymentAlertRow, StaffOrderRowView, StaffOrdersTemplate,
 };
 
 /// Query of the orders page: the filters.
 #[derive(Deserialize)]
 pub struct ListQuery {
-    /// Kind filter: "dine_in" / "takeout" / absent.
+    /// Kind filter: "dine_in" / "takeout" / absent (an
+    /// empty value counts as absent: the form's "All").
     pub kind: Option<String>,
-    /// Status filter / absent.
+    /// Status filter / absent (empty counts as absent).
     pub status: Option<String>,
-    /// Table session filter / absent.
+    /// Table session filter / absent (an empty value
+    /// counts as absent: the form's "All tables").
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_session: Option<i64>,
     /// A page error carried over a redirect.
     pub error: Option<String>,
+    /// The list page (1-based; clamped by the pager).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
+    pub page: Option<i64>,
 }
 
 /// The advance form.
@@ -36,6 +46,12 @@ pub struct ListQuery {
 pub struct AdvanceForm {
     /// The status to move to.
     pub to: String,
+    /// The board's kind filter, carried home (U7).
+    pub f_kind: Option<String>,
+    /// The board's status filter, carried home (U7).
+    pub f_status: Option<String>,
+    /// The board's table filter, carried home (U7).
+    pub f_table: Option<String>,
 }
 
 /// The cancel form.
@@ -43,6 +59,50 @@ pub struct AdvanceForm {
 pub struct CancelForm {
     /// Why the order is cancelled (goes to the audit log).
     pub reason: String,
+    /// The board's kind filter, carried home (U7).
+    pub f_kind: Option<String>,
+    /// The board's status filter, carried home (U7).
+    pub f_status: Option<String>,
+    /// The board's table filter, carried home (U7).
+    pub f_table: Option<String>,
+}
+
+/// The board's active filters, posted back by every row
+/// form so an action returns to the same filtered list
+/// (U7 — the house rule for list work).
+#[derive(Deserialize, Default)]
+pub struct BoardReturn {
+    /// Kind filter value ("" when unset).
+    pub f_kind: Option<String>,
+    /// Status filter value ("" when unset).
+    pub f_status: Option<String>,
+    /// Table session filter value ("" when unset).
+    pub f_table: Option<String>,
+}
+
+impl BoardReturn {
+    /// The board URL carrying these filters (and an error
+    /// when given).
+    fn url(&self, error: Option<&str>) -> String {
+        let mut params: Vec<String> = Vec::new();
+        if let Some(value) = self.f_kind.as_deref().filter(|v| !v.is_empty()) {
+            params.push(format!("kind={}", urlencoding(value)));
+        }
+        if let Some(value) = self.f_status.as_deref().filter(|v| !v.is_empty()) {
+            params.push(format!("status={}", urlencoding(value)));
+        }
+        if let Some(value) = self.f_table.as_deref().filter(|v| !v.is_empty()) {
+            params.push(format!("table_session={}", urlencoding(value)));
+        }
+        if let Some(message) = error {
+            params.push(format!("error={}", urlencoding(message)));
+        }
+        if params.is_empty() {
+            "/admin/orders".to_string()
+        } else {
+            format!("/admin/orders?{}", params.join("&"))
+        }
+    }
 }
 
 /// The next status allowed from `status` for `kind`, with its
@@ -72,6 +132,15 @@ fn can_cancel(status: &str) -> bool {
     matches!(status, "placed" | "cooking" | "awaiting_payment")
 }
 
+/// A filter value as the repository expects it: the board
+/// form's "All" options arrive as empty strings, and an
+/// empty (or whitespace-only) value means the filter is
+/// unset, never a value to match. Real values pass through
+/// untouched.
+fn non_empty_filter(value: Option<String>) -> Option<String> {
+    value.filter(|v| !v.trim().is_empty())
+}
+
 /// Select options helper.
 fn options(values: Vec<(&str, &str)>, current: &str) -> Vec<SelectOption> {
     values
@@ -88,12 +157,19 @@ fn options(values: Vec<(&str, &str)>, current: &str) -> Vec<SelectOption> {
 pub async fn list(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
-    Query(query): Query<ListQuery>,
+    Query(mut query): Query<ListQuery>,
 ) -> Response {
-    // The table filter options come from today's full list:
-    // a table with no orders today is not a useful filter.
-    let all_today = match order_repository::list_today(&pool, None, None, None).await {
-        Ok(rows) => rows,
+    // The filter form's "All" options submit empty strings;
+    // unset filters must reach the repository as None, not
+    // as values that match nothing (NEW-BTN-2).
+    query.kind = non_empty_filter(query.kind);
+    query.status = non_empty_filter(query.status);
+
+    // The table filter options come from one DISTINCT query
+    // (D3): a table with no orders today is not a useful
+    // filter, and the full list no longer loads twice.
+    let table_pairs = match order_repository::list_today_table_options(&pool).await {
+        Ok(pairs) => pairs,
         Err(e) => return super::server_error("orders load failed", &e),
     };
     let mut table_options = vec![SelectOption {
@@ -101,21 +177,19 @@ pub async fn list(
         label: "All tables".to_string(),
         selected: query.table_session.is_none(),
     }];
-    let mut seen: Vec<i64> = Vec::new();
-    for row in &all_today {
-        if let (Some(ts_id), Some(label)) = (row.table_session_id, &row.table_label)
-            && !seen.contains(&ts_id)
-        {
-            seen.push(ts_id);
-            table_options.push(SelectOption {
-                value: ts_id.to_string(),
-                label: format!("Table {label}"),
-                selected: query.table_session == Some(ts_id),
-            });
-        }
+    for (ts_id, label) in table_pairs {
+        table_options.push(SelectOption {
+            value: ts_id.to_string(),
+            label: format!("Table {label}"),
+            selected: query.table_session == Some(ts_id),
+        });
     }
 
-    let rows = match order_repository::list_today(
+    // One page of today's orders (D1), with the failed
+    // print jobs of the whole page fetched as one set
+    // query (D3).
+    let per_page = crate::config::CONFIG.staff_per_page;
+    let total = match order_repository::count_today(
         &pool,
         query.kind.as_deref(),
         query.status.as_deref(),
@@ -123,20 +197,40 @@ pub async fn list(
     )
     .await
     {
+        Ok(total) => total,
+        Err(e) => return super::server_error("orders count failed", &e),
+    };
+    let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
+    let rows = match order_repository::list_today_paged(
+        &pool,
+        query.kind.as_deref(),
+        query.status.as_deref(),
+        query.table_session,
+        limit,
+        offset,
+    )
+    .await
+    {
         Ok(rows) => rows,
         Err(e) => return super::server_error("orders load failed", &e),
     };
+    let order_ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    let mut failed_by_order: std::collections::HashMap<i64, Vec<i64>> =
+        std::collections::HashMap::new();
+    match print_job_repository::failed_ids_for_orders(&pool, &order_ids).await {
+        Ok(pairs) => {
+            for (order_id, job_id) in pairs {
+                failed_by_order.entry(order_id).or_default().push(job_id);
+            }
+        }
+        Err(e) => return super::server_error("failed print jobs load failed", &e),
+    }
+    let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
+        orders_href(&query, page)
+    });
     let mut views: Vec<StaffOrderRowView> = Vec::new();
     for row in rows {
-        let failed_jobs = print_job_repository::list_for_order(&pool, row.id)
-            .await
-            .map(|jobs| {
-                jobs.iter()
-                    .filter(|j| j.status == "failed")
-                    .map(|j| j.id)
-                    .collect::<Vec<i64>>()
-            })
-            .unwrap_or_default();
+        let failed_jobs = failed_by_order.get(&row.id).cloned().unwrap_or_default();
         views.push(StaffOrderRowView {
             id: row.id,
             kind_label: if row.kind == "dine_in" {
@@ -180,6 +274,40 @@ pub async fn list(
             })
             .collect(),
         Err(e) => return super::server_error("failed print jobs load failed", &e),
+    };
+
+    let payment_alerts = match payment_alert_repository::list_open(&pool, 20).await {
+        Ok(alerts) => {
+            let mut rows = Vec::new();
+            for alert in alerts {
+                let payment_text = match payment_repository::find(&pool, alert.payment_id).await {
+                    Ok(Some(payment)) => format!(
+                        "#{} · {} · {}",
+                        payment.id,
+                        payment.method,
+                        display_price(payment.amount_yen)
+                    ),
+                    _ => format!("#{}", alert.payment_id),
+                };
+                rows.push(PaymentAlertRow {
+                    id: alert.id,
+                    payment_text,
+                    reason_text: match alert.reason.as_str() {
+                        "amount_mismatch" => "Amount mismatch".to_string(),
+                        "binding_mismatch" => {
+                            "Capture reported for a different payment".to_string()
+                        }
+                        "capture_after_cancel" => "Capture after cancellation".to_string(),
+                        "capture_on_failed_payment" => "Capture on a failed payment".to_string(),
+                        other => other.to_string(),
+                    },
+                    detail: alert.detail,
+                    time_text: jst_text(alert.created_at),
+                });
+            }
+            rows
+        }
+        Err(e) => return super::server_error("payment alerts load failed", &e),
     };
 
     let open_calls = match staff_call_repository::list_open(&pool).await {
@@ -228,6 +356,8 @@ pub async fn list(
             .unwrap_or_default(),
         rows: views,
         page_error: query.error,
+        pager,
+        payment_alerts,
         failed_print_jobs,
         open_calls,
     })
@@ -235,14 +365,25 @@ pub async fn list(
 
 /// Redirects back to the orders page, carrying an error when
 /// the transition was refused.
-fn back(error: Option<String>) -> Response {
-    match error {
-        Some(message) => {
-            let encoded = urlencoding(&message);
-            Redirect::to(&format!("/admin/orders?error={encoded}")).into_response()
-        }
-        None => Redirect::to("/admin/orders").into_response(),
+fn back(error: Option<String>, ret: &BoardReturn) -> Response {
+    Redirect::to(&ret.url(error.as_deref())).into_response()
+}
+
+/// Builds a list href for one page, preserving the
+/// active filters (Batch 5's pager links).
+fn orders_href(query: &ListQuery, page: i64) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(kind) = &query.kind {
+        parts.push(format!("kind={}", urlencoding(kind)));
     }
+    if let Some(status) = &query.status {
+        parts.push(format!("status={}", urlencoding(status)));
+    }
+    if let Some(table_session) = query.table_session {
+        parts.push(format!("table_session={table_session}"));
+    }
+    parts.push(format!("page={page}"));
+    format!("/admin/orders?{}", parts.join("&"))
 }
 
 /// Minimal percent-encoding for the error query value.
@@ -264,6 +405,11 @@ pub async fn advance(
     Path(id): Path<i64>,
     Form(form): Form<AdvanceForm>,
 ) -> Response {
+    let ret = BoardReturn {
+        f_kind: form.f_kind.clone(),
+        f_status: form.f_status.clone(),
+        f_table: form.f_table.clone(),
+    };
     let order = match order_repository::find(&pool, id).await {
         Ok(Some(order)) => order,
         Ok(None) => return super::not_found(),
@@ -271,13 +417,29 @@ pub async fn advance(
     };
     let allowed = next_status(&order.kind, &order.status).map(|(status, _)| status);
     if allowed.as_deref() != Some(form.to.as_str()) {
-        return back(Some(format!(
-            "Order #{id} cannot move from {} to {}.",
-            order.status, form.to
-        )));
+        return back(
+            Some(format!(
+                "Order #{id} cannot move from {} to {}.",
+                order.status, form.to
+            )),
+            &ret,
+        );
     }
-    if let Err(e) = order_repository::set_status(&pool, id, &form.to, Some(staff.id)).await {
-        return super::server_error("order advance failed", &e);
+    // Conditional on the status just read (M9): if another
+    // action moved the order first, this one is refused
+    // instead of overwriting it.
+    match order_repository::set_status(&pool, id, &order.status, &form.to, Some(staff.id)).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return back(
+                Some(format!(
+                    "Order #{id} has already moved from {}; reload the board.",
+                    order.status
+                )),
+                &ret,
+            );
+        }
+        Err(e) => return super::server_error("order advance failed", &e),
     }
     super::audit(
         &pool,
@@ -288,7 +450,7 @@ pub async fn advance(
         Some(&format!("{} -> {}", order.status, form.to)),
     )
     .await;
-    back(None)
+    back(None, &ret)
 }
 
 /// Cancels one order with a reason (audited). A cancellation
@@ -301,9 +463,14 @@ pub async fn cancel(
     Path(id): Path<i64>,
     Form(form): Form<CancelForm>,
 ) -> Response {
+    let ret = BoardReturn {
+        f_kind: form.f_kind.clone(),
+        f_status: form.f_status.clone(),
+        f_table: form.f_table.clone(),
+    };
     let reason = form.reason.trim();
     if reason.is_empty() {
-        return back(Some("A cancellation needs a reason.".to_string()));
+        return back(Some("A cancellation needs a reason.".to_string()), &ret);
     }
     let order = match order_repository::find(&pool, id).await {
         Ok(Some(order)) => order,
@@ -311,13 +478,86 @@ pub async fn cancel(
         Err(e) => return super::server_error("order load failed", &e),
     };
     if !can_cancel(&order.status) {
-        return back(Some(format!(
-            "Order #{id} in status {} cannot be cancelled.",
-            order.status
-        )));
+        return back(
+            Some(format!(
+                "Order #{id} in status {} cannot be cancelled.",
+                order.status
+            )),
+            &ret,
+        );
     }
-    if let Err(e) = order_repository::set_status(&pool, id, "cancelled", Some(staff.id)).await {
-        return super::server_error("order cancel failed", &e);
+    // M6: an order on a frozen bill is not cancellable —
+    // the customer has already been shown the total, and
+    // the freeze promises it cannot move. Staff unlock the
+    // bill first (which clears the freeze), then cancel.
+    // A closed bill is final for the same reason.
+    if let Some(session_id) = order.table_session_id {
+        let session = match table_session_repository::find_by_id(&pool, session_id).await {
+            Ok(session) => session,
+            Err(e) => return super::server_error("session load failed", &e),
+        };
+        if let Some(session) = session {
+            match session.status.as_str() {
+                "bill_requested" => {
+                    return back(
+                        Some(format!(
+                            "Order #{id} is on a frozen bill; unlock the bill before cancelling it."
+                        )),
+                        &ret,
+                    );
+                }
+                "closed" => {
+                    return back(
+                        Some(format!(
+                            "Order #{id} is on a closed bill and can no longer be cancelled."
+                        )),
+                        &ret,
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    // The order and its live payments die in ONE transaction
+    // (M1): a pending prepay payment must not outlive its
+    // order, or a capture landing later would take money for
+    // an order that will never be fulfilled. The prepay
+    // sweeper performs the same pairing when IT cancels.
+    let cancelled = async {
+        let mut tx = pool.begin().await?;
+        // Payments before the order row: the same lock
+        // order the capture path takes, so a racing capture
+        // and cancel serialise instead of deadlocking.
+        payment_repository::fail_pending_for_order_in_tx(&mut tx, id).await?;
+        // Conditional on the status read above (M9): a
+        // racing advance wins and this cancel is refused,
+        // the transaction rolling back uncommitted.
+        let moved = order_repository::set_status_in_tx(
+            &mut tx,
+            id,
+            &order.status,
+            "cancelled",
+            Some(staff.id),
+        )
+        .await?;
+        if moved {
+            tx.commit().await?;
+        }
+        Ok::<bool, AppError>(moved)
+    }
+    .await;
+    match cancelled {
+        Ok(true) => {}
+        Ok(false) => {
+            return back(
+                Some(format!(
+                    "Order #{id} has already moved from {}; reload the board.",
+                    order.status
+                )),
+                &ret,
+            );
+        }
+        Err(e) => return super::server_error("order cancel failed", &e),
     }
     super::audit(
         &pool,
@@ -333,7 +573,7 @@ pub async fn cancel(
     if let Err(e) = crate::services::print_service::queue_cancellation_tickets(&pool, id).await {
         tracing::warn!("cancellation ticket queue failed for order {id}: {e}");
     }
-    back(None)
+    back(None, &ret)
 }
 
 /// Reprints one failed (or any) print job: a NEW job stamped
@@ -343,6 +583,7 @@ pub async fn reprint(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     Path(job_id): Path<i64>,
+    Form(ret): Form<BoardReturn>,
 ) -> Response {
     match crate::services::print_service::queue_reprint(&pool, job_id).await {
         Ok(new_id) => {
@@ -355,7 +596,7 @@ pub async fn reprint(
                 Some(&format!("reprint of job #{job_id}")),
             )
             .await;
-            back(None)
+            back(None, &ret)
         }
         Err(crate::error::AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("reprint queue failed", &e),
@@ -366,11 +607,51 @@ pub async fn reprint(
 /// returns to the floor screen.
 pub async fn resolve_call(
     State(pool): State<PgPool>,
-    CurrentStaff(_staff): CurrentStaff,
+    CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
+    Form(ret): Form<BoardReturn>,
 ) -> Response {
     match staff_call_repository::resolve(&pool, id).await {
-        Ok(()) => Redirect::to("/admin/orders").into_response(),
+        Ok(()) => {
+            // The actor is part of the record (D12): who
+            // answered the table's call matters later.
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "staff_call.resolve",
+                Some("staff_call"),
+                Some(id),
+                None,
+            )
+            .await;
+            Redirect::to(&ret.url(None)).into_response()
+        }
         Err(e) => super::server_error("staff call resolve failed", &e),
+    }
+}
+
+/// Resolves one payment alert (M7): staff have checked the
+/// payment with the provider (and refunded there if the
+/// money was taken); the resolution is audited.
+pub async fn resolve_payment_alert(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(ret): Form<BoardReturn>,
+) -> Response {
+    match payment_alert_repository::resolve(&pool, id, staff.id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "payment_alert.resolve",
+                Some("payment_alert"),
+                Some(id),
+                None,
+            )
+            .await;
+            Redirect::to(&ret.url(None)).into_response()
+        }
+        Err(e) => super::server_error("payment alert resolve failed", &e),
     }
 }

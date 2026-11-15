@@ -8,11 +8,17 @@
 <p class="admin-note">Dishes and drinks as customers see them. Sold-out items stay on the menu, marked and unorderable; inactive items disappear entirely.</p>
 <form method="get" action="/admin/items" class="admin-filters">
   <label>Category
-    <select name="category">
+    <span class="admin-combobox" data-combobox>
+        <span class="admin-combobox-control">
+          <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the list"><span aria-hidden="true">▾</span></button>
+        </span>
+        <select name="category" data-combobox-select>
       {% for option in category_options %}
       <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
       {% endfor %}
     </select>
+      </span>
   </label>
   <button type="submit" class="secondary-button">Filter</button>
 </form>
@@ -35,7 +41,7 @@
       <td>{% if row.sold_out %}<span class="admin-badge">Sold out</span>{% else %}-{% endif %}</td>
       <td><a href="/admin/items/{{ row.id }}/options">Options</a></td>
       <td>
-        <form method="post" action="/admin/items/{{ row.id }}/sold-out">
+        <form method="post" action="/admin/items/{{ row.id }}/sold-out" class="admin-inline-form">
           {% if row.sold_out %}
           <input type="hidden" name="sold_out" value="false">
           <button type="submit" class="secondary-button">Back on sale</button>
@@ -49,5 +55,12 @@
     {% endfor %}
   </tbody>
 </table>
+{% endif %}
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">Next →</a>{% endif %}
+</nav>
 {% endif %}
 {% endblock %}

@@ -124,6 +124,11 @@ pub async fn insert_line_option(
 /// Adds to a line's quantity (the identical-line merge).
 /// The owner predicate matches every other line mutation:
 /// a bare line id must never be enough to touch a cart.
+/// The one line-quantity cap, shared by every write path
+/// (M12): a single add, the quantity update and a merge
+/// all stop at the same number.
+pub const MAX_LINE_QUANTITY: i32 = 20;
+
 pub async fn add_quantity(
     pool: &PgPool,
     owner: &CartOwner,
@@ -132,7 +137,8 @@ pub async fn add_quantity(
 ) -> Result<(), AppError> {
     let (ts, key) = owner.binds();
     sqlx::query(&format!(
-        "UPDATE cart_lines SET quantity = quantity + $3 WHERE id = $4 AND {OWNER_WHERE}"
+        "UPDATE cart_lines SET quantity = LEAST(quantity + $3, {MAX_LINE_QUANTITY}) \
+         WHERE id = $4 AND {OWNER_WHERE}"
     ))
     .bind(ts)
     .bind(key)
@@ -168,7 +174,7 @@ pub async fn set_quantity(
         ))
         .bind(ts)
         .bind(key)
-        .bind(quantity)
+        .bind(quantity.min(MAX_LINE_QUANTITY))
         .bind(line_id)
         .execute(pool)
         .await?;

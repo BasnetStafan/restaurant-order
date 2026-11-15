@@ -127,6 +127,10 @@ pub struct ItemTemplate {
     pub option_groups: Vec<OptionGroupView>,
     /// A refusal message from the last add attempt, if any.
     pub error: Option<String>,
+    /// Quantity input value (1, or the echo of a refused add).
+    pub quantity_value: i32,
+    /// Note input value (blank, or the echo of a refused add).
+    pub note_value: String,
     /// Detail image: the medium derivative, or the
     /// no-image asset when unset.
     pub image_src: String,
@@ -245,7 +249,11 @@ pub struct OrdersTemplate {
 pub struct TableErrorTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
-    /// The message to show (from messages.rs).
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The message to show (from messages.rs, localized).
     pub message: String,
 }
 
@@ -277,6 +285,8 @@ pub struct RecentOrderView {
 #[derive(Template)]
 #[template(path = "customer/parts/cart_toast.html")]
 pub struct CartToastTemplate {
+    /// Toast close button label (language-resolved, U18).
+    pub close_label: String,
     /// The confirmation message.
     pub message: String,
 }

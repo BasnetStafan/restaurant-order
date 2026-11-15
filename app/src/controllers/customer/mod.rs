@@ -88,12 +88,37 @@ pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableCont
     })
 }
 
-/// Renders the polite refusal page with a messages.rs text.
-pub fn error_page(message: String) -> Response {
-    render(TableErrorTemplate {
+/// Renders the polite refusal page with a messages.rs
+/// text, localized for the phone session's language (U2).
+/// What a refused add hands back to the item page (U8):
+/// the quantity, note and chosen option values as typed,
+/// so the re-render keeps the customer's input instead of
+/// resetting the form.
+pub struct ItemEcho {
+    /// Quantity as typed.
+    pub quantity: i32,
+    /// Note as typed.
+    pub note: String,
+    /// Chosen option value IDs.
+    pub chosen: Vec<i64>,
+}
+
+pub fn error_page(message: String, en: bool) -> Response {
+    error_response(message, en, axum::http::StatusCode::OK)
+}
+
+/// The customer error page with an explicit status (U12):
+/// one styled, localized template for the surface's
+/// refusals, misses and failures.
+pub fn error_response(message: String, en: bool, status: axum::http::StatusCode) -> Response {
+    let mut response = render(TableErrorTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        message,
-    })
+        en,
+        t: crate::customer_text::texts(en),
+        message: crate::customer_text::localize_message(&message, en),
+    });
+    *response.status_mut() = status;
+    response
 }
 
 /// Picks the display text for a bilingual field: the

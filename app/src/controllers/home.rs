@@ -13,6 +13,8 @@ pub async fn home(State(pool): State<PgPool>, session: Session) -> Response {
     let en = is_en(&session).await;
     super::render(HomeTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: crate::customer_text::texts(en),
         chrome: customer_chrome(&pool, en).await,
     })
 }

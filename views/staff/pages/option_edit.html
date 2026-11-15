@@ -4,9 +4,7 @@
 <p class="admin-back"><a href="/admin/options">← Back to options</a></p>
 <h1 class="admin-h1">{{ heading }}</h1>
 <p class="admin-note">A group is a single-choice question on the item page (size, spiciness, toppings). Its values are shared by every item the group is attached to — changing a value's name or price changes it on all of them for new orders; placed orders keep their snapshots.</p>
-{% if saved %}
-<p class="admin-flash">Saved.</p>
-{% endif %}
+{% include "staff/parts/saved_flash.html" %}
 {% if let Some(text) = message %}
 <p class="admin-flash">{{ text }}</p>
 {% endif %}
@@ -48,7 +46,7 @@
         <td class="num">{{ value.display_order }}</td>
         <td>{{ value.status_label }}</td>
         <td>
-          <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" onsubmit="return confirm('Delete this value?')">
+          <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" class="admin-inline-form" onsubmit="return confirm('Delete this value?')">
             <button type="submit" class="secondary-button danger">Delete</button>
           </form>
         </td>
@@ -59,19 +57,19 @@
   {% endif %}
   <form method="post" action="/admin/options/{{ gid }}/values" class="admin-form">
     <label>Value name (Japanese) <span class="badge-required">Required</span>
-      <input type="text" name="name" value="" maxlength="100" aria-required="true">
+      <input type="text" name="name" value="{{ value_name }}" maxlength="100" aria-required="true">
       {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>English name <span class="badge-optional">Optional</span>
-      <input type="text" name="name_en" value="" maxlength="100">
+      <input type="text" name="name_en" value="{{ value_name_en }}" maxlength="100">
     </label>
     <label>Price change (yen) <span class="badge-optional">Optional</span>
-      <input type="text" name="price_delta_yen" value="" inputmode="numeric">
+      <input type="text" name="price_delta_yen" value="{{ value_price_delta }}" inputmode="numeric">
       <span class="admin-field-help">Added to the item price when this value is chosen. Blank means no change; negative values are allowed.</span>
       {% for e in errors %}{% if e.field == "price_delta_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>Display order <span class="badge-optional">Optional</span>
-      <input type="text" name="display_order" value="" inputmode="numeric">
+      <input type="text" name="display_order" value="{{ value_display_order }}" inputmode="numeric">
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <div class="admin-form-actions">

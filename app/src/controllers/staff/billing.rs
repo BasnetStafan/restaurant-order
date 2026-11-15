@@ -21,6 +21,8 @@ use crate::views::staff::jst_text;
 pub struct BillingQuery {
     /// Page error text.
     pub error: Option<String>,
+    /// The list page (1-based; clamped by the pager).
+    pub page: Option<i64>,
 }
 
 /// Minimal percent-encoding for the error query value.
@@ -52,23 +54,35 @@ pub async fn list(
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<BillingQuery>,
 ) -> Response {
-    let sessions = match table_session_repository::list_billable(&pool).await {
+    // One page of billable sessions (D5); the zero-bill
+    // open sessions the list never showed are excluded in
+    // the repository's WHERE now, so the pager counts what
+    // it displays. Table labels load as one batch (D2).
+    let per_page = crate::config::CONFIG.staff_per_page;
+    let total = match table_session_repository::count_billable(&pool).await {
+        Ok(total) => total,
+        Err(e) => return super::server_error("billing count failed", &e),
+    };
+    let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
+    let sessions = match table_session_repository::list_billable_paged(&pool, limit, offset).await {
         Ok(sessions) => sessions,
         Err(e) => return super::server_error("billing list load failed", &e),
     };
+    let table_ids: Vec<i64> = sessions.iter().map(|s| s.table_id).collect();
+    let labels = match table_repository::labels_by_ids(&pool, &table_ids).await {
+        Ok(labels) => labels,
+        Err(e) => return super::server_error("billing labels load failed", &e),
+    };
+    let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
+        format!("/admin/billing?page={page}")
+    });
     let mut rows: Vec<BillingRow> = Vec::new();
     for session in sessions {
         let bill = match billing_service::compute_bill(&pool, session.id).await {
             Ok(bill) => bill,
             Err(e) => return super::server_error("bill load failed", &e),
         };
-        if bill.total == 0 && session.status == "open" {
-            continue;
-        }
-        let table_label = table_repository::find_table(&pool, session.table_id)
-            .await
-            .map(|t| t.map(|t| t.label).unwrap_or_default())
-            .unwrap_or_default();
+        let table_label = labels.get(&session.table_id).cloned().unwrap_or_default();
         rows.push(BillingRow {
             session_id: session.id,
             table_label,
@@ -94,6 +108,7 @@ pub async fn list(
         nav: "billing",
         rows,
         page_error: query.error,
+        pager,
     })
 }
 
@@ -183,6 +198,9 @@ pub async fn detail(
         paid_text: display_price(bill.paid),
         remaining_text: display_price(bill.remaining),
         remaining_yen: bill.remaining,
+        collect_text: display_price(collect_yen(&bill)),
+        collect_yen: collect_yen(&bill),
+        pending_text: pending_note(&bill),
         register_text,
         page_error: query.error,
     })
@@ -235,25 +253,42 @@ pub async fn pay(
 ) -> Response {
     match billing_service::record_counter_payment(&pool, id, &form.method, form.tendered_yen).await
     {
-        Ok(payment) => {
-            let detail = match payment.method.as_str() {
-                "cash" => format!(
-                    "cash {} tendered {} change {}",
-                    payment.amount_yen,
-                    payment.tendered_yen.unwrap_or_default(),
-                    payment.change_yen.unwrap_or_default()
-                ),
-                _ => format!("card_external {}", payment.amount_yen),
-            };
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "billing.counter_payment",
-                Some("table_session"),
-                Some(id),
-                Some(&detail),
-            )
-            .await;
+        Ok(outcome) => {
+            match outcome.payment {
+                Some(payment) => {
+                    let detail = match payment.method.as_str() {
+                        "cash" => format!(
+                            "cash {} tendered {} change {}",
+                            payment.amount_yen,
+                            payment.tendered_yen.unwrap_or_default(),
+                            payment.change_yen.unwrap_or_default()
+                        ),
+                        _ => format!("card_external {}", payment.amount_yen),
+                    };
+                    super::audit(
+                        &pool,
+                        Some(staff.id),
+                        "billing.counter_payment",
+                        Some("table_session"),
+                        Some(id),
+                        Some(&detail),
+                    )
+                    .await;
+                }
+                None => {
+                    // A zero-yen bill closed with no payment
+                    // row (M8): the audit action names it.
+                    super::audit(
+                        &pool,
+                        Some(staff.id),
+                        "billing.zero_close",
+                        Some("table_session"),
+                        Some(id),
+                        None,
+                    )
+                    .await;
+                }
+            }
             back(&format!("/admin/billing/{id}"), None)
         }
         Err(crate::error::AppError::Conflict(message)) => {
@@ -286,5 +321,37 @@ pub async fn unlock(
             back(&format!("/admin/billing/{id}"), Some(message))
         }
         Err(e) => super::server_error("billing unlock failed", &e),
+    }
+}
+
+/// What the counter would record right now (M3): the
+/// remaining balance minus what live phone payments
+/// already cover. Never negative.
+fn collect_yen(bill: &billing_service::Bill) -> i64 {
+    let pending: i64 = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == "pending")
+        .map(|p| p.amount_yen)
+        .sum();
+    (bill.remaining - pending).max(0)
+}
+
+/// The in-flight phone payment note for the detail page,
+/// when one exists.
+fn pending_note(bill: &billing_service::Bill) -> Option<String> {
+    let pending: i64 = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == "pending")
+        .map(|p| p.amount_yen)
+        .sum();
+    if pending > 0 {
+        Some(format!(
+            "{} is being paid by phone — the counter records only the uncovered part.",
+            display_price(pending)
+        ))
+    } else {
+        None
     }
 }

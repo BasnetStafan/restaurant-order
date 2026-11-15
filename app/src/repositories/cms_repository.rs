@@ -12,6 +12,17 @@ const NOTICE_COLUMNS: &str = "id, title, body, title_en, body_en, is_published, 
 const PAGE_COLUMNS: &str = "id, slug, title, title_en, body, body_en, is_published, \
     created_at, updated_at";
 
+/// The shop name printed surfaces show: the CMS profile
+/// wins whenever it names the shop; the configured name
+/// is the fallback (NEW-2 — the profile is the editable
+/// source of truth, the config only a bootstrap default).
+pub async fn display_shop_name(pool: &PgPool) -> String {
+    match get_profile(pool).await {
+        Ok(profile) if !profile.shop_name.trim().is_empty() => profile.shop_name,
+        _ => crate::config::CONFIG.shop_name.clone(),
+    }
+}
+
 /// The shop profile (the table's single row, seeded by the
 /// migration; an absent row reads as an empty profile).
 pub async fn get_profile(pool: &PgPool) -> Result<ShopProfile, AppError> {

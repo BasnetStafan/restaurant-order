@@ -1,0 +1,141 @@
+#!/bin/bash
+# Staff accounts & login verification (workbook:
+# docs/WORKBOOK_STAFF.md, checks S-01..S-19).
+#
+# Throttle discipline: this is the ONLY suite that fails
+# logins on purpose, and its deliberate failures are budgeted
+# (at most ~8 against the 20-per-hour IP bucket: 1 ghost
+# failure, 1 old-password failure, 5 throttle failures, 1
+# deactivated-account attempt). Run it LAST in a pass, and
+# restart the app before re-running it — the throttle is
+# in-memory, and the restart clears the pair lock this suite
+# deliberately creates. Fixture accounts use dated RUN names
+# and are left deactivated at the end, never deleted.
+BASE=http://127.0.0.1:3200
+. "$(dirname "$0")/lib.sh"
+
+RUN=$(date +%Y%m%d-%H%M%S)
+JA=/tmp/t1_staff_admin.txt; JB=/tmp/t1_staff_b.txt; JC=/tmp/t1_staff_c.txt
+JG=/tmp/t1_staff_guest.txt; JT=/tmp/t1_staff_try.txt
+FIXPW=$(printf "T1suite%s" "Pass-2026x")
+FIXPW2=$(printf "T1suite%s" "Pass-2027x")
+EMAIL_B="t1-staff-b-$RUN@example.com"
+EMAIL_C="t1-staff-c-$RUN@example.com"
+GHOST="t1-ghost-$RUN@example.com"
+ADMIN_ID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL' ORDER BY id DESC LIMIT 1")
+
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+can_reach() { # jar -> 0 when the orders board answers 200
+  [ "$(code -b "$1" $BASE/admin/orders)" = "200" ]
+}
+# One login attempt through the real form. Args: jar email pw
+login_try() {
+  curl -s -c "$1" $BASE/admin -o /tmp/t1_s_try.html
+  local C=$(csrf /tmp/t1_s_try.html)
+  curl -s -b "$1" -c "$1" -o /tmp/t1_s_try_resp.html -X POST $BASE/admin \
+    --data-urlencode "email=$2" --data-urlencode "$PWF=$3" --data-urlencode "$CTF=$C"
+}
+# One staff create through the real form. Args: jar name email pw
+staff_create() {
+  curl -s -b "$1" $BASE/admin/staff/new -o /tmp/t1_s_form.html
+  local C=$(csrf /tmp/t1_s_form.html)
+  curl -s -b "$1" -c "$1" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff \
+    --data-urlencode "display_name=$2" --data-urlencode "email=$3" \
+    --data-urlencode "$PWF=$4" --data-urlencode "$CTF=$C"
+}
+# One staff edit through the real form. Args: jar id name email pw active(1|0)
+staff_edit() {
+  curl -s -b "$1" $BASE/admin/staff/$2/edit -o /tmp/t1_s_form.html
+  local C=$(csrf /tmp/t1_s_form.html)
+  local ARGS=(--data-urlencode "display_name=$3" --data-urlencode "email=$4" --data-urlencode "$PWF=$5")
+  [ "$6" = "1" ] && ARGS+=(--data-urlencode "is_active=1")
+  curl -s -b "$1" -c "$1" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$2 \
+    "${ARGS[@]}" --data-urlencode "$CTF=$C"
+}
+
+echo "== S-01/S-02: login form, CSRF"
+rm -f $JG
+CODE=$(curl -s -c $JG -o /tmp/t1_s_login.html -w '%{http_code}' $BASE/admin)
+if [ "$CODE" = "200" ] && grep -q 'name="csrf_token"' /tmp/t1_s_login.html; then
+  ok "S-01 login form served with CSRF token"
+else ng "S-01 login form served with CSRF token (got $CODE)"; fi
+CODE=$(code -b $JG -X POST $BASE/admin --data-urlencode "email=$GHOST" --data-urlencode "$PWF=whatever-1234")
+[ "$CODE" = "403" ] && ok "S-02 login POST without CSRF refused (403)" || ng "S-02 login POST without CSRF refused (got $CODE)"
+
+echo "== S-03..S-05: failure shape, admin login, guest exclusion"
+login_try $JT "$GHOST" "WrongPass-9999"
+can_reach $JT && ng "S-03 wrong password refused" || ok "S-03 wrong password refused (no access)"
+admin_login $JA
+can_reach $JA && ok "S-04 bootstrap admin logs in, board answers 200" || ng "S-04 bootstrap admin logs in"
+[ "$(code -b $JG $BASE/admin/staff)" != "200" ] && ok "S-05 guest cannot open the staff list" || ng "S-05 guest cannot open the staff list"
+
+echo "== S-06..S-09: registration"
+OUT=$(staff_create $JA "T1 Staff B" "$EMAIL_B" "$FIXPW")
+BID=$(db1 "SELECT id FROM staff WHERE email = '$EMAIL_B' ORDER BY id DESC LIMIT 1")
+if [ -n "$BID" ] && [ "$(db1 "SELECT is_active FROM staff WHERE id = $BID")" = "t" ]; then
+  ok "S-06 fixture staff registered and active"
+else ng "S-06 fixture staff registered and active"; fi
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.create' AND target_id = $BID AND staff_id = $ADMIN_ID")" = "1" ] \
+  && ok "S-06 staff.create audited with the acting staff member" || ng "S-06 staff.create audited"
+staff_login $JB "$EMAIL_B" "$FIXPW"
+can_reach $JB && ok "S-07 new account can log in" || ng "S-07 new account can log in"
+staff_create $JA "T1 Staff B Clone" "$EMAIL_B" "$FIXPW" >/dev/null
+[ "$(db1 "SELECT count(*) FROM staff WHERE email = '$EMAIL_B'")" = "1" ] \
+  && ok "S-08 duplicate email refused (one row)" || ng "S-08 duplicate email refused"
+staff_create $JA "T1 Staff Short" "t1-short-$RUN@example.com" "short" >/dev/null
+[ "$(db1 "SELECT count(*) FROM staff WHERE email = 't1-short-$RUN@example.com'")" = "0" ] \
+  && ok "S-09 short password refused (no account)" || ng "S-09 short password refused"
+
+echo "== S-10..S-12: edit, password reset, blank keeps"
+staff_edit $JA "$BID" "T1 Staff B Renamed" "$EMAIL_B" "" 1 >/dev/null
+[ "$(db1 "SELECT display_name FROM staff WHERE id = $BID")" = "T1 Staff B Renamed" ] \
+  && ok "S-10 display name edit stored" || ng "S-10 display name edit stored"
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.update' AND target_id = $BID AND staff_id = $ADMIN_ID")" -ge "1" ] \
+  && ok "S-10 staff.update audited" || ng "S-10 staff.update audited"
+staff_edit $JA "$BID" "T1 Staff B Renamed" "$EMAIL_B" "$FIXPW2" 1 >/dev/null
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.password_reset' AND target_id = $BID")" -ge "1" ] \
+  && ok "S-11 password reset audited" || ng "S-11 password reset audited"
+login_try $JT "$EMAIL_B" "$FIXPW"
+can_reach $JT && ng "S-11 old password no longer logs in" || ok "S-11 old password no longer logs in"
+staff_login $JB "$EMAIL_B" "$FIXPW2"
+can_reach $JB && ok "S-11 new password logs in" || ng "S-11 new password logs in"
+staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 1 >/dev/null
+staff_login $JB "$EMAIL_B" "$FIXPW2"
+can_reach $JB && ok "S-12 blank password on edit keeps the current one" || ng "S-12 blank password keeps current"
+
+echo "== S-13..S-15: deactivation, live-session effect, reactivation"
+staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 0 >/dev/null
+[ "$(db1 "SELECT is_active FROM staff WHERE id = $BID")" = "f" ] \
+  && ok "S-13 account deactivated" || ng "S-13 account deactivated"
+can_reach $JB && ng "S-14 live session loses access on deactivation" || ok "S-14 live session loses access on deactivation"
+login_try $JT "$EMAIL_B" "$FIXPW2"
+can_reach $JT && ng "S-13 deactivated account refused at login" || ok "S-13 deactivated account refused at login"
+staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 1 >/dev/null
+staff_login $JB "$EMAIL_B" "$FIXPW2"
+can_reach $JB && ok "S-15 reactivated account can log in again" || ng "S-15 reactivated account can log in again"
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.activate' AND target_id = $BID")" -ge "1" ] \
+  && ok "S-15 staff.activate audited" || ng "S-15 staff.activate audited"
+
+echo "== S-16/S-17: self-deactivation guard, bootstrap discipline"
+ADMIN_NAME=$(db1 "SELECT display_name FROM staff WHERE id = $ADMIN_ID")
+staff_edit $JA "$ADMIN_ID" "$ADMIN_NAME" "$ADMIN_EMAIL" "" 0 >/dev/null
+[ "$(db1 "SELECT is_active FROM staff WHERE id = $ADMIN_ID")" = "t" ] \
+  && ok "S-16 self-deactivation refused (admin still active)" || ng "S-16 self-deactivation refused"
+can_reach $JA && ok "S-16 admin session still usable" || ng "S-16 admin session still usable"
+[ "$(db1 "SELECT count(*) FROM staff WHERE email = '$ADMIN_EMAIL'")" = "1" ] \
+  && ok "S-17 bootstrap email exists exactly once" || ng "S-17 bootstrap email exists exactly once"
+
+echo "== S-18/S-19: throttle shape (LAST: burns the failure budget)"
+staff_create $JA "T1 Staff C" "$EMAIL_C" "$FIXPW" >/dev/null
+CID=$(db1 "SELECT id FROM staff WHERE email = '$EMAIL_C' ORDER BY id DESC LIMIT 1")
+for i in 1 2 3 4 5; do login_try $JT "$EMAIL_C" "WrongPass-$i-xxxx"; done
+login_try $JC "$EMAIL_C" "$FIXPW"
+can_reach $JC && ng "S-18 correct password refused while pair locked" || ok "S-18 correct password refused while pair locked"
+staff_login $JT "$ADMIN_EMAIL" "$ADMIN_PW"
+can_reach $JT && ok "S-19 another account still logs in (pair isolation)" || ng "S-19 another account still logs in"
+# Leave fixture C deactivated so later passes start tidy.
+staff_edit $JA "$CID" "T1 Staff C" "$EMAIL_C" "" 0 >/dev/null
+staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 0 >/dev/null
+
+result
+[ "$FAIL" = "0" ]

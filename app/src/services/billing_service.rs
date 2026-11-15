@@ -25,8 +25,8 @@ use crate::komoju::ProviderPayment;
 use crate::models::ordering::{OrderWithItems, Payment, PrintJob};
 use crate::models::tax::{TaxRounding, tax_from_inclusive};
 use crate::repositories::{
-    order_repository, payment_repository, print_job_repository, table_repository,
-    table_session_repository,
+    order_repository, payment_alert_repository, payment_repository, print_job_repository,
+    table_repository, table_session_repository,
 };
 
 /// A computed bill for one table session.
@@ -46,9 +46,27 @@ pub struct Bill {
     pub remaining: i64,
 }
 
-/// Computes the bill for a table session.
+/// Computes the bill for a table session. Once the bill
+/// has been requested, the totals come from the freeze
+/// snapshot written at request time (M6): later events
+/// (a cancel attempt, a status change, a menu edit) cannot
+/// move a bill the customer has already been shown.
+/// Sessions still open (or frozen before the snapshot
+/// existed) compute live from their orders.
 pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, AppError> {
+    let session = table_session_repository::find_by_id(pool, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let orders_meta = order_repository::list_for_table_session(pool, table_session_id).await?;
+    // D2: the items and options of every live order load in
+    // two ANY(…) queries, not one round trip per order and
+    // per item.
+    let live_ids: Vec<i64> = orders_meta
+        .iter()
+        .filter(|meta| meta.status != "cancelled")
+        .map(|meta| meta.id)
+        .collect();
+    let mut items_by_order = order_repository::list_items_for_orders(pool, &live_ids).await?;
     let mut orders: Vec<OrderWithItems> = Vec::new();
     let mut by_rate: BTreeMap<i32, i64> = BTreeMap::new();
     let mut total: i64 = 0;
@@ -56,9 +74,10 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
         if meta.status == "cancelled" {
             continue;
         }
-        let with_items = order_repository::find_with_items(pool, meta.id)
-            .await?
-            .ok_or(AppError::NotFound)?;
+        let with_items = OrderWithItems {
+            items: items_by_order.remove(&meta.id).unwrap_or_default(),
+            order: meta,
+        };
         for line in &with_items.items {
             *by_rate.entry(line.item.tax_rate).or_default() += line.item.line_total_yen;
         }
@@ -66,10 +85,21 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
         orders.push(with_items);
     }
     let rounding = TaxRounding::configured();
-    let tax_rows: Vec<(i32, i64, i64)> = by_rate
+    let live_tax_rows: Vec<(i32, i64, i64)> = by_rate
         .into_iter()
         .map(|(rate, subtotal)| (rate, subtotal, tax_from_inclusive(subtotal, rate, rounding)))
         .collect();
+    let (total, tax_rows) = match session.frozen_total_yen {
+        Some(frozen_total) => {
+            let frozen_rows: Vec<(i32, i64, i64)> = session
+                .frozen_tax_json
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .unwrap_or_else(|| live_tax_rows.clone());
+            (frozen_total, frozen_rows)
+        }
+        None => (total, live_tax_rows),
+    };
     let payments = payment_repository::list_for_session(pool, table_session_id).await?;
     let paid: i64 = payments
         .iter()
@@ -86,17 +116,31 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
     })
 }
 
-/// The customer's bill request: open → bill_requested (the
-/// freeze: ordering already refuses from this state).
+/// The bill request: open → bill_requested, freezing the
+/// total and tax rows in the same update (M6). Ordering
+/// already refuses from bill_requested; from here the
+/// frozen figures are the bill, whatever happens to the
+/// orders afterwards. A session with nothing to bill
+/// (no live orders) cannot be frozen.
 pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), AppError> {
-    let affected = sqlx::query(
-        "UPDATE table_sessions SET status = 'bill_requested'
-          WHERE id = $1 AND status = 'open'",
-    )
-    .bind(table_session_id)
-    .execute(pool)
-    .await?
-    .rows_affected();
+    let session = table_session_repository::find_by_id(pool, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if session.status != "open" {
+        return Err(AppError::Conflict(
+            "このお会計はすでに進行中か、終了しています。".to_string(),
+        ));
+    }
+    let bill = compute_bill(pool, table_session_id).await?;
+    if bill.orders.is_empty() {
+        return Err(AppError::Conflict(
+            "お会計できる注文がありません。".to_string(),
+        ));
+    }
+    let tax_json = serde_json::to_string(&bill.tax_rows).unwrap_or_else(|_| "[]".to_string());
+    let affected =
+        table_session_repository::freeze_bill(pool, table_session_id, bill.total, &tax_json)
+            .await?;
     if affected == 0 {
         return Err(AppError::Conflict(
             "このお会計はすでに進行中か、終了しています。".to_string(),
@@ -105,16 +149,11 @@ pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), Ap
     Ok(())
 }
 
-/// Staff unlock: bill_requested → open (ordering resumes).
+/// Staff unlock: bill_requested → open (ordering resumes);
+/// the freeze snapshot is cleared, so a later request
+/// re-freezes from the then-current orders.
 pub async fn unlock_bill(pool: &PgPool, table_session_id: i64) -> Result<(), AppError> {
-    let affected = sqlx::query(
-        "UPDATE table_sessions SET status = 'open'
-          WHERE id = $1 AND status = 'bill_requested'",
-    )
-    .bind(table_session_id)
-    .execute(pool)
-    .await?
-    .rows_affected();
+    let affected = table_session_repository::unlock_bill(pool, table_session_id).await?;
     if affected == 0 {
         return Err(AppError::Conflict(
             "Session is not in bill_requested state.".to_string(),
@@ -163,9 +202,77 @@ pub async fn apply_capture(
     let Some(payment) = payment else {
         return Err(AppError::NotFound);
     };
+    // Bind the sighting to this payment before applying
+    // anything (M14): the provider must echo OUR payment id
+    // as its external order number, and when both sides
+    // name a session they must agree. A mis-routed sighting
+    // (provider anomaly, replay against the wrong row) is
+    // refused and alerted, never applied blind. The payment
+    // itself is NOT failed — the money, if any, belongs to
+    // a different payment. The alert commits with this
+    // transaction before the refusal returns, following the
+    // M7 pattern below.
+    let bound = sighting.external_order_num.as_deref() == Some(payment.id.to_string().as_str())
+        && match (&sighting.session_id, &payment.komoju_session_id) {
+            (Some(reported), Some(known)) => reported == known,
+            _ => true,
+        };
+    if !bound {
+        tracing::error!(
+            payment_id,
+            sighting_id = %sighting.id,
+            "capture sighting does not belong to this payment; refusing"
+        );
+        payment_alert_repository::insert_alert_in_tx(
+            &mut tx,
+            payment.id,
+            "binding_mismatch",
+            &format!(
+                "Provider payment {} arrived for payment #{}, but its external order number or session does not match.",
+                sighting.id, payment.id
+            ),
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(AppError::Conflict(
+            "capture sighting does not belong to this payment".to_string(),
+        ));
+    }
     if payment.status == "captured" {
         tx.commit().await?;
         return Ok(CaptureOutcome::AlreadyCaptured);
+    }
+    if payment.status == "failed" {
+        // M1: a capture sighting against a payment the
+        // system already closed (staff cancel and the prepay
+        // sweeper both fail pendings). The provider may hold
+        // the customer's money, but applying the capture
+        // here would resurrect a dead payment and take money
+        // for an order that will never be fulfilled. Refuse
+        // loudly: the row stays failed where staff can see
+        // it, and the M7 alert (written and committed BEFORE
+        // this refusal returns, so the webhook only acks
+        // once the alert exists) puts the manual refund on
+        // the orders board.
+        payment_alert_repository::insert_alert_in_tx(
+            &mut tx,
+            payment_id,
+            "capture_on_failed_payment",
+            &format!(
+                "Capture of {} yen (provider payment {}) sighted for failed payment #{payment_id};                  if the provider took the money, refund it in the KOMOJU dashboard.",
+                sighting.total_yen, sighting.id
+            ),
+        )
+        .await?;
+        tx.commit().await?;
+        tracing::error!(
+            payment_id,
+            sighted_payment = sighting.id.as_str(),
+            "KOMOJU capture sighted for a failed payment; refusing to apply it"
+        );
+        return Err(AppError::Conflict(format!(
+            "capture sighted for failed payment {payment_id}; refused"
+        )));
     }
     if sighting.total_yen != payment.amount_yen {
         // Amount integrity: never close anything on a
@@ -179,6 +286,16 @@ pub async fn apply_capture(
         );
         payment_repository::set_status_in_tx(&mut tx, payment_id, "failed", Some(&sighting.id))
             .await?;
+        payment_alert_repository::insert_alert_in_tx(
+            &mut tx,
+            payment_id,
+            "amount_mismatch",
+            &format!(
+                "Capture amount mismatch on payment #{payment_id}: expected {} yen,                  the provider sighted {} yen (provider payment {}). The payment was failed;                  check it in the KOMOJU dashboard.",
+                payment.amount_yen, sighting.total_yen, sighting.id
+            ),
+        )
+        .await?;
         tx.commit().await?;
         return Err(AppError::Conflict(format!(
             "payment amount mismatch: expected {}, sighted {}",
@@ -197,6 +314,39 @@ pub async fn apply_capture(
                 .bind(order_id)
                 .fetch_optional(&mut *tx)
                 .await?;
+        if status.as_deref() == Some("cancelled") {
+            // M1: never take money for a cancelled order.
+            // Staff cancel fails the order's pendings in the
+            // same transaction, so this guard is the belt to
+            // that braces: a capture racing the cancel is
+            // refused here too. The capture mark above is
+            // rolled back; the payment is then failed and the
+            // M7 alert raised in a fresh transaction, so the
+            // refusal is durable before the webhook acks it.
+            tx.rollback().await?;
+            let mut tx = pool.begin().await?;
+            payment_repository::set_status_in_tx(&mut tx, payment_id, "failed", Some(&sighting.id))
+                .await?;
+            payment_alert_repository::insert_alert_in_tx(
+                &mut tx,
+                payment_id,
+                "capture_after_cancel",
+                &format!(
+                    "Capture of {} yen (provider payment {}) sighted for cancelled order                      #{order_id} (payment #{payment_id}); if the provider took the money,                      refund it in the KOMOJU dashboard.",
+                    sighting.total_yen, sighting.id
+                ),
+            )
+            .await?;
+            tx.commit().await?;
+            tracing::error!(
+                payment_id,
+                order_id,
+                "KOMOJU capture sighted for a cancelled order; refusing to apply it"
+            );
+            return Err(AppError::Conflict(format!(
+                "capture sighted for cancelled order {order_id}; refused"
+            )));
+        }
         if status.as_deref() == Some("awaiting_payment") {
             sqlx::query("UPDATE orders SET status = 'placed' WHERE id = $1")
                 .bind(order_id)
@@ -222,19 +372,18 @@ pub async fn apply_capture(
     }
 
     if let Some(session_id) = payment.table_session_id {
-        let bill_total: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(total_yen)::BIGINT, 0) FROM orders
-              WHERE table_session_id = $1 AND status <> 'cancelled'",
-        )
-        .bind(session_id)
-        .fetch_one(&mut *tx)
-        .await?;
+        // M4/M5: the session row is locked for the rest of
+        // the transaction, and the closure decision reads
+        // the FROZEN total (M6) — a capture and a counter
+        // payment can no longer interleave into an over- or
+        // under-close.
+        let locked = table_session_repository::find_by_id_in_tx(&mut tx, session_id).await?;
+        let bill_total: i64 = match locked.as_ref().and_then(|s| s.frozen_total_yen) {
+            Some(frozen) => frozen,
+            None => order_repository::total_for_session_in_tx(&mut tx, session_id).await?,
+        };
         let paid = payment_repository::captured_sum_in_tx(&mut tx, session_id).await?;
-        let session_status: Option<String> =
-            sqlx::query_scalar("SELECT status FROM table_sessions WHERE id = $1")
-                .bind(session_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let session_status: Option<String> = locked.map(|s| s.status);
         if bill_total > 0 && paid >= bill_total && session_status.as_deref() != Some("closed") {
             sqlx::query(
                 "UPDATE table_sessions SET status = 'closed', closed_at = now() WHERE id = $1",
@@ -257,65 +406,145 @@ pub async fn apply_capture(
     Ok(CaptureOutcome::Captured)
 }
 
-/// Records a counter payment (cash or external card) against
-/// a bill_requested session and closes it: the recorded
-/// amount is always the remaining balance, so a counter
-/// payment by construction completes the bill.
+/// The outcome of a settled counter attempt.
+pub struct CounterOutcome {
+    /// The recorded payment; None when the session closed
+    /// with nothing to record (a zero-yen bill, M8).
+    pub payment: Option<Payment>,
+    /// Whether the session closed (the receipt job was
+    /// queued in the same transaction). False while a phone
+    /// payment still reserves part of the bill (M3).
+    pub session_closed: bool,
+}
+
+/// Records a counter payment (cash or external card)
+/// against a bill_requested session.
+///
+/// Everything money-shaped is re-derived inside one
+/// transaction that locks the session row (M4/M5): the
+/// amount recorded is the part of the frozen bill that is
+/// neither captured nor reserved by a live phone payment
+/// (M3) — the counter can never collect money a pending
+/// payment already covers. The session closes in the same
+/// transaction when (and only when) nothing is left
+/// uncovered or reserved; a zero-yen bill closes with no
+/// payment row at all (M8).
 pub async fn record_counter_payment(
     pool: &PgPool,
     table_session_id: i64,
     method: &str,
     tendered_yen: Option<i64>,
-) -> Result<Payment, AppError> {
+) -> Result<CounterOutcome, AppError> {
     let session = table_session_repository::find_by_id(pool, table_session_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    if session.status != "bill_requested" {
+    match session.status.as_str() {
+        "bill_requested" => {}
+        "closed" => {
+            return Err(AppError::Conflict("Session is already closed.".to_string()));
+        }
+        _ => {
+            return Err(AppError::Conflict(
+                "Session is not awaiting payment.".to_string(),
+            ));
+        }
+    }
+    match method {
+        "cash" | "card_external" => {}
+        _ => return Err(AppError::Conflict("Unknown counter method.".to_string())),
+    }
+
+    let mut tx = pool.begin().await?;
+    let locked = table_session_repository::find_by_id_in_tx(&mut tx, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if locked.status != "bill_requested" {
         return Err(AppError::Conflict(
             "Session is not awaiting payment.".to_string(),
         ));
     }
-    let bill = compute_bill(pool, table_session_id).await?;
-    if bill.remaining <= 0 {
-        return Err(AppError::Conflict("Nothing remains to pay.".to_string()));
+    let total = match locked.frozen_total_yen {
+        Some(frozen) => frozen,
+        None => order_repository::total_for_session_in_tx(&mut tx, table_session_id).await?,
+    };
+    let paid = payment_repository::captured_sum_in_tx(&mut tx, table_session_id).await?;
+    let reserved = payment_repository::pending_sum_in_tx(&mut tx, table_session_id).await?;
+    let uncovered = (total - paid - reserved).max(0);
+
+    if uncovered == 0 {
+        if reserved > 0 {
+            return Err(AppError::Conflict(
+                "The rest of this bill is already being paid by phone; \
+                 wait for it to finish before taking money at the counter."
+                    .to_string(),
+            ));
+        }
+        // M8: a zero-yen bill closes explicitly, with no
+        // payment row (the receipt is the record).
+        table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
+        print_job_repository::insert_in_tx(
+            &mut tx,
+            None,
+            Some(table_session_id),
+            "counter",
+            "receipt",
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(CounterOutcome {
+            payment: None,
+            session_closed: true,
+        });
     }
+
     let (tendered, change) = match method {
         "cash" => {
             let tendered = tendered_yen
                 .ok_or_else(|| AppError::Conflict("Cash needs the tendered amount.".to_string()))?;
-            if tendered < bill.remaining {
+            if tendered < uncovered {
                 return Err(AppError::Conflict(format!(
                     "Tendered {tendered} is short of the {} due.",
-                    bill.remaining
+                    uncovered
                 )));
             }
-            (Some(tendered), Some(tendered - bill.remaining))
+            (Some(tendered), Some(tendered - uncovered))
         }
-        "card_external" => (None, Some(0)),
-        _ => return Err(AppError::Conflict("Unknown counter method.".to_string())),
+        _ => (None, Some(0)),
     };
-
-    let mut tx = pool.begin().await?;
     let payment_id = payment_repository::insert_captured_counter(
         &mut tx,
         table_session_id,
         method,
-        bill.remaining,
+        uncovered,
         tendered,
         change,
     )
     .await?;
-    sqlx::query("UPDATE table_sessions SET status = 'closed', closed_at = now() WHERE id = $1")
-        .bind(table_session_id)
-        .execute(&mut *tx)
+    // Close only when nothing is reserved any more: with a
+    // phone payment still in flight the session stays
+    // bill_requested and the capture closes it when it
+    // lands (or staff settle the rest if it never does).
+    let session_closed = reserved == 0;
+    if session_closed {
+        table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
+        print_job_repository::insert_in_tx(
+            &mut tx,
+            None,
+            Some(table_session_id),
+            "counter",
+            "receipt",
+        )
         .await?;
-    print_job_repository::insert_in_tx(&mut tx, None, Some(table_session_id), "counter", "receipt")
-        .await?;
+    }
     tx.commit().await?;
 
-    payment_repository::find(pool, payment_id)
+    let payment = payment_repository::find(pool, payment_id)
         .await?
-        .ok_or(AppError::NotFound)
+        .ok_or(AppError::NotFound)?;
+    Ok(CounterOutcome {
+        payment: Some(payment),
+        session_closed,
+    })
 }
 
 /// Renders a receipt job (Session 3's dispatch arm): the
@@ -375,8 +604,9 @@ pub async fn render_receipt_job(pool: &PgPool, job: &PrintJob) -> Result<Vec<u8>
         .iter()
         .any(|p| p.status == "captured" && p.method == "cash");
     let time = crate::views::jst_text(chrono::Utc::now());
+    let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
     Ok(crate::escpos::render_receipt(
-        &crate::config::CONFIG.shop_name,
+        &shop_name,
         &place,
         &time,
         &lines,
@@ -402,6 +632,16 @@ pub async fn cancel_stale_prepay(pool: &PgPool) -> Result<u64, AppError> {
     let mut cancelled = 0u64;
     for order_id in stale {
         let mut tx = pool.begin().await?;
+        // Payments first, then the order: the same lock
+        // order the capture path takes (payment row, then
+        // order row), so the two can never deadlock.
+        sqlx::query(
+            "UPDATE payments SET status = 'failed'
+              WHERE order_id = $1 AND status = 'pending'",
+        )
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await?;
         let affected = sqlx::query(
             "UPDATE orders SET status = 'cancelled'
               WHERE id = $1 AND status = 'awaiting_payment'",
@@ -411,16 +651,14 @@ pub async fn cancel_stale_prepay(pool: &PgPool) -> Result<u64, AppError> {
         .await?
         .rows_affected();
         if affected == 1 {
-            sqlx::query(
-                "UPDATE payments SET status = 'failed'
-                  WHERE order_id = $1 AND status = 'pending'",
-            )
-            .bind(order_id)
-            .execute(&mut *tx)
-            .await?;
             cancelled += 1;
+            tx.commit().await?;
+        } else {
+            // The order moved on (captured / cancelled by
+            // staff) while its payments were being failed;
+            // roll the fail back with everything else.
+            tx.rollback().await?;
         }
-        tx.commit().await?;
     }
     Ok(cancelled)
 }
@@ -435,6 +673,16 @@ pub async fn run_sweeper(pool: PgPool) {
             Err(e) => tracing::error!("prepay sweeper pass failed: {e}"),
         }
         tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+    }
+}
+
+/// True when the error is a Postgres unique violation
+/// (SQLSTATE 23505) — the signal that a payment start lost
+/// the race against the one-pending-per-order index.
+fn is_unique_violation(error: &AppError) -> bool {
+    match error {
+        AppError::Db(sqlx::Error::Database(db)) => db.code().is_some_and(|code| code == "23505"),
+        _ => false,
     }
 }
 
@@ -454,15 +702,83 @@ pub async fn start_komoju_payment(
     let client = crate::komoju::client().ok_or_else(|| {
         AppError::Conflict("オンライン決済は現在ご利用いただけません。".to_string())
     })?;
-    let mut conn = pool.acquire().await?;
-    let payment_id = payment_repository::insert_pending_komoju(
-        &mut conn,
-        table_session_id,
-        order_id,
-        amount_yen,
-    )
-    .await?;
-    drop(conn);
+    // M2: one order gets ONE live pending payment. A repeated
+    // start (double-tap, back-button, second tab) reuses the
+    // existing row and only refreshes its hosted session
+    // below, so the customer can never hold two payable
+    // sessions for one order. The partial unique index
+    // (migration 20261114000013) is the backstop when two
+    // starts race this lookup.
+    let existing = match order_id {
+        Some(oid) => payment_repository::find_pending_for_order(pool, oid).await?,
+        None => match table_session_id {
+            // M3, the session side: a live pending payment
+            // reserves its amount. A repeated start for the
+            // SAME amount reuses the pending row (only its
+            // hosted session is refreshed below); a start
+            // that would push reserved + new past the
+            // remaining balance is refused, so two live
+            // pendings can never cover the same yen twice.
+            Some(sid) => {
+                let pendings = payment_repository::live_pendings_for_session(pool, sid).await?;
+                match pendings.iter().find(|p| p.amount_yen == amount_yen) {
+                    Some(same) => Some(same.clone()),
+                    None => {
+                        let reserved: i64 = pendings.iter().map(|p| p.amount_yen).sum();
+                        if reserved > 0 {
+                            let bill = compute_bill(pool, sid).await?;
+                            if reserved + amount_yen > bill.remaining {
+                                return Err(AppError::Conflict(
+                                    "このお会計では、すでに別の支払いが進行中です。".to_string(),
+                                ));
+                            }
+                        }
+                        None
+                    }
+                }
+            }
+            None => None,
+        },
+    };
+    let payment_id = match existing {
+        Some(payment) => {
+            tracing::info!(
+                payment_id = payment.id,
+                order_id,
+                "reusing the live pending payment for a repeated payment start"
+            );
+            payment.id
+        }
+        None => {
+            let mut conn = pool.acquire().await?;
+            let inserted = payment_repository::insert_pending_komoju(
+                &mut conn,
+                table_session_id,
+                order_id,
+                amount_yen,
+            )
+            .await;
+            drop(conn);
+            match inserted {
+                Ok(id) => id,
+                Err(e) => {
+                    // Lost a start race against the unique
+                    // index: the winner's pending row exists
+                    // now, so reuse it instead of failing.
+                    let raced = match order_id {
+                        Some(oid) if is_unique_violation(&e) => {
+                            payment_repository::find_pending_for_order(pool, oid).await?
+                        }
+                        _ => None,
+                    };
+                    match raced {
+                        Some(payment) => payment.id,
+                        None => return Err(e),
+                    }
+                }
+            }
+        }
+    };
     let base = crate::config::CONFIG.public_base_url.trim_end_matches('/');
     let return_url = format!("{base}{return_path}?payment={payment_id}");
     let cancel_url = format!("{base}{cancel_path}");

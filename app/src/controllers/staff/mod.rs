@@ -13,7 +13,9 @@ pub mod orders;
 pub mod tables;
 
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
+use serde::Deserialize;
+use serde::de::Error as _;
 use sqlx::PgPool;
 use tower_sessions::Session;
 
@@ -23,6 +25,23 @@ use crate::repositories::audit_repository;
 /// Session key for the one-time table ordering URL shown after
 /// a table creation or token regeneration.
 const FLASH_TABLE_URL: &str = "flash_table_url";
+
+/// Deserialises an optional numeric query field: the list
+/// forms' "All" options submit an empty value, which must
+/// read as None (unset) — never as a parse failure that
+/// rejects the whole page with a 400. Real values parse
+/// exactly as serde's own i64 reading did.
+pub fn empty_as_none_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    match raw {
+        None => Ok(None),
+        Some(text) if text.trim().is_empty() => Ok(None),
+        Some(text) => text.parse::<i64>().map(Some).map_err(D::Error::custom),
+    }
+}
 
 /// Records one audit entry. A failure is logged, never fatal:
 /// the audited action has already been decided, and the audit
@@ -62,10 +81,31 @@ pub async fn take_flash_table_url(session: &Session) -> Option<String> {
 /// the log only.
 pub fn server_error(context: &str, err: &AppError) -> Response {
     tracing::error!("{context}: {err}");
-    (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+    error_response(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Something went wrong",
+        "The action could not be completed. Please try again; if it keeps happening, note the time and what you were doing.",
+    )
 }
 
-/// A plain 404 for a missing record.
+/// The styled 404 for a missing record (U12).
 pub fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, "Not Found").into_response()
+    error_response(
+        StatusCode::NOT_FOUND,
+        "Page not found",
+        "That page or record does not exist — it may have been removed, or the address is mistyped.",
+    )
+}
+
+/// Renders the staff surface's styled error page (U12):
+/// one template for the surface's misses and failures,
+/// replacing the bare-text bodies.
+fn error_response(status: StatusCode, heading: &str, message: &str) -> Response {
+    let mut response = crate::controllers::render(crate::views::staff::error::StaffErrorTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        heading: heading.to_string(),
+        message: message.to_string(),
+    });
+    *response.status_mut() = status;
+    response
 }

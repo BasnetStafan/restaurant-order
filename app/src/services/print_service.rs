@@ -82,12 +82,18 @@ fn backoff_seconds(attempt: i32) -> i64 {
     }
 }
 
-/// The place line for a ticket: the table for dine-in, the
-/// takeout marker otherwise (Session 4 adds the pickup
-/// number).
+/// The place line for a ticket: the table for dine-in; for
+/// takeout, the marker plus the pickup number (NEW-1 —
+/// the kitchen hands the bag over by that number, so it
+/// belongs on the ticket the kitchen works from).
 async fn place_label(pool: &WorkerPool, order: &crate::models::ordering::Order) -> String {
     if order.kind == "takeout" {
-        return "テイクアウト".to_string();
+        return match order.pickup_number.as_deref() {
+            Some(number) if !number.is_empty() => {
+                format!("テイクアウト 受付番号 {number}")
+            }
+            _ => "テイクアウト".to_string(),
+        };
     }
     let label = async {
         let session_id = order.table_session_id?;
@@ -108,7 +114,6 @@ async fn place_label(pool: &WorkerPool, order: &crate::models::ordering::Order) 
 
 /// Renders the bytes for one job.
 async fn render_job_bytes(pool: &WorkerPool, job: &PrintJob) -> Result<Vec<u8>, String> {
-    let settings = &*CONFIG;
     match job.kind.as_str() {
         "kitchen" | "reprint" => {
             let order_id = job.order_id.ok_or("job has no order")?;
@@ -118,8 +123,9 @@ async fn render_job_bytes(pool: &WorkerPool, job: &PrintJob) -> Result<Vec<u8>, 
                 .ok_or("order not found")?;
             let place = place_label(pool, &order.order).await;
             let time = crate::views::jst_text(order.order.created_at);
+            let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
             Ok(crate::escpos::render_kitchen_ticket(
-                &settings.shop_name,
+                &shop_name,
                 &place,
                 &time,
                 &order,

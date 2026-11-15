@@ -50,6 +50,8 @@ pub struct ItemListTemplate {
     pub category_options: Vec<SelectOption>,
     /// The items under the current filter, in menu order.
     pub rows: Vec<ItemRow>,
+    /// The list pager (Batch 5).
+    pub pager: crate::pagination::Pager,
 }
 
 /// The item create/edit form. Same one-struct contract as the

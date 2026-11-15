@@ -38,6 +38,7 @@ async fn render_list(
     page_error: Option<String>,
     form_label: String,
     errors: Vec<FieldError>,
+    rename_echo: Option<(i64, String)>,
 ) -> Response {
     let tables = match table_repository::list_tables(pool).await {
         Ok(tables) => tables,
@@ -46,6 +47,10 @@ async fn render_list(
     let rows = tables
         .into_iter()
         .map(|table| TableRow {
+            rename_value: match &rename_echo {
+                Some((echo_id, typed)) if *echo_id == table.id => typed.clone(),
+                _ => table.label.clone(),
+            },
             id: table.id,
             label: table.label,
             is_active: table.is_active,
@@ -82,7 +87,16 @@ pub async fn list(
     session: Session,
 ) -> Response {
     let flash_url = super::take_flash_table_url(&session).await;
-    render_list(&pool, &staff, flash_url, None, String::new(), Vec::new()).await
+    render_list(
+        &pool,
+        &staff,
+        flash_url,
+        None,
+        String::new(),
+        Vec::new(),
+        None,
+    )
+    .await
 }
 
 /// Creates one table and shows its one-time ordering URL.
@@ -107,7 +121,7 @@ pub async fn create(
             Redirect::to("/admin/tables").into_response()
         }
         Err(AppError::Validation(errors)) => {
-            render_list(&pool, &staff, None, None, form.label, errors).await
+            render_list(&pool, &staff, None, None, form.label, errors, None).await
         }
         Err(e) => super::server_error("table create failed", &e),
     }
@@ -148,6 +162,7 @@ pub async fn rename(
                 Some(message),
                 String::new(),
                 Vec::new(),
+                Some((id, form.label.clone())),
             )
             .await
         }

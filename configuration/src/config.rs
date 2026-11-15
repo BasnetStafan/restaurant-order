@@ -196,9 +196,11 @@ pub struct Config {
     /// Rows per page on the admin list screens.
     #[serde(default = "default_staff_per_page")]
     pub staff_per_page: i64,
-    /// Consumption-tax fraction handling: "floor" (切り捨て),
-    /// "round" (四捨五入) or "ceil" (切り上げ), applied once per
-    /// tax class to the class subtotal, never per line.
+    /// Consumption-tax fraction handling. RETAINED FOR
+    /// COMPATIBILITY ONLY: displayed tax figures are pinned
+    /// to the floor in code (M16, Basnet's OQ-1 ruling) and
+    /// this value is no longer read; it is still validated
+    /// so an existing config file keeps loading identically.
     #[serde(default = "default_tax_rounding")]
     pub tax_rounding: String,
     /// How long an admin session may sit idle before it
@@ -231,6 +233,17 @@ pub struct Config {
     /// the network until the operator lists an address.
     #[serde(default = "default_staff_allowed_ips")]
     pub staff_allowed_ips: Vec<String>,
+    /// Proxies whose `CF-Connecting-IP` header the staff IP
+    /// guard trusts (exact addresses or CIDR ranges, same
+    /// shape as `staff_allowed_ips`). Loopback peers are
+    /// always trusted — cloudflared runs on the same host in
+    /// the tunnel setup — so this list only names proxies on
+    /// OTHER hosts. Empty by default: a `CF-Connecting-IP`
+    /// header from anywhere else is ignored, because on the
+    /// in-shop LAN any client could otherwise forge it and
+    /// walk past the allowlist (audit S1).
+    #[serde(default)]
+    pub trusted_proxy_ips: Vec<String>,
 }
 
 /// Returns the default admin allowlist: this machine only.

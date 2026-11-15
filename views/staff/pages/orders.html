@@ -7,6 +7,32 @@
 <p class="form-error">{{ message }}</p>
 {% endif %}
 
+{% if !payment_alerts.is_empty() %}
+<section class="admin-section">
+  <h2 class="admin-h2">Payment problems</h2>
+  <p class="admin-note">A card capture arrived that could not be applied, so no money was taken for it here. The provider may still be holding the customer's money: open the payment in the KOMOJU dashboard, refund it there if the money was taken, then mark the alert resolved.</p>
+  <table class="admin-table">
+    <thead><tr><th>Alert</th><th>Payment</th><th>Problem</th><th>Detail</th><th>Since</th><th></th></tr></thead>
+    <tbody>
+      {% for alert in payment_alerts %}
+      <tr>
+        <td>#{{ alert.id }}</td>
+        <td>{{ alert.payment_text }}</td>
+        <td>{{ alert.reason_text }}</td>
+        <td>{{ alert.detail }}</td>
+        <td>{{ alert.time_text }}</td>
+        <td>
+          <form method="post" action="/admin/orders/payment-alerts/{{ alert.id }}/resolve" class="admin-inline-form"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+            <button type="submit" class="secondary-button">Mark resolved</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 {% if !failed_print_jobs.is_empty() %}
 <section class="admin-section">
   <h2 class="admin-h2">Printing problems</h2>
@@ -22,7 +48,7 @@
         <td class="num">{{ job.attempts }}</td>
         <td>{{ job.last_error }}</td>
         <td>
-          <form method="post" action="/admin/print-jobs/{{ job.id }}/reprint">
+          <form method="post" action="/admin/print-jobs/{{ job.id }}/reprint" class="admin-inline-form"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
             <button type="submit" class="secondary-button">Reprint</button>
           </form>
         </td>
@@ -44,7 +70,7 @@
         <td>{{ call.table_label }}</td>
         <td>{{ call.time_text }}</td>
         <td>
-          <form method="post" action="/admin/calls/{{ call.id }}/resolve">
+          <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
             <button type="submit" class="secondary-button">On my way</button>
           </form>
         </td>
@@ -67,9 +93,15 @@
     </select>
   </label>
   <label>Table
-    <select name="table_session">
+    <span class="admin-combobox" data-combobox>
+        <span class="admin-combobox-control">
+          <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the list"><span aria-hidden="true">▾</span></button>
+        </span>
+        <select name="table_session" data-combobox-select>
       {% for option in table_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
     </select>
+      </span>
   </label>
   <button type="submit" class="secondary-button">Filter</button>
 </form>
@@ -94,7 +126,7 @@
         {% if row.failed_jobs.is_empty() %}-{% else %}
         <span class="admin-badge">print failed</span>
         {% for job_id in row.failed_jobs %}
-        <form method="post" action="/admin/print-jobs/{{ job_id }}/reprint">
+        <form method="post" action="/admin/print-jobs/{{ job_id }}/reprint" class="admin-inline-form"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
           <button type="submit" class="secondary-button">Reprint #{{ job_id }}</button>
         </form>
         {% endfor %}
@@ -102,7 +134,7 @@
       </td>
       <td>
         {% if let Some((to, label)) = row.next %}
-        <form method="post" action="/admin/orders/{{ row.id }}/advance">
+        <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
           <input type="hidden" name="to" value="{{ to }}">
           <button type="submit" class="primary-button">{{ label }}</button>
         </form>
@@ -110,7 +142,7 @@
       </td>
       <td>
         {% if row.can_cancel %}
-        <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" onsubmit="return confirm('Cancel this order?')">
+        <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" onsubmit="return confirm('Cancel this order?')"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
           <input type="text" name="reason" placeholder="Reason">
           <button type="submit" class="secondary-button danger">Cancel</button>
         </form>
@@ -120,5 +152,12 @@
     {% endfor %}
   </tbody>
 </table>
+{% endif %}
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">Next →</a>{% endif %}
+</nav>
 {% endif %}
 {% endblock %}

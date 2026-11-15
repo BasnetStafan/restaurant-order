@@ -6,12 +6,13 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use sqlx::PgPool;
 use tower_sessions::Session;
 
-use super::{customer_chrome, is_en, pick_text};
+use super::{customer_chrome, error_response, is_en, pick_text};
 use crate::controllers::render;
+use crate::messages::{CUSTOMER_PAGE_NOT_FOUND_MESSAGE, CUSTOMER_SERVER_ERROR_MESSAGE};
 use crate::repositories::cms_repository;
 use crate::views::customer::info::InfoPageTemplate;
 
@@ -24,10 +25,20 @@ pub async fn info_page(
     let en = is_en(&session).await;
     let page = match cms_repository::find_published_page_by_slug(&pool, &slug).await {
         Ok(Some(page)) => page,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Ok(None) => {
+            return error_response(
+                CUSTOMER_PAGE_NOT_FOUND_MESSAGE.to_string(),
+                en,
+                StatusCode::NOT_FOUND,
+            );
+        }
         Err(error) => {
             tracing::error!("info page load failed: {error}");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            return error_response(
+                CUSTOMER_SERVER_ERROR_MESSAGE.to_string(),
+                en,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            );
         }
     };
     let body = pick_text(&page.body, page.body_en.as_deref(), en);

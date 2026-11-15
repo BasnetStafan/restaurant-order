@@ -1,0 +1,156 @@
+#!/bin/bash
+# CMS: shop profile, notices, info pages (workbook:
+# docs/WORKBOOK_CMS.md, checks C-01..C-16). The real shop
+# profile row is Basnet's data: this suite snapshots it,
+# exercises the edit form, and restores the snapshot
+# through the same form on exit (trap), whatever happens
+# in between.
+BASE=http://127.0.0.1:3200
+. "$(dirname "$0")/lib.sh"
+
+RUN=$(date +%Y%m%d-%H%M%S)
+JA=/tmp/t1_cms_admin.txt; JC=/tmp/t1_cms_cust.txt; JD=/tmp/t1_cms_dine.txt
+
+spost() { # jar url referrer-page [data args...]
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_cms_spage.html
+  local C=$(csrf /tmp/t1_cms_spage.html)
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_cms_sresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+}
+shop_save() { # name phone address hours
+  spost $JA /admin/content/shop /admin/content/shop \
+    --data-urlencode "shop_name=$1" --data-urlencode "phone=$2" \
+    --data-urlencode "address=$3" --data-urlencode "opening_hours=$4" >/dev/null
+}
+notice_create() { # title body order published(1|"")
+  local ARGS=(--data-urlencode "title=$1" --data-urlencode "body=$2" --data-urlencode "title_en=$1 EN" --data-urlencode "body_en=$2 EN" --data-urlencode "display_order=$3")
+  [ "$4" = "1" ] && ARGS+=(--data-urlencode "is_published=1")
+  spost $JA /admin/content/notices /admin/content/notices/new "${ARGS[@]}" >/dev/null
+}
+notice_edit() { # id title body order published(1|"")
+  local ARGS=(--data-urlencode "title=$2" --data-urlencode "body=$3" --data-urlencode "title_en=$2 EN" --data-urlencode "body_en=$3 EN" --data-urlencode "display_order=$4")
+  [ "$5" = "1" ] && ARGS+=(--data-urlencode "is_published=1")
+  spost $JA "/admin/content/notices/$1" "/admin/content/notices/$1/edit" "${ARGS[@]}" >/dev/null
+}
+
+admin_login $JA
+P_ID=$(db1 "SELECT id FROM shop_profile ORDER BY id DESC LIMIT 1")
+P_NAME=$(db1 "SELECT shop_name FROM shop_profile WHERE id = $P_ID")
+P_PHONE=$(db1 "SELECT coalesce(phone,'') FROM shop_profile WHERE id = $P_ID")
+P_ADDR=$(db1 "SELECT coalesce(address,'') FROM shop_profile WHERE id = $P_ID")
+P_HOURS=$(db1 "SELECT coalesce(opening_hours,'') FROM shop_profile WHERE id = $P_ID")
+restore_profile() {
+  [ -n "$P_ID" ] && shop_save "$P_NAME" "$P_PHONE" "$P_ADDR" "$P_HOURS"
+}
+trap restore_profile EXIT
+[ -n "$P_ID" ] && ok "setup profile snapshot taken (row $P_ID)" || ng "setup profile snapshot taken"
+
+echo "== C-01/C-02: the database profile is what customers see"
+curl -s $BASE/ -o /tmp/t1_cms_home.html
+grep -q "$P_NAME" /tmp/t1_cms_home.html \
+  && ok "C-01 the stored profile name is shown, not the config fallback" || ng "C-01 stored profile name shown"
+shop_save "T1 Bistro $RUN" "03-0000-0000" "T1 Address $RUN" "T1 Hours $RUN"
+curl -s $BASE/ -o /tmp/t1_cms_home.html
+curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+if grep -q "T1 Bistro $RUN" /tmp/t1_cms_home.html && grep -q "T1 Bistro $RUN" /tmp/t1_cms_to.html; then
+  ok "C-02 saved profile shows on customer pages at once"
+else ng "C-02 saved profile shows on customer pages"; fi
+
+echo "== C-03..C-06/C-13/C-16: notices on both menus"
+TOKEN=$(create_table $JA "T1CMS-$RUN")
+curl -s -c $JD -o /dev/null $BASE/t/$TOKEN
+notice_create "T1 Notice Alpha $RUN" "Alpha body $RUN" 2 1
+notice_create "T1 Notice Beta $RUN" "Beta body $RUN" 1 1
+curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JD $BASE/menu -o /tmp/t1_cms_menu.html
+if grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_to.html && grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_menu.html; then
+  ok "C-03 a published notice appears on both menus"
+else ng "C-03 published notice on both menus"; fi
+P1=$(grep -bo "T1 Notice Alpha $RUN" /tmp/t1_cms_to.html | head -1 | cut -d: -f1)
+P2=$(grep -bo "T1 Notice Beta $RUN" /tmp/t1_cms_to.html | head -1 | cut -d: -f1)
+if [ -n "$P1" ] && [ -n "$P2" ] && [ "$P2" -lt "$P1" ]; then
+  ok "C-16 notices render in display_order (Beta order 1 before Alpha order 2)"
+else ng "C-16 notices render in display_order"; fi
+curl -s -c $JC $BASE/takeout -o /dev/null
+curl -s -b $JC $BASE/takeout -o /tmp/t1_cms_page.html
+C=$(csrf /tmp/t1_cms_page.html)
+curl -s -b $JC -c $JC -o /dev/null -X POST $BASE/takeout/lang --data-urlencode "lang=en" --data-urlencode "$CTF=$C"
+curl -s -b $JC $BASE/takeout -o /tmp/t1_cms_to_en.html
+grep -q "T1 Notice Alpha $RUN EN" /tmp/t1_cms_to_en.html \
+  && ok "C-04 EN mode shows the notice's English title" || ng "C-04 EN notice title"
+NID1=$(db1 "SELECT id FROM notices WHERE title = 'T1 Notice Alpha $RUN' ORDER BY id DESC LIMIT 1")
+notice_edit "$NID1" "T1 Notice Alpha $RUN" "Alpha body $RUN" 2 ""
+curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JD $BASE/menu -o /tmp/t1_cms_menu.html
+if ! grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_to.html && ! grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_menu.html; then
+  ok "C-05 unpublishing removes the notice from both menus"
+else ng "C-05 unpublishing removes the notice"; fi
+notice_create "T1 Notice Hidden $RUN" "Hidden body $RUN" 0 ""
+curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JD $BASE/menu -o /tmp/t1_cms_menu.html
+if ! grep -q "T1 Notice Hidden $RUN" /tmp/t1_cms_to.html && ! grep -q "T1 Notice Hidden $RUN" /tmp/t1_cms_menu.html; then
+  ok "C-06 a never-published notice appears on neither menu"
+else ng "C-06 unpublished notice hidden"; fi
+notice_edit "$NID1" "T1 Notice Alpha $RUN" "Alpha body $RUN" 2 1
+curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_to.html && ok "setup notice republished for the delete check" || ng "setup notice republished"
+for T in "T1 Notice Alpha $RUN" "T1 Notice Beta $RUN" "T1 Notice Hidden $RUN"; do
+  NIDX=$(db1 "SELECT id FROM notices WHERE title = '$T' ORDER BY id DESC LIMIT 1")
+  [ -n "$NIDX" ] && spost $JA "/admin/content/notices/$NIDX/delete" "/admin/content/notices" >/dev/null
+done
+curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JA $BASE/admin/content/notices -o /tmp/t1_cms_list.html
+if ! grep -q "T1 Notice" /tmp/t1_cms_to.html && ! grep -q "T1 Notice" /tmp/t1_cms_list.html; then
+  ok "C-13 deleted notices are gone from the menus and the staff list"
+else ng "C-13 deleted notices gone"; fi
+
+echo "== C-07..C-12: info pages as plain text, linked from the chrome"
+SLUG="t1-page-$RUN"
+spost $JA /admin/content/pages /admin/content/pages/new \
+  --data-urlencode "slug=$SLUG" --data-urlencode "title=T1 Page $RUN" --data-urlencode "title_en=T1 Page $RUN" \
+  --data-urlencode "body=Line one $RUN
+<script>alert(1)</script>" --data-urlencode "body_en=Line one EN" --data-urlencode "is_published=1" >/dev/null
+CODE=$(curl -s -o /tmp/t1_cms_info.html -w '%{http_code}' $BASE/info/$SLUG)
+if [ "$CODE" = "200" ] && grep -q "Line one $RUN" /tmp/t1_cms_info.html; then
+  ok "C-07 published page serves at /info/{slug} with its body"
+else ng "C-07 published info page (code $CODE)"; fi
+if ! grep -q '<script>alert(1)</script>' /tmp/t1_cms_info.html && grep -Eq '&(lt|#60);script' /tmp/t1_cms_info.html; then
+  ok "C-08 markup in the body is shown as text, not interpreted"
+else ng "C-08 body markup escaped"; fi
+curl -s $BASE/ -o /tmp/t1_cms_home.html
+grep -q "href=\"/info/$SLUG\"" /tmp/t1_cms_home.html \
+  && ok "C-09 the published page is linked from the customer chrome" || ng "C-09 page linked from chrome"
+PGID=$(db1 "SELECT id FROM content_pages WHERE slug = '$SLUG' ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/content/pages/$PGID" "/admin/content/pages/$PGID/edit" \
+  --data-urlencode "slug=$SLUG" --data-urlencode "title=T1 Page $RUN" --data-urlencode "title_en=T1 Page $RUN" \
+  --data-urlencode "body=Line one $RUN" --data-urlencode "body_en=Line one EN" >/dev/null
+CODE=$(curl -s -o /dev/null -w '%{http_code}' $BASE/info/$SLUG)
+[ "$CODE" = "404" ] && ok "C-10 unpublished page answers 404" || ng "C-10 unpublished page 404 (got $CODE)"
+spost $JA "/admin/content/pages/$PGID" "/admin/content/pages/$PGID/edit" \
+  --data-urlencode "slug=$SLUG" --data-urlencode "title=T1 Page $RUN" --data-urlencode "title_en=T1 Page $RUN" \
+  --data-urlencode "body=Edited body $RUN" --data-urlencode "body_en=Edited body EN" --data-urlencode "is_published=1" >/dev/null
+CODE=$(curl -s -o /tmp/t1_cms_info.html -w '%{http_code}' $BASE/info/$SLUG)
+if [ "$CODE" = "200" ] && grep -q "Edited body $RUN" /tmp/t1_cms_info.html; then
+  ok "C-11 edited and republished body is what serves"
+else ng "C-11 edited body serves (code $CODE)"; fi
+spost $JA "/admin/content/pages/$PGID/delete" "/admin/content/pages" >/dev/null
+CODE=$(curl -s -o /dev/null -w '%{http_code}' $BASE/info/$SLUG)
+CODE2=$(curl -s -o /dev/null -w '%{http_code}' $BASE/info/t1-never-$RUN)
+if [ "$CODE" = "404" ] && [ "$CODE2" = "404" ] && [ "$(db1 "SELECT count(*) FROM content_pages WHERE id = $PGID")" = "0" ]; then
+  ok "C-12 deleted page is gone; unknown slugs also 404"
+else ng "C-12 deleted page gone (codes $CODE/$CODE2)"; fi
+
+echo "== C-14/C-15: guests cannot write; staff writes are audited"
+JG=/tmp/t1_cms_guest.txt
+curl -s -c $JG $BASE/admin -o /tmp/t1_cms_login.html
+C=$(csrf /tmp/t1_cms_login.html)
+curl -s -b $JG -c $JG -o /dev/null -X POST $BASE/admin/content/shop \
+  --data-urlencode "shop_name=T1 Hijack $RUN" --data-urlencode "phone=x" \
+  --data-urlencode "address=x" --data-urlencode "opening_hours=x" --data-urlencode "$CTF=$C"
+[ "$(db1 "SELECT shop_name FROM shop_profile WHERE id = $P_ID")" = "T1 Bistro $RUN" ] \
+  && ok "C-14 a signed-out POST changes nothing" || ng "C-14 signed-out POST refused"
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action IN ('shop_profile.update','notice.create','notice.update','notice.delete','content_page.create','content_page.update','content_page.delete') AND created_at > now() - interval '30 minutes'")" -ge 3 ] \
+  && ok "C-15 content actions are audited" || ng "C-15 content actions are audited"
+
+result
+[ "$FAIL" = "0" ]

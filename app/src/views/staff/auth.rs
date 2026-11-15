@@ -13,4 +13,6 @@ pub struct LoginTemplate {
     /// or was throttled. The wording comes from messages.rs via
     /// the controller; the query string only names the case.
     pub error: Option<String>,
+    /// The email to prefill (the failed attempt's, U19).
+    pub email: String,
 }

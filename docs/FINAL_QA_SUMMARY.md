@@ -7,9 +7,11 @@
 - **Safety:** pre-QA `pg_dump` restore-proven before testing
   (`restaurant_order-preQA-20261114.dump`; scratch restore matched staff,
   orders, items, table sessions exactly); a second dump preceded the fix
-  loop. No commits made — HEAD remains `227424b`; everything awaits
-  Basnet's review (140 uncommitted paths at handover, including `docs/qa/` and
-  `tools/qa/` untracked).
+  loop. No commits were made during the QA programme itself; the whole
+  body (this summary included) was afterwards committed at Basnet's
+  direction as `eca5d7d` on 2026-11-14. *(Header refreshed in Stage 3,
+  2026-11-15: the original handover line here named a pre-commit HEAD
+  and an uncommitted-path count that no longer describe the tree.)*
 - **Final gate:** `scripts/check.sh` → **ALL CHECKS PASSED** (fmt, clippy,
   39 unit tests incl. 2 new, cargo audit — one pre-existing allowed
   warning). App healthy on :3200 at handover.
@@ -102,8 +104,9 @@ heart UI, zero class residue, order flow intact, gate green).
 3. P3 observations documented, not fixed: CF-Connecting-IP trusted
    unconditionally (mitigated by loopback bind); no absolute session
    lifetime cap; one `document.write` in admin.js (own escaped markup).
-4. `tools/qa/` should be gitignored before commit (node_modules,
-   browser libs); `docs/qa/evidence/` is the keep-worthy part.
+4. ~~`tools/qa/` should be gitignored before commit~~ — DONE:
+   `tools/qa/` is gitignored (it holds a live session state file);
+   `docs/qa/evidence/` was committed with the body.
 5. Login throttles are in-memory and shared from 127.0.0.1 behind the
    tunnel — expected dev behaviour; revisit if the tunnel becomes the
    production ingress (the lookup throttle already keys on phone + IP).

@@ -35,6 +35,9 @@
   </form>
   {% endif %}
 </div>
+{% if groups.is_empty() %}
+<p class="empty-state">{{ t.menu_empty }}</p>
+{% endif %}
 {% for group in groups %}
 <section class="menu-category" id="cat-{{ group.id }}" data-menu-section>
   <h2>{{ group.name }}</h2>

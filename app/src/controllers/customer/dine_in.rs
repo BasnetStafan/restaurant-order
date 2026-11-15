@@ -18,7 +18,9 @@ use super::{
     table_context, take_flash_message, tax_summary_rows,
 };
 use crate::controllers::render;
-use crate::customer_text::{UiText, display_description, display_name, status_label, texts};
+use crate::customer_text::{
+    UiText, display_description, display_name, localize_message, status_label, texts,
+};
 use crate::error::AppError;
 use crate::image_paths;
 use crate::messages::{CUSTOMER_NO_TABLE_SESSION_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE};
@@ -52,10 +54,10 @@ pub async fn entry(
                     .await;
                 Redirect::to("/menu").into_response()
             }
-            Err(e) => server_error("table session open failed", &e),
+            Err(e) => server_error("table session open failed", &e, false),
         },
-        Err(AppError::Conflict(message)) => error_page(message),
-        Err(e) => server_error("table resolution failed", &e),
+        Err(AppError::Conflict(message)) => error_page(message, is_en(&session).await),
+        Err(e) => server_error("table resolution failed", &e, false),
     }
 }
 
@@ -80,8 +82,11 @@ async fn require_context(pool: &PgPool, session: &Session) -> Option<TableContex
 }
 
 /// The refusal response for a phone with no table binding.
-fn no_context_response() -> Response {
-    error_page(CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string())
+async fn no_context_response(session: &Session) -> Response {
+    error_page(
+        CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
+        is_en(session).await,
+    )
 }
 
 /// The shared cart's lines and totals for the layout badge
@@ -150,7 +155,7 @@ async fn add_answer(
 ) -> Response {
     let lines = match cart_lines(pool, ctx).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("cart load failed", &e),
+        Err(e) => return server_error("cart load failed", &e, en),
     };
     let (count, total) = cart_totals(&lines);
     let t = texts(en);
@@ -161,6 +166,7 @@ async fn add_answer(
             _ => String::new(),
         };
         body.push_str(&fragment(CartToastTemplate {
+            close_label: t.close_label.to_string(),
             message: t.added_to_cart.replace("{}", &name),
         }));
     }
@@ -176,26 +182,26 @@ async fn add_answer(
 /// sold-out items shown but not orderable.
 pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     let en = is_en(&session).await;
     let categories = match menu_repository::list_categories(&pool).await {
         Ok(categories) => categories,
-        Err(e) => return server_error("menu category load failed", &e),
+        Err(e) => return server_error("menu category load failed", &e, en),
     };
     let items = match menu_repository::list_active_items(&pool).await {
         Ok(items) => items,
-        Err(e) => return server_error("menu item load failed", &e),
+        Err(e) => return server_error("menu item load failed", &e, en),
     };
     let lines = match cart_lines(&pool, &ctx).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("cart load failed", &e),
+        Err(e) => return server_error("cart load failed", &e, en),
     };
     let (cart_count, cart_total) = cart_totals(&lines);
     let t = texts(en);
     let option_item_ids = match options_repository::item_ids_with_options(&pool).await {
         Ok(ids) => ids,
-        Err(e) => return server_error("menu option index load failed", &e),
+        Err(e) => return server_error("menu option index load failed", &e, en),
     };
 
     let mut groups: Vec<MenuGroup> = Vec::new();
@@ -216,25 +222,16 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
 
     // The recently-ordered rail: this sitting's own rounds,
     // newest items first, only items still on the menu.
+    // One query (D7) brings the session's ordered item IDs
+    // in rail order; the menu list filters and names them.
     let mut recent_orders: Vec<RecentOrderView> = Vec::new();
-    if let Ok(orders) = order_repository::list_for_table_session(&pool, ctx.table_session.id).await
-    {
-        for order in orders.iter().rev() {
-            if let Ok(order_lines) = order_repository::list_items(&pool, order.id).await {
-                for line in &order_lines {
-                    let Some(item_id) = line.item.item_id else {
-                        continue;
-                    };
-                    if recent_orders.iter().any(|r| r.id == item_id) {
-                        continue;
-                    }
-                    if let Some(item) = items.iter().find(|i| i.id == item_id) {
-                        recent_orders.push(RecentOrderView {
-                            id: item_id,
-                            name: display_name(&item.name, &item.name_en, en).to_string(),
-                        });
-                    }
-                }
+    if let Ok(item_ids) = order_repository::recent_item_ids(&pool, ctx.table_session.id).await {
+        for item_id in item_ids {
+            if let Some(item) = items.iter().find(|i| i.id == item_id) {
+                recent_orders.push(RecentOrderView {
+                    id: item_id,
+                    name: display_name(&item.name, &item.name_en, en).to_string(),
+                });
             }
         }
     }
@@ -268,19 +265,25 @@ async fn render_item(
     item_id: i64,
     en: bool,
     error: Option<String>,
+    echo: Option<super::ItemEcho>,
 ) -> Response {
     let item = match menu_repository::find_item(pool, item_id).await {
         Ok(Some(item)) if item.is_active => item,
-        Ok(_) => return error_page(crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string()),
-        Err(e) => return server_error("item load failed", &e),
+        Ok(_) => {
+            return error_page(
+                crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
+                en,
+            );
+        }
+        Err(e) => return server_error("item load failed", &e, en),
     };
     let groups = match options_repository::list_for_item(pool, item_id, true).await {
         Ok(groups) => groups,
-        Err(e) => return server_error("item options load failed", &e),
+        Err(e) => return server_error("item options load failed", &e, en),
     };
     let lines = match cart_lines(pool, ctx).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("cart load failed", &e),
+        Err(e) => return server_error("cart load failed", &e, en),
     };
     let (cart_count, cart_total) = cart_totals(&lines);
     let option_groups = groups
@@ -303,7 +306,23 @@ async fn render_item(
                     } else {
                         String::new()
                     },
-                    checked: idx == 0,
+                    checked: {
+                        // The echo of a refused add keeps
+                        // the customer's choice (U8); a
+                        // group the echo does not cover
+                        // falls back to its first value.
+                        let chosen_here: Vec<i64> = group
+                            .values
+                            .iter()
+                            .map(|v| v.id)
+                            .filter(|id| echo.as_ref().is_some_and(|e| e.chosen.contains(id)))
+                            .collect();
+                        if chosen_here.is_empty() {
+                            idx == 0
+                        } else {
+                            chosen_here.contains(&value.id)
+                        }
+                    },
                 })
                 .collect(),
         })
@@ -333,7 +352,9 @@ async fn render_item(
         price_text: display_price(item.price_yen),
         sold_out: item.is_sold_out,
         option_groups,
-        error,
+        quantity_value: echo.as_ref().map(|e| e.quantity).unwrap_or(1),
+        note_value: echo.as_ref().map(|e| e.note.clone()).unwrap_or_default(),
+        error: error.map(|message| localize_message(&message, en)),
         image_src: match &item.image_path {
             Some(path) => image_paths::medium_path(path),
             None => "/assets/images/no-image.svg".to_string(),
@@ -358,10 +379,10 @@ pub async fn item_page(
     Path(item_id): Path<i64>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     let en = is_en(&session).await;
-    render_item(&pool, &ctx, item_id, en, None).await
+    render_item(&pool, &ctx, item_id, en, None, None).await
 }
 
 /// Adds one item (with its chosen options) to the shared
@@ -375,25 +396,9 @@ pub async fn add_to_cart(
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     let en = is_en(&session).await;
-    if ctx.table_session.status != "open" {
-        if is_hx(&headers) {
-            return fragment(CartToastTemplate {
-                message: CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
-            })
-            .into_response();
-        }
-        return render_item(
-            &pool,
-            &ctx,
-            item_id,
-            en,
-            Some(CUSTOMER_SESSION_FROZEN_MESSAGE.to_string()),
-        )
-        .await;
-    }
     // A non-numeric quantity is a validation error, never a
     // silent 1: parsing to 0 drops into the service's range
     // check, which answers with the standard quantity
@@ -408,6 +413,30 @@ pub async fn add_to_cart(
         .filter_map(|(_, value)| value.parse().ok())
         .collect();
     let note = form.get("note").map(String::as_str);
+    // The echo a refused add hands back to the page (U8).
+    let echo = super::ItemEcho {
+        quantity,
+        note: note.unwrap_or_default().to_string(),
+        chosen: chosen.clone(),
+    };
+    if ctx.table_session.status != "open" {
+        if is_hx(&headers) {
+            return fragment(CartToastTemplate {
+                close_label: texts(en).close_label.to_string(),
+                message: localize_message(CUSTOMER_SESSION_FROZEN_MESSAGE, en).to_string(),
+            })
+            .into_response();
+        }
+        return render_item(
+            &pool,
+            &ctx,
+            item_id,
+            en,
+            Some(CUSTOMER_SESSION_FROZEN_MESSAGE.to_string()),
+            Some(echo),
+        )
+        .await;
+    }
     let prev_count = cart_lines(&pool, &ctx)
         .await
         .map(|lines| cart_totals(&lines).0)
@@ -438,10 +467,10 @@ pub async fn add_to_cart(
             if is_hx(&headers) {
                 add_answer(&pool, &ctx, en, item_id, prev_count, false).await
             } else {
-                render_item(&pool, &ctx, item_id, en, Some(message)).await
+                render_item(&pool, &ctx, item_id, en, Some(message), Some(echo)).await
             }
         }
-        Err(e) => server_error("add to cart failed", &e),
+        Err(e) => server_error("add to cart failed", &e, en),
     }
 }
 
@@ -455,7 +484,7 @@ async fn render_cart(
 ) -> Response {
     let lines = match cart_lines(pool, ctx).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("cart load failed", &e),
+        Err(e) => return server_error("cart load failed", &e, en),
     };
     let (cart_count, total) = cart_totals(&lines);
     let views = lines
@@ -486,16 +515,16 @@ async fn render_cart(
         lines: views,
         total_text: display_price(total),
         tax_rows: tax_summary_rows(&lines),
-        error,
+        error: error.map(|message| localize_message(&message, en)),
         frozen,
-        frozen_message: CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
+        frozen_message: localize_message(CUSTOMER_SESSION_FROZEN_MESSAGE, en),
     })
 }
 
 /// The shared cart page.
 pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     let en = is_en(&session).await;
     render_cart(&pool, &ctx, en, None).await
@@ -518,7 +547,7 @@ pub async fn update_line(
     Form(form): Form<LineQuantityForm>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     if ctx.table_session.status != "open" {
         let en = is_en(&session).await;
@@ -539,7 +568,7 @@ pub async fn update_line(
     .await
     {
         Ok(()) => Redirect::to("/cart").into_response(),
-        Err(e) => server_error("cart update failed", &e),
+        Err(e) => server_error("cart update failed", &e, is_en(&session).await),
     }
 }
 
@@ -548,7 +577,7 @@ pub async fn update_line(
 /// lands on the history page with a confirmation banner.
 pub async fn place_order(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     match ordering_service::place_dine_in_order(&pool, ctx.table_session.id).await {
         Ok(order_id) => Redirect::to(&format!("/orders?placed={order_id}")).into_response(),
@@ -556,7 +585,7 @@ pub async fn place_order(State(pool): State<PgPool>, session: Session) -> Respon
             let en = is_en(&session).await;
             render_cart(&pool, &ctx, en, Some(message)).await
         }
-        Err(e) => server_error("order placement failed", &e),
+        Err(e) => server_error("order placement failed", &e, is_en(&session).await),
     }
 }
 
@@ -576,28 +605,33 @@ pub async fn orders_page(
     Query(query): Query<OrdersQuery>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     let en = is_en(&session).await;
     let orders = match order_repository::list_for_table_session(&pool, ctx.table_session.id).await {
         Ok(orders) => orders,
-        Err(e) => return server_error("order history load failed", &e),
+        Err(e) => return server_error("order history load failed", &e, en),
     };
     let lines = match cart_lines(&pool, &ctx).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("cart load failed", &e),
+        Err(e) => return server_error("cart load failed", &e, en),
     };
     let (cart_count, _) = cart_totals(&lines);
+    // Every round's lines in one batch load (D9; was one
+    // list_items per order).
+    let order_ids: Vec<i64> = orders.iter().map(|order| order.id).collect();
+    let mut items_by_order = match order_repository::list_items_for_orders(&pool, &order_ids).await
+    {
+        Ok(map) => map,
+        Err(e) => return server_error("order lines load failed", &e, en),
+    };
     let mut rounds: Vec<RoundView> = Vec::new();
     let mut grand_total: i64 = 0;
     for order in &orders {
         if order.status != "cancelled" {
             grand_total += order.total_yen;
         }
-        let items = match order_repository::list_items(&pool, order.id).await {
-            Ok(items) => items,
-            Err(e) => return server_error("order lines load failed", &e),
-        };
+        let items = items_by_order.remove(&order.id).unwrap_or_default();
         rounds.push(RoundView {
             id: order.id,
             status_label: status_label(&order.status, en).to_string(),
@@ -639,13 +673,13 @@ pub async fn orders_page(
 
 /// A plain 500 for customer-surface failures: details to the
 /// log only.
-fn server_error(context: &str, err: &AppError) -> Response {
+fn server_error(context: &str, err: &AppError, en: bool) -> Response {
     tracing::error!("{context}: {err}");
-    (
+    super::error_response(
+        crate::messages::CUSTOMER_SERVER_ERROR_MESSAGE.to_string(),
+        en,
         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-        "Internal Server Error",
     )
-        .into_response()
 }
 
 /// POST /orders/{id}/reorder - order-again: puts one past
@@ -658,7 +692,7 @@ pub async fn reorder(
     Path(order_id): Path<i64>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     let order = match order_repository::find(&pool, order_id).await {
         Ok(Some(order))
@@ -669,13 +703,16 @@ pub async fn reorder(
             order
         }
         Ok(_) => {
-            return error_page(crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string());
+            return error_page(
+                crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
+                is_en(&session).await,
+            );
         }
-        Err(e) => return server_error("reorder load failed", &e),
+        Err(e) => return server_error("reorder load failed", &e, is_en(&session).await),
     };
     let lines = match order_repository::list_items(&pool, order.id).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("reorder lines load failed", &e),
+        Err(e) => return server_error("reorder lines load failed", &e, is_en(&session).await),
     };
     match reorder_lines(
         &pool,
@@ -690,7 +727,7 @@ pub async fn reorder(
             "/orders?reorder=added"
         })
         .into_response(),
-        Err(e) => server_error("reorder failed", &e),
+        Err(e) => server_error("reorder failed", &e, is_en(&session).await),
     }
 }
 
@@ -699,10 +736,10 @@ pub async fn reorder(
 /// until a staff member resolves it.
 pub async fn call_staff(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response();
+        return no_context_response(&session).await;
     };
     match staff_call_repository::open_call(&pool, ctx.table_session.id).await {
         Ok(_) => Redirect::to("/menu").into_response(),
-        Err(e) => server_error("staff call failed", &e),
+        Err(e) => server_error("staff call failed", &e, is_en(&session).await),
     }
 }

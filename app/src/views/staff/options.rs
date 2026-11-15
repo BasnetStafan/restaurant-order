@@ -88,6 +88,15 @@ pub struct OptionGroupEditTemplate {
     pub delete_action: Option<String>,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// Add-value form echo: the name as typed (U8 — a
+    /// refused add re-renders with the typing intact).
+    pub value_name: String,
+    /// Add-value form echo: the English name as typed.
+    pub value_name_en: String,
+    /// Add-value form echo: the price delta as typed.
+    pub value_price_delta: String,
+    /// Add-value form echo: the display order as typed.
+    pub value_display_order: String,
 }
 
 /// One attached group on an item's options page.

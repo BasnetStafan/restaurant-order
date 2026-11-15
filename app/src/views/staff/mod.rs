@@ -11,6 +11,7 @@ pub mod billing;
 pub mod categories;
 pub mod content;
 pub mod dashboard;
+pub mod error;
 pub mod items;
 pub mod options;
 pub mod orders;

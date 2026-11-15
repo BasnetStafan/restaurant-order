@@ -67,6 +67,10 @@ pub struct TakeoutItemTemplate {
     pub groups: Vec<crate::views::customer::dinein::OptionGroupView>,
     /// A refusal message from a failed add.
     pub error: Option<String>,
+    /// Quantity input value (1, or the echo of a refused add).
+    pub quantity_value: i32,
+    /// Note input value (blank, or the echo of a refused add).
+    pub note_value: String,
     /// Detail image: the medium derivative, or the
     /// no-image asset when unset.
     pub image_src: String,
@@ -109,6 +113,10 @@ pub struct TakeoutCartTemplate {
     pub name_value: String,
     /// Phone field echo after a refused checkout.
     pub phone_value: String,
+    /// The payment method radio to pre-select: the one the
+    /// customer actually chose (U3 — an error re-render must
+    /// not silently reset a prepay choice to pay-at-pickup).
+    pub payment_method: String,
     /// A checkout refusal message.
     pub error: Option<String>,
     /// Whether the KOMOJU prepay choice is offered
@@ -159,6 +167,8 @@ pub struct TakeoutStatusTemplate {
     /// The normalised phone the lookup ran with (the
     /// reorder form's verification field).
     pub phone_value: String,
+    /// The pickup number as typed (the lookup form's echo, U19).
+    pub pickup_value: String,
     /// Today's other orders under the same phone number
     /// (the returning regular's history).
     pub phone_orders: Vec<PhoneOrderView>,

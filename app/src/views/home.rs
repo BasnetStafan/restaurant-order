@@ -10,6 +10,10 @@ use askama::Template;
 pub struct HomeTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: crate::customer_text::UiText,
     /// Footer/profile data (shop profile + page links).
     pub chrome: crate::views::customer::CustomerChrome,
 }

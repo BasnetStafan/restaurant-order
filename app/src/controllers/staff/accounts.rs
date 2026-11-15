@@ -191,7 +191,30 @@ pub async fn update(
             } else {
                 "staff.update"
             };
-            super::audit(&pool, Some(staff.id), action, Some("staff"), Some(id), None).await;
+            // One audit row, but the detail names EVERY
+            // effect of a combined edit (D14): the primary
+            // action alone used to hide that a password was
+            // also reset, or an account also deactivated.
+            let mut effects = vec!["profile updated"];
+            if outcome.password_reset {
+                effects.push("password reset");
+            }
+            if outcome.activated {
+                effects.push("activated");
+            }
+            if outcome.deactivated {
+                effects.push("deactivated");
+            }
+            let detail = effects.join("; ");
+            super::audit(
+                &pool,
+                Some(staff.id),
+                action,
+                Some("staff"),
+                Some(id),
+                Some(&detail),
+            )
+            .await;
             Redirect::to(&format!("/admin/staff/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => render(edit_template(

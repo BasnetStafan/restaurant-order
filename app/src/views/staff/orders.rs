@@ -58,12 +58,32 @@ pub struct StaffOrdersTemplate {
     pub rows: Vec<StaffOrderRowView>,
     /// A page-level error (e.g. an illegal transition).
     pub page_error: Option<String>,
+    /// Open payment alerts (M7): captures that could not be
+    /// applied, awaiting a staff check + provider refund.
+    pub payment_alerts: Vec<PaymentAlertRow>,
     /// Failed print jobs across all orders (Session 3): the
     /// floor's printing alert.
     pub failed_print_jobs: Vec<FailedPrintRow>,
     /// Open staff calls from tables (the call-staff alert),
     /// rendered in the same alert pattern as print failures.
     pub open_calls: Vec<OpenCallView>,
+    /// The list pager (Batch 5).
+    pub pager: crate::pagination::Pager,
+}
+
+/// One open payment alert on the floor screen (M7).
+pub struct PaymentAlertRow {
+    /// Alert ID (the resolve form target).
+    pub id: i64,
+    /// The payment concerned, as text (row ID + method +
+    /// amount).
+    pub payment_text: String,
+    /// Human-readable problem label.
+    pub reason_text: String,
+    /// The alert detail recorded with the refusal.
+    pub detail: String,
+    /// When the alert was raised, as JST text.
+    pub time_text: String,
 }
 
 /// One open staff call on the floor screen.

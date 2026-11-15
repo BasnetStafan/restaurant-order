@@ -54,6 +54,26 @@ pub async fn list_failed(pool: &PgPool, limit: i64) -> Result<Vec<PrintJob>, App
 }
 
 /// Jobs of one order, oldest first.
+/// The failed print jobs of MANY orders in one query
+/// (D3): (order ID, job ID) pairs for the floor page's
+/// per-row warning badges, replacing one query per row.
+pub async fn failed_ids_for_orders(
+    pool: &PgPool,
+    order_ids: &[i64],
+) -> Result<Vec<(i64, i64)>, AppError> {
+    if order_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pairs: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT order_id, id FROM print_jobs
+          WHERE order_id = ANY($1) AND status = 'failed' ORDER BY id",
+    )
+    .bind(order_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(pairs)
+}
+
 pub async fn list_for_order(pool: &PgPool, order_id: i64) -> Result<Vec<PrintJob>, AppError> {
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
         "SELECT {COLUMNS} FROM print_jobs WHERE order_id = $1 ORDER BY id"

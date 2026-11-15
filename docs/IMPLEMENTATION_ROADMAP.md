@@ -10,7 +10,7 @@ customer JA default / EN toggle; no functionality is
 deleted without Basnet's explicit approval; money rules
 change only when a phase below says so, out loud.
 
-## In flight — Phases A-E (Basnet's queue, 2026-11-14)
+## Phases A-E — COMPLETED 2026-11-14 (committed as `eca5d7d`)
 
 Phase A — page-level EC design parity for staff pages.
 DONE (this run). Content areas rebuilt to EC composition
@@ -20,7 +20,7 @@ register_pay_at decode defect (stray fields on PrintJob)
 — root cause and the one-file fix are in the covering
 report; audit §15(b) records the standing rule it made.
 
-Phase B — CMS in the EC pattern. IN FLIGHT.
+Phase B — CMS in the EC pattern. DONE 2026-11-14.
 Migration 20261114000011 (shop_profile, notices,
 content_pages) + models/repository/service/views/
 controllers written; remaining: content pages templates,
@@ -32,13 +32,13 @@ the deliberate divergences: plain-text bodies (no
 markdown/HTML), no revisions table, no date windows on
 notices, receipt shop_name stays config.
 
-Phase C — larger customer card photos. QUEUED.
+Phase C — larger customer card photos. DONE 2026-11-14.
 Customer CSS only: card photo aspect 2:1 -> 4:3 in the
 Theme A block; no new derivative sizes (thumb 480px cap
 covers the rendered width); no-image fallback uses the
 same box. Verify both menus live.
 
-Phase D — options master registry. QUEUED, re-grounded
+Phase D — options master registry. DONE 2026-11-14 (migration 00012, /admin/options). Originally queued, re-grounded
 by audit §7: EC has NO modifier concept — its variant
 combinations are the WRONG template for modifiers, so
 Phase D's registry design stands as Basnet specified it
@@ -53,7 +53,7 @@ first value pre-checked — the registry carries exactly
 that, and gains no invented semantics. Attach UI uses
 EC's data-combobox (searchable selector) pattern.
 
-Phase E — staff registration. QUEUED, re-grounded by
+Phase E — staff registration. DONE 2026-11-14 (/admin/staff). Originally queued, re-grounded by
 audit §3/C7: EC's own order was plain admins first
 (migration 00001), roles+areas later (00003). Phase E
 ships the first step on the restaurant's existing staff
@@ -74,7 +74,11 @@ suite-covered baseline.
 
 ## Future phases — awaiting Basnet's approval, do NOT build
 
-T1. Committed test-suite library (audit §16): convert
+T1. Committed test-suite library (audit §16) — DONE
+2026-11-15 (Stage 2 of the final polish programme: 7
+suites, 162 checks, baselined 148 pass / 14 known-defect
+failures, then driven to 162/0 by the Stage 3 fix loop).
+Original text: convert
 the per-phase live proofs into persistent suites —
 staff CRUD, dine-in round trip, takeout round trip,
 billing incl. KOMOJU-stubbed capture, options registry,

@@ -31,9 +31,9 @@ use crate::customer_text::{
 };
 use crate::error::AppError;
 use crate::messages::{
-    CUSTOMER_NAME_REQUIRED_MESSAGE, CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE,
-    CUSTOMER_PHONE_INVALID_MESSAGE, CUSTOMER_STATUS_NOT_FOUND_MESSAGE,
-    CUSTOMER_STATUS_THROTTLED_MESSAGE,
+    CUSTOMER_NAME_REQUIRED_MESSAGE, CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE,
+    CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE, CUSTOMER_PHONE_INVALID_MESSAGE,
+    CUSTOMER_STATUS_NOT_FOUND_MESSAGE, CUSTOMER_STATUS_THROTTLED_MESSAGE,
 };
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
@@ -58,11 +58,11 @@ pub fn prepay_available() -> bool {
 /// A generic 500 page (customer-facing, session language).
 fn server_error(context: &str, error: &AppError, en: bool) -> Response {
     tracing::error!("{context}: {error}");
-    (
+    super::error_response(
+        crate::messages::CUSTOMER_SERVER_ERROR_MESSAGE.to_string(),
+        en,
         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-        texts(en).server_error_text,
     )
-        .into_response()
 }
 
 /// Returns the phone-session cart key, minting and storing
@@ -190,11 +190,17 @@ pub async fn item_page(
     Path(id): Path<i64>,
     Query(query): Query<ItemQuery>,
 ) -> Response {
-    render_item(&pool, &session, id, query.error).await
+    render_item(&pool, &session, id, query.error, None).await
 }
 
 /// Renders the item page (shared by the page and add errors).
-async fn render_item(pool: &PgPool, session: &Session, id: i64, error: Option<String>) -> Response {
+async fn render_item(
+    pool: &PgPool,
+    session: &Session,
+    id: i64,
+    error: Option<String>,
+    echo: Option<super::ItemEcho>,
+) -> Response {
     let en = is_en(session).await;
     let t = texts(en);
     let error = error.map(|message| localize_message(&message, en));
@@ -225,7 +231,23 @@ async fn render_item(pool: &PgPool, session: &Session, id: i64, error: Option<St
                         } else {
                             String::new()
                         },
-                        checked: idx == 0,
+                        checked: {
+                            // The echo of a refused add keeps
+                            // the customer's choice (U8); a
+                            // group the echo does not cover
+                            // falls back to its first value.
+                            let chosen_here: Vec<i64> = group
+                                .values
+                                .iter()
+                                .map(|v| v.id)
+                                .filter(|vid| echo.as_ref().is_some_and(|e| e.chosen.contains(vid)))
+                                .collect();
+                            if chosen_here.is_empty() {
+                                idx == 0
+                            } else {
+                                chosen_here.contains(&value.id)
+                            }
+                        },
                     })
                     .collect(),
             })
@@ -270,6 +292,8 @@ async fn render_item(pool: &PgPool, session: &Session, id: i64, error: Option<St
         sold_out: item.is_sold_out,
         groups,
         error,
+        quantity_value: echo.as_ref().map(|e| e.quantity).unwrap_or(1),
+        note_value: echo.as_ref().map(|e| e.note.clone()).unwrap_or_default(),
         image_src,
         tax_note,
         tax_amount_text: display_price(tax_amount),
@@ -301,6 +325,7 @@ async fn add_answer(
         && let Ok(Some(item)) = menu_repository::find_item(pool, item_id).await
     {
         body.push_str(&fragment(CartToastTemplate {
+            close_label: t.close_label.to_string(),
             message: t
                 .added_to_cart
                 .replace("{}", display_name(&item.name, &item.name_en, en)),
@@ -339,6 +364,12 @@ pub async fn add_to_cart(
         .filter(|(field, _)| field.starts_with("opt_"))
         .filter_map(|(_, value)| value.parse::<i64>().ok())
         .collect();
+    // The echo a refused add hands back to the page (U8).
+    let echo = super::ItemEcho {
+        quantity,
+        note: note.unwrap_or_default().to_string(),
+        chosen: choices.clone(),
+    };
     let prev_count = cart_count(&pool, &key).await;
     match ordering_service::add_to_cart(
         &pool,
@@ -369,7 +400,7 @@ pub async fn add_to_cart(
             if is_hx(&headers) {
                 add_answer(&pool, &key, id, prev_count, false, en).await
             } else {
-                render_item(&pool, &session, id, Some(message)).await
+                render_item(&pool, &session, id, Some(message), Some(echo)).await
             }
         }
         Err(e) => server_error("takeout add failed", &e, en),
@@ -380,7 +411,16 @@ pub async fn add_to_cart(
 pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
     let en = is_en(&session).await;
     let key = cart_key(&session).await;
-    render_cart(&pool, &key, String::new(), String::new(), None, en).await
+    render_cart(
+        &pool,
+        &key,
+        String::new(),
+        String::new(),
+        None,
+        en,
+        "pickup",
+    )
+    .await
 }
 
 /// Renders the cart page (shared by the page and checkout
@@ -392,6 +432,7 @@ async fn render_cart(
     phone_value: String,
     error: Option<String>,
     en: bool,
+    payment_method: &str,
 ) -> Response {
     let error = error.map(|message| localize_message(&message, en));
     let lines = match cart_repository::list_lines(pool, &CartOwner::Key(key.to_string())).await {
@@ -427,6 +468,7 @@ async fn render_cart(
         total_text: display_price(total),
         tax_rows: tax_summary_rows(&lines),
         name_value,
+        payment_method: payment_method.to_string(),
         phone_value,
         error,
         prepay_available: prepay_available(),
@@ -503,6 +545,7 @@ pub async fn checkout(
             form.phone.clone(),
             Some(CUSTOMER_NAME_REQUIRED_MESSAGE.to_string()),
             en,
+            &form.payment_method,
         )
         .await;
     }
@@ -514,6 +557,7 @@ pub async fn checkout(
             form.phone.clone(),
             Some(CUSTOMER_PHONE_INVALID_MESSAGE.to_string()),
             en,
+            &form.payment_method,
         )
         .await;
     };
@@ -531,6 +575,7 @@ pub async fn checkout(
                 form.phone.clone(),
                 Some(CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE.to_string()),
                 en,
+                "pickup",
             )
             .await;
         }
@@ -550,7 +595,16 @@ pub async fn checkout(
             }
         }
         Err(AppError::Conflict(message)) => {
-            render_cart(&pool, &key, name, form.phone.clone(), Some(message), en).await
+            render_cart(
+                &pool,
+                &key,
+                name,
+                form.phone.clone(),
+                Some(message),
+                en,
+                &form.payment_method,
+            )
+            .await
         }
         Err(e) => server_error("takeout placement failed", &e, en),
     }
@@ -599,6 +653,7 @@ pub async fn status_page(State(pool): State<PgPool>, session: Session) -> Respon
         found_order_id: None,
         phone_orders: Vec::new(),
         phone_value: String::new(),
+        pickup_value: String::new(),
     })
 }
 
@@ -615,6 +670,7 @@ pub struct StatusForm {
 pub async fn status_lookup(
     State(pool): State<PgPool>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     session: Session,
     Form(form): Form<StatusForm>,
 ) -> Response {
@@ -623,7 +679,11 @@ pub async fn status_lookup(
     let count = cart_count(&pool, &key).await;
     let pickup = form.pickup.trim().to_uppercase();
     let phone = normalise_phone(&form.phone).unwrap_or_default();
-    let ip = addr.ip().to_string();
+    // S2: keyed on the effective client IP (the guard's
+    // derivation), not the raw tunnel peer.
+    let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| addr.ip().to_string());
     // The pickup number + phone pair is the only credential
     // here, and pickup numbers are sequential within a day:
     // failed lookups are throttled per phone + IP, on the
@@ -693,6 +753,7 @@ pub async fn status_lookup(
         found_order_id,
         phone_orders,
         phone_value: phone,
+        pickup_value: pickup,
     })
 }
 
@@ -856,7 +917,7 @@ pub async fn pay_return(
         }
         Ok(CaptureOutcome::NotCaptured) => Redirect::to(&format!(
             "/takeout/pay/{order_id}?error={}",
-            urlencoding("お支払いはまだ完了していません。")
+            urlencoding(CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE)
         ))
         .into_response(),
         Err(e) => server_error("takeout payment re-check failed", &e, en),

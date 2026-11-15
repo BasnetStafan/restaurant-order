@@ -20,7 +20,7 @@ use crate::controllers::customer::{
 use crate::controllers::render;
 use crate::customer_text::{status_label, texts};
 use crate::error::AppError;
-use crate::messages::CUSTOMER_NO_TABLE_SESSION_MESSAGE;
+use crate::messages::{CUSTOMER_NO_TABLE_SESSION_MESSAGE, CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE};
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
 use crate::repositories::{payment_repository, table_repository, table_session_repository};
@@ -61,13 +61,13 @@ async fn bill_context(pool: &PgPool, session: &Session) -> Option<BillContext> {
 }
 
 /// A generic 500 page (customer-facing, Japanese).
-fn server_error(context: &str, error: &AppError) -> Response {
+fn server_error(context: &str, error: &AppError, en: bool) -> Response {
     tracing::error!("{context}: {error}");
-    (
+    super::error_response(
+        crate::messages::CUSTOMER_SERVER_ERROR_MESSAGE.to_string(),
+        en,
         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-        "エラーが発生しました。しばらくしてからお試しください。",
     )
-        .into_response()
 }
 
 /// Redirects to the bill page carrying a one-shot flash
@@ -82,7 +82,10 @@ async fn bill_redirect(session: &Session, message: &str) -> Response {
 /// GET /bill.
 pub async fn bill_page(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string());
+        return error_page(
+            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
+            is_en(&session).await,
+        );
     };
     let message = take_flash_message(&session).await;
     render_bill(&pool, &session, &ctx, message).await
@@ -98,7 +101,7 @@ async fn render_bill(
     let en = is_en(session).await;
     let bill = match billing_service::compute_bill(pool, ctx.session_id).await {
         Ok(bill) => bill,
-        Err(e) => return server_error("bill load failed", &e),
+        Err(e) => return server_error("bill load failed", &e, en),
     };
     let cart_count = cart_repository::list_lines(pool, &CartOwner::TableSession(ctx.session_id))
         .await
@@ -230,14 +233,17 @@ async fn render_bill(
 /// counter payment as usual, which closes the session.
 pub async fn pay_at_register(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string());
+        return error_page(
+            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
+            is_en(&session).await,
+        );
     };
     if ctx.status != "bill_requested" {
         return Redirect::to("/bill").into_response();
     }
     let bill = match billing_service::compute_bill(&pool, ctx.session_id).await {
         Ok(bill) => bill,
-        Err(e) => return server_error("bill load failed", &e),
+        Err(e) => return server_error("bill load failed", &e, is_en(&session).await),
     };
     if bill.remaining > 0
         && let Err(e) = table_session_repository::record_register_pay_intent(
@@ -247,7 +253,7 @@ pub async fn pay_at_register(State(pool): State<PgPool>, session: Session) -> Re
         )
         .await
     {
-        return server_error("register intent record failed", &e);
+        return server_error("register intent record failed", &e, is_en(&session).await);
     }
     Redirect::to("/bill").into_response()
 }
@@ -255,12 +261,15 @@ pub async fn pay_at_register(State(pool): State<PgPool>, session: Session) -> Re
 /// POST /bill/request — the freeze.
 pub async fn request_bill(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string());
+        return error_page(
+            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
+            is_en(&session).await,
+        );
     };
     match billing_service::request_bill(&pool, ctx.session_id).await {
         Ok(()) => Redirect::to("/bill").into_response(),
         Err(AppError::Conflict(message)) => bill_redirect(&session, &message).await,
-        Err(e) => server_error("bill request failed", &e),
+        Err(e) => server_error("bill request failed", &e, is_en(&session).await),
     }
 }
 
@@ -279,14 +288,17 @@ pub async fn pay(
     Form(form): Form<PayForm>,
 ) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string());
+        return error_page(
+            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
+            is_en(&session).await,
+        );
     };
     if ctx.status != "bill_requested" {
         return Redirect::to("/bill").into_response();
     }
     let bill = match billing_service::compute_bill(&pool, ctx.session_id).await {
         Ok(bill) => bill,
-        Err(e) => return server_error("bill load failed", &e),
+        Err(e) => return server_error("bill load failed", &e, is_en(&session).await),
     };
     let amount = form.amount_yen.unwrap_or(bill.remaining);
     if amount <= 0 || amount > bill.remaining {
@@ -309,7 +321,7 @@ pub async fn pay(
     {
         Ok(session_url) => Redirect::to(&session_url).into_response(),
         Err(AppError::Conflict(message)) => bill_redirect(&session, &message).await,
-        Err(e) => server_error("payment start failed", &e),
+        Err(e) => server_error("payment start failed", &e, is_en(&session).await),
     }
 }
 
@@ -329,7 +341,10 @@ pub async fn pay_return(
     Query(query): Query<ReturnQuery>,
 ) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string());
+        return error_page(
+            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
+            is_en(&session).await,
+        );
     };
     let Some(payment_id) = query.payment else {
         return Redirect::to("/bill").into_response();
@@ -338,7 +353,7 @@ pub async fn pay_return(
     match payment_repository::find(&pool, payment_id).await {
         Ok(Some(payment)) if payment.table_session_id == Some(ctx.session_id) => {}
         Ok(_) => return Redirect::to("/bill").into_response(),
-        Err(e) => return server_error("payment load failed", &e),
+        Err(e) => return server_error("payment load failed", &e, is_en(&session).await),
     }
     let en = is_en(&session).await;
     match billing_service::recheck_payment(&pool, payment_id).await {
@@ -354,10 +369,10 @@ pub async fn pay_return(
             let message = if en {
                 "The payment has not completed yet."
             } else {
-                "お支払いはまだ完了していません。"
+                CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE
             };
             bill_redirect(&session, message).await
         }
-        Err(e) => server_error("payment re-check failed", &e),
+        Err(e) => server_error("payment re-check failed", &e, is_en(&session).await),
     }
 }
