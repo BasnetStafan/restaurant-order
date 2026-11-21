@@ -6,6 +6,7 @@ pub mod jst;
 pub mod menu;
 pub mod options;
 pub mod ordering;
+pub mod printer_settings;
 pub mod staff;
 pub mod table;
 pub mod tax;

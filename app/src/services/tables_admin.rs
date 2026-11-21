@@ -29,6 +29,10 @@ pub struct TableForm {
 /// The rename form.
 #[derive(Debug, Deserialize)]
 pub struct LabelForm {
+    /// The one-time form ticket
+    /// (docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// New label for the table.
     pub label: String,
 }
@@ -118,12 +122,14 @@ pub async fn rename_table(
     id: i64,
     form: &LabelForm,
     staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<(), AppError> {
     if table_repository::find_table(pool, id).await?.is_none() {
         return Err(AppError::NotFound);
     }
     let label = validate_label(&form.label)?;
-    table_repository::update_label(pool, id, &label, staff_id)
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let rows = table_repository::update_label(pool, id, &label, staff_id, stamp)
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {
@@ -131,7 +137,11 @@ pub async fn rename_table(
             } else {
                 e
             }
-        })
+        })?;
+    if rows == 0 && expected.is_some() {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(())
 }
 
 /// Regenerates one table's token: every previously printed QR

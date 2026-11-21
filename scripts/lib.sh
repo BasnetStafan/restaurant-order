@@ -100,7 +100,16 @@ restart_app() { # [VAR=value ...] extra env for the app
   # left restaurant-db in Created state and the app down.
   # What follows is run.sh's own final step instead:
   # source .env, build, run the server binary detached.
-  pkill -f 'target/debug/serve[r]' 2>/dev/null
+  # Kill by listening port ONLY (rule set 2026-11-21):
+  # every project's dev server on this machine is a
+  # target/debug/server binary, so the old broad
+  # pkill pattern killed the EC (:3000) and hiroba
+  # (:3100) servers too. This harness restarts the
+  # restaurant app; :3200 is its port, the only one
+  # it may stop.
+  local _pid
+  _pid=$(ss -ltnp 'sport = :3200' 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+  [ -n "$_pid" ] && kill "$_pid" 2>/dev/null
   local i
   for i in $(seq 1 30); do
     curl -s -o /dev/null http://127.0.0.1:3200/healthz 2>/dev/null || break

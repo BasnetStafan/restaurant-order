@@ -21,6 +21,9 @@ pub struct TableRow {
     pub state_class: &'static str,
     /// Last update, as JST wall-clock text.
     pub updated_text: String,
+    /// The one-time form ticket this row's rename form
+    /// carries.
+    pub form_ticket: String,
 }
 
 /// The dining-table page: create form, the one-time token URL
@@ -32,6 +35,10 @@ pub struct TableListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// The one-time ordering URL to print, shown once after a

@@ -580,7 +580,7 @@ pub async fn checkout(
             .await;
         }
     };
-    match ordering_service::place_takeout_order(&pool, &key, &name, &phone, prepay).await {
+    match ordering_service::place_takeout_order(&pool, &key, &name, &phone, prepay, None).await {
         Ok((order_id, pickup_number)) => {
             // Remember the order as this phone's own: the
             // prepay pages check ownership by it, and the

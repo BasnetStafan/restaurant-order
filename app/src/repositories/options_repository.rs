@@ -3,6 +3,7 @@
 //! through the attachments, so an item offers exactly the
 //! groups attached to it, in attachment order.
 
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
@@ -102,15 +103,23 @@ pub async fn update_group(
     name: &str,
     name_en: Option<&str>,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query("UPDATE option_groups SET name = $1, name_en = $2, updated_by = $3 WHERE id = $4")
-        .bind(name)
-        .bind(name_en)
-        .bind(updated_by)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
+    expected: Option<DateTime<Utc>>,
+) -> Result<u64, AppError> {
+    // The form-ticket guard (docs/LOCKING_INVENTORY.md):
+    // with `expected`, the stamp rides the WHERE.
+    let rows = sqlx::query(
+        "UPDATE option_groups SET name = $1, name_en = $2, updated_by = $3 \
+         WHERE id = $4 AND ($5::timestamptz IS NULL OR updated_at = $5)",
+    )
+    .bind(name)
+    .bind(name_en)
+    .bind(updated_by)
+    .bind(id)
+    .bind(expected)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Deletes one registry group (its values cascade; the

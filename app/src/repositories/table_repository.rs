@@ -2,6 +2,7 @@
 //! and read back by nobody: lookups hash the presented token
 //! and compare inside SQL (Session 2).
 
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
@@ -63,14 +64,22 @@ pub async fn update_label(
     id: i64,
     label: &str,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query("UPDATE dining_tables SET label = $2, updated_by = $3 WHERE id = $1")
-        .bind(id)
-        .bind(label)
-        .bind(updated_by)
-        .execute(pool)
-        .await?;
-    Ok(())
+    expected: Option<DateTime<Utc>>,
+) -> Result<u64, AppError> {
+    // The form-ticket guard (docs/LOCKING_INVENTORY.md):
+    // with `expected`, the stamp rides the WHERE.
+    let rows = sqlx::query(
+        "UPDATE dining_tables SET label = $2, updated_by = $3 \
+         WHERE id = $1 AND ($4::timestamptz IS NULL OR updated_at = $4)",
+    )
+    .bind(id)
+    .bind(label)
+    .bind(updated_by)
+    .bind(expected)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Replaces one table's token hash (QR regeneration: every

@@ -115,6 +115,7 @@ fn parse_surface(value: &str) -> Option<Surface> {
         "customer" => Some(Surface::Customer),
         "staff" => Some(Surface::Staff),
         "webhook" => Some(Surface::Webhook),
+        "printer" => Some(Surface::Printer),
         _ => None,
     }
 }

@@ -93,6 +93,94 @@ impl AppRole {
     }
 }
 
+/// The command set one printer station speaks, resolved
+/// from the deploy-time format strings in `config.toml`.
+///
+/// Printing must never fail on configuration: anything
+/// other than the exact string "starprnt" resolves to
+/// ESC/POS, so a typo degrades to the long-standing
+/// default instead of stopping the shop's app from
+/// starting over a printer setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrinterFormat {
+    /// ESC/POS, the Epson TM series' command set.
+    EscPos,
+    /// StarPRNT, the Star mC-Print series' command set.
+    StarPrnt,
+}
+
+impl PrinterFormat {
+    /// Resolves one configured format string.
+    pub fn from_config(value: &str) -> Self {
+        match value {
+            "starprnt" => Self::StarPrnt,
+            _ => Self::EscPos,
+        }
+    }
+}
+
+/// How jobs reach one printer station, resolved from the
+/// deploy-time channel strings in `config.toml`.
+///
+/// Same never-fail rule as [`PrinterFormat`]: anything
+/// other than the exact string "cloudprnt" resolves to
+/// TCP, so a typo degrades to the long-standing push
+/// behaviour instead of stopping the app from starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrinterChannel {
+    /// The print worker pushes bytes to the printer over
+    /// raw TCP (port 9100).
+    Tcp,
+    /// The printer polls this app over HTTPS (Star
+    /// CloudPRNT) and pulls its jobs.
+    CloudPrnt,
+}
+
+impl PrinterChannel {
+    /// Resolves one configured channel string.
+    pub fn from_config(value: &str) -> Self {
+        match value {
+            "cloudprnt" => Self::CloudPrnt,
+            _ => Self::Tcp,
+        }
+    }
+}
+
+/// Normalises a MAC address for comparison: lowercase
+/// hex digits only, every separator (colon, dash, dot,
+/// whitespace) dropped, so the spelling a printer uses
+/// in its CloudPRNT polls and the spelling an operator
+/// typed into `config.toml` meet in the middle.
+pub fn normalise_mac(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// Which station a presented MAC address belongs to:
+/// "kitchen", "counter", or neither. An empty configured
+/// MAC never matches — a station without a configured
+/// MAC is not reachable over CloudPRNT at all.
+pub fn station_for_mac_in(
+    kitchen_mac: &str,
+    counter_mac: &str,
+    presented: &str,
+) -> Option<&'static str> {
+    let presented = normalise_mac(presented);
+    if presented.is_empty() {
+        return None;
+    }
+    if !kitchen_mac.is_empty() && normalise_mac(kitchen_mac) == presented {
+        return Some("kitchen");
+    }
+    if !counter_mac.is_empty() && normalise_mac(counter_mac) == presented {
+        return Some("counter");
+    }
+    None
+}
+
 /// Top-level application settings from `config.toml`; database
 /// settings live in [`Database`].
 ///
@@ -119,7 +207,7 @@ pub struct Config {
     /// a closure. Empty hides the band.
     #[serde(default)]
     pub customer_notice: String,
-    /// Kitchen printer host (ESC/POS over raw TCP).
+    /// Kitchen printer host (raw TCP).
     #[serde(default = "default_printer_host")]
     pub kitchen_printer_host: String,
     /// Counter (receipt) printer host.
@@ -128,6 +216,64 @@ pub struct Config {
     /// Raw TCP port both printers listen on.
     #[serde(default = "default_printer_port")]
     pub printer_port: u16,
+    /// Command format the kitchen printer speaks:
+    /// "escpos" (Epson, the default) or "starprnt" (Star).
+    #[serde(default = "default_printer_format")]
+    pub kitchen_printer_format: String,
+    /// Command format the counter printer speaks:
+    /// "escpos" (Epson, the default) or "starprnt" (Star).
+    #[serde(default = "default_printer_format")]
+    pub counter_printer_format: String,
+    /// Delivery channel the kitchen printer uses: "tcp"
+    /// (the worker pushes to its host, the default) or
+    /// "cloudprnt" (the printer polls this app — Star
+    /// CloudPRNT, see docs/CLOUDPRNT.md).
+    #[serde(default = "default_printer_channel")]
+    pub kitchen_printer_channel: String,
+    /// Delivery channel the counter printer uses; see
+    /// `kitchen_printer_channel`.
+    #[serde(default = "default_printer_channel")]
+    pub counter_printer_channel: String,
+    /// Ethernet MAC address of the kitchen printer, used
+    /// to route its CloudPRNT polls to the kitchen
+    /// station. Any common spelling is accepted (colons,
+    /// dashes or bare hex, any case); empty disables
+    /// CloudPRNT routing for the station.
+    #[serde(default)]
+    pub kitchen_printer_mac: String,
+    /// Ethernet MAC address of the counter printer; see
+    /// `kitchen_printer_mac`.
+    #[serde(default)]
+    pub counter_printer_mac: String,
+    /// How long a CloudPRNT claim (a job offered to a
+    /// printer, awaiting its fetch and confirmation) may
+    /// sit unconfirmed before the job returns to the
+    /// queue as a failed attempt. A lost confirmation is
+    /// indistinguishable from a printer that died
+    /// mid-job; the timeout is the shop's patience for
+    /// the duplicate-versus-lost trade-off, so it is an
+    /// operator knob, not a constant.
+    #[serde(default = "default_cloudprnt_claim_timeout_secs")]
+    pub cloudprnt_claim_timeout_secs: u64,
+    /// How many outstanding form tickets one staff
+    /// session keeps (the lost-update guard's transport;
+    /// docs/LOCKING_INVENTORY.md). The tables list mints
+    /// one ticket per row for its inline rename forms,
+    /// so the cap must cover a whole list; beyond it the
+    /// oldest render's ticket stops validating and its
+    /// submit is refused as stale, which a page reload
+    /// cures.
+    #[serde(default = "default_form_ticket_limit")]
+    pub form_ticket_limit: usize,
+    /// CloudPRNT basic-auth user name. A credential: it
+    /// comes from the CLOUDPRNT_USERNAME environment
+    /// variable at load, never from config.toml.
+    #[serde(skip)]
+    pub cloudprnt_username: Option<String>,
+    /// CloudPRNT basic-auth credential's second half
+    /// (environment variable CLOUDPRNT_PASSWORD).
+    #[serde(skip)]
+    pub cloudprnt_credential: Option<String>,
     /// KOMOJU secret key (Session 5, payments). A secret: it
     /// comes from the KOMOJU_SECRET_KEY environment variable
     /// at load, never from config.toml.
@@ -290,6 +436,33 @@ fn default_printer_port() -> u16 {
     9100
 }
 
+/// Returns the default printer command format: ESC/POS, the
+/// long-standing single format from before StarPRNT support.
+fn default_printer_format() -> String {
+    "escpos".to_string()
+}
+
+/// Returns the default printer delivery channel: TCP
+/// push, the only channel that existed before CloudPRNT.
+fn default_printer_channel() -> String {
+    "tcp".to_string()
+}
+
+/// Returns the default CloudPRNT claim timeout: ten
+/// minutes — far longer than a healthy print cycle
+/// (seconds), short enough that a genuinely lost job is
+/// back in the retry flow within one service rush.
+/// Returns the default form-ticket cap: the value the
+/// cap carried as a bare constant before it became a
+/// named setting (CR-29).
+fn default_form_ticket_limit() -> usize {
+    1024
+}
+
+fn default_cloudprnt_claim_timeout_secs() -> u64 {
+    600
+}
+
 fn default_customer_session_ttl() -> String {
     "12h".to_string()
 }
@@ -366,6 +539,49 @@ impl Config {
         (host, self.printer_port)
     }
 
+    /// The command format for a print target ("counter"
+    /// uses the counter printer's format, everything else
+    /// the kitchen's), mirroring `printer_endpoint`.
+    pub fn printer_format(&self, target: &str) -> PrinterFormat {
+        let configured = match target {
+            "counter" => &self.counter_printer_format,
+            _ => &self.kitchen_printer_format,
+        };
+        PrinterFormat::from_config(configured)
+    }
+
+    /// The delivery channel for a print target ("counter"
+    /// uses the counter printer's channel, everything
+    /// else the kitchen's), mirroring `printer_format`.
+    pub fn printer_channel(&self, target: &str) -> PrinterChannel {
+        let configured = match target {
+            "counter" => &self.counter_printer_channel,
+            _ => &self.kitchen_printer_channel,
+        };
+        PrinterChannel::from_config(configured)
+    }
+
+    /// The station ("kitchen" or "counter") a CloudPRNT
+    /// client's MAC address belongs to, from the
+    /// configured printer MAC addresses; `None` when the
+    /// address is not a configured printer.
+    pub fn station_for_mac(&self, presented: &str) -> Option<&'static str> {
+        station_for_mac_in(
+            &self.kitchen_printer_mac,
+            &self.counter_printer_mac,
+            presented,
+        )
+    }
+
+    /// Whether CloudPRNT basic-auth credentials are
+    /// configured (both halves present). Without them the
+    /// CloudPRNT endpoint refuses every request: an
+    /// unauthenticated print endpoint on the public
+    /// internet would let anyone drain the job queue.
+    pub fn cloudprnt_auth_configured(&self) -> bool {
+        self.cloudprnt_username.is_some() && self.cloudprnt_credential.is_some()
+    }
+
     pub fn session_cleanup_interval_duration(&self) -> std::time::Duration {
         parse_ttl(&self.session_cleanup_interval)
             .expect("session_cleanup_interval validated at load")
@@ -409,6 +625,12 @@ impl Config {
                 self.staff_per_page
             ));
         }
+        if self.cloudprnt_claim_timeout_secs == 0 {
+            problems.push("cloudprnt_claim_timeout_secs must be at least 1".to_string());
+        }
+        if self.form_ticket_limit < 1 {
+            problems.push("form_ticket_limit must be at least 1".to_string());
+        }
         for (key, value) in [
             ("staff_session_ttl", &self.staff_session_ttl),
             ("customer_session_ttl", &self.customer_session_ttl),
@@ -419,6 +641,53 @@ impl Config {
                     "{key} must be a duration like \"30m\", \"8h\" or \"14d\", got \"{value}\""
                 ));
             }
+        }
+        // Printer MACs are held to the setup page's
+        // standard (CR-11): the page validates these at
+        // save time, so the config file must too — a
+        // mis-typed MAC fails the boot instead of
+        // silently never routing, a CloudPRNT station
+        // without a MAC could never be recognised, and
+        // the same MAC on both stations would route
+        // every poll to the kitchen (the matcher's
+        // first hit).
+        for (field, mac) in [
+            ("kitchen_printer_mac", &self.kitchen_printer_mac),
+            ("counter_printer_mac", &self.counter_printer_mac),
+        ] {
+            if !mac.is_empty() && normalise_mac(mac).len() != 12 {
+                problems.push(format!(
+                    "{field} is not a recognisable MAC address: {mac:?}"
+                ));
+            }
+        }
+        for (station, channel, mac) in [
+            (
+                "kitchen",
+                &self.kitchen_printer_channel,
+                &self.kitchen_printer_mac,
+            ),
+            (
+                "counter",
+                &self.counter_printer_channel,
+                &self.counter_printer_mac,
+            ),
+        ] {
+            if channel == "cloudprnt" && mac.is_empty() {
+                problems.push(format!(
+                    "{station}_printer_channel is \"cloudprnt\" but {station}_printer_mac is empty; \
+                     the printer could never be recognised"
+                ));
+            }
+        }
+        let kitchen_mac = normalise_mac(&self.kitchen_printer_mac);
+        let counter_mac = normalise_mac(&self.counter_printer_mac);
+        if !kitchen_mac.is_empty() && kitchen_mac == counter_mac {
+            problems.push(
+                "kitchen_printer_mac and counter_printer_mac are the same address; \
+                 polls from it would all route to the kitchen"
+                    .to_string(),
+            );
         }
         if !problems.is_empty() {
             for problem in &problems {
@@ -498,6 +767,8 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     config.komoju_secret_key = non_empty_env("KOMOJU_SECRET_KEY");
     config.komoju_public_key = non_empty_env("KOMOJU_PUBLIC_KEY");
     config.komoju_webhook_secret = non_empty_env("KOMOJU_WEBHOOK_SECRET");
+    config.cloudprnt_username = non_empty_env("CLOUDPRNT_USERNAME");
+    config.cloudprnt_credential = non_empty_env("CLOUDPRNT_PASSWORD");
     config.validate();
     eprintln!("Loaded configuration from {}", config_path.display());
     config
@@ -527,7 +798,7 @@ pub fn parse_ttl(value: &str) -> Option<std::time::Duration> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_ttl;
+    use super::{PrinterChannel, PrinterFormat, parse_ttl, station_for_mac_in};
     use std::time::Duration;
 
     #[test]
@@ -546,5 +817,56 @@ mod tests {
         assert_eq!(parse_ttl("0m"), None);
         assert_eq!(parse_ttl("-5m"), None);
         assert_eq!(parse_ttl("1.5h"), None);
+    }
+
+    #[test]
+    fn printer_format_resolves_starprnt_only_on_the_exact_string() {
+        assert_eq!(
+            PrinterFormat::from_config("starprnt"),
+            PrinterFormat::StarPrnt
+        );
+        assert_eq!(PrinterFormat::from_config("escpos"), PrinterFormat::EscPos);
+        // A typo or an empty value degrades to ESC/POS,
+        // never to a startup failure.
+        assert_eq!(PrinterFormat::from_config("star"), PrinterFormat::EscPos);
+        assert_eq!(PrinterFormat::from_config(""), PrinterFormat::EscPos);
+    }
+
+    #[test]
+    fn printer_channel_resolves_cloudprnt_only_on_the_exact_string() {
+        assert_eq!(
+            PrinterChannel::from_config("cloudprnt"),
+            PrinterChannel::CloudPrnt
+        );
+        assert_eq!(PrinterChannel::from_config("tcp"), PrinterChannel::Tcp);
+        // A typo or an empty value degrades to TCP push,
+        // never to a startup failure.
+        assert_eq!(PrinterChannel::from_config("cloud"), PrinterChannel::Tcp);
+        assert_eq!(PrinterChannel::from_config(""), PrinterChannel::Tcp);
+    }
+
+    #[test]
+    fn mac_matching_ignores_spelling_and_never_matches_empty() {
+        let kitchen = "00:11:62:0D:82:98";
+        let counter = "00-11-62-0d-82-99";
+        // The printer's lowercase colon spelling matches
+        // the config's mixed-case one, and vice versa.
+        assert_eq!(
+            station_for_mac_in(kitchen, counter, "00:11:62:0d:82:98"),
+            Some("kitchen")
+        );
+        assert_eq!(
+            station_for_mac_in(kitchen, counter, "0011620D8299"),
+            Some("counter")
+        );
+        // An unconfigured address belongs to no station.
+        assert_eq!(
+            station_for_mac_in(kitchen, counter, "00:11:62:0d:82:97"),
+            None
+        );
+        // An empty configured MAC never matches, and an
+        // empty presented MAC matches nothing.
+        assert_eq!(station_for_mac_in("", "", "00:11:62:0d:82:98"), None);
+        assert_eq!(station_for_mac_in(kitchen, counter, ""), None);
     }
 }

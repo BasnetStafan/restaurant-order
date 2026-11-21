@@ -45,6 +45,8 @@ pub async fn dashboard(State(pool): State<PgPool>, CurrentStaff(staff): CurrentS
         .collect();
     render(DashboardTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "dashboard",
         category_count: categories.len() as i64,

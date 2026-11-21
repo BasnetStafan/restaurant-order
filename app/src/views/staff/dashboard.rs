@@ -25,6 +25,10 @@ pub struct DashboardTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// How many menu categories exist.

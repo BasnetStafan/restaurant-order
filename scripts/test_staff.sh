@@ -47,10 +47,11 @@ staff_create() {
 staff_edit() {
   curl -s -b "$1" $BASE/admin/staff/$2/edit -o /tmp/t1_s_form.html
   local C=$(csrf /tmp/t1_s_form.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_s_form.html | head -1 | sed 's/.*value="//;s/"$//')
   local ARGS=(--data-urlencode "display_name=$3" --data-urlencode "email=$4" --data-urlencode "$PWF=$5")
   [ "$6" = "1" ] && ARGS+=(--data-urlencode "is_active=1")
   curl -s -b "$1" -c "$1" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$2 \
-    "${ARGS[@]}" --data-urlencode "$CTF=$C"
+    "${ARGS[@]}" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }
 
 echo "== S-01/S-02: login form, CSRF"

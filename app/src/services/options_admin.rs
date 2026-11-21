@@ -14,6 +14,10 @@ use crate::validation::FieldError;
 /// The registry-group create/edit form.
 #[derive(Debug, Deserialize)]
 pub struct OptionGroupForm {
+    /// The one-time form ticket (edit form only; empty
+    /// on create — docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// Group name as registered (Japanese).
     pub name: String,
     /// Optional English name.
@@ -139,6 +143,7 @@ pub async fn update_group(
     group_id: i64,
     form: &OptionGroupForm,
     staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<(), AppError> {
     require_group(pool, group_id).await?;
     let mut errors = Vec::new();
@@ -146,14 +151,20 @@ pub async fn update_group(
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
     }
-    options_repository::update_group(
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let rows = options_repository::update_group(
         pool,
         group_id,
         &name,
         optional_name(&form.name_en).as_deref(),
         staff_id,
+        stamp,
     )
-    .await
+    .await?;
+    if rows == 0 && expected.is_some() {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(())
 }
 
 /// Deletes one registry group (its values cascade).

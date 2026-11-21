@@ -13,12 +13,14 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::cms_repository;
 use crate::services::cms_admin::{self, NoticeForm, PageForm, ShopProfileForm};
+use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::content::{
@@ -32,11 +34,36 @@ use crate::views::staff::jst_text;
 pub struct SavedQuery {
     /// Present as "?saved=1" after a successful save.
     pub saved: Option<String>,
+    /// Present as "?stale=1" after a refused stale save
+    /// (the form-ticket guard): the page explains.
+    pub stale: Option<String>,
+}
+
+/// The stale-save explanation for a ?stale=1 landing.
+/// The form-ticket scope for one notice's edit form.
+fn notice_scope(id: i64) -> String {
+    format!("notice:{id}")
+}
+
+/// The form-ticket scope for one content page's form.
+fn page_scope(id: i64) -> String {
+    format!("content_page:{id}")
+}
+
+/// The shop profile's form-ticket scope (single row).
+const SHOP_SCOPE: &str = "shop_profile";
+
+fn stale_message(query: &SavedQuery) -> Option<String> {
+    query
+        .stale
+        .is_some()
+        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string())
 }
 
 // --- Shop profile ---
 
 /// Builds the profile form view from explicit values.
+#[allow(clippy::too_many_arguments)]
 fn profile_template(
     staff: &StaffIdentity,
     saved: bool,
@@ -45,10 +72,14 @@ fn profile_template(
     address: String,
     opening_hours: String,
     errors: Vec<FieldError>,
+    form_ticket: String,
+    stale_message: Option<String>,
 ) -> ShopSettingsTemplate {
     ShopSettingsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "shop",
         saved,
         shop_name,
@@ -56,6 +87,8 @@ fn profile_template(
         address,
         opening_hours,
         errors,
+        form_ticket,
+        stale_message,
     }
 }
 
@@ -63,12 +96,16 @@ fn profile_template(
 pub async fn shop_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Query(query): Query<SavedQuery>,
 ) -> Response {
     let profile = match cms_repository::get_profile(&pool).await {
         Ok(profile) => profile,
         Err(e) => return super::server_error("shop profile load failed", &e),
     };
+    let form_ticket =
+        form_ticket_service::issue(&session, SHOP_SCOPE, profile.updated_at.timestamp_micros())
+            .await;
     render(profile_template(
         &staff,
         query.saved.is_some(),
@@ -77,6 +114,8 @@ pub async fn shop_page(
         profile.address,
         profile.opening_hours,
         Vec::new(),
+        form_ticket,
+        stale_message(&query),
     ))
 }
 
@@ -84,9 +123,17 @@ pub async fn shop_page(
 pub async fn shop_save(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Form(form): Form<ShopProfileForm>,
 ) -> Response {
-    match cms_admin::save_profile(&pool, &form, staff.id).await {
+    // Spend the form ticket first
+    // (docs/LOCKING_INVENTORY.md).
+    let Some(expected) =
+        form_ticket_service::consume(&session, SHOP_SCOPE, &form.form_ticket).await
+    else {
+        return Redirect::to("/admin/content/shop?stale=1").into_response();
+    };
+    match cms_admin::save_profile(&pool, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -99,15 +146,31 @@ pub async fn shop_save(
             .await;
             Redirect::to("/admin/content/shop?saved=1").into_response()
         }
-        Err(AppError::Validation(errors)) => render(profile_template(
-            &staff,
-            false,
-            form.shop_name,
-            form.phone,
-            form.address,
-            form.opening_hours,
-            errors,
-        )),
+        Err(AppError::Validation(errors)) => {
+            let form_ticket = match cms_repository::get_profile(&pool).await {
+                Ok(profile) => {
+                    form_ticket_service::issue(
+                        &session,
+                        SHOP_SCOPE,
+                        profile.updated_at.timestamp_micros(),
+                    )
+                    .await
+                }
+                Err(_) => String::new(),
+            };
+            render(profile_template(
+                &staff,
+                false,
+                form.shop_name,
+                form.phone,
+                form.address,
+                form.opening_hours,
+                errors,
+                form_ticket,
+                None,
+            ))
+        }
+        Err(AppError::Conflict(_)) => Redirect::to("/admin/content/shop?stale=1").into_response(),
         Err(e) => super::server_error("shop profile save failed", &e),
     }
 }
@@ -150,6 +213,8 @@ pub async fn notices_list(
         .collect();
     render(NoticeListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "notices",
         rows,
@@ -171,10 +236,14 @@ fn notice_template(
     is_published: bool,
     delete_action: Option<String>,
     errors: Vec<FieldError>,
+    form_ticket: String,
+    stale_message: Option<String>,
 ) -> NoticeEditTemplate {
     NoticeEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "notices",
         heading: heading.to_string(),
         action,
@@ -187,6 +256,8 @@ fn notice_template(
         is_published,
         delete_action,
         errors,
+        form_ticket,
+        stale_message,
     }
 }
 
@@ -205,6 +276,8 @@ pub async fn notice_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         true,
         None,
         Vec::new(),
+        String::new(),
+        None,
     ))
 }
 
@@ -240,6 +313,8 @@ pub async fn notice_create(
             form.is_published.is_some(),
             None,
             errors,
+            String::new(),
+            None,
         )),
         Err(e) => super::server_error("notice create failed", &e),
     }
@@ -249,6 +324,7 @@ pub async fn notice_create(
 pub async fn notice_edit_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
@@ -257,6 +333,12 @@ pub async fn notice_edit_page(
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("notice load failed", &e),
     };
+    let form_ticket = form_ticket_service::issue(
+        &session,
+        &notice_scope(id),
+        notice.updated_at.timestamp_micros(),
+    )
+    .await;
     render(notice_template(
         &staff,
         "Edit Notice",
@@ -270,6 +352,8 @@ pub async fn notice_edit_page(
         notice.is_published,
         Some(format!("/admin/content/notices/{id}/delete")),
         Vec::new(),
+        form_ticket,
+        stale_message(&query),
     ))
 }
 
@@ -277,10 +361,18 @@ pub async fn notice_edit_page(
 pub async fn notice_update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<NoticeForm>,
 ) -> Response {
-    match cms_admin::update_notice(&pool, id, &form, staff.id).await {
+    // Spend the form ticket first
+    // (docs/LOCKING_INVENTORY.md).
+    let Some(expected) =
+        form_ticket_service::consume(&session, &notice_scope(id), &form.form_ticket).await
+    else {
+        return Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response();
+    };
+    match cms_admin::update_notice(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -306,7 +398,22 @@ pub async fn notice_update(
             form.is_published.is_some(),
             Some(format!("/admin/content/notices/{id}/delete")),
             errors,
+            match cms_repository::find_notice(&pool, id).await {
+                Ok(Some(notice)) => {
+                    form_ticket_service::issue(
+                        &session,
+                        &notice_scope(id),
+                        notice.updated_at.timestamp_micros(),
+                    )
+                    .await
+                }
+                _ => String::new(),
+            },
+            None,
         )),
+        Err(AppError::Conflict(_)) => {
+            Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response()
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("notice update failed", &e),
     }
@@ -368,6 +475,8 @@ pub async fn pages_list(State(pool): State<PgPool>, CurrentStaff(staff): Current
         .collect();
     render(ContentPageListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "pages",
         rows,
@@ -389,10 +498,14 @@ fn page_template(
     is_published: bool,
     delete_action: Option<String>,
     errors: Vec<FieldError>,
+    form_ticket: String,
+    stale_message: Option<String>,
 ) -> ContentPageEditTemplate {
     ContentPageEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "pages",
         heading: heading.to_string(),
         action,
@@ -405,6 +518,8 @@ fn page_template(
         is_published,
         delete_action,
         errors,
+        form_ticket,
+        stale_message,
     }
 }
 
@@ -423,6 +538,8 @@ pub async fn page_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         false,
         None,
         Vec::new(),
+        String::new(),
+        None,
     ))
 }
 
@@ -458,6 +575,8 @@ pub async fn page_create(
             form.is_published.is_some(),
             None,
             errors,
+            String::new(),
+            None,
         )),
         Err(e) => super::server_error("content page create failed", &e),
     }
@@ -467,6 +586,7 @@ pub async fn page_create(
 pub async fn page_edit_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
@@ -475,6 +595,12 @@ pub async fn page_edit_page(
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("content page load failed", &e),
     };
+    let form_ticket = form_ticket_service::issue(
+        &session,
+        &page_scope(id),
+        page.updated_at.timestamp_micros(),
+    )
+    .await;
     render(page_template(
         &staff,
         "Edit Page",
@@ -488,6 +614,8 @@ pub async fn page_edit_page(
         page.is_published,
         Some(format!("/admin/content/pages/{id}/delete")),
         Vec::new(),
+        form_ticket,
+        stale_message(&query),
     ))
 }
 
@@ -495,10 +623,18 @@ pub async fn page_edit_page(
 pub async fn page_update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<PageForm>,
 ) -> Response {
-    match cms_admin::update_page(&pool, id, &form, staff.id).await {
+    // Spend the form ticket first
+    // (docs/LOCKING_INVENTORY.md).
+    let Some(expected) =
+        form_ticket_service::consume(&session, &page_scope(id), &form.form_ticket).await
+    else {
+        return Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response();
+    };
+    match cms_admin::update_page(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -524,7 +660,22 @@ pub async fn page_update(
             form.is_published.is_some(),
             Some(format!("/admin/content/pages/{id}/delete")),
             errors,
+            match cms_repository::find_page(&pool, id).await {
+                Ok(Some(page)) => {
+                    form_ticket_service::issue(
+                        &session,
+                        &page_scope(id),
+                        page.updated_at.timestamp_micros(),
+                    )
+                    .await
+                }
+                _ => String::new(),
+            },
+            None,
         )),
+        Err(AppError::Conflict(_)) => {
+            Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response()
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("content page update failed", &e),
     }

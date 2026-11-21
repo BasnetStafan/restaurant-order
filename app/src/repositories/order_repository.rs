@@ -7,7 +7,7 @@ use crate::error::AppError;
 use crate::models::ordering::{LineOption, Order, OrderItem, OrderItemWithOptions, OrderWithItems};
 
 const ORDER_COLUMNS: &str = "id, kind, table_session_id, status, total_yen, pickup_number, \
-    customer_name, customer_phone, payment_method, created_at, updated_at";
+    customer_name, customer_phone, payment_method, entered_by_staff_id, created_at, updated_at";
 const ITEM_COLUMNS: &str = "id, item_id, name, name_en, unit_price_yen, quantity, \
     tax_rate, printer_target, line_total_yen, note";
 
@@ -57,11 +57,13 @@ pub async fn insert_order(
     status: &str,
     total_yen: i64,
     takeout: Option<&TakeoutPlacement>,
+    entered_by_staff_id: Option<i64>,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO orders (kind, table_session_id, status, total_yen, \
-                             pickup_number, customer_name, customer_phone, payment_method) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+                             pickup_number, customer_name, customer_phone, payment_method, \
+                             entered_by_staff_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
     )
     .bind(kind)
     .bind(table_session_id)
@@ -71,6 +73,7 @@ pub async fn insert_order(
     .bind(takeout.map(|t| t.customer_name.as_str()))
     .bind(takeout.map(|t| t.customer_phone.as_str()))
     .bind(takeout.map(|t| t.payment_method.as_str()))
+    .bind(entered_by_staff_id)
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
@@ -236,6 +239,12 @@ pub async fn list_for_table_session(
 /// label when it is a dine-in order.
 #[derive(Debug, sqlx::FromRow)]
 pub struct StaffOrderRow {
+    /// The staff member who entered the order at the
+    /// counter, when it was not a phone order.
+    pub entered_by_staff_id: Option<i64>,
+    /// That staff member's display name (the board
+    /// label's text).
+    pub entered_by_name: Option<String>,
     /// Order ID.
     pub id: i64,
     /// "dine_in" or "takeout".
@@ -296,10 +305,12 @@ pub async fn list_today_paged(
 ) -> Result<Vec<StaffOrderRow>, AppError> {
     let rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
         "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, dt.label AS table_label, \
-         o.status, o.total_yen, o.created_at \
+         o.status, o.total_yen, o.created_at, \
+         o.entered_by_staff_id, s.display_name AS entered_by_name \
          FROM orders o \
          LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
          LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
+         LEFT JOIN staff s ON s.id = o.entered_by_staff_id \
          WHERE {TODAY_WHERE} \
          ORDER BY o.id DESC LIMIT $4 OFFSET $5"
     ))

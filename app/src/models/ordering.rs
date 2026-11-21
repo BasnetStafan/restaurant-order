@@ -150,6 +150,10 @@ pub struct Order {
     /// How the order is paid: pickup / komoju (takeout);
     /// NULL for dine-in (billing is per table session).
     pub payment_method: Option<String>,
+    /// The staff member who entered this order at the
+    /// counter (the register's audit mark); NULL for
+    /// phone-placed orders.
+    pub entered_by_staff_id: Option<i64>,
     /// When the order was placed.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.

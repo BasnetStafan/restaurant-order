@@ -23,6 +23,7 @@
             <p class="admin-nav-heading">Operations</p>
             <a href="/admin/orders"{% if nav == "orders" %} class="active" aria-current="page"{% endif %}>Orders</a>
             <a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}>Billing</a>
+          {% if can_counter_entry %}<a href="/admin/counter-entry"{% if nav == "counter_entry" %} class="active" aria-current="page"{% endif %}>Counter Entry</a>{% endif %}
             <a href="/admin/tables"{% if nav == "tables" %} class="active" aria-current="page"{% endif %}>Tables</a>
             <p class="admin-nav-heading">Menu</p>
             <a href="/admin/categories"{% if nav == "categories" %} class="active" aria-current="page"{% endif %}>Categories</a>
@@ -34,6 +35,10 @@
             <a href="/admin/content/pages"{% if nav == "pages" %} class="active" aria-current="page"{% endif %}>Pages</a>
             <p class="admin-nav-heading">Staff</p>
             <a href="/admin/staff"{% if nav == "staff" %} class="active" aria-current="page"{% endif %}>Staff Accounts</a>
+          {% if can_settings %}
+            <p class="admin-nav-heading">System</p>
+            <a href="/admin/printers"{% if nav == "printers" %} class="active" aria-current="page"{% endif %}>Printers</a>
+          {% endif %}
             <p class="admin-nav-empty" data-nav-empty hidden>No matching menu entries</p>
         </nav>
         <div class="admin-side-foot">

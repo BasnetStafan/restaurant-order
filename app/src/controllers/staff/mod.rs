@@ -6,10 +6,12 @@ pub mod auth;
 pub mod billing;
 pub mod categories;
 pub mod content;
+pub mod counter_entry;
 pub mod dashboard;
 pub mod items;
 pub mod options;
 pub mod orders;
+pub mod printers;
 pub mod tables;
 
 use axum::http::StatusCode;
@@ -86,6 +88,13 @@ pub fn server_error(context: &str, err: &AppError) -> Response {
         "Something went wrong",
         "The action could not be completed. Please try again; if it keeps happening, note the time and what you were doing.",
     )
+}
+
+/// The styled 403 for a surface the signed-in staff
+/// member may not use (the counter-entry register
+/// without its permission).
+pub fn forbidden(heading: &str, message: &str) -> Response {
+    error_response(StatusCode::FORBIDDEN, heading, message)
 }
 
 /// The styled 404 for a missing record (U12).

@@ -6,6 +6,9 @@ use crate::views::staff::items::SelectOption;
 
 /// One order row on the floor page.
 pub struct StaffOrderRowView {
+    /// ``Staff entry · <name>`` for counter-entered
+    /// orders; None for phone orders.
+    pub entered_by_label: Option<String>,
     /// Order ID.
     pub id: i64,
     /// "Dine-in" or "Takeout".
@@ -40,6 +43,10 @@ pub struct StaffOrdersTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Kind filter options ("", dine_in, takeout).

@@ -1,12 +1,82 @@
 # Hardware - what the restaurant needs
 
 Researched 2026-11-14 against live Japan retailer and
-manufacturer pages. Nothing bought. Prices are tax-included
+manufacturer pages. Nothing bought yet at research time;
+the purchase was decided 2026-11-20 (Star units — see the
+next section). Prices are tax-included
 street prices and move around a lot for POS gear - the same
 Epson printer was seen at 47,500 / 49,800 / 58,910 / 114,340 yen
 on the same day. Re-check on the day of ordering, and buy
 printers from a POS specialist shop (Rakuten: Pasokon POS
 Center / FK System class), not a big-box store.
+
+## DECIDED 2026-11-20: Star mC-Print3 MCP31LB x2 + CloudPRNT — supersedes the Epson decision and the 2026-11-15 revised plan
+
+Basnet's decisions (2026-11-20): buy TWO Star mC-Print3
+MCP31LB units — one kitchen, one counter — and print
+DIRECT from the VPS via CloudPRNT. The all-Epson list
+below is superseded as the purchase plan; it stays
+documented as the supported alternative (ESC/POS
+remains in the code as the default format).
+
+Purchase list:
+- 2x Star mC-Print3 MCP31LB (kitchen + counter).
+  Ethernet + DK cash-drawer port; StarPRNT only (no
+  ESC/POS mode). Prices checked 2026-11-20: used
+  working units 22,000-33,000 yen each on Mercari
+  (2-unit sets seen at 51,000-55,000); new street
+  47,850-61,160. Two used + the drawer below is
+  approx. 60,000-69,000 yen total; two new would run
+  approx. 104,720-131,340 and exceed the old Epson
+  list.
+- CMI CB-72IV-3/6 cash drawer — 9,020 (spec in the
+  2026-11-15 section below), kicked from the COUNTER
+  unit's DK port. The drawer is a DC24V 6-pin device,
+  the mC-Print3 DK port's class; test the kick on
+  arrival — worst case is a pin-swap cable.
+
+Software: the StarPRNT renderer was added 2026-11-20
+(app/src/starprnt.rs, shared ticket layout in
+escpos.rs). At deploy, BOTH stations' format is set
+to "starprnt"; dev keeps the escpos defaults.
+
+Printer setup page (added 2026-11-21): the deploy-day
+printer setup is done on the admin Printer Setup page
+(/admin/printers, behind the `settings` staff
+permission), NOT by editing config.toml: per station
+the channel, TCP host/port, CloudPRNT MAC and format,
+plus the CloudPRNT user name and credential
+(write-only, never shown back). Values saved there
+are stored in the printer_settings table and take
+effect on the next job or poll — no restart. The
+config file remains the fallback for anything never
+saved on the page (and the only source on a fresh
+install). The page also displays the exact CloudPRNT
+server URL to paste into each printer's web page.
+
+Print path: CloudPRNT, no in-store print bridge. Each
+printer polls the VPS over HTTPS and receives jobs as
+the StarPRNT streams the renderer produces
+(application/vnd.star.starprnt); routing is per
+printer by MAC address, with one-time setup on each
+printer's own web page. The CloudPRNT endpoint set was
+BUILT 2026-11-20 (dev-side: controllers/cloudprnt.rs
++ services/cloudprnt_service.rs, the contract in
+docs/CLOUDPRNT.md, proven by scripts/cloudprnt_sim.py
+at 29/29 and workbook P-16..P-23). Still open at
+deploy: the public HTTPS URL on the VPS, entering
+that URL + the credentials on each unit's own web
+page (the server side of the credential setup is
+the Printer Setup page above), a possible firmware
+check on used units, and the real-unit print proof. The printers reach the internet by wired
+LAN to the shop router (the MCP31LB has no built-in
+Wi-Fi). Raw port-forwarding of TCP 9100 was ruled
+out: it would expose an unauthenticated print port
+to the internet. Consequences for the older plan:
+the shop laptop is no longer a printing standby, and
+the optional Raspberry Pi bridge and tablet-as-bridge
+items are dropped — a counter screen, if wanted, is
+just any browser opened on the billing pages.
 
 ## DECIDED 2026-11-14: Epson TM-m30III-H
 
@@ -35,6 +105,11 @@ verified. What exists:
   and Wi-Fi is an add-on where the III-H has it built in.
 
 ## The decision that matters: Epson, not Star
+
+(Superseded 2026-11-20 — Basnet chose Star and the
+second renderer has been built; this section stands
+as the record of the earlier reasoning and as the
+documentation for the Epson alternative.)
 
 ESC/POS is Epson's own command set. The TM-m30III-H takes raw
 ESC/POS over TCP 9100 exactly as the print layer is designed -
@@ -90,13 +165,13 @@ Total 111,119 yen with the unverified UPS price.
   (unverified - depends on kitchen distance).
 
 
-## Revised plan (Basnet, 2026-11-15) — supersedes the tiers above
+## Revised plan (Basnet, 2026-11-15) — supersedes the tiers above; printer and print-path parts superseded 2026-11-20 (see the Star/CloudPRNT decision above)
 
 Basnet's constraints: the shop already has Wi-Fi (no access-point purchase), no kitchen buzzer, and hosting moves to a VPS. Printing split unchanged: order tickets print in the kitchen, the receipt after checkout prints at the counter, and the cash drawer is kicked by the counter printer.
 
-Consequence of the VPS move: the app can no longer push print jobs directly to printer IPs (a cloud server cannot reach inside the shop LAN). An in-store print bridge is required — a small always-on box on the shop LAN that takes jobs from the VPS and forwards the same ESC/POS bytes to the printers on TCP 9100. Recommended: a Raspberry Pi-class box running a polling print agent (jobs queue safely on the VPS while the shop internet is down and print on reconnect). Alternatives: a budget N100 mini-PC as the bridge, or Epson Server Direct Print (no bridge box, but the print layer must be reworked to Epson's polling protocol). Bridge choice is a Session 6 decision.
+Consequence of the VPS move: the app can no longer push print jobs directly to printer IPs (a cloud server cannot reach inside the shop LAN). An in-store print bridge is required — a small always-on box on the shop LAN that takes jobs from the VPS and forwards the same ESC/POS bytes to the printers on TCP 9100. Recommended: a Raspberry Pi-class box running a polling print agent (jobs queue safely on the VPS while the shop internet is down and print on reconnect). Alternatives: a budget N100 mini-PC as the bridge, or Epson Server Direct Print (no bridge box, but the print layer must be reworked to Epson's polling protocol). Bridge choice is a Session 6 decision. [2026-11-20: the bridge requirement itself was dropped in favour of CloudPRNT — the printers poll the VPS themselves; see the decision section at the top.]
 
-### Revised recommended — approx. 108,620 yen (updated 2026-11-15, cheaper-hardware pass)
+### Revised recommended — approx. 108,620 yen (updated 2026-11-15, cheaper-hardware pass) — printer lines superseded 2026-11-20
 - 2x Epson TM-m30III-H (kitchen + counter) — 99,600
 - CMI CB-72IV-3/6 cash drawer — 9,020 (the AirREGI-channel drawer; spec-verified for this setup: DC24V, 6-pin modular connector, maker-stated Epson POS printer support, 3 bill / 6 coin, 330mm wide — same class as the CD-A3336. Test the kick on arrival; worst case is a pin-swap cable. The all-Epson CD-A3336 at 16,371 / 15,660 bizconcie remains the single-vendor alternative.)
 - Print bridge — runs on the shop's existing laptop (0 yen). Optional dedicated Raspberry Pi-class box approx. 13,000 (reliability upgrade, not required)

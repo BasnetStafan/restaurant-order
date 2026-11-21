@@ -579,7 +579,7 @@ pub async fn place_order(State(pool): State<PgPool>, session: Session) -> Respon
     let Some(ctx) = require_context(&pool, &session).await else {
         return no_context_response(&session).await;
     };
-    match ordering_service::place_dine_in_order(&pool, ctx.table_session.id).await {
+    match ordering_service::place_dine_in_order(&pool, ctx.table_session.id, None).await {
         Ok(order_id) => Redirect::to(&format!("/orders?placed={order_id}")).into_response(),
         Err(AppError::Conflict(message)) => {
             let en = is_en(&session).await;

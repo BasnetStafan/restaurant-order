@@ -63,16 +63,19 @@ use std::time::Duration;
 use sqlx::PgPool as WorkerPool;
 use tokio::io::AsyncWriteExt;
 
-use crate::config::CONFIG;
 use crate::models::ordering::PrintJob;
 use crate::repositories::{order_repository, table_repository, table_session_repository};
 
-/// Attempts before a job is declared failed.
-const MAX_ATTEMPTS: i32 = 8;
+/// Attempts before a job is declared failed. Shared with
+/// the CloudPRNT channel: one attempt ceiling per job,
+/// whichever channel carries it.
+pub(crate) const MAX_ATTEMPTS: i32 = 8;
 
 /// Seconds to wait before the next attempt, by the attempt
-/// number just recorded (1-based).
-fn backoff_seconds(attempt: i32) -> i64 {
+/// number just recorded (1-based). Shared with the
+/// CloudPRNT channel, so a released claim backs off
+/// exactly like a failed TCP send.
+pub(crate) fn backoff_seconds(attempt: i32) -> i64 {
     match attempt {
         1 => 10,
         2 => 20,
@@ -112,8 +115,14 @@ async fn place_label(pool: &WorkerPool, order: &crate::models::ordering::Order) 
     }
 }
 
-/// Renders the bytes for one job.
-async fn render_job_bytes(pool: &WorkerPool, job: &PrintJob) -> Result<Vec<u8>, String> {
+/// Renders the bytes for one job. The CloudPRNT fetch
+/// serves these same bytes, so a job prints identically
+/// on either channel.
+pub(crate) async fn render_job_bytes(
+    pool: &WorkerPool,
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    job: &PrintJob,
+) -> Result<Vec<u8>, String> {
     match job.kind.as_str() {
         "kitchen" | "reprint" => {
             let order_id = job.order_id.ok_or("job has no order")?;
@@ -124,16 +133,33 @@ async fn render_job_bytes(pool: &WorkerPool, job: &PrintJob) -> Result<Vec<u8>, 
             let place = place_label(pool, &order.order).await;
             let time = crate::views::jst_text(order.order.created_at);
             let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
-            Ok(crate::escpos::render_kitchen_ticket(
-                &shop_name,
-                &place,
-                &time,
-                &order,
-                &job.kind,
-                &job.target,
-            ))
+            // The target station's configured format
+            // picks the command set; the ticket layout
+            // is shared (see escpos::TicketBuilder).
+            Ok(match printers.station(&job.target).format {
+                crate::config::PrinterFormat::StarPrnt => {
+                    crate::escpos::render_kitchen_ticket::<crate::starprnt::StarTicket>(
+                        &shop_name,
+                        &place,
+                        &time,
+                        &order,
+                        &job.kind,
+                        &job.target,
+                    )
+                }
+                crate::config::PrinterFormat::EscPos => {
+                    crate::escpos::render_kitchen_ticket::<crate::escpos::Ticket>(
+                        &shop_name,
+                        &place,
+                        &time,
+                        &order,
+                        &job.kind,
+                        &job.target,
+                    )
+                }
+            })
         }
-        "receipt" => crate::services::billing_service::render_receipt_job(pool, job)
+        "receipt" => crate::services::billing_service::render_receipt_job(pool, printers, job)
             .await
             .map_err(|e| e.to_string()),
         other => Err(format!("unknown job kind {other}")),
@@ -158,36 +184,82 @@ async fn send_to_printer(host: &str, port: u16, bytes: &[u8]) -> Result<(), Stri
 
 /// Works one due job if there is one; returns whether it did.
 pub async fn process_next(pool: &WorkerPool) -> Result<bool, AppError> {
-    let Some(job) = print_job_repository::find_next_due(pool).await? else {
+    // Settings resolve at job time: the page's values
+    // over the config file, loaded fresh for every job,
+    // so a save on the printer setup page routes the
+    // very next job.
+    let printers = crate::services::printer_settings::load_effective(pool).await;
+    // The worker pushes only to stations on the TCP
+    // channel; CloudPRNT stations pull their own jobs.
+    let tcp_targets: Vec<String> = ["kitchen", "counter"]
+        .into_iter()
+        .filter(|target| printers.station(target).channel == crate::config::PrinterChannel::Tcp)
+        .map(str::to_string)
+        .collect();
+    // Claim before sending (CR-10): the job leaves
+    // `pending` under a fresh claim token first, and the
+    // settlement writes below are conditioned on that
+    // token — a job whose claim moved on while its bytes
+    // were in flight (the station flipped to CloudPRNT,
+    // the claim sweep released it) is never settled from
+    // a stale snapshot, and a station flipped to TCP
+    // never has a claimed job pushed twice.
+    let token = crate::session::generate_token();
+    let Some(job_id) = print_job_repository::claim_next_due(pool, &tcp_targets, &token).await?
+    else {
         return Ok(false);
     };
-    let (host, port) = CONFIG.printer_endpoint(&job.target);
-    let outcome = match render_job_bytes(pool, &job).await {
+    let Some(job) = print_job_repository::find(pool, job_id).await? else {
+        return Ok(false);
+    };
+    let station = printers.station(&job.target);
+    let (host, port) = (station.host.clone(), station.port);
+    let outcome = match render_job_bytes(pool, &printers, &job).await {
         Ok(bytes) => send_to_printer(&host, port, &bytes).await,
         Err(message) => Err(message),
     };
     match outcome {
         Ok(()) => {
-            print_job_repository::mark_printed(pool, job.id).await?;
-            tracing::info!("print job {} printed on {}", job.id, job.target);
+            if print_job_repository::confirm_claim(pool, job.id, &token).await? {
+                tracing::info!("print job {} printed on {}", job.id, job.target);
+            } else {
+                tracing::warn!(
+                    "print job {} sent on {} but its claim had moved on; \
+                     not settled as printed",
+                    job.id,
+                    job.target
+                );
+            }
         }
         Err(message) => {
-            let attempt = job.attempts + 1;
-            let exhausted = attempt >= MAX_ATTEMPTS;
-            print_job_repository::record_failure(
+            match print_job_repository::release_claim(
                 pool,
                 job.id,
+                &token,
                 &message,
-                exhausted,
-                backoff_seconds(attempt),
+                MAX_ATTEMPTS,
+                backoff_seconds(job.attempts + 1),
             )
-            .await?;
-            tracing::warn!(
-                "print job {} attempt {} failed: {}",
-                job.id,
-                attempt,
-                message
-            );
+            .await?
+            {
+                Some((status, attempt)) => {
+                    tracing::warn!(
+                        "print job {} attempt {} failed (now {status}): {}",
+                        job.id,
+                        attempt,
+                        message
+                    );
+                }
+                None => {
+                    tracing::warn!(
+                        "print job {} failed on {} but its claim had moved on; \
+                         failure not recorded: {}",
+                        job.id,
+                        job.target,
+                        message
+                    );
+                }
+            }
         }
     }
     Ok(true)
@@ -198,6 +270,12 @@ pub async fn process_next(pool: &WorkerPool) -> Result<bool, AppError> {
 /// supervises it like its other background tasks.
 pub async fn run_worker(pool: WorkerPool) {
     loop {
+        // CloudPRNT housekeeping rides this loop: claims
+        // left unconfirmed past their timeout return to
+        // the queue as failed attempts.
+        if let Err(e) = crate::services::cloudprnt_service::release_stale_claims(&pool).await {
+            tracing::error!("cloudprnt stale-claim pass failed: {e}");
+        }
         match process_next(&pool).await {
             Ok(true) => {}
             Ok(false) => tokio::time::sleep(Duration::from_secs(2)).await,

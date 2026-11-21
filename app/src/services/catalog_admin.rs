@@ -19,6 +19,10 @@ const MAX_DESCRIPTION_CHARS: usize = 1000;
 /// empty); the checkbox arrives only when checked.
 #[derive(Debug, Deserialize)]
 pub struct CategoryForm {
+    /// The one-time form ticket (edit form only; empty
+    /// on create — docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// Category name as registered (Japanese).
     pub name: String,
     /// Optional English name.
@@ -33,6 +37,10 @@ pub struct CategoryForm {
 /// [`CategoryForm`]; the selects always submit their value.
 #[derive(Debug, Deserialize)]
 pub struct ItemForm {
+    /// The one-time form ticket (edit form only; empty
+    /// on create — docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// Owning category ID, from the select.
     pub category_id: String,
     /// Item name as registered (Japanese).
@@ -172,12 +180,16 @@ pub async fn create_category(
     menu_repository::insert_category(pool, &values, staff_id).await
 }
 
-/// Updates one category in place.
+/// Updates one category in place. With `expected`
+/// (the form ticket's stamp), a record that moved
+/// after the form was rendered refuses as stale
+/// (docs/LOCKING_INVENTORY.md).
 pub async fn update_category(
     pool: &PgPool,
     id: i64,
     form: &CategoryForm,
     staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<(), AppError> {
     if menu_repository::find_category(pool, id).await?.is_none() {
         return Err(AppError::NotFound);
@@ -189,7 +201,12 @@ pub async fn update_category(
         display_order: input.display_order,
         is_active: input.is_active,
     };
-    menu_repository::update_category(pool, id, &values, staff_id).await
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let rows = menu_repository::update_category(pool, id, &values, staff_id, stamp).await?;
+    if rows == 0 && expected.is_some() {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(())
 }
 
 /// An item form after validation: owned values the
@@ -334,6 +351,7 @@ pub async fn update_item(
     id: i64,
     form: &ItemForm,
     staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<(), AppError> {
     if menu_repository::find_item(pool, id).await?.is_none() {
         return Err(AppError::NotFound);
@@ -353,5 +371,10 @@ pub async fn update_item(
         display_order: input.display_order,
         highlight: input.highlight,
     };
-    menu_repository::update_item(pool, id, &values, staff_id).await
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let rows = menu_repository::update_item(pool, id, &values, staff_id, stamp).await?;
+    if rows == 0 && expected.is_some() {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(())
 }

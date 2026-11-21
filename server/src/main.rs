@@ -147,10 +147,11 @@ fn validate_environment() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Sets up tracing with one daily rolling file per surface.
 ///
-/// The customer, staff and webhook surfaces each write to their
-/// own file (`customer_app.log`, `staff_app.log`,
-/// `webhook_app.log`), routed by [`log_routing`]; the console
-/// carries every surface.
+/// The customer, staff, webhook and printer surfaces each
+/// write to their own file (`customer_app.log`,
+/// `staff_app.log`, `webhook_app.log`, `printer_app.log`),
+/// routed by [`log_routing`]; the console carries every
+/// surface.
 /// Returns the writer guards; dropping them stops file logging.
 fn init_tracing()
 -> Result<Vec<tracing_appender::non_blocking::WorkerGuard>, Box<dyn std::error::Error>> {
@@ -163,6 +164,8 @@ fn init_tracing()
         tracing_appender::non_blocking(daily(&log_dir, "staff_app.log"));
     let (webhook_writer, webhook_guard) =
         tracing_appender::non_blocking(daily(&log_dir, "webhook_app.log"));
+    let (printer_writer, printer_guard) =
+        tracing_appender::non_blocking(daily(&log_dir, "printer_app.log"));
 
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
@@ -186,13 +189,23 @@ fn init_tracing()
                     app::logging::Surface::Webhook,
                 ))
                 .boxed(),
+            build_base_layer(printer_writer, false)
+                .with_filter(log_routing::SurfaceFilter::new(
+                    app::logging::Surface::Printer,
+                ))
+                .boxed(),
             build_base_layer(std::io::stdout, true),
         ])
         .with(log_routing::SurfaceTagLayer)
         .with(env_filter)
         .init();
 
-    Ok(vec![customer_guard, staff_guard, webhook_guard])
+    Ok(vec![
+        customer_guard,
+        staff_guard,
+        webhook_guard,
+        printer_guard,
+    ])
 }
 
 /// Resolves the configured log directory against the workspace root when relative.

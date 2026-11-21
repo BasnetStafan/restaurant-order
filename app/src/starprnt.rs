@@ -1,0 +1,313 @@
+//! StarPRNT rendering for the Star mC-Print series
+//! (mC-Print3).
+//!
+//! The mC-Print line speaks StarPRNT only — it has no
+//! ESC/POS mode — so this builder supplies the StarPRNT
+//! command bytes for the shared ticket layout in
+//! `crate::escpos`. Text is Shift_JIS with kanji mode
+//! on (ESC $ 1), the same encoder the ESC/POS builder
+//! uses. Command references are to the StarPRNT
+//! Command Specifications, Rev. 2.13.
+
+use crate::escpos::TicketBuilder;
+
+/// A ticket under construction on a StarPRNT printer:
+/// bytes accumulate, the caller finishes with the cut.
+pub struct StarTicket {
+    bytes: Vec<u8>,
+}
+
+impl TicketBuilder for StarTicket {
+    fn new() -> Self {
+        let mut ticket = StarTicket { bytes: Vec::new() };
+        ticket.bytes.extend_from_slice(&[0x1B, 0x40]); // ESC @
+        ticket.bytes.extend_from_slice(&[0x1B, 0x24, 0x01]); // ESC $ 1 (kanji on)
+        ticket
+    }
+
+    fn line(&mut self, text: &str) -> &mut Self {
+        let (encoded, _, _) = encoding_rs::SHIFT_JIS.encode(text);
+        self.bytes.extend_from_slice(&encoded);
+        self.bytes.push(0x0A);
+        self
+    }
+
+    fn blank(&mut self) -> &mut Self {
+        self.bytes.push(0x0A);
+        self
+    }
+
+    /// Bold on (ESC E) / off (ESC F): unlike ESC/POS,
+    /// StarPRNT splits these into two commands with no
+    /// parameter byte.
+    fn bold(&mut self, on: bool) -> &mut Self {
+        self.bytes
+            .extend_from_slice(if on { &[0x1B, 0x45] } else { &[0x1B, 0x46] });
+        self
+    }
+
+    /// Double width+height on/off (ESC i n1 n2: n1 the
+    /// height magnification, n2 the width; 1 = ×2,
+    /// 0 = ×1).
+    fn double(&mut self, on: bool) -> &mut Self {
+        let n = u8::from(on);
+        self.bytes.extend_from_slice(&[0x1B, 0x69, n, n]);
+        self
+    }
+
+    /// Alignment: 0 left, 1 centre, 2 right (ESC GS a).
+    fn align(&mut self, mode: u8) -> &mut Self {
+        self.bytes.extend_from_slice(&[0x1B, 0x1D, 0x61, mode]);
+        self
+    }
+
+    /// The cash-drawer kick for external device 1
+    /// (§2.3.26, External Device Drive): ESC BEL sets
+    /// the pulse width in 10 ms units — 12 on (120 ms)
+    /// and 24 off (240 ms), the same pulse the ESC/POS
+    /// kick gives — then BEL fires the device in stream
+    /// order. The width is set on every kick because
+    /// ESC @ does not reset the drive condition, so no
+    /// earlier state can change the pulse.
+    fn drawer_kick(&mut self) -> &mut Self {
+        self.bytes
+            .extend_from_slice(&[0x1B, 0x07, 0x0C, 0x18, 0x07]);
+        self
+    }
+
+    /// Feeds to the cutting position and partial-cuts
+    /// (ESC d 3).
+    fn cut(mut self) -> Vec<u8> {
+        self.bytes.extend_from_slice(&[0x0A, 0x0A, 0x0A]);
+        self.bytes.extend_from_slice(&[0x1B, 0x64, 0x03]);
+        self.bytes
+    }
+}
+
+impl Default for StarTicket {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StarTicket;
+    use crate::escpos::test_support::{
+        contains, padded_row, push_line, sample_order, sample_receipt_lines, sjis,
+    };
+    use crate::escpos::{TicketBuilder, render_kitchen_ticket, render_receipt};
+
+    /// The StarPRNT initialisation prefix: ESC @, then
+    /// ESC $ 1 switching Shift_JIS kanji mode on.
+    const INIT: [u8; 5] = [0x1B, 0x40, 0x1B, 0x24, 0x01];
+
+    #[test]
+    fn star_init_and_cut_bytes() {
+        let mut ticket = StarTicket::new();
+        ticket.line("A");
+        let bytes = ticket.cut();
+        let mut expected = INIT.to_vec();
+        expected.extend([b'A', 0x0A]);
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        assert_eq!(bytes, expected);
+        assert!(bytes.starts_with(&INIT));
+    }
+
+    /// Bold is two separate commands with NO parameter
+    /// byte (ESC E on, ESC F off) — the sharpest
+    /// difference from ESC/POS's ESC E n.
+    #[test]
+    fn star_bold_on_off_have_no_parameter_byte() {
+        let mut ticket = StarTicket::new();
+        ticket.bold(true).line("太字").bold(false);
+        let bytes = ticket.cut();
+        let mut expected = INIT.to_vec();
+        expected.extend([0x1B, 0x45]);
+        push_line(&mut expected, "太字");
+        expected.extend([0x1B, 0x46]);
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn star_align_uses_esc_gs_a() {
+        let mut ticket = StarTicket::new();
+        ticket.align(0).align(1).align(2);
+        let bytes = ticket.cut();
+        let mut expected = INIT.to_vec();
+        expected.extend([0x1B, 0x1D, 0x61, 0x00]);
+        expected.extend([0x1B, 0x1D, 0x61, 0x01]);
+        expected.extend([0x1B, 0x1D, 0x61, 0x02]);
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn star_double_uses_esc_i() {
+        let mut ticket = StarTicket::new();
+        ticket.double(true).double(false);
+        let bytes = ticket.cut();
+        let mut expected = INIT.to_vec();
+        expected.extend([0x1B, 0x69, 0x01, 0x01]);
+        expected.extend([0x1B, 0x69, 0x00, 0x00]);
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        assert_eq!(bytes, expected);
+    }
+
+    /// The drawer kick (§2.3.26): ESC BEL 12 24 sets a
+    /// 120 ms on / 240 ms off pulse (10 ms units), BEL
+    /// fires external device 1.
+    #[test]
+    fn star_drawer_kick_sets_pulse_width_then_fires_bel() {
+        let mut ticket = StarTicket::new();
+        ticket.drawer_kick();
+        let bytes = ticket.cut();
+        assert!(contains(&bytes, &[0x1B, 0x07, 0x0C, 0x18, 0x07]));
+        let mut expected = INIT.to_vec();
+        expected.extend([0x1B, 0x07, 0x0C, 0x18, 0x07]);
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        assert_eq!(bytes, expected);
+    }
+
+    /// The full kitchen ticket in StarPRNT: the shared
+    /// layout, Star's command bytes, Shift_JIS text.
+    #[test]
+    fn star_kitchen_ticket_bytes() {
+        let order = sample_order();
+        let bytes = render_kitchen_ticket::<StarTicket>(
+            "レストラン",
+            "T-3",
+            "2026/11/20 21:00",
+            &order,
+            "kitchen",
+            "kitchen",
+        );
+        let mut expected = INIT.to_vec();
+        expected.extend([0x1B, 0x1D, 0x61, 0x01]);
+        push_line(&mut expected, "レストラン");
+        expected.extend([0x1B, 0x1D, 0x61, 0x00]);
+        push_line(&mut expected, &"-".repeat(42));
+        expected.extend([0x1B, 0x45]);
+        push_line(&mut expected, "T-3");
+        expected.extend([0x1B, 0x46]);
+        push_line(&mut expected, "注文 #42  2026/11/20 21:00");
+        push_line(&mut expected, &"-".repeat(42));
+        expected.extend([0x1B, 0x45]);
+        push_line(&mut expected, "唐揚げ定食 ×1");
+        expected.extend([0x1B, 0x46]);
+        push_line(&mut expected, "  サイズ: 大盛り");
+        push_line(&mut expected, "  備考: アレルギー: 卵");
+        push_line(&mut expected, &"-".repeat(42));
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        assert_eq!(bytes, expected);
+        assert!(!contains(&bytes, &sjis("ウーロン茶")));
+    }
+
+    /// The cancellation stamp in StarPRNT: ESC i double
+    /// size around ESC E / ESC F bold.
+    #[test]
+    fn star_cancelled_ticket_marks_double_and_bold() {
+        let mut order = sample_order();
+        order.order.status = "cancelled".to_string();
+        let bytes = render_kitchen_ticket::<StarTicket>(
+            "レストラン",
+            "T-3",
+            "2026/11/20 21:00",
+            &order,
+            "kitchen",
+            "kitchen",
+        );
+        let mut segment = vec![0x1B, 0x69, 0x01, 0x01, 0x1B, 0x45];
+        segment.extend(sjis("キャンセル"));
+        segment.push(0x0A);
+        segment.extend([0x1B, 0x46, 0x1B, 0x69, 0x00, 0x00]);
+        assert!(contains(&bytes, &segment));
+    }
+
+    /// The full receipt in StarPRNT, same layout and
+    /// 42-column rows as the ESC/POS pin (padding counts
+    /// 37 / 28 / 31 — see the escpos tests).
+    #[test]
+    fn star_receipt_bytes() {
+        let bytes = render_receipt::<StarTicket>(
+            "レストラン",
+            "T-3",
+            "2026/11/20 21:00",
+            &sample_receipt_lines(),
+            &[(10, 1100, 100)],
+            1100,
+            &[("現金".to_string(), 1100)],
+            0,
+            true,
+        );
+        let mut expected = INIT.to_vec();
+        expected.extend([0x1B, 0x1D, 0x61, 0x01]);
+        push_line(&mut expected, "レストラン");
+        push_line(&mut expected, "領収書");
+        expected.extend([0x1B, 0x1D, 0x61, 0x00]);
+        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "T-3");
+        push_line(&mut expected, "2026/11/20 21:00");
+        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "唐揚げ定食 ×1");
+        push_line(&mut expected, &padded_row("", 37, "￥600"));
+        push_line(&mut expected, "ウーロン茶 ×2");
+        push_line(&mut expected, "  サイズ: 大盛り");
+        push_line(&mut expected, &padded_row("", 37, "￥500"));
+        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, &padded_row("10%対象", 28, "￥1,100"));
+        push_line(&mut expected, "  (内消費税 ￥100)");
+        expected.extend([0x1B, 0x45]);
+        push_line(&mut expected, &padded_row("合計", 31, "￥1,100"));
+        expected.extend([0x1B, 0x46]);
+        push_line(&mut expected, &padded_row("現金", 31, "￥1,100"));
+        push_line(&mut expected, &"-".repeat(42));
+        expected.extend([0x1B, 0x1D, 0x61, 0x01]);
+        push_line(&mut expected, "ありがとうございました");
+        expected.extend([0x1B, 0x1D, 0x61, 0x00]);
+        expected.extend([0x1B, 0x07, 0x0C, 0x18, 0x07]);
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        assert_eq!(bytes, expected);
+    }
+
+    /// No ESC/POS-only sequence may leak into StarPRNT
+    /// output: GS V cut (1D 56), ESC p kick (1B 70) and
+    /// GS ! double (1D 21) belong to the other family.
+    /// The Shift_JIS text of the items, the tax rows
+    /// and the total must all be present.
+    #[test]
+    fn star_output_has_no_escpos_only_sequences() {
+        let mut order = sample_order();
+        order.order.status = "cancelled".to_string();
+        let kitchen = render_kitchen_ticket::<StarTicket>(
+            "レストラン",
+            "T-3",
+            "2026/11/20 21:00",
+            &order,
+            "kitchen",
+            "kitchen",
+        );
+        let receipt = render_receipt::<StarTicket>(
+            "レストラン",
+            "T-3",
+            "2026/11/20 21:00",
+            &sample_receipt_lines(),
+            &[(10, 1100, 100)],
+            1100,
+            &[("現金".to_string(), 1100)],
+            0,
+            true,
+        );
+        for bytes in [&kitchen, &receipt] {
+            assert!(!contains(bytes, &[0x1D, 0x56]), "GS V cut leaked");
+            assert!(!contains(bytes, &[0x1B, 0x70]), "ESC p kick leaked");
+            assert!(!contains(bytes, &[0x1D, 0x21]), "GS ! double leaked");
+        }
+        assert!(contains(&kitchen, &sjis("唐揚げ定食")));
+        assert!(contains(&receipt, &sjis("唐揚げ定食")));
+        assert!(contains(&receipt, &sjis("ウーロン茶")));
+        assert!(contains(&receipt, &sjis("10%対象")));
+        assert!(contains(&receipt, &sjis("合計")));
+    }
+}

@@ -1,0 +1,527 @@
+//! Printer settings resolution and validation.
+//!
+//! The effective printer configuration is resolved at
+//! job/poll time from two layers, in the shop_profile
+//! pattern: values saved on the admin printer setup
+//! page (the printer_settings row) win per field; any
+//! field the page has not set falls back to the server
+//! config file. Nothing here is cached — every caller
+//! loads a fresh snapshot, so a save on the page routes
+//! the very next job or poll. A database read failure
+//! degrades to the config file alone (printing must
+//! not stop over a settings read), with the failure
+//! logged.
+
+use sqlx::PgPool;
+
+use crate::config::{CONFIG, PrinterChannel, PrinterFormat};
+use crate::models::printer_settings::PrinterSettings;
+use crate::repositories::printer_settings_repository;
+use crate::validation::FieldError;
+
+/// One station's effective settings, with the source
+/// of every field (page vs config file) for the setup
+/// page's display.
+#[derive(Debug, Clone)]
+pub struct StationEffective {
+    /// Delivery channel.
+    pub channel: PrinterChannel,
+    /// Whether the page set the channel.
+    pub channel_from_page: bool,
+    /// TCP host.
+    pub host: String,
+    /// Whether the page set the host.
+    pub host_from_page: bool,
+    /// TCP port.
+    pub port: u16,
+    /// Whether the page set the port.
+    pub port_from_page: bool,
+    /// CloudPRNT MAC (as stored/configured).
+    pub mac: String,
+    /// Whether the page set the MAC.
+    pub mac_from_page: bool,
+    /// Command format.
+    pub format: PrinterFormat,
+    /// Whether the page set the format.
+    pub format_from_page: bool,
+}
+
+/// The whole effective printer configuration.
+#[derive(Debug, Clone)]
+pub struct EffectivePrinters {
+    /// Kitchen station.
+    pub kitchen: StationEffective,
+    /// Counter station.
+    pub counter: StationEffective,
+    /// CloudPRNT basic-auth user name, when configured
+    /// on either layer.
+    pub cloudprnt_username: Option<String>,
+    /// Whether the page set the user name.
+    pub username_from_page: bool,
+    /// CloudPRNT basic-auth credential, when configured.
+    /// Never rendered back; the page shows only that one
+    /// is set, and from which layer.
+    pub cloudprnt_credential: Option<String>,
+    /// Whether the page set the credential.
+    pub credential_from_page: bool,
+}
+
+impl EffectivePrinters {
+    /// The config file's values alone (the fallback
+    /// when no page values exist or the row cannot be
+    /// read).
+    pub fn from_config() -> Self {
+        let station = |target: &str| {
+            let (host, port) = CONFIG.printer_endpoint(target);
+            StationEffective {
+                channel: CONFIG.printer_channel(target),
+                channel_from_page: false,
+                host,
+                host_from_page: false,
+                port,
+                port_from_page: false,
+                mac: match target {
+                    "counter" => CONFIG.counter_printer_mac.clone(),
+                    _ => CONFIG.kitchen_printer_mac.clone(),
+                },
+                mac_from_page: false,
+                format: CONFIG.printer_format(target),
+                format_from_page: false,
+            }
+        };
+        Self {
+            kitchen: station("kitchen"),
+            counter: station("counter"),
+            cloudprnt_username: CONFIG.cloudprnt_username.clone(),
+            username_from_page: false,
+            cloudprnt_credential: CONFIG.cloudprnt_credential.clone(),
+            credential_from_page: false,
+        }
+    }
+
+    /// One station by print target ("counter" is the
+    /// counter station; everything else is the kitchen,
+    /// mirroring the config's own routing).
+    pub fn station(&self, target: &str) -> &StationEffective {
+        match target {
+            "counter" => &self.counter,
+            _ => &self.kitchen,
+        }
+    }
+
+    /// Which station a presented CloudPRNT MAC belongs
+    /// to, over the effective MACs (the config crate's
+    /// own matcher: separator/case-insensitive, an empty
+    /// configured MAC never matches).
+    pub fn station_for_mac(&self, presented: &str) -> Option<&'static str> {
+        crate::config::station_for_mac_in(&self.kitchen.mac, &self.counter.mac, presented)
+    }
+
+    /// Whether CloudPRNT basic-auth credentials are
+    /// configured (both halves present on either layer).
+    pub fn cloudprnt_auth_configured(&self) -> bool {
+        self.cloudprnt_username.is_some() && self.cloudprnt_credential.is_some()
+    }
+}
+
+/// Prepares validated values for saving: a credential
+/// typed into the form is stored only as an Argon2id
+/// hash (CR-08) — the plaintext never reaches the
+/// database, and the stored hash is what the CloudPRNT
+/// gate verifies presented credentials against. A blank
+/// field already arrived as `None` (keep the stored
+/// value), so it passes through untouched.
+pub async fn hash_typed_credential(
+    mut values: PrinterSettings,
+) -> Result<PrinterSettings, crate::error::AppError> {
+    if let Some(typed) = values.cloudprnt_credential.take() {
+        let hash = crate::services::password::hash_password_async(typed).await?;
+        values.cloudprnt_credential = Some(hash);
+    }
+    Ok(values)
+}
+
+/// Loads the effective settings: the page's row over
+/// the config file, per field. A failed read degrades
+/// to the config file alone and logs — the print paths
+/// resolve through here on their way to work and must
+/// not stop over a settings read.
+pub async fn load_effective(pool: &PgPool) -> EffectivePrinters {
+    match printer_settings_repository::get_settings(pool).await {
+        Ok(row) => merge(row),
+        Err(e) => {
+            tracing::error!("printer settings read failed, using the config file: {e}");
+            EffectivePrinters::from_config()
+        }
+    }
+}
+
+/// Merges one stored row over the config baseline.
+fn merge(row: PrinterSettings) -> EffectivePrinters {
+    let mut effective = EffectivePrinters::from_config();
+    let apply = |station: &mut StationEffective,
+                 channel: Option<String>,
+                 host: Option<String>,
+                 port: Option<i32>,
+                 mac: Option<String>,
+                 format: Option<String>| {
+        if let Some(channel) = channel {
+            station.channel = PrinterChannel::from_config(&channel);
+            station.channel_from_page = true;
+        }
+        if let Some(host) = host {
+            station.host = host;
+            station.host_from_page = true;
+        }
+        if let Some(port) = port {
+            match u16::try_from(port) {
+                Ok(port) if port >= 1 => {
+                    station.port = port;
+                    station.port_from_page = true;
+                }
+                _ => {
+                    // A stored port outside 1..=65535
+                    // cannot be used (CR-18): the config
+                    // value stays in force, and the drop
+                    // is logged instead of silent. The
+                    // save path validates the range, so
+                    // this is a hand-edited row.
+                    tracing::warn!(
+                        "printer_settings holds port {port}, outside 1..=65535; \
+                         using the config value"
+                    );
+                }
+            }
+        }
+        if let Some(mac) = mac {
+            station.mac = mac;
+            station.mac_from_page = true;
+        }
+        if let Some(format) = format {
+            station.format = PrinterFormat::from_config(&format);
+            station.format_from_page = true;
+        }
+    };
+    apply(
+        &mut effective.kitchen,
+        row.kitchen_channel,
+        row.kitchen_host,
+        row.kitchen_port,
+        row.kitchen_mac,
+        row.kitchen_format,
+    );
+    apply(
+        &mut effective.counter,
+        row.counter_channel,
+        row.counter_host,
+        row.counter_port,
+        row.counter_mac,
+        row.counter_format,
+    );
+    if row.cloudprnt_username.is_some() {
+        effective.cloudprnt_username = row.cloudprnt_username;
+        effective.username_from_page = true;
+    }
+    if row.cloudprnt_credential.is_some() {
+        effective.cloudprnt_credential = row.cloudprnt_credential;
+        effective.credential_from_page = true;
+    }
+    effective
+}
+
+/// Canonicalises a MAC address for storage: any
+/// separator spelling (colons, dashes, dots, spaces)
+/// and any case becomes lowercase colon pairs
+/// ("00:11:62:0d:82:98"). Returns None when the input
+/// is not exactly 12 hex digits; an empty input is the
+/// "no MAC" case and canonicalises to an empty string.
+pub fn canonical_mac(raw: &str) -> Option<String> {
+    // Strict at save time (the config-side normaliser
+    // only compares): separators and hex digits are
+    // the only characters allowed — anything else
+    // would let a typo silently become a different
+    // valid MAC instead of an error.
+    let mut hex = String::new();
+    for ch in raw.trim().chars() {
+        if ch.is_ascii_hexdigit() {
+            hex.push(ch.to_ascii_lowercase());
+        } else if !matches!(ch, ':' | '-' | '.' | ' ') {
+            return None;
+        }
+    }
+    if hex.is_empty() {
+        return Some(String::new());
+    }
+    if hex.len() != 12 {
+        return None;
+    }
+    let pairs: Vec<String> = (0..6).map(|i| hex[i * 2..i * 2 + 2].to_string()).collect();
+    Some(pairs.join(":"))
+}
+
+/// One station's setup-form fields, as submitted.
+#[derive(Debug, Default)]
+pub struct StationForm {
+    /// Channel select value.
+    pub channel: String,
+    /// Host text.
+    pub host: String,
+    /// Port text.
+    pub port: String,
+    /// MAC text.
+    pub mac: String,
+    /// Format select value.
+    pub format: String,
+}
+
+/// The whole setup form, as submitted.
+#[derive(Debug, Default)]
+pub struct PrinterSettingsForm {
+    /// Kitchen station fields.
+    pub kitchen: StationForm,
+    /// Counter station fields.
+    pub counter: StationForm,
+    /// CloudPRNT user name text.
+    pub cloudprnt_username: String,
+    /// CloudPRNT credential text (blank keeps the
+    /// stored/configured one).
+    pub cloudprnt_credential: String,
+}
+
+/// One station's validated values, in save order:
+/// channel, host, port, MAC, format.
+type StationParts = (
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Validates one station's fields into its stored
+/// values, appending any errors under the prefixed
+/// field names ("kitchen_mac", ...).
+fn validate_station(
+    form: &StationForm,
+    fields: StationFields,
+    _label: &str,
+    errors: &mut Vec<FieldError>,
+) -> StationParts {
+    let channel = form.channel.trim().to_string();
+    if channel != "tcp" && channel != "cloudprnt" {
+        errors.push(FieldError::new(
+            fields.channel,
+            "Channel must be TCP or CloudPRNT.",
+        ));
+    }
+    let host = form.host.trim().to_string();
+    if channel == "tcp" && host.is_empty() {
+        errors.push(FieldError::new(
+            fields.host,
+            "Host is required for TCP printing.",
+        ));
+    }
+    let port: Option<i32> = match form.port.trim().parse::<i32>() {
+        Ok(port) if (1..=65535).contains(&port) => Some(port),
+        _ => {
+            errors.push(FieldError::new(
+                fields.port,
+                "Port must be a number between 1 and 65535.",
+            ));
+            None
+        }
+    };
+    let mac = match canonical_mac(form.mac.trim()) {
+        Some(mac) => mac,
+        None => {
+            errors.push(FieldError::new(
+                fields.mac,
+                "MAC address is not valid — use 12 hex digits, e.g. 00:11:62:0D:82:98.",
+            ));
+            String::new()
+        }
+    };
+    if channel == "cloudprnt" && mac.is_empty() {
+        errors.push(FieldError::new(
+            fields.mac,
+            "MAC address is required for CloudPRNT — it is how the printer is recognised.",
+        ));
+    }
+    let format = form.format.trim().to_string();
+    if format != "escpos" && format != "starprnt" {
+        errors.push(FieldError::new(
+            fields.format,
+            "Format must be ESC/POS or StarPRNT.",
+        ));
+    }
+    (Some(channel), Some(host), port, Some(mac), Some(format))
+}
+
+/// The five form field names of one station, as
+/// literals (FieldError carries &'static str names).
+#[derive(Clone, Copy)]
+struct StationFields {
+    /// Channel field name.
+    channel: &'static str,
+    /// Host field name.
+    host: &'static str,
+    /// Port field name.
+    port: &'static str,
+    /// MAC field name.
+    mac: &'static str,
+    /// Format field name.
+    format: &'static str,
+}
+
+/// Validates the whole setup form into the row to
+/// store. On any error the caller saves NOTHING — a
+/// rejected save leaves the previous values fully
+/// intact.
+pub fn validate(form: &PrinterSettingsForm) -> Result<PrinterSettings, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let kitchen = validate_station(
+        &form.kitchen,
+        StationFields {
+            channel: "kitchen_channel",
+            host: "kitchen_host",
+            port: "kitchen_port",
+            mac: "kitchen_mac",
+            format: "kitchen_format",
+        },
+        "Kitchen",
+        &mut errors,
+    );
+    let counter = validate_station(
+        &form.counter,
+        StationFields {
+            channel: "counter_channel",
+            host: "counter_host",
+            port: "counter_port",
+            mac: "counter_mac",
+            format: "counter_format",
+        },
+        "Counter",
+        &mut errors,
+    );
+    // The same MAC on both stations would collapse the
+    // two-station CloudPRNT routing onto whichever the
+    // matcher meets first.
+    let kitchen_mac = crate::config::normalise_mac(kitchen.3.as_deref().unwrap_or_default());
+    let counter_mac = crate::config::normalise_mac(counter.3.as_deref().unwrap_or_default());
+    if !kitchen_mac.is_empty() && kitchen_mac == counter_mac {
+        errors.push(FieldError::new(
+            "kitchen_mac",
+            "Kitchen and counter printers must not share a MAC address — CloudPRNT routes by MAC.",
+        ));
+        errors.push(FieldError::new(
+            "counter_mac",
+            "Kitchen and counter printers must not share a MAC address — CloudPRNT routes by MAC.",
+        ));
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let username = form.cloudprnt_username.trim().to_string();
+    let credential = form.cloudprnt_credential.trim().to_string();
+    Ok(PrinterSettings {
+        kitchen_channel: kitchen.0,
+        kitchen_host: kitchen.1,
+        kitchen_port: kitchen.2,
+        kitchen_mac: kitchen.3,
+        kitchen_format: kitchen.4,
+        counter_channel: counter.0,
+        counter_host: counter.1,
+        counter_port: counter.2,
+        counter_mac: counter.3,
+        counter_format: counter.4,
+        cloudprnt_username: if username.is_empty() {
+            None
+        } else {
+            Some(username)
+        },
+        cloudprnt_credential: if credential.is_empty() {
+            None
+        } else {
+            Some(credential)
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn station(channel: &str, mac: &str) -> StationForm {
+        StationForm {
+            channel: channel.to_string(),
+            host: "127.0.0.1".to_string(),
+            port: "9100".to_string(),
+            mac: mac.to_string(),
+            format: "starprnt".to_string(),
+        }
+    }
+
+    fn form(kitchen: StationForm, counter: StationForm) -> PrinterSettingsForm {
+        PrinterSettingsForm {
+            kitchen,
+            counter,
+            cloudprnt_username: String::new(),
+            cloudprnt_credential: String::new(),
+        }
+    }
+
+    #[test]
+    fn canonical_mac_accepts_any_spelling() {
+        assert_eq!(
+            canonical_mac("00:11:62:0D:82:98").as_deref(),
+            Some("00:11:62:0d:82:98")
+        );
+        assert_eq!(
+            canonical_mac("0011.620d.8298").as_deref(),
+            Some("00:11:62:0d:82:98")
+        );
+        assert_eq!(canonical_mac("").as_deref(), Some(""));
+        assert_eq!(canonical_mac("00:11:62:0D:82").as_deref(), None);
+        assert_eq!(canonical_mac("zz:11:62:0d:82:98:44").as_deref(), None);
+    }
+
+    #[test]
+    fn validate_rejects_a_shared_mac() {
+        let f = form(
+            station("cloudprnt", "00:11:62:0D:82:98"),
+            station("cloudprnt", "0011620d8298"),
+        );
+        let errors = validate(&f).expect_err("a shared MAC must fail");
+        assert!(errors.iter().any(|e| e.field == "kitchen_mac"));
+        assert!(errors.iter().any(|e| e.field == "counter_mac"));
+    }
+
+    #[test]
+    fn validate_rejects_bad_port_and_missing_tcp_host() {
+        let mut kitchen = station("tcp", "");
+        kitchen.port = "70000".to_string();
+        kitchen.host = String::new();
+        let errors = validate(&form(kitchen, station("tcp", "")))
+            .expect_err("bad port and empty host must fail");
+        assert!(errors.iter().any(|e| e.field == "kitchen_port"));
+        assert!(errors.iter().any(|e| e.field == "kitchen_host"));
+    }
+
+    #[test]
+    fn validate_requires_a_mac_for_cloudprnt() {
+        let errors = validate(&form(station("cloudprnt", ""), station("tcp", "")))
+            .expect_err("cloudprnt without a MAC must fail");
+        assert!(errors.iter().any(|e| e.field == "kitchen_mac"));
+    }
+
+    #[test]
+    fn validate_stores_the_canonical_mac() {
+        let saved = validate(&form(
+            station("cloudprnt", "00-11-62-0D-82-98"),
+            station("tcp", ""),
+        ))
+        .expect("a valid form saves");
+        assert_eq!(saved.kitchen_mac.as_deref(), Some("00:11:62:0d:82:98"));
+        assert_eq!(saved.cloudprnt_credential, None);
+    }
+}

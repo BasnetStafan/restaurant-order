@@ -30,6 +30,10 @@ pub struct CategoryListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// All categories, in display order.
@@ -47,6 +51,10 @@ pub struct CategoryEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Page heading: "New Category" or "Edit Category".
@@ -66,4 +74,10 @@ pub struct CategoryEditTemplate {
     pub is_active: bool,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// The one-time form ticket the edit form carries
+    /// (empty on the create form).
+    pub form_ticket: String,
+    /// The stale-save explanation, when the edit page
+    /// was reached from a refused stale save.
+    pub stale_message: Option<String>,
 }

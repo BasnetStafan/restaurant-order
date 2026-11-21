@@ -120,7 +120,7 @@
       <td>{{ row.time_text }}</td>
       <td>{{ row.kind_label }}</td>
       <td>{{ row.place_label }}</td>
-      <td><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span></td>
+      <td><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span>{% if let Some(label) = row.entered_by_label %}<br><span class="admin-badge agent">{{ label }}</span>{% endif %}</td>
       <td class="num">{{ row.total_text }}</td>
       <td>
         {% if row.failed_jobs.is_empty() %}-{% else %}

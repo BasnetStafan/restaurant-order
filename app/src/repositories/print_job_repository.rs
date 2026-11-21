@@ -84,57 +84,201 @@ pub async fn list_for_order(pool: &PgPool, order_id: i64) -> Result<Vec<PrintJob
     Ok(jobs)
 }
 
-/// The oldest due job: pending and past its retry instant.
-/// The worker takes one at a time — a single printer pair
-/// gains nothing from parallel sends, and ordered paper
-/// matters more than throughput here.
-pub async fn find_next_due(pool: &PgPool) -> Result<Option<PrintJob>, AppError> {
-    let job = sqlx::query_as::<_, PrintJob>(
-        "SELECT * FROM print_jobs
-          WHERE status = 'pending' AND next_attempt_at <= now()
-          ORDER BY id LIMIT 1",
+/// Whether a due pending job exists for one target (the
+/// CloudPRNT poll's pre-check; the claim itself is the
+/// atomic step that follows).
+pub async fn exists_due_for_target(pool: &PgPool, target: &str) -> Result<bool, AppError> {
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM print_jobs
+          WHERE target = $1 AND status = 'pending' AND next_attempt_at <= now())",
     )
+    .bind(target)
+    .fetch_one(pool)
+    .await?;
+    Ok(found)
+}
+
+/// One station's outstanding CloudPRNT claim, if any:
+/// (job ID, token, attempts so far) of the job offered to
+/// the printer and not yet confirmed.
+pub async fn find_claim_for_target(
+    pool: &PgPool,
+    target: &str,
+) -> Result<Option<(i64, String, i32)>, AppError> {
+    let row: Option<(i64, Option<String>, i32)> = sqlx::query_as(
+        "SELECT id, cloudprnt_token, attempts FROM print_jobs
+          WHERE target = $1 AND status = 'claimed' ORDER BY id LIMIT 1",
+    )
+    .bind(target)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.and_then(|(id, token, attempts)| token.map(|t| (id, t, attempts))))
+}
+
+/// Claims the oldest due job among `targets` for
+/// delivery: one statement, so the pending check rides
+/// the mutation itself. At most one claim per station
+/// may be outstanding (CR-01): the NOT EXISTS refuses to
+/// claim a further job while one for the same station
+/// is already out, and the partial unique index
+/// `print_jobs_one_claim_per_target` (migration 21) is
+/// the database-level backstop — a claim that loses
+/// either race reads as "nothing to claim", never as an
+/// error and never as a second claim. The token marks
+/// the claim: the fetch, confirmation and settlement
+/// writes all address the job by it.
+pub async fn claim_next_due(
+    pool: &PgPool,
+    targets: &[String],
+    token: &str,
+) -> Result<Option<i64>, AppError> {
+    if targets.is_empty() {
+        return Ok(None);
+    }
+    // The UPDATE's own status predicate is load-bearing,
+    // not redundant with the CTE's: when two claims race
+    // for the same row, the loser blocks on the row lock
+    // and PostgreSQL re-checks the UPDATE's WHERE against
+    // the winner's committed version — 'pending' now fails
+    // and the loser claims nothing. The CTE snapshot and
+    // the NOT EXISTS are evaluated once and cannot see the
+    // winner (proven by the cloudprnt sim's concurrency
+    // case, 2026-11-21: without the predicate both polls
+    // were offered the same job under different tokens).
+    let claimed = sqlx::query_scalar(
+        "WITH next AS (
+             SELECT id, target FROM print_jobs
+              WHERE target = ANY($1) AND status = 'pending'
+                AND next_attempt_at <= now()
+              ORDER BY id LIMIT 1
+         )
+         UPDATE print_jobs AS j
+            SET status = 'claimed', cloudprnt_token = $2,
+                cloudprnt_claimed_at = now()
+           FROM next
+          WHERE j.id = next.id
+            AND j.status = 'pending'
+            AND NOT EXISTS (SELECT 1 FROM print_jobs AS c
+                             WHERE c.target = next.target
+                               AND c.status = 'claimed')
+          RETURNING j.id",
+    )
+    .bind(targets)
+    .bind(token)
+    .fetch_optional(pool)
+    .await;
+    match claimed {
+        Ok(id) => Ok(id),
+        // The unique index arbitrated a race the NOT
+        // EXISTS could not see: nothing was claimed.
+        Err(e) if is_unique_violation(&e) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Whether `error` is a PostgreSQL unique violation
+/// (SQLSTATE 23505): the shape of losing a race the
+/// database arbitrates.
+fn is_unique_violation(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505"))
+}
+
+/// The claimed job for a station and token: the fetch and
+/// confirmation steps address a job by both.
+pub async fn find_claimed(
+    pool: &PgPool,
+    target: &str,
+    token: &str,
+) -> Result<Option<PrintJob>, AppError> {
+    let job = sqlx::query_as::<_, PrintJob>(&format!(
+        "SELECT {COLUMNS} FROM print_jobs
+          WHERE target = $1 AND status = 'claimed' AND cloudprnt_token = $2"
+    ))
+    .bind(target)
+    .bind(token)
     .fetch_optional(pool)
     .await?;
     Ok(job)
 }
 
-/// Marks a job printed.
-pub async fn mark_printed(pool: &PgPool, id: i64) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE print_jobs SET status = 'printed', printed_at = now(),
-                last_error = NULL
-          WHERE id = $1",
+/// Confirms a CloudPRNT claim as printed. The status and
+/// token conditions ride the UPDATE, so a confirmation
+/// for a claim that has already been released changes
+/// nothing and reports false.
+pub async fn confirm_claim(pool: &PgPool, id: i64, token: &str) -> Result<bool, AppError> {
+    let rows = sqlx::query(
+        "UPDATE print_jobs
+            SET status = 'printed', printed_at = now(), last_error = NULL,
+                cloudprnt_token = NULL, cloudprnt_claimed_at = NULL
+          WHERE id = $1 AND status = 'claimed' AND cloudprnt_token = $2",
     )
     .bind(id)
+    .bind(token)
     .execute(pool)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected();
+    Ok(rows == 1)
 }
 
-/// Records a failed attempt: bumps the counter, keeps the
-/// error for the staff screen, and either schedules the retry
-/// (status stays pending) or, at the attempt ceiling, flips
-/// the job to failed.
-pub async fn record_failure(
+/// Releases a claim back to the queue as a failed
+/// attempt, clearing the claim. The status and token
+/// conditions ride the UPDATE, so a release for a claim
+/// that has already been settled or swept changes
+/// nothing. The attempt ceiling is applied inside the
+/// UPDATE from the row's own counter (CR-05) — never
+/// from a snapshot the caller read earlier — and the
+/// row's landing state comes back with the write:
+/// `Some((status, attempts))` as recorded, or `None`
+/// when the claim had already moved on.
+pub async fn release_claim(
     pool: &PgPool,
     id: i64,
+    token: &str,
     error: &str,
-    exhausted: bool,
+    max_attempts: i32,
     retry_after_seconds: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
+) -> Result<Option<(String, i32)>, AppError> {
+    let landed: Option<(String, i32)> = sqlx::query_as(
         "UPDATE print_jobs
-            SET attempts = attempts + 1, last_error = $2,
-                status = CASE WHEN $3 THEN 'failed' ELSE 'pending' END,
-                next_attempt_at = now() + make_interval(secs => $4)
-          WHERE id = $1",
+            SET attempts = attempts + 1, last_error = $3,
+                status = CASE WHEN attempts + 1 >= $4 THEN 'failed' ELSE 'pending' END,
+                next_attempt_at = now() + make_interval(secs => $5),
+                cloudprnt_token = NULL, cloudprnt_claimed_at = NULL
+          WHERE id = $1 AND status = 'claimed' AND cloudprnt_token = $2
+          RETURNING status, attempts",
     )
     .bind(id)
+    .bind(token)
     .bind(error)
-    .bind(exhausted)
+    .bind(max_attempts)
     .bind(retry_after_seconds as f64)
-    .execute(pool)
+    .fetch_optional(pool)
     .await?;
-    Ok(())
+    Ok(landed)
+}
+
+/// Claims that have sat unconfirmed past the timeout:
+/// (job ID, token, attempts so far). The printer died
+/// mid-job, or its confirmation was lost; the caller
+/// releases each as a failed attempt. One pass takes
+/// at most 100 claims (CR-18): the sweep runs on every
+/// worker loop, so a backlog drains over a few passes
+/// instead of one unbounded burst.
+pub async fn list_stale_claims(
+    pool: &PgPool,
+    timeout_secs: u64,
+) -> Result<Vec<(i64, String, i32)>, AppError> {
+    let rows: Vec<(i64, Option<String>, i32)> = sqlx::query_as(
+        "SELECT id, cloudprnt_token, attempts FROM print_jobs
+          WHERE status = 'claimed'
+            AND cloudprnt_claimed_at < now() - make_interval(secs => $1)
+          ORDER BY id LIMIT 100",
+    )
+    .bind(timeout_secs as f64)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, token, attempts)| token.map(|t| (id, t, attempts)))
+        .collect())
 }

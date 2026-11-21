@@ -4,6 +4,13 @@
 //! plain texts are constants, texts with values are builder
 //! functions. Feature messages are added here as features land.
 
+/// The stale-form refusal every form-ticket guard
+/// (docs/LOCKING_INVENTORY.md) shows: the record was
+/// changed after the form was opened, so the save was
+/// refused rather than overwriting the newer values.
+/// One wording for every guarded surface.
+pub const STALE_FORM_MESSAGE: &str = "This record was changed after you opened this form, so your save was refused and nothing was overwritten. The page now shows the current values — check them, then save again if you still want your change.";
+
 /// Shown when an operation fails for a reason the user cannot fix.
 pub const GENERIC_FAILURE_MESSAGE: &str =
     "処理に失敗しました。時間をおいてもう一度お試しください。";

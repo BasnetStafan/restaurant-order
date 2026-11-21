@@ -48,9 +48,15 @@ pub async fn bootstrap_staff(pool: &PgPool) -> Result<(), AppError> {
     }
     let email = email.trim().to_lowercase();
     let hash = password::hash_password_async(pass).await?;
-    let id =
-        staff_repository::insert_staff(pool, &email, &hash, &CONFIG.staff_display_name(), None)
-            .await?;
+    let id = staff_repository::insert_staff(
+        pool,
+        &email,
+        &hash,
+        &CONFIG.staff_display_name(),
+        None,
+        &[],
+    )
+    .await?;
     tracing::info!(staff_id = id, "bootstrap staff account created");
     Ok(())
 }
@@ -79,10 +85,37 @@ pub async fn authenticate(
         return Err(AppError::Conflict(STAFF_LOGIN_FAILED_MESSAGE.to_string()));
     };
     staff_repository::touch_last_login(pool, staff.id).await?;
+    let permissions = match staff_repository::find_permissions(pool, staff.id).await {
+        Ok(permissions) => permissions,
+        Err(e) => {
+            // Fail closed and say so (CR-22): a silently
+            // empty set would be indistinguishable from a
+            // revocation.
+            tracing::error!(staff_id = staff.id, "permission read failed at login: {e}");
+            Vec::new()
+        }
+    };
     Ok(StaffIdentity {
         id: staff.id,
         email: staff.email,
         display_name: staff.display_name,
         is_active: staff.is_active,
+        permissions,
     })
+}
+
+/// Whether an account currently holds one permission,
+/// for the per-request gates (the counter register, the
+/// printer setup page). The gates call this service
+/// rather than the repository directly (CR-25): the
+/// check is an authentication question, and it stays
+/// one if the rule ever grows past a single row read.
+/// The read itself stays per-request and uncached — a
+/// grant or revocation bites on the very next request.
+pub async fn has_permission(
+    pool: &PgPool,
+    staff_id: i64,
+    permission: &str,
+) -> Result<bool, AppError> {
+    staff_repository::has_permission(pool, staff_id, permission).await
 }

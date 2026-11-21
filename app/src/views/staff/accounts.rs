@@ -21,6 +21,20 @@ pub struct StaffRow {
     pub last_login_text: String,
     /// Whether this row is the signed-in staff member.
     pub is_self: bool,
+    /// The granted permissions' labels ("—" when none).
+    pub permissions_label: String,
+}
+
+/// One permission checkbox on the account form: the
+/// catalogue row plus its granted state for the account
+/// being edited.
+pub struct PermissionRow {
+    /// The permission key (the checkbox value).
+    pub key: &'static str,
+    /// The display label.
+    pub label: &'static str,
+    /// Whether the account currently holds it.
+    pub checked: bool,
 }
 
 /// The staff account list (/admin/staff).
@@ -31,6 +45,10 @@ pub struct StaffListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// All accounts, oldest first.
@@ -47,6 +65,10 @@ pub struct StaffEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Page heading: "Register Staff" or "Edit Staff".
@@ -68,4 +90,9 @@ pub struct StaffEditTemplate {
     pub message: Option<String>,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// The permission checkboxes with granted states.
+    pub permission_rows: Vec<PermissionRow>,
+    /// The one-time form ticket the edit form carries
+    /// (empty on the register form).
+    pub form_ticket: String,
 }

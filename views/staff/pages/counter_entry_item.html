@@ -1,0 +1,47 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ name }} — Counter Entry{% endblock %}
+{% block content %}
+<p class="admin-back"><a href="{{ back_href }}">← Back to the register</a></p>
+<h1 class="admin-h1">{{ name }}</h1>
+<p class="detail-price">{{ price_text }}</p>
+{% if !description.is_empty() %}<p class="admin-note">{{ description }}</p>{% endif %}
+{% if let Some(text) = message %}
+<p class="admin-flash">{{ text }}</p>
+{% endif %}
+{% if sold_out %}
+<p><span class="admin-badge status-archived">Sold out</span></p>
+<p class="admin-note">This item is sold out and cannot be added — the same rule as the customer's menu.</p>
+{% else %}
+<form method="post" action="/admin/counter-entry/item/{{ item_id }}/add" class="admin-form">
+  <input type="hidden" name="mode" value="{{ mode }}">
+  {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+  {% for group in option_groups %}
+  <fieldset class="option-group">
+    <legend>{{ group.name }}</legend>
+    {% for value in group.values %}
+    <label class="option-value">
+      <input type="radio" name="opt_{{ group.id }}" value="{{ value.id }}"{% if value.checked %} checked{% endif %}>
+      {{ value.name }}{% if !value.delta_text.is_empty() %} ({{ value.delta_text }}){% endif %}
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+  <div class="qty-row">
+    <span class="qty-label">Quantity</span>
+    <div class="qty-stepper">
+      <button type="button" class="qty-step-btn" data-step="-1" aria-label="-">−</button>
+      <input class="qty-input" type="number" name="quantity" value="1" min="1" max="20" inputmode="numeric" aria-label="Quantity">
+      <button type="button" class="qty-step-btn" data-step="1" aria-label="+">+</button>
+    </div>
+  </div>
+  <label>Note
+    <input type="text" name="note" maxlength="200" value="">
+    <span class="admin-field-help">Allergies or requests, as the customer states them.</span>
+  </label>
+  <div class="admin-form-actions">
+    <button type="submit" class="primary-button">Add to order</button>
+    <a class="secondary-button" href="{{ back_href }}">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

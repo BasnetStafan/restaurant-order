@@ -1,6 +1,7 @@
 //! Content-management persistence: shop profile, notices and
 //! content pages. The only layer that writes CMS SQL.
 
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
@@ -57,19 +58,25 @@ pub async fn update_profile(
     pool: &PgPool,
     values: &ProfileValues,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
+    expected: Option<DateTime<Utc>>,
+) -> Result<u64, AppError> {
+    // The form-ticket guard (docs/LOCKING_INVENTORY.md):
+    // with `expected`, the stamp rides the WHERE.
+    let rows = sqlx::query(
         "UPDATE shop_profile SET shop_name = $1, phone = $2, address = $3, \
-         opening_hours = $4, updated_by = $5 WHERE id = 1",
+         opening_hours = $4, updated_by = $5 WHERE id = 1 \
+         AND ($6::timestamptz IS NULL OR updated_at = $6)",
     )
     .bind(&values.shop_name)
     .bind(&values.phone)
     .bind(&values.address)
     .bind(&values.opening_hours)
     .bind(updated_by)
+    .bind(expected)
     .execute(pool)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Every notice for the staff list, in band order.
@@ -148,10 +155,13 @@ pub async fn update_notice(
     id: i64,
     values: &NoticeValues,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
+    expected: Option<DateTime<Utc>>,
+) -> Result<u64, AppError> {
+    // The form-ticket guard: see update_profile.
+    let rows = sqlx::query(
         "UPDATE notices SET title = $1, body = $2, title_en = $3, body_en = $4, \
-         is_published = $5, display_order = $6, updated_by = $7 WHERE id = $8",
+         is_published = $5, display_order = $6, updated_by = $7 WHERE id = $8 \
+         AND ($9::timestamptz IS NULL OR updated_at = $9)",
     )
     .bind(&values.title)
     .bind(&values.body)
@@ -161,9 +171,11 @@ pub async fn update_notice(
     .bind(values.display_order)
     .bind(updated_by)
     .bind(id)
+    .bind(expected)
     .execute(pool)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Deletes one notice.
@@ -264,10 +276,13 @@ pub async fn update_page(
     id: i64,
     values: &PageValues,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
+    expected: Option<DateTime<Utc>>,
+) -> Result<u64, AppError> {
+    // The form-ticket guard: see update_profile.
+    let rows = sqlx::query(
         "UPDATE content_pages SET slug = $1, title = $2, title_en = $3, body = $4, \
-         body_en = $5, is_published = $6, updated_by = $7 WHERE id = $8",
+         body_en = $5, is_published = $6, updated_by = $7 WHERE id = $8 \
+         AND ($9::timestamptz IS NULL OR updated_at = $9)",
     )
     .bind(&values.slug)
     .bind(&values.title)
@@ -277,9 +292,11 @@ pub async fn update_page(
     .bind(values.is_published)
     .bind(updated_by)
     .bind(id)
+    .bind(expected)
     .execute(pool)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Deletes one content page.

@@ -22,6 +22,40 @@ phones - no app install, no account:
   2026-11-14. Counter payment with staff stays as the fallback
   for cash and for anyone who prefers it.
 
+- **Printer setup page (added 2026-11-21)**: printer channel,
+  TCP host/port, CloudPRNT MAC and format per station, plus
+  the CloudPRNT credentials, are editable on /admin/printers
+  instead of only in config.toml. Storage follows the
+  shop_profile pattern (single-row printer_settings table):
+  a value saved on the page wins, anything unset falls back
+  to the config file, so a fresh install behaves exactly as
+  before. The print worker and CloudPRNT handlers resolve
+  the effective settings at job/poll time — a save routes
+  the next job with no restart. Access is the `settings`
+  staff permission (the catalogue's second key; the shop
+  profile pages themselves remain login-gated as before).
+  The CloudPRNT credential is write-only on the form:
+  never rendered back, never logged.
+
+- **Counter order entry (decided 2026-11-20, reversing the
+  2026-11-15 phone-only rule)**: a customer who orders verbally
+  has their order entered by staff on the register screen
+  (/admin/counter-entry), for dine-in tables and takeout alike.
+  Entry is gated by the `order_update` staff permission —
+  granted per staff member on the account form, default deny,
+  checked server-side on every request so a revocation lands
+  on the very next request. Staff entry is a skin over the
+  phone pipeline, not a fork: dine-in entries work on the
+  table session's shared cart and join a live session (the
+  bill freeze refuses staff adds and placements exactly as it
+  refuses the phone's), takeout entries take the customer's
+  stated name + phone and are placed unpaid for the existing
+  pay-at-pickup path. Counter-entered orders carry the
+  entering staff member (`orders.entered_by_staff_id`) and a
+  "Staff entry" label on the orders board. The phone remains
+  the primary ordering path; the register is order ENTRY
+  only, not a cashier/POS session system.
+
 ## Language rule (decided 2026-11-14)
 
 - Customer surface (ordering pages, phone bill/receipt view):

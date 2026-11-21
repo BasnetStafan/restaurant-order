@@ -10,12 +10,14 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::menu_repository;
 use crate::services::catalog_admin::{self, CategoryForm};
+use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::categories::{CategoryEditTemplate, CategoryListTemplate, CategoryRow};
@@ -26,6 +28,21 @@ use crate::views::staff::jst_text;
 pub struct SavedQuery {
     /// Present as "?saved=1" after a successful save.
     pub saved: Option<String>,
+    /// Present as "?stale=1" after a refused stale save
+    /// (the form-ticket guard): the page explains.
+    pub stale: Option<String>,
+}
+
+/// The form-ticket scope for one category's edit form
+/// (docs/LOCKING_INVENTORY.md).
+fn category_scope(id: i64) -> String {
+    format!("category:{id}")
+}
+
+/// The stale-save refusal: back to the edit page, which
+/// reloads the current values under a fresh ticket.
+fn stale_redirect(id: i64) -> Response {
+    Redirect::to(&format!("/admin/categories/{id}/edit?stale=1")).into_response()
 }
 
 /// Builds the edit form view from explicit values.
@@ -40,10 +57,14 @@ fn form_template(
     display_order: String,
     is_active: bool,
     errors: Vec<FieldError>,
+    form_ticket: String,
+    stale_message: Option<String>,
 ) -> CategoryEditTemplate {
     CategoryEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "categories",
         heading: heading.to_string(),
         action,
@@ -53,6 +74,8 @@ fn form_template(
         display_order,
         is_active,
         errors,
+        form_ticket,
+        stale_message,
     }
 }
 
@@ -85,6 +108,8 @@ pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff)
         .collect();
     render(CategoryListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "categories",
         rows,
@@ -103,6 +128,8 @@ pub async fn new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         "0".to_string(),
         true,
         Vec::new(),
+        String::new(),
+        None,
     ))
 }
 
@@ -135,6 +162,8 @@ pub async fn create(
             form.display_order,
             form.is_active.is_some(),
             errors,
+            String::new(),
+            None,
         )),
         Err(e) => super::server_error("category create failed", &e),
     }
@@ -144,6 +173,7 @@ pub async fn create(
 pub async fn edit_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
@@ -152,6 +182,16 @@ pub async fn edit_page(
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("category load failed", &e),
     };
+    let form_ticket = form_ticket_service::issue(
+        &session,
+        &category_scope(id),
+        category.updated_at.timestamp_micros(),
+    )
+    .await;
+    let stale_message = query
+        .stale
+        .is_some()
+        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
     render(form_template(
         &staff,
         "Edit Category",
@@ -162,6 +202,8 @@ pub async fn edit_page(
         category.display_order.to_string(),
         category.is_active,
         Vec::new(),
+        form_ticket,
+        stale_message,
     ))
 }
 
@@ -169,10 +211,18 @@ pub async fn edit_page(
 pub async fn update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<CategoryForm>,
 ) -> Response {
-    match catalog_admin::update_category(&pool, id, &form, staff.id).await {
+    // Spend the form ticket first
+    // (docs/LOCKING_INVENTORY.md).
+    let Some(expected) =
+        form_ticket_service::consume(&session, &category_scope(id), &form.form_ticket).await
+    else {
+        return stale_redirect(id);
+    };
+    match catalog_admin::update_category(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -185,17 +235,35 @@ pub async fn update(
             .await;
             Redirect::to(&format!("/admin/categories/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => render(form_template(
-            &staff,
-            "Edit Category",
-            format!("/admin/categories/{id}"),
-            false,
-            form.name,
-            form.name_en,
-            form.display_order,
-            form.is_active.is_some(),
-            errors,
-        )),
+        Err(AppError::Validation(errors)) => {
+            // Fresh ticket from the record's current
+            // stamp for the re-rendered form.
+            let form_ticket = match menu_repository::find_category(&pool, id).await {
+                Ok(Some(category)) => {
+                    form_ticket_service::issue(
+                        &session,
+                        &category_scope(id),
+                        category.updated_at.timestamp_micros(),
+                    )
+                    .await
+                }
+                _ => String::new(),
+            };
+            render(form_template(
+                &staff,
+                "Edit Category",
+                format!("/admin/categories/{id}"),
+                false,
+                form.name,
+                form.name_en,
+                form.display_order,
+                form.is_active.is_some(),
+                errors,
+                form_ticket,
+                None,
+            ))
+        }
+        Err(AppError::Conflict(_)) => stale_redirect(id),
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("category update failed", &e),
     }

@@ -41,6 +41,7 @@
       <td>{{ row.updated_text }}</td>
       <td>
         <form method="post" action="/admin/tables/{{ row.id }}/rename" class="admin-inline-form">
+          <input type="hidden" name="form_ticket" value="{{ row.form_ticket }}">
           <input type="text" name="label" value="{{ row.rename_value }}">
           <button type="submit" class="secondary-button">Rename</button>
         </form>

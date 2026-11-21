@@ -1,0 +1,78 @@
+//! Template structs for the printer setup page
+//! (/admin/printers): per-station channel/host/port/
+//! MAC/format with the source of every effective
+//! value, and the CloudPRNT connection block.
+
+use askama::Template;
+
+use crate::validation::FieldError;
+use crate::views::staff::items::SelectOption;
+
+/// One station's block on the setup page.
+pub struct StationSettingsView {
+    /// "Kitchen printer" / "Counter printer".
+    pub title: String,
+    /// Field-name prefix ("kitchen" / "counter").
+    pub prefix: String,
+    /// Channel choices with the effective one selected.
+    pub channel_options: Vec<SelectOption>,
+    /// Where the effective channel came from.
+    pub channel_source: String,
+    /// Effective host.
+    pub host: String,
+    /// Where the effective host came from.
+    pub host_source: String,
+    /// Effective port, as text.
+    pub port: String,
+    /// Where the effective port came from.
+    pub port_source: String,
+    /// Effective MAC (canonical form when set).
+    pub mac: String,
+    /// Where the effective MAC came from.
+    pub mac_source: String,
+    /// Format choices with the effective one selected.
+    pub format_options: Vec<SelectOption>,
+    /// Where the effective format came from.
+    pub format_source: String,
+}
+
+/// The printer setup page.
+#[derive(Template)]
+#[template(path = "staff/pages/printers.html")]
+pub struct PrintersTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// Whether the page was just saved.
+    pub saved: bool,
+    /// Validation errors from a refused save.
+    pub errors: Vec<FieldError>,
+    /// Kitchen station block.
+    pub kitchen: StationSettingsView,
+    /// Counter station block.
+    pub counter: StationSettingsView,
+    /// Effective CloudPRNT user name (an identifier,
+    /// shown; the credential never is).
+    pub cloudprnt_username: String,
+    /// Where the user name came from.
+    pub username_source: String,
+    /// The credential's state in words: whether one is
+    /// set and from which layer. Never the value.
+    pub credential_state: String,
+    /// The exact CloudPRNT server URL to paste into
+    /// each printer's own web page, derived from this
+    /// request.
+    pub cloudprnt_url: String,
+    /// The one-time form ticket the setup form carries.
+    pub form_ticket: String,
+    /// The stale-save explanation, when the page was
+    /// re-rendered from a refused stale save.
+    pub stale_message: Option<String>,
+}

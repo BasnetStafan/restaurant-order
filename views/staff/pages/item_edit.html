@@ -5,7 +5,11 @@
 <h1 class="admin-h1">{{ heading }}</h1>
 <p class="admin-note">Prices are tax-included yen, exactly as the customer pays. The printer target decides which printer the order ticket goes to when this item is ordered.</p>
 {% include "staff/parts/saved_flash.html" %}
+{% if let Some(message) = stale_message %}
+<p class="admin-flash">{{ message }}</p>
+{% endif %}
 <form method="post" action="{{ action }}" class="admin-form price-change-form" data-unsaved-guard data-original-price="{{ price_yen }}">
+  <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Basics</h2>
     <label>Category <span class="badge-required">Required</span>

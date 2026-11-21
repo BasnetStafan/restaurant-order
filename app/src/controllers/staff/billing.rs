@@ -104,6 +104,8 @@ pub async fn list(
     }
     render(BillingListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "billing",
         rows,
@@ -165,6 +167,8 @@ pub async fn detail(
     };
     render(BillingDetailTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "billing",
         session_id: id,

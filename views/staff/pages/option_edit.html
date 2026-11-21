@@ -9,6 +9,7 @@
 <p class="admin-flash">{{ text }}</p>
 {% endif %}
 <form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard>
+  <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Group</h2>
     <label>Japanese name <span class="badge-required">Required</span>

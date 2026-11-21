@@ -1,5 +1,6 @@
 //! Menu category and item persistence.
 
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
@@ -96,10 +97,13 @@ pub async fn update_category(
     id: i64,
     values: &CategoryValues<'_>,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
+    expected: Option<DateTime<Utc>>,
+) -> Result<u64, AppError> {
+    // The form-ticket guard: see update_item.
+    let rows = sqlx::query(
         "UPDATE menu_categories SET name = $2, name_en = $3, display_order = $4, \
-         is_active = $5, updated_by = $6 WHERE id = $1",
+         is_active = $5, updated_by = $6 WHERE id = $1 \
+         AND ($7::timestamptz IS NULL OR updated_at = $7)",
     )
     .bind(id)
     .bind(values.name)
@@ -107,9 +111,11 @@ pub async fn update_category(
     .bind(values.display_order)
     .bind(values.is_active)
     .bind(updated_by)
+    .bind(expected)
     .execute(pool)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Counts menu items, for the dashboard.
@@ -212,12 +218,18 @@ pub async fn update_item(
     id: i64,
     values: &ItemValues<'_>,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
+    expected: Option<DateTime<Utc>>,
+) -> Result<u64, AppError> {
+    // The form-ticket guard (docs/LOCKING_INVENTORY.md):
+    // with `expected`, the stamp rides the WHERE — a
+    // record that moved after the form was rendered
+    // matches zero rows and the caller refuses as stale.
+    let rows = sqlx::query(
         "UPDATE menu_items SET category_id = $2, name = $3, name_en = $4, \
          description = $5, description_en = $6, price_yen = $7, tax_rate = $8, \
          printer_target = $9, is_sold_out = $10, is_active = $11, display_order = $12, \
-         updated_by = $13, highlight = $14 WHERE id = $1",
+         updated_by = $13, highlight = $14 WHERE id = $1 \
+         AND ($15::timestamptz IS NULL OR updated_at = $15)",
     )
     .bind(id)
     .bind(values.category_id)
@@ -233,9 +245,11 @@ pub async fn update_item(
     .bind(values.display_order)
     .bind(updated_by)
     .bind(values.highlight)
+    .bind(expected)
     .execute(pool)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Sets (or clears) one item's image path: the image

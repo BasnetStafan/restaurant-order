@@ -1,5 +1,6 @@
 //! HTTP controllers: the only layer that renders templates.
 
+pub mod cloudprnt;
 pub mod customer;
 pub mod home;
 pub mod staff;

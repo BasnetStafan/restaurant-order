@@ -9,6 +9,7 @@ pub mod order_repository;
 pub mod payment_alert_repository;
 pub mod payment_repository;
 pub mod print_job_repository;
+pub mod printer_settings_repository;
 pub mod staff_call_repository;
 pub mod staff_repository;
 pub mod table_repository;

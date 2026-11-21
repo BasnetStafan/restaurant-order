@@ -30,6 +30,10 @@ pub struct OptionRegistryTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// All registered groups, in name order.
@@ -65,6 +69,10 @@ pub struct OptionGroupEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Page heading: "New Option Group" or "Edit Option Group".
@@ -97,6 +105,9 @@ pub struct OptionGroupEditTemplate {
     pub value_price_delta: String,
     /// Add-value form echo: the display order as typed.
     pub value_display_order: String,
+    /// The one-time form ticket the group edit form
+    /// carries (empty on the create form).
+    pub form_ticket: String,
 }
 
 /// One attached group on an item's options page.
@@ -131,6 +142,10 @@ pub struct ItemOptionsTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// The item being edited.

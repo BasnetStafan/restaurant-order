@@ -1,0 +1,106 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Counter Order Entry{% endblock %}
+{% block content %}
+<h1 class="admin-h1">Counter Order Entry</h1>
+<p class="admin-note">Enter an order for a customer who orders verbally. Dine-in entries join the table's session — the same cart the customer's phone sees — and takeout entries are placed for payment at the counter. Everything prints and bills exactly as a phone order does.</p>
+<div class="register-mode-tabs">
+  <a class="secondary-button{% if !is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=dine_in">Dine-in</a>
+  <a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">Takeout</a>
+</div>
+{% if let Some(text) = placed_text %}
+<p class="admin-flash">{{ text }}</p>
+{% endif %}
+{% if let Some(text) = message %}
+<p class="admin-flash">{{ text }}</p>
+{% endif %}
+{% if !is_takeout %}
+<form method="get" action="/admin/counter-entry" class="admin-form register-table-form">
+  <input type="hidden" name="mode" value="dine_in">
+  <label>Table
+    <span class="admin-combobox" data-combobox>
+      <span class="admin-combobox-control">
+        <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
+        <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the list"><span aria-hidden="true">▾</span></button>
+      </span>
+      <select name="table_id" data-combobox-select>
+        <option value="">Choose a table…</option>
+        {% for option in table_options %}
+        <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+        {% endfor %}
+      </select>
+    </span>
+  </label>
+  <button type="submit" class="primary-button">Open register</button>
+</form>
+{% if let Some(state) = session_state %}
+<p class="admin-note">Session: {{ state }}{% if session_frozen %} — ordering is closed while the bill is frozen, exactly as on the customer's phone. Unlock the bill on the Billing screen to enter more orders.{% endif %}</p>
+{% endif %}
+{% endif %}
+<div class="register-layout">
+  <section class="register-menu">
+    <h2 class="admin-form-section-title">Menu</h2>
+    {% for category in categories %}
+    <h3 class="register-category">{{ category.name }}</h3>
+    <table class="admin-table">
+      <tbody>
+        {% for item in category.items %}
+        <tr>
+          <td>{{ item.name }}</td>
+          <td>{{ item.price_text }}</td>
+          <td>{% if item.sold_out %}<span class="admin-badge status-archived">Sold out</span>{% else %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}">Add</a>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endfor %}
+  </section>
+  <section class="register-cart">
+    <h2 class="admin-form-section-title">Current order</h2>
+    {% if cart_empty %}
+    <p class="admin-empty">Nothing added yet.</p>
+    {% else %}
+    <table class="admin-table">
+      <tbody>
+        {% for line in lines %}
+        <tr>
+          <td>{{ line.name }}{% if let Some(opts) = line.options_text %}<br><span class="register-line-sub">{{ opts }}</span>{% endif %}{% if let Some(note) = line.note %}<br><span class="register-line-sub">{{ note }}</span>{% endif %}</td>
+          <td>×{{ line.quantity }}</td>
+          <td>{{ line.line_total_text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% for row in tax_rows %}
+    <p class="register-tax-row">{{ row.0 }} items: {{ row.1 }} (incl. tax {{ row.2 }})</p>
+    {% endfor %}
+    <p class="register-total">Total {{ total_text }}</p>
+    {% endif %}
+    {% if is_takeout %}
+    <form method="post" action="/admin/counter-entry/place" class="admin-form">
+      <input type="hidden" name="mode" value="takeout">
+      <label>Customer name <span class="badge-required">Required</span>
+        <input type="text" name="name" value="{{ name_value }}" maxlength="50" aria-required="true">
+      </label>
+      <label>Phone <span class="badge-required">Required</span>
+        <input type="tel" name="phone" value="{{ phone_value }}" aria-required="true">
+        <span class="admin-field-help">Ask the customer and type it as stated; it is printed on the ticket and shown on the orders board.</span>
+      </label>
+      <button type="submit" class="primary-button"{% if cart_empty %} disabled{% endif %}>Place takeout order</button>
+    </form>
+    {% else if table_id.is_some() %}
+    <form method="post" action="/admin/counter-entry/place" class="admin-form">
+      <input type="hidden" name="mode" value="dine_in">
+      <input type="hidden" name="table_id" value="{{ table_id.unwrap() }}">
+      <button type="submit" class="primary-button"{% if cart_empty %} disabled{% endif %}>Place order</button>
+    </form>
+    {% endif %}
+    {% if !cart_empty && !session_frozen %}
+    <form method="post" action="/admin/counter-entry/discard" class="admin-inline-form">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+      <button type="submit" class="secondary-button">Discard</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

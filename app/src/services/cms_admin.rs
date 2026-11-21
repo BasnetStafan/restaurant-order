@@ -31,6 +31,10 @@ const MAX_PAGE_BODY_CHARS: usize = 10000;
 /// (possibly empty); blank lines clear the footer entry.
 #[derive(Debug, Deserialize)]
 pub struct ShopProfileForm {
+    /// The one-time form ticket (edit forms;
+    /// docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// Display name of the shop.
     pub shop_name: String,
     /// Contact phone number, as displayed.
@@ -45,6 +49,10 @@ pub struct ShopProfileForm {
 /// checkbox arrives only when checked.
 #[derive(Debug, Deserialize)]
 pub struct NoticeForm {
+    /// The one-time form ticket (edit forms;
+    /// docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// Title as registered (Japanese); may be empty.
     pub title: String,
     /// Body as registered (Japanese).
@@ -63,6 +71,10 @@ pub struct NoticeForm {
 /// as [`NoticeForm`].
 #[derive(Debug, Deserialize)]
 pub struct PageForm {
+    /// The one-time form ticket (edit forms;
+    /// docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// URL slug.
     pub slug: String,
     /// Title as registered (Japanese).
@@ -145,6 +157,7 @@ pub async fn save_profile(
     pool: &PgPool,
     form: &ShopProfileForm,
     staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<(), AppError> {
     let mut errors = Vec::new();
     let values = ProfileValues {
@@ -174,7 +187,12 @@ pub async fn save_profile(
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
     }
-    cms_repository::update_profile(pool, &values, staff_id).await
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let rows = cms_repository::update_profile(pool, &values, staff_id, stamp).await?;
+    if rows == 0 && expected.is_some() {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(())
 }
 
 /// Validates a notice form into storable values.
@@ -228,12 +246,18 @@ pub async fn update_notice(
     id: i64,
     form: &NoticeForm,
     staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<(), AppError> {
     if cms_repository::find_notice(pool, id).await?.is_none() {
         return Err(AppError::NotFound);
     }
     let values = notice_values(form)?;
-    cms_repository::update_notice(pool, id, &values, staff_id).await
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let rows = cms_repository::update_notice(pool, id, &values, staff_id, stamp).await?;
+    if rows == 0 && expected.is_some() {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(())
 }
 
 /// Validates a content-page form into storable values,
@@ -301,10 +325,16 @@ pub async fn update_page(
     id: i64,
     form: &PageForm,
     staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<(), AppError> {
     if cms_repository::find_page(pool, id).await?.is_none() {
         return Err(AppError::NotFound);
     }
     let values = page_values(pool, form, Some(id)).await?;
-    cms_repository::update_page(pool, id, &values, staff_id).await
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let rows = cms_repository::update_page(pool, id, &values, staff_id, stamp).await?;
+    if rows == 0 && expected.is_some() {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(())
 }

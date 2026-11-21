@@ -1,0 +1,246 @@
+//! The CloudPRNT receiver: POST / GET / DELETE on
+//! /cloudprnt, on the Printer surface (no staff session,
+//! no CSRF — it authenticates by HTTP Basic, the
+//! protocol's own mechanism; see docs/CLOUDPRNT.md).
+//!
+//! The handlers stay thin: the auth gate, the protocol
+//! parsing, the status codes. The queue work lives in
+//! services::cloudprnt_service.
+
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use sqlx::PgPool;
+
+use crate::config::PrinterChannel;
+use crate::services::cloudprnt_service::{self, AuthGate, FetchOutcome, PollInfo, PollOutcome};
+
+/// The gate every CloudPRNT request passes first:
+/// answers 404 while no CloudPRNT credentials are
+/// configured, 401 (with the Basic challenge the printer
+/// retries against) when they are missing or wrong, and
+/// None when the request may proceed.
+async fn gate(
+    pool: &PgPool,
+    headers: &HeaderMap,
+) -> (
+    Option<Response>,
+    crate::services::printer_settings::EffectivePrinters,
+) {
+    // One settings snapshot per request serves both the
+    // auth gate and the station routing below it.
+    let printers = crate::services::printer_settings::load_effective(pool).await;
+    let authorization = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    let refusal = match cloudprnt_service::auth_gate(&printers, authorization).await {
+        AuthGate::Ok => None,
+        AuthGate::Unconfigured => Some(StatusCode::NOT_FOUND.into_response()),
+        AuthGate::Rejected => Some(
+            (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, "Basic realm=\"cloudprnt\"")],
+            )
+                .into_response(),
+        ),
+    };
+    (refusal, printers)
+}
+
+/// Resolves the station for a request's MAC address:
+/// the query parameter is the protocol field; the
+/// X-Star-Mac header is its documented equivalent
+/// (Protocol Guide, Client HTTP Request Headers). A
+/// station counts only while it is on the cloudprnt
+/// channel; anything else is forbidden.
+fn cloudprnt_station(
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    headers: &HeaderMap,
+    mac: Option<&str>,
+) -> Option<&'static str> {
+    let presented = mac.map(str::to_string).or_else(|| {
+        headers
+            .get("x-star-mac")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    })?;
+    let station = printers.station_for_mac(&presented)?;
+    if printers.station(station).channel == PrinterChannel::CloudPrnt {
+        Some(station)
+    } else {
+        None
+    }
+}
+
+/// The token for a fetch or confirmation: the query
+/// parameter, or its X-Star-Token header equivalent.
+fn request_token(headers: &HeaderMap, token: Option<String>) -> Option<String> {
+    token.or_else(|| {
+        headers
+            .get("x-star-token")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    })
+}
+
+/// Handles one printer poll (POST): the JSON body names
+/// the printer by MAC; the answer offers a job or not.
+pub async fn poll(
+    State(pool): State<PgPool>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let (refusal, printers) = gate(&pool, &headers).await;
+    if let Some(response) = refusal {
+        return response;
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(printer_mac) = value
+        .get("printerMAC")
+        .and_then(|field| field.as_str())
+        .filter(|mac| !mac.is_empty())
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let info = PollInfo {
+        printer_mac: printer_mac.to_string(),
+        job_token: value
+            .get("jobToken")
+            .and_then(|field| field.as_str())
+            .map(str::to_string),
+        printing_in_progress: value
+            .get("printingInProgress")
+            .and_then(|field| field.as_bool())
+            .unwrap_or(false),
+        status_code: value
+            .get("statusCode")
+            .and_then(|field| field.as_str())
+            .map(str::to_string),
+    };
+    match cloudprnt_service::handle_poll(&pool, &printers, &info).await {
+        Ok(PollOutcome::Forbidden) => StatusCode::FORBIDDEN.into_response(),
+        Ok(PollOutcome::Answer {
+            job_ready,
+            job_token,
+        }) => {
+            let mut body = serde_json::json!({ "jobReady": job_ready });
+            if job_ready {
+                body["mediaTypes"] = serde_json::json!([cloudprnt_service::MEDIA_TYPE_STARPRNT]);
+                body["jobToken"] = serde_json::json!(job_token);
+            }
+            axum::Json(body).into_response()
+        }
+        Err(e) => {
+            tracing::error!("cloudprnt poll failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The fetch step's query parameters (Protocol Guide,
+/// Print job requests). The `uid` is echoed by the
+/// printer and carried for protocol completeness; the
+/// server does not interpret it.
+#[derive(Deserialize)]
+#[allow(dead_code)]
+pub struct JobQuery {
+    /// Unique ID the printer echoes (server-assigned at
+    /// deploy time); carried, not interpreted.
+    pub uid: Option<String>,
+    /// The media type the printer asks for.
+    #[serde(rename = "type")]
+    pub media_type: Option<String>,
+    /// The printer's MAC address.
+    pub mac: Option<String>,
+    /// The offered job's token.
+    pub token: Option<String>,
+}
+
+/// Handles one job fetch (GET): serves the claimed job's
+/// bytes, idempotently, until the confirmation settles
+/// the claim.
+pub async fn job_fetch(
+    State(pool): State<PgPool>,
+    headers: HeaderMap,
+    Query(query): Query<JobQuery>,
+) -> Response {
+    let (refusal, printers) = gate(&pool, &headers).await;
+    if let Some(response) = refusal {
+        return response;
+    }
+    let Some(station) = cloudprnt_station(&printers, &headers, query.mac.as_deref()) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if let Some(requested) = query.media_type.as_deref()
+        && requested != cloudprnt_service::MEDIA_TYPE_STARPRNT
+    {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let Some(token) = request_token(&headers, query.token) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match cloudprnt_service::handle_fetch(&pool, &printers, station, &token).await {
+        Ok(FetchOutcome::Bytes(bytes)) => (
+            [(header::CONTENT_TYPE, cloudprnt_service::MEDIA_TYPE_STARPRNT)],
+            bytes,
+        )
+            .into_response(),
+        Ok(FetchOutcome::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            tracing::error!("cloudprnt fetch failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The confirmation step's query parameters (Protocol
+/// Guide, Print job confirmation). `uid` and `retry`
+/// are carried for protocol completeness; the server
+/// does not interpret them.
+#[derive(Deserialize)]
+#[allow(dead_code)]
+pub struct ConfirmQuery {
+    /// Unique ID the printer echoes.
+    pub uid: Option<String>,
+    /// The printer's MAC address.
+    pub mac: Option<String>,
+    /// The print result's status code ("200 OK", ...).
+    pub code: Option<String>,
+    /// The job's token.
+    pub token: Option<String>,
+    /// Retransmission counter on repeated confirmations.
+    pub retry: Option<u32>,
+}
+
+/// Handles one print confirmation (DELETE): settles the
+/// claim — printed on a 2xx code, released back to the
+/// queue otherwise — and always acks 200, so a retried
+/// confirmation for an already-settled job reads as
+/// success.
+pub async fn job_confirm(
+    State(pool): State<PgPool>,
+    headers: HeaderMap,
+    Query(query): Query<ConfirmQuery>,
+) -> Response {
+    let (refusal, printers) = gate(&pool, &headers).await;
+    if let Some(response) = refusal {
+        return response;
+    }
+    let Some(station) = cloudprnt_station(&printers, &headers, query.mac.as_deref()) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let (Some(token), Some(code)) = (request_token(&headers, query.token), query.code.as_deref())
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match cloudprnt_service::handle_confirm(&pool, station, &token, code).await {
+        Ok(()) => StatusCode::OK.into_response(),
+        Err(e) => {
+            tracing::error!("cloudprnt confirmation failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}

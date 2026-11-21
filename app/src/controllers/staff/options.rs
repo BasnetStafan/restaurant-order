@@ -10,12 +10,14 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::pricing::display_price;
 use crate::repositories::{menu_repository, options_repository};
+use crate::services::form_ticket_service;
 use crate::services::options_admin::{
     self, AttachForm, AttachmentOrderForm, OptionGroupForm, OptionValueForm,
 };
@@ -32,6 +34,45 @@ use crate::views::staff::options::{
 pub struct SavedQuery {
     /// Present after a successful save redirect.
     pub saved: Option<String>,
+    /// Present as "?stale=1" after a refused stale save
+    /// (the form-ticket guard): the page explains.
+    pub stale: Option<String>,
+}
+
+/// The form-ticket scope for one option group's edit
+/// form (docs/LOCKING_INVENTORY.md).
+fn group_scope(id: i64) -> String {
+    format!("option_group:{id}")
+}
+
+/// The stale-save refusal: back to the edit page, which
+/// reloads the current values under a fresh ticket.
+fn stale_redirect(id: i64) -> Response {
+    Redirect::to(&format!("/admin/options/{id}/edit?stale=1")).into_response()
+}
+
+/// Mints a fresh ticket for one group's edit form from
+/// its current stamp.
+async fn fresh_ticket(pool: &PgPool, session: &Session, id: i64) -> String {
+    match options_repository::find_group(pool, id).await {
+        Ok(Some(group)) => {
+            form_ticket_service::issue(
+                session,
+                &group_scope(id),
+                group.updated_at.timestamp_micros(),
+            )
+            .await
+        }
+        Ok(None) => String::new(),
+        Err(e) => {
+            // Not silent (CR-30): the form renders
+            // ticketless and its save will be refused as
+            // stale; this log is the only place that
+            // story is visible.
+            tracing::error!("option group form-ticket stamp read failed for group {id}: {e}");
+            String::new()
+        }
+    }
 }
 
 /// Formats one price delta the staff way: "+￥100",
@@ -94,6 +135,8 @@ async fn render_registry(
     render(OptionRegistryTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "options",
         rows,
         message,
@@ -119,6 +162,7 @@ async fn group_edit_template(
     saved: bool,
     message: Option<String>,
     errors: Vec<FieldError>,
+    form_ticket: String,
 ) -> OptionGroupEditTemplate {
     let values = match group_id {
         Some(id) => options_repository::list_values(pool, id, false)
@@ -144,6 +188,8 @@ async fn group_edit_template(
     OptionGroupEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "options",
         heading: if group_id.is_some() {
             "Edit Option Group"
@@ -167,6 +213,7 @@ async fn group_edit_template(
         value_name_en: String::new(),
         value_price_delta: String::new(),
         value_display_order: String::new(),
+        form_ticket,
     }
 }
 
@@ -178,6 +225,8 @@ pub async fn registry_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
     render(OptionGroupEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "options",
         heading: "New Option Group".to_string(),
         action: "/admin/options".to_string(),
@@ -193,6 +242,7 @@ pub async fn registry_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         message: None,
         delete_action: None,
         errors: Vec::new(),
+        form_ticket: String::new(),
     })
 }
 
@@ -225,6 +275,7 @@ pub async fn registry_create(
                 false,
                 None,
                 errors,
+                String::new(),
             )
             .await,
         ),
@@ -236,6 +287,7 @@ pub async fn registry_create(
 pub async fn registry_edit_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
@@ -244,6 +296,16 @@ pub async fn registry_edit_page(
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("option group load failed", &e),
     };
+    let form_ticket = form_ticket_service::issue(
+        &session,
+        &group_scope(id),
+        group.updated_at.timestamp_micros(),
+    )
+    .await;
+    let message = query
+        .stale
+        .is_some()
+        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
     render(
         group_edit_template(
             &pool,
@@ -252,8 +314,9 @@ pub async fn registry_edit_page(
             group.name,
             group.name_en.unwrap_or_default(),
             query.saved.is_some(),
-            None,
+            message,
             Vec::new(),
+            form_ticket,
         )
         .await,
     )
@@ -263,10 +326,18 @@ pub async fn registry_edit_page(
 pub async fn registry_update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<OptionGroupForm>,
 ) -> Response {
-    match options_admin::update_group(&pool, id, &form, staff.id).await {
+    // Spend the form ticket first
+    // (docs/LOCKING_INVENTORY.md).
+    let Some(expected) =
+        form_ticket_service::consume(&session, &group_scope(id), &form.form_ticket).await
+    else {
+        return stale_redirect(id);
+    };
+    match options_admin::update_group(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -289,9 +360,11 @@ pub async fn registry_update(
                 false,
                 None,
                 errors,
+                fresh_ticket(&pool, &session, id).await,
             )
             .await,
         ),
+        Err(AppError::Conflict(_)) => stale_redirect(id),
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option group update failed", &e),
     }
@@ -327,6 +400,7 @@ pub async fn registry_delete(
 pub async fn value_create(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<OptionValueForm>,
 ) -> Response {
@@ -352,6 +426,12 @@ pub async fn value_create(
                 Some(group) => {
                     // The refused add re-renders with the
                     // typed values intact (U8).
+                    let form_ticket = form_ticket_service::issue(
+                        &session,
+                        &group_scope(id),
+                        group.updated_at.timestamp_micros(),
+                    )
+                    .await;
                     let mut template = group_edit_template(
                         &pool,
                         &staff,
@@ -361,6 +441,7 @@ pub async fn value_create(
                         false,
                         None,
                         errors,
+                        form_ticket,
                     )
                     .await;
                     template.value_name = form.name.clone();
@@ -381,6 +462,7 @@ pub async fn value_create(
 pub async fn value_delete(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path((id, value_id)): Path<(i64, i64)>,
 ) -> Response {
     match options_admin::delete_value(&pool, id, value_id).await {
@@ -407,11 +489,17 @@ pub async fn value_delete(
                         &pool,
                         &staff,
                         Some(id),
-                        group.name,
-                        group.name_en.unwrap_or_default(),
+                        group.name.clone(),
+                        group.name_en.clone().unwrap_or_default(),
                         false,
                         Some(message),
                         Vec::new(),
+                        form_ticket_service::issue(
+                            &session,
+                            &group_scope(id),
+                            group.updated_at.timestamp_micros(),
+                        )
+                        .await,
                     )
                     .await,
                 ),
@@ -479,6 +567,8 @@ async fn render_item_page(
     render(ItemOptionsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "items",
         item_id,
         item_name: item.name,

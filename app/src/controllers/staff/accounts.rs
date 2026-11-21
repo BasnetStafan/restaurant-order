@@ -9,15 +9,19 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::staff_repository;
+use crate::services::form_ticket_service;
 use crate::services::staff_admin::{self, StaffCreateForm, StaffEditForm};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
-use crate::views::staff::accounts::{StaffEditTemplate, StaffListTemplate, StaffRow};
+use crate::views::staff::accounts::{
+    PermissionRow, StaffEditTemplate, StaffListTemplate, StaffRow,
+};
 use crate::views::staff::jst_text;
 
 /// The ?saved=1 flag the PRG redirects carry.
@@ -25,6 +29,83 @@ use crate::views::staff::jst_text;
 pub struct SavedQuery {
     /// Present after a successful save redirect.
     pub saved: Option<String>,
+    /// Present as "?stale=1" after a refused stale save
+    /// (the form-ticket guard): the page explains.
+    pub stale: Option<String>,
+}
+
+/// The form-ticket scope for one account's edit form
+/// (docs/LOCKING_INVENTORY.md).
+fn staff_scope(id: i64) -> String {
+    format!("staff:{id}")
+}
+
+/// Mints a fresh ticket for one account's edit form
+/// from its current stamp.
+async fn fresh_ticket(pool: &PgPool, session: &Session, id: i64) -> String {
+    match staff_repository::find_updated_at(pool, id).await {
+        Ok(Some(stamp)) => {
+            form_ticket_service::issue(session, &staff_scope(id), stamp.timestamp_micros()).await
+        }
+        Ok(None) => String::new(),
+        Err(e) => {
+            // Not silent (CR-30): the form renders
+            // ticketless and its save will be refused as
+            // stale; this log is the only place that
+            // story is visible.
+            tracing::error!("staff form-ticket stamp read failed for account {id}: {e}");
+            String::new()
+        }
+    }
+}
+
+/// Re-renders the edit form from the account's CURRENT
+/// stored values with a refusal message and a fresh
+/// ticket: the stale save's landing (nothing the stale
+/// form typed is applied or kept).
+async fn render_current_edit(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+    message: String,
+) -> Response {
+    let target = match staff_repository::find_identity_by_id(pool, id).await {
+        Ok(target) => target,
+        Err(e) => {
+            // Logged (CR-22): a failed load must not read
+            // as a plain not-found, nor a failed
+            // permission read as a revocation.
+            tracing::error!("staff re-render load failed for account {id}: {e}");
+            None
+        }
+    };
+    match target {
+        Some(target) => {
+            let permissions = match staff_repository::find_permissions(pool, id).await {
+                Ok(permissions) => permissions,
+                Err(e) => {
+                    tracing::error!("staff permission read failed for account {id}: {e}");
+                    Vec::new()
+                }
+            };
+            render(edit_template(
+                staff,
+                "Edit Staff",
+                format!("/admin/staff/{id}"),
+                false,
+                target.display_name,
+                target.email,
+                target.is_active,
+                true,
+                Some(message),
+                Vec::new(),
+                &permissions,
+                fresh_ticket(pool, session, id).await,
+            ))
+        }
+        None => super::not_found(),
+    }
 }
 
 /// Builds the register/edit form (shared by the new page,
@@ -41,10 +122,14 @@ fn edit_template(
     show_active: bool,
     message: Option<String>,
     errors: Vec<FieldError>,
+    permissions: &[String],
+    form_ticket: String,
 ) -> StaffEditTemplate {
     StaffEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "staff",
         heading: heading.to_string(),
         action,
@@ -55,6 +140,15 @@ fn edit_template(
         show_active,
         message,
         errors,
+        permission_rows: crate::models::staff::ALL_PERMISSIONS
+            .iter()
+            .map(|(key, label)| PermissionRow {
+                key,
+                label,
+                checked: permissions.iter().any(|p| p == key),
+            })
+            .collect(),
+        form_ticket,
     }
 }
 
@@ -83,6 +177,7 @@ pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff)
                 Some(ts) => jst_text(ts),
                 None => "Never".to_string(),
             },
+            permissions_label: account.permissions_label(),
             id: account.id,
             display_name: account.display_name,
             email: account.email,
@@ -91,6 +186,8 @@ pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff)
     render(StaffListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "staff",
         rows,
     })
@@ -109,6 +206,8 @@ pub async fn new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         false,
         None,
         Vec::new(),
+        &[],
+        String::new(),
     ))
 }
 
@@ -131,18 +230,23 @@ pub async fn create(
             .await;
             Redirect::to(&format!("/admin/staff/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => render(edit_template(
-            &staff,
-            "Register Staff",
-            "/admin/staff".to_string(),
-            false,
-            form.display_name,
-            form.email,
-            true,
-            false,
-            None,
-            errors,
-        )),
+        Err(AppError::Validation(errors)) => {
+            let submitted = form.permissions();
+            render(edit_template(
+                &staff,
+                "Register Staff",
+                "/admin/staff".to_string(),
+                false,
+                form.display_name,
+                form.email,
+                true,
+                false,
+                None,
+                errors,
+                &submitted,
+                String::new(),
+            ))
+        }
         Err(e) => super::server_error("staff create failed", &e),
     }
 }
@@ -151,6 +255,7 @@ pub async fn create(
 pub async fn edit_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
@@ -159,6 +264,14 @@ pub async fn edit_page(
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("staff load failed", &e),
     };
+    let permissions = match staff_repository::find_permissions(&pool, id).await {
+        Ok(permissions) => permissions,
+        Err(e) => return super::server_error("staff load failed", &e),
+    };
+    let message = query
+        .stale
+        .is_some()
+        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
     render(edit_template(
         &staff,
         "Edit Staff",
@@ -168,8 +281,10 @@ pub async fn edit_page(
         target.email,
         target.is_active,
         true,
-        None,
+        message,
         Vec::new(),
+        &permissions,
+        fresh_ticket(&pool, &session, id).await,
     ))
 }
 
@@ -177,10 +292,27 @@ pub async fn edit_page(
 pub async fn update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<StaffEditForm>,
 ) -> Response {
-    match staff_admin::update_staff(&pool, id, &form, staff.id).await {
+    // Spend the form ticket first
+    // (docs/LOCKING_INVENTORY.md): without a valid
+    // ticket the save is refused as stale and the form
+    // re-renders from the current stored values.
+    let Some(expected) =
+        form_ticket_service::consume(&session, &staff_scope(id), &form.form_ticket).await
+    else {
+        return render_current_edit(
+            &pool,
+            &staff,
+            &session,
+            id,
+            crate::messages::STALE_FORM_MESSAGE.to_string(),
+        )
+        .await;
+    };
+    match staff_admin::update_staff(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(outcome) => {
             let action = if outcome.deactivated {
                 "staff.deactivate"
@@ -205,6 +337,9 @@ pub async fn update(
             if outcome.deactivated {
                 effects.push("deactivated");
             }
+            if outcome.permissions_changed {
+                effects.push("permissions updated");
+            }
             let detail = effects.join("; ");
             super::audit(
                 &pool,
@@ -217,38 +352,25 @@ pub async fn update(
             .await;
             Redirect::to(&format!("/admin/staff/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => render(edit_template(
-            &staff,
-            "Edit Staff",
-            format!("/admin/staff/{id}"),
-            false,
-            form.display_name,
-            form.email,
-            form.is_active.is_some(),
-            true,
-            None,
-            errors,
-        )),
+        Err(AppError::Validation(errors)) => {
+            let submitted = form.permissions();
+            render(edit_template(
+                &staff,
+                "Edit Staff",
+                format!("/admin/staff/{id}"),
+                false,
+                form.display_name,
+                form.email,
+                form.is_active.is_some(),
+                true,
+                None,
+                errors,
+                &submitted,
+                fresh_ticket(&pool, &session, id).await,
+            ))
+        }
         Err(AppError::Conflict(message)) => {
-            let target = staff_repository::find_identity_by_id(&pool, id)
-                .await
-                .ok()
-                .flatten();
-            match target {
-                Some(target) => render(edit_template(
-                    &staff,
-                    "Edit Staff",
-                    format!("/admin/staff/{id}"),
-                    false,
-                    target.display_name,
-                    target.email,
-                    target.is_active,
-                    true,
-                    Some(message),
-                    Vec::new(),
-                )),
-                None => super::not_found(),
-            }
+            render_current_edit(&pool, &staff, &session, id, message).await
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("staff update failed", &e),

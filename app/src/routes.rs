@@ -10,7 +10,9 @@
 //! stack outermost: a refused source never touches a session.
 //!
 //! Session 5 adds the webhook sibling (no session, no CSRF —
-//! it authenticates by HMAC signature).
+//! it authenticates by HMAC signature). The CloudPRNT build
+//! adds the printer sibling the same way (no session, no
+//! CSRF — it authenticates by HTTP Basic).
 
 use std::path::PathBuf;
 
@@ -222,6 +224,27 @@ pub fn create_router(
         .route("/admin/tables/{id}/active", post(staff::tables::set_active))
         .route("/admin/orders", get(staff::orders::list))
         .route(
+            "/admin/printers",
+            get(staff::printers::show).post(staff::printers::save),
+        )
+        .route("/admin/counter-entry", get(staff::counter_entry::home))
+        .route(
+            "/admin/counter-entry/item/{id}",
+            get(staff::counter_entry::item_page),
+        )
+        .route(
+            "/admin/counter-entry/item/{id}/add",
+            post(staff::counter_entry::add),
+        )
+        .route(
+            "/admin/counter-entry/place",
+            post(staff::counter_entry::place),
+        )
+        .route(
+            "/admin/counter-entry/discard",
+            post(staff::counter_entry::discard),
+        )
+        .route(
             "/admin/calls/{id}/resolve",
             post(staff::orders::resolve_call),
         )
@@ -320,12 +343,31 @@ pub fn create_router(
             logging::request_log,
         ));
 
+    // Printer surface: CloudPRNT delivery. No session, no
+    // CSRF — the handlers verify HTTP Basic credentials
+    // (the protocol's own authentication); request logging
+    // under the Printer surface.
+    let cloudprnt: Router = Router::new()
+        .route(
+            "/cloudprnt",
+            post(crate::controllers::cloudprnt::poll)
+                .get(crate::controllers::cloudprnt::job_fetch)
+                .delete(crate::controllers::cloudprnt::job_confirm)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .with_state(pool.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            Surface::Printer,
+            logging::request_log,
+        ));
+
     Router::new()
         .merge(health)
         .merge(assets)
         .merge(customer)
         .merge(staff_router)
         .merge(webhook)
+        .merge(cloudprnt)
         .fallback(top_not_found)
 }
 

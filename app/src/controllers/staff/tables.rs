@@ -16,6 +16,7 @@ use crate::controllers::render;
 use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::table_repository;
+use crate::services::form_ticket_service;
 use crate::services::tables_admin::{self, LabelForm, TableForm};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
@@ -31,9 +32,11 @@ pub struct ActiveForm {
 
 /// Renders the table page from explicit pieces: the list
 /// itself plus whichever notices the caller carries.
+#[allow(clippy::too_many_arguments)]
 async fn render_list(
     pool: &PgPool,
     staff: &StaffIdentity,
+    session: &Session,
     flash_url: Option<String>,
     page_error: Option<String>,
     form_label: String,
@@ -44,9 +47,17 @@ async fn render_list(
         Ok(tables) => tables,
         Err(e) => return super::server_error("table list load failed", &e),
     };
-    let rows = tables
-        .into_iter()
-        .map(|table| TableRow {
+    // One form ticket per row's rename form
+    // (docs/LOCKING_INVENTORY.md).
+    let mut rows = Vec::new();
+    for table in tables {
+        let form_ticket = form_ticket_service::issue(
+            session,
+            &format!("table:{}", table.id),
+            table.updated_at.timestamp_micros(),
+        )
+        .await;
+        rows.push(TableRow {
             rename_value: match &rename_echo {
                 Some((echo_id, typed)) if *echo_id == table.id => typed.clone(),
                 _ => table.label.clone(),
@@ -66,11 +77,14 @@ async fn render_list(
                 "status-archived"
             },
             updated_text: jst_text(table.updated_at),
-        })
-        .collect();
+            form_ticket,
+        });
+    }
     render(TableListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "tables",
         flash_url,
         page_error,
@@ -90,6 +104,7 @@ pub async fn list(
     render_list(
         &pool,
         &staff,
+        &session,
         flash_url,
         None,
         String::new(),
@@ -121,7 +136,10 @@ pub async fn create(
             Redirect::to("/admin/tables").into_response()
         }
         Err(AppError::Validation(errors)) => {
-            render_list(&pool, &staff, None, None, form.label, errors, None).await
+            render_list(
+                &pool, &staff, &session, None, None, form.label, errors, None,
+            )
+            .await
         }
         Err(e) => super::server_error("table create failed", &e),
     }
@@ -133,10 +151,30 @@ pub async fn create(
 pub async fn rename(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<LabelForm>,
 ) -> Response {
-    match tables_admin::rename_table(&pool, id, &form, staff.id).await {
+    // Spend the row's form ticket first
+    // (docs/LOCKING_INVENTORY.md): a stale list tab is
+    // refused with the explanation at the top of the
+    // freshly rendered list.
+    let Some(expected) =
+        form_ticket_service::consume(&session, &format!("table:{id}"), &form.form_ticket).await
+    else {
+        return render_list(
+            &pool,
+            &staff,
+            &session,
+            None,
+            Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+            String::new(),
+            Vec::new(),
+            None,
+        )
+        .await;
+    };
+    match tables_admin::rename_table(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -158,11 +196,25 @@ pub async fn rename(
             render_list(
                 &pool,
                 &staff,
+                &session,
                 None,
                 Some(message),
                 String::new(),
                 Vec::new(),
                 Some((id, form.label.clone())),
+            )
+            .await
+        }
+        Err(AppError::Conflict(_)) => {
+            render_list(
+                &pool,
+                &staff,
+                &session,
+                None,
+                Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+                String::new(),
+                Vec::new(),
+                None,
             )
             .await
         }

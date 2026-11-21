@@ -232,6 +232,10 @@ pub async fn list(
     for row in rows {
         let failed_jobs = failed_by_order.get(&row.id).cloned().unwrap_or_default();
         views.push(StaffOrderRowView {
+            entered_by_label: row
+                .entered_by_name
+                .as_ref()
+                .map(|name| format!("Staff entry · {name}")),
             id: row.id,
             kind_label: if row.kind == "dine_in" {
                 "Dine-in"
@@ -324,6 +328,8 @@ pub async fn list(
 
     render(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "orders",
         kind_options: options(

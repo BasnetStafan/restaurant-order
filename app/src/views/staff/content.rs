@@ -13,6 +13,10 @@ pub struct ShopSettingsTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Whether to show the "saved" notice (after the PRG
@@ -28,6 +32,12 @@ pub struct ShopSettingsTemplate {
     pub opening_hours: String,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// The one-time form ticket the edit form carries
+    /// (empty where no guard applies).
+    pub form_ticket: String,
+    /// The stale-save explanation, when the page was
+    /// reached from a refused stale save.
+    pub stale_message: Option<String>,
 }
 
 /// One row of the notice list.
@@ -56,6 +66,10 @@ pub struct NoticeListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// All notices, in band order.
@@ -73,6 +87,10 @@ pub struct NoticeEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Page heading: "New Notice" or "Edit Notice".
@@ -98,6 +116,12 @@ pub struct NoticeEditTemplate {
     pub delete_action: Option<String>,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// The one-time form ticket the edit form carries
+    /// (empty where no guard applies).
+    pub form_ticket: String,
+    /// The stale-save explanation, when the page was
+    /// reached from a refused stale save.
+    pub stale_message: Option<String>,
 }
 
 /// One row of the content-page list.
@@ -124,6 +148,10 @@ pub struct ContentPageListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// All pages, by slug.
@@ -139,6 +167,10 @@ pub struct ContentPageEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Page heading: "New Page" or "Edit Page".
@@ -164,4 +196,10 @@ pub struct ContentPageEditTemplate {
     pub delete_action: Option<String>,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// The one-time form ticket the edit form carries
+    /// (empty where no guard applies).
+    pub form_ticket: String,
+    /// The stale-save explanation, when the page was
+    /// reached from a refused stale save.
+    pub stale_message: Option<String>,
 }

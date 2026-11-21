@@ -34,6 +34,7 @@ pub mod services;
 pub mod session;
 pub mod session_store;
 pub mod staff_ip_guard;
+pub mod starprnt;
 pub mod validation;
 pub mod views;
 

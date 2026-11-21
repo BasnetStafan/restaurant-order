@@ -4,7 +4,11 @@
 <h1 class="admin-h1">Shop Profile</h1>
 <p class="admin-note">The shop's name and contact details as customers see them, in the footer of every customer page. Saving takes effect the next time a page is displayed. The name printed on receipts is set separately, in the server configuration — it does not come from here. Everything is shown exactly as typed (HTML tags are not interpreted).</p>
 {% include "staff/parts/saved_flash.html" %}
+{% if let Some(message) = stale_message %}
+<p class="admin-flash">{{ message }}</p>
+{% endif %}
 <form method="post" action="/admin/content/shop" class="admin-form" data-unsaved-guard>
+  <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Shop information</h2>
     <label>Shop name <span class="badge-required">Required</span>

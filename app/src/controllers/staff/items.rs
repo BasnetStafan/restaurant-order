@@ -7,6 +7,7 @@ use axum::extract::{Multipart, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::config::CONFIG;
 use crate::controllers::render;
@@ -16,6 +17,7 @@ use crate::models::menu::MenuCategory;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::menu_repository;
 use crate::services::catalog_admin::{self, ItemForm};
+use crate::services::form_ticket_service;
 use crate::services::image_upload::{self, UploadError};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
@@ -39,6 +41,22 @@ pub struct ListQuery {
 pub struct SavedQuery {
     /// Present as "?saved=1" after a successful save.
     pub saved: Option<String>,
+    /// Present as "?stale=1" after a refused stale save
+    /// (the form-ticket guard): the page explains.
+    pub stale: Option<String>,
+}
+
+/// The form-ticket scope for one item's edit form
+/// (docs/LOCKING_INVENTORY.md).
+fn item_scope(id: i64) -> String {
+    format!("item:{id}")
+}
+
+/// The stale-save refusal: back to the edit page, which
+/// reloads the current values under a fresh ticket and
+/// shows the shared explanation.
+fn stale_redirect(id: i64) -> Response {
+    Redirect::to(&format!("/admin/items/{id}/edit?stale=1")).into_response()
 }
 
 /// The sold-out toggle form.
@@ -84,10 +102,14 @@ fn form_template(
     form_values: FormValues,
     errors: Vec<FieldError>,
     image_error: Option<String>,
+    form_ticket: String,
+    stale_message: Option<String>,
 ) -> ItemEditTemplate {
     ItemEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "items",
         heading: heading.to_string(),
         action,
@@ -131,6 +153,8 @@ fn form_template(
             .map(crate::image_paths::thumb_path),
         image_path: form_values.image_path,
         image_error,
+        form_ticket,
+        stale_message,
     }
 }
 
@@ -252,6 +276,8 @@ pub async fn list(
         .collect();
     render(ItemListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         staff_name: staff.display_name,
         nav: "items",
         category_options: filter_options,
@@ -295,6 +321,8 @@ pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentSt
         values,
         Vec::new(),
         None,
+        String::new(),
+        None,
     ))
 }
 
@@ -331,6 +359,8 @@ pub async fn create(
                 FormValues::from(&form),
                 errors,
                 None,
+                String::new(),
+                None,
             ))
         }
         Err(e) => super::server_error("item create failed", &e),
@@ -341,10 +371,24 @@ pub async fn create(
 pub async fn edit_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
-    render_edit(&pool, &staff, id, query.saved.is_some(), None).await
+    let stale_message = query
+        .stale
+        .is_some()
+        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+    render_edit(
+        &pool,
+        &staff,
+        &session,
+        id,
+        query.saved.is_some(),
+        stale_message,
+        None,
+    )
+    .await
 }
 
 /// Renders the edit form for one item; shared by the edit
@@ -353,8 +397,10 @@ pub async fn edit_page(
 async fn render_edit(
     pool: &PgPool,
     staff: &StaffIdentity,
+    session: &Session,
     id: i64,
     saved: bool,
+    stale_message: Option<String>,
     image_error: Option<String>,
 ) -> Response {
     let categories = match load_categories(pool).await {
@@ -366,6 +412,11 @@ async fn render_edit(
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("item load failed", &e),
     };
+    // A fresh form ticket for every render of the edit
+    // form (docs/LOCKING_INVENTORY.md).
+    let form_ticket =
+        form_ticket_service::issue(session, &item_scope(id), item.updated_at.timestamp_micros())
+            .await;
     let values = FormValues {
         category_id: item.category_id.to_string(),
         image_path: item.image_path,
@@ -391,6 +442,8 @@ async fn render_edit(
         values,
         Vec::new(),
         image_error,
+        form_ticket,
+        stale_message,
     ))
 }
 
@@ -402,6 +455,7 @@ async fn render_edit(
 pub async fn upload_image(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     mut multipart: Multipart,
 ) -> Response {
@@ -433,8 +487,10 @@ pub async fn upload_image(
         return render_edit(
             &pool,
             &staff,
+            &session,
             id,
             false,
+            None,
             Some(IMAGE_FILE_REQUIRED_MESSAGE.to_string()),
         )
         .await;
@@ -462,14 +518,16 @@ pub async fn upload_image(
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(UploadError::Refused(message)) => {
-            render_edit(&pool, &staff, id, false, Some(message)).await
+            render_edit(&pool, &staff, &session, id, false, None, Some(message)).await
         }
         Err(UploadError::Internal) => {
             render_edit(
                 &pool,
                 &staff,
+                &session,
                 id,
                 false,
+                None,
                 Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
             )
             .await
@@ -511,10 +569,20 @@ pub async fn remove_image(
 pub async fn update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<ItemForm>,
 ) -> Response {
-    match catalog_admin::update_item(&pool, id, &form, staff.id).await {
+    // Spend the form ticket before anything else
+    // (docs/LOCKING_INVENTORY.md): a submit without a
+    // valid ticket was not rendered from the current
+    // record, so it is refused as stale.
+    let Some(expected) =
+        form_ticket_service::consume(&session, &item_scope(id), &form.form_ticket).await
+    else {
+        return stale_redirect(id);
+    };
+    match catalog_admin::update_item(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -533,9 +601,19 @@ pub async fn update(
                 Err(e) => return super::server_error("item screen category load failed", &e),
             };
             let mut values = FormValues::from(&form);
+            let mut form_ticket = String::new();
             if let Ok(Some(item)) = menu_repository::find_item(&pool, id).await {
                 values.item_id = Some(id);
-                values.image_path = item.image_path;
+                values.image_path = item.image_path.clone();
+                // The spent ticket is gone; the
+                // re-rendered form carries a fresh one
+                // minted from the record's current stamp.
+                form_ticket = form_ticket_service::issue(
+                    &session,
+                    &item_scope(id),
+                    item.updated_at.timestamp_micros(),
+                )
+                .await;
             }
             render(form_template(
                 &staff,
@@ -546,8 +624,11 @@ pub async fn update(
                 values,
                 errors,
                 None,
+                form_ticket,
+                None,
             ))
         }
+        Err(AppError::Conflict(_)) => stale_redirect(id),
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("item update failed", &e),
     }

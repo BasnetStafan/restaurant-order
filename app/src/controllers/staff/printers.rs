@@ -1,0 +1,433 @@
+//! The printer setup page (/admin/printers): printer
+//! channel, host/port, MAC and format per station,
+//! plus the CloudPRNT credentials — editable here
+//! instead of only in the server config file
+//! (Basnet, 2026-11-20).
+//!
+//! Storage follows the shop_profile pattern: the
+//! page's row (printer_settings) wins per field, the
+//! config file is the fallback for anything unset, so
+//! a fresh install behaves exactly as before. Saves
+//! take effect on the next job or poll — the print
+//! paths resolve settings at work time through
+//! printer_settings::load_effective; nothing here (or
+//! there) caches them, and no restart is involved.
+//!
+//! Access is the `settings` permission, read fresh
+//! from the account row on every request (the same
+//! per-request check as the counter-entry gate): no
+//! grant, no page, no save, no sidebar entry. The
+//! CloudPRNT credential is write-only on the form: it
+//! is never rendered back, only its set/unset state
+//! and source are shown.
+
+use axum::Form;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use sqlx::PgPool;
+use tower_sessions::Session;
+
+use crate::config::{PrinterChannel, PrinterFormat};
+use crate::controllers::render;
+use crate::models::staff::PERMISSION_SETTINGS;
+use crate::repositories::printer_settings_repository;
+use crate::services::form_ticket_service;
+use crate::services::printer_settings::{
+    self, EffectivePrinters, PrinterSettingsForm, StationEffective, StationForm,
+};
+use crate::session::CurrentStaff;
+use crate::validation::FieldError;
+use crate::views::staff::items::SelectOption;
+use crate::views::staff::printers::{PrintersTemplate, StationSettingsView};
+
+/// The page's gate: the signed-in staff member must
+/// currently hold the settings permission.
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_SETTINGS).await {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Printer setup is not permitted",
+            "Your staff account does not hold the settings permission. \
+             It can be granted on your account page (Staff Accounts → Edit → Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
+/// "Setup page" / "Config file" for a field's source.
+fn source(from_page: bool) -> String {
+    if from_page {
+        "Setup page".to_string()
+    } else {
+        "Config file".to_string()
+    }
+}
+
+/// Channel choices with the effective one selected.
+fn channel_options(channel: PrinterChannel) -> Vec<SelectOption> {
+    vec![
+        SelectOption {
+            value: "tcp".to_string(),
+            label: "TCP (the app pushes jobs to the printer)".to_string(),
+            selected: channel == PrinterChannel::Tcp,
+        },
+        SelectOption {
+            value: "cloudprnt".to_string(),
+            label: "CloudPRNT (the printer polls the app)".to_string(),
+            selected: channel == PrinterChannel::CloudPrnt,
+        },
+    ]
+}
+
+/// Format choices with the effective one selected.
+fn format_options(format: PrinterFormat) -> Vec<SelectOption> {
+    vec![
+        SelectOption {
+            value: "escpos".to_string(),
+            label: "ESC/POS (Epson TM series)".to_string(),
+            selected: format == PrinterFormat::EscPos,
+        },
+        SelectOption {
+            value: "starprnt".to_string(),
+            label: "StarPRNT (Star mC-Print series)".to_string(),
+            selected: format == PrinterFormat::StarPrnt,
+        },
+    ]
+}
+
+/// One station's page block from its effective values.
+fn station_view(title: &str, prefix: &str, station: &StationEffective) -> StationSettingsView {
+    StationSettingsView {
+        title: title.to_string(),
+        prefix: prefix.to_string(),
+        channel_options: channel_options(station.channel),
+        channel_source: source(station.channel_from_page),
+        host: station.host.clone(),
+        host_source: source(station.host_from_page),
+        port: station.port.to_string(),
+        port_source: source(station.port_from_page),
+        mac: station.mac.clone(),
+        mac_source: source(station.mac_from_page),
+        format_options: format_options(station.format),
+        format_source: source(station.format_from_page),
+    }
+}
+
+/// One station's page block from a refused form's
+/// echoes (the typed values come back; the sources
+/// still describe the stored state).
+fn station_view_echo(
+    title: &str,
+    prefix: &str,
+    form: &StationForm,
+    station: &StationEffective,
+) -> StationSettingsView {
+    let mut view = station_view(title, prefix, station);
+    view.channel_options = channel_options(PrinterChannel::from_config(&form.channel));
+    view.host = form.host.clone();
+    view.port = form.port.clone();
+    view.mac = form.mac.clone();
+    view.format_options = format_options(PrinterFormat::from_config(&form.format));
+    view
+}
+
+/// The CloudPRNT server URL for the printers' own web
+/// pages, derived from this request: the forwarded
+/// scheme when a proxy set one, else http; the Host
+/// header as addressed.
+fn cloudprnt_url(headers: &HeaderMap) -> String {
+    // The URL is pasted into the printers themselves,
+    // which then present the shop's CloudPRNT credentials
+    // to whatever it names (CR-15) — so the forwarded
+    // scheme is honoured only behind a trusted proxy
+    // (the session's own rule for forwarded headers),
+    // and a Host that is not host-shaped falls back to
+    // the local address instead of being echoed into a
+    // credential-bearing URL.
+    let scheme = if std::env::var("TRUST_PROXY_HEADERS").as_deref() == Ok("1") {
+        headers
+            .get("x-forwarded-proto")
+            .and_then(|value| value.to_str().ok())
+            .filter(|proto| *proto == "http" || *proto == "https")
+            .unwrap_or("http")
+    } else {
+        "http"
+    };
+    let host = headers
+        .get("host")
+        .and_then(|value| value.to_str().ok())
+        .filter(|host| is_host_shaped(host))
+        .unwrap_or("127.0.0.1:3200");
+    format!("{scheme}://{host}/cloudprnt")
+}
+
+/// Whether a Host header value is shaped like a host
+/// (name or address, optional port): non-empty, and
+/// nothing that could break out of the URL's authority
+/// component.
+fn is_host_shaped(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 255
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+}
+
+/// The form-ticket scope for the printer settings
+/// (docs/LOCKING_INVENTORY.md).
+const PRINTERS_SCOPE: &str = "printer_settings";
+
+/// Mints a fresh ticket for the setup form from the
+/// row's current stamp.
+async fn fresh_ticket(pool: &PgPool, session: &Session) -> String {
+    match printer_settings_repository::find_updated_at(pool).await {
+        Ok(Some(stamp)) => {
+            form_ticket_service::issue(session, PRINTERS_SCOPE, stamp.timestamp_micros()).await
+        }
+        Ok(None) => String::new(),
+        Err(e) => {
+            // Not silent (CR-30): the form renders
+            // ticketless and its save will be refused as
+            // stale; this log is the only place that
+            // story is visible.
+            tracing::error!("printer settings form-ticket stamp read failed: {e}");
+            String::new()
+        }
+    }
+}
+
+/// The stale save's landing: the page re-rendered from
+/// the CURRENT stored values with the shared
+/// explanation and a fresh ticket.
+async fn stale_page(
+    pool: &PgPool,
+    staff: &crate::models::staff::StaffIdentity,
+    session: &Session,
+    headers: &HeaderMap,
+) -> Response {
+    let effective = printer_settings::load_effective(pool).await;
+    page(
+        staff,
+        headers,
+        &effective,
+        station_view("Kitchen printer", "kitchen", &effective.kitchen),
+        station_view("Counter printer", "counter", &effective.counter),
+        effective.cloudprnt_username.clone().unwrap_or_default(),
+        false,
+        Vec::new(),
+        fresh_ticket(pool, session).await,
+        Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+    )
+}
+
+/// Builds the page.
+#[allow(clippy::too_many_arguments)]
+fn page(
+    staff: &crate::models::staff::StaffIdentity,
+    headers: &HeaderMap,
+    effective: &EffectivePrinters,
+    kitchen: StationSettingsView,
+    counter: StationSettingsView,
+    username: String,
+    saved: bool,
+    errors: Vec<FieldError>,
+    form_ticket: String,
+    stale_message: Option<String>,
+) -> Response {
+    render(PrintersTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: true,
+        nav: "printers",
+        saved,
+        errors,
+        kitchen,
+        counter,
+        cloudprnt_username: username,
+        username_source: source(effective.username_from_page),
+        credential_state: match &effective.cloudprnt_credential {
+            Some(_) if effective.credential_from_page => {
+                "Set on this page (hidden — type a new one to replace it)".to_string()
+            }
+            Some(_) => "Set in the server environment (hidden)".to_string(),
+            None => "Not set — CloudPRNT stays closed until one is".to_string(),
+        },
+        cloudprnt_url: cloudprnt_url(headers),
+        form_ticket,
+        stale_message,
+    })
+}
+
+/// The saved flag on the redirect target.
+#[derive(Debug, Deserialize)]
+pub struct PageQuery {
+    /// Set after a successful save.
+    pub saved: Option<String>,
+    /// Set after a refused stale save (kept for parity
+    /// with the other guarded pages; this page
+    /// re-renders directly instead of redirecting).
+    pub stale: Option<String>,
+}
+
+/// GET /admin/printers — the setup page, showing every
+/// station's effective values and their sources.
+pub async fn show(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: HeaderMap,
+    Query(query): Query<PageQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let effective = printer_settings::load_effective(&pool).await;
+    let stale_message = query
+        .stale
+        .is_some()
+        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+    page(
+        &staff,
+        &headers,
+        &effective,
+        station_view("Kitchen printer", "kitchen", &effective.kitchen),
+        station_view("Counter printer", "counter", &effective.counter),
+        effective.cloudprnt_username.clone().unwrap_or_default(),
+        query.saved.is_some(),
+        Vec::new(),
+        fresh_ticket(&pool, &session).await,
+        stale_message,
+    )
+}
+
+/// The setup form's posted shape.
+#[derive(Debug, Deserialize)]
+pub struct PrintersForm {
+    /// The one-time form ticket
+    /// (docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
+    /// Kitchen channel.
+    pub kitchen_channel: String,
+    /// Kitchen host.
+    pub kitchen_host: String,
+    /// Kitchen port.
+    pub kitchen_port: String,
+    /// Kitchen MAC.
+    pub kitchen_mac: String,
+    /// Kitchen format.
+    pub kitchen_format: String,
+    /// Counter channel.
+    pub counter_channel: String,
+    /// Counter host.
+    pub counter_host: String,
+    /// Counter port.
+    pub counter_port: String,
+    /// Counter MAC.
+    pub counter_mac: String,
+    /// Counter format.
+    pub counter_format: String,
+    /// CloudPRNT user name.
+    pub cloudprnt_username: String,
+    /// CloudPRNT credential (blank keeps the current).
+    pub cloudprnt_credential: String,
+}
+
+/// POST /admin/printers — validates everything, then
+/// saves all of it or none of it.
+pub async fn save(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: HeaderMap,
+    Form(form): Form<PrintersForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    // Spend the form ticket first
+    // (docs/LOCKING_INVENTORY.md).
+    let Some(expected) =
+        form_ticket_service::consume(&session, PRINTERS_SCOPE, &form.form_ticket).await
+    else {
+        return stale_page(&pool, &staff, &session, &headers).await;
+    };
+    let settings_form = PrinterSettingsForm {
+        kitchen: StationForm {
+            channel: form.kitchen_channel.clone(),
+            host: form.kitchen_host.clone(),
+            port: form.kitchen_port.clone(),
+            mac: form.kitchen_mac.clone(),
+            format: form.kitchen_format.clone(),
+        },
+        counter: StationForm {
+            channel: form.counter_channel.clone(),
+            host: form.counter_host.clone(),
+            port: form.counter_port.clone(),
+            mac: form.counter_mac.clone(),
+            format: form.counter_format.clone(),
+        },
+        cloudprnt_username: form.cloudprnt_username.clone(),
+        cloudprnt_credential: form.cloudprnt_credential.clone(),
+    };
+    let values = match printer_settings::validate(&settings_form) {
+        Ok(values) => values,
+        Err(errors) => {
+            let effective = printer_settings::load_effective(&pool).await;
+            return page(
+                &staff,
+                &headers,
+                &effective,
+                station_view_echo(
+                    "Kitchen printer",
+                    "kitchen",
+                    &settings_form.kitchen,
+                    &effective.kitchen,
+                ),
+                station_view_echo(
+                    "Counter printer",
+                    "counter",
+                    &settings_form.counter,
+                    &effective.counter,
+                ),
+                settings_form.cloudprnt_username.clone(),
+                false,
+                errors,
+                fresh_ticket(&pool, &session).await,
+                None,
+            );
+        }
+    };
+    // A credential typed into the form is stored only
+    // as an Argon2id hash (CR-08).
+    let values = match printer_settings::hash_typed_credential(values).await {
+        Ok(values) => values,
+        Err(e) => return super::server_error("printer credential hashing failed", &e),
+    };
+    let stamp = match form_ticket_service::expected_stamp(Some(expected)) {
+        Ok(stamp) => stamp,
+        // A stamp that cannot be a timestamp is a stale
+        // form (CR-27), never an unguarded save.
+        Err(_) => return stale_page(&pool, &staff, &session, &headers).await,
+    };
+    match printer_settings_repository::save_settings(&pool, &values, staff.id, stamp).await {
+        Ok(1) => {}
+        // The CAS matched nothing: the settings moved
+        // after this form was rendered.
+        Ok(_) => return stale_page(&pool, &staff, &session, &headers).await,
+        Err(e) => return super::server_error("printer settings save failed", &e),
+    }
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "printers.save",
+        Some("printer_settings"),
+        Some(1),
+        Some("printer settings updated"),
+    )
+    .await;
+    Redirect::to("/admin/printers?saved=1").into_response()
+}

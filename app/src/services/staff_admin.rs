@@ -25,6 +25,41 @@ pub struct StaffCreateForm {
     pub email: String,
     /// Initial password (12+ characters).
     pub password: String,
+    /// The counter-entry checkbox (`perm_<key>` per
+    /// permission, the EC account form's shape: one
+    /// field per grant, since serde_urlencoded cannot
+    /// collect repeated keys into a Vec).
+    pub perm_order_update: Option<String>,
+    /// The settings-pages checkbox.
+    pub perm_settings: Option<String>,
+}
+
+/// The permission keys whose checkbox was ticked, from
+/// the checkbox fields BOTH account forms carry. One
+/// body for the two forms (CR-21): a new permission is
+/// a catalogue row, a checkbox field on both forms, and
+/// a line here — never in one form only, because the
+/// edit save replaces the stored set wholesale from
+/// what its form carries (see `update_staff`).
+fn permissions_from(
+    perm_order_update: &Option<String>,
+    perm_settings: &Option<String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if perm_order_update.is_some() {
+        out.push(crate::models::staff::PERMISSION_ORDER_UPDATE.to_string());
+    }
+    if perm_settings.is_some() {
+        out.push(crate::models::staff::PERMISSION_SETTINGS.to_string());
+    }
+    out
+}
+
+impl StaffCreateForm {
+    /// The permission keys whose checkbox was ticked.
+    pub fn permissions(&self) -> Vec<String> {
+        permissions_from(&self.perm_order_update, &self.perm_settings)
+    }
 }
 
 /// The edit form: profile fields, an optional new
@@ -32,6 +67,10 @@ pub struct StaffCreateForm {
 /// flag.
 #[derive(Debug, Deserialize)]
 pub struct StaffEditForm {
+    /// The one-time form ticket
+    /// (docs/LOCKING_INVENTORY.md).
+    #[serde(default)]
+    pub form_ticket: String,
     /// Display name.
     pub display_name: String,
     /// Login email.
@@ -40,6 +79,29 @@ pub struct StaffEditForm {
     pub password: String,
     /// Active checkbox ("1" when ticked).
     pub is_active: Option<String>,
+    /// The counter-entry checkbox (see the create form).
+    pub perm_order_update: Option<String>,
+    /// The settings-pages checkbox.
+    pub perm_settings: Option<String>,
+}
+
+impl StaffEditForm {
+    /// The permission keys whose checkbox was ticked.
+    pub fn permissions(&self) -> Vec<String> {
+        permissions_from(&self.perm_order_update, &self.perm_settings)
+    }
+}
+
+/// Keeps only the catalogue's known permission keys:
+/// a crafted form post cannot invent a grant the
+/// account form never offered.
+fn sanitise_permissions(submitted: &[String]) -> Vec<String> {
+    crate::models::staff::ALL_PERMISSIONS
+        .iter()
+        .map(|(key, _)| *key)
+        .filter(|key| submitted.iter().any(|p| p == key))
+        .map(str::to_string)
+        .collect()
 }
 
 /// The validated, storable account values.
@@ -115,6 +177,7 @@ pub async fn create_staff(
         &hash,
         &values.display_name,
         Some(acting_staff_id),
+        &sanitise_permissions(&form.permissions()),
     )
     .await
 }
@@ -127,6 +190,8 @@ pub struct EditOutcome {
     pub activated: bool,
     /// The active flag flipped off.
     pub deactivated: bool,
+    /// The granted permission set changed.
+    pub permissions_changed: bool,
 }
 
 /// Applies one edit form to an account, enforcing the
@@ -140,6 +205,7 @@ pub async fn update_staff(
     target_id: i64,
     form: &StaffEditForm,
     acting_staff_id: i64,
+    expected: Option<i64>,
 ) -> Result<EditOutcome, AppError> {
     let target = staff_repository::find_identity_by_id(pool, target_id)
         .await?
@@ -150,6 +216,7 @@ pub async fn update_staff(
         password_reset: false,
         activated: want_active && !target.is_active,
         deactivated: !want_active && target.is_active,
+        permissions_changed: false,
     };
     if outcome.deactivated {
         if target_id == acting_staff_id {
@@ -164,21 +231,59 @@ pub async fn update_staff(
             ));
         }
     }
-    staff_repository::update_profile(
-        pool,
+    // The password is hashed BEFORE the gate (CR-03):
+    // the Argon2 cost is never paid while the write
+    // transaction is open, and a form that turns out
+    // stale has caused no writes at all.
+    let new_hash = if form.password.is_empty() {
+        None
+    } else {
+        Some(password_hash(&form.password).await?)
+    };
+    // The stored permission set is REPLACED wholesale
+    // from this form's checkboxes (CR-20): a catalogue
+    // key with no checkbox on BOTH account forms would
+    // be wiped by any account edit, so the catalogue,
+    // the two forms and this replacement must grow
+    // together (see ALL_PERMISSIONS).
+    let permissions = sanitise_permissions(&form.permissions());
+    let permissions_changed =
+        permissions != staff_repository::find_permissions(pool, target_id).await?;
+    outcome.permissions_changed = permissions_changed;
+
+    // The whole write set lands in ONE transaction
+    // (CR-03). The profile update is the form-ticket
+    // gate: it runs first, inside the transaction, and
+    // a stale stamp rolls everything back — the
+    // password, the active flag and the permissions can
+    // no longer be overwritten by a form whose profile
+    // write was refused.
+    let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
+    let mut tx = pool.begin().await?;
+    let rows = staff_repository::update_profile(
+        &mut tx,
         target_id,
         &values.email,
         &values.display_name,
         acting_staff_id,
+        stamp,
     )
     .await?;
-    if !form.password.is_empty() {
-        let hash = password_hash(&form.password).await?;
-        staff_repository::update_password_hash(pool, target_id, &hash, acting_staff_id).await?;
+    if rows == 0 && expected.is_some() {
+        // Dropping the transaction rolls it back.
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    if let Some(hash) = &new_hash {
+        staff_repository::update_password_hash(&mut tx, target_id, hash, acting_staff_id).await?;
         outcome.password_reset = true;
     }
     if want_active != target.is_active {
-        staff_repository::set_active(pool, target_id, want_active, acting_staff_id).await?;
+        staff_repository::set_active(&mut tx, target_id, want_active, acting_staff_id).await?;
     }
+    if permissions_changed {
+        staff_repository::update_permissions(&mut tx, target_id, &permissions, acting_staff_id)
+            .await?;
+    }
+    tx.commit().await?;
     Ok(outcome)
 }

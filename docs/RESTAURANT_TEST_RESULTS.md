@@ -916,3 +916,497 @@ komoju_payment_id, which needs the stub-residue
 provider ids nulled first; NEW-3 compose overlap;
 the Batch 4 menu-card silent-refusal observation)
 plus this batch's deletions list above.
+
+## StarPRNT renderer — 2026-11-20
+
+Star mC-Print3 support (Basnet's decision, 2026-11-20):
+the ticket layout was refactored onto a TicketBuilder
+trait in escpos.rs (one layout source), ESC/POS output
+unchanged, and a StarPRNT builder added in starprnt.rs.
+Per-station format config: kitchen_printer_format /
+counter_printer_format in config.toml ("escpos" default;
+anything other than the exact "starprnt" resolves to
+ESC/POS, pinned by a configuration-crate unit test).
+Drawer kick (StarPRNT Command Specifications Rev.
+2.13, §2.3.26 External Device Drive, cross-checked
+against Star's Command Specifications §3-3-12):
+ESC BEL 12 24 sets the pulse in 10 ms units (120 ms
+on / 240 ms off, mirroring the ESC/POS pulse), BEL
+fires external device 1 — bytes 1B 07 0C 18 07.
+
+Unit tests: 63 passed / 0 failed, including 13 new —
+3 ESC/POS byte-stability pins (kitchen ticket,
+receipt, cancellation stamp), 9 StarPRNT exact-byte
+tests (init, bold without parameter byte, align,
+double, drawer kick, kitchen ticket, receipt,
+cancellation stamp, no-ESC/POS-leak), 1 config
+resolution test. Gate: scripts/check.sh ALL CHECKS
+PASSED.
+
+Suites (serial, against the fake printer on :9100):
+test_printing 19/0 on the default config (baseline
+unchanged), test_dine_in 33/0, test_billing 25/0.
+Printing re-run with counter_printer_format =
+"starprnt" (kitchen left escpos): 18 passed / 1
+failed — the one failure is P-06's kick assertion,
+which checks the receipt bytes for the ESC/POS pulse
+(ESC p); a StarPRNT receipt correctly carries the
+Star kick instead (workbook P-13 covers the swapped
+design intent; the suite was not modified).
+
+Live capture proof (workbook P-13/P-14), one-off
+scripted run on the swapped config — a dine-in order
+(kitchen item 600 + counter item 250) settled with
+counter cash (tendered 1000) against a single
+fake-printer process: 16/16 byte assertions passed.
+The cash receipt (650 bytes) starts with the StarPRNT
+init 1B 40 1B 24 01, contains the Star kick
+1B 07 0C 18 07 and the ESC d cut 1B 64 03, contains
+no 1D 56 / 1B 70 / 1D 21 anywhere, and its Shift_JIS
+decode shows the shop name (Sakura Diner), 合計,
+現金, お釣り and 内消費税. The counter ticket is
+StarPRNT; the same order's kitchen ticket is ESC/POS
+(per-station selection proven live). The suite's own
+swapped-run captures corroborate: the card receipt
+carries no kick of either family, as designed.
+(Note: the suite's capture files are partially
+overwritten when its listener restarts mid-run —
+segments share conn_ numbering — which is why the
+cash-receipt proof was taken with a dedicated
+single-listener capture.)
+
+Config restored afterwards (both formats escpos);
+the app is left running healthy on :3200. Still
+open: printing on a real MCP31LB unit — it needs the
+physical printer on a reachable network. Environment
+note: a sibling project's server restart took this
+app down once mid-proof (22:45, graceful shutdown in
+its log); it was relaunched and the proof re-run
+clean.
+
+## CloudPRNT delivery channel — 2026-11-20
+
+The server half of Star CloudPRNT (HTTP method),
+built on Basnet's 2026-11-20 decision (direct
+VPS↔printer, the in-store bridge dropped). The
+protocol contract was pinned BEFORE coding from the
+Star CloudPRNT Protocol Guide 2.6.1 and is written
+up in docs/CLOUDPRNT.md; the implementation is
+app/src/controllers/cloudprnt.rs (POST/GET/DELETE on
+/cloudprnt, Printer log surface) +
+app/src/services/cloudprnt_service.rs, with
+per-station channel/MAC config beside the printer
+format fields and two migrations: 16 adds the claim
+columns (cloudprnt_token, cloudprnt_claimed_at), 17
+admits 'claimed' to the print_jobs status CHECK —
+the constraint was the one real finding of the
+build: the first sim run's claims all failed on
+print_jobs_status_check until 17 landed. A
+restore-proven pg_dump precedes the migrations
+(~/backups/restaurant-order/restaurant_order-
+20261120-230458.sql; scratch restore matched
+print_jobs 1021 / orders 766 / staff 32).
+
+Unit tests: 72 passed, 0 failed (63 baseline + 9
+new: the decide_poll matrix, the 2xx status split,
+Basic credential matching, channel resolution, MAC
+normalisation). scripts/check.sh: ALL CHECKS PASSED
+(fmt, clippy -D warnings, test, doc, audit) after a
+cargo fmt pass over the new files.
+
+Simulated printer (scripts/cloudprnt_sim.py, new):
+29 passed, 0 failed, against the app configured
+counter channel=cloudprnt + format=starprnt + a test
+MAC with cloudprnt_claim_timeout_secs = 5, kitchen
+left tcp/escpos behind the fake printer. Proven:
+401 without/with wrong credentials, 403 for an
+unconfigured MAC, jobReady false on an empty queue;
+claim under the offered token; the fetched receipt
+starts 1B 40 1B 24 01, carries the Star kick
+1B 07 0C 18 07 and cut 1B 64 03, no 1D 56, Shift_JIS
+shows the shop name (Sakura Diner, from the CMS
+profile) and 合計; repeat GET idempotent; a 410
+confirmation returns the job to pending with
+attempts 1, re-offered after the backoff under a
+fresh token; a 200 OK confirmation marks it printed;
+an unconfirmed fetch returns to pending via the
+stale-claim sweep; the kitchen ticket printed over
+TCP as ESC/POS throughout. Two sim-side lessons are
+recorded in the script: the tables list reveals a
+new table's raw token exactly once (the create POST
+must not be followed), and the sim retires
+pre-existing pending counter jobs at setup because
+the protocol claims the oldest due job first.
+
+Regression in the default config, serially:
+test_printing.sh 19 passed / 0 failed,
+test_dine_in.sh 33/0, test_billing.sh 25/0 — all at
+their known baselines. test_billing's restart took
+the sibling servers down as its harness does; both
+were relaunched from their own project dirs and
+verified answering (agentic-commerce :3000 and
+hiroba :3100 health 200). Config restored to the
+defaults (channels tcp, formats escpos); the app is
+left running healthy on :3200, and /cloudprnt
+answers 404 while no CLOUDPRNT credentials are
+configured. Still open: a real MCP31LB polling the
+endpoint — it needs the physical printers, the
+public HTTPS URL on the VPS, and the printer-side
+setup (docs/HARDWARE.md).
+
+## Counter order entry (staff register) — 2026-11-20/21
+
+Basnet reversed the 2026-11-15 phone-only decision: staff
+can now enter a verbally placed order at /admin/counter-entry,
+for dine-in tables and takeout. Workbook:
+docs/WORKBOOK_COUNTER_ENTRY.md (CE-01..CE-14); suite:
+scripts/test_counter_entry.sh — **18 passed, 0 failed**.
+
+Permission model, before and after: the restaurant system
+had NO staff permission model — the staff table carried no
+role or permission data and every active signed-in account
+could reach every /admin route (login + is_active were the
+only gates). This build adds the project's first permission,
+following the EC store's account-permissions pattern:
+`staff.permissions` (migration 20261114000018) holds granted
+keys from the catalogue in app/src/models/staff.rs
+(`order_update` / "Counter order entry"); the account form
+grants and revokes through one `perm_<key>` checkbox per
+permission (the EC form shape — serde_urlencoded cannot
+collect repeated keys into a Vec, proven by a 422 during
+the build and fixed the EC way); the staff list shows the
+grants. Default deny: a new or untouched account holds {}.
+The register's gate reads the grant fresh from the account
+row on EVERY request (staff_repository::has_permission),
+never from the session, so revocation answers 403 on the
+very next request (CE-04 proves it mid-session). The
+sidebar link follows the same freshness: StaffIdentity now
+carries the grants, re-read with the identity on every
+request by the existing extractor (the same mechanism that
+makes deactivation immediate).
+
+One pipeline: the register calls the phone flow's own
+ordering_service (add_to_cart / place_dine_in_order /
+place_takeout_order). A dine-in entry opens or joins the
+table's session with open_table_session (QR semantics) and
+works on the shared session cart — the customer's phone
+sees staff-added lines and vice versa (CE-06). The bill
+freeze is therefore the phone's own rule, not a mirrored
+copy: a frozen session refuses staff adds and placements
+with the service's own conflict, rephrased for staff
+("Unlock the bill on the Billing screen…"), and entry
+works again after the billing unlock (CE-07). Takeout
+entries validate name + phone with the phone checkout's
+rules (normalise_phone) and place unpaid at
+payment_method "pickup" (CE-08/CE-09). Totals and tax are
+the shared code's: the fixed basket 500@8% + 5100@10%
+shows the hand-computed ￥37 / ￥463 class tax and a
+￥5,600 total (CE-10); option deltas price identically
+(CE-13). Sold-out and inactive items refuse exactly as on
+the phone menu (CE-11). Orders are stamped
+orders.entered_by_staff_id and labelled "Staff entry ·
+<name>" on the orders board; phone orders carry neither
+(CE-12). Kitchen tickets print through the same print
+jobs (CE-05 captured the ticket at the fake printer).
+
+Browser drive (CE-14, tools/qa/counter_entry_drive.mjs,
+Playwright): login as a granted account, sidebar link
+present, the table picker's searchable combobox sets the
+paired select to the typed table, the item page's stepper
+steps the quantity to 2, placement lands ("Order #851
+placed") and the orders board shows the Staff entry label;
+zero page errors. Screenshots:
+tools/qa/shots/ce14-{combobox,item,placed,board}.png. One
+sub-point is NOT browser-proven: the Place button's
+disabled state while its request is in flight — two
+sampling attempts were defeated by the environment (see
+below) and a dedicated probe hung; the behaviour is
+implemented by the same admin.js double-submit guard
+every staff form uses, and the button ships disabled
+whenever the cart is empty. Environment notes for the
+night: the sandbox's headless Chromium needed its system
+libraries staged locally (libnspr4/libnss3 and friends,
+extracted under /tmp/chromelibs — not a project change),
+and a parallel agentic-commerce session's suite restarts
+repeatedly killed :3100/:3200 via the shared pkill
+pattern; siblings were relaunched and verified after
+each occurrence.
+
+Regression (serial, default config): test_staff.sh 26/0,
+test_dine_in.sh 33/0, test_takeout.sh 22/0,
+test_billing.sh 25/0, test_printing.sh 19/0 — all at
+baseline. scripts/check.sh: ALL CHECKS PASSED (unit
+tests 72 across targets). Uncommitted for Basnet's
+review, like the StarPRNT and CloudPRNT builds before it.
+
+## Printer setup page (2026-11-21)
+
+Admin printer setup (Basnet, 2026-11-20): printer MAC and the
+other printer variables are updatable from /admin/printers
+instead of only by editing config.toml. Workbook:
+docs/WORKBOOK_PRINTER_SETTINGS.md (PS-01..PS-09); suite:
+scripts/test_printer_settings.sh — **9 passed, 0 failed**.
+
+Storage follows the shop_profile pattern: single-row
+printer_settings table (migration 20261114000019, seeded
+all-NULL = unset). A field saved on the page wins over the
+config file per field; anything unset keeps the config
+value, so a fresh install behaves exactly as before. The
+TCP worker and the CloudPRNT handlers resolve the effective
+settings at job/poll time via
+services/printer_settings::load_effective (DB read failure
+degrades to config-only with an error log — printing never
+stops on a settings read). Per station: channel, host,
+port (the DB layer adds the per-station port the config
+file shares), MAC, format — reusing the configuration
+crate's PrinterChannel/PrinterFormat/normalise_mac (made
+pub, no parallel definitions). The CloudPRNT claim timeout
+stays config-only (not in the brief's field list).
+
+Permission finding: the brief said to gate the page behind
+"the settings-level staff permission the permission model
+already uses for shop settings" — inspection found NO such
+permission existed (the catalogue built for counter entry
+held only order_update; the shop profile pages are
+login-gated only). Faithful implementation: a second
+catalogue key `settings` ("Settings pages") now exists and
+gates ONLY the new page (view + save, fresh per-request
+check, 403 + no sidebar entry without it). Whether the
+existing shop-settings pages should also move behind it is
+Basnet's call — flagged, not changed.
+
+Validation (all server-side, one transaction, no partial
+saves): channel/format restricted to the known values;
+port 1..=65535; host required for TCP; MAC required for
+CloudPRNT; the same MAC on both stations rejected. MACs
+are canonicalised strictly — separators and hex digits
+only, stored as lowercase colon pairs. A unit test caught
+a real bug here during the build: the first canonicaliser
+stripped non-hex characters, so "zz:11:62:0d:82:98:44"
+would have silently become a different valid MAC; it now
+rejects any character that is not a hex digit or a known
+separator. Five unit tests cover the validator.
+
+Live-effect proofs (no app restart anywhere): with the
+counter on CloudPRNT from the config file, the full
+cloudprnt_sim.py held its 29/0 baseline; saving a new
+counter MAC on the page made the next poll route by the
+new MAC and the config MAC start returning 403 (PS-04);
+saving the kitchen port 9101 moved the next kitchen job
+from the fake printer on :9100 to one on :9101 (PS-05).
+Credentials: with no env credentials configured, polls
+answered 404 until a credential was saved on the page,
+then the page-saved credential authenticated live (wrong
+one 401); the credential string never appears in the page
+HTML and a blank re-save keeps the stored one (PS-07).
+Invalid saves (bad MAC, port 70000, duplicate MAC,
+CloudPRNT without MAC, TCP without host) were each refused
+with field errors and the stored row byte-identical
+afterwards (PS-06). Backup before migration 19:
+~/backups/restaurant-order/restaurant_order-20261121-003729.sql,
+restore-proven (orders 895 / staff 42 both sides).
+
+Regression (PS-09, default config, row wiped back to
+all-NULL): check.sh ALL CHECKS PASSED (77 unit tests);
+test_printing.sh 19/0, test_billing.sh 25/0,
+test_dine_in.sh 33/0, test_staff.sh 26/0,
+test_counter_entry.sh 18/0 — all at baseline. Suite-writing
+note: the PS suite's first sim run failed one check because
+the suite had not started the fake printer the sim
+documents as its precondition — a suite bug, fixed in the
+suite; the app's refused-connection backoff behaved as
+designed throughout.
+
+Process correction applied during this task (2026-11-21,
+at the parent agent's urgent direction): the suite
+harness's restart_app in scripts/lib.sh no longer uses the
+broad pkill pattern that matched every project's
+target/debug/server on sagar (it killed the EC :3000
+server repeatedly during the night's verification); it now
+kills only the PID listening on :3200. All manual restarts
+in this task used the same port-scoped kill. End state:
+default config, settings row all-NULL, dev admin
+permissions empty, all three dev servers answering.
+Everything uncommitted for Basnet's review.
+
+## 2026-11-21 — Lost-update guards (form tickets) built
+
+Basnet's direction 2026-11-20: the two-tab lost-update bug
+fixed in agentic-commerce (b7200b9) must be fixed here too.
+Full inventory and mechanism: docs/LOCKING_INVENTORY.md;
+workbook docs/WORKBOOK_LOCKING.md (LK-01..LK-10).
+
+- Ported EC's form_ticket_service (session-side one-time
+  tickets: scope + the record's updated_at stamp; the form
+  carries only the ticket) and CAS-wired every full-form
+  edit surface: menu item, category, option group, shop
+  profile, notice, content page, staff account (gate on
+  the profile UPDATE, which always runs first), table
+  rename, printer settings (CAS inside the upsert's
+  ON CONFLICT ... WHERE). Stale/replayed saves are refused
+  with one shared English explanation; never a 500, never
+  a silent overwrite. No migration (session table + the
+  existing updated_at triggers carry everything).
+- Order concurrency is by construction, documented in the
+  inventory: order advance is an expected-status CAS,
+  placement re-checks the bill freeze under the session
+  row lock, counter-entry adds are additive action posts,
+  billing keeps its frozen snapshot semantics. No money
+  path was changed; no overwrite hazard was found on one.
+- Two findings during the build: (1) the per-session
+  ticket cap must cover the whole tables list — at 64,
+  rows past the last 64 minted had fresh tickets refused
+  as stale; cap is now 1024 (EC: 10, one form per page).
+  (2) A `Conflict` from a guarded service previously fell
+  into the generic 500 arm of several controllers; each
+  guarded POST now maps it to the stale landing explicitly.
+- Proof: scripts/test_locking.sh 11 passed / 0 failed —
+  two-tab, two-session, replay and toggle-invalidation
+  refusals with the first save's values asserted in the
+  DB, on the item, shop profile, staff account, printer
+  settings, category and table surfaces, plus the order
+  advance duplicate refusal. check.sh ALL CHECKS PASSED
+  (80 unit tests). Regression at baseline: staff 26/0,
+  counter entry 18/0, printer settings 9/0, CMS 18/0,
+  options 19/0, printing 19/0, billing 25/0, dine-in 33/0,
+  takeout 22/0. Suite helpers that post edits now harvest
+  form tickets alongside CSRF (noted in the inventory).
+  Uncommitted for Basnet's review.
+
+## 2026-11-21 — Tax-calculation audit (floor-of-tax): no deviations found
+
+Basnet's direction 2026-11-20: audit this system for the
+EC floor-of-tax bug (EC fix accd9c8). The rule (his OQ-1
+ruling, 2026-11-14): included tax per class =
+floor(class_total × rate / (100 + rate)), once per class
+on the class total, display only. Workbook:
+docs/WORKBOOK_TAX.md (TX-01..TX-08); suite:
+scripts/test_tax.sh — 7 passed / 0 failed, pinning the
+reference figures (￥500 @8% → ￥37; ￥5,100 @10% → ￥463),
+a mixed basket, a per-item-vs-per-class disagreement
+basket (3 × ￥10 @8%: per-item sum ￥0, per-class ￥2 —
+the bill shows ￥2), a ￥1 edge (tax ￥0, total stays ￥1),
+ESC/POS and StarPRNT receipt bytes, and the frozen-bill
+snapshot. check.sh ALL CHECKS PASSED; regression at
+baseline (billing 25/0, printing 19/0, dine-in 33/0,
+takeout 22/0, counter entry 18/0). NO code was changed:
+there was nothing to fix.
+
+Per-surface verdicts (evidence: every figure flows
+through `tax_from_inclusive` in app/src/models/tax.rs,
+whose display rounding is pinned to Floor in code —
+`TaxRounding::configured()`, M16 — so the config's
+tax_rounding value cannot move displayed figures):
+
+- Customer cart (dine-in + takeout): COMPLIANT —
+  tax_summary_rows aggregates line totals per class,
+  one helper call per class.
+- Customer item pages: COMPLIANT — the helper on the
+  single item's price; a single-item figure (a class of
+  one), never summed into a bill.
+- Customer bill view: COMPLIANT — billing_service::
+  compute_bill aggregates per class; frozen bills read
+  the snapshot (below).
+- Staff billing screen: COMPLIANT — the same
+  compute_bill.
+- Counter-entry register: COMPLIANT — tax_summary_rows.
+- ESC/POS receipts: COMPLIANT — render_receipt_job
+  renders compute_bill's per-class rows.
+- StarPRNT receipts: COMPLIANT — the same ticket data
+  through the StarPRNT builder.
+- CloudPRNT-served jobs: COMPLIANT — the same render
+  path as the TCP worker by construction (Task 1).
+- Frozen bills: BY DESIGN — at freeze, compute_bill's
+  rows are stored in table_sessions.frozen_tax_json
+  (billing_service.rs:140) and the frozen views display
+  the stored snapshot; the fix surface never recomputes
+  a frozen bill. The live-recompute fallback (snapshot
+  JSON missing/unparseable) uses the same helper, and
+  zero stored sessions lack the JSON (checked 2026-11-21).
+- Charges: NO TAX FIGURE FEEDS A CHARGE — order totals,
+  KOMOJU amounts and register settlements are sums of
+  tax-inclusive line totals everywhere; tax is never
+  added on top. Nothing reported as a money-rule item.
+- `inclusive_from_exclusive` (the admin price-entry
+  converter in tax.rs) has no callers and feeds no
+  surface; noted for completeness.
+
+Uncommitted for Basnet's review, like the rest of the
+chain.
+
+## 2026-11-21 — Code-review fix pass (CR-01..CR-35)
+
+All confirmed findings from docs/CODE_REVIEW_2026-11-21.md
+fixed; the four suspicions investigated (CR-09, CR-19,
+CR-23, CR-34 — all real, all fixed). Per-finding record:
+the review document's fix-pass appendix. Backup before
+migrations: ~/backups/restaurant-order/
+restaurant_order-20261121-072007.sql (restore-proven).
+Migrations added: 20261114000020 (printer_settings
+set_updated_at trigger, CR-04) and 20261114000021
+(print_jobs one-claim-per-target partial unique index,
+CR-01). Tax code untouched; no money rules changed.
+
+Full serial run after the pass (baselines in brackets):
+
+- scripts/check.sh — ALL CHECKS PASSED (the 2 cargo
+  audit warnings are the pre-existing allowed ones)
+- test_locking.sh — 14 passed, 0 failed [11; +LK-11/12/13
+  for CR-13, LK-06 now asserts the permissions column
+  for CR-14]
+- test_staff.sh — 26 passed, 0 failed [26]
+- test_counter_entry.sh — 20 passed, 0 failed [18;
+  +CE-15 frozen-session discard refusal, CR-23]
+- test_printer_settings.sh — 9 passed, 0 failed [9;
+  PS-07 now asserts the credential is stored as an
+  Argon2id hash, CR-08]
+- cloudprnt_sim.py (inside the above) — 38 passed,
+  0 failed [29; +byte-identical re-fetch CR-06, busy
+  polls CR-02/CR-09, concurrency CR-01, format flip
+  CR-07]
+- test_cms.sh — 18/0 [18]; test_options.sh — 19/0 [19]
+- test_printing.sh — 19/0 [19] (one earlier run failed
+  P-12 print order; passed on the serial re-run — the
+  case's known retry-window timing sensitivity, the
+  claim's FIFO-by-id order unchanged)
+- test_billing.sh — 25/0 [25]; test_dine_in.sh — 33/0
+  [33]; test_takeout.sh — 22/0 [22]; test_tax.sh — 7/0 [7]
+
+Three findings from the pass itself:
+
+- CR-01's first fix was incomplete: the claim CTE's
+  NOT EXISTS cannot see a racing claim, and two
+  simultaneous polls were offered the SAME job under
+  two tokens (the second UPDATE overwrote the first
+  claim's token). The new sim concurrency case caught
+  it; the claim UPDATE now also carries its own
+  `status = 'pending'` predicate, which PostgreSQL
+  re-checks after the row lock wait. Sim 38/0 with the
+  case in place.
+- LK-09 failed mid-pass on ticket-cap starvation, not
+  on the guard: the dev database holds ~600 test
+  tables, and three list renders in flight mint ~1800
+  tickets against the 1024 cap, evicting fresh ones.
+  The cap is now the `form_ticket_limit` config field
+  (CR-29); the dev config.toml sizes it 8192 with the
+  reasoning recorded inline. A real shop's table count
+  sits far below the code default.
+- The printer-settings suite now resets the settings
+  row in its setup (its PS-02 premise is the unset
+  row; the locking suite's printers case leaves
+  page-saved values behind, which silently overrode
+  the sim's config-layer MAC/channel on the first
+  fix-pass run — sim 12/38 until the reset landed).
+
+CE-14 (Playwright): the register's Place button
+mid-flight disabled state is STILL UNPROVEN. The rig
+now launches (LD_LIBRARY_PATH to tools/qa/libs for
+libnspr4/libnss3, node at ~/node-local/bin/node) and
+reaches the register under a granted session, but the
+drive hung with an idle browser and was stopped; the
+button behaviour itself is the shared admin.js guard
+every admin form uses. End state after the pass:
+default config (tcp/escpos), settings row all-NULL,
+dev admin permissions {}, no claimed jobs, :3200 /
+:3000 / :3100 all answering, unconfigured CloudPRNT
+poll 404. Uncommitted for Basnet's review.

@@ -192,7 +192,11 @@ pub fn cart_totals(lines: &[CartLineWithOptions]) -> (i32, i64) {
 /// open, snapshotting the cart at current master prices,
 /// inserting the order + lines + one print job per printer
 /// target present, and clearing the cart.
-pub async fn place_dine_in_order(pool: &PgPool, table_session_id: i64) -> Result<i64, AppError> {
+pub async fn place_dine_in_order(
+    pool: &PgPool,
+    table_session_id: i64,
+    entered_by_staff_id: Option<i64>,
+) -> Result<i64, AppError> {
     let owner = CartOwner::TableSession(table_session_id);
     let mut tx = pool.begin().await?;
 
@@ -258,6 +262,7 @@ pub async fn place_dine_in_order(pool: &PgPool, table_session_id: i64) -> Result
         "placed",
         total,
         None,
+        entered_by_staff_id,
     )
     .await?;
     for item in &new_items {
@@ -287,6 +292,7 @@ pub async fn place_takeout_order(
     customer_name: &str,
     customer_phone: &str,
     prepay: bool,
+    entered_by_staff_id: Option<i64>,
 ) -> Result<(i64, String), AppError> {
     let owner = CartOwner::Key(cart_key.to_string());
     let mut tx = pool.begin().await?;
@@ -350,6 +356,7 @@ pub async fn place_takeout_order(
             customer_phone: customer_phone.to_string(),
             payment_method: payment_method.to_string(),
         }),
+        entered_by_staff_id,
     )
     .await?;
     for item in &new_items {

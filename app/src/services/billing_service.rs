@@ -551,7 +551,11 @@ pub async fn record_counter_payment(
 /// session's itemised bill, tax breakdown, captured payment
 /// lines and change; the drawer kicks when cash was among
 /// the payments.
-pub async fn render_receipt_job(pool: &PgPool, job: &PrintJob) -> Result<Vec<u8>, AppError> {
+pub async fn render_receipt_job(
+    pool: &PgPool,
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    job: &PrintJob,
+) -> Result<Vec<u8>, AppError> {
     let session_id = job
         .table_session_id
         .ok_or_else(|| AppError::Conflict("receipt job without a table session".to_string()))?;
@@ -603,19 +607,43 @@ pub async fn render_receipt_job(pool: &PgPool, job: &PrintJob) -> Result<Vec<u8>
         .payments
         .iter()
         .any(|p| p.status == "captured" && p.method == "cash");
-    let time = crate::views::jst_text(chrono::Utc::now());
+    // The receipt's clock is the job's queue time, not
+    // the render time (CR-06): a CloudPRNT re-fetch must
+    // serve byte-identical paper, and a first render and
+    // a printer's second fetch can be minutes apart.
+    let time = crate::views::jst_text(job.created_at);
     let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
-    Ok(crate::escpos::render_receipt(
-        &shop_name,
-        &place,
-        &time,
-        &lines,
-        &bill.tax_rows,
-        bill.total,
-        &payment_rows,
-        change,
-        kick,
-    ))
+    // The counter station's configured format picks
+    // the command set; the receipt layout is shared
+    // (see escpos::TicketBuilder).
+    match printers.station(&job.target).format {
+        crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_receipt::<
+            crate::starprnt::StarTicket,
+        >(
+            &shop_name,
+            &place,
+            &time,
+            &lines,
+            &bill.tax_rows,
+            bill.total,
+            &payment_rows,
+            change,
+            kick,
+        )),
+        crate::config::PrinterFormat::EscPos => {
+            Ok(crate::escpos::render_receipt::<crate::escpos::Ticket>(
+                &shop_name,
+                &place,
+                &time,
+                &lines,
+                &bill.tax_rows,
+                bill.total,
+                &payment_rows,
+                change,
+                kick,
+            ))
+        }
+    }
 }
 
 /// Cancels takeout prepay orders abandoned for over 30

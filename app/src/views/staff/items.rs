@@ -44,6 +44,10 @@ pub struct ItemListTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Filter options: "All categories" plus every category.
@@ -64,6 +68,10 @@ pub struct ItemEditTemplate {
     pub asset_version: String,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
     /// Page heading: "New Item" or "Edit Item".
@@ -109,4 +117,10 @@ pub struct ItemEditTemplate {
     /// An image-upload refusal to show, when the upload
     /// handler re-renders this page.
     pub image_error: Option<String>,
+    /// The one-time form ticket the edit form carries
+    /// (empty on the create form).
+    pub form_ticket: String,
+    /// The stale-save explanation, when the edit page
+    /// was reached from a refused stale save.
+    pub stale_message: Option<String>,
 }

@@ -3,15 +3,38 @@
 # They are read from environment variables (see .env.example).
 # This file is read ONCE at startup; restart the app after editing.
 #
-# Printers (Session 3): ESC/POS over raw TCP. Localhost reaches
-# a dev capture listener; the shop's LAN addresses go here at
-# deploy time.
+# Printers (Session 3): raw TCP 9100. Each station's command
+# format is configurable: "escpos" (Epson TM, the default) or
+# "starprnt" (Star mC-Print). Localhost reaches a dev capture
+# listener; the shop's LAN addresses go here at deploy time.
 shop_name = "レストラン"
 # Customer menu notice band (empty hides it).
 customer_notice = ""
 kitchen_printer_host = "127.0.0.1"
 counter_printer_host = "127.0.0.1"
 printer_port = 9100
+kitchen_printer_format = "escpos"
+counter_printer_format = "escpos"
+# Delivery channel per station: "tcp" (the worker pushes to the
+# host above, the default) or "cloudprnt" (the printer polls this
+# app over HTTPS and pulls its jobs — Star CloudPRNT, StarPRNT
+# format only; see docs/CLOUDPRNT.md). CloudPRNT also needs the
+# station's MAC below and the CLOUDPRNT_USERNAME /
+# CLOUDPRNT_PASSWORD environment variables.
+kitchen_printer_channel = "tcp"
+counter_printer_channel = "tcp"
+kitchen_printer_mac = ""
+counter_printer_mac = ""
+# Seconds a CloudPRNT job offer may sit unconfirmed before the
+# job returns to the queue as a failed attempt.
+cloudprnt_claim_timeout_secs = 600
+# Outstanding form tickets per staff session. The code default
+# is 1024; this dev database carries ~600 test tables and the
+# tables list mints one ticket per row per render, so a few
+# renders in flight would starve the cap and refuse fresh
+# tickets as stale (seen 2026-11-21, LK-09). A real shop's
+# table count sits far below the default.
+form_ticket_limit = 8192
 
 # How prices print: the yen sign or the kanji.
 yen_symbol = "￥"

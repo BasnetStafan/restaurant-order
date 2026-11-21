@@ -14,6 +14,32 @@
 // same way app.js wires the storefront's confirmations: the
 // browser's own dialog keeps the pattern script-light and
 // impossible to half-dismiss.
+// Quantity steppers (the register's item page): the
+// same behaviour as the customer menu's — buttons
+// adjust the paired number input within its min/max.
+document.querySelectorAll(".qty-stepper").forEach(function (stepper) {
+  var input = stepper.querySelector(".qty-input");
+  if (!input) {
+    return;
+  }
+  stepper.querySelectorAll("[data-step]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var step = parseInt(button.getAttribute("data-step"), 10) || 0;
+      var min = parseInt(input.getAttribute("min"), 10);
+      var max = parseInt(input.getAttribute("max"), 10);
+      var next = (parseInt(input.value, 10) || 0) + step;
+      if (!isNaN(min)) {
+        next = Math.max(min, next);
+      }
+      if (!isNaN(max)) {
+        next = Math.min(max, next);
+      }
+      input.value = String(next);
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  });
+});
+
 document.addEventListener("submit", (event) => {
     const form = event.target;
     const confirmations = [
