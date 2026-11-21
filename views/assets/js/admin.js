@@ -612,3 +612,32 @@ window.addEventListener("pageshow", (event) => {
         });
     });
 })();
+
+// The counter payment form live change readout: while
+// staff type the tendered amount, show the change to hand
+// back (tendered minus the amount the counter will
+// record). Display only — the server computes and stores
+// the authoritative change on the payment itself.
+document.querySelectorAll(".counter-payment-form").forEach(function (form) {
+    const tendered = form.querySelector("[name=tendered_yen]");
+    const method = form.querySelector("[name=method]");
+    const readout = form.querySelector("[data-change-readout]");
+    const amount = form.querySelector("[data-change-amount]");
+    if (!tendered || !method || !readout || !amount) {
+        return;
+    }
+    const collect = parseInt(form.dataset.collectYen || "0", 10);
+    function update() {
+        const tenderedYen = parseInt(tendered.value, 10);
+        const change = tenderedYen - collect;
+        if (method.value === "cash" && !Number.isNaN(tenderedYen) && change > 0) {
+            amount.textContent = "\u00a5" + change.toLocaleString("en-US");
+            readout.hidden = false;
+        } else {
+            readout.hidden = true;
+        }
+    }
+    tendered.addEventListener("input", update);
+    method.addEventListener("change", update);
+    update();
+});

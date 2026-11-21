@@ -95,4 +95,7 @@ pub struct BillingDetailTemplate {
     pub register_text: Option<String>,
     /// A page-level error carried over a redirect.
     pub page_error: Option<String>,
+    /// A page-level confirmation carried over a redirect
+    /// (the change to return after a cash payment).
+    pub page_notice: Option<String>,
 }

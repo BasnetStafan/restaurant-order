@@ -1,6 +1,6 @@
 #!/bin/bash
 # Billing & payments (workbook: docs/WORKBOOK_BILLING.md,
-# checks B-01..B-20). KOMOJU is the local stub at the HTTP
+# checks B-01..B-21). KOMOJU is the local stub at the HTTP
 # boundary throughout; the real provider stays a manual
 # workbook row. Expected failures against the current code
 # are the audit baselines: B-02 (M6 freeze), B-10 (M3
@@ -142,6 +142,26 @@ spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
   --data-urlencode "method=cash" --data-urlencode "tendered_yen=1300" >/dev/null
 [ "$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $CUR_SID")" = "1" ] && [ "$(receipt_jobs)" = "1" ] \
   && ok "B-04 a second settlement records nothing more" || ng "B-04 a second settlement records nothing more"
+
+echo "== B-21: the change is shown on screen"
+J=/tmp/t1_b_s2b.txt; new_session "T1B21-$RUN" $J
+add_order $J $BA 1; add_order $J $BB 1
+spost $JA "/admin/billing/$CUR_SID/start" "/admin/billing/$CUR_SID" >/dev/null
+curl -s -b $JA $BASE/admin/billing/$CUR_SID -o /tmp/t1_b_detail21.html
+if grep -q "data-change-readout" /tmp/t1_b_detail21.html && grep -q 'data-collect-yen="1300"' /tmp/t1_b_detail21.html; then
+  ok "B-21 the payment form carries the live change readout (collect 1300)"
+else ng "B-21 the payment form carries the live change readout"; fi
+C=$(csrf /tmp/t1_b_detail21.html)
+curl -s -b $JA -D /tmp/t1_b_headers21.txt -o /dev/null -X POST "$BASE/admin/billing/$CUR_SID/pay" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=2000" --data-urlencode "$CTF=$C"
+LOC=$(grep -i "^location:" /tmp/t1_b_headers21.txt)
+if echo "$LOC" | grep -q "notice=" && echo "$LOC" | grep -q "Change" && echo "$LOC" | grep -q "700"; then
+  ok "B-21 the pay redirect carries the change notice (700)"
+else ng "B-21 the pay redirect carries the change notice [$LOC]"; fi
+curl -s -b $JA "$BASE$(echo "$LOC" | sed 's/^[Ll]ocation: //' | tr -d '\r')" -o /tmp/t1_b_notice21.html
+if grep -q "Change to return:" /tmp/t1_b_notice21.html && grep -q "700" /tmp/t1_b_notice21.html; then
+  ok "B-21 the reloaded billing page displays the change to return"
+else ng "B-21 the reloaded billing page displays the change to return"; fi
 
 echo "== B-05: counter external card"
 J=/tmp/t1_b_s3.txt; new_session "T1B3-$RUN" $J

@@ -21,6 +21,9 @@ use crate::views::staff::jst_text;
 pub struct BillingQuery {
     /// Page error text.
     pub error: Option<String>,
+    /// Page notice text (a confirmation carried over a
+    /// redirect, e.g. the change to hand back).
+    pub notice: Option<String>,
     /// The list page (1-based; clamped by the pager).
     pub page: Option<i64>,
 }
@@ -207,6 +210,7 @@ pub async fn detail(
         pending_text: pending_note(&bill),
         register_text,
         page_error: query.error,
+        page_notice: query.notice,
     })
 }
 
@@ -258,6 +262,22 @@ pub async fn pay(
     match billing_service::record_counter_payment(&pool, id, &form.method, form.tendered_yen).await
     {
         Ok(outcome) => {
+            // A cash payment with change earns a notice on
+            // the reloaded page: the change is the one
+            // number staff must act on while they still
+            // hold the money the customer handed them.
+            let notice = match &outcome.payment {
+                Some(payment) if payment.method == "cash" => payment
+                    .change_yen
+                    .filter(|change| *change > 0)
+                    .map(|change| {
+                        format!(
+                            "Cash payment recorded. Change to return: {}",
+                            display_price(change)
+                        )
+                    }),
+                _ => None,
+            };
             match outcome.payment {
                 Some(payment) => {
                     let detail = match payment.method.as_str() {
@@ -293,7 +313,14 @@ pub async fn pay(
                     .await;
                 }
             }
-            back(&format!("/admin/billing/{id}"), None)
+            match notice {
+                Some(message) => Redirect::to(&format!(
+                    "/admin/billing/{id}?notice={}",
+                    urlencoding(&message)
+                ))
+                .into_response(),
+                None => back(&format!("/admin/billing/{id}"), None),
+            }
         }
         Err(crate::error::AppError::Conflict(message)) => {
             back(&format!("/admin/billing/{id}"), Some(message))
