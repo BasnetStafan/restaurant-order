@@ -13,8 +13,8 @@ use sqlx::FromRow;
 /// revocation bites on the very next request.
 pub const PERMISSION_ORDER_UPDATE: &str = "order_update";
 
-/// Permission key for the settings pages (the printer
-/// setup page is the first surface gated by it).
+/// Permission key for the settings surfaces: the printer
+/// setup page and staff account management (RP-02).
 pub const PERMISSION_SETTINGS: &str = "settings";
 
 /// Every grantable permission with its label for the
@@ -31,7 +31,7 @@ pub const PERMISSION_SETTINGS: &str = "settings";
 /// account edit (CR-20).
 pub const ALL_PERMISSIONS: &[(&str, &str)] = &[
     (PERMISSION_ORDER_UPDATE, "Counter order entry"),
-    (PERMISSION_SETTINGS, "Settings pages"),
+    (PERMISSION_SETTINGS, "Settings & staff accounts"),
 ];
 
 /// A staff account row, including the password hash. Only the

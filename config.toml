@@ -3,6 +3,12 @@
 # They are read from environment variables (see .env.example).
 # This file is read ONCE at startup; restart the app after editing.
 #
+# Deployment environment: "dev" or "production". Production
+# refuses to boot with a wildcard staff allowlist,
+# cookie_secure = false, or a loopback public_base_url
+# (RP-03): the deploy-day postures become hard errors.
+environment = "dev"
+#
 # Printers (Session 3): raw TCP 9100. Each station's command
 # format is configurable: "escpos" (Epson TM, the default) or
 # "starprnt" (Star mC-Print). Localhost reaches a dev capture

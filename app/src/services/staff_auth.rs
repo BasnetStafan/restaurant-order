@@ -48,13 +48,23 @@ pub async fn bootstrap_staff(pool: &PgPool) -> Result<(), AppError> {
     }
     let email = email.trim().to_lowercase();
     let hash = password::hash_password_async(pass).await?;
+    // The first account is the owner's way in, so it is
+    // born holding EVERY permission (RP-02): account
+    // management is itself gated behind `settings`, and a
+    // bootstrap account with an empty set could never
+    // grant the first permissions — a fresh deployment
+    // would lock itself out of its own back office.
+    let permissions: Vec<String> = crate::models::staff::ALL_PERMISSIONS
+        .iter()
+        .map(|(key, _)| (*key).to_string())
+        .collect();
     let id = staff_repository::insert_staff(
         pool,
         &email,
         &hash,
         &CONFIG.staff_display_name(),
         None,
-        &[],
+        &permissions,
     )
     .await?;
     tracing::info!(staff_id = id, "bootstrap staff account created");

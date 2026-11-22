@@ -10,7 +10,7 @@ use sqlx::PgPool;
 
 use crate::controllers::render;
 use crate::pricing::display_price;
-use crate::repositories::{table_repository, table_session_repository};
+use crate::repositories::{print_job_repository, table_repository, table_session_repository};
 use crate::services::billing_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::billing::{BillingDetailTemplate, BillingListTemplate, BillingRow};
@@ -194,15 +194,47 @@ pub async fn detail(
             .payments
             .iter()
             .map(|p| {
+                // Cash payments carry the tendered amount
+                // (and the change, when there is any) as a
+                // sub-line, so the change stays visible on
+                // the page after the moment has passed.
+                let detail = p.tendered_yen.map(|tendered| {
+                    let mut text = format!("Tendered {}", display_price(tendered));
+                    if let Some(change) = p.change_yen.filter(|change| *change > 0) {
+                        text += &format!(" · Change {}", display_price(change));
+                    }
+                    text
+                });
                 (
                     p.method.clone(),
                     display_price(p.amount_yen),
                     p.status.clone(),
                     jst_text(p.created_at),
+                    detail,
                 )
             })
             .collect(),
         paid_text: display_price(bill.paid),
+        tendered_text: match bill
+            .payments
+            .iter()
+            .filter(|p| p.status == "captured")
+            .filter_map(|p| p.tendered_yen)
+            .sum::<i64>()
+        {
+            0 => None,
+            sum => Some(display_price(sum)),
+        },
+        change_text: match bill
+            .payments
+            .iter()
+            .filter(|p| p.status == "captured")
+            .filter_map(|p| p.change_yen)
+            .sum::<i64>()
+        {
+            0 => None,
+            sum => Some(display_price(sum)),
+        },
         remaining_text: display_price(bill.remaining),
         remaining_yen: bill.remaining,
         collect_text: display_price(collect_yen(&bill)),
@@ -211,7 +243,63 @@ pub async fn detail(
         register_text,
         page_error: query.error,
         page_notice: query.notice,
+        receipt_job_id: match print_job_repository::find_latest_receipt_for_session(&pool, id).await
+        {
+            Ok(job) => job.map(|job| job.id),
+            Err(e) => return super::server_error("receipt job load failed", &e),
+        },
     })
+}
+
+/// POST /admin/billing/{id}/reprint-receipt — re-queues the
+/// closed session's receipt at the counter printer (RP-01):
+/// the customer who asks for another copy after settlement
+/// no longer needs the orders board's failed-jobs panel.
+pub async fn reprint_receipt(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    let session = match table_session_repository::find_by_id(&pool, id).await {
+        Ok(Some(session)) => session,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("session load failed", &e),
+    };
+    if session.status != "closed" {
+        return back(
+            &format!("/admin/billing/{id}"),
+            Some("The receipt can be reprinted once the session is closed.".to_string()),
+        );
+    }
+    let job = match print_job_repository::find_latest_receipt_for_session(&pool, id).await {
+        Ok(Some(job)) => job,
+        Ok(None) => {
+            return back(
+                &format!("/admin/billing/{id}"),
+                Some("No receipt was printed for this session.".to_string()),
+            );
+        }
+        Err(e) => return super::server_error("receipt job load failed", &e),
+    };
+    match crate::services::print_service::queue_reprint(&pool, job.id).await {
+        Ok(new_id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "print.reprint",
+                Some("print_job"),
+                Some(new_id),
+                Some(&format!("reprint of job #{}", job.id)),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/admin/billing/{id}?notice={}",
+                urlencoding("Receipt reprint queued at the counter printer.")
+            ))
+            .into_response()
+        }
+        Err(e) => super::server_error("receipt reprint queue failed", &e),
+    }
 }
 
 /// POST /admin/billing/{id}/start — staff starts billing for

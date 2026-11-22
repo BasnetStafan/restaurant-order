@@ -140,6 +140,9 @@ pub struct TakeoutDoneTemplate {
     pub chrome: CustomerChrome,
     /// The pickup number to show the counter.
     pub pickup_number: String,
+    /// The order's own item lines ("name ×qty — total"),
+    /// so the confirmation proves what was ordered.
+    pub lines: Vec<String>,
     /// Formatted total.
     pub total_text: String,
 }

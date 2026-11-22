@@ -13,7 +13,7 @@ use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::error::AppError;
-use crate::models::staff::StaffIdentity;
+use crate::models::staff::{PERMISSION_SETTINGS, StaffIdentity};
 use crate::repositories::staff_repository;
 use crate::services::form_ticket_service;
 use crate::services::staff_admin::{self, StaffCreateForm, StaffEditForm};
@@ -152,8 +152,29 @@ fn edit_template(
     }
 }
 
+/// The surface's gate: these screens administer the
+/// permissions themselves, so they require the settings
+/// permission, read fresh from the account row on every
+/// request (RP-02) — the printer setup page's pattern. No
+/// grant: no list, no form, no save.
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_SETTINGS).await {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Staff accounts are not permitted",
+            "Your staff account does not hold the settings permission, \
+             which staff account management requires. It can be granted \
+             by an account that holds it (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 /// GET /admin/staff — the account list.
 pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     let accounts = match staff_repository::list_staff(&pool).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("staff list load failed", &e),
@@ -194,7 +215,10 @@ pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff)
 }
 
 /// GET /admin/staff/new — the blank register form.
-pub async fn new_page(CurrentStaff(staff): CurrentStaff) -> Response {
+pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     render(edit_template(
         &staff,
         "Register Staff",
@@ -217,6 +241,9 @@ pub async fn create(
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<StaffCreateForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     match staff_admin::create_staff(&pool, &form, staff.id).await {
         Ok(id) => {
             super::audit(
@@ -259,6 +286,9 @@ pub async fn edit_page(
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     let target = match staff_repository::find_identity_by_id(&pool, id).await {
         Ok(Some(target)) => target,
         Ok(None) => return super::not_found(),
@@ -296,6 +326,9 @@ pub async fn update(
     Path(id): Path<i64>,
     Form(form): Form<StaffEditForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md): without a valid
     // ticket the save is refused as stale and the form

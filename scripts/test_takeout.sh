@@ -119,6 +119,22 @@ PN3=$(db1 "SELECT pickup_number FROM orders WHERE id = $OID3")
 N3=${PN3#T-}
 [ $((10#$N3)) -eq $((10#$N2 + 1)) ] && ok "TO-08 cancelled number is not reused ($PN2 -> $PN3)" || ng "TO-08 cancelled number not reused ($PN2 -> $PN3)"
 
+echo "== TO-17/TO-18: the confirmation page is earned, not addressable"
+if grep -q "T1 Burger $RUN" /tmp/t1_to_done.html && amount_on_page /tmp/t1_to_done.html 800; then
+  ok "TO-18 the confirmation lists the order's items and total"
+else ng "TO-18 the confirmation lists items and total"; fi
+JX=/tmp/t1_to_custx.txt; rm -f $JX
+CODE=$(curl -s -c $JX -o /tmp/t1_to_fake.html -w '%{http_code}' "$BASE/takeout/done?pickup=FAKE-1")
+if [ "$CODE" = "303" ] && ! grep -q "FAKE-1" /tmp/t1_to_fake.html; then
+  ok "TO-17 an invented pickup number earns no confirmation (redirect)"
+else ng "TO-17 invented pickup number (got $CODE)"; fi
+CODE=$(curl -s -b $JC2 -o /tmp/t1_to_foreign.html -w '%{http_code}' "$BASE/takeout/done?pickup=$PN1")
+if [ "$CODE" = "303" ] && ! grep -q "$PN1" /tmp/t1_to_foreign.html; then
+  ok "TO-17 another phone's pickup number earns no confirmation"
+else ng "TO-17 foreign pickup number (got $CODE)"; fi
+CODE=$(curl -s -b $JC -o /dev/null -w '%{http_code}' "$BASE/takeout/done?pickup=$PN1")
+[ "$CODE" = "200" ] && ok "TO-17 the placing phone still sees its confirmation" || ng "TO-17 owner confirmation still renders (got $CODE)"
+
 echo "== TO-09..TO-13: status lookup and lifecycle"
 cpost $JC /takeout/status /takeout/status \
   --data-urlencode "pickup=$PN1" --data-urlencode "phone=09011112222" >/dev/null
@@ -190,6 +206,90 @@ grep -q "orders/$OID5/" /tmp/t1_to_board.html && ng "TO-16 prepay order hidden f
 spost $JA "/admin/orders/$OID5/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
 [ "$(db1 "SELECT status FROM orders WHERE id = $OID5")" = "awaiting_payment" ] \
   && ok "TO-16 staff cannot advance a prepay order" || ng "TO-16 staff cannot advance a prepay order"
+
+
+echo "== TO-22: crafted ?error= text never renders (C-14/S3-06)"
+# Only app-generated messages may render: the item and pay
+# pages take theirs from the one-shot session flash now, so a
+# crafted query string lands nowhere on either page. The pay
+# check runs while OID5 is still awaiting_payment.
+curl -s -b $JC "$BASE/takeout/item/$K1?error=PWNEDB3A" -o /tmp/t1_to_item_err.html
+grep -q "PWNEDB3A" /tmp/t1_to_item_err.html && ng "TO-22 item page reflects ?error=" || ok "TO-22 item page ignores ?error="
+curl -s -b $JC2 "$BASE/takeout/pay/$OID5?error=PWNEDB3A" -o /tmp/t1_to_pay_err.html
+grep -q "PWNEDB3A" /tmp/t1_to_pay_err.html && ng "TO-22 pay page reflects ?error=" || ok "TO-22 pay page ignores ?error="
+
+echo "== TO-19: the board shows takeout payment state (RP-08)"
+# The payment row is born at pay-start (the checkout
+# alone creates none): start it, capture at the stub,
+# then land the return.
+cpost $JC2 "/takeout/pay/$OID5" "/takeout/pay/$OID5" >/dev/null
+PAY5=$(db1 "SELECT id FROM payments WHERE order_id = $OID5 AND status = 'pending' ORDER BY id DESC LIMIT 1")
+KSES5=$(db1 "SELECT komoju_session_id FROM payments WHERE id = $PAY5")
+KPAY5=$(curl -s "$STUB/api/v1/sessions/$KSES5" | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment"]["id"])')
+curl -s -X POST $STUB/__capture/$KPAY5 >/dev/null
+curl -s -b $JC2 -o /dev/null "$BASE/takeout/pay/$OID5/return?payment=$PAY5"
+[ "$(db1 "SELECT status FROM orders WHERE id = $OID5")" = "placed" ] \
+  && ok "TO-19 the prepay order is placed after capture" || ng "TO-19 prepay capture lands placed"
+row_has() { # file order_id text — a row is keyed by its
+  # first cell (#id): a final order carries no action
+  # form, so the form URL cannot key the row.
+  python3 -c '
+import sys
+html = open(sys.argv[1], encoding="utf-8").read()
+for row in html.split("<tr>"):
+    if ("#" + sys.argv[2] + "</td>") in row:
+        sys.exit(0 if sys.argv[3] in row else 1)
+sys.exit(1)
+' "$1" "$2" "$3"
+}
+curl -s -b $JA "$BASE/admin/orders?kind=takeout&status=placed" -o /tmp/t1_to_board19a.html
+curl -s -b $JA "$BASE/admin/orders?kind=takeout&status=picked_up" -o /tmp/t1_to_board19b.html
+if row_has /tmp/t1_to_board19a.html $OID5 "Prepaid"; then
+  ok "TO-19 the prepaid takeout row carries the Prepaid badge"
+else ng "TO-19 prepaid badge"; fi
+if row_has /tmp/t1_to_board19b.html $OID1 "Pay at pickup"; then
+  ok "TO-19 the pickup takeout row carries the Pay at pickup badge"
+else ng "TO-19 pay-at-pickup badge"; fi
+
+echo "== TO-20: the takeout language toggle returns to the current page (C-05)"
+curl -s -b $JC $BASE/takeout -o /tmp/t1_to_menu_b3a.html
+C=$(csrf /tmp/t1_to_menu_b3a.html)
+LOC=$(curl -s -b $JC -c $JC -o /dev/null -D - -X POST $BASE/takeout/lang --data-urlencode "lang=en" --data-urlencode "next=/takeout/cart" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+[ "$LOC" = "/takeout/cart" ] && ok "TO-20 toggle returns to the current takeout page" || ng "TO-20 toggle return (loc=$LOC)"
+LOC=$(curl -s -b $JC -c $JC -o /dev/null -D - -X POST $BASE/takeout/lang --data-urlencode "lang=en" --data-urlencode "next=https://example.com" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+[ "$LOC" = "/takeout" ] && ok "TO-20 off-site next falls back to the takeout top" || ng "TO-20 off-site fallback (loc=$LOC)"
+cpost $JC /takeout/lang /takeout --data-urlencode "lang=ja" >/dev/null
+
+echo "== TO-21: a found status carries the refresh + resubmit markers (C-10)"
+cpost $JC /takeout/status /takeout/status \
+  --data-urlencode "pickup=$PN1" --data-urlencode "phone=09011112222" >/dev/null
+if grep -q 'data-page-refresh="30"' /tmp/t1_to_cresp.html && grep -q 'data-refresh-resubmit' /tmp/t1_to_cresp.html; then
+  ok "TO-21 found status re-runs its lookup every 30s"
+else ng "TO-21 status refresh markers"; fi
+
+echo "== TO-23: a missing takeout item gets the styled refusal (C-06)"
+CODE=$(curl -s -b $JC -o /tmp/t1_to_missing.html -w '%{http_code}' $BASE/takeout/item/99999999)
+if [ "$CODE" = "404" ] && grep -q 'error-exits' /tmp/t1_to_missing.html; then
+  ok "TO-23 missing item renders the styled refusal with 404"
+else ng "TO-23 missing item refusal (code=$CODE)"; fi
+
+echo "== TO-24: an option group with no active values renders nothing (C-09)"
+curl -s -b $JA $BASE/admin/options -o /tmp/t1_to_spage.html
+C=$(csrf /tmp/t1_to_spage.html)
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/options \
+  --data-urlencode "name=T1 Toppings $RUN" --data-urlencode "name_en=Toppings" --data-urlencode "$CTF=$C"
+TGID=$(db1 "SELECT id FROM option_groups WHERE name = 'T1 Toppings $RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JA $BASE/admin/options/$TGID/edit -o /tmp/t1_to_spage.html
+C=$(csrf /tmp/t1_to_spage.html)
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/options/$TGID/values \
+  --data-urlencode "name=Cheese" --data-urlencode "name_en=Cheese" \
+  --data-urlencode "price_delta_yen=50" --data-urlencode "display_order=1" --data-urlencode "$CTF=$C"
+TVID=$(db1 "SELECT id FROM option_values WHERE group_id = $TGID ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/items/$K2/options/attach" "/admin/items/$K2/options" \
+  --data-urlencode "group_id=$TGID" --data-urlencode "display_order=0" >/dev/null
+db1 "UPDATE option_values SET is_active = false WHERE id = $TVID" >/dev/null
+curl -s -b $JC $BASE/takeout/item/$K2 -o /tmp/t1_to_item_grp.html
+grep -q "T1 Toppings $RUN" /tmp/t1_to_item_grp.html && ng "TO-24 empty option group renders" || ok "TO-24 empty option group renders nothing"
 
 result
 [ "$FAIL" = "0" ]

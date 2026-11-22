@@ -4,6 +4,14 @@
 <h1 class="customer-h1">{{ t.order_placed_title }}</h1>
 <p>{{ t.pickup_number }}</p>
 <p class="pickup-number">{{ pickup_number }}</p>
+{% if !lines.is_empty() %}
+<ul class="cart-lines">
+{% for line in lines %}
+  <li class="cart-line">{{ line }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+<p>{{ t.total }}: {{ total_text }}</p>
 <p>{{ t.done_note }}</p>
 <p>{{ t.done_status_before }}<a href="/takeout/status">{{ t.status_title }}</a>{{ t.done_status_after }}</p>
 {% endblock %}

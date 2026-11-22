@@ -153,6 +153,20 @@ spost $JA "/admin/print-jobs/999999999/reprint" "/admin/orders" >/dev/null
 [ "$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID")" = "$NJ" ] \
   && ok "P-04 reprinting a nonexistent job creates nothing" || ng "P-04 nonexistent job reprint refused"
 
+echo "== P-28: a receipt reprint keeps the receipt kind"
+RJ0=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'receipt' ORDER BY id DESC LIMIT 1")
+PREV=$(cap_count)
+spost $JA "/admin/print-jobs/$RJ0/reprint" "/admin/orders" >/dev/null
+RJ1=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'receipt' AND id > $RJ0 ORDER BY id DESC LIMIT 1")
+NREP=$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $SID AND kind = 'reprint'")
+if [ -n "$RJ1" ] && [ "$NREP" = "0" ]; then
+  NEWBIN=$(wait_new_cap $PREV 25)
+  NEWTXT="${NEWBIN%.bin}.txt"
+  if [ -n "$NEWBIN" ] && grep -q '合計' "$NEWTXT" && ! grep -q '再印刷' "$NEWTXT"; then
+    ok "P-28 receipt reprint is a new receipt-kind job and prints the receipt again"
+  else ng "P-28 receipt reprint content (file: $NEWBIN)"; fi
+else ng "P-28 receipt reprint keeps kind receipt (new job: $RJ1, reprint-kind rows: $NREP)"; fi
+
 echo "== P-05: a staff cancel prints a cancellation ticket"
 J=/tmp/t1_pr_c6.txt; new_session_order "T1PR6-$RUN" $J $KP 1
 wait_db "SELECT count(*) FROM print_jobs WHERE order_id = $OID AND status = 'printed'" 1 25 >/dev/null
@@ -214,6 +228,43 @@ if wait_cap "T1 PrintOrderA $RUN" 60 && wait_cap "T1 PrintOrderB $RUN" 60; then
   FB=$(grep -l "T1 PrintOrderB $RUN" $CAP/conn_*.txt | head -1)
   [ "$FA" \< "$FB" ] && ok "P-12 earlier order prints before the later one" || ng "P-12 print order ($FA vs $FB)"
 else ng "P-12 both queued jobs print"; fi
+
+
+echo "== P-30: the complete receipt (RP-14)"
+# Snapshot the profile's receipt fields, set this
+# check's values, and restore them afterwards (the
+# receipt reads the profile at render time).
+P_ADDR=$(db1 "SELECT address FROM shop_profile WHERE id = 1")
+P_PHONE=$(db1 "SELECT phone FROM shop_profile WHERE id = 1")
+P_INV=$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")
+db "UPDATE shop_profile SET address = 'T1住所 $RUN', phone = '03-0000-0000', invoice_registration_number = 'T1234567890123' WHERE id = 1" >/dev/null
+P8=$(create_item $JA "$CAT" "T1 PrintEight $RUN" "T1 PrintEight EN $RUN" 108 8 kitchen)
+J=/tmp/t1_pr_c30.txt; new_session_order "T1PR30-$RUN" $J $P8 1
+cpost $J "/item/$KP/add" "/item/$KP" --data-urlencode "quantity=1" >/dev/null
+cpost $J /order /cart >/dev/null
+spost $JA "/admin/billing/$SID/start" "/admin/billing/$SID" >/dev/null
+spost $JA "/admin/billing/$SID/pay" "/admin/billing/$SID" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=1000" >/dev/null
+# The capture is found by content, not by count: the
+# fake printer restarts its connection numbering when
+# P-12 restarts it, so the file count does not grow
+# (run evidence: the receipt overwrote conn_0005).
+# The registration line exists on no other receipt.
+NEWBIN=""
+if wait_cap '登録番号 T1234567890123' 30; then
+  NEWBIN=$(grep -l '登録番号 T1234567890123' "$CAP"/conn_*.txt | head -1)
+fi
+NEWTXT="$NEWBIN"
+db "UPDATE shop_profile SET address = '$P_ADDR', phone = '$P_PHONE', invoice_registration_number = '$P_INV' WHERE id = 1" >/dev/null
+if [ -n "$NEWBIN" ] && grep -q "T1住所 $RUN" "$NEWTXT" && grep -q '03-0000-0000' "$NEWTXT" && grep -q '登録番号 T1234567890123' "$NEWTXT"; then
+  ok "P-30 receipt header prints address, phone and registration number"
+else ng "P-30 receipt header (file: $NEWBIN)"; fi
+if [ -n "$NEWBIN" ] && grep -q "T1 PrintEight $RUN ×1 ※" "$NEWTXT" && grep -q '※は軽減税率対象です' "$NEWTXT"; then
+  ok "P-30 the 8% line carries the marker and the footnote prints"
+else ng "P-30 reduced-rate marker"; fi
+if [ -n "$NEWBIN" ] && grep -q 'お預かり' "$NEWTXT" && grep -q '￥1,000' "$NEWTXT" && grep -q 'お釣り' "$NEWTXT" && grep -q '￥292' "$NEWTXT"; then
+  ok "P-30 tendered and change both print (1000 tendered, 292 change on a 708 bill)"
+else ng "P-30 tendered/change lines"; fi
 
 result
 [ "$FAIL" = "0" ]

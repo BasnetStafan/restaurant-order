@@ -126,6 +126,26 @@ can_reach $JA && ok "S-16 admin session still usable" || ng "S-16 admin session 
 [ "$(db1 "SELECT count(*) FROM staff WHERE email = '$ADMIN_EMAIL'")" = "1" ] \
   && ok "S-17 bootstrap email exists exactly once" || ng "S-17 bootstrap email exists exactly once"
 
+echo "== S-20/S-21: the settings gate on account management (RP-02)"
+[ "$(code -b $JA $BASE/admin/staff)" = "200" ] && ok "S-21 the settings holder reaches the account list" || ng "S-21 settings holder reaches the account list"
+if [ "$(code -b $JB $BASE/admin/staff)" = "403" ] && [ "$(code -b $JB $BASE/admin/staff/new)" = "403" ] && [ "$(code -b $JB $BASE/admin/staff/$BID/edit)" = "403" ]; then
+  ok "S-20 account screens refuse a login without settings (403)"
+else ng "S-20 account screens refuse a login without settings"; fi
+curl -s -b $JB $BASE/admin/orders -o /tmp/t1_s_board.html
+C=$(csrf /tmp/t1_s_board.html)
+CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff \
+  --data-urlencode "display_name=T1 Staff Rogue" --data-urlencode "email=t1-rogue-$RUN@example.com" \
+  --data-urlencode "$PWF=$FIXPW" --data-urlencode "$CTF=$C")
+if [ -n "$C" ] && [ "$CODE" = "403" ] && [ "$(db1 "SELECT count(*) FROM staff WHERE email = 't1-rogue-$RUN@example.com'")" = "0" ]; then
+  ok "S-20 a create POST without settings is refused and creates nothing"
+else ng "S-20 create POST without settings (got $CODE, csrf: ${C:+yes})"; fi
+CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff/$BID \
+  --data-urlencode "display_name=T1 Rogue Rename" --data-urlencode "email=$EMAIL_B" \
+  --data-urlencode "$PWF=" --data-urlencode "form_ticket=none" --data-urlencode "$CTF=$C")
+if [ "$CODE" = "403" ] && [ "$(db1 "SELECT display_name FROM staff WHERE id = $BID")" != "T1 Rogue Rename" ]; then
+  ok "S-20 an edit POST without settings is refused and changes nothing"
+else ng "S-20 edit POST without settings (got $CODE)"; fi
+
 echo "== S-18/S-19: throttle shape (LAST: burns the failure budget)"
 staff_create $JA "T1 Staff C" "$EMAIL_C" "$FIXPW" >/dev/null
 CID=$(db1 "SELECT id FROM staff WHERE email = '$EMAIL_C' ORDER BY id DESC LIMIT 1")

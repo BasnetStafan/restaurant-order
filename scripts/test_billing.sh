@@ -159,9 +159,13 @@ if echo "$LOC" | grep -q "notice=" && echo "$LOC" | grep -q "Change" && echo "$L
   ok "B-21 the pay redirect carries the change notice (700)"
 else ng "B-21 the pay redirect carries the change notice [$LOC]"; fi
 curl -s -b $JA "$BASE$(echo "$LOC" | sed 's/^[Ll]ocation: //' | tr -d '\r')" -o /tmp/t1_b_notice21.html
-if grep -q "Change to return:" /tmp/t1_b_notice21.html && grep -q "700" /tmp/t1_b_notice21.html; then
-  ok "B-21 the reloaded billing page displays the change to return"
+if grep -q "Change to return:" /tmp/t1_b_notice21.html && grep -q "Tendered" /tmp/t1_b_notice21.html && grep -q "700" /tmp/t1_b_notice21.html && grep -q "<th>Tendered</th>" /tmp/t1_b_notice21.html && grep -q "billing-change" /tmp/t1_b_notice21.html; then
+  ok "B-21 the reloaded billing page displays the change to return (notice + payment record + money panel)"
 else ng "B-21 the reloaded billing page displays the change to return"; fi
+echo "== B-24: tablet money display"
+if grep -q "billing-hero-amount" /tmp/t1_b_notice21.html && grep -q "billing-change" /tmp/t1_b_notice21.html && grep -q "billing-change" /tmp/t1_b_detail21.html && grep -q "billing-hero-amount" /tmp/t1_b_detail21.html; then
+  ok "B-24 the money panel carries the total and change at hero size, live readout included"
+else ng "B-24 the money panel carries the total and change at hero size"; fi
 
 echo "== B-05: counter external card"
 J=/tmp/t1_b_s3.txt; new_session "T1B3-$RUN" $J
@@ -330,6 +334,31 @@ spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
 if [ "$REG" = "t" ] && [ "$(session_status)" = "closed" ] && [ "$(receipt_jobs)" = "1" ]; then
   ok "B-18 register intent recorded; counter settlement closes with one receipt"
 else ng "B-18 pay at register (intent $REG, session $(session_status), receipts $(receipt_jobs))"; fi
+
+echo "== B-22: reprint the receipt from the billing page"
+curl -s -b $JA $BASE/admin/billing/$CUR_SID -o /tmp/t1_b_detail22.html
+if grep -q "Reprint receipt" /tmp/t1_b_detail22.html; then
+  ok "B-22 the closed billing page offers Reprint receipt"
+else ng "B-22 the closed billing page offers Reprint receipt"; fi
+spost $JA "/admin/billing/$CUR_SID/reprint-receipt" "/admin/billing/$CUR_SID" >/dev/null
+if [ "$(receipt_jobs)" = "2" ] && [ "$(db1 "SELECT kind FROM print_jobs WHERE table_session_id = $CUR_SID ORDER BY id DESC LIMIT 1")" = "receipt" ]; then
+  ok "B-22 Reprint receipt queues a second receipt-kind job for the session"
+else ng "B-22 Reprint receipt queues a receipt job (receipts: $(receipt_jobs))"; fi
+
+echo "== B-23: a stale dine-in pending payment expires and frees the bill"
+J=/tmp/t1_b_s11.txt; new_session "T1B11-$RUN" $J
+add_order $J $BA 1; add_order $J $BB 1
+cpost $J /bill/request /bill >/dev/null
+phone_pay $J 500
+db1 "UPDATE payments SET created_at = now() - interval '31 minutes' WHERE id = $PAYROW" >/dev/null
+restart_app "CONFIG_PATH=/tmp/t1_config_stub.toml" >/dev/null 2>&1
+wait_db "SELECT status FROM payments WHERE id = $PAYROW" failed 25 >/dev/null
+PST=$(db1 "SELECT status FROM payments WHERE id = $PAYROW")
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=1300" >/dev/null
+if [ "$PST" = "failed" ] && [ "$(captured_sum)" = "1300" ] && [ "$(session_status)" = "closed" ]; then
+  ok "B-23 stale pending failed by the sweeper; the counter settles the full bill"
+else ng "B-23 stale pending expiry (payment $PST, captured $(captured_sum), session $(session_status))"; fi
 
 result
 [ "$FAIL" = "0" ]

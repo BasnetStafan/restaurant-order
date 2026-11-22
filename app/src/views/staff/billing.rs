@@ -73,8 +73,16 @@ pub struct BillingDetailTemplate {
     pub tax_rows: Vec<(String, String, String)>,
     /// Formatted grand total.
     pub total_text: String,
-    /// (method, amount, status, time) payment rows.
-    pub payments: Vec<(String, String, String, String)>,
+    /// (method, amount, status, time, tendered/change
+    /// detail) payment rows; the detail is set for cash
+    /// payments that recorded a tendered amount.
+    pub payments: Vec<(String, String, String, String, Option<String>)>,
+    /// Formatted total tendered across captured cash
+    /// payments, when any recorded a tendered amount.
+    pub tendered_text: Option<String>,
+    /// Formatted total change across captured payments,
+    /// when any change is due back to the customer.
+    pub change_text: Option<String>,
     /// Formatted captured total.
     pub paid_text: String,
     /// Formatted remaining balance.
@@ -98,4 +106,8 @@ pub struct BillingDetailTemplate {
     /// A page-level confirmation carried over a redirect
     /// (the change to return after a cash payment).
     pub page_notice: Option<String>,
+    /// The session's newest receipt job, when one exists:
+    /// the closed page's Reprint receipt action re-queues
+    /// it (RP-01).
+    pub receipt_job_id: Option<i64>,
 }

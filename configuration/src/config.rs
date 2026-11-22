@@ -96,11 +96,13 @@ impl AppRole {
 /// The command set one printer station speaks, resolved
 /// from the deploy-time format strings in `config.toml`.
 ///
-/// Printing must never fail on configuration: anything
-/// other than the exact string "starprnt" resolves to
-/// ESC/POS, so a typo degrades to the long-standing
-/// default instead of stopping the shop's app from
-/// starting over a printer setting.
+/// Resolution stays lenient (anything other than the
+/// exact string "starprnt" resolves to ESC/POS), but
+/// since Batch 3b the config file's spellings are
+/// validated at load (`printer_string_problems`), so a
+/// typo in config.toml fails the boot with the bad value
+/// named instead of silently degrading; the leniency is
+/// now only the last resort for values built in code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrinterFormat {
     /// ESC/POS, the Epson TM series' command set.
@@ -122,10 +124,10 @@ impl PrinterFormat {
 /// How jobs reach one printer station, resolved from the
 /// deploy-time channel strings in `config.toml`.
 ///
-/// Same never-fail rule as [`PrinterFormat`]: anything
-/// other than the exact string "cloudprnt" resolves to
-/// TCP, so a typo degrades to the long-standing push
-/// behaviour instead of stopping the app from starting.
+/// Same arrangement as [`PrinterFormat`]: resolution is
+/// lenient (anything other than the exact string
+/// "cloudprnt" resolves to TCP), and config.toml
+/// spellings are validated at load since Batch 3b.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrinterChannel {
     /// The print worker pushes bytes to the printer over
@@ -181,6 +183,44 @@ pub fn station_for_mac_in(
     None
 }
 
+/// The printer format/channel spelling problems in a
+/// config (Batch 3b, platform P3): the format and channel
+/// strings resolve leniently in [`PrinterFormat::from_config`]
+/// and [`PrinterChannel::from_config`], so a typo in
+/// config.toml used to degrade a station silently to
+/// ESC/POS over TCP. The setup page validates its own
+/// values at save time; the config file gets the same
+/// standard at load, with the bad value named.
+fn printer_string_problems(
+    kitchen_format: &str,
+    counter_format: &str,
+    kitchen_channel: &str,
+    counter_channel: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (field, value) in [
+        ("kitchen_printer_format", kitchen_format),
+        ("counter_printer_format", counter_format),
+    ] {
+        if !matches!(value, "escpos" | "starprnt") {
+            problems.push(format!(
+                "{field} must be \"escpos\" or \"starprnt\", got \"{value}\""
+            ));
+        }
+    }
+    for (field, value) in [
+        ("kitchen_printer_channel", kitchen_channel),
+        ("counter_printer_channel", counter_channel),
+    ] {
+        if !matches!(value, "tcp" | "cloudprnt") {
+            problems.push(format!(
+                "{field} must be \"tcp\" or \"cloudprnt\", got \"{value}\""
+            ));
+        }
+    }
+    problems
+}
+
 /// Top-level application settings from `config.toml`; database
 /// settings live in [`Database`].
 ///
@@ -195,6 +235,14 @@ pub struct Config {
     /// everything, as before the split existed.
     #[serde(default)]
     pub app_role: AppRole,
+    /// Deployment environment: "dev" (the default) or
+    /// "production". Production turns the deploy-day
+    /// postures into hard validation errors (RP-03): a
+    /// wildcard staff allowlist, `cookie_secure = false`
+    /// or a loopback `public_base_url` refuse the boot
+    /// instead of shipping silently.
+    #[serde(default = "default_environment")]
+    pub environment: String,
     /// How yen amounts are displayed, either "￥" or "円".
     pub yen_symbol: String,
     /// The shop name printed at the top of tickets and
@@ -216,6 +264,17 @@ pub struct Config {
     /// Raw TCP port both printers listen on.
     #[serde(default = "default_printer_port")]
     pub printer_port: u16,
+    /// Raw TCP port for the kitchen printer only, when it
+    /// differs from `printer_port` (the setup page has
+    /// always carried per-station ports; the config file
+    /// gains them too, Batch 3b). Absent keeps the shared
+    /// port.
+    #[serde(default)]
+    pub kitchen_printer_port: Option<u16>,
+    /// Raw TCP port for the counter printer only; see
+    /// `kitchen_printer_port`.
+    #[serde(default)]
+    pub counter_printer_port: Option<u16>,
     /// Command format the kitchen printer speaks:
     /// "escpos" (Epson, the default) or "starprnt" (Star).
     #[serde(default = "default_printer_format")]
@@ -392,6 +451,13 @@ pub struct Config {
     pub trusted_proxy_ips: Vec<String>,
 }
 
+/// Returns the default deployment environment: dev. A
+/// deployment must opt into "production" explicitly, and
+/// production opts into the deploy gate (RP-03).
+fn default_environment() -> String {
+    "dev".to_string()
+}
+
 /// Returns the default admin allowlist: this machine only.
 /// The operator's own addresses are listed explicitly in
 /// `config.toml`; until then the back office is local-only.
@@ -531,12 +597,12 @@ impl Config {
     }
 
     pub fn printer_endpoint(&self, target: &str) -> (String, u16) {
-        let host = if target == "counter" {
-            self.counter_printer_host.clone()
+        let (host, port) = if target == "counter" {
+            (self.counter_printer_host.clone(), self.counter_printer_port)
         } else {
-            self.kitchen_printer_host.clone()
+            (self.kitchen_printer_host.clone(), self.kitchen_printer_port)
         };
-        (host, self.printer_port)
+        (host, port.unwrap_or(self.printer_port))
     }
 
     /// The command format for a print target ("counter"
@@ -613,6 +679,25 @@ impl Config {
                 self.tax_rounding
             ));
         }
+        if !matches!(self.environment.as_str(), "dev" | "production") {
+            problems.push(format!(
+                "environment must be \"dev\" or \"production\", got \"{}\"",
+                self.environment
+            ));
+        }
+        if self.environment == "production" {
+            problems.extend(production_problems(
+                &self.staff_allowed_ips,
+                self.cookie_secure,
+                &self.public_base_url,
+            ));
+        }
+        problems.extend(printer_string_problems(
+            &self.kitchen_printer_format,
+            &self.counter_printer_format,
+            &self.kitchen_printer_channel,
+            &self.counter_printer_channel,
+        ));
         if !matches!(self.yen_symbol.as_str(), "￥" | "円") {
             problems.push(format!(
                 "yen_symbol must be \"￥\" or \"円\", got \"{}\"",
@@ -796,9 +881,70 @@ pub fn parse_ttl(value: &str) -> Option<std::time::Duration> {
     ))
 }
 
+/// The production deploy gate (RP-03): the postures that
+/// are fine on a dev box and dangerous on the public
+/// internet, returned as validation problems. A production
+/// config that has closed all three gets an empty list.
+fn production_problems(
+    staff_allowed_ips: &[String],
+    cookie_secure: bool,
+    public_base_url: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    if staff_allowed_ips
+        .iter()
+        .any(|ip| ip == "0.0.0.0/0" || ip == "::/0")
+    {
+        problems.push(
+            "staff_allowed_ips contains a wildcard (0.0.0.0/0 or ::/0) while \
+             environment is \"production\"; scope the staff allowlist to the \
+             shop's addresses"
+                .to_string(),
+        );
+    }
+    if !cookie_secure {
+        problems.push(
+            "cookie_secure is false while environment is \"production\"; \
+             session cookies would travel without the Secure flag"
+                .to_string(),
+        );
+    }
+    if is_loopback_base_url(public_base_url) {
+        problems.push(format!(
+            "public_base_url is loopback ({public_base_url}) while environment \
+             is \"production\"; payment return URLs would point at the server \
+             itself"
+        ));
+    }
+    problems
+}
+
+/// Whether a base URL's host is this machine: a loopback
+/// IP (127.0.0.0/8 or ::1) or "localhost".
+fn is_loopback_base_url(url: &str) -> bool {
+    let after_scheme = url.split("://").nth(1).unwrap_or(url);
+    // A bracketed IPv6 host is read to its closing bracket
+    // first: splitting on ':' would shred it.
+    let host = if let Some(bracketed) = after_scheme.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        after_scheme
+            .split(['/', ':', '?', '#'])
+            .next()
+            .unwrap_or_default()
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{PrinterChannel, PrinterFormat, parse_ttl, station_for_mac_in};
+    use super::{
+        PrinterChannel, PrinterFormat, is_loopback_base_url, parse_ttl, printer_string_problems,
+        production_problems, station_for_mac_in,
+    };
     use std::time::Duration;
 
     #[test]
@@ -843,6 +989,56 @@ mod tests {
         // never to a startup failure.
         assert_eq!(PrinterChannel::from_config("cloud"), PrinterChannel::Tcp);
         assert_eq!(PrinterChannel::from_config(""), PrinterChannel::Tcp);
+    }
+
+    #[test]
+    fn printer_strings_must_be_exact() {
+        // The live spellings pass clean.
+        assert!(printer_string_problems("escpos", "starprnt", "tcp", "cloudprnt").is_empty());
+        // A typo in any one of the four is named, value included.
+        let problems = printer_string_problems("star", "escpos", "tcp", "cloudprnt");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("kitchen_printer_format"));
+        assert!(problems[0].contains("\"star\""));
+        let problems = printer_string_problems("escpos", "escpos", "tcp", "cloud");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("counter_printer_channel"));
+        assert!(problems[0].contains("\"cloud\""));
+    }
+
+    #[test]
+    fn production_gate_flags_each_open_posture() {
+        let wildcard = vec!["0.0.0.0/0".to_string(), "::/0".to_string()];
+        let scoped = vec!["203.0.113.7".to_string()];
+        // The live dev posture trips all three checks.
+        assert_eq!(
+            production_problems(&wildcard, false, "http://127.0.0.1:3200").len(),
+            3
+        );
+        // A scoped production config passes clean.
+        assert!(production_problems(&scoped, true, "https://shop.example.jp").is_empty());
+        // Each posture trips on its own.
+        assert_eq!(
+            production_problems(&scoped, false, "https://shop.example.jp").len(),
+            1
+        );
+        assert_eq!(
+            production_problems(&scoped, true, "http://localhost:3200").len(),
+            1
+        );
+        assert_eq!(
+            production_problems(&wildcard, true, "https://shop.example.jp").len(),
+            1
+        );
+    }
+
+    #[test]
+    fn loopback_base_url_detection() {
+        assert!(is_loopback_base_url("http://127.0.0.1:3200"));
+        assert!(is_loopback_base_url("http://localhost"));
+        assert!(is_loopback_base_url("http://[::1]:3200"));
+        assert!(!is_loopback_base_url("https://shop.example.jp"));
+        assert!(!is_loopback_base_url("http://192.168.1.10:3200"));
     }
 
     #[test]

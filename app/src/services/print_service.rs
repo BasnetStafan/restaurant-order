@@ -2,9 +2,12 @@
 //! worker and renderer arrive in Session 3).
 //!
 //! Two rules live here:
-//! - A reprint is always a NEW job stamped `reprint`; the
-//!   original row is never mutated, so the paper trail shows
-//!   exactly what was sent, when, and how often.
+//! - A reprint is always a NEW job; the original row is
+//!   never mutated, so the paper trail shows exactly what
+//!   was sent, when, and how often. A kitchen job's copy is
+//!   stamped `reprint` (the stamp belongs on the ticket);
+//!   a receipt job's copy keeps kind `receipt`, because its
+//!   render is session-based and has no stamp (RP-01).
 //! - A cancellation is announced on paper by queueing a fresh
 //!   kitchen job for the cancelled order; the renderer prints
 //!   any kitchen job whose order is cancelled as a
@@ -21,33 +24,61 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
     let original = print_job_repository::find(pool, job_id)
         .await?
         .ok_or(AppError::NotFound)?;
+    // The copy keeps the paper type: a receipt re-queued
+    // as "reprint" would dispatch to the kitchen-ticket
+    // renderer, which requires an order_id a receipt job
+    // never has — the copy could only fail (RP-01).
+    let kind = if original.kind == "receipt" {
+        "receipt"
+    } else {
+        "reprint"
+    };
     let mut conn = pool.acquire().await?;
     print_job_repository::insert_in_tx(
         &mut conn,
         original.order_id,
         original.table_session_id,
         &original.target,
-        "reprint",
+        kind,
     )
     .await
 }
 
-/// Queues cancellation tickets for an order: one fresh
-/// kitchen job per target the order originally printed to.
-pub async fn queue_cancellation_tickets(pool: &PgPool, order_id: i64) -> Result<(), AppError> {
-    let jobs = print_job_repository::list_for_order(pool, order_id).await?;
-    let mut targets: Vec<&str> = Vec::new();
-    for job in &jobs {
-        if job.kind == "kitchen" && !targets.contains(&job.target.as_str()) {
-            targets.push(job.target.as_str());
+/// The distinct kitchen targets an order's jobs went
+/// to: the cancellation ticket's destinations. Computed
+/// from the order's job history, which never changes, so
+/// a caller may read it before its transaction starts.
+pub fn cancellation_targets(jobs: &[PrintJob]) -> Vec<String> {
+    let mut targets: Vec<String> = Vec::new();
+    for job in jobs {
+        if job.kind == "kitchen" && !targets.contains(&job.target) {
+            targets.push(job.target.clone());
         }
     }
-    let mut conn = pool.acquire().await?;
+    targets
+}
+
+/// Queues one cancellation ticket per target inside the
+/// caller's transaction (S3-09): the ticket then exists
+/// if and only if the cancellation itself commits —
+/// queued after the commit, a failed insert used to lose
+/// the kitchen's only notice of the cancellation.
+pub async fn queue_cancellation_tickets_in_tx(
+    conn: &mut sqlx::PgConnection,
+    order_id: i64,
+    targets: &[String],
+) -> Result<(), AppError> {
     for target in targets {
-        print_job_repository::insert_in_tx(&mut conn, Some(order_id), None, target, "kitchen")
-            .await?;
+        print_job_repository::insert_in_tx(conn, Some(order_id), None, target, "kitchen").await?;
     }
     Ok(())
+}
+
+pub async fn queue_cancellation_tickets(pool: &PgPool, order_id: i64) -> Result<(), AppError> {
+    let jobs = print_job_repository::list_for_order(pool, order_id).await?;
+    let targets = cancellation_targets(&jobs);
+    let mut conn = pool.acquire().await?;
+    queue_cancellation_tickets_in_tx(&mut conn, order_id, &targets).await
 }
 
 // ---------------------------------------------------------------------
@@ -221,7 +252,11 @@ pub async fn process_next(pool: &WorkerPool) -> Result<bool, AppError> {
     match outcome {
         Ok(()) => {
             if print_job_repository::confirm_claim(pool, job.id, &token).await? {
-                tracing::info!("print job {} printed on {}", job.id, job.target);
+                tracing::info!(
+                    "print job {} sent to {} over TCP (delivery unconfirmed)",
+                    job.id,
+                    job.target
+                );
             } else {
                 tracing::warn!(
                     "print job {} sent on {} but its claim had moved on; \
@@ -266,10 +301,18 @@ pub async fn process_next(pool: &WorkerPool) -> Result<bool, AppError> {
 }
 
 /// The worker loop: drains due jobs back to back, then polls
-/// every two seconds. Runs until the process ends; the server
-/// supervises it like its other background tasks.
-pub async fn run_worker(pool: WorkerPool) {
+/// every two seconds. The shutdown watch ends the loop
+/// between passes (RP-12), the same way the server's other
+/// supervised tasks consume it: a pass in flight —
+/// including a printer send — always finishes, so a stop
+/// never strands a job mid-send, and the idle sleeps
+/// between passes are interruptible, so a stop no longer
+/// pays the supervisor's drain-abort timeout.
+pub async fn run_worker(pool: WorkerPool, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     loop {
+        if *shutdown.borrow() {
+            break;
+        }
         // CloudPRNT housekeeping rides this loop: claims
         // left unconfirmed past their timeout return to
         // the queue as failed attempts.
@@ -278,11 +321,20 @@ pub async fn run_worker(pool: WorkerPool) {
         }
         match process_next(&pool).await {
             Ok(true) => {}
-            Ok(false) => tokio::time::sleep(Duration::from_secs(2)).await,
+            Ok(false) => {
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = shutdown.changed() => break,
+                }
+            }
             Err(e) => {
                 tracing::error!("print worker pass failed: {e}");
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_secs(5)) => {}
+                    _ = shutdown.changed() => break,
+                }
             }
         }
     }
+    tracing::info!("print worker stopped");
 }

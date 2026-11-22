@@ -23,17 +23,19 @@ use tower_sessions::Session;
 
 use super::dine_in::{LangForm, cart_bar, menu_card};
 use super::{
-    fragment, is_en, is_hx, reorder_lines, set_flash_message, take_flash_message, tax_summary_rows,
+    error_response_chrome, fragment, is_en, is_hx, reorder_lines, set_flash_message,
+    take_flash_message, tax_summary_rows, toggle_return,
 };
 use crate::controllers::render;
 use crate::customer_text::{
-    display_description, display_name, localize_message, status_label, texts,
+    display_description, display_name, localize_message, status_label, tax_note, texts,
 };
 use crate::error::AppError;
 use crate::messages::{
-    CUSTOMER_NAME_REQUIRED_MESSAGE, CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE,
-    CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE, CUSTOMER_PHONE_INVALID_MESSAGE,
-    CUSTOMER_STATUS_NOT_FOUND_MESSAGE, CUSTOMER_STATUS_THROTTLED_MESSAGE,
+    CUSTOMER_ITEM_UNAVAILABLE_MESSAGE, CUSTOMER_NAME_REQUIRED_MESSAGE,
+    CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE, CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE,
+    CUSTOMER_PHONE_INVALID_MESSAGE, CUSTOMER_STATUS_NOT_FOUND_MESSAGE,
+    CUSTOMER_STATUS_THROTTLED_MESSAGE,
 };
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
@@ -169,28 +171,28 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
 /// POST /takeout/lang — the takeout front's language toggle:
 /// the same session key the dine-in toggle writes, so one
 /// choice covers both fronts on this phone; the return
-/// target is the takeout menu, never the dine-in one.
+/// target is the takeout page the guest was on (C-05;
+/// the takeout menu when the return path is missing or
+/// not one of this front's pages - see toggle_return),
+/// never the dine-in one.
 pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response {
     let lang = if form.lang == "en" { "en" } else { "ja" };
     let _ = session.insert(SESSION_LANG, lang).await;
-    Redirect::to("/takeout").into_response()
+    Redirect::to(&toggle_return(form.next.as_deref(), true)).into_response()
 }
 
-/// The item-page query (a refusal carried by the add).
-#[derive(Deserialize)]
-pub struct ItemQuery {
-    /// Refusal message to show.
-    pub error: Option<String>,
-}
-
-/// GET /takeout/item/{id} — the item page.
+/// GET /takeout/item/{id} — the item page. A notice
+/// left by a redirect renders from the one-shot session
+/// flash (C-14) - never from a ?error= query string,
+/// which anyone could fill with arbitrary text on the
+/// shop's own page.
 pub async fn item_page(
     State(pool): State<PgPool>,
     session: Session,
     Path(id): Path<i64>,
-    Query(query): Query<ItemQuery>,
 ) -> Response {
-    render_item(&pool, &session, id, query.error, None).await
+    let flash = take_flash_message(&session).await;
+    render_item(&pool, &session, id, flash, None).await
 }
 
 /// Renders the item page (shared by the page and add errors).
@@ -207,13 +209,20 @@ async fn render_item(
     let item = match menu_repository::find_item(pool, id).await {
         Ok(Some(item)) if item.is_active => item,
         Ok(_) => {
-            return (axum::http::StatusCode::NOT_FOUND, t.item_not_found).into_response();
+            return error_response_chrome(
+                pool,
+                CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
+                en,
+                axum::http::StatusCode::NOT_FOUND,
+            )
+            .await;
         }
         Err(e) => return server_error("takeout item load failed", &e, en),
     };
     let groups = match options_repository::list_for_item(pool, id, true).await {
         Ok(groups) => groups
             .into_iter()
+            .filter(|group| !group.values.is_empty())
             .map(|group| OptionGroupView {
                 id: group.group.id,
                 name: display_name(&group.group.name, &group.group.name_en, en).to_string(),
@@ -273,11 +282,7 @@ async fn render_item(
         None => "/assets/images/no-image.svg".to_string(),
     };
     let category_id = item.category_id;
-    let tax_note = if item.tax_rate == 8 {
-        t.tax_note_8.to_string()
-    } else {
-        t.tax_note_10.to_string()
-    };
+    let tax_note = tax_note(item.tax_rate, &t);
     let bar = cart_bar(count, total, "/takeout/cart", &t);
     render(TakeoutItemTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
@@ -617,23 +622,71 @@ pub struct DoneQuery {
     pub pickup: Option<String>,
 }
 
-/// GET /takeout/done — the confirmation.
+/// GET /takeout/done — the confirmation. The page is
+/// earned, not addressable (RP-04): it renders only for
+/// the order THIS phone just placed — the order ID the
+/// checkout stored in the phone session, the same
+/// ownership the pay pages check — and only when the
+/// pickup number in the query is that order's own.
+/// Anything else (an invented number, another phone's
+/// number, a stale bookmark) redirects to the takeout
+/// menu with a generic message and discloses nothing.
 pub async fn done(
     State(pool): State<PgPool>,
     session: Session,
     Query(query): Query<DoneQuery>,
 ) -> Response {
-    let key = cart_key(&session).await;
-    let _ = key;
     let en = is_en(&session).await;
+    let stored = session
+        .get::<i64>(crate::session::SESSION_TAKEOUT_ORDER_ID)
+        .await
+        .ok()
+        .flatten();
+    let order = match stored {
+        Some(order_id) => match order_repository::find(&pool, order_id).await {
+            Ok(order) => order.filter(|order| order.kind == "takeout"),
+            Err(e) => return server_error("takeout confirmation load failed", &e, en),
+        },
+        None => None,
+    };
+    let asked = query
+        .pickup
+        .as_deref()
+        .map(|pickup| pickup.trim().to_uppercase());
+    let order =
+        order.filter(|order| asked.is_some() && order.pickup_number.as_deref() == asked.as_deref());
+    let Some(order) = order else {
+        set_flash_message(
+            &session,
+            localize_message(CUSTOMER_STATUS_NOT_FOUND_MESSAGE, en),
+        )
+        .await;
+        return Redirect::to("/takeout").into_response();
+    };
+    let items = match order_repository::list_items(&pool, order.id).await {
+        Ok(items) => items,
+        Err(e) => return server_error("takeout confirmation items failed", &e, en),
+    };
+    let lines = items
+        .iter()
+        .map(|line| {
+            format!(
+                "{} \u{d7}{} \u{2014} {}",
+                display_name(&line.item.name, &line.item.name_en, en),
+                line.item.quantity,
+                display_price(line.item.line_total_yen)
+            )
+        })
+        .collect();
     render(TakeoutDoneTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
         cart_count: 0,
         chrome: super::customer_chrome(&pool, en).await,
-        pickup_number: query.pickup.unwrap_or_default(),
-        total_text: String::new(),
+        pickup_number: order.pickup_number.clone().unwrap_or_default(),
+        lines,
+        total_text: display_price(order.total_yen),
     })
 }
 
@@ -795,11 +848,13 @@ async fn own_prepay_order(
 }
 
 /// GET /takeout/pay/{order_id} — the prepay start page.
+/// Its notice arrives by the one-shot session flash
+/// (C-14), set by the pay handlers below in the session
+/// language - never by a ?error= query string.
 pub async fn pay_page(
     State(pool): State<PgPool>,
     session: Session,
     Path(order_id): Path<i64>,
-    Query(query): Query<ItemQuery>,
 ) -> Response {
     let en = is_en(&session).await;
     let key = cart_key(&session).await;
@@ -814,7 +869,7 @@ pub async fn pay_page(
             order_id,
             pickup_number: order.pickup_number.unwrap_or_default(),
             total_text: display_price(order.total_yen),
-            error: query.error.map(|message| localize_message(&message, en)),
+            error: take_flash_message(&session).await,
         }),
         None => Redirect::to("/takeout").into_response(),
     }
@@ -827,7 +882,6 @@ pub async fn pay_start(
     Path(order_id): Path<i64>,
 ) -> Response {
     let en = is_en(&session).await;
-    let _ = en;
     let Some(order) = own_prepay_order(&pool, &session, order_id).await else {
         return Redirect::to("/takeout").into_response();
     };
@@ -842,25 +896,17 @@ pub async fn pay_start(
     .await
     {
         Ok(session_url) => Redirect::to(&session_url).into_response(),
-        Err(AppError::Conflict(message)) => Redirect::to(&format!(
-            "/takeout/pay/{order_id}?error={}",
-            urlencoding(&message)
-        ))
-        .into_response(),
+        Err(AppError::Conflict(message)) => {
+            // The refusal rides the session flash (C-14),
+            // localised here like the confirmation page's
+            // own flash, so it renders once, in the
+            // session language, and only when the app
+            // itself generated it.
+            set_flash_message(&session, localize_message(&message, en)).await;
+            Redirect::to(&format!("/takeout/pay/{order_id}")).into_response()
+        }
         Err(e) => server_error("takeout payment start failed", &e, en),
     }
-}
-
-/// Minimal percent-encoding for a query value.
-fn urlencoding(text: &str) -> String {
-    let mut out = String::new();
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(byte as char),
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }
 
 /// The prepay return query.
@@ -915,11 +961,14 @@ pub async fn pay_return(
             ))
             .into_response()
         }
-        Ok(CaptureOutcome::NotCaptured) => Redirect::to(&format!(
-            "/takeout/pay/{order_id}?error={}",
-            urlencoding(CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE)
-        ))
-        .into_response(),
+        Ok(CaptureOutcome::NotCaptured) => {
+            set_flash_message(
+                &session,
+                localize_message(CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE, en),
+            )
+            .await;
+            Redirect::to(&format!("/takeout/pay/{order_id}")).into_response()
+        }
         Err(e) => server_error("takeout payment re-check failed", &e, en),
     }
 }

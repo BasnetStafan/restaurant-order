@@ -84,6 +84,29 @@ pub(crate) fn start_log_retention(
     })
 }
 
+/// The app's own log file names (init_tracing in main.rs
+/// writes exactly these four). Retention is scoped to
+/// them and their daily-rotated siblings
+/// (`<name>.YYYY-MM-DD`): the pass used to delete ANY
+/// file in the log directory older than the window,
+/// including files that are not the app's logs at all —
+/// an operator's `manual-start.log` in the same directory
+/// was fair game (Batch 3b, platform P3).
+const OWN_LOG_FILES: [&str; 4] = [
+    "customer_app.log",
+    "staff_app.log",
+    "webhook_app.log",
+    "printer_app.log",
+];
+
+/// Whether a file name is one of the app's own log files
+/// or a rotated sibling of one.
+fn is_own_log_file(name: &str) -> bool {
+    OWN_LOG_FILES
+        .iter()
+        .any(|base| name == *base || name.starts_with(&format!("{base}.")))
+}
+
 /// Deletes rotated log files whose last write is older
 /// than the retention window. The file being written
 /// today never qualifies.
@@ -99,6 +122,9 @@ fn prune_old_logs(log_dir: &Path, retention_days: u32) {
             continue;
         };
         if !metadata.is_file() {
+            continue;
+        }
+        if !entry.file_name().to_str().is_some_and(is_own_log_file) {
             continue;
         }
         let stale = metadata
