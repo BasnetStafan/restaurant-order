@@ -26,8 +26,8 @@ impl TicketBuilder for StarTicket {
     }
 
     fn line(&mut self, text: &str) -> &mut Self {
-        let (encoded, _, _) = encoding_rs::SHIFT_JIS.encode(text);
-        self.bytes.extend_from_slice(&encoded);
+        self.bytes
+            .extend_from_slice(&crate::escpos::encode_ticket_text(text));
         self.bytes.push(0x0A);
         self
     }
@@ -94,7 +94,8 @@ impl Default for StarTicket {
 mod tests {
     use super::StarTicket;
     use crate::escpos::test_support::{
-        contains, padded_row, push_line, sample_order, sample_receipt_lines, sjis,
+        contains, padded_row, push_line, sample_order, sample_receipt_lines, sample_receipt_shop,
+        sjis,
     };
     use crate::escpos::{TicketBuilder, render_kitchen_ticket, render_receipt};
 
@@ -231,13 +232,14 @@ mod tests {
     #[test]
     fn star_receipt_bytes() {
         let bytes = render_receipt::<StarTicket>(
-            "レストラン",
+            &sample_receipt_shop(),
             "T-3",
             "2026/11/20 21:00",
             &sample_receipt_lines(),
             &[(10, 1100, 100)],
             1100,
             &[("現金".to_string(), 1100)],
+            0,
             0,
             true,
         );
@@ -289,13 +291,14 @@ mod tests {
             "kitchen",
         );
         let receipt = render_receipt::<StarTicket>(
-            "レストラン",
+            &sample_receipt_shop(),
             "T-3",
             "2026/11/20 21:00",
             &sample_receipt_lines(),
             &[(10, 1100, 100)],
             1100,
             &[("現金".to_string(), 1100)],
+            0,
             0,
             true,
         );
@@ -309,5 +312,51 @@ mod tests {
         assert!(contains(&receipt, &sjis("ウーロン茶")));
         assert!(contains(&receipt, &sjis("10%対象")));
         assert!(contains(&receipt, &sjis("合計")));
+    }
+
+    /// The complete receipt in StarPRNT (RP-14): the
+    /// shared layout carries the profile header lines,
+    /// the ※ marker and footnote, and お預かり — the
+    /// byte-exact pin for this content lives with the
+    /// ESC/POS tests (one layout, two command sets).
+    #[test]
+    fn star_receipt_full_profile_content() {
+        let shop = crate::escpos::ReceiptShop {
+            name: "レストラン".to_string(),
+            address: "東京都小金井市1-2-3".to_string(),
+            phone: "042-000-0000".to_string(),
+            invoice_number: "T1234567890123".to_string(),
+        };
+        let lines = vec![crate::escpos::ReceiptLine {
+            name: "パン".to_string(),
+            quantity: 1,
+            line_total_yen: 108,
+            options: Vec::new(),
+            tax_rate: 8,
+        }];
+        let bytes = render_receipt::<StarTicket>(
+            &shop,
+            "T-3",
+            "2026/11/20 21:00",
+            &lines,
+            &[(8, 108, 8)],
+            108,
+            &[("現金".to_string(), 108)],
+            200,
+            92,
+            false,
+        );
+        for text in [
+            "東京都小金井市1-2-3",
+            "042-000-0000",
+            "登録番号 T1234567890123",
+            "パン ×1 ※",
+            "※は軽減税率対象です",
+            "お預かり",
+            "お釣り",
+        ] {
+            assert!(contains(&bytes, &sjis(text)), "missing {text}");
+        }
+        assert!(!contains(&bytes, &[0x1B, 0x70]), "ESC p kick leaked");
     }
 }

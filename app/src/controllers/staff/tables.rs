@@ -6,7 +6,7 @@
 //! regeneration, and never again — only its hash is stored.
 
 use axum::Form;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -21,13 +21,54 @@ use crate::services::tables_admin::{self, LabelForm, TableForm};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::jst_text;
-use crate::views::staff::tables::{TableListTemplate, TableRow};
+use crate::views::staff::tables::{TableFlashView, TableListTemplate, TableQrTemplate, TableRow};
+
+/// Query of the list page: the pager position.
+#[derive(Deserialize)]
+pub struct ListQuery {
+    /// The list page (1-based; clamped by the pager).
+    pub page: Option<i64>,
+}
 
 /// The activate/deactivate form.
 #[derive(Deserialize)]
 pub struct ActiveForm {
     /// The state to set: "true" or "false".
     pub active: String,
+    /// The list page the row was on, so the redirect
+    /// returns there (RP-17).
+    pub page: Option<i64>,
+}
+
+/// The regenerate form: it carries only the list page
+/// the row was on (RP-17).
+#[derive(Deserialize)]
+pub struct PageForm {
+    /// The list page (1-based).
+    pub page: Option<i64>,
+}
+
+/// The list URL for a page: page 1 keeps the bare URL
+/// (the create flow's redirect target since before
+/// pagination).
+fn list_href(page: Option<i64>) -> String {
+    match page {
+        Some(page) if page > 1 => format!("/admin/tables?page={page}"),
+        _ => "/admin/tables".to_string(),
+    }
+}
+
+/// Renders one ordering URL as an SVG QR code (F-7):
+/// server-side via the qrcode crate, so the staff surface
+/// needs no script and no external asset for it.
+fn qr_svg(url: &str) -> String {
+    match qrcode::QrCode::new(url.as_bytes()) {
+        Ok(code) => code
+            .render::<qrcode::render::svg::Color>()
+            .min_dimensions(220, 220)
+            .build(),
+        Err(_) => String::new(),
+    }
 }
 
 /// Renders the table page from explicit pieces: the list
@@ -37,16 +78,33 @@ async fn render_list(
     pool: &PgPool,
     staff: &StaffIdentity,
     session: &Session,
-    flash_url: Option<String>,
+    flash: Option<TableFlashView>,
     page_error: Option<String>,
     form_label: String,
     errors: Vec<FieldError>,
     rename_echo: Option<(i64, String)>,
+    page: i64,
 ) -> Response {
-    let tables = match table_repository::list_tables(pool).await {
+    // One page of tables (RP-17): the unpaginated list
+    // outgrew the CSRF middleware's HTML rewrite cap at
+    // ~790 tables and the fallback served the page
+    // without injected tokens, silently killing every
+    // form on it. The window is bounded by the shared
+    // staff page size, like the items/orders/billing
+    // lists.
+    let per_page = crate::config::CONFIG.staff_per_page;
+    let total = match table_repository::count_tables(pool).await {
+        Ok(total) => total,
+        Err(e) => return super::server_error("table count failed", &e),
+    };
+    let (limit, offset) = crate::pagination::page_window(page, total, per_page);
+    let tables = match table_repository::list_tables_paged(pool, limit, offset).await {
         Ok(tables) => tables,
         Err(e) => return super::server_error("table list load failed", &e),
     };
+    let pager =
+        crate::pagination::pager(page, total, per_page, |p| format!("/admin/tables?page={p}"));
+    let current_page = page.clamp(1, crate::pagination::total_pages(total, per_page).max(1));
     // One form ticket per row's rename form
     // (docs/LOCKING_INVENTORY.md).
     let mut rows = Vec::new();
@@ -86,11 +144,13 @@ async fn render_list(
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav: "tables",
-        flash_url,
+        flash,
         page_error,
         form_label,
         errors,
         rows,
+        pager,
+        current_page,
     })
 }
 
@@ -99,17 +159,29 @@ pub async fn list(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    Query(query): Query<ListQuery>,
 ) -> Response {
-    let flash_url = super::take_flash_table_url(&session).await;
+    // Peeked, not taken (F-7): the URL and its QR code stay
+    // on this page until the printable QR sheet is opened
+    // (which consumes the flash) or another table's URL
+    // replaces it.
+    let flash = super::peek_flash_table_url(&session)
+        .await
+        .map(|flash| TableFlashView {
+            qr_svg: qr_svg(&flash.url),
+            url: flash.url,
+            label: flash.label,
+        });
     render_list(
         &pool,
         &staff,
         &session,
-        flash_url,
+        flash,
         None,
         String::new(),
         Vec::new(),
         None,
+        query.page.unwrap_or(1),
     )
     .await
 }
@@ -132,12 +204,19 @@ pub async fn create(
                 Some(form.label.trim()),
             )
             .await;
-            super::set_flash_table_url(&session, created.order_url).await;
+            super::set_flash_table_url(
+                &session,
+                super::TableUrlFlash {
+                    url: created.order_url,
+                    label: form.label.trim().to_string(),
+                },
+            )
+            .await;
             Redirect::to("/admin/tables").into_response()
         }
         Err(AppError::Validation(errors)) => {
             render_list(
-                &pool, &staff, &session, None, None, form.label, errors, None,
+                &pool, &staff, &session, None, None, form.label, errors, None, 1,
             )
             .await
         }
@@ -171,6 +250,7 @@ pub async fn rename(
             String::new(),
             Vec::new(),
             None,
+            form.page.unwrap_or(1),
         )
         .await;
     };
@@ -185,7 +265,7 @@ pub async fn rename(
                 Some(form.label.trim()),
             )
             .await;
-            Redirect::to("/admin/tables").into_response()
+            Redirect::to(&list_href(form.page)).into_response()
         }
         Err(AppError::Validation(errors)) => {
             let message = errors
@@ -202,6 +282,7 @@ pub async fn rename(
                 String::new(),
                 Vec::new(),
                 Some((id, form.label.clone())),
+                form.page.unwrap_or(1),
             )
             .await
         }
@@ -215,6 +296,7 @@ pub async fn rename(
                 String::new(),
                 Vec::new(),
                 None,
+                form.page.unwrap_or(1),
             )
             .await
         }
@@ -231,6 +313,7 @@ pub async fn regenerate(
     CurrentStaff(staff): CurrentStaff,
     session: Session,
     Path(id): Path<i64>,
+    Form(form): Form<PageForm>,
 ) -> Response {
     match tables_admin::regenerate_token(&pool, id, staff.id).await {
         Ok(order_url) => {
@@ -243,8 +326,19 @@ pub async fn regenerate(
                 None,
             )
             .await;
-            super::set_flash_table_url(&session, order_url).await;
-            Redirect::to("/admin/tables").into_response()
+            let label = match table_repository::find_table(&pool, id).await {
+                Ok(Some(table)) => table.label,
+                _ => String::new(),
+            };
+            super::set_flash_table_url(
+                &session,
+                super::TableUrlFlash {
+                    url: order_url,
+                    label,
+                },
+            )
+            .await;
+            Redirect::to(&list_href(form.page)).into_response()
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("token regeneration failed", &e),
@@ -280,5 +374,26 @@ pub async fn set_active(
         None,
     )
     .await;
-    Redirect::to("/admin/tables").into_response()
+    Redirect::to(&list_href(form.page)).into_response()
+}
+
+/// GET /admin/tables/qr — the printable QR sheet for the
+/// one-time table URL (F-7). Opening the sheet CONSUMES
+/// the flash: the URL's one-time display ends here. With
+/// no flash live there is nothing to show, so the sheet
+/// returns to the list.
+pub async fn qr_sheet(CurrentStaff(staff): CurrentStaff, session: Session) -> Response {
+    let Some(flash) = super::take_flash_table_url(&session).await else {
+        return Redirect::to("/admin/tables").into_response();
+    };
+    render(TableQrTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav: "tables",
+        qr_svg: qr_svg(&flash.url),
+        label: flash.label,
+        url: flash.url,
+    })
 }

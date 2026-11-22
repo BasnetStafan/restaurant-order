@@ -5,6 +5,8 @@
     --side-2: #33423C;
     --gold: #D9C07A;
     --gold-dark: #8A6D1A;
+    --gold-tint: #F6EEDA;
+    --line-strong: #C9C2B6;
 }
 
 /* Back office (admin) styles. Loaded after style.css, so the
@@ -26,7 +28,7 @@
 .admin-sidebar {
     width: 220px;
     flex: 0 0 220px;
-    background: #1f2a26;
+    background: var(--side);
     color: #e8ece9;
     display: flex;
     flex-direction: column;
@@ -396,7 +398,7 @@ a.admin-stat-card:hover {
     padding: 9px 11px;
     min-height: 40px;
     box-sizing: border-box;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     font: inherit;
     background: var(--surface);
@@ -514,9 +516,7 @@ a.admin-stat-card:hover {
 .admin-login-form label > .badge-required,
 .admin-login-form label > .badge-optional,
 .admin-status-form label > .badge-required,
-.admin-status-form label > .badge-optional,
-.admin-refund-form label > .badge-required,
-.admin-refund-form label > .badge-optional {
+.admin-status-form label > .badge-optional {
     flex: none;
     align-self: center;
     margin-left: 0;
@@ -537,7 +537,7 @@ a.admin-stat-card:hover {
     padding: 10px 12px;
     min-height: 42px;
     box-sizing: border-box;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     font: inherit;
     font-weight: 400;
@@ -589,7 +589,7 @@ a.admin-stat-card:hover {
 .admin-combobox-toggle {
     flex: 0 0 42px;
     min-height: 42px;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     background: var(--surface);
     color: var(--ink);
@@ -615,7 +615,7 @@ a.admin-stat-card:hover {
     padding: 4px;
     list-style: none;
     background: var(--surface);
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     box-shadow: 0 12px 28px rgba(31, 42, 38, 0.18);
     max-height: 264px;
@@ -698,21 +698,6 @@ a.admin-stat-card:hover {
     padding: 0 6px;
 }
 
-.admin-tag-search,
-.admin-tag-empty {
-    grid-column: 1 / -1;
-}
-
-.admin-tag-empty {
-    color: var(--muted);
-    margin: 0;
-}
-
-.admin-tag-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-    gap: 8px;
-}
 
 .admin-image-list {
     display: flex;
@@ -913,7 +898,7 @@ button.danger,
     padding: 9px 11px;
     min-height: 40px;
     box-sizing: border-box;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     font: inherit;
     background: var(--surface);
@@ -950,7 +935,7 @@ button.danger,
     padding: 9px 11px;
     min-height: 40px;
     box-sizing: border-box;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     font: inherit;
     font-weight: 400;
@@ -1004,17 +989,6 @@ button.danger,
     margin: 12px 0 16px;
 }
 
-.admin-review-comment {
-    max-width: 420px;
-    word-break: break-word;
-}
-
-/* Line breaks survive in the review comment itself — scoped to the
-   comment text so the cell's other content (badge, reply form) does
-   not inherit preserved template whitespace. */
-.admin-review-text {
-    white-space: pre-wrap;
-}
 
 /* Star bars reuse the storefront's .stars-display markup and
    CSS (style.css) unchanged — one widget, two surfaces. */
@@ -1286,7 +1260,7 @@ button.danger,
     text-align: center;
     padding: 22px 16px;
     background: var(--surface);
-    border: 2px dashed #c9c2b6;
+    border: 2px dashed var(--line-strong);
     border-radius: var(--r-lg);
     cursor: pointer;
 }
@@ -1344,12 +1318,6 @@ button.danger,
     border-top: 1px solid var(--line);
 }
 
-/* ---- Form system ----
-   One control language for every admin form, generalised from
-   the product editor: the base metrics live with the .admin-form
-   and .admin-filters rules above; this section carries the
-   states and the pieces individual pages used to improvise.
-   New pages should compose these classes, not restyle controls. */
 
 /* Hover deepens the border; focus swaps it for the accent with
    a soft ring, so the active field reads without the browser's
@@ -1447,7 +1415,6 @@ button.danger,
    are values, not field labels: they keep the
    regular weight the semibold field labels now carry. */
 .admin-form .admin-check,
-.admin-form .admin-tag-grid label,
 .admin-form .admin-image-dropzone {
     font-weight: 400;
 }
@@ -1557,7 +1524,7 @@ button.danger,
     padding: 10px 12px;
     min-height: 42px;
     box-sizing: border-box;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     font-size: 1rem;
     font-weight: 400;
@@ -1582,58 +1549,12 @@ button.danger,
     padding: 9px 11px;
     min-height: 40px;
     box-sizing: border-box;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     font: inherit;
     background: var(--surface);
 }
 
-/* The refund form on the order detail is a small inline form
-   of the same family: label over control, actions aligned to
-   the control baseline, the note on its own row. */
-.admin-refund-form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: end;
-    margin-top: 14px;
-}
-
-.admin-refund-form label {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.9rem;
-    font-weight: 600;
-}
-
-.admin-refund-form input[type="text"] {
-    padding: 9px 11px;
-    min-height: 40px;
-    box-sizing: border-box;
-    border: 1px solid #c9c2b6;
-    border-radius: var(--r-sm);
-    font: inherit;
-    font-weight: 400;
-    background: var(--surface);
-}
-
-.admin-refund-form input[type="text"]:hover {
-    border-color: #a79d8a;
-}
-
-.admin-refund-form input[type="text"]:focus {
-    border-color: var(--accent);
-    box-shadow: var(--focus-ring);
-    outline: none;
-}
-
-.admin-refund-form .admin-note {
-    flex-basis: 100%;
-    margin: 0;
-}
 
 /* Narrow screens: filter and status controls take the row
    instead of squeezing side by side. */
@@ -1659,42 +1580,6 @@ button.danger,
     .admin-form-section {
         padding: 16px;
     }
-}
-
-/* Tag chips on the product form (category/tag integration):
-   the selected tags as pills over the tag_ids checkboxes.
-   Built entirely on the .admin-badge pill tokens — the accent
-   border/background pair of the active status pills and the
-   999px pill radius; no new colours or metrics. */
-.tag-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 8px;
-}
-
-.tag-chip-selected {
-    background: var(--accent-tint);
-    border-color: var(--accent);
-}
-
-.tag-chip-remove {
-    background: none;
-    border: none;
-    padding: 0;
-    margin-left: 6px;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-}
-
-.tag-add-button {
-    border-radius: var(--r-pill);
-    margin-bottom: 8px;
-}
-
-.admin-tag-grid[hidden] {
-    display: none;
 }
 
 
@@ -1839,7 +1724,7 @@ button.danger,
     height: 44px;
     flex: none;
     object-fit: cover;
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
 }
 
@@ -1867,7 +1752,7 @@ button.danger,
 .hero-preview-widths button {
     background-color: var(--surface);
     color: var(--accent);
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-pill);
     font-size: 13px;
     padding: 5px 12px;
@@ -1881,7 +1766,7 @@ button.danger,
 }
 
 .hero-preview-frame {
-    border: 1px solid #c9c2b6;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     overflow: hidden;
     margin: 0 auto;
@@ -2039,7 +1924,7 @@ button.danger,
     top: 12px;
     left: 12px;
     z-index: 40;
-    background: #1f2a26;
+    background: var(--side);
     color: #e8ece9;
     border: 1px solid var(--side-2);
     border-radius: var(--r-sm);
@@ -2051,6 +1936,13 @@ button.danger,
 
 .admin-nav-open:hover {
     background: var(--side);
+}
+
+/* While the sidebar is collapsed, the floating open button
+   overlays the main column's top-left corner; give the main
+   column enough top room that page headings clear it. */
+.admin-nav-open:not([hidden]) + .admin-main {
+    padding-top: 60px;
 }
 
 
@@ -2189,49 +2081,6 @@ button.danger,
     line-height: 1.7;
 }
 
-.tag-group {
-    margin-bottom: 16px;
-}
-
-.tag-group-title {
-    font-size: 0.95rem;
-    margin: 0 0 8px;
-}
-
-.tag-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 6px;
-}
-
-.tag-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-.tag-chip {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 0.85rem;
-    padding: 3px 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-pill);
-    background: #eef2f0;
-    cursor: pointer;
-}
-
-.tag-chip:hover {
-    border-color: var(--accent);
-    background: var(--accent-tint);
-}
-
-.tag-label {
-    font-size: 0.9rem;
-    opacity: 0.75;
-}
 
 /* Top page pin editors: the pinned rows read as a quiet
    list; the picker and its add button sit on one line. */
@@ -2274,155 +2123,6 @@ button.danger,
     flex: 1;
 }
 
-/* Packing slips （納品書 bulk print): a standalone print page,
-   one slip per printed sheet. */
-.packing-body {
-    background: #fff;
-    margin: 0;
-}
-.packing-slip {
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 24px;
-    page-break-after: always;
-}
-.packing-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    border-bottom: 2px solid #111;
-}
-.packing-recipient {
-    font-size: 1.25rem;
-    font-weight: bold;
-}
-.packing-lines {
-    width: 100%;
-    border-collapse: collapse;
-}
-.packing-lines th, .packing-lines td {
-    border: 1px solid #999;
-    padding: 6px 8px;
-    text-align: left;
-}
-.packing-totals > div {
-    display: flex;
-    justify-content: space-between;
-    max-width: 320px;
-    margin-left: auto;
-}
-.packing-grand {
-    font-weight: bold;
-    border-top: 1px solid #111;
-}
-.packing-actions {
-    text-align: center;
-    padding: 16px;
-}
-@media print {
-    .packing-actions {
-        display: none;
-    }
-    .packing-slip {
-        padding: 0;
-    }
-}
-
-/* C5: one shipped/open parcel inside the order detail's
-   split-shipment section — the admin panel recipe at box
-   scale, so consecutive parcels read as separate units. */
-.shipment-box {
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    padding: 12px 14px;
-    margin: 0 0 12px;
-}
-
-/* B6: the shop-reply form inside the moderation list. The form is
-   set off from the review comment by the same hairline the saved-
-   reply display uses, its label takes the admin label weight, and
-   the textarea takes the .admin-form control metrics (border,
-   radius, padding, inherited font) with the shared focus swap —
-   never the browser-default box. */
-.admin-reply-form {
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--line);
-}
-
-.admin-reply-form label {
-    display: block;
-    margin-bottom: 6px;
-    font-size: 0.85rem;
-    font-weight: 600;
-}
-
-.admin-reply-form textarea {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 10px 12px;
-    border: 1px solid #c9c2b6;
-    border-radius: var(--r-sm);
-    font: inherit;
-    font-weight: 400;
-    line-height: 1.5;
-    background: var(--surface);
-}
-
-.admin-reply-form textarea:focus {
-    border-color: var(--accent);
-    box-shadow: var(--focus-ring);
-    outline: none;
-}
-
-.admin-reply-form button {
-    margin-top: 8px;
-}
-
-/* The reply form is collapsed behind a summary toggle (Basnet's
-   call, 2026-11-10): the moderation list stays scannable, and a
-   saved reply still reads in place above the toggle. The toggle
-   follows the product form's <details> pattern; the current-reply
-   block reuses the form's hairline set-off. */
-.admin-reply-current {
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--line);
-}
-
-.admin-reply-details {
-    margin-top: 10px;
-}
-
-.admin-reply-details > summary.admin-reply-summary {
-    cursor: pointer;
-    list-style: none;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--accent);
-}
-
-.admin-reply-details > summary.admin-reply-summary::-webkit-details-marker {
-    display: none;
-}
-
-.admin-reply-details > summary.admin-reply-summary::before {
-    content: "▸";
-    margin-right: 6px;
-}
-
-.admin-reply-details[open] > summary.admin-reply-summary::before {
-    content: "▾";
-}
-
-/* The moderation buttons in the last column never wrap mid-word. */
-.admin-review-actions { white-space: nowrap; }
-
-/* C1: customer tags on the detail page. */
-.admin-tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
-.admin-tag-chip { display: inline-flex; align-items: center; gap: 4px; background: #eef2f0; border: 1px solid var(--line); border-radius: var(--r-pill); padding: 2px 6px 2px 10px; }
-.admin-tag-chip button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1; }
 
 /* ============================================================
    Restaurant staff additions
@@ -2444,13 +2144,16 @@ button.danger,
     background-color: var(--tint);
 }
 
-/* QA fix (2026-11-14): on phone/tablet widths the wide admin
-   tables made the whole page scroll sideways. The table itself
-   becomes the sideways scroller - columns and layout are
-   unchanged, and desktop widths are untouched. */
+/* QA fix (2026-11-14), revised by the 2026-11-22 review
+   (F-06): on phone/tablet widths the wide admin tables made
+   the whole page scroll sideways. The sideways scroll now
+   lives on a .table-scroll wrapper around each table instead
+   of display:block on the table itself, which dropped the
+   table's screen-reader semantics; the table keeps its
+   native layout, columns are unchanged, and desktop widths
+   are untouched. */
 @media (max-width: 860px) {
-    .admin-table {
-        display: block;
+    .table-scroll {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
     }
@@ -2491,6 +2194,12 @@ button.danger,
 .register-line-sub {
   font-size: 0.85em;
   opacity: 0.75;
+}
+/* The line just added on the register (F-6): the gold tint
+   the billing page uses for the change panel, so the
+   cashier's eye finds it at once. */
+.register-cart tr.just-added td {
+  background: var(--gold-tint);
 }
 .register-tax-row {
   margin: 0.25rem 0;
@@ -2540,4 +2249,55 @@ button.danger,
 .printer-url {
   font-size: 1.05em;
   word-break: break-all;
+}
+
+/* Billing money display (tablet-first, owner request
+   2026-11-22): the two figures staff read aloud — the total
+   and the change — are promoted out of the summary table.
+   The total is large bold ink; the change rides on its own
+   gold-tinted panel so the two can never be confused. */
+.billing-hero { display: grid; gap: 10px; margin: 6px 0 16px; }
+.billing-hero-label { display: block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted-strong); }
+.billing-hero-total { margin: 0; }
+.billing-hero-amount { font-size: 2.1rem; font-weight: 800; line-height: 1.15; }
+.billing-change { margin: 0; background: var(--gold-tint); border: 1.5px solid var(--gold-dark); border-radius: 8px; padding: 12px 16px; font-size: 1.15rem; }
+.billing-change[hidden] { display: none; }
+.billing-change-amount { font-size: 1.8rem; font-weight: 800; line-height: 1.15; }
+.billing-change strong[data-change-amount] { font-size: 1.8rem; font-weight: 800; }
+.counter-payment-form select[name="method"],
+.counter-payment-form input[name="tendered_yen"] { font-size: 1.2rem; padding: 12px 14px; min-height: 52px; }
+
+/* The table QR sheet (F-7): the code large and centred,
+   on screen and on paper. */
+.qr-sheet {
+  text-align: center;
+  padding: 24px 0;
+}
+.qr-sheet .qr-code svg,
+.qr-inline svg {
+  width: 220px;
+  height: 220px;
+}
+.qr-inline {
+  margin: 8px 0;
+}
+
+/* Print (F-7, covering the tables page's print need from
+   the visual audit): staff chrome goes away, the content
+   takes the whole page, and screen-only controls marked
+   .no-print stay off the paper. */
+@media print {
+  .admin-sidebar,
+  .admin-nav-open,
+  .skip-link,
+  .no-print {
+    display: none !important;
+  }
+  .admin-shell {
+    display: block;
+    min-height: 0;
+  }
+  .admin-main {
+    padding: 0;
+  }
 }

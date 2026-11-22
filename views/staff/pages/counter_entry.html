@@ -41,6 +41,7 @@
     <h2 class="admin-form-section-title">Menu</h2>
     {% for category in categories %}
     <h3 class="register-category">{{ category.name }}</h3>
+    <div class="table-scroll" tabindex="0">
     <table class="admin-table">
       <tbody>
         {% for item in category.items %}
@@ -52,24 +53,45 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
     {% endfor %}
   </section>
-  <section class="register-cart">
+  <section class="register-cart" id="current-order" tabindex="-1">
     <h2 class="admin-form-section-title">Current order</h2>
     {% if cart_empty %}
     <p class="admin-empty">Nothing added yet.</p>
     {% else %}
+    <div class="table-scroll" tabindex="0">
     <table class="admin-table">
       <tbody>
         {% for line in lines %}
-        <tr>
+        <tr{% if line.just_added %} class="just-added"{% endif %}>
           <td>{{ line.name }}{% if let Some(opts) = line.options_text %}<br><span class="register-line-sub">{{ opts }}</span>{% endif %}{% if let Some(note) = line.note %}<br><span class="register-line-sub">{{ note }}</span>{% endif %}</td>
           <td>×{{ line.quantity }}</td>
           <td>{{ line.line_total_text }}</td>
+          <td>
+            {% if !session_frozen %}
+            <form method="post" action="/admin/counter-entry/line" class="admin-inline-form">
+              <input type="hidden" name="mode" value="{{ mode }}">
+              {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+              <input type="hidden" name="line_id" value="{{ line.id }}">
+              <input type="number" name="quantity" value="{{ line.quantity }}" min="0" max="20" aria-label="Quantity">
+              <button type="submit" class="secondary-button">Update</button>
+            </form>
+            <form method="post" action="/admin/counter-entry/line" class="admin-inline-form">
+              <input type="hidden" name="mode" value="{{ mode }}">
+              {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+              <input type="hidden" name="line_id" value="{{ line.id }}">
+              <input type="hidden" name="quantity" value="0">
+              <button type="submit" class="secondary-button">Remove</button>
+            </form>
+            {% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
+    </div>
     {% for row in tax_rows %}
     <p class="register-tax-row">{{ row.0 }} items: {{ row.1 }} (incl. tax {{ row.2 }})</p>
     {% endfor %}

@@ -35,6 +35,9 @@ pub struct LabelForm {
     pub form_ticket: String,
     /// New label for the table.
     pub label: String,
+    /// The list page the row was on, so the redirect
+    /// returns there (RP-17).
+    pub page: Option<i64>,
 }
 
 /// What a successful creation hands back: the new table's ID
@@ -145,8 +148,12 @@ pub async fn rename_table(
 }
 
 /// Regenerates one table's token: every previously printed QR
-/// for the table stops working. Returns the one-time ordering
-/// URL for the new token.
+/// for the table stops working. Phones already bound under
+/// the old token are evicted at their next request (RP-06 —
+/// their stored fingerprint no longer matches); the table's
+/// open session, its orders and its bill are untouched, and
+/// a scan of the new QR rejoins the same sitting. Returns
+/// the one-time ordering URL for the new token.
 pub async fn regenerate_token(pool: &PgPool, id: i64, staff_id: i64) -> Result<String, AppError> {
     if table_repository::find_table(pool, id).await?.is_none() {
         return Err(AppError::NotFound);

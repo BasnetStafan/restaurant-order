@@ -2,12 +2,13 @@
 {% block title %}Tables{% endblock %}
 {% block content %}
 <h1 class="admin-h1">Dining Tables</h1>
-<p class="admin-note">Each table has one ordering URL, printed as the QR code on the table. The URL is shown exactly once when a table is created or its token is regenerated — the server keeps only a hash of it.</p>
-{% if let Some(url) = flash_url %}
+<p class="admin-note">Each table has one ordering URL, printed as the QR code on the table. The URL is shown once when a table is created or its token is regenerated — on this page until you open its printable QR sheet — and the server keeps only a hash of it.</p>
+{% if let Some(flash) = flash %}
 <div class="admin-flash">
-  <p><strong>Ordering URL (shown once — print it for the QR code now):</strong></p>
-  <p><code>{{ url }}</code></p>
-  <p>It works on this server's address. It will not be shown again; regenerating the token replaces it.</p>
+  <p><strong>Ordering URL for {{ flash.label }} (shown once — print it for the QR code now):</strong></p>
+  <p><code>{{ flash.url }}</code></p>
+  <p class="qr-inline">{{ flash.qr_svg|safe }}</p>
+  <p><a href="/admin/tables/qr">Open the printable QR sheet</a> — opening it ends this one-time display. It works on this server's address. It will not be shown again after that; regenerating the token replaces it.</p>
 </div>
 {% endif %}
 {% if let Some(message) = page_error %}
@@ -29,6 +30,7 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No tables yet.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
     <tr><th>Label</th><th>Status</th><th>Updated (JST)</th><th>Rename</th><th>Token</th><th>Activation</th></tr>
@@ -42,12 +44,14 @@
       <td>
         <form method="post" action="/admin/tables/{{ row.id }}/rename" class="admin-inline-form">
           <input type="hidden" name="form_ticket" value="{{ row.form_ticket }}">
+          <input type="hidden" name="page" value="{{ current_page }}">
           <input type="text" name="label" value="{{ row.rename_value }}">
           <button type="submit" class="secondary-button">Rename</button>
         </form>
       </td>
       <td>
         <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form" onsubmit="return confirm('Regenerate the token for {{ row.label }}? Every printed QR for this table stops working.')">
+          <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">Regenerate token</button>
         </form>
       </td>
@@ -55,11 +59,13 @@
         {% if row.is_active %}
         <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form" onsubmit="return confirm('Deactivate {{ row.label }}? Its QR code stops working and the table cannot take orders until it is reactivated.')">
           <input type="hidden" name="active" value="false">
+          <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">Deactivate</button>
         </form>
         {% else %}
         <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form">
           <input type="hidden" name="active" value="true">
+          <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">Activate</button>
         </form>
         {% endif %}
@@ -68,5 +74,13 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
+{% endif %}
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">Next →</a>{% endif %}
+</nav>
 {% endif %}
 {% endblock %}

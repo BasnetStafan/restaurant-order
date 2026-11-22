@@ -7,7 +7,8 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::cms::{ContentPage, Notice, ShopProfile};
 
-const PROFILE_COLUMNS: &str = "shop_name, phone, address, opening_hours, updated_at";
+const PROFILE_COLUMNS: &str =
+    "shop_name, phone, address, opening_hours, invoice_registration_number, updated_at";
 const NOTICE_COLUMNS: &str = "id, title, body, title_en, body_en, is_published, \
     display_order, created_at, updated_at";
 const PAGE_COLUMNS: &str = "id, slug, title, title_en, body, body_en, is_published, \
@@ -37,6 +38,7 @@ pub async fn get_profile(pool: &PgPool) -> Result<ShopProfile, AppError> {
         phone: String::new(),
         address: String::new(),
         opening_hours: String::new(),
+        invoice_registration_number: String::new(),
         updated_at: chrono::Utc::now(),
     }))
 }
@@ -51,6 +53,8 @@ pub struct ProfileValues {
     pub address: String,
     /// Opening-hours text, as displayed.
     pub opening_hours: String,
+    /// Invoice registration number (RP-14).
+    pub invoice_registration_number: String,
 }
 
 /// Saves the shop profile.
@@ -64,13 +68,15 @@ pub async fn update_profile(
     // with `expected`, the stamp rides the WHERE.
     let rows = sqlx::query(
         "UPDATE shop_profile SET shop_name = $1, phone = $2, address = $3, \
-         opening_hours = $4, updated_by = $5 WHERE id = 1 \
-         AND ($6::timestamptz IS NULL OR updated_at = $6)",
+         opening_hours = $4, invoice_registration_number = $5, updated_by = $6 \
+         WHERE id = 1 \
+         AND ($7::timestamptz IS NULL OR updated_at = $7)",
     )
     .bind(&values.shop_name)
     .bind(&values.phone)
     .bind(&values.address)
     .bind(&values.opening_hours)
+    .bind(&values.invoice_registration_number)
     .bind(updated_by)
     .bind(expected)
     .execute(pool)

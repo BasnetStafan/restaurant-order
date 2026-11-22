@@ -19,7 +19,8 @@ use crate::session::CurrentStaff;
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
 use crate::views::staff::orders::{
-    FailedPrintRow, OpenCallView, PaymentAlertRow, StaffOrderRowView, StaffOrdersTemplate,
+    FailedPrintRow, InFlightPrintRow, OpenCallView, PaymentAlertRow, StaffOrderRowView,
+    StaffOrdersTemplate,
 };
 
 /// Query of the orders page: the filters.
@@ -258,6 +259,15 @@ pub async fn list(
             time_text: jst_text(row.created_at),
             next: next_status(&row.kind, &row.status),
             can_cancel: can_cancel(&row.status),
+            payment_label: match (row.kind.as_str(), row.payment_method.as_deref()) {
+                ("takeout", Some("komoju")) => Some("Prepaid".to_string()),
+                ("takeout", Some("pickup")) => Some("Pay at pickup".to_string()),
+                _ => None,
+            },
+            payment_class: match row.payment_method.as_deref() {
+                Some("komoju") => "status-public",
+                _ => "",
+            },
             failed_jobs,
         });
     }
@@ -278,6 +288,25 @@ pub async fn list(
             })
             .collect(),
         Err(e) => return super::server_error("failed print jobs load failed", &e),
+    };
+
+    let inflight_print_jobs = match print_job_repository::list_in_flight(&pool, 20).await {
+        Ok(jobs) => jobs
+            .into_iter()
+            .map(|job| InFlightPrintRow {
+                id: job.id,
+                target: job.target,
+                kind: job.kind,
+                order_text: job
+                    .order_id
+                    .map(|id| format!("#{id}"))
+                    .unwrap_or_else(|| "-".to_string()),
+                status: job.status,
+                attempts: job.attempts,
+                queued_text: jst_text(job.created_at),
+            })
+            .collect(),
+        Err(e) => return super::server_error("in-flight print jobs load failed", &e),
     };
 
     let payment_alerts = match payment_alert_repository::list_open(&pool, 20).await {
@@ -365,6 +394,7 @@ pub async fn list(
         pager,
         payment_alerts,
         failed_print_jobs,
+        inflight_print_jobs,
         open_calls,
     })
 }
@@ -492,49 +522,63 @@ pub async fn cancel(
             &ret,
         );
     }
-    // M6: an order on a frozen bill is not cancellable —
-    // the customer has already been shown the total, and
-    // the freeze promises it cannot move. Staff unlock the
-    // bill first (which clears the freeze), then cancel.
-    // A closed bill is final for the same reason.
-    if let Some(session_id) = order.table_session_id {
-        let session = match table_session_repository::find_by_id(&pool, session_id).await {
-            Ok(session) => session,
-            Err(e) => return super::server_error("session load failed", &e),
-        };
-        if let Some(session) = session {
-            match session.status.as_str() {
-                "bill_requested" => {
-                    return back(
-                        Some(format!(
-                            "Order #{id} is on a frozen bill; unlock the bill before cancelling it."
-                        )),
-                        &ret,
-                    );
-                }
-                "closed" => {
-                    return back(
-                        Some(format!(
-                            "Order #{id} is on a closed bill and can no longer be cancelled."
-                        )),
-                        &ret,
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
+    // The cancellation ticket's destinations, read from
+    // the order's job history before the transaction (the
+    // history never changes, so the read is safe here).
+    let ticket_targets = match print_job_repository::list_for_order(&pool, id).await {
+        Ok(jobs) => crate::services::print_service::cancellation_targets(&jobs),
+        Err(e) => return super::server_error("cancellation ticket load failed", &e),
+    };
     // The order and its live payments die in ONE transaction
     // (M1): a pending prepay payment must not outlive its
     // order, or a capture landing later would take money for
     // an order that will never be fulfilled. The prepay
     // sweeper performs the same pairing when IT cancels.
+    //
+    // S3-09: the M6 frozen-bill check happens INSIDE this
+    // transaction, under the session row's lock. It used to
+    // be read before the transaction began, so a bill
+    // requested in the gap (the customer asks for the bill
+    // while the cancel is in flight) was frozen around an
+    // order that then cancelled out from under it. And the
+    // cancellation kitchen ticket is queued inside the
+    // same transaction: queued after the commit, a failed
+    // insert silently lost the kitchen's only notice.
+    enum CancelOutcome {
+        Moved,
+        Frozen,
+        Closed,
+        AlreadyMoved,
+    }
     let cancelled = async {
         let mut tx = pool.begin().await?;
         // Payments before the order row: the same lock
         // order the capture path takes, so a racing capture
         // and cancel serialise instead of deadlocking.
         payment_repository::fail_pending_for_order_in_tx(&mut tx, id).await?;
+        // M6, checked in-transaction (S3-09): an order on a
+        // frozen bill is not cancellable — the customer has
+        // already been shown the total, and the freeze
+        // promises it cannot move. Staff unlock the bill
+        // first (which clears the freeze), then cancel. A
+        // closed bill is final for the same reason. The
+        // refusal rolls everything back, payments included.
+        if let Some(session_id) = order.table_session_id
+            && let Some(session) =
+                table_session_repository::find_by_id_in_tx(&mut tx, session_id).await?
+        {
+            match session.status.as_str() {
+                "bill_requested" => {
+                    tx.rollback().await?;
+                    return Ok(CancelOutcome::Frozen);
+                }
+                "closed" => {
+                    tx.rollback().await?;
+                    return Ok(CancelOutcome::Closed);
+                }
+                _ => {}
+            }
+        }
         // Conditional on the status read above (M9): a
         // racing advance wins and this cancel is refused,
         // the transaction rolling back uncommitted.
@@ -546,15 +590,42 @@ pub async fn cancel(
             Some(staff.id),
         )
         .await?;
-        if moved {
-            tx.commit().await?;
+        if !moved {
+            tx.rollback().await?;
+            return Ok(CancelOutcome::AlreadyMoved);
         }
-        Ok::<bool, AppError>(moved)
+        // Tell the kitchen on paper too, in the same
+        // transaction: a cancellation ticket job for every
+        // target the order originally printed to.
+        crate::services::print_service::queue_cancellation_tickets_in_tx(
+            &mut tx,
+            id,
+            &ticket_targets,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<CancelOutcome, AppError>(CancelOutcome::Moved)
     }
     .await;
     match cancelled {
-        Ok(true) => {}
-        Ok(false) => {
+        Ok(CancelOutcome::Moved) => {}
+        Ok(CancelOutcome::Frozen) => {
+            return back(
+                Some(format!(
+                    "Order #{id} is on a frozen bill; unlock the bill before cancelling it."
+                )),
+                &ret,
+            );
+        }
+        Ok(CancelOutcome::Closed) => {
+            return back(
+                Some(format!(
+                    "Order #{id} is on a closed bill and can no longer be cancelled."
+                )),
+                &ret,
+            );
+        }
+        Ok(CancelOutcome::AlreadyMoved) => {
             return back(
                 Some(format!(
                     "Order #{id} has already moved from {}; reload the board.",
@@ -574,11 +645,6 @@ pub async fn cancel(
         Some(reason),
     )
     .await;
-    // Tell the kitchen on paper too: a cancellation ticket job
-    // for every target the order originally printed to.
-    if let Err(e) = crate::services::print_service::queue_cancellation_tickets(&pool, id).await {
-        tracing::warn!("cancellation ticket queue failed for order {id}: {e}");
-    }
     back(None, &ret)
 }
 

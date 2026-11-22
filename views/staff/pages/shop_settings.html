@@ -2,7 +2,7 @@
 {% block title %}Shop Profile{% endblock %}
 {% block content %}
 <h1 class="admin-h1">Shop Profile</h1>
-<p class="admin-note">The shop's name and contact details as customers see them, in the footer of every customer page. Saving takes effect the next time a page is displayed. The name printed on receipts is set separately, in the server configuration — it does not come from here. Everything is shown exactly as typed (HTML tags are not interpreted).</p>
+<p class="admin-note">The shop's name and contact details as customers see them, in the footer of every customer page. Saving takes effect the next time a page is displayed. The address and phone also print on receipts, under the shop name. Everything is shown exactly as typed (HTML tags are not interpreted).</p>
 {% include "staff/parts/saved_flash.html" %}
 {% if let Some(message) = stale_message %}
 <p class="admin-flash">{{ message }}</p>
@@ -30,6 +30,11 @@
       <textarea name="opening_hours" rows="2">{{ opening_hours }}</textarea>
       <span class="admin-field-help">For example: 11:00–22:00 (last order 21:30), closed Tuesdays.</span>
       {% for e in errors %}{% if e.field == "opening_hours" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>Invoice registration number <span class="badge-optional">Optional</span>
+      <input type="text" name="invoice_registration_number" value="{{ invoice_registration_number }}" maxlength="14" placeholder="T1234567890123">
+      <span class="admin-field-help">The qualified-invoice (適格請求書) registration number: T followed by 13 digits. Printed on receipts when set; leave blank if the shop is not a registered issuer.</span>
+      {% for e in errors %}{% if e.field == "invoice_registration_number" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <div class="admin-form-actions">

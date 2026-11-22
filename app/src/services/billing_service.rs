@@ -575,6 +575,7 @@ pub async fn render_receipt_job(
                 name: line.item.name.clone(),
                 quantity: line.item.quantity,
                 line_total_yen: line.item.line_total_yen,
+                tax_rate: line.item.tax_rate,
                 options: line
                     .options
                     .iter()
@@ -603,6 +604,15 @@ pub async fn render_receipt_job(
         .filter(|p| p.status == "captured")
         .filter_map(|p| p.change_yen)
         .sum();
+    // What the customer handed over (RP-14): the sum of
+    // the captured payments' tendered amounts; the
+    // receipt prints it as お預かり ahead of the change.
+    let tendered: i64 = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == "captured")
+        .filter_map(|p| p.tendered_yen)
+        .sum();
     let kick = bill
         .payments
         .iter()
@@ -613,6 +623,30 @@ pub async fn render_receipt_job(
     // a printer's second fetch can be minutes apart.
     let time = crate::views::jst_text(job.created_at);
     let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
+    // The receipt's shop block (RP-14): the profile's
+    // address, phone and invoice registration number
+    // ride along when set. A profile read failure
+    // degrades to the bare name (the display name above
+    // already fell back the same way) — paper must not
+    // fail for a CMS read.
+    let profile = crate::repositories::cms_repository::get_profile(pool)
+        .await
+        .ok();
+    let shop = crate::escpos::ReceiptShop {
+        name: shop_name,
+        address: profile
+            .as_ref()
+            .map(|p| p.address.clone())
+            .unwrap_or_default(),
+        phone: profile
+            .as_ref()
+            .map(|p| p.phone.clone())
+            .unwrap_or_default(),
+        invoice_number: profile
+            .as_ref()
+            .map(|p| p.invoice_registration_number.clone())
+            .unwrap_or_default(),
+    };
     // The counter station's configured format picks
     // the command set; the receipt layout is shared
     // (see escpos::TicketBuilder).
@@ -620,30 +654,77 @@ pub async fn render_receipt_job(
         crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_receipt::<
             crate::starprnt::StarTicket,
         >(
-            &shop_name,
+            &shop,
             &place,
             &time,
             &lines,
             &bill.tax_rows,
             bill.total,
             &payment_rows,
+            tendered,
             change,
             kick,
         )),
         crate::config::PrinterFormat::EscPos => {
             Ok(crate::escpos::render_receipt::<crate::escpos::Ticket>(
-                &shop_name,
+                &shop,
                 &place,
                 &time,
                 &lines,
                 &bill.tax_rows,
                 bill.total,
                 &payment_rows,
+                tendered,
                 change,
                 kick,
             ))
         }
     }
+}
+
+/// Re-checks stale pending payments against KOMOJU
+/// before the fail passes run (S3-07). The webhook
+/// handler ledgers an event BEFORE processing it, so a
+/// crash between the ledger write and the capture's
+/// commit leaves money the provider took but this app
+/// never applied — and the provider's redelivery is then
+/// acked as a duplicate of the ledgered event, so the
+/// capture would never land. A pending payment old
+/// enough to be swept is re-fetched once here: if the
+/// money was in fact captured, the capture is applied
+/// (and the fail passes below then skip the row, their
+/// status predicates no longer matching); if it was not,
+/// the sweep proceeds exactly as before. The population
+/// mirrors the two fail passes': dine-in pendings on
+/// non-closed sessions, and pendings of takeout orders
+/// still awaiting payment.
+pub async fn recheck_stale_pendings(pool: &PgPool) -> Result<u64, AppError> {
+    let stale: Vec<i64> = sqlx::query_scalar(
+        "SELECT p.id FROM payments p
+          WHERE p.status = 'pending'
+            AND p.komoju_session_id IS NOT NULL
+            AND p.created_at < now() - interval '30 minutes'
+            AND (
+              EXISTS (SELECT 1 FROM table_sessions s
+                       WHERE s.id = p.table_session_id AND s.status <> 'closed')
+              OR EXISTS (SELECT 1 FROM orders o
+                          WHERE o.id = p.order_id AND o.kind = 'takeout'
+                            AND o.status = 'awaiting_payment')
+            )",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut applied = 0u64;
+    for payment_id in stale {
+        match recheck_payment(pool, payment_id).await {
+            Ok(CaptureOutcome::Captured) => applied += 1,
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!("stale pending re-check failed for payment {payment_id}: {e}");
+            }
+        }
+    }
+    Ok(applied)
 }
 
 /// Cancels takeout prepay orders abandoned for over 30
@@ -691,17 +772,64 @@ pub async fn cancel_stale_prepay(pool: &PgPool) -> Result<u64, AppError> {
     Ok(cancelled)
 }
 
-/// The sweeper loop: every five minutes, abandoned prepay
-/// orders are cancelled. Runs until the process ends.
-pub async fn run_sweeper(pool: PgPool) {
+/// Fails dine-in phone payments abandoned for over 30
+/// minutes (RP-05, deciding billing OPEN-2): the same
+/// lifetime and failure shape as the takeout prepay
+/// sweep. A pending dine-in payment reserves its amount
+/// against the frozen bill (M3), so an abandoned hosted
+/// page would otherwise block the counter from ever
+/// settling that table; failing the row releases the
+/// reservation. The session itself is untouched — the
+/// bill stays frozen and collectable. A capture in
+/// flight holds the payment row's lock, and the status
+/// predicate is re-evaluated against the locked row, so
+/// a payment captured in the same moment is never
+/// failed underneath its capture.
+pub async fn fail_stale_dine_in_pendings(pool: &PgPool) -> Result<u64, AppError> {
+    let affected = sqlx::query(
+        "UPDATE payments p SET status = 'failed'
+          FROM table_sessions s
+         WHERE p.table_session_id = s.id
+           AND p.status = 'pending'
+           AND s.status <> 'closed'
+           AND p.created_at < now() - interval '30 minutes'",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+/// The sweeper loop: every five minutes, stale pendings
+/// are first re-checked against KOMOJU (S3-07), then
+/// abandoned prepay orders are cancelled and stale
+/// dine-in pending payments are failed. The shutdown watch ends the loop
+/// after the pass in flight (RP-12), the same way the
+/// server's other supervised tasks consume it, so a stop
+/// no longer pays the supervisor's drain-abort timeout.
+pub async fn run_sweeper(pool: PgPool, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     loop {
+        match recheck_stale_pendings(&pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("sweeper applied {n} ledgered capture(s) on re-check"),
+            Err(e) => tracing::error!("stale pending re-check pass failed: {e}"),
+        }
         match cancel_stale_prepay(&pool).await {
             Ok(0) => {}
             Ok(n) => tracing::info!("prepay sweeper cancelled {n} abandoned order(s)"),
             Err(e) => tracing::error!("prepay sweeper pass failed: {e}"),
         }
-        tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+        match fail_stale_dine_in_pendings(&pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("sweeper failed {n} stale dine-in pending payment(s)"),
+            Err(e) => tracing::error!("dine-in pending sweep failed: {e}"),
+        }
+        tokio::select! {
+            () = tokio::time::sleep(std::time::Duration::from_secs(300)) => {}
+            _ = shutdown.changed() => break,
+        }
     }
+    tracing::info!("prepay sweeper stopped");
 }
 
 /// True when the error is a Postgres unique violation
@@ -719,6 +847,17 @@ fn is_unique_violation(error: &AppError) -> bool {
 /// external order number, and returns the hosted page URL to
 /// redirect the customer to. Return/cancel URLs are built on
 /// the configured public base URL.
+/// Whether a fetched KOMOJU session can still take the
+/// customer's payment (S3-08): it carries a hosted URL
+/// and its status is not a known-closed spelling.
+fn session_reusable(state: &crate::komoju::SessionState) -> bool {
+    state.session_url.is_some()
+        && !matches!(
+            state.status.as_str(),
+            "expired" | "cancelled" | "canceled" | "failed"
+        )
+}
+
 pub async fn start_komoju_payment(
     pool: &PgPool,
     table_session_id: Option<i64>,
@@ -768,6 +907,17 @@ pub async fn start_komoju_payment(
             None => None,
         },
     };
+    // S3-08: when the reused pending already has a hosted
+    // session that is still live at KOMOJU, the customer
+    // goes back to THAT session (its URL is returned
+    // below) instead of a second live session being minted
+    // for the same payment — two live sessions for one
+    // payment invite a double payment the reconciliation
+    // then has to unwind. A session that has closed
+    // (expired/cancelled/failed), one without a URL, or a
+    // fetch that fails falls through to minting a fresh
+    // session, exactly as before.
+    let mut reused_session_url: Option<String> = None;
     let payment_id = match existing {
         Some(payment) => {
             tracing::info!(
@@ -775,6 +925,26 @@ pub async fn start_komoju_payment(
                 order_id,
                 "reusing the live pending payment for a repeated payment start"
             );
+            if let Some(session_id) = payment.komoju_session_id.as_deref() {
+                match client.fetch_session(session_id).await {
+                    Ok(state) if session_reusable(&state) => {
+                        reused_session_url = state.session_url;
+                    }
+                    Ok(state) => {
+                        tracing::info!(
+                            payment_id = payment.id,
+                            status = %state.status,
+                            "the pending payment's hosted session is not reusable; minting a fresh one"
+                        );
+                    }
+                    Err(message) => {
+                        tracing::warn!(
+                            "KOMOJU session fetch failed for payment {}: {message}; minting a fresh session",
+                            payment.id
+                        );
+                    }
+                }
+            }
             payment.id
         }
         None => {
@@ -807,6 +977,9 @@ pub async fn start_komoju_payment(
             }
         }
     };
+    if let Some(url) = reused_session_url {
+        return Ok(url);
+    }
     let base = crate::config::CONFIG.public_base_url.trim_end_matches('/');
     let return_url = format!("{base}{return_path}?payment={payment_id}");
     let cancel_url = format!("{base}{cancel_path}");

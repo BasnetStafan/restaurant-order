@@ -298,4 +298,35 @@ spost $JK "/admin/counter-entry/discard" "/admin/counter-entry?mode=dine_in&tabl
 LINES6B=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID6")
 [ "$LINES6B" = "0" ] && ok "CE-15 after unlock, discard empties the cart" || ng "CE-15 discard after unlock (lines=$LINES6B)"
 
+
+echo "== CE-16: per-line quantity edit and remove (RP-10)"
+grant with
+create_table $JA "CE16-$RUN" >/dev/null
+TID7=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE16-$RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID7" -o /dev/null
+SID7=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID7 AND status = 'open' ORDER BY id DESC LIMIT 1")
+spost $JK "/admin/counter-entry/item/$IA/add" "/admin/counter-entry/item/$IA?mode=dine_in&table_id=$TID7" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" --data-urlencode "quantity=1" >/dev/null
+spost $JK "/admin/counter-entry/item/$IB/add" "/admin/counter-entry/item/$IB?mode=dine_in&table_id=$TID7" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" --data-urlencode "quantity=1" >/dev/null
+LINEA=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SID7 AND item_id = $IA ORDER BY id DESC LIMIT 1")
+LINEB=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SID7 AND item_id = $IB ORDER BY id DESC LIMIT 1")
+spost $JK "/admin/counter-entry/line" "/admin/counter-entry?mode=dine_in&table_id=$TID7" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" --data-urlencode "line_id=$LINEA" --data-urlencode "quantity=3" >/dev/null
+QA=$(db1 "SELECT quantity FROM cart_lines WHERE id = $LINEA")
+spost $JK "/admin/counter-entry/line" "/admin/counter-entry?mode=dine_in&table_id=$TID7" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" --data-urlencode "line_id=$LINEB" --data-urlencode "quantity=0" >/dev/null
+NB=$(db1 "SELECT count(*) FROM cart_lines WHERE id = $LINEB")
+NA=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID7")
+if [ "$QA" = "3" ] && [ "$NB" = "0" ] && [ "$NA" = "1" ]; then
+  ok "CE-16 quantity edit applies and remove deletes only its line"
+else ng "CE-16 line edit (qty=$QA removed_rows=$NB lines_left=$NA)"; fi
+reg_place_dinein $TID7
+OID7=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID7 ORDER BY id DESC LIMIT 1")
+ITEMS7=$(db1 "SELECT count(*) FROM order_items WHERE order_id = $OID7")
+QTY7=$(db1 "SELECT quantity FROM order_items WHERE order_id = $OID7 AND item_id = $IA")
+if [ "$ITEMS7" = "1" ] && [ "$QTY7" = "3" ]; then
+  ok "CE-16 placement contains exactly the edited lines"
+else ng "CE-16 placement lines (items=$ITEMS7 qty=$QTY7)"; fi
+
 result

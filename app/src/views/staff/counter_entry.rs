@@ -30,6 +30,8 @@ pub struct RegisterCategory {
 
 /// One cart line on the register.
 pub struct RegisterLine {
+    /// Cart line ID (the line-edit forms' target).
+    pub id: i64,
     /// Item name snapshot (current master name).
     pub name: String,
     /// The chosen options as "Group: Value" text, when
@@ -41,6 +43,9 @@ pub struct RegisterLine {
     pub quantity: i32,
     /// Formatted line total.
     pub line_total_text: String,
+    /// Whether this is the line just added (F-6): the
+    /// register highlights it on return.
+    pub just_added: bool,
 }
 
 /// The register page (/admin/counter-entry).

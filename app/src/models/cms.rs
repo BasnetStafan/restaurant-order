@@ -20,6 +20,10 @@ pub struct ShopProfile {
     pub address: String,
     /// Opening-hours text, as displayed.
     pub opening_hours: String,
+    /// Invoice registration number (T + 13 digits) of a
+    /// qualified-invoice issuer; empty when the shop is
+    /// not registered (RP-14). Printed on receipts.
+    pub invoice_registration_number: String,
     /// Last update time, maintained by the shared trigger.
     pub updated_at: DateTime<Utc>,
 }

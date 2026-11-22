@@ -17,6 +17,36 @@
 use crate::models::ordering::OrderWithItems;
 use crate::pricing::display_price;
 
+/// Encodes one ticket line to Shift_JIS bytes.
+///
+/// A character Shift_JIS cannot represent is replaced
+/// with `・` before encoding: encoding_rs's own fallback
+/// for an unmappable character is the ASCII numeric
+/// character reference (`&#1234;`), which a printer
+/// prints as that literal text — a name carrying an
+/// emoji or a non-Japanese character used to reach the
+/// paper as `&#…;` (Batch 3b, platform P3). Characters
+/// Shift_JIS can represent encode exactly as before, so
+/// existing tickets stay byte-identical.
+pub(crate) fn encode_ticket_text(text: &str) -> Vec<u8> {
+    let (encoded, _, had_errors) = encoding_rs::SHIFT_JIS.encode(text);
+    if !had_errors {
+        return encoded.into_owned();
+    }
+    let mut out = Vec::with_capacity(encoded.len());
+    for ch in text.chars() {
+        let mut buf = [0u8; 4];
+        let piece = ch.encode_utf8(&mut buf);
+        let (piece_bytes, _, piece_errors) = encoding_rs::SHIFT_JIS.encode(piece);
+        if piece_errors {
+            out.extend_from_slice(&[0x81, 0x45]); // ・ in Shift_JIS
+        } else {
+            out.extend_from_slice(&piece_bytes);
+        }
+    }
+    out
+}
+
 /// The primitive operations one ticket is built from.
 /// Each printer family implements this trait with its
 /// own command set; the layout functions below use only
@@ -71,8 +101,7 @@ impl TicketBuilder for Ticket {
     }
 
     fn line(&mut self, text: &str) -> &mut Self {
-        let (encoded, _, _) = encoding_rs::SHIFT_JIS.encode(text);
-        self.bytes.extend_from_slice(&encoded);
+        self.bytes.extend_from_slice(&encode_ticket_text(text));
         self.bytes.push(0x0A);
         self
     }
@@ -189,6 +218,31 @@ fn receipt_row(label: &str, amount_yen: i64) -> String {
     format!("{}{}{}", label, " ".repeat(pad.max(1)), amount)
 }
 
+/// The shop block at the head of a receipt (RP-14):
+/// the name always prints; the address, phone and
+/// invoice registration number print only when the
+/// shop profile carries them, so an unconfigured
+/// shop's receipt is byte-identical to the layout
+/// before they were added.
+pub struct ReceiptShop {
+    /// Display name of the shop.
+    pub name: String,
+    /// Street address, as displayed; empty prints
+    /// nothing. May span lines (the profile field is a
+    /// textarea); each non-blank line prints.
+    pub address: String,
+    /// Contact phone, as displayed; empty prints
+    /// nothing.
+    pub phone: String,
+    /// Invoice registration number (T + 13 digits);
+    /// empty prints nothing.
+    pub invoice_number: String,
+}
+
+/// The reduced (8%) tax rate: its lines carry the
+/// conventional ※ marker (RP-14).
+const REDUCED_TAX_RATE: i32 = 8;
+
 /// Renders a customer receipt (Session 5): itemised lines
 /// with prices, the per-rate tax breakdown, the payment
 /// lines, and change. `tax_rows` carries (rate, class
@@ -196,30 +250,52 @@ fn receipt_row(label: &str, amount_yen: i64) -> String {
 /// with the configured rounding, applied once per class.
 #[allow(clippy::too_many_arguments)]
 pub fn render_receipt<T: TicketBuilder>(
-    shop_name: &str,
+    shop: &ReceiptShop,
     place_label: &str,
     time_text: &str,
     lines: &[ReceiptLine],
     tax_rows: &[(i32, i64, i64)],
     total_yen: i64,
     payment_rows: &[(String, i64)],
+    tendered_yen: i64,
     change_yen: i64,
     kick_drawer: bool,
 ) -> Vec<u8> {
     let mut ticket = T::new();
-    ticket.align(1).line(shop_name).line("領収書").align(0);
+    ticket.align(1).line(&shop.name);
+    for part in shop.address.lines() {
+        let part = part.trim();
+        if !part.is_empty() {
+            ticket.line(part);
+        }
+    }
+    if !shop.phone.is_empty() {
+        ticket.line(&shop.phone);
+    }
+    if !shop.invoice_number.is_empty() {
+        ticket.line(&format!("登録番号 {}", shop.invoice_number));
+    }
+    ticket.line("領収書").align(0);
     ticket.rule();
     ticket.line(place_label);
     ticket.line(time_text);
     ticket.rule();
     for line in lines {
-        ticket.line(&format!("{} ×{}", line.name, line.quantity));
+        let marker = if line.tax_rate == REDUCED_TAX_RATE {
+            " ※"
+        } else {
+            ""
+        };
+        ticket.line(&format!("{} ×{}{}", line.name, line.quantity, marker));
         for option in &line.options {
             ticket.line(&format!("  {}: {}", option.0, option.1));
         }
         ticket.line(&receipt_row("", line.line_total_yen));
     }
     ticket.rule();
+    if lines.iter().any(|line| line.tax_rate == REDUCED_TAX_RATE) {
+        ticket.line("※は軽減税率対象です");
+    }
     for (rate, subtotal, tax) in tax_rows {
         ticket.line(&receipt_row(&format!("{rate}%対象"), *subtotal));
         ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
@@ -230,6 +306,9 @@ pub fn render_receipt<T: TicketBuilder>(
         .bold(false);
     for (label, amount) in payment_rows {
         ticket.line(&receipt_row(label, *amount));
+    }
+    if tendered_yen > 0 {
+        ticket.line(&receipt_row("お預かり", tendered_yen));
     }
     if change_yen > 0 {
         ticket.line(&receipt_row("お釣り", change_yen));
@@ -252,6 +331,9 @@ pub struct ReceiptLine {
     pub line_total_yen: i64,
     /// (Group, value) option pairs.
     pub options: Vec<(String, String)>,
+    /// The line's tax class (percent): an 8% line
+    /// carries the ※ reduced-rate marker (RP-14).
+    pub tax_rate: i32,
 }
 
 #[cfg(test)]
@@ -344,6 +426,18 @@ pub(crate) mod test_support {
     }
 
     /// The receipt lines matching `sample_order`'s items.
+    /// The bare shop block: a name and nothing else —
+    /// the pre-RP-14 profile shape, whose receipts must
+    /// stay byte-identical.
+    pub(crate) fn sample_receipt_shop() -> super::ReceiptShop {
+        super::ReceiptShop {
+            name: "レストラン".to_string(),
+            address: String::new(),
+            phone: String::new(),
+            invoice_number: String::new(),
+        }
+    }
+
     pub(crate) fn sample_receipt_lines() -> Vec<ReceiptLine> {
         vec![
             ReceiptLine {
@@ -351,12 +445,14 @@ pub(crate) mod test_support {
                 quantity: 1,
                 line_total_yen: 600,
                 options: Vec::new(),
+                tax_rate: 10,
             },
             ReceiptLine {
                 name: "ウーロン茶".to_string(),
                 quantity: 2,
                 line_total_yen: 500,
                 options: vec![("サイズ".to_string(), "大盛り".to_string())],
+                tax_rate: 10,
             },
         ]
     }
@@ -365,15 +461,34 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{
-        contains, padded_row, push_line, sample_order, sample_receipt_lines, sjis,
+        contains, padded_row, push_line, sample_order, sample_receipt_lines, sample_receipt_shop,
+        sjis,
     };
-    use super::{Ticket, render_kitchen_ticket, render_receipt};
+    use super::{Ticket, encode_ticket_text, render_kitchen_ticket, render_receipt};
 
     /// Byte-stability pin: the trait refactor must not
     /// change one byte of what Epson stations receive.
     /// The expected stream is written out from the
     /// ESC/POS command set and the shared layout, not
     /// captured from the program's own output.
+    #[test]
+    fn unmappable_characters_become_a_placeholder_not_an_entity() {
+        // Mappable text encodes exactly as the raw
+        // encoder does (the byte pins above keep passing).
+        assert_eq!(
+            encode_ticket_text("カレー定食"),
+            encoding_rs::SHIFT_JIS.encode("カレー定食").0.into_owned()
+        );
+        // An unmappable character (an emoji, a Devanagari
+        // letter) becomes ・ (0x81 0x45) — never the
+        // literal &#…; text encoding_rs would emit.
+        let out = encode_ticket_text("カレー🍜");
+        assert!(!out.windows(2).any(|w| w == b"&#"));
+        assert!(out.windows(2).any(|w| w == [0x81, 0x45]));
+        let out = encode_ticket_text("क");
+        assert_eq!(out, vec![0x81, 0x45]);
+    }
+
     #[test]
     fn escpos_kitchen_ticket_bytes_are_pinned() {
         let order = sample_order();
@@ -437,13 +552,14 @@ mod tests {
     #[test]
     fn escpos_receipt_bytes_are_pinned() {
         let bytes = render_receipt::<Ticket>(
-            "レストラン",
+            &sample_receipt_shop(),
             "T-3",
             "2026/11/20 21:00",
             &sample_receipt_lines(),
             &[(10, 1100, 100)],
             1100,
             &[("現金".to_string(), 1100)],
+            0,
             0,
             true,
         );
@@ -468,6 +584,88 @@ mod tests {
         push_line(&mut expected, &padded_row("合計", 31, "￥1,100"));
         expected.extend([0x1B, 0x45, 0x00]);
         push_line(&mut expected, &padded_row("現金", 31, "￥1,100"));
+        push_line(&mut expected, &"-".repeat(42));
+        expected.extend([0x1B, 0x61, 0x01]);
+        push_line(&mut expected, "ありがとうございました");
+        expected.extend([0x1B, 0x61, 0x00]);
+        expected.extend([0x1B, 0x70, 0x00, 0x3C, 0x78]);
+        expected.extend([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
+        assert_eq!(bytes, expected);
+    }
+
+    /// The complete receipt (RP-14), pinned byte for
+    /// byte from the layout rules: the profile's address,
+    /// phone and registration number in the header; the
+    /// 8% line's ※ marker with its footnote; お預かり
+    /// ahead of お釣り. Padding is hand-computed for the
+    /// 42-column rows (label width + spaces + amount
+    /// width = 42): ￥108/￥600/￥708/￥292 are 5 wide,
+    /// ￥1,000 is 7; 8%対象 is 6, 10%対象 7, 合計/現金 4,
+    /// お預かり 8, お釣り 6.
+    #[test]
+    fn escpos_receipt_full_profile_bytes_are_pinned() {
+        let shop = super::ReceiptShop {
+            name: "レストラン".to_string(),
+            address: "東京都小金井市1-2-3".to_string(),
+            phone: "042-000-0000".to_string(),
+            invoice_number: "T1234567890123".to_string(),
+        };
+        let lines = vec![
+            super::ReceiptLine {
+                name: "パン".to_string(),
+                quantity: 1,
+                line_total_yen: 108,
+                options: Vec::new(),
+                tax_rate: 8,
+            },
+            super::ReceiptLine {
+                name: "唐揚げ定食".to_string(),
+                quantity: 1,
+                line_total_yen: 600,
+                options: Vec::new(),
+                tax_rate: 10,
+            },
+        ];
+        let bytes = render_receipt::<Ticket>(
+            &shop,
+            "T-3",
+            "2026/11/20 21:00",
+            &lines,
+            &[(8, 108, 8), (10, 600, 54)],
+            708,
+            &[("現金".to_string(), 708)],
+            1000,
+            292,
+            true,
+        );
+        let mut expected: Vec<u8> = vec![0x1B, 0x40, 0x1C, 0x26];
+        expected.extend([0x1B, 0x61, 0x01]);
+        push_line(&mut expected, "レストラン");
+        push_line(&mut expected, "東京都小金井市1-2-3");
+        push_line(&mut expected, "042-000-0000");
+        push_line(&mut expected, "登録番号 T1234567890123");
+        push_line(&mut expected, "領収書");
+        expected.extend([0x1B, 0x61, 0x00]);
+        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "T-3");
+        push_line(&mut expected, "2026/11/20 21:00");
+        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "パン ×1 ※");
+        push_line(&mut expected, &padded_row("", 37, "￥108"));
+        push_line(&mut expected, "唐揚げ定食 ×1");
+        push_line(&mut expected, &padded_row("", 37, "￥600"));
+        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "※は軽減税率対象です");
+        push_line(&mut expected, &padded_row("8%対象", 31, "￥108"));
+        push_line(&mut expected, "  (内消費税 ￥8)");
+        push_line(&mut expected, &padded_row("10%対象", 30, "￥600"));
+        push_line(&mut expected, "  (内消費税 ￥54)");
+        expected.extend([0x1B, 0x45, 0x01]);
+        push_line(&mut expected, &padded_row("合計", 33, "￥708"));
+        expected.extend([0x1B, 0x45, 0x00]);
+        push_line(&mut expected, &padded_row("現金", 33, "￥708"));
+        push_line(&mut expected, &padded_row("お預かり", 27, "￥1,000"));
+        push_line(&mut expected, &padded_row("お釣り", 31, "￥292"));
         push_line(&mut expected, &"-".repeat(42));
         expected.extend([0x1B, 0x61, 0x01]);
         push_line(&mut expected, "ありがとうございました");

@@ -1,7 +1,7 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}Orders{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Today's Orders</h1>
+<h1 class="admin-h1" data-board-refresh="30">Today's Orders</h1>
 <p class="admin-note">The floor board for today: advance each order as the kitchen works it, and answer table calls from here. Cancelled orders stay on the board, marked.</p>
 {% if let Some(message) = page_error %}
 <p class="form-error">{{ message }}</p>
@@ -11,6 +11,7 @@
 <section class="admin-section">
   <h2 class="admin-h2">Payment problems</h2>
   <p class="admin-note">A card capture arrived that could not be applied, so no money was taken for it here. The provider may still be holding the customer's money: open the payment in the KOMOJU dashboard, refund it there if the money was taken, then mark the alert resolved.</p>
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead><tr><th>Alert</th><th>Payment</th><th>Problem</th><th>Detail</th><th>Since</th><th></th></tr></thead>
     <tbody>
@@ -30,12 +31,14 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endif %}
 
 {% if !failed_print_jobs.is_empty() %}
 <section class="admin-section">
   <h2 class="admin-h2">Printing problems</h2>
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead><tr><th>Job</th><th>Target</th><th>Kind</th><th>Order</th><th>Attempts</th><th>Last error</th><th></th></tr></thead>
     <tbody>
@@ -56,12 +59,39 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
+</section>
+{% endif %}
+
+{% if !inflight_print_jobs.is_empty() %}
+<section class="admin-section">
+  <h2 class="admin-h2">In-flight print jobs</h2>
+  <p class="admin-note">Paper queued or claimed but not yet confirmed printed. A job that stays here is stuck — check the printer for that station.</p>
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead><tr><th>Job</th><th>Target</th><th>Kind</th><th>Order</th><th>Status</th><th>Attempts</th><th>Queued (JST)</th></tr></thead>
+    <tbody>
+      {% for job in inflight_print_jobs %}
+      <tr>
+        <td>#{{ job.id }}</td>
+        <td>{{ job.target }}</td>
+        <td>{{ job.kind }}</td>
+        <td>{{ job.order_text }}</td>
+        <td>{{ job.status }}</td>
+        <td class="num">{{ job.attempts }}</td>
+        <td>{{ job.queued_text }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
 </section>
 {% endif %}
 
 {% if !open_calls.is_empty() %}
 <section class="admin-section">
   <h2 class="admin-h2">Staff calls</h2>
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead><tr><th>Table</th><th>Called at</th><th></th></tr></thead>
     <tbody>
@@ -78,6 +108,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endif %}
 
@@ -109,9 +140,10 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No orders match.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
-    <tr><th>Order</th><th>Time (JST)</th><th>Kind</th><th>Place</th><th>Status</th><th>Total</th><th>Print</th><th>Advance</th><th>Cancel</th></tr>
+    <tr><th>Order</th><th>Time (JST)</th><th>Kind</th><th>Place</th><th>Status</th><th>Total</th><th>Payment</th><th>Print</th><th>Advance</th><th>Cancel</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
@@ -122,6 +154,7 @@
       <td>{{ row.place_label }}</td>
       <td><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span>{% if let Some(label) = row.entered_by_label %}<br><span class="admin-badge agent">{{ label }}</span>{% endif %}</td>
       <td class="num">{{ row.total_text }}</td>
+      <td>{% if let Some(label) = row.payment_label %}<span class="admin-badge {{ row.payment_class }}">{{ label }}</span>{% else %}-{% endif %}</td>
       <td>
         {% if row.failed_jobs.is_empty() %}-{% else %}
         <span class="admin-badge">print failed</span>
@@ -152,6 +185,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">

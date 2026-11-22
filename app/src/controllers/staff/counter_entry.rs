@@ -33,6 +33,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use super::urlencoding_component;
 use crate::controllers::render;
 use crate::error::AppError;
 use crate::messages::{
@@ -116,6 +117,9 @@ pub struct ContextQuery {
     pub msg: Option<String>,
     /// The just-placed order's ID (the success line).
     pub placed: Option<i64>,
+    /// The cart line just added (F-6): the register
+    /// returns to the cart with this line highlighted.
+    pub added: Option<i64>,
     /// The just-placed takeout pickup number.
     pub pickup: Option<String>,
     /// The takeout customer's stated name, carried back
@@ -290,6 +294,7 @@ pub async fn home(
         lines: lines
             .iter()
             .map(|line| RegisterLine {
+                id: line.line.id,
                 name: line.line.item_name.clone(),
                 options_text: if line.options.is_empty() {
                     None
@@ -305,6 +310,7 @@ pub async fn home(
                 note: line.line.note.clone(),
                 quantity: line.line.quantity,
                 line_total_text: display_price(line.line_total_yen()),
+                just_added: query.added == Some(line.line.id),
             })
             .collect(),
         cart_empty: lines.is_empty(),
@@ -351,22 +357,6 @@ fn takeout_retry_href(msg: &str, name: &str, phone: &str) -> String {
         urlencoding_component(name),
         urlencoding_component(phone)
     )
-}
-
-/// Percent-encodes one query value (the notice texts
-/// carry spaces and punctuation; alphanumerics and the
-/// unreserved marks pass through).
-fn urlencoding_component(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }
 
 /// GET /admin/counter-entry/item/{id} — one item's
@@ -493,7 +483,42 @@ pub async fn add(
         .collect();
     let note = form.get("note").map(String::as_str);
     match ordering_service::add_to_cart(&pool, &owner, item_id, quantity, note, &chosen).await {
-        Ok(()) => Redirect::to(&home_href(mode, table_id, None, None, None)).into_response(),
+        Ok(()) => {
+            // The add either merged into the line carrying
+            // the same (item, note, options) triple or
+            // created it, so re-listing the cart and
+            // matching that triple finds exactly the line
+            // the cashier just touched. The redirect lands
+            // on the cart (`#current-order`) with it marked;
+            // if the lookup fails, the plain register return
+            // still happens (the marker is a nicety, never
+            // the flow).
+            let note_norm = note.map(str::trim).filter(|n| !n.is_empty());
+            let chosen_set: std::collections::BTreeSet<i64> = chosen.iter().copied().collect();
+            let added_line = cart_repository::list_lines(&pool, &owner)
+                .await
+                .ok()
+                .and_then(|lines| {
+                    lines
+                        .iter()
+                        .find(|line| {
+                            line.line.item_id == item_id
+                                && line.line.note.as_deref() == note_norm
+                                && line
+                                    .options
+                                    .iter()
+                                    .map(|o| o.option_value_id)
+                                    .collect::<std::collections::BTreeSet<_>>()
+                                    == chosen_set
+                        })
+                        .map(|line| line.line.id)
+                });
+            let mut href = home_href(mode, table_id, None, None, None);
+            if let Some(line_id) = added_line {
+                href.push_str(&format!("&added={line_id}#current-order"));
+            }
+            Redirect::to(&href).into_response()
+        }
         Err(AppError::Conflict(message)) => Redirect::to(&home_href(
             mode,
             table_id,
@@ -647,6 +672,84 @@ pub async fn place(
         ))
         .into_response(),
         Err(e) => super::server_error("counter entry placement failed", &e),
+    }
+}
+
+/// The register's line-edit form (RP-10): one cart
+/// line's new quantity; 0 removes the line.
+#[derive(Debug, Deserialize)]
+pub struct LineForm {
+    /// "dine_in" or "takeout".
+    pub mode: String,
+    /// The dine-in table (dine-in mode).
+    pub table_id: Option<i64>,
+    /// The cart line to change.
+    pub line_id: i64,
+    /// The new quantity (0 removes the line).
+    pub quantity: i32,
+}
+
+/// POST /admin/counter-entry/line — changes one working
+/// cart line's quantity, or removes the line at
+/// quantity 0 (RP-10). The write is the customer cart's
+/// own: `cart_repository::set_quantity` under the owner
+/// predicate, with the shared 20 cap — the same rule
+/// the phone's /cart/line applies. A frozen dine-in
+/// session refuses, exactly like Discard (CR-23): the
+/// cart is shared with the customer's phone behind a
+/// requested bill.
+pub async fn update_line(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<LineForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let mode = if form.mode == "takeout" {
+        "takeout"
+    } else {
+        "dine_in"
+    };
+    let (owner, session) = match resolve_owner(&pool, staff.id, mode, form.table_id).await {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some("Choose a table first."),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(AppError::Conflict(message)) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some(&staff_message(&message)),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
+    if let Some(session) = &session
+        && session.status != "open"
+    {
+        return Redirect::to(&home_href(
+            mode,
+            form.table_id,
+            Some(&staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE)),
+            None,
+            None,
+        ))
+        .into_response();
+    }
+    match cart_repository::set_quantity(&pool, &owner, form.line_id, form.quantity).await {
+        Ok(()) => Redirect::to(&home_href(mode, form.table_id, None, None, None)).into_response(),
+        Err(e) => super::server_error("register line update failed", &e),
     }
 }
 

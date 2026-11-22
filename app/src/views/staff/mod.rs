@@ -6,6 +6,7 @@
 //! the page's own struct.
 
 pub mod accounts;
+pub mod audit;
 pub mod auth;
 pub mod billing;
 pub mod categories;

@@ -29,6 +29,13 @@ pub struct StaffOrderRowView {
     pub next: Option<(String, String)>,
     /// Whether a cancel action is offered.
     pub can_cancel: bool,
+    /// Takeout payment state (RP-08): "Prepaid" for a
+    /// KOMOJU order, "Pay at pickup" for a pickup order;
+    /// None for dine-in rows, which carry no badge.
+    pub payment_label: Option<String>,
+    /// Badge modifier for the payment label (the settled
+    /// state wears the public/delivered tint).
+    pub payment_class: &'static str,
     /// Failed print jobs attached to this order (Session 3):
     /// shown as a warning badge with a reprint button.
     pub failed_jobs: Vec<i64>,
@@ -71,6 +78,9 @@ pub struct StaffOrdersTemplate {
     /// Failed print jobs across all orders (Session 3): the
     /// floor's printing alert.
     pub failed_print_jobs: Vec<FailedPrintRow>,
+    /// In-flight print jobs (pending/claimed, Batch 3b):
+    /// paper the floor is still waiting on.
+    pub inflight_print_jobs: Vec<InFlightPrintRow>,
     /// Open staff calls from tables (the call-staff alert),
     /// rendered in the same alert pattern as print failures.
     pub open_calls: Vec<OpenCallView>,
@@ -104,6 +114,25 @@ pub struct OpenCallView {
 }
 
 /// One failed print job row in the floor alert.
+/// One in-flight print job on the orders board (Batch
+/// 3b): paper queued or claimed but not yet confirmed.
+pub struct InFlightPrintRow {
+    /// Job ID.
+    pub id: i64,
+    /// Where the paper is going.
+    pub target: String,
+    /// What kind of paper.
+    pub kind: String,
+    /// The order it belongs to (text, may be "-").
+    pub order_text: String,
+    /// "pending" or "claimed".
+    pub status: String,
+    /// Attempts so far.
+    pub attempts: i32,
+    /// When the job was queued, as JST wall-clock text.
+    pub queued_text: String,
+}
+
 pub struct FailedPrintRow {
     /// Job ID (reprint form target).
     pub id: i64,

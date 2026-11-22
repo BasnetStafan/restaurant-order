@@ -43,6 +43,10 @@ pub struct ShopProfileForm {
     pub address: String,
     /// Opening-hours text, as displayed.
     pub opening_hours: String,
+    /// Invoice registration number, as typed (RP-14);
+    /// blank when the shop is not a registered issuer.
+    #[serde(default)]
+    pub invoice_registration_number: String,
 }
 
 /// The notice edit form. Text inputs always submit; the
@@ -183,6 +187,7 @@ pub async fn save_profile(
             &form.opening_hours,
             MAX_PROFILE_TEXT_CHARS,
         ),
+        invoice_registration_number: invoice_number(&mut errors, &form.invoice_registration_number),
     };
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
@@ -193,6 +198,27 @@ pub async fn save_profile(
         return Err(crate::services::form_ticket_service::stale_conflict());
     }
     Ok(())
+}
+
+/// The invoice registration number (RP-14): blank
+/// stays blank; a typed value must be the legal shape
+/// — T followed by 13 digits — because it prints
+/// verbatim on a legal document.
+fn invoice_number(errors: &mut Vec<FieldError>, raw: &str) -> String {
+    let value = raw.trim();
+    if value.is_empty() {
+        return String::new();
+    }
+    let valid = value.len() == 14
+        && value.starts_with('T')
+        && value[1..].chars().all(|c| c.is_ascii_digit());
+    if !valid {
+        errors.push(FieldError::new(
+            "invoice_registration_number",
+            "Enter the registration number as T followed by 13 digits, or leave it blank.",
+        ));
+    }
+    value.to_string()
 }
 
 /// Validates a notice form into storable values.
