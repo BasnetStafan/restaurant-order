@@ -19,6 +19,12 @@ pub struct InfoPageTemplate {
     pub title: String,
     /// Body paragraphs (language-resolved, JA fallback).
     pub paragraphs: Vec<String>,
+    /// The back link's target (C-08): the dine-in menu
+    /// when the phone holds a table binding, the takeout
+    /// menu otherwise - the front the visitor is using.
+    pub back_href: String,
+    /// The back link's label, matching back_href's front.
+    pub back_label: String,
     /// Footer data (shop profile + published page links).
     pub chrome: CustomerChrome,
 }

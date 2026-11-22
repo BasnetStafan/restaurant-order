@@ -9,6 +9,7 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No categories yet.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
     <tr><th>Name</th><th>English name</th><th>Order</th><th>Status</th><th>Updated (JST)</th><th></th></tr>
@@ -26,5 +27,6 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 {% endblock %}

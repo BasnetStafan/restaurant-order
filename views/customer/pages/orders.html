@@ -1,13 +1,22 @@
 {% extends "customer/layouts/dinein.html" %}
 {% block title %}{{ t.orders_history }}{% endblock %}
 {% block content %}
-<h1>{{ t.current_orders }}</h1>
+<h1 data-page-refresh="30">{{ t.current_orders }}</h1>
 {% if let Some(id) = placed_id %}
 <p class="form-notice">{{ t.order_placed_title }}（{{ t.order_number }}: {{ id }}）</p>
 {% endif %}
 {% if let Some(notice) = reorder_notice %}
 <p class="form-notice">{{ notice }}</p>
 {% endif %}
+<div class="table-actions">
+  {% if call_active %}
+  <span class="call-staff-active">{{ t.call_staff_waiting }}</span>
+  {% else %}
+  <form method="post" action="/call-staff">
+    <button type="submit" class="secondary-button call-staff-button">{{ t.call_staff }}</button>
+  </form>
+  {% endif %}
+</div>
 {% if rounds.is_empty() %}
 <p>{{ t.no_orders }}</p>
 {% else %}

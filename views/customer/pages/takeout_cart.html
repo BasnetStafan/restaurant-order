@@ -6,7 +6,7 @@
 <p class="form-error">{{ message }}</p>
 {% endif %}
 {% if lines.is_empty() %}
-<p>{{ t.cart_empty }}</p>
+<p class="empty-state">{{ t.cart_empty }}</p>
 <p><a href="/takeout">{{ t.view_menu }}</a></p>
 {% else %}
 <ul class="cart-lines">

@@ -30,6 +30,8 @@ pub struct ShopSettingsTemplate {
     pub address: String,
     /// Opening-hours field value.
     pub opening_hours: String,
+    /// Invoice registration number field value (RP-14).
+    pub invoice_registration_number: String,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
     /// The one-time form ticket the edit form carries

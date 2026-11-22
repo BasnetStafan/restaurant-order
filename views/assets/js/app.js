@@ -280,11 +280,11 @@ document.addEventListener("DOMContentLoaded", function () {
         toast.setAttribute("role", "status");
         var text = document.createElement("span");
         text.className = "toast-text";
-        text.textContent = "通信に失敗しました。時間をおいて再度お試しください。";
+        text.textContent = region.dataset.errorMessage || "通信に失敗しました。時間をおいて再度お試しください。";
         var close = document.createElement("button");
         close.type = "button";
         close.className = "toast-close";
-        close.setAttribute("aria-label", "閉じる");
+        close.setAttribute("aria-label", region.dataset.closeLabel || "閉じる");
         close.textContent = "×";
         toast.appendChild(text);
         toast.appendChild(close);
@@ -295,13 +295,64 @@ document.addEventListener("DOMContentLoaded", function () {
     document.addEventListener("htmx:responseError", showErrorToast);
     document.addEventListener("htmx:sendError", showErrorToast);
 
+// Language toggle return path (C-05): the layouts render a
+// hidden "next" field in each language form; fill it with the
+// page the customer is actually on so switching language keeps
+// their place. The server validates the value against the
+// front's own pages and falls back to the front's menu, so a
+// crafted value can never bounce the customer off-site.
+document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll("[data-lang-next]").forEach(function (input) {
+        input.value = location.pathname;
+    });
+});
 
-
-
-
-
-
-
-
-
-
+// Customer page auto-refresh (C-10, workbook DI-29 / TO-21):
+// pages that opt in with data-page-refresh (the interval, in
+// seconds) reload themselves on that interval so a customer
+// sees order progress without tapping reload — under the same
+// discipline as the staff orders board (RP-09): only while
+// the tab is visible, never while a form submission is in
+// flight (the multiple-click guard's submitting mark), and
+// never while focus sits inside a form control. One rule is
+// stricter here: once the customer has typed or changed
+// anything in any form on the page, refresh defers for the
+// rest of this page view — a half-typed bill request is never
+// lost to a reload. The takeout status page carries
+// data-refresh-resubmit instead: its result exists only as a
+// POST response, so the refresh re-runs the lookup form.
+(function () {
+    var marker = document.querySelector("[data-page-refresh]");
+    if (!marker) {
+        return;
+    }
+    var seconds = parseInt(marker.getAttribute("data-page-refresh"), 10) || 30;
+    var interacted = false;
+    document.addEventListener("input", function () {
+        interacted = true;
+    });
+    document.addEventListener("change", function () {
+        interacted = true;
+    });
+    setInterval(function () {
+        if (document.hidden || interacted) {
+            return;
+        }
+        if (document.querySelector("form[data-submitting='1']")) {
+            return;
+        }
+        var active = document.activeElement;
+        if (active && active.closest && active.closest("form") &&
+            /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) {
+            return;
+        }
+        if (marker.hasAttribute("data-refresh-resubmit")) {
+            var form = document.querySelector("form[data-status-lookup]");
+            if (form) {
+                form.requestSubmit();
+            }
+            return;
+        }
+        window.location.reload();
+    }, seconds * 1000);
+})();

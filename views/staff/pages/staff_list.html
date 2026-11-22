@@ -9,6 +9,7 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No staff accounts.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
     <tr><th>Name</th><th>Email</th><th>Status</th><th>Permissions</th><th>Last login (JST)</th><th></th></tr>
@@ -26,5 +27,6 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 {% endblock %}

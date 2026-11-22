@@ -153,5 +153,24 @@ curl -s -b $JG -c $JG -o /dev/null -X POST $BASE/admin/content/shop \
 [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action IN ('shop_profile.update','notice.create','notice.update','notice.delete','content_page.create','content_page.update','content_page.delete') AND created_at > now() - interval '30 minutes'")" -ge 3 ] \
   && ok "C-15 content actions are audited" || ng "C-15 content actions are audited"
 
+
+echo "== C-17: the invoice registration number field (RP-14)"
+spost $JA /admin/content/shop /admin/content/shop \
+  --data-urlencode "shop_name=T1 Bistro $RUN" --data-urlencode "phone=03-1111-2222" \
+  --data-urlencode "address=x" --data-urlencode "opening_hours=x" \
+  --data-urlencode "invoice_registration_number=T1234567890123" >/dev/null
+[ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")" = "T1234567890123" ] \
+  && ok "C-17 a valid registration number is stored" || ng "C-17 registration number stored"
+curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_shop17.html
+grep -q 'value="T1234567890123"' /tmp/t1_cms_shop17.html \
+  && ok "C-17 the stored number is shown on the profile form" || ng "C-17 form shows the stored number"
+spost $JA /admin/content/shop /admin/content/shop \
+  --data-urlencode "shop_name=T1 Bistro $RUN" --data-urlencode "phone=03-1111-2222" \
+  --data-urlencode "address=x" --data-urlencode "opening_hours=x" \
+  --data-urlencode "invoice_registration_number=T123" >/dev/null
+if [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")" = "T1234567890123" ] && grep -q "T followed by 13 digits" /tmp/t1_cms_sresp.html; then
+  ok "C-17 a malformed registration number is refused with a field error"
+else ng "C-17 malformed number refused"; fi
+
 result
 [ "$FAIL" = "0" ]

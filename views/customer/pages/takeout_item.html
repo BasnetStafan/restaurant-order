@@ -14,7 +14,7 @@
 <p class="form-error">{{ message }}</p>
 {% endif %}
 <p class="detail-price">{{ price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-<p class="tax-lines">{{ tax_note }} ・ {{ t.tax_included }} {{ t.tax_approx }}{{ tax_amount_text }}</p>
+<p class="tax-lines">{% if !tax_note.is_empty() %}{{ tax_note }} ・ {% endif %}{{ t.tax_included }} {{ t.tax_approx }}{{ tax_amount_text }}</p>
 {% if !description.is_empty() %}
 <p class="item-description">{{ description }}</p>
 {% endif %}
@@ -36,9 +36,9 @@
   <div class="qty-row">
     <span class="qty-label">{{ t.quantity }}</span>
     <div class="qty-stepper">
-      <button type="button" class="qty-step-btn" data-step="-1" aria-label="-">−</button>
+      <button type="button" class="qty-step-btn" data-step="-1" aria-label="{{ t.decrease_quantity }}">−</button>
       <input class="qty-input" type="number" name="quantity" value="{{ quantity_value }}" min="1" max="20" inputmode="numeric" aria-label="{{ t.quantity }}">
-      <button type="button" class="qty-step-btn" data-step="1" aria-label="+">+</button>
+      <button type="button" class="qty-step-btn" data-step="1" aria-label="{{ t.increase_quantity }}">+</button>
     </div>
   </div>
   <label>{{ t.note_label }}

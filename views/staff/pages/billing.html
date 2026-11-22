@@ -9,6 +9,7 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No sessions to bill.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
     <tr><th>Session</th><th>Table</th><th>State</th><th>Total</th><th>Paid</th><th>Remaining</th><th></th></tr>
@@ -27,6 +28,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">

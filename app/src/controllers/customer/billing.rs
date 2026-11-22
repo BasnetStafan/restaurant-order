@@ -15,7 +15,8 @@ use sqlx::PgPool;
 use tower_sessions::Session;
 
 use crate::controllers::customer::{
-    customer_chrome, error_page, is_en, set_flash_message, take_flash_message,
+    binding_token_current, customer_chrome, error_response_chrome, is_en, set_flash_message,
+    take_flash_message,
 };
 use crate::controllers::render;
 use crate::customer_text::{status_label, texts};
@@ -52,6 +53,17 @@ async fn bill_context(pool: &PgPool, session: &Session) -> Option<BillContext> {
         .await
         .ok()
         .flatten()?;
+    // The token and active checks DO apply here (RP-06):
+    // the binding is the phone's only credential, so a
+    // regenerated token or a deactivated table ends even
+    // the completion view. Only the closed-session refusal
+    // is waived, per this page's contract above.
+    if !table.is_active {
+        return None;
+    }
+    if !binding_token_current(pool, session, table.id).await {
+        return None;
+    }
     Some(BillContext {
         table_label: table.label,
         session_id: table_session.id,
@@ -82,10 +94,13 @@ async fn bill_redirect(session: &Session, message: &str) -> Response {
 /// GET /bill.
 pub async fn bill_page(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(
+        return error_response_chrome(
+            &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
             is_en(&session).await,
-        );
+            axum::http::StatusCode::OK,
+        )
+        .await;
     };
     let message = take_flash_message(&session).await;
     render_bill(&pool, &session, &ctx, message).await
@@ -233,10 +248,13 @@ async fn render_bill(
 /// counter payment as usual, which closes the session.
 pub async fn pay_at_register(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(
+        return error_response_chrome(
+            &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
             is_en(&session).await,
-        );
+            axum::http::StatusCode::OK,
+        )
+        .await;
     };
     if ctx.status != "bill_requested" {
         return Redirect::to("/bill").into_response();
@@ -261,10 +279,13 @@ pub async fn pay_at_register(State(pool): State<PgPool>, session: Session) -> Re
 /// POST /bill/request — the freeze.
 pub async fn request_bill(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(
+        return error_response_chrome(
+            &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
             is_en(&session).await,
-        );
+            axum::http::StatusCode::OK,
+        )
+        .await;
     };
     match billing_service::request_bill(&pool, ctx.session_id).await {
         Ok(()) => Redirect::to("/bill").into_response(),
@@ -288,10 +309,13 @@ pub async fn pay(
     Form(form): Form<PayForm>,
 ) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(
+        return error_response_chrome(
+            &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
             is_en(&session).await,
-        );
+            axum::http::StatusCode::OK,
+        )
+        .await;
     };
     if ctx.status != "bill_requested" {
         return Redirect::to("/bill").into_response();
@@ -341,10 +365,13 @@ pub async fn pay_return(
     Query(query): Query<ReturnQuery>,
 ) -> Response {
     let Some(ctx) = bill_context(&pool, &session).await else {
-        return error_page(
+        return error_response_chrome(
+            &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
             is_en(&session).await,
-        );
+            axum::http::StatusCode::OK,
+        )
+        .await;
     };
     let Some(payment_id) = query.payment else {
         return Redirect::to("/bill").into_response();

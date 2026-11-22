@@ -184,6 +184,15 @@ pub struct UiText {
     pub register_guidance: &'static str,
     /// Bill page register state: staff will settle it note.
     pub register_note: &'static str,
+    /// The htmx failure toast (C-03): a dropped connection
+    /// or an error status on a quick-add.
+    pub connection_error: &'static str,
+    /// Quantity stepper: decrease button label (C-12).
+    pub decrease_quantity: &'static str,
+    /// Quantity stepper: increase button label (C-12).
+    pub increase_quantity: &'static str,
+    /// Refusal page exit: back to the top page (C-07).
+    pub back_to_top: &'static str,
 }
 
 /// Resolves the string set for the session language.
@@ -276,6 +285,10 @@ pub fn texts(en: bool) -> UiText {
             pay_at_register: "Pay at the register",
             register_guidance: "Please pay at the register",
             register_note: "Our staff will settle your bill at the register. You can still pay by phone instead if you prefer.",
+            connection_error: "Connection failed. Please wait a moment and try again.",
+            decrease_quantity: "Decrease quantity",
+            increase_quantity: "Increase quantity",
+            back_to_top: "Back to top",
         }
     } else {
         UiText {
@@ -365,7 +378,27 @@ pub fn texts(en: bool) -> UiText {
             pay_at_register: "レジで支払う",
             register_guidance: "レジでお支払いください",
             register_note: "スタッフがレジでお会計を承ります。スマホでのお支払いに切り替えることもできます。",
+            connection_error: "通信に失敗しました。時間をおいて再度お試しください。",
+            decrease_quantity: "数量を減らす",
+            increase_quantity: "数量を増やす",
+            back_to_top: "トップに戻る",
         }
+    }
+}
+
+/// The tax-class note for an item's rate (C-13): the
+/// class is named only for the rates the shop actually
+/// uses - 8 is the reduced rate, 10 the standard rate.
+/// Any other rate gets NO class note rather than a
+/// guessed one, so a future third class (a 0% / non-taxable
+/// item, say) can never be silently mislabelled as the
+/// standard rate. The included-tax amount beside the note
+/// is computed from the rate itself and stays correct.
+pub fn tax_note(rate: i32, t: &UiText) -> String {
+    match rate {
+        8 => t.tax_note_8.to_string(),
+        10 => t.tax_note_10.to_string(),
+        _ => String::new(),
     }
 }
 

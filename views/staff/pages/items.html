@@ -20,11 +20,15 @@
     </select>
       </span>
   </label>
+  <label>Name search
+    <input type="text" name="q" value="{{ search_value }}" placeholder="Part of the item name (Japanese or English)">
+  </label>
   <button type="submit" class="secondary-button">Filter</button>
 </form>
 {% if rows.is_empty() %}
 <p class="admin-empty">No items found.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
     <tr><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th></th><th></th></tr>
@@ -55,6 +59,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">

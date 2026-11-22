@@ -7,10 +7,10 @@
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
-<script src="/assets/js/htmx.min.js" defer></script>
 <script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="admin-body">
+<a class="skip-link" href="#main-content">Skip to content</a>
 <div class="admin-shell">
     <aside class="admin-sidebar" data-admin-sidebar>
         <a class="admin-brand" href="/admin">RESTAURANT ORDER<span>Admin</span></a>
@@ -20,6 +20,7 @@
         </div>
         <nav class="admin-nav" aria-label="Admin menu">
             <a href="/admin"{% if nav == "dashboard" %} class="active" aria-current="page"{% endif %}>Dashboard</a>
+            <a href="/admin/audit"{% if nav == "audit" %} class="active" aria-current="page"{% endif %}>Audit Log</a>
             <p class="admin-nav-heading">Operations</p>
             <a href="/admin/orders"{% if nav == "orders" %} class="active" aria-current="page"{% endif %}>Orders</a>
             <a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}>Billing</a>
@@ -33,8 +34,10 @@
             <a href="/admin/content/shop"{% if nav == "shop" %} class="active" aria-current="page"{% endif %}>Shop Profile</a>
             <a href="/admin/content/notices"{% if nav == "notices" %} class="active" aria-current="page"{% endif %}>Notices</a>
             <a href="/admin/content/pages"{% if nav == "pages" %} class="active" aria-current="page"{% endif %}>Pages</a>
+          {% if can_settings %}
             <p class="admin-nav-heading">Staff</p>
             <a href="/admin/staff"{% if nav == "staff" %} class="active" aria-current="page"{% endif %}>Staff Accounts</a>
+          {% endif %}
           {% if can_settings %}
             <p class="admin-nav-heading">System</p>
             <a href="/admin/printers"{% if nav == "printers" %} class="active" aria-current="page"{% endif %}>Printers</a>
@@ -50,7 +53,7 @@
         </div>
     </aside>
     <button type="button" class="admin-nav-open" data-nav-toggle hidden>☰ Open menu</button>
-    <main class="admin-main">
+    <main class="admin-main" id="main-content">
         {% block content %}{% endblock %}
     </main>
 </div>

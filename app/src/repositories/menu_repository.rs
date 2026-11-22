@@ -130,15 +130,32 @@ pub async fn count_items(pool: &PgPool) -> Result<i64, AppError> {
 /// to one category.
 /// How many items the staff items list shows under a
 /// category filter (the pager's total).
+/// The LIKE pattern for a name search: the term wrapped
+/// in `%`, with LIKE's own wildcards in the typed text
+/// escaped so a name containing `%` or `_` still matches
+/// literally (F-10). None when there is no search.
+fn name_search_pattern(search: Option<&str>) -> Option<String> {
+    search.map(|term| {
+        let escaped = term
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        format!("%{escaped}%")
+    })
+}
+
 pub async fn count_items_filtered(
     pool: &PgPool,
     category_id: Option<i64>,
+    search: Option<&str>,
 ) -> Result<i64, AppError> {
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM menu_items i
-          WHERE ($1::BIGINT IS NULL OR i.category_id = $1)",
+          WHERE ($1::BIGINT IS NULL OR i.category_id = $1)
+            AND ($2::TEXT IS NULL OR i.name ILIKE $2 OR i.name_en ILIKE $2)",
     )
     .bind(category_id)
+    .bind(name_search_pattern(search))
     .fetch_one(pool)
     .await?;
     Ok(count)
@@ -149,6 +166,7 @@ pub async fn count_items_filtered(
 pub async fn list_items_paged(
     pool: &PgPool,
     category_id: Option<i64>,
+    search: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MenuItemListRow>, AppError> {
@@ -158,10 +176,12 @@ pub async fn list_items_paged(
          i.display_order \
          FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
          WHERE ($1::BIGINT IS NULL OR i.category_id = $1) \
+           AND ($2::TEXT IS NULL OR i.name ILIKE $2 OR i.name_en ILIKE $2) \
          ORDER BY c.display_order, c.id, i.display_order, i.id \
-         LIMIT $2 OFFSET $3",
+         LIMIT $3 OFFSET $4",
     )
     .bind(category_id)
+    .bind(name_search_pattern(search))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)

@@ -12,6 +12,7 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No option groups registered yet.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
     <tr><th>Group</th><th>English name</th><th>Values</th><th>Attached to</th><th>Updated (JST)</th><th></th></tr>
@@ -29,5 +30,6 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 {% endblock %}

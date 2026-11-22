@@ -20,5 +20,6 @@ rule, never echoed from the app.
 | TX-06 | ESC/POS receipt bytes | TX-03 basket, settled | Receipt capture shows 8%対象 ￥500 / （内消費税 ￥37), 10%対象 ￥5,100 / （内消費税 ￥463), 合計 ￥5,600 |
 | TX-07 | StarPRNT receipt bytes | TX-03 basket, counter format starprnt | Same figures in the StarPRNT capture |
 | TX-08 | Frozen bill | TX-03 basket, bill requested | frozen_tax_json stores [[8,500,37],[10,5100,463]]; the frozen customer bill view and staff billing still show ￥37 / ￥463 from the snapshot |
+| TX-09 | An item carries a tax rate that is neither 8 nor 10 (C-13) | No tax-class note is rendered for it on cards or item pages (either front): the class note is derived by matching the item's actual rate (8 = 軽減税率， 10 = 標準税率） and an unlisted rate is never silently labelled as the standard rate. Rates 8 and 10 keep their exact current notes |
 
 Suite: scripts/test_tax.sh.

@@ -122,6 +122,8 @@ else ng "TX-04 item page figure"; fi
 
 echo "== TX-07: StarPRNT receipt bytes (format switched on the setup page)"
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
+ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
+[ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_tx_form.html
 C=$(csrf /tmp/t1_tx_form.html)
 GT=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tx_form.html | head -1 | sed 's/.*value="//;s/"$//')
@@ -146,7 +148,7 @@ spost $JA "/admin/billing/$SID3/pay" "/admin/billing/$SID3" \
   --data-urlencode "method=cash" --data-urlencode "tendered_yen=5600" >/dev/null
 NEWCAP=$(wait_new_cap $BEFORE)
 db "UPDATE printer_settings SET counter_format = NULL WHERE id = 1" >/dev/null
-db "UPDATE staff SET permissions = '{}' WHERE id = $AID" >/dev/null
+db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED' WHERE id = $AID" >/dev/null
 if [ -n "$NEWCAP" ] && grep -q "領収書" "$NEWCAP" \
    && grep -q "内消費税 ￥37" "$NEWCAP" && grep -q "内消費税 ￥463" "$NEWCAP" \
    && grep -q "￥5,600" "$NEWCAP"; then

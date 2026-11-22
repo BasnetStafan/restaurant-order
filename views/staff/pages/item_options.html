@@ -10,6 +10,7 @@
 {% if attached.is_empty() %}
 <p class="admin-empty">No option groups attached to this item yet.</p>
 {% else %}
+<div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
     <tr><th>Group</th><th>English name</th><th>Values</th><th>Display order</th><th></th></tr>
@@ -35,6 +36,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 <section class="admin-form-section">
   <h2 class="admin-form-section-title">Attach a registered group</h2>

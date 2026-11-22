@@ -1,13 +1,13 @@
 {% extends "customer/layouts/base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<main>
+<main id="main-content">
   <article class="info-page">
     <h1>{{ title }}</h1>
     {% for p in paragraphs %}
     <p>{{ p }}</p>
     {% endfor %}
-    <p><a href="/takeout">{% if en %}Back to the takeout menu{% else %}テイクアウトメニューに戻る{% endif %}</a></p>
+    <p><a href="{{ back_href }}">{{ back_label }}</a></p>
   </article>
 </main>
 <footer class="site-footer">

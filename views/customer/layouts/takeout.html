@@ -12,6 +12,7 @@
 <script src="/assets/js/menu.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="customer-body">
+<a class="skip-link" href="#main-content">{% if en %}Skip to content{% else %}メインコンテンツへ移動{% endif %}</a>
 <header class="site-header customer-header">
   <div class="site-header-inner">
     <div class="customer-shop">{{ t.takeout_title }}</div>
@@ -23,17 +24,19 @@
     <div class="lang-toggle">
       <form method="post" action="/takeout/lang">
         <input type="hidden" name="lang" value="ja">
-        <button type="submit" class="lang-button{% if !en %} lang-active{% endif %}">日本語</button>
+        <input type="hidden" name="next" data-lang-next>
+        <button type="submit" class="lang-button{% if !en %} lang-active{% endif %}"{% if !en %} aria-current="true"{% endif %}>日本語</button>
       </form>
       <form method="post" action="/takeout/lang">
         <input type="hidden" name="lang" value="en">
-        <button type="submit" class="lang-button{% if en %} lang-active{% endif %}">English</button>
+        <input type="hidden" name="next" data-lang-next>
+        <button type="submit" class="lang-button{% if en %} lang-active{% endif %}"{% if en %} aria-current="true"{% endif %}>English</button>
       </form>
     </div>
   </div>
 </header>
-<div id="toast-region" class="toast-region" aria-live="polite"></div>
-<main>
+<div id="toast-region" class="toast-region" aria-live="polite" data-error-message="{{ t.connection_error }}" data-close-label="{{ t.close_label }}"></div>
+<main id="main-content">
 {% block content %}{% endblock %}
 </main>
 <footer class="site-footer">

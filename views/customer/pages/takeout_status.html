@@ -1,7 +1,7 @@
 {% extends "customer/layouts/takeout.html" %}
 {% block title %}{{ t.status_title }}{% endblock %}
 {% block content %}
-<h1 class="customer-h1">{{ t.status_title }}</h1>
+<h1 class="customer-h1"{% if found.is_some() %} data-page-refresh="30" data-refresh-resubmit{% endif %}>{{ t.status_title }}</h1>
 {% if let Some(message) = error %}
 <p class="form-error">{{ message }}</p>
 {% endif %}
@@ -18,7 +18,7 @@
   {% endif %}
 </section>
 {% endif %}
-<form method="post" action="/takeout/status" class="customer-form">
+<form method="post" action="/takeout/status" class="customer-form" data-status-lookup>
   <label>{{ t.pickup_number }}
     <input type="text" name="pickup" placeholder="T-001" value="{{ pickup_value }}">
   </label>

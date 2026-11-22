@@ -10,7 +10,7 @@ use axum::response::Response;
 use sqlx::PgPool;
 use tower_sessions::Session;
 
-use super::{customer_chrome, error_response, is_en, pick_text};
+use super::{customer_chrome, error_response_chrome, is_en, pick_text, table_context};
 use crate::controllers::render;
 use crate::messages::{CUSTOMER_PAGE_NOT_FOUND_MESSAGE, CUSTOMER_SERVER_ERROR_MESSAGE};
 use crate::repositories::cms_repository;
@@ -26,19 +26,23 @@ pub async fn info_page(
     let page = match cms_repository::find_published_page_by_slug(&pool, &slug).await {
         Ok(Some(page)) => page,
         Ok(None) => {
-            return error_response(
+            return error_response_chrome(
+                &pool,
                 CUSTOMER_PAGE_NOT_FOUND_MESSAGE.to_string(),
                 en,
                 StatusCode::NOT_FOUND,
-            );
+            )
+            .await;
         }
         Err(error) => {
             tracing::error!("info page load failed: {error}");
-            return error_response(
+            return error_response_chrome(
+                &pool,
                 CUSTOMER_SERVER_ERROR_MESSAGE.to_string(),
                 en,
                 StatusCode::INTERNAL_SERVER_ERROR,
-            );
+            )
+            .await;
         }
     };
     let body = pick_text(&page.body, page.body_en.as_deref(), en);
@@ -48,11 +52,38 @@ pub async fn info_page(
         .filter(|p| !p.is_empty())
         .map(str::to_string)
         .collect();
+    // The back link follows the front the visitor is
+    // actually using (C-08): a phone holding a table
+    // binding is a seated dine-in guest and returns to
+    // the dine-in menu; anyone else returns to takeout.
+    let (back_href, back_label) = if table_context(&pool, &session).await.is_some() {
+        (
+            "/menu".to_string(),
+            if en {
+                "Back to the menu"
+            } else {
+                "メニューに戻る"
+            }
+            .to_string(),
+        )
+    } else {
+        (
+            "/takeout".to_string(),
+            if en {
+                "Back to the takeout menu"
+            } else {
+                "テイクアウトメニューに戻る"
+            }
+            .to_string(),
+        )
+    };
     render(InfoPageTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         title: pick_text(&page.title, page.title_en.as_deref(), en).to_string(),
         paragraphs,
+        back_href,
+        back_label,
         chrome: customer_chrome(&pool, en).await,
     })
 }

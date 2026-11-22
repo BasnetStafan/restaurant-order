@@ -23,6 +23,10 @@ pub struct MenuListItem {
     pub id: i64,
     /// Display name (language-resolved).
     pub name: String,
+    /// The card's search key (C-11): the Japanese and
+    /// English names together, so the menu search finds
+    /// the item by either name in either language mode.
+    pub search_name: String,
     /// Display description (language-resolved, may be empty).
     pub description: String,
     /// Formatted price.
@@ -232,6 +236,9 @@ pub struct OrdersTemplate {
     pub cart_count: i32,
     /// Footer data (shop profile + page links).
     pub chrome: CustomerChrome,
+    /// Whether a staff call is currently open for the
+    /// session (the call block shows its waiting state).
+    pub call_active: bool,
     /// The just-placed order's ID (confirmation banner).
     pub placed_id: Option<i64>,
     /// A reorder outcome notice, when a reorder just ran.
@@ -255,6 +262,10 @@ pub struct TableErrorTemplate {
     pub t: UiText,
     /// The message to show (from messages.rs, localized).
     pub message: String,
+    /// The shop's name, shown above the message (C-07):
+    /// the profile name on refusal paths, the config
+    /// fallback on failure paths.
+    pub shop_name: String,
 }
 
 /// The persistent bottom cart bar (the QR-ordering

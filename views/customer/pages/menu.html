@@ -43,7 +43,7 @@
   <h2>{{ group.name }}</h2>
   <div class="product-grid">
     {% for item in group.items %}
-    <article class="product-card{% if item.sold_out %} is-soldout{% endif %}" data-menu-card data-name="{{ item.name }}">
+    <article class="product-card{% if item.sold_out %} is-soldout{% endif %}" data-menu-card data-name="{{ item.search_name }}">
       <a class="card-photo" href="/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% endif %}</a>
       {% if !item.highlight_label.is_empty() %}
       <div class="badges"><span class="badge promo">{{ item.highlight_label }}</span></div>
@@ -52,7 +52,7 @@
       <div class="card-row">
         <div class="card-price-block">
           <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-          <p class="card-tax-note">{{ item.tax_note }}</p>
+          {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
         </div>
         {% if item.sold_out %}
         <button type="button" class="round-add" disabled aria-label="{{ t.sold_out }}">+</button>

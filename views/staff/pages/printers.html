@@ -16,7 +16,7 @@
   <h2 class="admin-form-section-title">CloudPRNT connection</h2>
   <p class="admin-note">On each Star mC-Print printer's own web page, set the CloudPRNT server URL to:</p>
   <p><code class="printer-url">{{ cloudprnt_url }}</code></p>
-  <p class="admin-note">Use the same user name and credential as below on both printers. The printers poll this URL over HTTPS; the public deployment address replaces this host when the app runs on the VPS.</p>
+  <p class="admin-note">On each printer, enter the user name and credential of that station's own login (in its section below) when one is set, and the shared login otherwise. The printers poll this URL over HTTPS; the public deployment address replaces this host when the app runs on the VPS.</p>
 </section>
 <form method="post" action="/admin/printers" class="admin-form">
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
@@ -51,6 +51,16 @@
       </select>
       {% for e in errors %}{% if e.field == "kitchen_format" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <label>CloudPRNT user name for this station (optional) <span class="admin-field-source">{{ kitchen.auth_state }}</span>
+      <input type="text" name="kitchen_cloudprnt_username" value="{{ kitchen.auth_username }}" autocomplete="off">
+      <span class="admin-field-help">Give this station its own CloudPRNT login and its polls answer to it alone — the other station's credential, and the shared one below, stop working for this station's MAC. Clear the user name to go back to the shared login.</span>
+      {% for e in errors %}{% if e.field == "kitchen_cloudprnt_username" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>CloudPRNT credential for this station
+      <input type="password" name="kitchen_cloudprnt_credential" value="" autocomplete="new-password" placeholder="Leave blank to keep the current one">
+      <span class="admin-field-help">{{ kitchen.auth_credential_state }}. It is never shown back.</span>
+      {% for e in errors %}{% if e.field == "kitchen_cloudprnt_credential" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
   </section>
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ counter.title }}</h2>
@@ -83,9 +93,20 @@
       </select>
       {% for e in errors %}{% if e.field == "counter_format" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <label>CloudPRNT user name for this station (optional) <span class="admin-field-source">{{ counter.auth_state }}</span>
+      <input type="text" name="counter_cloudprnt_username" value="{{ counter.auth_username }}" autocomplete="off">
+      <span class="admin-field-help">Give this station its own CloudPRNT login and its polls answer to it alone — the other station's credential, and the shared one below, stop working for this station's MAC. Clear the user name to go back to the shared login.</span>
+      {% for e in errors %}{% if e.field == "counter_cloudprnt_username" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>CloudPRNT credential for this station
+      <input type="password" name="counter_cloudprnt_credential" value="" autocomplete="new-password" placeholder="Leave blank to keep the current one">
+      <span class="admin-field-help">{{ counter.auth_credential_state }}. It is never shown back.</span>
+      {% for e in errors %}{% if e.field == "counter_cloudprnt_credential" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">CloudPRNT credentials</h2>
+    <h2 class="admin-form-section-title">Shared CloudPRNT credentials</h2>
+    <p class="admin-note">The fallback login: it authenticates any station that has no login of its own. Once both stations have their own, this shared pair authenticates nothing.</p>
     <label>User name <span class="admin-field-source">Currently: {{ username_source }}</span>
       <input type="text" name="cloudprnt_username" value="{{ cloudprnt_username }}" autocomplete="off">
     </label>

@@ -288,10 +288,10 @@ main {
 
 
 .primary-button {
-    background-color: var(--accent);
+    background-color: var(--accent-dark);
     color: var(--surface);
     text-decoration: none;
-    border: 1px solid var(--accent);
+    border: 1px solid var(--accent-dark);
     border-radius: var(--r-md);
     padding: 12px 24px;
     font-size: 15px;
@@ -794,7 +794,7 @@ main {
     }
 
     .customer-nav .nav-link {
-        padding: 8px 10px;
+        padding: 10px;
     }
 }
 
@@ -822,6 +822,7 @@ main {
     font-size: 13px;
     font-weight: 600;
     padding: 6px 12px;
+    min-height: 40px;
     border-radius: var(--r-pill);
     cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease;
@@ -1597,7 +1598,7 @@ a.primary-button {
 .cart-tax-row {
     display: flex;
     gap: 14px;
-    color: var(--muted);
+    color: var(--muted-strong);
     font-size: 13px;
     margin: 2px 0;
 }
@@ -1627,7 +1628,7 @@ a.primary-button {
 .cart-bar-inner {
     max-width: var(--wrap);
     margin: 0 auto;
-    padding: 10px 16px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
     display: flex;
     align-items: center;
     gap: 14px;
@@ -1655,7 +1656,7 @@ a.primary-button {
 }
 
 .customer-body:has(.cart-bar:not([hidden])) {
-    padding-bottom: 76px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Reorder forms on history/status pages. */
@@ -1797,8 +1798,8 @@ a.primary-button {
 }
 
 .round-add {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     flex: 0 0 auto;
     border: none;
     border-radius: 50%;
@@ -1878,4 +1879,38 @@ a.round-add:visited {
     align-items: center;
     gap: 16px;
     margin: 16px 0;
+}
+
+/* Skip link (F-07): visually hidden until keyboard focus
+   lands on it, then a pill in the header's own colours. */
+.skip-link {
+    position: absolute;
+    top: -48px;
+    left: 12px;
+    z-index: 200;
+    background: var(--ink);
+    color: var(--surface);
+    padding: 10px 16px;
+    border-radius: var(--r-pill);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.skip-link:focus {
+    top: 12px;
+}
+
+/* The customer refusal page (C-07): the shop's name above the
+   message and a row of exits, so the page is never a dead end. */
+.error-shop-name {
+    font-weight: 700;
+    font-size: 1.1rem;
+    margin-bottom: 4px;
+}
+
+.error-exits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
 }

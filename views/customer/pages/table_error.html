@@ -1,8 +1,13 @@
 {% extends "customer/layouts/base.html" %}
 {% block title %}{{ t.notice_title }}{% endblock %}
 {% block content %}
-<main>
+<main id="main-content">
   <h1>{{ t.notice_title }}</h1>
+  {% if !shop_name.is_empty() %}<p class="error-shop-name">{{ shop_name }}</p>{% endif %}
   <p>{{ message }}</p>
+  <nav class="error-exits" aria-label="{{ t.notice_title }}">
+    <a class="btn btn-ghost" href="/">{{ t.back_to_top }}</a>
+    <a class="btn btn-primary" href="/takeout">{{ t.landing_takeout_cta }}</a>
+  </nav>
 </main>
 {% endblock %}

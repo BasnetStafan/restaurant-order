@@ -3,6 +3,24 @@
 use askama::Template;
 
 /// One recent-activity row on the dashboard.
+impl AuditRow {
+    /// Builds the row from a stored entry (shared by the
+    /// dashboard's latest-10 and the audit log page, F-8).
+    pub fn from_entry(entry: crate::models::audit::AuditEntry) -> Self {
+        Self {
+            time_text: crate::views::staff::jst_text(entry.created_at),
+            staff_name: entry.staff_name.unwrap_or_else(|| "-".to_string()),
+            action: entry.action,
+            target_text: match (entry.target_type, entry.target_id) {
+                (Some(kind), Some(id)) => format!("{kind} #{id}"),
+                (Some(kind), None) => kind,
+                _ => String::new(),
+            },
+            detail: entry.detail.unwrap_or_default(),
+        }
+    }
+}
+
 pub struct AuditRow {
     /// When it happened, as JST wall-clock text.
     pub time_text: String,

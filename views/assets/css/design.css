@@ -1,8 +1,5 @@
-/* Agentic Store design layer: the modern EC refresh
-   (cards, cart/checkout layouts, detail buy panel).
-   Loaded after style.css so it can refine the base rules. */
 
-/* Theme tokens live in style.css :root (loaded before this file). */
+
 
 /* Product cards: flat bordered tiles, square image, price
    forward. The whole card rule lives in this layer now; the
@@ -58,74 +55,6 @@
     padding-top: 10px;
 }
 
-/* Home sections share one rhythm: 40px above each section
-   and an 18px heading. The agent strip keeps its dark panel
-   design; only its spacing joins the rhythm (in style.css). */
-
-
-/* The feature banner centres its heading, so the shared left
-   bar would sit detached at the section's edge: it keeps the
-   size and weight, without the bar. */
-
-
-/* Shopping agent results: the wrapper is a full-height
-   flex column, so the shared card stretches exactly as
-   it does as a direct grid item on the listing pages —
-   equal heights per row, the cart action pinned to the
-   card's foot — with the explanation note under it. */
-
-
-.agent-pick > .product-card {
-    flex: 1 1 auto;
-}
-
-/* Shopping agent: the explanation note under a result card. */
-
-
-.rating .stars {
-    color: var(--amber);
-    margin-right: 2px;
-}
-
-/* Card ratings sit quiet under the name: smaller and muted,
-   the amber star the only colour. */
-.product-card .rating {
-    font-size: 12px;
-    color: var(--muted);
-    margin: 2px 0 0;
-}
-
-
-/* Checkout step indicator (cart = 1, customer info = 2,
-   payment method = 3, confirm = 4, complete = 5), shared by
-   the checkout flow pages. */
-
-
-.steps li.active {
-    color: var(--ink);
-    font-weight: 700;
-    border-bottom-color: var(--accent);
-}
-
-.steps li.active .step-num,
-.steps li.done .step-num {
-    background-color: var(--accent);
-    color: var(--surface);
-}
-
-.steps li.done {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-}
-
-/* The complete page's own hero already says the order is
-   done; the five-step row above it only repeats that. */
-
-
-/* The remaining page titles join the same scale: every page
-   H1 is 24px (the home hero and the order-complete hero keep
-   their display sizes). */
-
 
 /* Cart page: item cards left, sticky summary right. */
 
@@ -163,11 +92,8 @@
 
 
 .line-qty {
-    color: var(--muted);
+    color: var(--muted-strong);
 }
-
-
-/* Completion page: a real success moment. */
 
 
 /* Product detail: gallery panel + sticky buy card + sections. */
@@ -181,14 +107,14 @@
 
 .tax-note {
     font-size: 13px;
-    color: var(--muted);
+    color: var(--muted-strong);
     font-weight: 400;
 }
 
 
 .card-tax-note {
     font-size: 12px;
-    color: var(--muted);
+    color: var(--muted-strong);
     margin: 2px 0 0;
 }
 
@@ -210,54 +136,6 @@
 .stock-label.out .stock-dot {
     background-color: #B9B2A4;
 }
-
-
-/* Back-in-stock card inside the buy panel: a quiet bordered
-   block under the buybox, in the buy-notes' type scale. */
-
-.lightbox {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.88);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1200;
-}
-.lightbox[hidden] {
-    display: none;
-}
-.lightbox img {
-    max-width: 92vw;
-    max-height: 92vh;
-    object-fit: contain;
-}
-
-
-.receipt {
-    max-width: 44rem;
-    margin: 0 auto;
-    padding: 2rem 1.25rem 3rem;
-    color: #111;
-}
-
-
-@media print {
-    
-    .receipt {
-        padding: 0;
-    }
-}
-
-
-/* The card's controls take the storefront form treatment (the
-   .auth-form / .checkout-form language): themed border and radius,
-   surface background, inherited font — never the browser default. */
-
-
-/* Below-fold detail sections read as one quiet column: the
-   box chrome goes, a hairline plus the heading carries the
-   structure so sections stay clearly separated. */
 
 
 /* The spec table inside the de-boxed section drops its white
@@ -299,15 +177,11 @@
 }
 
 
-/* ===== Design review fixes (D2, D8, D9, D10, D6) ===== */
-
 /* D8: one visible focus for every interactive element. */
 :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
-
-/* D2: the auth pages join the card design language. */
 
 
 /* Footer (the Nudge pattern, adopted at the owner's
@@ -449,11 +323,6 @@
     }
 }
 
-/* The filter form's disclosure summary is phone-only: hidden
-   by default, the 640px block below turns it into the toggle
-   row. On PC the details stays open as the plain inline
-   filter row, so no summary is shown. */
-
 
 /* PC: the filter row reads as one bar — a tinted panel with
    the groups laid out inline (style.css carries the flex). */
@@ -473,14 +342,6 @@
 
     
 }
-
-/* D1a: the guest-cart note on the cart page. */
-
-
-/* D5: the keyboard-active suggestion row. */
-
-
-/* D10: smallest print sits one step darker. */
 
 
 /* D9: honour reduced-motion requests. */
@@ -510,12 +371,6 @@
 }
 
 
-/* Inline text links (the login page's sign-up link, the
-   guest-cart note's login link): bold so they read as
-   designed links, a darker teal with a tint on hover
-   instead of an underline. */
-
-
 /* The order detail page's status badge (Basnet's report):
    inside the header card it fell back to the base black chip,
    unlike the history-list badge, which the design refresh had
@@ -528,15 +383,6 @@
 }
 
 
-/* Reviews (Reviews Spec): the product-page review section and
-   the review form, in the store's modern card language — white
-   panels, 14px radii, soft shadows, stone tints, teal accent. */
-
-
-/* Summary panel: a tinted card inside the section card, the
-   big average on the left and the distribution on the right. */
-
-
 /* Sort: a segmented pill control, the active sort filled. */
 
 
@@ -546,9 +392,6 @@
     font-weight: 700;
     box-shadow: 0 1px 4px rgba(35, 40, 37, 0.14);
 }
-
-/* Review entries: airy rows with an initial avatar, divided
-   by hairlines inside the section card. */
 
 
 /* The form page: its own card in the same language, with the
@@ -576,63 +419,10 @@
    returns when the pointer leaves. */
 
 
-.star-input .zone {
-    position: absolute;
-    top: 0;
-    width: 10%;
-    height: 100%;
-    margin: 0;
-    cursor: pointer;
-}
-
-.star-input .zone input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-}
-
-.star-input .zone:focus-within {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-
-.star-input:has(input[value="0.5"]:checked) .star-row-fg { width: 10%; }
-
-.star-input:has(input[value="1.5"]:checked) .star-row-fg { width: 30%; }
-
-.star-input:has(input[value="2.5"]:checked) .star-row-fg { width: 50%; }
-
-.star-input:has(input[value="3.5"]:checked) .star-row-fg { width: 70%; }
-
-.star-input:has(input[value="4.5"]:checked) .star-row-fg { width: 90%; }
-
-
-.star-input:has(input[value="0.5"]:hover) .star-row-fg { width: 10%; }
-
-.star-input:has(input[value="1.5"]:hover) .star-row-fg { width: 30%; }
-
-.star-input:has(input[value="2.5"]:hover) .star-row-fg { width: 50%; }
-
-.star-input:has(input[value="3.5"]:hover) .star-row-fg { width: 70%; }
-
-.star-input:has(input[value="4.5"]:hover) .star-row-fg { width: 90%; }
-
-
 .order-line-review .secondary-button {
     padding: 6px 14px;
     font-size: 13px;
 }
-
-/* Detail page add-to-cart: while the request is in flight, only
-   the button hides, with its layout box kept (visibility, not
-   display) and no message shown, so the buy area keeps its shape
-   and nothing flickers. The form is never swapped (hx-swap="none"
-   in the buybox), and htmx removes .htmx-request when the answer
-   arrives, which brings the button back. */
 
 
 /* Add-to-cart toast: fixed at the top of the viewport, just below
@@ -723,24 +513,6 @@
 }
 
 
-/* The chosen combination's snapshot label on cart lines and
-   order lines (cart, checkout, mypage, mail-adjacent pages). */
-
-
-/* Quick-add modal (D6): the shell lives in the storefront
-   layout; the card's 選択する button loads the picker fragment
-   into it. Vanilla styling only, matching the page theme. */
-
-
-/* Content pages (CMS C-2): the last-updated line under a
-   rendered page body, in the footer's muted tone. */
-
-
-/* Search filters (UI programme S1): the three controls grouped in
-   fieldsets, and the active conditions repeated as removable
-   chips under the form, so the current state reads at a glance. */
-
-
 /* One treatment for the whole filter row: the selects and
    the submit share height, radius and border language, and
    the checkbox group is the same 40px box under its legend,
@@ -781,68 +553,6 @@
     background-color: var(--accent-tint);
 }
 
-/* ===== Mypage hub, two-factor (2026-11-05) ===== */
-
-/* The hub is wider than the form pages: a menu grid, not a form. */
-
-
-/* Two-factor enrolment and recovery codes. */
-
-
-/* SNS login: brand buttons on the login / sign-up pages and
-   the link rows on the SNS settings page. Brand colours are
-   the providers' own; the shapes follow the auth forms. */
-
-
-/* Shopping-agent chat (Session 5, slice 4): the conversation
-   thread and its composer. The language is the store's own —
-   the agent's turns sit on white card bubbles, the visitor's
-   on the accent — and while an answer is on its way the
-   thread holds a typing bubble in the agent's place (the
-   pending turn itself is built by app.js at submit time). */
-
-/* The chat window: the thread, the reset row and the
-   composer sit on one darker ground — a warm step down
-   from the page paper, in the store card border and
-   radius — so where the chat begins and ends is visible
-   at a glance. The composer paints the same variable,
-   so the window stays one surface while it sticks. */
-
-
-/* A pending turn (the visitor's bubble plus the typing
-   bubble) keeps the thread's own rhythm while it waits to
-   be replaced by the real entries. */
-
-
-/* The typing bubble: three dots rise in turn inside the
-   agent bubble's shape until the answer replaces them. */
-
-
-@keyframes chat-typing {
-    0%, 60%, 100% {
-        transform: translateY(0);
-        opacity: 0.35;
-    }
-    30% {
-        transform: translateY(-4px);
-        opacity: 0.9;
-    }
-}
-
-/* A turn that never arrived: the form-error colours in the
-   agent bubble's shape, so the failure reads as part of the
-   conversation rather than a page-level alarm. */
-
-
-/* New turns ease in as they land. */
-
-
-@keyframes chat-in {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-}
 
 /* Reduced motion: turns simply appear, and the typing dots
    hold still. */
@@ -853,77 +563,11 @@
 }
 
 
-/* Inside a result panel the shared grid's auto-fill leaves
-   its empty tracks at a full share, stranding a short row
-   of cards at the left of a wide panel. Auto-fit collapses
-   the empty tracks, so the cards present fill the panel the
-   way a listing row does; a lone card keeps a card's natural
-   size instead of stretching the panel's full width. */
-.chat-result .product-grid {
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-}
-
-
-/* Inside the window the shared note and error paragraphs
-   are labels riding along with the conversation, not
-   message text: one step smaller and quieter than the
-   bubbles, at the size the chips already use. */
-.chat-window .form-note,
-.chat-window .form-error {
-    font-size: 14px;
-    line-height: 1.65;
-}
-
-/* Each score factor is one unbreakable unit: the breakdown
-   line wraps between factors, never inside one. */
-
-
-/* The settlement slot lives inside the chat window: the
-   settlement card is the newest turn of the conversation,
-   so it gives up its page-level top margin and keeps a
-   small gap from the thread above it. */
-
-
-/* Unmet must-haves are guidance, not an error: a tinted
-   note with an amber edge, in the ink colour. */
-
-
-/* The four-factor score breakdown folds behind one quiet
-   toggle; the total stays visible on the badge. */
-
-
-/* Why the agent picked an item, at reading size in the ink
-   colour (form-note renders quieter than this). */
-
-
-/* The accumulated brief as removable chips, between the
-   thread and the settlement slot: the presets row's layout
-   in the thread's own spacing rhythm. */
-
-
-/* The starter prompts stack under the greeting, one
-   tappable suggestion per line, instead of wrapping
-   mid-sentence. */
-
-
-/* The composer sticks to the window bottom on the chat
-   window ground (the variable is defined on
-   .chat-window), its input bar a single rounded card
-   holding the field and the send button. */
-
-
 /* The focus ring belongs to the whole bar: it is one input. */
 
 
 @media (max-width: 640px) {
-    /* Phone composer: the sticky block slims down — the
-       height comes out of padding and gaps, never the type
-       (the field keeps its 16px, the iOS focus-zoom floor).
-       New block height: border 1 + top padding 8 + presets
-       ~30 + bar margin 6 + bar 50 + note margin 6 + the note
-       at two lines ~39 + bottom padding 6 = ~146px, so the
-       thread clearance drops from 208px to 154px (the same
-       ~8px of slack the desktop figure carries). */
+    
     
 
     
@@ -968,8 +612,7 @@
 
     
 
-    /* The fixed bar overlays the document's foot, so a page
-       carrying one reserves room for the footer beneath it. */
+    
     
 
     
@@ -1018,60 +661,34 @@
         justify-content: center;
     }
 
-    /* Steps on phones: numbered discs for every step, the
-       label only on the active one — five nowrap labels cannot
-       fit a phone, and shrinking the type only hides that. The
-       disc numbers carry their own size, so zeroing the row's
-       font hides labels without touching the discs. */
+    
     
 
     
 
-    .steps li.active {
-        flex: 1;
-        font-size: 13px;
-        gap: 8px;
-    }
-
-    /* Paired fields stack instead of squeezing side by side. */
     
 
-    /* Read-back rows: the label becomes a small muted line
-       above its value instead of a fixed-width column. */
+    
+    
+
+    
     
 
     
 }
 
 @media (max-width: 640px) {
-    /* MyPage hub on phones: the menu becomes a quiet hairline
-       list — the grouped cards keep their boxes on wide
-       screens, but a phone reads better as rows on the paper. */
+    
     
 
     
 }
 
 @media (max-width: 720px) {
-    /* The menu row stays one line on phone headers: it
-       scrolls sideways instead of stacking into extra header
-       rows. It also compacts: the old 10px bottom spacer
-       becomes link padding instead, so the row gets shorter
-       while the tap targets grow. */
+    
     
 
     
 }
-
-/* Agent checkout approval card (Session 6): the same card
-   on the agent thread and on the cart page — the checkout
-   card's surface in both homes, with its actions in a row
-   that wraps on narrow screens. On the cart page it spans
-   the layout's full width under the lines and summary. */
-
-
-/* Agent settlement steps (Session 6.5): the policy list,
-   the method buttons and the address step's extra pieces,
-   all inside the approval card's surface above. */
 
 

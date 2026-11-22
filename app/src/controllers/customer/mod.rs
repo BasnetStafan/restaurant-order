@@ -16,7 +16,7 @@ use crate::error::AppError;
 use crate::models::ordering::{CartLineWithOptions, OrderItemWithOptions, TableSession};
 use crate::models::table::DiningTable;
 use crate::repositories::{cms_repository, table_repository, table_session_repository};
-use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID};
+use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN_HASH};
 use crate::views::customer::dinein::TableErrorTemplate;
 use crate::views::customer::{CustomerChrome, InfoLink, NoticeBand};
 
@@ -63,8 +63,31 @@ pub struct TableContext {
     pub table_session: TableSession,
 }
 
+/// Whether the phone's binding still belongs to the
+/// table's current token (RP-06): the binding stores the
+/// scanned token's SHA-256 fingerprint, and regeneration
+/// replaces the table's stored hash — a phone bound under
+/// the old token stops resolving here, while a fresh scan
+/// of the new QR rejoins the same sitting. A binding with
+/// no fingerprint (bound before RP-06) does not resolve:
+/// the phone scans again, once.
+pub async fn binding_token_current(pool: &PgPool, session: &Session, table_id: i64) -> bool {
+    let Ok(Some(stored)) = session.get::<String>(SESSION_TABLE_TOKEN_HASH).await else {
+        return false;
+    };
+    matches!(
+        table_repository::token_hash_of(pool, table_id).await,
+        Ok(Some(current)) if current == stored
+    )
+}
+
 /// Loads the table binding, or None when the phone never
-/// scanned a QR (or the sitting has closed).
+/// scanned a QR (or the sitting has closed). The binding
+/// also dies with the table's token and while the table
+/// is inactive (RP-06): the documented incident response
+/// to a leaked QR — regenerate the token, or deactivate
+/// the table — now evicts phones that scanned earlier,
+/// not just new entries.
 pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
     let ts_id = session
         .get::<i64>(SESSION_TABLE_SESSION_ID)
@@ -82,6 +105,12 @@ pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableCont
         .await
         .ok()
         .flatten()?;
+    if !table.is_active {
+        return None;
+    }
+    if !binding_token_current(pool, session, table.id).await {
+        return None;
+    }
     Some(TableContext {
         table,
         table_session,
@@ -107,6 +136,36 @@ pub fn error_page(message: String, en: bool) -> Response {
     error_response(message, en, axum::http::StatusCode::OK)
 }
 
+/// Where the language toggle returns to (C-05): the page
+/// the customer was on, when the posted `next` names a
+/// page of the SAME front (or a shared info page, or the
+/// top page); the front's menu otherwise. The posted
+/// value is never trusted beyond this allow-list - an
+/// external URL, a protocol-relative path or a
+/// cross-front target falls back exactly like a missing
+/// one, so the toggle can never become an open redirect.
+pub fn toggle_return(next: Option<&str>, takeout: bool) -> String {
+    let home = if takeout { "/takeout" } else { "/menu" };
+    let Some(raw) = next else {
+        return home.to_string();
+    };
+    let path = raw.split(['?', '#']).next().unwrap_or("");
+    let prefixes: &[&str] = if takeout {
+        &["/takeout", "/info"]
+    } else {
+        &["/menu", "/item", "/cart", "/orders", "/bill", "/info"]
+    };
+    let allowed = path == "/"
+        || prefixes
+            .iter()
+            .any(|p| path == *p || path.starts_with(&format!("{p}/")));
+    if allowed {
+        path.to_string()
+    } else {
+        home.to_string()
+    }
+}
+
 /// The customer error page with an explicit status (U12):
 /// one styled, localized template for the surface's
 /// refusals, misses and failures.
@@ -116,6 +175,33 @@ pub fn error_response(message: String, en: bool, status: axum::http::StatusCode)
         en,
         t: crate::customer_text::texts(en),
         message: crate::customer_text::localize_message(&message, en),
+        shop_name: crate::config::CONFIG.shop_name.clone(),
+    });
+    *response.status_mut() = status;
+    response
+}
+
+/// The refusal page with the shop's real name (C-07):
+/// the chrome-aware sibling of error_response for
+/// refusal paths whose callers hold the pool (a lost
+/// binding, an unavailable item, an unknown info page).
+/// The plain error_response remains for the failure
+/// paths where the database itself may be the problem -
+/// there the name degrades to the config fallback, the
+/// same fallback customer_chrome itself uses.
+pub async fn error_response_chrome(
+    pool: &PgPool,
+    message: String,
+    en: bool,
+    status: axum::http::StatusCode,
+) -> Response {
+    let chrome = customer_chrome(pool, en).await;
+    let mut response = render(TableErrorTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: crate::customer_text::texts(en),
+        message: crate::customer_text::localize_message(&message, en),
+        shop_name: chrome.shop_name,
     });
     *response.status_mut() = status;
     response

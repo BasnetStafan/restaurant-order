@@ -23,6 +23,7 @@
   {% if audit_rows.is_empty() %}
   <p class="admin-empty">No activity yet.</p>
   {% else %}
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead>
       <tr><th>Time (JST)</th><th>Staff</th><th>Action</th><th>Target</th><th>Detail</th></tr>
@@ -39,6 +40,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
 </section>
 {% endblock %}

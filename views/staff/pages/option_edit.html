@@ -34,6 +34,7 @@
   {% if values.is_empty() %}
   <p class="admin-empty">No values yet. A group with no values is not offered to customers.</p>
   {% else %}
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead>
       <tr><th>Value</th><th>English name</th><th>Price change</th><th>Order</th><th>Status</th><th></th></tr>
@@ -55,6 +56,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
   <form method="post" action="/admin/options/{{ gid }}/values" class="admin-form">
     <label>Value name (Japanese) <span class="badge-required">Required</span>

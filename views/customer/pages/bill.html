@@ -1,7 +1,7 @@
 {% extends "customer/layouts/dinein.html" %}
 {% block title %}{{ t.bill }}{% endblock %}
 {% block content %}
-<h1 class="customer-h1">{{ t.bill }}</h1>
+<h1 class="customer-h1" data-page-refresh="30">{{ t.bill }}</h1>
 {% if let Some(text) = message %}
 <p class="form-notice">{{ text }}</p>
 {% endif %}
