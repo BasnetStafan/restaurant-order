@@ -12,17 +12,27 @@
 
 <section class="admin-section" aria-label="Summary">
   <h2 class="admin-h2">Summary</h2>
+  <div class="billing-hero">
+    <p class="billing-hero-total"><span class="billing-hero-label">Total</span><strong class="billing-hero-amount">{{ total_text }}</strong></p>
+    {% if let Some(text) = change_text %}
+    <p class="billing-change"><span class="billing-hero-label">Change to return</span><strong class="billing-change-amount">{{ text }}</strong></p>
+    {% endif %}
+  </div>
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <tbody>
       <tr><th>State</th><td><span class="admin-badge">{{ state }}</span>{% if let Some(text) = register_text %} <span class="admin-badge">{{ text }}</span>{% endif %}</td></tr>
       {% for (rate, subtotal, tax) in tax_rows %}
       <tr><th>{{ rate }} items</th><td class="num">{{ subtotal }} (tax included: {{ tax }})</td></tr>
       {% endfor %}
-      <tr><th>Total</th><td class="num"><strong>{{ total_text }}</strong></td></tr>
       <tr><th>Paid</th><td class="num">{{ paid_text }}</td></tr>
+      {% if let Some(text) = tendered_text %}
+      <tr><th>Tendered</th><td class="num">{{ text }}</td></tr>
+      {% endif %}
       <tr><th>Remaining</th><td class="num"><strong>{{ remaining_text }}</strong></td></tr>
     </tbody>
   </table>
+  </div>
 </section>
 
 <section class="admin-section" aria-label="Items">
@@ -30,6 +40,7 @@
   {% if lines.is_empty() %}
   <p class="admin-empty">No items.</p>
   {% else %}
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead><tr><th>Item</th></tr></thead>
     <tbody>
@@ -38,6 +49,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
 </section>
 
@@ -46,14 +58,16 @@
   {% if payments.is_empty() %}
   <p class="admin-empty">No payments yet.</p>
   {% else %}
+  <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead><tr><th>Method</th><th>Amount</th><th>Status</th><th>Time (JST)</th></tr></thead>
     <tbody>
-      {% for (method, amount, status, time) in payments %}
-      <tr><td>{{ method }}</td><td class="num">{{ amount }}</td><td>{{ status }}</td><td>{{ time }}</td></tr>
+      {% for (method, amount, status, time, detail) in payments %}
+      <tr><td>{{ method }}{% if let Some(detail) = detail %}<br><span class="register-line-sub">{{ detail }}</span>{% endif %}</td><td class="num">{{ amount }}</td><td>{{ status }}</td><td>{{ time }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
 </section>
 
@@ -92,7 +106,7 @@
     <label>Tendered (cash only, yen)
       <input type="number" name="tendered_yen" min="0">
     </label>
-    <p class="admin-note" data-change-readout hidden>Change to return: <strong data-change-amount></strong></p>
+    <p class="billing-change" data-change-readout hidden aria-live="polite">Change to return: <strong data-change-amount></strong></p>
     <div class="admin-form-actions">
       <button type="submit" class="primary-button">Record payment of {{ collect_text }}</button>
     </div>
@@ -108,6 +122,11 @@
 {% else %}
 <section class="admin-section" aria-label="Actions">
   <p class="admin-note">Session closed.</p>
+  {% if let Some(job_id) = receipt_job_id %}
+  <form method="post" action="/admin/billing/{{ session_id }}/reprint-receipt">
+    <button type="submit" class="secondary-button">Reprint receipt</button>
+  </form>
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}
