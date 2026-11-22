@@ -1,0 +1,15 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Table QR{% endblock %}
+{% block content %}
+<div class="qr-sheet">
+  <h1 class="admin-h1">{{ label }}</h1>
+  <p class="qr-code">{{ qr_svg|safe }}</p>
+  <p>Scan with a phone to open this table's ordering page.</p>
+  <p><code>{{ url }}</code></p>
+  <p class="no-print">
+    <button type="button" class="primary-button" data-print-page>Print this sheet</button>
+    <a href="/admin/tables">Back to tables</a>
+  </p>
+  <p class="no-print admin-note">Opening this sheet consumed the URL's one-time display — it is not shown again. Regenerating the table's token replaces the URL, and every printed copy of this sheet stops working.</p>
+</div>
+{% endblock %}

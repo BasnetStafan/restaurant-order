@@ -9,7 +9,6 @@ use crate::controllers::render;
 use crate::repositories::{audit_repository, menu_repository, table_repository};
 use crate::session::CurrentStaff;
 use crate::views::staff::dashboard::{AuditRow, DashboardTemplate};
-use crate::views::staff::jst_text;
 
 /// Renders the dashboard.
 pub async fn dashboard(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
@@ -31,17 +30,7 @@ pub async fn dashboard(State(pool): State<PgPool>, CurrentStaff(staff): CurrentS
     };
     let audit_rows = audit_entries
         .into_iter()
-        .map(|entry| AuditRow {
-            time_text: jst_text(entry.created_at),
-            staff_name: entry.staff_name.unwrap_or_else(|| "-".to_string()),
-            action: entry.action,
-            target_text: match (entry.target_type, entry.target_id) {
-                (Some(kind), Some(id)) => format!("{kind} #{id}"),
-                (Some(kind), None) => kind,
-                _ => String::new(),
-            },
-            detail: entry.detail.unwrap_or_default(),
-        })
+        .map(AuditRow::from_entry)
         .collect();
     render(DashboardTemplate {
         asset_version: crate::asset_fingerprint().to_string(),

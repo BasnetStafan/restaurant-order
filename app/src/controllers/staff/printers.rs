@@ -112,6 +112,20 @@ fn station_view(title: &str, prefix: &str, station: &StationEffective) -> Statio
         mac_source: source(station.mac_from_page),
         format_options: format_options(station.format),
         format_source: source(station.format_from_page),
+        auth_username: station.cloudprnt_username.clone().unwrap_or_default(),
+        auth_state: if station.cloudprnt_username.is_some()
+            && station.cloudprnt_credential.is_some()
+        {
+            "This station has its own CloudPRNT login".to_string()
+        } else if station.cloudprnt_username.is_some() || station.cloudprnt_credential.is_some() {
+            "Station login half set — the shared login stays in force".to_string()
+        } else {
+            "Uses the shared CloudPRNT login below".to_string()
+        },
+        auth_credential_state: match &station.cloudprnt_credential {
+            Some(_) => "Set for this station (hidden — type a new one to replace it)".to_string(),
+            None => "Not set for this station".to_string(),
+        },
     }
 }
 
@@ -122,6 +136,7 @@ fn station_view_echo(
     title: &str,
     prefix: &str,
     form: &StationForm,
+    auth_username: &str,
     station: &StationEffective,
 ) -> StationSettingsView {
     let mut view = station_view(title, prefix, station);
@@ -130,7 +145,84 @@ fn station_view_echo(
     view.port = form.port.clone();
     view.mac = form.mac.clone();
     view.format_options = format_options(PrinterFormat::from_config(&form.format));
+    view.auth_username = auth_username.to_string();
     view
+}
+
+/// The re-render for a refused save (validation or the
+/// station-pair coherence check): the typed values echo
+/// back, the sources still describe the stored state.
+#[allow(clippy::too_many_arguments)]
+async fn form_error_page(
+    pool: &PgPool,
+    staff: &crate::models::staff::StaffIdentity,
+    session: &Session,
+    headers: &HeaderMap,
+    effective: &EffectivePrinters,
+    form: &PrinterSettingsForm,
+    errors: Vec<FieldError>,
+) -> Response {
+    page(
+        staff,
+        headers,
+        effective,
+        station_view_echo(
+            "Kitchen printer",
+            "kitchen",
+            &form.kitchen,
+            &form.kitchen_cloudprnt_username,
+            &effective.kitchen,
+        ),
+        station_view_echo(
+            "Counter printer",
+            "counter",
+            &form.counter,
+            &form.counter_cloudprnt_username,
+            &effective.counter,
+        ),
+        form.cloudprnt_username.clone(),
+        false,
+        errors,
+        fresh_ticket(pool, session).await,
+        None,
+    )
+}
+
+/// S3-05 coherence: a station user name with no
+/// credential anywhere (none typed, none stored) leaves
+/// the pair incomplete and the station silently on the
+/// shared login — refused here, where the operator can
+/// see why, instead of saving a half pair.
+fn station_pair_errors(
+    form: &PrinterSettingsForm,
+    values: &crate::models::printer_settings::PrinterSettings,
+    effective: &EffectivePrinters,
+) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    for (username, typed, stored, field, label) in [
+        (
+            &values.kitchen_cloudprnt_username,
+            &form.kitchen_cloudprnt_credential,
+            &effective.kitchen.cloudprnt_credential,
+            "kitchen_cloudprnt_credential",
+            "Kitchen",
+        ),
+        (
+            &values.counter_cloudprnt_username,
+            &form.counter_cloudprnt_credential,
+            &effective.counter.cloudprnt_credential,
+            "counter_cloudprnt_credential",
+            "Counter",
+        ),
+    ] {
+        if username.is_some() && typed.trim().is_empty() && stored.is_none() {
+            let message = format!(
+                "{label} station user name needs a credential — type one, or clear the user name to keep the shared login."
+            );
+            errors.push(FieldError::new(field, &message));
+        }
+    }
+    errors
 }
 
 /// The CloudPRNT server URL for the printers' own web
@@ -334,6 +426,20 @@ pub struct PrintersForm {
     pub cloudprnt_username: String,
     /// CloudPRNT credential (blank keeps the current).
     pub cloudprnt_credential: String,
+    /// Kitchen station's own CloudPRNT user name (S3-05).
+    #[serde(default)]
+    pub kitchen_cloudprnt_username: String,
+    /// Kitchen station's own CloudPRNT credential (blank
+    /// keeps the current).
+    #[serde(default)]
+    pub kitchen_cloudprnt_credential: String,
+    /// Counter station's own CloudPRNT user name (S3-05).
+    #[serde(default)]
+    pub counter_cloudprnt_username: String,
+    /// Counter station's own CloudPRNT credential (blank
+    /// keeps the current).
+    #[serde(default)]
+    pub counter_cloudprnt_credential: String,
 }
 
 /// POST /admin/printers — validates everything, then
@@ -372,33 +478,40 @@ pub async fn save(
         },
         cloudprnt_username: form.cloudprnt_username.clone(),
         cloudprnt_credential: form.cloudprnt_credential.clone(),
+        kitchen_cloudprnt_username: form.kitchen_cloudprnt_username.clone(),
+        kitchen_cloudprnt_credential: form.kitchen_cloudprnt_credential.clone(),
+        counter_cloudprnt_username: form.counter_cloudprnt_username.clone(),
+        counter_cloudprnt_credential: form.counter_cloudprnt_credential.clone(),
     };
+    let effective = printer_settings::load_effective(&pool).await;
     let values = match printer_settings::validate(&settings_form) {
-        Ok(values) => values,
+        Ok(values) => {
+            let pair_errors = station_pair_errors(&settings_form, &values, &effective);
+            if !pair_errors.is_empty() {
+                return form_error_page(
+                    &pool,
+                    &staff,
+                    &session,
+                    &headers,
+                    &effective,
+                    &settings_form,
+                    pair_errors,
+                )
+                .await;
+            }
+            values
+        }
         Err(errors) => {
-            let effective = printer_settings::load_effective(&pool).await;
-            return page(
+            return form_error_page(
+                &pool,
                 &staff,
+                &session,
                 &headers,
                 &effective,
-                station_view_echo(
-                    "Kitchen printer",
-                    "kitchen",
-                    &settings_form.kitchen,
-                    &effective.kitchen,
-                ),
-                station_view_echo(
-                    "Counter printer",
-                    "counter",
-                    &settings_form.counter,
-                    &effective.counter,
-                ),
-                settings_form.cloudprnt_username.clone(),
-                false,
+                &settings_form,
                 errors,
-                fresh_ticket(&pool, &session).await,
-                None,
-            );
+            )
+            .await;
         }
     };
     // A credential typed into the form is stored only

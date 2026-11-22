@@ -14,6 +14,31 @@
 // same way app.js wires the storefront's confirmations: the
 // browser's own dialog keeps the pattern script-light and
 // impossible to half-dismiss.
+// Print buttons (the table QR sheet, F-7): a plain
+// window.print() behind a data hook, so no inline handler
+// is needed under the CSP.
+document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-print-page]");
+    if (button) {
+        window.print();
+    }
+});
+
+// The register's return landing (F-6): adding an item
+// sends the cashier back to #current-order. The browser
+// scrolls to the anchor; focus follows it so keyboard and
+// screen-reader users land on the cart too, not just the
+// scroll position.
+(function () {
+    if (window.location.hash !== "#current-order") {
+        return;
+    }
+    const cart = document.getElementById("current-order");
+    if (cart) {
+        cart.focus({ preventScroll: true });
+    }
+})();
+
 // Quantity steppers (the register's item page): the
 // same behaviour as the customer menu's — buttons
 // adjust the paired number input within its min/max.
@@ -62,7 +87,7 @@ document.addEventListener("submit", (event) => {
         const price = form.querySelector("[name=price_yen]");
         const original = form.dataset.originalPrice || "";
         if (price && original !== "" && price.value.trim() !== original) {
-            const message = `Change the price from \u00a5${original} to \u00a5${price.value.trim()}? Orders already placed keep their price.`;
+            const message = `Change the price from \uFFE5${original} to \uFFE5${price.value.trim()}? Orders already placed keep their price.`;
             if (!window.confirm(message)) {
                 event.preventDefault();
                 return;
@@ -197,7 +222,10 @@ window.addEventListener("pageshow", (event) => {
 // Sidebar collapse: the toggle hides the whole sidebar for a
 // wider work area and the floating corner button brings it
 // back; the choice persists per browser. Without a stored
-// choice the sidebar starts open, as it always has.
+// choice the sidebar starts open on wide screens, as it
+// always has; on narrow screens (the stacked layout, where
+// the open sidebar pushes the page content far down) it
+// starts closed, so the work area comes first.
 (() => {
     const sidebar = document.querySelector("[data-admin-sidebar]");
     if (!sidebar) {
@@ -219,7 +247,10 @@ window.addEventListener("pageshow", (event) => {
     };
     let collapsed = false;
     try {
-        collapsed = window.localStorage.getItem(KEY) === "1";
+        const stored = window.localStorage.getItem(KEY);
+        collapsed = stored !== null
+            ? stored === "1"
+            : window.matchMedia("(max-width: 860px)").matches;
     } catch (error) {
         collapsed = false;
     }
@@ -351,6 +382,7 @@ window.addEventListener("pageshow", (event) => {
             }
         });
     });
+    let comboboxSeq = 0;
     document.querySelectorAll("[data-combobox]").forEach((wrap) => {
         const input = wrap.querySelector("[data-combobox-input]");
         const select = wrap.querySelector("[data-combobox-select]");
@@ -367,10 +399,13 @@ window.addEventListener("pageshow", (event) => {
         list.className = "admin-combobox-list";
         list.hidden = true;
         list.setAttribute("role", "listbox");
+        comboboxSeq += 1;
+        list.id = "admin-combobox-list-" + comboboxSeq;
         wrap.appendChild(list);
         input.setAttribute("role", "combobox");
         input.setAttribute("aria-haspopup", "listbox");
         input.setAttribute("aria-expanded", "false");
+        input.setAttribute("aria-controls", list.id);
         let query = "";
         let activeBtn = null;
         let committedValue = select.value;
@@ -410,14 +445,15 @@ window.addEventListener("pageshow", (event) => {
             });
             list.innerHTML = "";
             activeBtn = null;
+            input.removeAttribute("aria-activedescendant");
             if (!items.length) {
                 const li = document.createElement("li");
                 li.className = "admin-combobox-empty";
-                li.textContent = "該当する項目がありません";
+                li.textContent = "No matching items";
                 list.appendChild(li);
                 return;
             }
-            items.forEach((o) => {
+            items.forEach((o, idx) => {
                 const li = document.createElement("li");
                 const btn = document.createElement("button");
                 btn.type = "button";
@@ -425,6 +461,7 @@ window.addEventListener("pageshow", (event) => {
                 btn.textContent = o.label;
                 btn.dataset.value = o.value;
                 btn.setAttribute("role", "option");
+                btn.id = list.id + "-opt-" + idx;
                 btn.setAttribute("aria-selected", o.value !== "" && o.value === select.value ? "true" : "false");
                 btn.disabled = o.disabled;
                 btn.addEventListener("mousedown", (event) => {
@@ -449,6 +486,7 @@ window.addEventListener("pageshow", (event) => {
             list.hidden = true;
             wrap.classList.remove("is-open");
             input.setAttribute("aria-expanded", "false");
+            input.removeAttribute("aria-activedescendant");
             query = "";
             // A search that was abandoned mid-typing restores
             // the committed selection; clearing a field is
@@ -521,6 +559,7 @@ window.addEventListener("pageshow", (event) => {
                 }
                 activeBtn = buttons[index];
                 activeBtn.classList.add("is-active");
+                input.setAttribute("aria-activedescendant", activeBtn.id);
                 activeBtn.scrollIntoView({ block: "nearest" });
             } else if (event.key === "Enter") {
                 if (!list.hidden) {
@@ -631,7 +670,7 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         const tenderedYen = parseInt(tendered.value, 10);
         const change = tenderedYen - collect;
         if (method.value === "cash" && !Number.isNaN(tenderedYen) && change > 0) {
-            amount.textContent = "\u00a5" + change.toLocaleString("en-US");
+            amount.textContent = "\uFFE5" + change.toLocaleString("en-US");
             readout.hidden = false;
         } else {
             readout.hidden = true;
@@ -641,3 +680,37 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     method.addEventListener("change", update);
     update();
 });
+
+// Orders board auto-refresh (RP-09): the floor board is
+// a live screen, so a page that opts in with
+// data-board-refresh (the interval, in seconds) reloads
+// itself on that interval — but only when a reload
+// cannot hurt: the tab must be visible, no form
+// submission may be in flight (the multiple-click
+// guard's submitting mark above), and focus must not
+// sit inside a form control (a half-typed cancel
+// reason, an open filter picker). A deferred refresh
+// simply tries again next cycle; an in-progress staff
+// action is never interrupted or lost. The board's
+// filters ride the URL, so the reload keeps them.
+(() => {
+    const marker = document.querySelector("[data-board-refresh]");
+    if (!marker) {
+        return;
+    }
+    const seconds = parseInt(marker.getAttribute("data-board-refresh"), 10) || 30;
+    setInterval(() => {
+        if (document.hidden) {
+            return;
+        }
+        if (document.querySelector("form[data-submitting='1']")) {
+            return;
+        }
+        const active = document.activeElement;
+        if (active && active.closest && active.closest("form") &&
+            /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) {
+            return;
+        }
+        window.location.reload();
+    }, seconds * 1000);
+})();

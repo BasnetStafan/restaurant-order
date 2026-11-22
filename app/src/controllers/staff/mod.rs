@@ -2,6 +2,7 @@
 //! the dashboard, and the master-data screens.
 
 pub mod accounts;
+pub mod audit;
 pub mod auth;
 pub mod billing;
 pub mod categories;
@@ -45,6 +46,24 @@ where
     }
 }
 
+/// Percent-encodes one query value (notice texts and
+/// search terms carry spaces and punctuation;
+/// alphanumerics and the unreserved marks pass through).
+/// Shared by the staff controllers that build redirect or
+/// pager URLs by hand.
+pub fn urlencoding_component(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 /// Records one audit entry. A failure is logged, never fatal:
 /// the audited action has already been decided, and the audit
 /// trail must not take the back office down with it.
@@ -63,18 +82,45 @@ pub async fn audit(
     }
 }
 
-/// Stores the one-time table ordering URL for the next list
-/// render.
-pub async fn set_flash_table_url(session: &Session, url: String) {
-    let _ = session.insert(FLASH_TABLE_URL, url).await;
+/// The one-time table ordering URL payload (F-7): the
+/// URL itself plus the table's label, so the QR sheet can
+/// name the table it belongs to.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct TableUrlFlash {
+    /// The full ordering URL (config base + raw token).
+    pub url: String,
+    /// The table's label.
+    pub label: String,
 }
 
-/// Takes the one-time table ordering URL, clearing it so it is
-/// shown exactly once.
-pub async fn take_flash_table_url(session: &Session) -> Option<String> {
-    let value = session.get::<String>(FLASH_TABLE_URL).await.ok().flatten();
+/// Stores the one-time table ordering URL for the next list
+/// render.
+pub async fn set_flash_table_url(session: &Session, flash: TableUrlFlash) {
+    let _ = session.insert(FLASH_TABLE_URL, flash).await;
+}
+
+/// Peeks at the one-time table ordering URL WITHOUT
+/// clearing it (F-7): the tables list shows the URL and
+/// its QR code for as long as the flash lives, and only
+/// opening the printable QR sheet consumes it.
+pub async fn peek_flash_table_url(session: &Session) -> Option<TableUrlFlash> {
+    session
+        .get::<TableUrlFlash>(FLASH_TABLE_URL)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Takes the one-time table ordering URL, clearing it so
+/// its display ends here.
+pub async fn take_flash_table_url(session: &Session) -> Option<TableUrlFlash> {
+    let value = session
+        .get::<TableUrlFlash>(FLASH_TABLE_URL)
+        .await
+        .ok()
+        .flatten();
     if value.is_some() {
-        let _ = session.remove::<String>(FLASH_TABLE_URL).await;
+        let _ = session.remove::<TableUrlFlash>(FLASH_TABLE_URL).await;
     }
     value
 }

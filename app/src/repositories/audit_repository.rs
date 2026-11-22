@@ -30,6 +30,49 @@ pub async fn record(
     Ok(())
 }
 
+/// The filter pattern for the audit log page: the typed
+/// text wrapped in `%`, matched against the action and
+/// the target type (F-8). None when not filtering.
+fn filter_pattern(filter: Option<&str>) -> Option<String> {
+    filter.map(|term| format!("%{term}%"))
+}
+
+/// How many audit entries match the filter (the audit
+/// page's pager total).
+pub async fn count_filtered(pool: &PgPool, filter: Option<&str>) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM staff_audit_logs a
+          WHERE ($1::TEXT IS NULL OR a.action ILIKE $1 OR a.target_type ILIKE $1)",
+    )
+    .bind(filter_pattern(filter))
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
+/// One page of audit entries, newest first, under the
+/// filter (the audit log page, F-8).
+pub async fn list_page(
+    pool: &PgPool,
+    filter: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<AuditEntry>, AppError> {
+    let entries = sqlx::query_as::<_, AuditEntry>(
+        "SELECT a.id, a.staff_id, s.display_name AS staff_name, a.action, \
+         a.target_type, a.target_id, a.detail, a.created_at \
+         FROM staff_audit_logs a LEFT JOIN staff s ON s.id = a.staff_id \
+         WHERE ($1::TEXT IS NULL OR a.action ILIKE $1 OR a.target_type ILIKE $1) \
+         ORDER BY a.id DESC LIMIT $2 OFFSET $3",
+    )
+    .bind(filter_pattern(filter))
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok(entries)
+}
+
 /// The most recent audit entries, newest first, for the
 /// dashboard.
 pub async fn list_recent(pool: &PgPool, limit: i64) -> Result<Vec<AuditEntry>, AppError> {

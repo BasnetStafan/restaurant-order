@@ -44,6 +44,15 @@ pub struct StationEffective {
     pub format: PrinterFormat,
     /// Whether the page set the format.
     pub format_from_page: bool,
+    /// The station's OWN CloudPRNT user name (S3-05),
+    /// when the setup page carries one. Station pairs
+    /// live only on the page — the config file has no
+    /// per-station pair — so a set value is page-set by
+    /// construction and needs no source flag.
+    pub cloudprnt_username: Option<String>,
+    /// The station's own CloudPRNT credential (the
+    /// stored Argon2id hash). Never rendered back.
+    pub cloudprnt_credential: Option<String>,
 }
 
 /// The whole effective printer configuration.
@@ -87,6 +96,8 @@ impl EffectivePrinters {
                 mac_from_page: false,
                 format: CONFIG.printer_format(target),
                 format_from_page: false,
+                cloudprnt_username: None,
+                cloudprnt_credential: None,
             }
         };
         Self {
@@ -122,6 +133,43 @@ impl EffectivePrinters {
     pub fn cloudprnt_auth_configured(&self) -> bool {
         self.cloudprnt_username.is_some() && self.cloudprnt_credential.is_some()
     }
+
+    /// The credential pair one station's CloudPRNT
+    /// requests are checked against (S3-05): the
+    /// station's own pair when the setup page carries a
+    /// COMPLETE one for it, else the shared pair. The
+    /// triple is (user name, credential, credential is an
+    /// Argon2id hash): a station pair is page-only, so
+    /// its credential is always the stored hash; the
+    /// shared pair keeps its own layer's rule. A station
+    /// pair that is only half set counts as unset — the
+    /// shared pair stays in force for that station.
+    pub fn station_cloudprnt_auth(&self, station: &str) -> (Option<&str>, Option<&str>, bool) {
+        let station = self.station(station);
+        if station.cloudprnt_username.is_some() && station.cloudprnt_credential.is_some() {
+            return (
+                station.cloudprnt_username.as_deref(),
+                station.cloudprnt_credential.as_deref(),
+                true,
+            );
+        }
+        (
+            self.cloudprnt_username.as_deref(),
+            self.cloudprnt_credential.as_deref(),
+            self.credential_from_page,
+        )
+    }
+
+    /// Whether ANY complete CloudPRNT pair exists — the
+    /// shared pair or either station's own (S3-05). The
+    /// endpoint exists while any of them is configured.
+    pub fn any_cloudprnt_auth_configured(&self) -> bool {
+        self.cloudprnt_auth_configured()
+            || (self.kitchen.cloudprnt_username.is_some()
+                && self.kitchen.cloudprnt_credential.is_some())
+            || (self.counter.cloudprnt_username.is_some()
+                && self.counter.cloudprnt_credential.is_some())
+    }
 }
 
 /// Prepares validated values for saving: a credential
@@ -137,6 +185,14 @@ pub async fn hash_typed_credential(
     if let Some(typed) = values.cloudprnt_credential.take() {
         let hash = crate::services::password::hash_password_async(typed).await?;
         values.cloudprnt_credential = Some(hash);
+    }
+    if let Some(typed) = values.kitchen_cloudprnt_credential.take() {
+        let hash = crate::services::password::hash_password_async(typed).await?;
+        values.kitchen_cloudprnt_credential = Some(hash);
+    }
+    if let Some(typed) = values.counter_cloudprnt_credential.take() {
+        let hash = crate::services::password::hash_password_async(typed).await?;
+        values.counter_cloudprnt_credential = Some(hash);
     }
     Ok(values)
 }
@@ -226,6 +282,10 @@ fn merge(row: PrinterSettings) -> EffectivePrinters {
         effective.cloudprnt_credential = row.cloudprnt_credential;
         effective.credential_from_page = true;
     }
+    effective.kitchen.cloudprnt_username = row.kitchen_cloudprnt_username;
+    effective.kitchen.cloudprnt_credential = row.kitchen_cloudprnt_credential;
+    effective.counter.cloudprnt_username = row.counter_cloudprnt_username;
+    effective.counter.cloudprnt_credential = row.counter_cloudprnt_credential;
     effective
 }
 
@@ -286,6 +346,17 @@ pub struct PrinterSettingsForm {
     /// CloudPRNT credential text (blank keeps the
     /// stored/configured one).
     pub cloudprnt_credential: String,
+    /// Kitchen station's own CloudPRNT user name text
+    /// (S3-05; blank clears the station's pair).
+    pub kitchen_cloudprnt_username: String,
+    /// Kitchen station's own CloudPRNT credential text
+    /// (blank keeps the stored one).
+    pub kitchen_cloudprnt_credential: String,
+    /// Counter station's own CloudPRNT user name text.
+    pub counter_cloudprnt_username: String,
+    /// Counter station's own CloudPRNT credential text
+    /// (blank keeps the stored one).
+    pub counter_cloudprnt_credential: String,
 }
 
 /// One station's validated values, in save order:
@@ -418,11 +489,59 @@ pub fn validate(form: &PrinterSettingsForm) -> Result<PrinterSettings, Vec<Field
             "Kitchen and counter printers must not share a MAC address — CloudPRNT routes by MAC.",
         ));
     }
+    // S3-05: a station credential typed without its user
+    // name can never pair (the form submits the station's
+    // stored user name in that field, so a blank one
+    // genuinely means none) — refuse it instead of
+    // storing a credential nothing could ever present.
+    for (username, credential, field, label) in [
+        (
+            &form.kitchen_cloudprnt_username,
+            &form.kitchen_cloudprnt_credential,
+            "kitchen_cloudprnt_credential",
+            "Kitchen",
+        ),
+        (
+            &form.counter_cloudprnt_username,
+            &form.counter_cloudprnt_credential,
+            "counter_cloudprnt_credential",
+            "Counter",
+        ),
+    ] {
+        if username.trim().is_empty() && !credential.trim().is_empty() {
+            let message = format!(
+                "{label} station credential needs its user name too — set both, or leave both blank."
+            );
+            errors.push(FieldError::new(field, &message));
+        }
+    }
     if !errors.is_empty() {
         return Err(errors);
     }
     let username = form.cloudprnt_username.trim().to_string();
     let credential = form.cloudprnt_credential.trim().to_string();
+    let station_pair = |username: &str, credential: &str| {
+        (
+            if username.trim().is_empty() {
+                None
+            } else {
+                Some(username.trim().to_string())
+            },
+            if credential.trim().is_empty() {
+                None
+            } else {
+                Some(credential.trim().to_string())
+            },
+        )
+    };
+    let (kitchen_cloudprnt_username, kitchen_cloudprnt_credential) = station_pair(
+        &form.kitchen_cloudprnt_username,
+        &form.kitchen_cloudprnt_credential,
+    );
+    let (counter_cloudprnt_username, counter_cloudprnt_credential) = station_pair(
+        &form.counter_cloudprnt_username,
+        &form.counter_cloudprnt_credential,
+    );
     Ok(PrinterSettings {
         kitchen_channel: kitchen.0,
         kitchen_host: kitchen.1,
@@ -444,6 +563,10 @@ pub fn validate(form: &PrinterSettingsForm) -> Result<PrinterSettings, Vec<Field
         } else {
             Some(credential)
         },
+        kitchen_cloudprnt_username,
+        kitchen_cloudprnt_credential,
+        counter_cloudprnt_username,
+        counter_cloudprnt_credential,
     })
 }
 
@@ -467,6 +590,10 @@ mod tests {
             counter,
             cloudprnt_username: String::new(),
             cloudprnt_credential: String::new(),
+            kitchen_cloudprnt_username: String::new(),
+            kitchen_cloudprnt_credential: String::new(),
+            counter_cloudprnt_username: String::new(),
+            counter_cloudprnt_credential: String::new(),
         }
     }
 

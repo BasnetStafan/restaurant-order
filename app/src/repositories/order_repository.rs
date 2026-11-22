@@ -255,6 +255,9 @@ pub struct StaffOrderRow {
     pub table_label: Option<String>,
     /// The pickup number, for takeout rows.
     pub pickup_number: Option<String>,
+    /// How a takeout order is paid (RP-08): "pickup" or
+    /// "komoju"; NULL for dine-in rows.
+    pub payment_method: Option<String>,
     /// Lifecycle status.
     pub status: String,
     /// Snapshot total, whole yen.
@@ -304,7 +307,7 @@ pub async fn list_today_paged(
     offset: i64,
 ) -> Result<Vec<StaffOrderRow>, AppError> {
     let rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
-        "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, dt.label AS table_label, \
+        "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, o.payment_method, dt.label AS table_label, \
          o.status, o.total_yen, o.created_at, \
          o.entered_by_staff_id, s.display_name AS entered_by_name \
          FROM orders o \

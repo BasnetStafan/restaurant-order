@@ -10,7 +10,9 @@ use crate::models::printer_settings::PrinterSettings;
 
 const COLUMNS: &str = "kitchen_channel, kitchen_host, kitchen_port, kitchen_mac, \
     kitchen_format, counter_channel, counter_host, counter_port, counter_mac, \
-    counter_format, cloudprnt_username, cloudprnt_credential";
+    counter_format, cloudprnt_username, cloudprnt_credential, \
+    kitchen_cloudprnt_username, kitchen_cloudprnt_credential, \
+    counter_cloudprnt_username, counter_cloudprnt_credential";
 
 /// The stored page values (an absent row reads as all
 /// unset, like the shop profile's empty default).
@@ -51,8 +53,10 @@ pub async fn save_settings(
         "INSERT INTO printer_settings (id, kitchen_channel, kitchen_host, \
          kitchen_port, kitchen_mac, kitchen_format, counter_channel, \
          counter_host, counter_port, counter_mac, counter_format, \
-         cloudprnt_username, cloudprnt_credential, updated_by) \
-         VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+         cloudprnt_username, cloudprnt_credential, \
+         kitchen_cloudprnt_username, kitchen_cloudprnt_credential, \
+         counter_cloudprnt_username, counter_cloudprnt_credential, updated_by) \
+         VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
          ON CONFLICT (id) DO UPDATE SET \
          kitchen_channel = EXCLUDED.kitchen_channel, \
          kitchen_host = EXCLUDED.kitchen_host, \
@@ -66,8 +70,14 @@ pub async fn save_settings(
          counter_format = EXCLUDED.counter_format, \
          cloudprnt_username = EXCLUDED.cloudprnt_username, \
          cloudprnt_credential = COALESCE(EXCLUDED.cloudprnt_credential, printer_settings.cloudprnt_credential), \
+         kitchen_cloudprnt_username = EXCLUDED.kitchen_cloudprnt_username, \
+         kitchen_cloudprnt_credential = CASE WHEN EXCLUDED.kitchen_cloudprnt_username IS NULL \
+             THEN NULL ELSE COALESCE(EXCLUDED.kitchen_cloudprnt_credential, printer_settings.kitchen_cloudprnt_credential) END, \
+         counter_cloudprnt_username = EXCLUDED.counter_cloudprnt_username, \
+         counter_cloudprnt_credential = CASE WHEN EXCLUDED.counter_cloudprnt_username IS NULL \
+             THEN NULL ELSE COALESCE(EXCLUDED.counter_cloudprnt_credential, printer_settings.counter_cloudprnt_credential) END, \
          updated_by = EXCLUDED.updated_by \
-         WHERE ($14::timestamptz IS NULL OR printer_settings.updated_at = $14)",
+         WHERE ($18::timestamptz IS NULL OR printer_settings.updated_at = $18)",
     )
     .bind(&values.kitchen_channel)
     .bind(&values.kitchen_host)
@@ -81,6 +91,10 @@ pub async fn save_settings(
     .bind(&values.counter_format)
     .bind(&values.cloudprnt_username)
     .bind(&values.cloudprnt_credential)
+    .bind(&values.kitchen_cloudprnt_username)
+    .bind(&values.kitchen_cloudprnt_credential)
+    .bind(&values.counter_cloudprnt_username)
+    .bind(&values.counter_cloudprnt_credential)
     .bind(updated_by)
     .bind(expected)
     .execute(pool)

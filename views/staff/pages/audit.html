@@ -1,0 +1,41 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Audit Log{% endblock %}
+{% block content %}
+<h1 class="admin-h1">Audit Log</h1>
+<p class="admin-note">Every recorded staff action, newest first. The dashboard shows the latest few; this page is the full record. Filter matches the action name (for example <code>order.cancel</code>) or the kind of thing acted on (for example <code>order</code>).</p>
+<form method="get" action="/admin/audit" class="admin-filters">
+  <label>Filter
+    <input type="text" name="q" value="{{ filter_value }}" placeholder="Action or target kind">
+  </label>
+  <button type="submit" class="secondary-button">Filter</button>
+</form>
+{% if rows.is_empty() %}
+<p class="admin-empty">No audit entries match.</p>
+{% else %}
+<div class="table-scroll" tabindex="0">
+<table class="admin-table">
+  <thead>
+    <tr><th>Time (JST)</th><th>Staff</th><th>Action</th><th>Target</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.time_text }}</td>
+      <td>{{ row.staff_name }}</td>
+      <td>{{ row.action }}</td>
+      <td>{{ row.target_text }}</td>
+      <td>{{ row.detail }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

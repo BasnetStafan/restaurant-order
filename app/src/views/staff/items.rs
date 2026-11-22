@@ -52,6 +52,9 @@ pub struct ItemListTemplate {
     pub nav: &'static str,
     /// Filter options: "All categories" plus every category.
     pub category_options: Vec<SelectOption>,
+    /// The name search text to echo into the filter input
+    /// (F-10); empty when not searching.
+    pub search_value: String,
     /// The items under the current filter, in menu order.
     pub rows: Vec<ItemRow>,
     /// The list pager (Batch 5).

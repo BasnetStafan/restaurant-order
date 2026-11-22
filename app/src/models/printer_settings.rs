@@ -36,4 +36,18 @@ pub struct PrinterSettings {
     /// Argon2id hash of the credential (CR-08) so the
     /// page can own it; never rendered back in any form.
     pub cloudprnt_credential: Option<String>,
+    /// The kitchen station's OWN CloudPRNT user name
+    /// (S3-05): when a station carries a complete pair of
+    /// its own, the gate checks that station's polls
+    /// against it alone; the shared pair above is only
+    /// the fallback for stations without one.
+    pub kitchen_cloudprnt_username: Option<String>,
+    /// The kitchen station's own CloudPRNT credential
+    /// (Argon2id hash, like the shared one).
+    pub kitchen_cloudprnt_credential: Option<String>,
+    /// The counter station's own CloudPRNT user name.
+    pub counter_cloudprnt_username: Option<String>,
+    /// The counter station's own CloudPRNT credential
+    /// (Argon2id hash).
+    pub counter_cloudprnt_credential: Option<String>,
 }

@@ -124,6 +124,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {
                     "id": session_id,
                     "status": status,
+                    "session_url": f"http://127.0.0.1:{PORT}/pay/{session_id}",
                     "payment": dict(payment),
                 })
         if self.path.startswith("/pay/"):

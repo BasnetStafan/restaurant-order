@@ -34,6 +34,11 @@ pub struct ListQuery {
     /// The list page (1-based; clamped by the pager).
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
+    /// Name search text (F-10): a substring match against
+    /// the Japanese and English names. A filter input,
+    /// not a select — it filters server-side like the
+    /// category does.
+    pub q: Option<String>,
 }
 
 /// Query of the edit page: the saved flag after a PRG save.
@@ -228,25 +233,35 @@ pub async fn list(
         Err(e) => return super::server_error("item screen category load failed", &e),
     };
     // One page of items (D6), counted under the same
-    // category filter.
+    // category filter and name search.
+    let search = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|term| !term.is_empty());
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match menu_repository::count_items_filtered(&pool, query.category).await {
+    let total = match menu_repository::count_items_filtered(&pool, query.category, search).await {
         Ok(total) => total,
         Err(e) => return super::server_error("item count failed", &e),
     };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
-    let items = match menu_repository::list_items_paged(&pool, query.category, limit, offset).await
-    {
-        Ok(items) => items,
-        Err(e) => return super::server_error("item list load failed", &e),
-    };
-    let pager =
-        crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| match query
-            .category
+    let items =
+        match menu_repository::list_items_paged(&pool, query.category, search, limit, offset).await
         {
-            Some(category) => format!("/admin/items?category={category}&page={page}"),
-            None => format!("/admin/items?page={page}"),
-        });
+            Ok(items) => items,
+            Err(e) => return super::server_error("item list load failed", &e),
+        };
+    let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
+        let mut href = "/admin/items?".to_string();
+        if let Some(category) = query.category {
+            href.push_str(&format!("category={category}&"));
+        }
+        if let Some(term) = search {
+            href.push_str(&format!("q={}&", super::urlencoding_component(term)));
+        }
+        href.push_str(&format!("page={page}"));
+        href
+    });
     let mut filter_options = vec![SelectOption {
         value: String::new(),
         label: "All categories".to_string(),
@@ -281,6 +296,7 @@ pub async fn list(
         staff_name: staff.display_name,
         nav: "items",
         category_options: filter_options,
+        search_value: search.unwrap_or_default().to_string(),
         rows,
         pager,
     })

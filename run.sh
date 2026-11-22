@@ -65,6 +65,15 @@ for i in $(seq 1 30); do
     fi
     sleep 1
 done
+# A silently expired wait used to fall through and start the
+# app against whatever answers on :5432 - on this machine that
+# is the agentic-db container, which owns the port and holds a
+# different restaurant_order database. Fail loudly instead.
+if ! docker exec restaurant-db pg_isready -U restaurant -d restaurant_order >/dev/null 2>&1; then
+    echo "run.sh: the database did not become ready within 30 seconds." >&2
+    echo "run.sh: if another project's container already owns host port 5432 (for example agentic-db), restaurant-db cannot start - check 'docker ps', free the port, or run the app via scripts/lib.sh restart_app, which uses the shared container on purpose." >&2
+    exit 1
+fi
 
 echo "==> Building and starting the server (first build takes a while)..."
 cargo run -p server &

@@ -42,10 +42,42 @@ pub async fn find(pool: &PgPool, id: i64) -> Result<Option<PrintJob>, AppError> 
     Ok(job)
 }
 
+/// The newest receipt job of one table session, when the
+/// session was settled and a receipt was queued: the
+/// billing page's reprint source (RP-01).
+pub async fn find_latest_receipt_for_session(
+    pool: &PgPool,
+    session_id: i64,
+) -> Result<Option<PrintJob>, AppError> {
+    let job = sqlx::query_as::<_, PrintJob>(&format!(
+        "SELECT {COLUMNS} FROM print_jobs \
+         WHERE table_session_id = $1 AND kind = 'receipt' ORDER BY id DESC LIMIT 1"
+    ))
+    .bind(session_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(job)
+}
+
 /// Failed jobs, newest first: the staff alert list.
 pub async fn list_failed(pool: &PgPool, limit: i64) -> Result<Vec<PrintJob>, AppError> {
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
         "SELECT {COLUMNS} FROM print_jobs WHERE status = 'failed' ORDER BY id DESC LIMIT $1"
+    ))
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(jobs)
+}
+
+/// In-flight jobs (pending or claimed), oldest first:
+/// the staff board's visibility into paper that has not
+/// landed yet (Batch 3b, platform P3). Oldest first
+/// because a stuck job matters more than a fresh one.
+pub async fn list_in_flight(pool: &PgPool, limit: i64) -> Result<Vec<PrintJob>, AppError> {
+    let jobs = sqlx::query_as::<_, PrintJob>(&format!(
+        "SELECT {COLUMNS} FROM print_jobs WHERE status IN ('pending', 'claimed') \
+         ORDER BY id ASC LIMIT $1"
     ))
     .bind(limit)
     .fetch_all(pool)

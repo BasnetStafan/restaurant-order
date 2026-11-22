@@ -38,6 +38,11 @@ pub struct SessionState {
     pub status: String,
     /// The payment object, once one exists.
     pub payment: Option<ProviderPayment>,
+    /// The hosted page URL, while the session carries one
+    /// (S3-08: a repeated payment start sends the customer
+    /// back to the SAME hosted session instead of minting
+    /// a second live one).
+    pub session_url: Option<String>,
 }
 
 /// A created hosted session.
@@ -163,6 +168,10 @@ impl KomojuClient {
                 .unwrap_or_default()
                 .to_string(),
             payment,
+            session_url: answer
+                .get("session_url")
+                .and_then(Value::as_str)
+                .map(str::to_string),
         })
     }
 }

@@ -51,6 +51,11 @@ pub async fn komoju(State(pool): State<PgPool>, headers: HeaderMap, body: Bytes)
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
 
+    // The ledger write precedes processing (the dedupe
+    // guarantee); a crash between here and the capture's
+    // commit is covered by the sweeper's re-check pass
+    // (S3-07, billing_service::recheck_stale_pendings),
+    // which re-fetches stale pendings before failing them.
     match payment_repository::record_webhook_event(&pool, event_id, event_type).await {
         Ok(true) => {}
         Ok(false) => return StatusCode::OK.into_response(),

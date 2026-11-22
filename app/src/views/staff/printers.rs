@@ -34,6 +34,14 @@ pub struct StationSettingsView {
     pub format_options: Vec<SelectOption>,
     /// Where the effective format came from.
     pub format_source: String,
+    /// The station's own CloudPRNT user name (blank when
+    /// the station uses the shared login, S3-05).
+    pub auth_username: String,
+    /// The station's own-login state in words.
+    pub auth_state: String,
+    /// The station credential field's state text (whether
+    /// one is set for this station; never the value).
+    pub auth_credential_state: String,
 }
 
 /// The printer setup page.

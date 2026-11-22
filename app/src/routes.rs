@@ -146,6 +146,7 @@ pub fn create_router(
     // Staff surface: session-backed, CSRF-protected, IP-guarded.
     let staff_routes: Router<PgPool> = Router::new()
         .route("/admin", get(staff::auth::entry).post(staff::auth::login))
+        .route("/admin/audit", get(staff::audit::list))
         .route("/admin/logout", post(staff::auth::logout))
         .route(
             "/admin/categories",
@@ -216,6 +217,7 @@ pub fn create_router(
             "/admin/tables",
             get(staff::tables::list).post(staff::tables::create),
         )
+        .route("/admin/tables/qr", get(staff::tables::qr_sheet))
         .route("/admin/tables/{id}/rename", post(staff::tables::rename))
         .route(
             "/admin/tables/{id}/regenerate",
@@ -241,6 +243,10 @@ pub fn create_router(
             post(staff::counter_entry::place),
         )
         .route(
+            "/admin/counter-entry/line",
+            post(staff::counter_entry::update_line),
+        )
+        .route(
             "/admin/counter-entry/discard",
             post(staff::counter_entry::discard),
         )
@@ -263,6 +269,10 @@ pub fn create_router(
         .route("/admin/billing/{id}/start", post(staff::billing::start))
         .route("/admin/billing/{id}/pay", post(staff::billing::pay))
         .route("/admin/billing/{id}/unlock", post(staff::billing::unlock))
+        .route(
+            "/admin/billing/{id}/reprint-receipt",
+            post(staff::billing::reprint_receipt),
+        )
         .route(
             "/admin/content/shop",
             get(staff::content::shop_page).post(staff::content::shop_save),

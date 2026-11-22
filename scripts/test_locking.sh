@@ -126,6 +126,8 @@ else ng "LK-06 account (r2=$R2 stored=$STORED perms=$PERMS)"; fi
 
 echo "== LK-07: printer settings, two tabs"
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
+ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
+[ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_lk_form.html
 C=$(csrf /tmp/t1_lk_form.html)
 GT=$(ticket /tmp/t1_lk_form.html)
@@ -147,7 +149,7 @@ ps_save $JA "$P2" 9102 >/dev/null
 ps_save $JA "$P1" 9103 >/dev/null
 STORED=$(db1 "SELECT kitchen_port FROM printer_settings WHERE id = 1")
 db "UPDATE printer_settings SET kitchen_port = NULL WHERE id = 1" >/dev/null
-db "UPDATE staff SET permissions = '{}' WHERE id = $AID" >/dev/null
+db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED' WHERE id = $AID" >/dev/null
 if grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "9102" ]; then
   ok "LK-07 printer settings: stale save refused with the explanation, tab2's port kept"
 else ng "LK-07 printer settings (stored=$STORED)"; fi
@@ -172,8 +174,12 @@ html = open("/tmp/t1_lk_tables.html").read()
 forms = re.findall(r'action="/admin/tables/(\d+)/rename".*?name="form_ticket" value="([^"]*)"', html, re.S)
 print(dict(forms).get(sys.argv[1], ""))
 PYEOF
+# The tables list is paginated (RP-17): the fresh table sits
+# on whichever page its label sorts to, so the ticket fetch
+# must ask for that page (20 per page, staff_per_page).
+TBLPAGE=$(db1 "SELECT ((rank - 1) / 20) + 1 FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY label, id) AS rank FROM dining_tables) r WHERE id = $TID2")
 tbl_ticket() { # the ticket inside this table's rename form
-  curl -s -b "$1" "$BASE/admin/tables" -o /tmp/t1_lk_tables.html
+  curl -s -b "$1" "$BASE/admin/tables?page=$TBLPAGE" -o /tmp/t1_lk_tables.html
   python3 /tmp/tbl_ticket.py "$TID2"
 }
 tbl_save() {
