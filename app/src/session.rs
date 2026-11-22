@@ -33,6 +33,13 @@ pub const SESSION_LANG: &str = "lang";
 /// Session key (customer phone session) for the bound table
 /// session's ID, set by the QR entry point.
 pub const SESSION_TABLE_SESSION_ID: &str = "table_session_id";
+/// Session key (customer phone session) for the SHA-256
+/// fingerprint of the table token the phone scanned, set by
+/// the QR entry point beside the table session ID. The
+/// binding dies with the token (RP-06): regeneration
+/// replaces the table's stored hash, the fingerprint stops
+/// matching, and the phone must scan the new QR.
+pub const SESSION_TABLE_TOKEN_HASH: &str = "table_token_hash";
 /// Session key (customer phone session) for the takeout cart
 /// key, created on first use in Session 4.
 pub const SESSION_CART_KEY: &str = "cart_key";

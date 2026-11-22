@@ -14,12 +14,12 @@ use sqlx::PgPool;
 use tower_sessions::Session;
 
 use super::{
-    TableContext, error_page, fragment, is_en, is_hx, reorder_lines, set_flash_message,
-    table_context, take_flash_message, tax_summary_rows,
+    TableContext, error_response_chrome, fragment, is_en, is_hx, reorder_lines, set_flash_message,
+    table_context, take_flash_message, tax_summary_rows, toggle_return,
 };
 use crate::controllers::render;
 use crate::customer_text::{
-    UiText, display_description, display_name, localize_message, status_label, texts,
+    UiText, display_description, display_name, localize_message, status_label, tax_note, texts,
 };
 use crate::error::AppError;
 use crate::image_paths;
@@ -30,7 +30,8 @@ use crate::repositories::{
     menu_repository, options_repository, order_repository, staff_call_repository,
 };
 use crate::services::ordering_service::{self, cart_totals};
-use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID};
+use crate::services::tables_admin::token_hash;
+use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN_HASH};
 use crate::views::customer::dinein::{
     CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView, CartTemplate, CartToastTemplate,
     ItemTemplate, MenuGroup, MenuListItem, MenuTemplate, OptionGroupView, OptionValueView,
@@ -41,6 +42,9 @@ use crate::views::jst_text;
 /// The QR entry point: resolves the token, opens or joins
 /// the table's session, binds it to this phone, and goes to
 /// the menu. A bad or inactive table gets the polite refusal.
+/// The binding records the scanned token's fingerprint
+/// beside the session ID (RP-06), so a later regeneration
+/// evicts this phone at its next request.
 pub async fn entry(
     State(pool): State<PgPool>,
     session: Session,
@@ -52,12 +56,23 @@ pub async fn entry(
                 let _ = session
                     .insert(SESSION_TABLE_SESSION_ID, table_session.id)
                     .await;
+                let _ = session
+                    .insert(SESSION_TABLE_TOKEN_HASH, token_hash(&token))
+                    .await;
                 Redirect::to("/menu").into_response()
             }
-            Err(e) => server_error("table session open failed", &e, false),
+            Err(e) => server_error("table session open failed", &e, is_en(&session).await),
         },
-        Err(AppError::Conflict(message)) => error_page(message, is_en(&session).await),
-        Err(e) => server_error("table resolution failed", &e, false),
+        Err(AppError::Conflict(message)) => {
+            error_response_chrome(
+                &pool,
+                message,
+                is_en(&session).await,
+                axum::http::StatusCode::OK,
+            )
+            .await
+        }
+        Err(e) => server_error("table resolution failed", &e, is_en(&session).await),
     }
 }
 
@@ -66,13 +81,20 @@ pub async fn entry(
 pub struct LangForm {
     /// "ja" or "en".
     pub lang: String,
+    /// The page to return to (C-05): the layouts' script
+    /// fills it with the current path; validated against
+    /// the front's own pages before use, never trusted.
+    pub next: Option<String>,
 }
 
-/// Sets the phone session's language and returns to the menu.
+/// Sets the phone session's language and returns to the
+/// page the customer was on (C-05; the menu when the
+/// return path is missing or not one of this front's
+/// pages - see toggle_return).
 pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response {
     let lang = if form.lang == "en" { "en" } else { "ja" };
     let _ = session.insert(SESSION_LANG, lang).await;
-    Redirect::to("/menu").into_response()
+    Redirect::to(&toggle_return(form.next.as_deref(), false)).into_response()
 }
 
 /// Loads the table binding; callers render the refusal page
@@ -82,11 +104,14 @@ async fn require_context(pool: &PgPool, session: &Session) -> Option<TableContex
 }
 
 /// The refusal response for a phone with no table binding.
-async fn no_context_response(session: &Session) -> Response {
-    error_page(
+async fn no_context_response(pool: &PgPool, session: &Session) -> Response {
+    error_response_chrome(
+        pool,
         CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
         is_en(session).await,
+        axum::http::StatusCode::OK,
     )
+    .await
 }
 
 /// The shared cart's lines and totals for the layout badge
@@ -110,6 +135,12 @@ pub fn menu_card(
     MenuListItem {
         id: item.id,
         name: display_name(&item.name, &item.name_en, en).to_string(),
+        search_name: match item.name_en.as_deref() {
+            Some(en_name) if !en_name.trim().is_empty() => {
+                format!("{} {}", item.name, en_name)
+            }
+            _ => item.name.clone(),
+        },
         description: display_description(&item.description, &item.description_en, en).to_string(),
         price_text: display_price(item.price_yen),
         sold_out: item.is_sold_out,
@@ -117,11 +148,7 @@ pub fn menu_card(
             Some(path) => image_paths::thumb_path(path),
             None => "/assets/images/no-image.svg".to_string(),
         },
-        tax_note: if item.tax_rate == 8 {
-            t.tax_note_8.to_string()
-        } else {
-            t.tax_note_10.to_string()
-        },
+        tax_note: tax_note(item.tax_rate, t),
         has_options: option_item_ids.contains(&item.id),
         highlight_label: match item.highlight.as_str() {
             "popular" => t.popular.to_string(),
@@ -182,7 +209,7 @@ async fn add_answer(
 /// sold-out items shown but not orderable.
 pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
     let categories = match menu_repository::list_categories(&pool).await {
@@ -270,10 +297,13 @@ async fn render_item(
     let item = match menu_repository::find_item(pool, item_id).await {
         Ok(Some(item)) if item.is_active => item,
         Ok(_) => {
-            return error_page(
+            return error_response_chrome(
+                pool,
                 crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
                 en,
-            );
+                axum::http::StatusCode::OK,
+            )
+            .await;
         }
         Err(e) => return server_error("item load failed", &e, en),
     };
@@ -359,11 +389,7 @@ async fn render_item(
             Some(path) => image_paths::medium_path(path),
             None => "/assets/images/no-image.svg".to_string(),
         },
-        tax_note: if item.tax_rate == 8 {
-            texts(en).tax_note_8.to_string()
-        } else {
-            texts(en).tax_note_10.to_string()
-        },
+        tax_note: tax_note(item.tax_rate, &texts(en)),
         tax_amount_text: display_price(tax_amount),
         category_id: item.category_id,
         category_name,
@@ -379,7 +405,7 @@ pub async fn item_page(
     Path(item_id): Path<i64>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
     render_item(&pool, &ctx, item_id, en, None, None).await
@@ -396,7 +422,7 @@ pub async fn add_to_cart(
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
     // A non-numeric quantity is a validation error, never a
@@ -524,7 +550,7 @@ async fn render_cart(
 /// The shared cart page.
 pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
     render_cart(&pool, &ctx, en, None).await
@@ -547,7 +573,7 @@ pub async fn update_line(
     Form(form): Form<LineQuantityForm>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     if ctx.table_session.status != "open" {
         let en = is_en(&session).await;
@@ -577,7 +603,7 @@ pub async fn update_line(
 /// lands on the history page with a confirmation banner.
 pub async fn place_order(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     match ordering_service::place_dine_in_order(&pool, ctx.table_session.id, None).await {
         Ok(order_id) => Redirect::to(&format!("/orders?placed={order_id}")).into_response(),
@@ -605,7 +631,7 @@ pub async fn orders_page(
     Query(query): Query<OrdersQuery>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
     let orders = match order_repository::list_for_table_session(&pool, ctx.table_session.id).await {
@@ -651,12 +677,16 @@ pub async fn orders_page(
             reorderable: ctx.table_session.status == "open" && order.status != "cancelled",
         });
     }
+    let call_active = staff_call_repository::has_open_call(&pool, ctx.table_session.id)
+        .await
+        .unwrap_or(false);
     render(OrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
         table_label: ctx.table.label.clone(),
         cart_count,
+        call_active,
         chrome: super::customer_chrome(&pool, en).await,
         placed_id: query.placed,
         reorder_notice: query.reorder.as_deref().map(|key| {
@@ -692,7 +722,7 @@ pub async fn reorder(
     Path(order_id): Path<i64>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     let order = match order_repository::find(&pool, order_id).await {
         Ok(Some(order))
@@ -703,10 +733,13 @@ pub async fn reorder(
             order
         }
         Ok(_) => {
-            return error_page(
+            return error_response_chrome(
+                &pool,
                 crate::messages::CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
                 is_en(&session).await,
-            );
+                axum::http::StatusCode::OK,
+            )
+            .await;
         }
         Err(e) => return server_error("reorder load failed", &e, is_en(&session).await),
     };
@@ -736,7 +769,7 @@ pub async fn reorder(
 /// until a staff member resolves it.
 pub async fn call_staff(State(pool): State<PgPool>, session: Session) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
-        return no_context_response(&session).await;
+        return no_context_response(&pool, &session).await;
     };
     match staff_call_repository::open_call(&pool, ctx.table_session.id).await {
         Ok(_) => Redirect::to("/menu").into_response(),

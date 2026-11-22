@@ -7,7 +7,9 @@
 //! parsing, the status codes. The queue work lives in
 //! services::cloudprnt_service.
 
-use axum::extract::{Query, State};
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -18,12 +20,15 @@ use crate::services::cloudprnt_service::{self, AuthGate, FetchOutcome, PollInfo,
 
 /// The gate every CloudPRNT request passes first:
 /// answers 404 while no CloudPRNT credentials are
-/// configured, 401 (with the Basic challenge the printer
-/// retries against) when they are missing or wrong, and
-/// None when the request may proceed.
+/// configured, 429 while the source is inside an RP-07
+/// failure-throttle lock, 401 (with the Basic challenge
+/// the printer retries against) when they are missing or
+/// wrong, and None when the request may proceed.
 async fn gate(
     pool: &PgPool,
     headers: &HeaderMap,
+    peer: SocketAddr,
+    mac: Option<&str>,
 ) -> (
     Option<Response>,
     crate::services::printer_settings::EffectivePrinters,
@@ -34,16 +39,54 @@ async fn gate(
     let authorization = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
-    let refusal = match cloudprnt_service::auth_gate(&printers, authorization).await {
-        AuthGate::Ok => None,
+    // The RP-07 failure throttle wraps the credential
+    // check: while credentials are configured, a source
+    // (printer MAC + address) with too many recent
+    // failures is refused BEFORE the check runs — for
+    // page-stored credentials that check is a full Argon2
+    // verification on the blocking pool shared with staff
+    // logins. Only failures are recorded, and a success
+    // clears the source's counters, so a correctly
+    // configured printer is never held out by traffic.
+    let source_ip =
+        crate::staff_ip_guard::effective_ip(&peer, headers).map(|addr| addr.to_string());
+    let mac_key = mac.unwrap_or("");
+    if printers.any_cloudprnt_auth_configured()
+        && let Some(ip) = &source_ip
+        && crate::auth_throttle::cloudprnt_is_blocked(mac_key, ip)
+    {
+        tracing::warn!("cloudprnt authentication throttled for mac {mac_key} from {ip}");
+        return (
+            Some(StatusCode::TOO_MANY_REQUESTS.into_response()),
+            printers,
+        );
+    }
+    // S3-05: the gate checks the pair of the station this
+    // request's MAC maps to (the same MAC hint the
+    // throttle keys on), so a station with its own pair
+    // no longer answers to the other station's — or the
+    // shared — credential.
+    let station = mac.and_then(|presented| printers.station_for_mac(presented));
+    let refusal = match cloudprnt_service::auth_gate(&printers, station, authorization).await {
+        AuthGate::Ok => {
+            if let Some(ip) = &source_ip {
+                crate::auth_throttle::cloudprnt_record_success(mac_key, ip);
+            }
+            None
+        }
         AuthGate::Unconfigured => Some(StatusCode::NOT_FOUND.into_response()),
-        AuthGate::Rejected => Some(
-            (
-                StatusCode::UNAUTHORIZED,
-                [(header::WWW_AUTHENTICATE, "Basic realm=\"cloudprnt\"")],
+        AuthGate::Rejected => {
+            if let Some(ip) = &source_ip {
+                crate::auth_throttle::cloudprnt_record_failure(mac_key, ip);
+            }
+            Some(
+                (
+                    StatusCode::UNAUTHORIZED,
+                    [(header::WWW_AUTHENTICATE, "Basic realm=\"cloudprnt\"")],
+                )
+                    .into_response(),
             )
-                .into_response(),
-        ),
+        }
     };
     (refusal, printers)
 }
@@ -88,10 +131,22 @@ fn request_token(headers: &HeaderMap, token: Option<String>) -> Option<String> {
 /// the printer by MAC; the answer offers a job or not.
 pub async fn poll(
     State(pool): State<PgPool>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
-    let (refusal, printers) = gate(&pool, &headers).await;
+    // The poll body names the printer; peek at its MAC
+    // only to key the auth throttle. The authoritative
+    // parse still happens after the gate, below.
+    let mac_hint = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("printerMAC")
+                .and_then(|field| field.as_str())
+                .map(str::to_string)
+        });
+    let (refusal, printers) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
     if let Some(response) = refusal {
         return response;
     }
@@ -164,10 +219,20 @@ pub struct JobQuery {
 /// the claim.
 pub async fn job_fetch(
     State(pool): State<PgPool>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(query): Query<JobQuery>,
 ) -> Response {
-    let (refusal, printers) = gate(&pool, &headers).await;
+    // The throttle key: the MAC as this request asserts
+    // it — the query parameter, or its header equivalent
+    // (the same sources station routing reads).
+    let mac_hint = query.mac.clone().or_else(|| {
+        headers
+            .get("x-star-mac")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    });
+    let (refusal, printers) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
     if let Some(response) = refusal {
         return response;
     }
@@ -222,10 +287,17 @@ pub struct ConfirmQuery {
 /// success.
 pub async fn job_confirm(
     State(pool): State<PgPool>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(query): Query<ConfirmQuery>,
 ) -> Response {
-    let (refusal, printers) = gate(&pool, &headers).await;
+    let mac_hint = query.mac.clone().or_else(|| {
+        headers
+            .get("x-star-mac")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    });
+    let (refusal, printers) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
     if let Some(response) = refusal {
         return response;
     }

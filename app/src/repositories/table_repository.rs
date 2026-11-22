@@ -1,6 +1,8 @@
-//! Dining table persistence. The token hash is written here
-//! and read back by nobody: lookups hash the presented token
-//! and compare inside SQL (Session 2).
+//! Dining table persistence. The token hash is written
+//! here and read back only as a fingerprint: lookups hash
+//! the presented token and compare inside SQL (Session 2),
+//! and the single read-back — the customer binding check
+//! (RP-06) — compares hashes, never raw tokens.
 
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -14,6 +16,27 @@ pub async fn list_tables(pool: &PgPool) -> Result<Vec<DiningTable>, AppError> {
         "SELECT id, label, is_active, created_at, updated_at \
          FROM dining_tables ORDER BY label, id",
     )
+    .fetch_all(pool)
+    .await?;
+    Ok(tables)
+}
+
+/// One page of dining tables, by label (the staff
+/// list's window, RP-17): the full list outgrew the
+/// CSRF middleware's HTML rewrite cap, so the page
+/// renders a bounded slice; the total comes from
+/// `count_tables`.
+pub async fn list_tables_paged(
+    pool: &PgPool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<DiningTable>, AppError> {
+    let tables = sqlx::query_as::<_, DiningTable>(
+        "SELECT id, label, is_active, created_at, updated_at \
+         FROM dining_tables ORDER BY label, id LIMIT $1 OFFSET $2",
+    )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(tables)
@@ -130,6 +153,20 @@ pub async fn find_by_token_hash(
     .fetch_optional(pool)
     .await?;
     Ok(table)
+}
+
+/// The table's current token hash, for the customer
+/// binding check (RP-06): a phone's binding carries the
+/// fingerprint of the token it scanned, and the binding
+/// dies when the stored hash no longer matches it (the
+/// token was regenerated).
+pub async fn token_hash_of(pool: &PgPool, id: i64) -> Result<Option<String>, AppError> {
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT token_hash FROM dining_tables WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(hash)
 }
 
 /// Finds one table by ID.

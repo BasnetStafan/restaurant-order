@@ -68,7 +68,13 @@ deploy: the public HTTPS URL on the VPS, entering
 that URL + the credentials on each unit's own web
 page (the server side of the credential setup is
 the Printer Setup page above), a possible firmware
-check on used units, and the real-unit print proof. The printers reach the internet by wired
+check on used units, and the real-unit print proof.
+Database backup (RP-13): before go-live — and before
+any database-touching maintenance — run
+scripts/backup_db.sh; it writes a restore-proven
+pg_dump to ~/backups/restaurant-order/ (outside the
+repo). How often it runs and how long dumps are kept
+is the operator's policy, not the script's. The printers reach the internet by wired
 LAN to the shop router (the MCP31LB has no built-in
 Wi-Fi). Raw port-forwarding of TCP 9100 was ruled
 out: it would expose an unauthenticated print port
@@ -77,6 +83,19 @@ the shop laptop is no longer a printing standby, and
 the optional Raspberry Pi bridge and tablet-as-bridge
 items are dropped — a counter screen, if wanted, is
 just any browser opened on the billing pages.
+
+Operational note (2026-11-22, review programme Batch 3b):
+on CloudPRNT the cash-drawer kick is not a separate
+command — it rides the counter receipt's byte stream, so
+the drawer opens only when the counter printer next
+polls, fetches and prints that receipt. If the printer is
+busy, offline or between polls, the drawer can pop
+minutes after the cash was taken. Cash-handling procedure
+follows from that: take and hold the customer's cash at
+the counter until the receipt prints and the drawer
+opens; never promise the drawer at a fixed moment, and if
+it has not opened, check the printer (paper, network,
+poll status) before reaching for the manual key.
 
 ## DECIDED 2026-11-14: Epson TM-m30III-H
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Dine-in round trip (workbook: docs/WORKBOOK_DINE_IN.md,
-# checks DI-01..DI-23). Expected failures against the
+# checks DI-01..DI-25). Expected failures against the
 # current code are the audit baselines: DI-10/DI-11 (M12
 # caps), DI-20 (M10 reorder freeze), DI-21 (U1 EN errors) —
 # they are recorded in RESTAURANT_TEST_RESULTS.md and must
@@ -124,6 +124,17 @@ spost $JA "/admin/calls/$CALLID/resolve" "/admin/orders" >/dev/null
 [ -n "$(db1 "SELECT resolved_at FROM staff_calls WHERE id = $CALLID")" ] \
   && ok "DI-13 staff call resolved" || ng "DI-13 staff call resolved"
 
+echo "== DI-33: call staff from the orders page"
+curl -s -b $JC $BASE/orders -o /tmp/t1_di_orders.html
+grep -q 'call-staff-button' /tmp/t1_di_orders.html \
+  && ok "DI-33 orders page carries the call-staff button" || ng "DI-33 orders page carries the call-staff button"
+cpost $JC /call-staff /orders >/dev/null
+curl -s -b $JC $BASE/orders -o /tmp/t1_di_orders2.html
+grep -q 'call-staff-active' /tmp/t1_di_orders2.html \
+  && ok "DI-33 orders page shows the waiting state while a call is open" || ng "DI-33 orders page shows the waiting state while a call is open"
+CALLID2=$(db1 "SELECT id FROM staff_calls WHERE table_session_id = $SID AND resolved_at IS NULL ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/calls/$CALLID2/resolve" "/admin/orders" >/dev/null
+
 echo "== DI-14..DI-17: placement, snapshots, print jobs, advance"
 cpost $JC /order /cart >/dev/null
 OID1=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID ORDER BY id DESC LIMIT 1")
@@ -196,6 +207,132 @@ curl -s -b $JC3 $BASE/orders -o /tmp/t1_di_orders3.html
 SID3=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1")
 [ "$SID3" = "$SID" ] && grep -q "$OID1" /tmp/t1_di_orders3.html \
   && ok "DI-23 second phone shares the table's session and orders" || ng "DI-23 second phone shares the session"
+
+echo "== DI-24: token regeneration evicts bound phones (RP-06)"
+# JC is still bound under the ORIGINAL token. Regenerate and
+# recover the new raw token from the list page, the same
+# hash-matching the create helper uses.
+spost $JA "/admin/tables/$TID/regenerate" "/admin/tables" >/dev/null
+NEWHASH=$(db1 "SELECT token_hash FROM dining_tables WHERE id = $TID")
+curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_tables.html
+NEWTOKEN=""
+for tok in $(grep -o '/t/[a-f0-9]\{64\}' /tmp/t1_di_tables.html | sed 's|/t/||' | sort -u); do
+  if [ "$(printf %s "$tok" | sha256sum | cut -d' ' -f1)" = "$NEWHASH" ]; then NEWTOKEN=$tok; fi
+done
+[ -n "$NEWTOKEN" ] && [ "$NEWTOKEN" != "$TOKEN" ] \
+  && ok "DI-24 regeneration issued a new token" || ng "DI-24 regeneration issued a new token"
+curl -s -b $JC $BASE/menu -o /tmp/t1_di_menu_evicted.html
+if grep -q "テーブル情報が確認できません" /tmp/t1_di_menu_evicted.html && ! grep -q "T1 Ramen $RUN" /tmp/t1_di_menu_evicted.html; then
+  ok "DI-24 the phone bound under the old token is evicted"
+else ng "DI-24 the phone bound under the old token is evicted"; fi
+JC4=/tmp/t1_di_cust4.txt
+curl -s -c $JC4 -o /tmp/t1_di_oldentry.html $BASE/t/$TOKEN
+grep -q "このQRコードは無効です" /tmp/t1_di_oldentry.html \
+  && ok "DI-24 the old QR token is refused at entry" || ng "DI-24 the old QR token is refused at entry"
+# The sitting itself survives: the new QR rejoins it.
+curl -s -c $JC2 -o /dev/null $BASE/t/$NEWTOKEN
+curl -s -b $JC2 $BASE/orders -o /tmp/t1_di_orders_new.html
+grep -q "$OID1" /tmp/t1_di_orders_new.html \
+  && ok "DI-24 the new QR rejoins the same table session" || ng "DI-24 the new QR rejoins the same table session"
+
+echo "== DI-25: deactivation evicts bound phones until reactivation (RP-06)"
+spost $JA "/admin/tables/$TID/active" "/admin/tables" --data-urlencode "active=false" >/dev/null
+curl -s -b $JC2 $BASE/menu -o /tmp/t1_di_menu_inactive.html
+grep -q "テーブル情報が確認できません" /tmp/t1_di_menu_inactive.html \
+  && ok "DI-25 a deactivated table refuses its bound phones (menu)" || ng "DI-25 a deactivated table refuses its bound phones (menu)"
+curl -s -b $JC2 $BASE/bill -o /tmp/t1_di_bill_inactive.html
+grep -q "テーブル情報が確認できません" /tmp/t1_di_bill_inactive.html \
+  && ok "DI-25 a deactivated table refuses its bound phones (bill)" || ng "DI-25 a deactivated table refuses its bound phones (bill)"
+spost $JA "/admin/tables/$TID/active" "/admin/tables" --data-urlencode "active=true" >/dev/null
+curl -s -b $JC2 $BASE/menu -o /tmp/t1_di_menu_back.html
+grep -q "T1 Ramen $RUN" /tmp/t1_di_menu_back.html \
+  && ok "DI-25 reactivation restores the bound phone" || ng "DI-25 reactivation restores the bound phone"
+
+
+echo "== DI-26: the tables page is paginated and token-carrying at scale (RP-17)"
+PERPAGE=$(grep -oP 'staff_per_page\s*=\s*\K[0-9]+' config.toml)
+curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_tables1.html
+TSIZE=$(wc -c < /tmp/t1_di_tables1.html)
+if [ "$TSIZE" -lt 1048576 ] && grep -q 'name="csrf_token"' /tmp/t1_di_tables1.html && grep -q "Page 1 of" /tmp/t1_di_tables1.html; then
+  ok "DI-26 tables page 1 renders under the CSRF cap, tokens injected, pager shown ($TSIZE bytes)"
+else ng "DI-26 tables page 1 (size=$TSIZE)"; fi
+POS=$(db1 "SELECT count(*) FROM dining_tables WHERE (label, id) < (SELECT label, id FROM dining_tables WHERE id = $TID)")
+TPAGE=$(( POS / PERPAGE + 1 ))
+curl -s -b $JA "$BASE/admin/tables?page=$TPAGE" -o /tmp/t1_di_tables_p.html
+if grep -q "Page $TPAGE of" /tmp/t1_di_tables_p.html && grep -q "/admin/tables/$TID/active" /tmp/t1_di_tables_p.html; then
+  ok "DI-26 the suite table renders on its own page ($TPAGE)"
+else ng "DI-26 table page location (page=$TPAGE)"; fi
+C=$(csrf /tmp/t1_di_tables_p.html)
+LOC=$(curl -s -b $JA -c $JA -o /dev/null -D - -X POST $BASE/admin/tables/$TID/active --data-urlencode "active=false" --data-urlencode "page=$TPAGE" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+if [ "$TPAGE" -gt 1 ]; then WANT="/admin/tables?page=$TPAGE"; else WANT="/admin/tables"; fi
+if [ "$LOC" = "$WANT" ] && [ "$(db1 "SELECT is_active FROM dining_tables WHERE id = $TID")" = "f" ]; then
+  ok "DI-26 a row action from page $TPAGE works and returns to that page"
+else ng "DI-26 row action return (loc=$LOC)"; fi
+spost $JA "/admin/tables/$TID/active" "/admin/tables" --data-urlencode "active=true" >/dev/null
+
+echo "== DI-27: the orders board auto-refresh hook (RP-09)"
+curl -s -b $JA $BASE/admin/orders -o /tmp/t1_di_board.html
+grep -q 'data-board-refresh="30"' /tmp/t1_di_board.html \
+  && ok "DI-27 the board opts into the 30s auto-refresh" || ng "DI-27 board refresh marker"
+curl -s "$BASE/assets/js/admin.js" -o /tmp/t1_di_adminjs.txt
+if grep -q 'data-board-refresh' /tmp/t1_di_adminjs.txt && grep -q 'document.hidden' /tmp/t1_di_adminjs.txt && grep -q 'data-submitting' /tmp/t1_di_adminjs.txt && grep -q 'activeElement' /tmp/t1_di_adminjs.txt; then
+  ok "DI-27 the refresh defers while hidden, submitting, or editing"
+else ng "DI-27 refresh defer conditions"; fi
+
+echo "== DI-28..DI-32: batch 3a customer fixes (C-05, C-10, C-11, C-07)"
+# A fresh table and phone for these checks: DI-25's
+# deactivation rotated the setup table's token (RP-06), so
+# the setup phone cannot rejoin with the old URL. The create
+# flow flashes the new table's URL exactly once, on the
+# tables page.
+JB=/tmp/t1_di_b3a.txt
+spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=T1B3A-$RUN" >/dev/null
+curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_tables_b3a.html
+TOKEN3=$(grep -o '/t/[A-Za-z0-9_-]*' /tmp/t1_di_tables_b3a.html | head -1 | cut -d/ -f3)
+curl -s -c $JB -o /dev/null $BASE/t/$TOKEN3
+curl -s -b $JB $BASE/menu -o /tmp/t1_di_menu_b3a.html
+grep -q "T1 Ramen $RUN" /tmp/t1_di_menu_b3a.html \
+  && ok "DI-28 setup: fresh phone bound to a fresh table" || ng "DI-28 setup bind"
+
+# DI-28 (C-05): the toggle returns to the page the customer is
+# on; anything that is not a page of this front (off-site, or
+# the other front) falls back to this front's menu.
+C=$(csrf /tmp/t1_di_menu_b3a.html)
+LOC=$(curl -s -b $JB -c $JB -o /dev/null -D - -X POST $BASE/lang --data-urlencode "lang=en" --data-urlencode "next=/cart" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+[ "$LOC" = "/cart" ] && ok "DI-28 toggle returns to the current page" || ng "DI-28 toggle return (loc=$LOC)"
+LOC=$(curl -s -b $JB -c $JB -o /dev/null -D - -X POST $BASE/lang --data-urlencode "lang=en" --data-urlencode "next=https://example.com" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+[ "$LOC" = "/menu" ] && ok "DI-28 off-site next falls back to the menu" || ng "DI-28 off-site fallback (loc=$LOC)"
+LOC=$(curl -s -b $JB -c $JB -o /dev/null -D - -X POST $BASE/lang --data-urlencode "lang=en" --data-urlencode "next=/takeout/cart" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+[ "$LOC" = "/menu" ] && ok "DI-28 cross-front next falls back to the menu" || ng "DI-28 cross-front fallback (loc=$LOC)"
+cpost $JB /lang /menu --data-urlencode "lang=ja" >/dev/null
+
+# DI-29 (C-10): the orders and bill pages opt into the 30s
+# refresh, and the served customer script carries the defer
+# discipline (hidden, submitting, focus in a form, or any
+# typing since the page loaded).
+curl -s -b $JB $BASE/orders -o /tmp/t1_di_orders_b3a.html
+grep -q 'data-page-refresh="30"' /tmp/t1_di_orders_b3a.html \
+  && ok "DI-29 orders page opts into the 30s refresh" || ng "DI-29 orders refresh marker"
+curl -s -b $JB $BASE/bill -o /tmp/t1_di_bill_b3a.html
+grep -q 'data-page-refresh="30"' /tmp/t1_di_bill_b3a.html \
+  && ok "DI-29 bill page opts into the 30s refresh" || ng "DI-29 bill refresh marker"
+curl -s "$BASE/assets/js/app.js" -o /tmp/t1_di_appjs.txt
+if grep -q 'data-page-refresh' /tmp/t1_di_appjs.txt && grep -q 'document.hidden' /tmp/t1_di_appjs.txt && grep -q 'data-submitting' /tmp/t1_di_appjs.txt && grep -q 'activeElement' /tmp/t1_di_appjs.txt && grep -q 'interacted' /tmp/t1_di_appjs.txt; then
+  ok "DI-29 the refresh defers while hidden, submitting, focused, or after typing"
+else ng "DI-29 refresh defer conditions"; fi
+
+# DI-30 (C-11): the menu card search key carries both names,
+# so search matches the English name in Japanese mode too.
+grep -q "data-name=\"T1 Ramen $RUN T1 Ramen EN $RUN\"" /tmp/t1_di_menu_b3a.html \
+  && ok "DI-30 menu search key carries JA and EN names" || ng "DI-30 search key names"
+
+# DI-32 (C-07): an unbound phone's refusal page names the shop
+# and offers exits instead of ending at the message.
+SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
+curl -s -c /tmp/t1_di_fresh.txt $BASE/menu -o /tmp/t1_di_refusal.html
+if grep -q 'href="/"' /tmp/t1_di_refusal.html && grep -q 'href="/takeout"' /tmp/t1_di_refusal.html && grep -q "$SHOP" /tmp/t1_di_refusal.html; then
+  ok "DI-32 refusal page names the shop and offers exits"
+else ng "DI-32 refusal exits (shop=$SHOP)"; fi
 
 result
 [ "$FAIL" = "0" ]

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Printer setup page (workbook: docs/WORKBOOK_PRINTER_SETTINGS.md,
-# checks PS-01..PS-08). The suite owns the app lifecycle: it
+# checks PS-01..PS-10). The suite owns the app lifecycle: it
 # restarts the app against a CloudPRNT test config, then the
 # default config, and restores the default configuration (and
 # an all-NULL settings row) on exit.
@@ -21,9 +21,15 @@ CAPA=/tmp/t1_ps_capA_$RUN
 CAPB=/tmp/t1_ps_capB_$RUN
 mkdir -p "$CAPA" "$CAPB"
 
+# The admin's permission set at suite entry, restored at
+# exit (RP-02): the PS-03 grant rewrites the set wholesale,
+# and a hardcoded empty restore would strand the admin —
+# account management is gated behind settings now, so an
+# emptied admin can never be re-granted from the UI.
+ADMIN_PERMS_SAVED='{}'
 cleanup() {
-  db "UPDATE staff SET permissions = '{}' WHERE email = '$ADMIN_EMAIL'" >/dev/null 2>&1
-  db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL WHERE id=1" >/dev/null 2>&1
+  db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED' WHERE email = '$ADMIN_EMAIL'" >/dev/null 2>&1
+  db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null 2>&1
   restart_app >/dev/null 2>&1
 }
 trap cleanup EXIT
@@ -86,8 +92,10 @@ admin_login $JA
 # suites leave page-saved values behind (the locking suite's
 # printers case saves the form), so reset the row to the
 # same state this suite's own cleanup restores.
-db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL WHERE id=1" >/dev/null
+db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
+ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
+[ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
 # A staff account with no permissions at all.
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_ps_page.html
 C=$(csrf /tmp/t1_ps_page.html)
@@ -141,6 +149,31 @@ echo "  sim: $SIMOUT"
 echo "$SIMOUT" | grep -q "0 failed" && ok "PS-02 cloudprnt sim baseline holds against the config MAC" \
   || ng "PS-02 cloudprnt sim baseline ($SIMOUT)"
 
+echo "== PS-10: CloudPRNT auth failure throttling (RP-07)"
+# Bogus MACs only: the failure counters keyed to the real
+# stations are never touched. One successful poll first,
+# clearing any failure residue the sim left on this
+# address's counters, so the counts below start clean.
+BOGUS1="02:00:00:00:00:01"; BOGUS2="02:00:00:00:00:02"; WRONGPW="wrong-$RUN"
+cp_poll "$BOGUS2" "$CPUSER" "$CPPW" >/dev/null
+codes=""
+for i in $(seq 1 10); do codes="$codes $(cp_poll "$BOGUS1" "$CPUSER" "$WRONGPW" | cut -d' ' -f1)"; done
+C11=$(cp_poll "$BOGUS1" "$CPUSER" "$WRONGPW" | cut -d' ' -f1)
+C12=$(cp_poll "$BOGUS1" "$CPUSER" "$CPPW" | cut -d' ' -f1)
+if [ "$codes" = " 401 401 401 401 401 401 401 401 401 401" ] && [ "$C11" = "429" ] && [ "$C12" = "429" ]; then
+  ok "PS-10 ten failures answer 401, then the pair is refused 429 — even with the correct credential"
+else ng "PS-10 pair lock (codes:$codes then $C11, correct-during-lock $C12)"; fi
+codes=""
+for i in $(seq 1 9); do codes="$codes $(cp_poll "$BOGUS2" "$CPUSER" "$WRONGPW" | cut -d' ' -f1)"; done
+COK=$(cp_poll "$BOGUS2" "$CPUSER" "$CPPW" | cut -d' ' -f1)
+codes2=""
+for i in $(seq 1 10); do codes2="$codes2 $(cp_poll "$BOGUS2" "$CPUSER" "$WRONGPW" | cut -d' ' -f1)"; done
+C11=$(cp_poll "$BOGUS2" "$CPUSER" "$WRONGPW" | cut -d' ' -f1)
+if [ "$codes" = " 401 401 401 401 401 401 401 401 401" ] && [ "$COK" = "403" ] \
+  && [ "$codes2" = " 401 401 401 401 401 401 401 401 401 401" ] && [ "$C11" = "429" ]; then
+  ok "PS-10 a success clears the pair's counters (9 failures + success + 10 failures to re-lock)"
+else ng "PS-10 success reset (before:$codes ok=$COK after:$codes2 then $C11)"; fi
+
 echo "== PS-04: page-saved MAC routes the next poll, no restart"
 save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=$MAC_B" "UNAME=$CPUSER"
 POLL_B=$(cp_poll "$MAC_B" "$CPUSER" "$CPPW")
@@ -189,7 +222,7 @@ else ng "PS-07 credentials (none=$POLL_NONE wrong=$POLL_WRONG right=$POLL_RIGHT 
 
 echo "== PS-05: page-saved TCP port moves the next job"
 restart_app || { echo "app did not restart"; exit 1; }
-db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL WHERE id=1" >/dev/null
+db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null
 fuser -k 9100/tcp 2>/dev/null; fuser -k 9101/tcp 2>/dev/null; sleep 1
 python3 "$ROOT/scripts/fake_printer.py" "$CAPA" >/dev/null 2>&1 &
 FPA=$!

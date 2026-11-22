@@ -69,9 +69,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // queue to the kitchen/counter printers.
     let print_task = supervise("print worker", shutdown_rx.clone(), {
         let pool = pool.clone();
+        let rx = shutdown_rx.clone();
         move || {
-            Some(tokio::spawn(app::services::print_service::run_worker(
-                pool.clone(),
+            // The worker runs inside a span tagged with the
+            // printer surface (Batch 3b): log routing keys off
+            // the tag, so the worker's job outcomes land in
+            // printer_app.log with the CloudPRNT requests
+            // instead of falling back to the customer file.
+            Some(tokio::spawn(tracing::Instrument::instrument(
+                app::services::print_service::run_worker(pool.clone(), rx.clone()),
+                tracing::info_span!("print_worker", surface = "printer"),
             )))
         }
     });
@@ -80,9 +87,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // awaiting-payment takeout orders.
     let sweeper_task = supervise("prepay sweeper", shutdown_rx.clone(), {
         let pool = pool.clone();
+        let rx = shutdown_rx.clone();
         move || {
             Some(tokio::spawn(app::services::billing_service::run_sweeper(
                 pool.clone(),
+                rx.clone(),
             )))
         }
     });

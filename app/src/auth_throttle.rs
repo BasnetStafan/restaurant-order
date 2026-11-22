@@ -1,5 +1,7 @@
 //! In-memory login throttling, plus start throttling for the
-//! mail-sending flows (sign-up, password reset).
+//! mail-sending flows (sign-up, password reset). The
+//! CloudPRNT printer gate keeps its own instance here too
+//! (RP-07), with printer-shaped limits.
 //!
 //! Disposable by design: a restart clears these counters. Limits
 //! that must survive a restart (sign-up code attempts and expiry)
@@ -212,6 +214,99 @@ pub fn lookup_record_success(email: &str, ip: &str) {
     record_success_in(&mut lock_throttle(&LOOKUP_THROTTLE), email, ip);
 }
 
+/// The CloudPRNT gate throttle state — its own instance,
+/// so printer-auth abuse never locks a login, and a locked
+/// login never blocks a printer.
+static CLOUDPRNT_THROTTLE: LazyLock<Mutex<Throttle>> =
+    LazyLock::new(|| Mutex::new(Throttle::default()));
+
+/// CloudPRNT failures per (MAC, IP) pair inside the window
+/// before the pair is refused.
+const CP_PAIR_LIMIT: usize = 10;
+/// CloudPRNT failures per source IP inside the window
+/// before the address is refused.
+const CP_IP_LIMIT: usize = 30;
+/// The CloudPRNT counting window for both limits.
+const CP_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// How long a tripped CloudPRNT limit refuses attempts,
+/// before credential verification runs at all. Short on
+/// purpose (RP-07): both printers poll from the shop's one
+/// address, so a lock must clear in minutes — and a success
+/// clears the counters outright, so a printer with the
+/// right credential is never held out by failure traffic.
+const CP_LOCK: Duration = Duration::from_secs(5 * 60);
+
+/// Normalizes a presented printer MAC into the throttle
+/// key: the stored canonical form when the input parses
+/// as a MAC (every separator spelling of one printer keys
+/// alike), else the trimmed lowercase input.
+fn cloudprnt_key_mac(mac: &str) -> String {
+    crate::services::printer_settings::canonical_mac(mac)
+        .unwrap_or_else(|| mac.trim().to_lowercase())
+}
+
+/// Whether a CloudPRNT request from this (MAC, IP) must be
+/// refused before its credential is verified (RP-07): the
+/// pair or the source address is inside a lock window.
+pub fn cloudprnt_is_blocked(mac: &str, ip: &str) -> bool {
+    is_blocked_in(
+        &lock_throttle(&CLOUDPRNT_THROTTLE),
+        &cloudprnt_key_mac(mac),
+        ip,
+    )
+}
+
+/// Records one failed CloudPRNT authentication against
+/// the (MAC, IP) pair counter and the IP counter, locking
+/// either when its limit is reached. Only failures are
+/// ever recorded: a correctly configured printer's polls
+/// all succeed, so its own traffic can never lock it out.
+pub fn cloudprnt_record_failure(mac: &str, ip: &str) {
+    cloudprnt_record_failure_in(&mut lock_throttle(&CLOUDPRNT_THROTTLE), mac, ip);
+}
+
+/// The failure recording behind `cloudprnt_record_failure`
+/// (the unit tests drive this seam).
+fn cloudprnt_record_failure_in(state: &mut Throttle, mac: &str, ip: &str) {
+    let now = Instant::now();
+    if state.pairs.len() >= SWEEP_THRESHOLD {
+        sweep_attempts(&mut state.pairs, now, CP_WINDOW);
+    }
+    if state.ips.len() >= SWEEP_THRESHOLD {
+        sweep_attempts(&mut state.ips, now, CP_WINDOW);
+    }
+    state
+        .pairs
+        .entry((key_email(&cloudprnt_key_mac(mac)), ip.to_string()))
+        .or_default()
+        .record_failure(now, CP_WINDOW, CP_PAIR_LIMIT, CP_LOCK);
+    state.ips.entry(ip.to_string()).or_default().record_failure(
+        now,
+        CP_WINDOW,
+        CP_IP_LIMIT,
+        CP_LOCK,
+    );
+}
+
+/// Clears the CloudPRNT counters for this source after a
+/// successful authentication: the pair entry AND the IP
+/// entry. Unlike the login throttle — where one valid
+/// account must not erase the evidence of a wider attack —
+/// the printers share the shop's address, and a printer
+/// that proves the credential must never stay refused
+/// over failures recorded from that address (RP-07).
+pub fn cloudprnt_record_success(mac: &str, ip: &str) {
+    cloudprnt_record_success_in(&mut lock_throttle(&CLOUDPRNT_THROTTLE), mac, ip);
+}
+
+/// The clearing behind `cloudprnt_record_success`.
+fn cloudprnt_record_success_in(state: &mut Throttle, mac: &str, ip: &str) {
+    state
+        .pairs
+        .remove(&(key_email(&cloudprnt_key_mac(mac)), ip.to_string()));
+    state.ips.remove(ip);
+}
+
 /// Flow starts allowed per email inside the window.
 const START_EMAIL_LIMIT: usize = 5;
 /// Flow starts allowed per IP inside the window.
@@ -289,4 +384,85 @@ pub fn signup_start_allowed(email: &str, ip: &str) -> bool {
 /// have accounts.
 pub fn reset_start_allowed(email: &str, ip: &str) -> bool {
     start_allowed_in(&mut lock_start_log(&RESET_STARTS), email, ip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAC: &str = "AA:BB:CC:DD:EE:FF";
+    const IP: &str = "192.0.2.10";
+
+    fn cp_blocked(state: &Throttle, mac: &str, ip: &str) -> bool {
+        is_blocked_in(state, &cloudprnt_key_mac(mac), ip)
+    }
+
+    #[test]
+    fn cloudprnt_pair_locks_at_the_limit() {
+        let mut state = Throttle::default();
+        for _ in 0..CP_PAIR_LIMIT - 1 {
+            cloudprnt_record_failure_in(&mut state, MAC, IP);
+        }
+        assert!(!cp_blocked(&state, MAC, IP));
+        cloudprnt_record_failure_in(&mut state, MAC, IP);
+        assert!(cp_blocked(&state, MAC, IP));
+        // The lock is the pair's: the same printer from
+        // another address, and another printer from this
+        // address, are not refused by it.
+        assert!(!cp_blocked(&state, MAC, "192.0.2.11"));
+        assert!(!cp_blocked(&state, "02:00:00:00:00:99", IP));
+    }
+
+    #[test]
+    fn cloudprnt_mac_spellings_share_one_counter() {
+        let mut state = Throttle::default();
+        for _ in 0..CP_PAIR_LIMIT {
+            cloudprnt_record_failure_in(&mut state, "aa-bb-cc-dd-ee-ff", IP);
+        }
+        assert!(cp_blocked(&state, "AA:BB:CC:DD:EE:FF", IP));
+    }
+
+    #[test]
+    fn cloudprnt_success_clears_pair_and_ip_counters() {
+        let mut state = Throttle::default();
+        for _ in 0..CP_PAIR_LIMIT - 1 {
+            cloudprnt_record_failure_in(&mut state, MAC, IP);
+        }
+        cloudprnt_record_success_in(&mut state, MAC, IP);
+        for _ in 0..CP_PAIR_LIMIT - 1 {
+            cloudprnt_record_failure_in(&mut state, MAC, IP);
+        }
+        assert!(!cp_blocked(&state, MAC, IP));
+    }
+
+    #[test]
+    fn cloudprnt_ip_locks_at_its_own_limit() {
+        let mut state = Throttle::default();
+        // Failures spread across many MACs: no pair locks,
+        // the address still does.
+        for i in 0..CP_IP_LIMIT {
+            cloudprnt_record_failure_in(&mut state, &format!("02:00:00:00:00:{i:02x}"), IP);
+        }
+        assert!(cp_blocked(&state, "02:00:00:00:00:7f", IP));
+        assert!(!cp_blocked(&state, "02:00:00:00:00:7f", "192.0.2.11"));
+    }
+
+    #[test]
+    fn cloudprnt_expired_lock_refuses_nothing() {
+        let mut state = Throttle::default();
+        for _ in 0..CP_PAIR_LIMIT {
+            cloudprnt_record_failure_in(&mut state, MAC, IP);
+        }
+        assert!(cp_blocked(&state, MAC, IP));
+        // Time passing is the only unlock: move both locks
+        // into the past, as the 5-minute window would.
+        let past = Some(Instant::now() - Duration::from_secs(1));
+        state
+            .pairs
+            .get_mut(&(key_email(&cloudprnt_key_mac(MAC)), IP.to_string()))
+            .unwrap()
+            .locked_until = past;
+        state.ips.get_mut(IP).unwrap().locked_until = past;
+        assert!(!cp_blocked(&state, MAC, IP));
+    }
 }

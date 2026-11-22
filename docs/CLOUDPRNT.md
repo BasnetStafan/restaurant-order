@@ -156,10 +156,47 @@ merge as every other printer setting):
 the two layers: while neither layer holds a complete
 pair, the endpoint answers 404 to everything — an
 unconfigured integration does not expose the endpoint
-(the KOMOJU webhook's house pattern). The guide
+(the KOMOJU webhook's house pattern).
+
+Per-station pairs (S3-05, 2026-11-22, migration 23):
+the station is routed by the MAC the printer asserts,
+which is not itself a secret — so with ONE shared pair,
+either printer's credential authenticated the other
+station's polls, and a leaked counter credential could
+pull (and confirm away) kitchen jobs. The setup page
+therefore carries an optional OWN user name + credential
+per station. The gate resolves the station from the
+request's MAC first and checks that station's pair: a
+station with a complete pair of its own answers to it
+alone. A station without one keeps using the shared
+pair above, so deployments that never set the pairs
+behave exactly as before; once both stations have their
+own, the shared pair authenticates nothing. Station
+pairs live only on the page and are stored hashed, like
+the shared page credential; clearing a station's user
+name on the page removes its pair entirely. A station
+pair only half present in storage counts as unset. The guide
 strongly recommends TLS with Basic; the deployed
 endpoint is HTTPS-only for this reason (a deploy-day
 item, docs/HARDWARE.md).
+
+Failure throttling (RP-07, 2026-11-22): the gate counts
+FAILED authentications per (printer MAC, source address)
+pair and per source address, in memory. After 10
+failures from one pair inside 10 minutes — or 30 from
+one address across all MACs — further requests from
+that pair / address are answered **429** for 5 minutes,
+refused before any credential verification runs (for
+page-stored credentials that verification is a full
+Argon2 on the blocking pool shared with staff logins,
+so the throttle also caps the CPU an unauthenticated
+caller can burn). A successful authentication clears
+both counters for the source, and successes are never
+counted: a correctly configured printer's own polling
+can never lock it out, and once a mistyped credential
+is fixed, the printer is back on a later poll — at the
+latest when the short window lapses. Counters are per
+process and reset on restart, like the login throttle.
 
 ## Media type [Content Media Types]
 

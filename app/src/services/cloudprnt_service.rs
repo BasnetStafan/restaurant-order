@@ -460,21 +460,43 @@ pub enum AuthGate {
 
 /// Checks an `Authorization` header against the
 /// configured CloudPRNT credentials (HTTP Basic). The
-/// credential's layer decides the comparison: a
-/// credential from the environment is compared in
-/// constant time; a credential saved on the setup page
-/// is stored as an Argon2id hash (CR-08), and the
-/// presented credential is verified against it.
+/// pair checked is the pair of the station the request's
+/// MAC maps to (S3-05): a station carrying its own pair
+/// answers to it alone, so one printer's credential can
+/// no longer authenticate the other station's polls; a
+/// station without a pair of its own uses the shared
+/// pair, exactly as before. The credential's layer
+/// decides the comparison: a credential from the
+/// environment is compared in constant time; a
+/// credential saved on the setup page is stored as an
+/// Argon2id hash (CR-08), and the presented credential
+/// is verified against it.
 pub async fn auth_gate(
     printers: &crate::services::printer_settings::EffectivePrinters,
+    station: Option<&str>,
     authorization: Option<&str>,
 ) -> AuthGate {
-    let (Some(username), Some(credential)) =
-        (&printers.cloudprnt_username, &printers.cloudprnt_credential)
-    else {
-        return AuthGate::Unconfigured;
+    let (username, credential, hashed) = match station {
+        Some(name) => printers.station_cloudprnt_auth(name),
+        None => (
+            printers.cloudprnt_username.as_deref(),
+            printers.cloudprnt_credential.as_deref(),
+            printers.credential_from_page,
+        ),
     };
-    let matched = if printers.credential_from_page {
+    let (Some(username), Some(credential)) = (username, credential) else {
+        // The selected pair is incomplete: the endpoint
+        // still exists when ANY complete pair is
+        // configured (this station then simply has no
+        // usable login to present); with none at all, the
+        // endpoint refuses to exist.
+        return if printers.any_cloudprnt_auth_configured() {
+            AuthGate::Rejected
+        } else {
+            AuthGate::Unconfigured
+        };
+    };
+    let matched = if hashed {
         credentials_match_hashed(username, credential, authorization).await
     } else {
         credentials_match(username, credential, authorization)
@@ -575,6 +597,8 @@ mod tests {
             mac_from_page: false,
             format: PrinterFormat::StarPrnt,
             format_from_page: false,
+            cloudprnt_username: None,
+            cloudprnt_credential: None,
         };
         crate::services::printer_settings::EffectivePrinters {
             kitchen: station.clone(),
@@ -825,17 +849,17 @@ mod tests {
         // on either layer the endpoint does not exist.
         let printers = printers_with_credentials(None, None, false);
         assert!(matches!(
-            auth_gate(&printers, None).await,
+            auth_gate(&printers, None, None).await,
             AuthGate::Unconfigured
         ));
         assert!(matches!(
-            auth_gate(&printers, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
+            auth_gate(&printers, None, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
             AuthGate::Unconfigured
         ));
         // Half-configured is unconfigured.
         let half = printers_with_credentials(Some("printer"), None, false);
         assert!(matches!(
-            auth_gate(&half, None).await,
+            auth_gate(&half, None, None).await,
             AuthGate::Unconfigured
         ));
     }
@@ -844,16 +868,16 @@ mod tests {
     async fn auth_gate_checks_both_halves() {
         let printers = printers_with_credentials(Some("printer"), Some("s3cret"), false);
         assert!(matches!(
-            auth_gate(&printers, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
+            auth_gate(&printers, None, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
             AuthGate::Ok
         ));
         assert!(matches!(
-            auth_gate(&printers, None).await,
+            auth_gate(&printers, None, None).await,
             AuthGate::Rejected
         ));
         // "printer:wrong" in Base64.
         assert!(matches!(
-            auth_gate(&printers, Some("Basic cHJpbnRlcjp3cm9uZw==")).await,
+            auth_gate(&printers, None, Some("Basic cHJpbnRlcjp3cm9uZw==")).await,
             AuthGate::Rejected
         ));
     }
@@ -865,11 +889,11 @@ mod tests {
         let hash = crate::services::password::hash_password("s3cret").expect("hashing works");
         let printers = printers_with_credentials(Some("printer"), Some(&hash), true);
         assert!(matches!(
-            auth_gate(&printers, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
+            auth_gate(&printers, None, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
             AuthGate::Ok
         ));
         assert!(matches!(
-            auth_gate(&printers, Some("Basic cHJpbnRlcjp3cm9uZw==")).await,
+            auth_gate(&printers, None, Some("Basic cHJpbnRlcjp3cm9uZw==")).await,
             AuthGate::Rejected
         ));
         // A plaintext value in the page layer never
@@ -878,7 +902,49 @@ mod tests {
         // again (which stores it hashed).
         let legacy = printers_with_credentials(Some("printer"), Some("s3cret"), true);
         assert!(matches!(
-            auth_gate(&legacy, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
+            auth_gate(&legacy, None, Some("Basic cHJpbnRlcjpzM2NyZXQ=")).await,
+            AuthGate::Rejected
+        ));
+    }
+
+    #[tokio::test]
+    async fn auth_gate_checks_the_stations_own_pair() {
+        // S3-05: with a complete kitchen pair set, the
+        // kitchen's polls answer to it alone — the shared
+        // credential no longer authenticates the kitchen —
+        // while the counter, with no pair of its own,
+        // still uses the shared one.
+        let hash =
+            crate::services::password::hash_password("kitchen-secret").expect("hashing works");
+        let mut printers = printers_with_credentials(Some("printer"), Some("s3cret"), false);
+        printers.kitchen.cloudprnt_username = Some("kitchen".to_string());
+        printers.kitchen.cloudprnt_credential = Some(hash);
+        // "kitchen:kitchen-secret" in Base64.
+        let kitchen_header = "Basic a2l0Y2hlbjpraXRjaGVuLXNlY3JldA==";
+        assert!(matches!(
+            auth_gate(&printers, Some("kitchen"), Some(kitchen_header)).await,
+            AuthGate::Ok
+        ));
+        assert!(matches!(
+            auth_gate(
+                &printers,
+                Some("kitchen"),
+                Some("Basic cHJpbnRlcjpzM2NyZXQ=")
+            )
+            .await,
+            AuthGate::Rejected
+        ));
+        assert!(matches!(
+            auth_gate(
+                &printers,
+                Some("counter"),
+                Some("Basic cHJpbnRlcjpzM2NyZXQ=")
+            )
+            .await,
+            AuthGate::Ok
+        ));
+        assert!(matches!(
+            auth_gate(&printers, Some("counter"), Some(kitchen_header)).await,
             AuthGate::Rejected
         ));
     }
