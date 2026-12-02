@@ -21,7 +21,8 @@ spost() { # jar url referrer-page [data args...]
 shop_save() { # name phone address hours
   spost $JA /admin/content/shop /admin/content/shop \
     --data-urlencode "shop_name=$1" --data-urlencode "phone=$2" \
-    --data-urlencode "address=$3" --data-urlencode "opening_hours=$4" >/dev/null
+    --data-urlencode "address=$3" --data-urlencode "opening_hours=$4" \
+    --data-urlencode "business_day_start=00:00" >/dev/null
 }
 notice_create() { # title body order published(1|"")
   local ARGS=(--data-urlencode "title=$1" --data-urlencode "body=$2" --data-urlencode "title_en=$1 EN" --data-urlencode "body_en=$2 EN" --data-urlencode "display_order=$3")
@@ -158,7 +159,8 @@ echo "== C-17: the invoice registration number field (RP-14)"
 spost $JA /admin/content/shop /admin/content/shop \
   --data-urlencode "shop_name=T1 Bistro $RUN" --data-urlencode "phone=03-1111-2222" \
   --data-urlencode "address=x" --data-urlencode "opening_hours=x" \
-  --data-urlencode "invoice_registration_number=T1234567890123" >/dev/null
+  --data-urlencode "invoice_registration_number=T1234567890123" \
+  --data-urlencode "business_day_start=00:00" >/dev/null
 [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")" = "T1234567890123" ] \
   && ok "C-17 a valid registration number is stored" || ng "C-17 registration number stored"
 curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_shop17.html
@@ -167,7 +169,8 @@ grep -q 'value="T1234567890123"' /tmp/t1_cms_shop17.html \
 spost $JA /admin/content/shop /admin/content/shop \
   --data-urlencode "shop_name=T1 Bistro $RUN" --data-urlencode "phone=03-1111-2222" \
   --data-urlencode "address=x" --data-urlencode "opening_hours=x" \
-  --data-urlencode "invoice_registration_number=T123" >/dev/null
+  --data-urlencode "invoice_registration_number=T123" \
+  --data-urlencode "business_day_start=00:00" >/dev/null
 if [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")" = "T1234567890123" ] && grep -q "T followed by 13 digits" /tmp/t1_cms_sresp.html; then
   ok "C-17 a malformed registration number is refused with a field error"
 else ng "C-17 malformed number refused"; fi

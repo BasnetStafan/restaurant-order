@@ -162,9 +162,13 @@ cpost $JC /takeout/status /takeout/status \
 if grep -q '該当するご注文が見つかりませんでした' /tmp/t1_to_cresp.html && ! grep -q "T1 Burger $RUN" /tmp/t1_to_cresp.html; then
   ok "TO-12 unknown number refused, nothing disclosed"
 else ng "TO-12 unknown number refused, nothing disclosed"; fi
-spost $JA "/admin/orders/$OID1/advance" "/admin/orders" --data-urlencode "to=picked_up" >/dev/null
-[ "$(db1 "SELECT status FROM orders WHERE id = $OID1")" = "picked_up" ] \
-  && ok "TO-13 lifecycle completes at picked_up" || ng "TO-13 lifecycle completes at picked_up"
+TOT13=$(db1 "SELECT total_yen FROM orders WHERE id = $OID1")
+spost $JA "/admin/orders/$OID1/advance" "/admin/orders" --data-urlencode "to=picked_up" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=$TOT13" >/dev/null
+if [ "$(db1 "SELECT status FROM orders WHERE id = $OID1")" = "picked_up" ] \
+   && [ "$(db1 "SELECT count(*) FROM payments WHERE order_id = $OID1 AND method = 'cash' AND status = 'captured'")" = "1" ]; then
+  ok "TO-13 lifecycle completes at picked_up, pickup cash captured with it (section 5.4)"
+else ng "TO-13 lifecycle completes at picked_up with the pickup payment"; fi
 
 echo "== TO-14: reorder"
 cpost $JC "/takeout/reorder/$OID1" /takeout/status --data-urlencode "phone=09011112222" >/dev/null
@@ -236,9 +240,13 @@ row_has() { # file order_id text — a row is keyed by its
   python3 -c '
 import sys
 html = open(sys.argv[1], encoding="utf-8").read()
+# Any chunk carrying BOTH the order id cell and the text
+# counts: the failed-print-jobs table above the board also
+# keys rows by order id (without badges), so keying on the
+# first id match alone reads the wrong row.
 for row in html.split("<tr>"):
-    if ("#" + sys.argv[2] + "</td>") in row:
-        sys.exit(0 if sys.argv[3] in row else 1)
+    if ("#" + sys.argv[2] + "</td>") in row and sys.argv[3] in row:
+        sys.exit(0)
 sys.exit(1)
 ' "$1" "$2" "$3"
 }

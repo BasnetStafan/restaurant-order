@@ -204,9 +204,12 @@ if [ -n "$OID8" ] && [ "$ROW8" = "placed|pickup|09012345678" ] && [ -n "$PICK8" 
 else ng "CE-08 takeout placed unpaid (row=$ROW8 pickup=$PICK8)"; fi
 spost $JA "/admin/orders/$OID8/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
 spost $JA "/admin/orders/$OID8/advance" "/admin/orders" --data-urlencode "to=ready" >/dev/null
-spost $JA "/admin/orders/$OID8/advance" "/admin/orders" --data-urlencode "to=picked_up" >/dev/null
-[ "$(db1 "SELECT status FROM orders WHERE id = $OID8")" = "picked_up" ] \
-  && ok "CE-08 board lifecycle settles the takeout order to picked_up" || ng "CE-08 board lifecycle to picked_up"
+spost $JA "/admin/orders/$OID8/advance" "/admin/orders" --data-urlencode "to=picked_up" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=800" >/dev/null
+if [ "$(db1 "SELECT status FROM orders WHERE id = $OID8")" = "picked_up" ] \
+   && [ "$(db1 "SELECT count(*) FROM payments WHERE order_id = $OID8 AND method = 'cash' AND status = 'captured'")" = "1" ]; then
+  ok "CE-08 board lifecycle settles the takeout order to picked_up, pickup cash captured (section 5.4)"
+else ng "CE-08 board lifecycle to picked_up with the pickup payment"; fi
 reg_add_main takeout "" 1
 NBEFORE=$(db1 "SELECT count(*) FROM orders WHERE kind = 'takeout'")
 C=$(curl -s -b $JK -c $JK "$BASE/admin/counter-entry?mode=takeout" | grep -o 'name="csrf_token" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"//')

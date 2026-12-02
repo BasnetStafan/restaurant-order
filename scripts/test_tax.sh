@@ -85,12 +85,14 @@ FROZEN=$(db1 "SELECT frozen_tax_json FROM table_sessions WHERE id = $SID")
 curl -s -b $JC $BASE/bill -o /tmp/t1_tx_frozenbill.html
 curl -s -b $JA $BASE/admin/billing/$SID -o /tmp/t1_tx_frozenstaff.html
 ALL=1
-echo "$FROZEN" | grep -q "8,500,37" || ALL=0
-echo "$FROZEN" | grep -q "10,5100,463" || ALL=0
+echo "$FROZEN" | grep -q '"gross":500' || ALL=0
+echo "$FROZEN" | grep -q '"rate":8,"tax":37' || ALL=0
+echo "$FROZEN" | grep -q '"gross":5100' || ALL=0
+echo "$FROZEN" | grep -q '"rate":10,"tax":463' || ALL=0
 tax_rows_present /tmp/t1_tx_frozenbill.html "￥500" "￥37" "￥5,100" "￥463" || ALL=0
 staff_tax_rows_present /tmp/t1_tx_frozenstaff.html || ALL=0
 if [ "$ALL" = "1" ]; then
-  ok "TX-08 frozen_tax_json stores [[8,500,37],[10,5100,463]] and both frozen views show them"
+  ok "TX-08 frozen_tax_json (v2) stores gross/rate/tax 500/8/37 and 5100/10/463 and both frozen views show them"
 else ng "TX-08 frozen bill (json=$FROZEN)"; fi
 
 echo "== TX-06: ESC/POS receipt bytes"

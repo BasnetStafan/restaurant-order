@@ -1,0 +1,402 @@
+#!/bin/bash
+# Register programme surfaces (AirREGI functional programme,
+# migrations 24-29): hold/recall drafts, register cash,
+# day closing, discounts on a live bill, refunds ledger,
+# per-line tax toggle, custom items. Checks RG-01..RG-07.
+# Expected figures are hand-computed from the fixture prices
+# below, never echoed from the app. The closing section runs
+# against a shifted business date (the shop's changeover
+# setting) so the real business day is never closed by a
+# suite; the setting is restored on exit.
+BASE=http://127.0.0.1:3200
+. "$(dirname "$0")/lib.sh"
+
+RUN=$(date +%Y%m%d-%H%M%S)
+STUB=http://127.0.0.1:18098
+JA=/tmp/t1_rg_admin.txt
+JM=/tmp/t1_rg_manager.txt
+JC=/tmp/t1_rg_customer.txt
+
+restore_cutoff() {
+  local NAME_NOW=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
+  curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_rg_shop.html
+  local C=$(csrf /tmp/t1_rg_shop.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_shop.html | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/content/shop \
+    --data-urlencode "shop_name=$NAME_NOW" --data-urlencode "phone=" \
+    --data-urlencode "address=" --data-urlencode "opening_hours=" \
+    --data-urlencode "invoice_registration_number=" \
+    --data-urlencode "business_day_start=00:00" \
+    --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+}
+cleanup() {
+  [ -n "$STUB_PID" ] && kill $STUB_PID 2>/dev/null
+  restore_cutoff >/dev/null 2>&1
+  restart_app >/dev/null 2>&1
+}
+STUB_PID=""
+trap cleanup EXIT
+
+spost() { # jar url referrer-page [data args...]
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_rg_spage.html
+  local C=$(csrf /tmp/t1_rg_spage.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_spage.html | head -1 | sed 's/.*value="//;s/"$//')
+  local ARGS=("$@")
+  [ -n "$T" ] && ARGS+=(--data-urlencode "form_ticket=$T")
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rg_sresp.html -w '%{http_code}' -X POST "$BASE$url" "${ARGS[@]}" --data-urlencode "$CTF=$C"
+}
+cpost() { # jar url referrer-page [data args...]
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_rg_cpage.html
+  local C=$(csrf /tmp/t1_rg_cpage.html)
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rg_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+}
+
+echo "== setup: fixtures and a register_admin manager"
+admin_login $JA
+CAT=$(create_category $JA "RG Cat $RUN" "RG Cat $RUN")
+RA=$(create_item $JA "$CAT" "RG A $RUN" "RG A EN $RUN" 800 10 kitchen)
+RB=$(create_item $JA "$CAT" "RG B $RUN" "RG B EN $RUN" 500 8 kitchen)
+RC=$(create_item $JA "$CAT" "RG C $RUN" "RG C EN $RUN" 400 10 kitchen)
+curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_rg_page.html
+C=$(csrf /tmp/t1_rg_page.html)
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  --data-urlencode "display_name=RG Manager $RUN" --data-urlencode "email=rg-mgr-$RUN@example.com" \
+  --data-urlencode "$PWF=ManagerPass-$RUN" --data-urlencode "$CTF=$C"
+MID=$(db1 "SELECT id FROM staff WHERE email = 'rg-mgr-$RUN@example.com' ORDER BY id DESC LIMIT 1")
+# Grant order_update + register_admin through the real edit form.
+curl -s -b $JA $BASE/admin/staff/$MID/edit -o /tmp/t1_rg_page.html
+C=$(csrf /tmp/t1_rg_page.html)
+T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_page.html | head -1 | sed 's/.*value="//;s/"$//')
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$MID \
+  --data-urlencode "display_name=RG Manager $RUN" --data-urlencode "email=rg-mgr-$RUN@example.com" \
+  --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
+  --data-urlencode "perm_order_update=1" --data-urlencode "perm_register_admin=1" \
+  --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+staff_login $JM "rg-mgr-$RUN@example.com" "ManagerPass-$RUN"
+PERMS=$(db1 "SELECT permissions FROM staff WHERE id = $MID")
+if [ -n "$RA" ] && echo "$PERMS" | grep -q "register_admin"; then
+  ok "setup fixtures ready; manager holds register_admin ($PERMS)"
+else ng "setup fixtures ready (perms=$PERMS)"; fi
+
+echo "== RG-01: hold, recall, discard a takeout draft"
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+D1=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/item/$RA/add" "/admin/counter-entry/item/$RA?mode=takeout&draft_id=$D1" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D1" --data-urlencode "quantity=1" >/dev/null
+spost $JM "/admin/counter-entry/hold" "/admin/counter-entry?mode=takeout&draft_id=$D1" \
+  --data-urlencode "draft_id=$D1" --data-urlencode "label=RG Hold $RUN" >/dev/null
+D2=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
+HELD_LINES=$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $D1")
+HELD_LABEL=$(db1 "SELECT label FROM register_drafts WHERE id = $D1")
+curl -s -b $JM $BASE/admin/counter-entry/drafts -o /tmp/t1_rg_drafts.html
+if [ -n "$D1" ] && [ "$D2" != "$D1" ] && [ "$HELD_LINES" = "1" ] && [ "$HELD_LABEL" = "RG Hold $RUN" ] \
+   && grep -q "RG Hold $RUN" /tmp/t1_rg_drafts.html; then
+  ok "RG-01 hold keeps the lines under the label, starts a fresh draft, lists on the drafts page"
+else ng "RG-01 hold (d1=$D1 d2=$D2 lines=$HELD_LINES label=$HELD_LABEL)"; fi
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout&draft_id=$D1" -o /tmp/t1_rg_recall.html
+grep -q "RG A $RUN" /tmp/t1_rg_recall.html \
+  && ok "RG-01 recall reopens the held draft with its lines" || ng "RG-01 recall shows the held lines"
+spost $JM "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout&draft_id=$D1" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D1" >/dev/null
+[ "$(db1 "SELECT count(*) FROM register_drafts WHERE id = $D1")" = "0" ] \
+  && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $D1")" = "0" ] \
+  && ok "RG-01 discard deletes the held draft and its lines" || ng "RG-01 discard deletes the draft"
+
+echo "== RG-02: register cash — gate, float, in/out, drawer"
+CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' $BASE/admin/register/cash)
+spost $JA "/admin/register/cash/float" "/admin/register/cash" --data-urlencode "amount_yen=777777" >/dev/null
+FLOAT777=$(db1 "SELECT count(*) FROM cash_movements WHERE kind = 'float' AND amount_yen = 777777")
+if [ "$CODE" = "403" ] && [ "$FLOAT777" = "0" ]; then
+  ok "RG-02 the bootstrap admin (no register_admin) is refused 403 and records nothing"
+else ng "RG-02 register_admin gate (code=$CODE stray=$FLOAT777)"; fi
+spost $JM "/admin/register/cash/float" "/admin/register/cash" --data-urlencode "amount_yen=10000" >/dev/null
+spost $JM "/admin/register/cash/in" "/admin/register/cash" \
+  --data-urlencode "amount_yen=1000" --data-urlencode "reason=RG in $RUN" >/dev/null
+spost $JM "/admin/register/cash/out" "/admin/register/cash" \
+  --data-urlencode "amount_yen=300" --data-urlencode "reason=RG out $RUN" >/dev/null
+spost $JM "/admin/register/cash/out" "/admin/register/cash" \
+  --data-urlencode "amount_yen=999" --data-urlencode "reason=" >/dev/null
+MOVES=$(db1 "SELECT count(*) FROM cash_movements WHERE staff_id = $MID AND ((kind = 'float' AND amount_yen = 10000) OR (kind = 'in' AND amount_yen = 1000) OR (kind = 'out' AND amount_yen = 300))")
+NOREASON=$(db1 "SELECT count(*) FROM cash_movements WHERE amount_yen = 999 AND staff_id = $MID")
+if [ "$MOVES" = "3" ] && [ "$NOREASON" = "0" ]; then
+  ok "RG-02 float/in/out recorded; a movement without a reason is refused"
+else ng "RG-02 cash movements (moves=$MOVES noreason=$NOREASON)"; fi
+DRAWER_BEFORE=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'drawer'")
+spost $JM "/admin/register/cash/drawer" "/admin/register/cash" >/dev/null
+DRAWER_AFTER=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'drawer'")
+[ "$DRAWER_AFTER" = "$((DRAWER_BEFORE + 1))" ] \
+  && ok "RG-02 the drawer action queues exactly one drawer job" || ng "RG-02 drawer job queued"
+
+echo "== RG-05: per-line eat-in/takeout tax toggle"
+create_table $JA "RG5-$RUN" >/dev/null
+TID5=$(db1 "SELECT id FROM dining_tables WHERE label = 'RG5-$RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /dev/null
+SID5=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID5 ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/item/$RB/add" "/admin/counter-entry/item/$RB?mode=dine_in&table_id=$TID5" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID5" --data-urlencode "quantity=1" >/dev/null
+LINE5=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SID5 AND item_id = $RB ORDER BY id DESC LIMIT 1")
+KIND0=$(db1 "SELECT coalesce(tax_kind, 'NULL') FROM cart_lines WHERE id = $LINE5")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /tmp/t1_rg_tax0.html
+spost $JM "/admin/counter-entry/line-tax-kind" "/admin/counter-entry?mode=dine_in&table_id=$TID5" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID5" \
+  --data-urlencode "line_id=$LINE5" --data-urlencode "tax_kind=eat_in" >/dev/null
+KIND1=$(db1 "SELECT tax_kind FROM cart_lines WHERE id = $LINE5")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /tmp/t1_rg_tax1.html
+if [ "$KIND0" = "NULL" ] && grep -q '8% items: ￥500 (incl. tax ￥37)' /tmp/t1_rg_tax0.html \
+   && [ "$KIND1" = "eat_in" ] && grep -q '10% items: ￥500 (incl. tax ￥45)' /tmp/t1_rg_tax1.html; then
+  ok "RG-05 a fresh line keeps the item rate (8%, tax 37); toggling eat-in re-rates it (10%, tax 45)"
+else ng "RG-05 tax toggle (kind0=$KIND0 kind1=$KIND1)"; fi
+spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=dine_in&table_id=$TID5" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID5" >/dev/null
+SNAP=$(db1 "SELECT tax_kind || '/' || tax_rate || '/' || total_yen FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.table_session_id = $SID5 ORDER BY oi.id DESC LIMIT 1")
+[ "$SNAP" = "eat_in/10/500" ] \
+  && ok "RG-05 placement snapshots the toggled kind and the effective rate (eat_in, 10%, 500)" \
+  || ng "RG-05 placement snapshot ($SNAP)"
+
+echo "== RG-06: custom items"
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+D6=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$D6" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D6" \
+  --data-urlencode "name=RG Custom $RUN" --data-urlencode "price_yen=450" \
+  --data-urlencode "tax_rate=8" --data-urlencode "quantity=2" >/dev/null
+CLINE=$(db1 "SELECT coalesce(item_id::text, 'NULL') || '/' || custom_price_yen || '/' || quantity FROM cart_lines WHERE draft_id = $D6 AND custom_name = 'RG Custom $RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout&draft_id=$D6" -o /tmp/t1_rg_custom.html
+if [ "$CLINE" = "NULL/450/2" ] && grep -q "RG Custom $RUN" /tmp/t1_rg_custom.html && grep -q "Custom" /tmp/t1_rg_custom.html; then
+  ok "RG-06 a custom line rides the draft with its keyed price and rate, badged Custom"
+else ng "RG-06 custom line (row=$CLINE)"; fi
+spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$D6" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D6" \
+  --data-urlencode "name=RG Guest $RUN" --data-urlencode "phone=09012345678" >/dev/null
+OID6=$(db1 "SELECT id FROM orders WHERE kind = 'takeout' AND entered_by_staff_id = $MID ORDER BY id DESC LIMIT 1")
+TOT6=$(db1 "SELECT total_yen FROM orders WHERE id = $OID6")
+ITEM6=$(db1 "SELECT coalesce(item_id::text, 'NULL') || '/' || name || '/' || tax_rate FROM order_items WHERE order_id = $OID6 ORDER BY id DESC LIMIT 1")
+JOBS6=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID6 AND kind = 'kitchen'")
+if [ "$TOT6" = "900" ] && [ "$ITEM6" = "NULL/RG Custom $RUN/8" ] && [ "$JOBS6" -ge 1 ]; then
+  ok "RG-06 placement snapshots the custom line (450x2=900, keyed 8%) and queues its kitchen ticket"
+else ng "RG-06 custom placement (total=$TOT6 item=$ITEM6 jobs=$JOBS6)"; fi
+
+set_cutoff() { # HH:MM — posts the shop form with every other
+  # field carried at its current stored value.
+  local NAME_NOW=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
+  curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_rg_shop.html
+  local C=$(csrf /tmp/t1_rg_shop.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_shop.html | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/content/shop \
+    --data-urlencode "shop_name=$NAME_NOW" --data-urlencode "phone=" \
+    --data-urlencode "address=" --data-urlencode "opening_hours=" \
+    --data-urlencode "invoice_registration_number=" \
+    --data-urlencode "business_day_start=$1" \
+    --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+}
+
+echo "== RG-04: discounts on a live bill"
+TOK4=$(create_table $JA "RG4-$RUN")
+curl -s -c $JC -o /dev/null $BASE/t/$TOK4
+SID4=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'RG4-$RUN' ORDER BY s.id DESC LIMIT 1")
+cpost $JC "/item/$RA/add" "/item/$RA" --data-urlencode "quantity=1" >/dev/null
+cpost $JC "/item/$RB/add" "/item/$RB" --data-urlencode "quantity=1" >/dev/null
+cpost $JC /order /cart >/dev/null
+cpost $JC /bill/request /bill >/dev/null
+FROZEN0=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID4")
+spost $JM "/admin/billing/$SID4/discount" "/admin/billing/$SID4" \
+  --data-urlencode "kind=percent" --data-urlencode "value=10" \
+  --data-urlencode "label=RG discount $RUN" >/dev/null
+FROZEN1=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID4")
+DTAX=$(db1 "SELECT frozen_tax_json FROM table_sessions WHERE id = $SID4")
+# Hand-computed: 10% off each rate group — 800@10% loses 80
+# (base 720, tax floor(720*10/110)=65); 500@8% loses 50
+# (base 450, tax floor(450*8/108)=33); discount total 130.
+if [ "$FROZEN0" = "1300" ] && [ "$FROZEN1" = "1170" ] \
+   && echo "$DTAX" | grep -q '"discount_total":130' \
+   && echo "$DTAX" | grep -q '"base":720' && echo "$DTAX" | grep -q '"tax":65' \
+   && echo "$DTAX" | grep -q '"base":450' && echo "$DTAX" | grep -q '"tax":33'; then
+  ok "RG-04 a 10% bill discount re-freezes at 1170 with per-rate tax on the discounted bases (65 + 33)"
+else ng "RG-04 bill discount (frozen $FROZEN0 -> $FROZEN1, json $DTAX)"; fi
+spost $JM "/admin/billing/$SID4/pay" "/admin/billing/$SID4" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=1170" >/dev/null
+PAID4=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM payments WHERE table_session_id = $SID4 AND status = 'captured'")
+spost $JM "/admin/billing/$SID4/discount" "/admin/billing/$SID4" \
+  --data-urlencode "kind=yen" --data-urlencode "value=100" --data-urlencode "label=RG late $RUN" >/dev/null
+FROZEN2=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID4")
+if [ "$PAID4" = "1170" ] && [ "$FROZEN2" = "1170" ]; then
+  ok "RG-04 the discounted total is what gets paid; a discount after payment changes nothing"
+else ng "RG-04 discount-after-payment guard (paid=$PAID4 frozen=$FROZEN2)"; fi
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+D4=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/item/$RA/add" "/admin/counter-entry/item/$RA?mode=takeout&draft_id=$D4" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D4" --data-urlencode "quantity=1" >/dev/null
+LINE4=$(db1 "SELECT id FROM cart_lines WHERE draft_id = $D4 AND item_id = $RA ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/line-discount" "/admin/counter-entry?mode=takeout&draft_id=$D4" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D4" \
+  --data-urlencode "line_id=$LINE4" --data-urlencode "discount_kind=yen" --data-urlencode "discount_value=100" >/dev/null
+LDISC=$(db1 "SELECT discount_yen FROM cart_lines WHERE id = $LINE4")
+spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$D4" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D4" \
+  --data-urlencode "name=RG Disc $RUN" --data-urlencode "phone=09012345678" >/dev/null
+OID4=$(db1 "SELECT id FROM orders WHERE kind = 'takeout' AND entered_by_staff_id = $MID ORDER BY id DESC LIMIT 1")
+TOT4=$(db1 "SELECT total_yen FROM orders WHERE id = $OID4")
+ODISC=$(db1 "SELECT discount_yen FROM order_items WHERE order_id = $OID4 ORDER BY id DESC LIMIT 1")
+if [ "$LDISC" = "100" ] && [ "$TOT4" = "700" ] && [ "$ODISC" = "100" ]; then
+  ok "RG-04 a 100-yen line discount prices the placed order at 700 and snapshots onto the order line"
+else ng "RG-04 line discount (line=$LDISC total=$TOT4 order=$ODISC)"; fi
+
+echo "== RG-07: refunds ledger — gate, item returns, caps"
+TOK7=$(create_table $JA "RG7-$RUN")
+JC7=/tmp/t1_rg_c7.txt
+curl -s -c $JC7 -o /dev/null $BASE/t/$TOK7
+SID7=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'RG7-$RUN' ORDER BY s.id DESC LIMIT 1")
+cpost $JC7 "/item/$RA/add" "/item/$RA" --data-urlencode "quantity=1" >/dev/null
+cpost $JC7 "/item/$RC/add" "/item/$RC" --data-urlencode "quantity=1" >/dev/null
+cpost $JC7 /order /cart >/dev/null
+cpost $JC7 /bill/request /bill >/dev/null
+spost $JM "/admin/billing/$SID7/pay" "/admin/billing/$SID7" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=1200" >/dev/null
+PAY7=$(db1 "SELECT id FROM payments WHERE table_session_id = $SID7 AND method = 'cash' AND status = 'captured' ORDER BY id DESC LIMIT 1")
+OID7=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID7 ORDER BY id DESC LIMIT 1")
+OI7A=$(db1 "SELECT id FROM order_items WHERE order_id = $OID7 AND item_id = $RA ORDER BY id LIMIT 1")
+OI7C=$(db1 "SELECT id FROM order_items WHERE order_id = $OID7 AND item_id = $RC ORDER BY id LIMIT 1")
+spost $JA "/admin/billing/$SID7/refund" "/admin/billing/$SID7" \
+  --data-urlencode "payment_id=$PAY7" --data-urlencode "reason=RG gate $RUN" \
+  --data-urlencode "qty_$OI7A=1" >/dev/null
+GATECOUNT=$(db1 "SELECT count(*) FROM refunds WHERE payment_id = $PAY7")
+[ "$GATECOUNT" = "0" ] \
+  && ok "RG-07 refunds are refused without register_admin (no ledger row)" \
+  || ng "RG-07 register_admin gate on refunds"
+spost $JM "/admin/billing/$SID7/refund" "/admin/billing/$SID7" \
+  --data-urlencode "payment_id=$PAY7" --data-urlencode "reason=RG return A $RUN" \
+  --data-urlencode "qty_$OI7A=1" >/dev/null
+R1=$(db1 "SELECT amount_yen || '/' || kind FROM refunds WHERE payment_id = $PAY7 ORDER BY id DESC LIMIT 1")
+RJOBS=$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $SID7 AND kind = 'refund'")
+if [ "$R1" = "800/return" ] && [ "$RJOBS" -ge 1 ]; then
+  ok "RG-07 returning the 800 line writes an 800 'return' ledger row and queues the refund slip"
+else ng "RG-07 item return (row=$R1 jobs=$RJOBS)"; fi
+spost $JM "/admin/billing/$SID7/refund" "/admin/billing/$SID7" \
+  --data-urlencode "payment_id=$PAY7" --data-urlencode "reason=RG over $RUN" \
+  --data-urlencode "qty_$OI7A=1" >/dev/null
+spost $JM "/admin/billing/$SID7/refund" "/admin/billing/$SID7" \
+  --data-urlencode "payment_id=$PAY7" --data-urlencode "reason=RG return C $RUN" \
+  --data-urlencode "qty_$OI7C=1" >/dev/null
+RCOUNT=$(db1 "SELECT count(*) FROM refunds WHERE payment_id = $PAY7")
+RSUM=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM refunds WHERE payment_id = $PAY7")
+if [ "$RCOUNT" = "2" ] && [ "$RSUM" = "1200" ]; then
+  ok "RG-07 re-returning a fully returned line is refused; the second line completes the 1200"
+else ng "RG-07 cumulative cap (count=$RCOUNT sum=$RSUM)"; fi
+
+echo "== RG-07b: a captured KOMOJU payment is hard-refused"
+python3 "$ROOT/scripts/komoju_stub.py" > /tmp/t1_rg_stub.log 2>&1 &
+STUB_PID=$!
+sleep 1
+write_stub_config
+restart_app "CONFIG_PATH=/tmp/t1_config_stub.toml" >/dev/null 2>&1
+TOK8=$(create_table $JA "RG8-$RUN")
+JC8=/tmp/t1_rg_c8.txt
+curl -s -c $JC8 -o /dev/null $BASE/t/$TOK8
+SID8=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'RG8-$RUN' ORDER BY s.id DESC LIMIT 1")
+cpost $JC8 "/item/$RA/add" "/item/$RA" --data-urlencode "quantity=1" >/dev/null
+cpost $JC8 /order /cart >/dev/null
+cpost $JC8 /bill/request /bill >/dev/null
+cpost $JC8 /bill/pay /bill >/dev/null
+PAYROW8=$(db1 "SELECT id FROM payments WHERE table_session_id = $SID8 AND status = 'pending' ORDER BY id DESC LIMIT 1")
+KSES=$(db1 "SELECT komoju_session_id FROM payments WHERE id = $PAYROW8")
+KPAY=$(curl -s "$STUB/api/v1/sessions/$KSES" | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment"]["id"])' 2>/dev/null)
+curl -s -X POST $STUB/__capture/$KPAY >/dev/null
+curl -s -b $JC8 -o /dev/null "$BASE/bill/return?payment=$PAYROW8"
+CAP8=$(db1 "SELECT status FROM payments WHERE id = $PAYROW8")
+OI8=$(db1 "SELECT id FROM order_items WHERE order_id = (SELECT id FROM orders WHERE table_session_id = $SID8 ORDER BY id DESC LIMIT 1) ORDER BY id LIMIT 1")
+curl -s -b $JM $BASE/admin/billing/$SID8 -o /tmp/t1_rg_kpage.html
+C=$(csrf /tmp/t1_rg_kpage.html)
+LOC=$(curl -s -b $JM -o /dev/null -D - -X POST $BASE/admin/billing/$SID8/refund \
+  --data-urlencode "payment_id=$PAYROW8" --data-urlencode "reason=RG komoju $RUN" \
+  --data-urlencode "qty_$OI8=1" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r')
+REF8=$(db1 "SELECT count(*) FROM refunds WHERE payment_id = $PAYROW8")
+DECODED=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$LOC")
+kill $STUB_PID 2>/dev/null; STUB_PID=""
+restart_app >/dev/null 2>&1
+if [ "$CAP8" = "captured" ] && [ "$REF8" = "0" ] && echo "$DECODED" | grep -q "KOMOJU dashboard"; then
+  ok "RG-07 a captured KOMOJU payment refuses the in-app refund with the dashboard message, no ledger row"
+else ng "RG-07 KOMOJU hard-refusal (cap=$CAP8 refunds=$REF8 loc=$DECODED)"; fi
+
+echo "== RG-03: day closing — X/Z on a shifted business date"
+YDAY=$(date -d 'yesterday' +%F)
+set_cutoff "23:59"
+PRECLOSED=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close'")
+if [ "$PRECLOSED" = "0" ]; then
+  spost $JM "/admin/register/closing/check" "/admin/register/closing" \
+    --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=0" >/dev/null
+  E1=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+  F1=$(db1 "SELECT float_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+  if [ -z "$E1" ]; then
+    ng "RG-03 shifted business date accepted for an X-check (cutoff shift did not take?)"
+  else
+    spost $JM "/admin/register/cash/float" "/admin/register/cash" \
+      --data-urlencode "amount_yen=$((F1 + 10000))" >/dev/null
+    spost $JM "/admin/register/cash/in" "/admin/register/cash" \
+      --data-urlencode "amount_yen=500" --data-urlencode "reason=RG close in $RUN" >/dev/null
+    spost $JM "/admin/register/cash/out" "/admin/register/cash" \
+      --data-urlencode "amount_yen=200" --data-urlencode "reason=RG close out $RUN" >/dev/null
+    curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+    D3=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
+    spost $JM "/admin/counter-entry/item/$RA/add" "/admin/counter-entry/item/$RA?mode=takeout&draft_id=$D3" \
+      --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D3" --data-urlencode "quantity=1" >/dev/null
+    spost $JM "/admin/counter-entry/item/$RC/add" "/admin/counter-entry/item/$RC?mode=takeout&draft_id=$D3" \
+      --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D3" --data-urlencode "quantity=1" >/dev/null
+    spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$D3" \
+      --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D3" \
+      --data-urlencode "name=RG Close $RUN" --data-urlencode "phone=09012345678" >/dev/null
+    OID3=$(db1 "SELECT id FROM orders WHERE kind = 'takeout' AND entered_by_staff_id = $MID ORDER BY id DESC LIMIT 1")
+    spost $JM "/admin/orders/$OID3/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+    spost $JM "/admin/orders/$OID3/advance" "/admin/orders" --data-urlencode "to=ready" >/dev/null
+    spost $JM "/admin/orders/$OID3/advance" "/admin/orders" \
+      --data-urlencode "to=picked_up" --data-urlencode "method=cash" --data-urlencode "tendered_yen=1200" >/dev/null
+    PAY3=$(db1 "SELECT id FROM payments WHERE order_id = $OID3 AND method = 'cash' AND status = 'captured' ORDER BY id DESC LIMIT 1")
+    ST3=$(db1 "SELECT status FROM orders WHERE id = $OID3")
+    AMT3=$(db1 "SELECT amount_yen FROM payments WHERE id = $PAY3")
+    if [ "$ST3" = "picked_up" ] && [ "$AMT3" = "1200" ]; then
+      ok "RG-03 the controlled sale is picked up against a captured 1200 cash payment"
+    else ng "RG-03 controlled sale (status=$ST3 amount=$AMT3)"; fi
+    OI3C=$(db1 "SELECT id FROM order_items WHERE order_id = $OID3 AND item_id = $RC ORDER BY id LIMIT 1")
+    spost $JM "/admin/orders/$OID3/refund" "/admin/orders" \
+      --data-urlencode "payment_id=$PAY3" --data-urlencode "reason=RG close refund $RUN" \
+      --data-urlencode "qty_$OI3C=1" >/dev/null
+    REF3=$(db1 "SELECT amount_yen || '/' || business_date FROM refunds WHERE payment_id = $PAY3 ORDER BY id DESC LIMIT 1")
+    [ "$REF3" = "400/$YDAY" ] \
+      && ok "RG-03 the controlled refund is a 400 ledger row on the shifted business date" \
+      || ng "RG-03 controlled refund (row=$REF3)"
+    spost $JM "/admin/register/closing/check" "/admin/register/closing" \
+      --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=0" >/dev/null
+    E2=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+    # Hand-computed delta: float +10000, in +500, out -200,
+    # cash sale +1200, cash refund -400 => +11100.
+    if [ "$E2" = "$((E1 + 11100))" ]; then
+      ok "RG-03 expected cash = float + cash sales + in - out - cash refunds (delta exactly 11100)"
+    else ng "RG-03 closing formula (E1=$E1 E2=$E2 want $((E1 + 11100)))"; fi
+    spost $JM "/admin/register/closing/close" "/admin/register/closing" \
+      --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" >/dev/null
+    CLOSEROW=$(db1 "SELECT counted_yen || '/' || difference_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' ORDER BY id DESC LIMIT 1")
+    [ "$CLOSEROW" = "$E2/0" ] \
+      && ok "RG-03 the Z-close records the counted total with a zero difference" \
+      || ng "RG-03 Z-close row ($CLOSEROW vs $E2/0)"
+    spost $JM "/admin/register/closing/close" "/admin/register/closing" \
+      --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" >/dev/null
+    spost $JM "/admin/register/cash/in" "/admin/register/cash" \
+      --data-urlencode "amount_yen=111" --data-urlencode "reason=RG after close $RUN" >/dev/null
+    NCLOSE=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close'")
+    NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111")
+    if [ "$NCLOSE" = "1" ] && [ "$NLATE" = "0" ]; then
+      ok "RG-03 a second close and any movement on the closed date are both refused"
+    else ng "RG-03 closed-date refusals (closes=$NCLOSE late=$NLATE)"; fi
+  fi
+else
+  spost $JM "/admin/register/cash/in" "/admin/register/cash" \
+    --data-urlencode "amount_yen=111" --data-urlencode "reason=RG preclosed $RUN" >/dev/null
+  NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111")
+  [ "$NLATE" = "0" ] \
+    && ok "RG-03 the shifted date was already closed by an earlier run; movements on it are refused" \
+    || ng "RG-03 pre-closed date refusal"
+fi
+set_cutoff "00:00"
+
+result

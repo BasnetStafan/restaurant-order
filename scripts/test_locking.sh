@@ -88,7 +88,8 @@ shop_ticket() { curl -s -b "$1" "$BASE/admin/content/shop" -o /tmp/t1_lk_page.ht
 shop_save() {
   post_form "$1" "/admin/content/shop" "/admin/content/shop" \
     --data-urlencode "shop_name=$3" --data-urlencode "phone=" --data-urlencode "address=" \
-    --data-urlencode "opening_hours=" --data-urlencode "form_ticket=$2"
+    --data-urlencode "opening_hours=" --data-urlencode "business_day_start=00:00" \
+    --data-urlencode "form_ticket=$2"
 }
 ORIG_SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
 S1=$(shop_ticket $JA); S2=$(shop_ticket $JA)

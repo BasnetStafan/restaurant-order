@@ -301,6 +301,19 @@ def main():
                 f"WHERE table_session_id = {session_id} AND kind = 'kitchen' "
                 "ORDER BY id DESC LIMIT 1", "printed", 20)
         new_caps = [f for f in capture_files() if f not in before]
+        # Only this run's own ticket counts: the dev database
+        # carries a backlog of other suites' kitchen jobs, and
+        # the worker correctly flushes those to the configured
+        # printer too - foreign captures are not this check's
+        # subject. The run-unique item name keeps the
+        # exactly-once assertion at full strength for the
+        # ticket this order produced. (W0, 2026-12-02)
+        own_caps = []
+        for fname in new_caps:
+            with open(os.path.join(CAP_DIR, fname), "rb") as fh:
+                if item_name.encode() in fh.read():
+                    own_caps.append(fname)
+        new_caps = own_caps
         admin.post_form(f"/admin/billing/{session_id}/start",
                         f"/admin/billing/{session_id}", {})
         admin.post_form(f"/admin/billing/{session_id}/pay",
