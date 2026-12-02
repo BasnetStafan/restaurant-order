@@ -16,8 +16,9 @@ const ITEM_COLUMNS: &str = "id, item_id, name, name_en, unit_price_yen, quantity
 /// One snapshot line to insert at placement, built by the
 /// ordering service from the cart and the current master data.
 pub struct NewOrderItem {
-    /// Master item ID (kept for reporting; snapshots rule).
-    pub item_id: i64,
+    /// Master item ID (kept for reporting; snapshots rule);
+    /// None for a custom (ad-hoc) register line.
+    pub item_id: Option<i64>,
     /// Item name snapshot.
     pub name: String,
     /// Item English name snapshot.
@@ -42,6 +43,11 @@ pub struct NewOrderItem {
     pub discount_value: Option<i64>,
     /// Item discount resolved to yen for this line.
     pub discount_yen: i64,
+    /// The register's per-line eat-in / takeout tax toggle
+    /// at placement ('eat_in' / 'takeout'); None for phone
+    /// orders. `tax_rate` above is the EFFECTIVE rate the
+    /// toggle produced.
+    pub tax_kind: Option<String>,
 }
 
 /// The bill discount of an order being placed (design
@@ -81,12 +87,20 @@ pub async fn insert_order(
     entered_by_staff_id: Option<i64>,
 ) -> Result<i64, AppError> {
     insert_order_with_discount(
-        conn, kind, table_session_id, status, total_yen, takeout, entered_by_staff_id, None,
+        conn,
+        kind,
+        table_session_id,
+        status,
+        total_yen,
+        takeout,
+        entered_by_staff_id,
+        None,
     )
     .await
 }
 
 /// [`insert_order`] with the order's bill discount columns.
+#[allow(clippy::too_many_arguments)]
 pub async fn insert_order_with_discount(
     conn: &mut sqlx::PgConnection,
     kind: &str,
@@ -169,8 +183,9 @@ pub async fn insert_order_item(
     let item_id: i64 = sqlx::query_scalar(
         "INSERT INTO order_items \
          (order_id, item_id, name, name_en, unit_price_yen, quantity, tax_rate, \
-          line_total_yen, note, printer_target, discount_kind, discount_value, discount_yen) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
+          line_total_yen, note, printer_target, discount_kind, discount_value, discount_yen, \
+          tax_kind) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
     )
     .bind(order_id)
     .bind(item.item_id)
@@ -185,6 +200,7 @@ pub async fn insert_order_item(
     .bind(item.discount_kind.as_deref())
     .bind(item.discount_value)
     .bind(item.discount_yen)
+    .bind(item.tax_kind.as_deref())
     .fetch_one(&mut *conn)
     .await?;
     for option in &item.options {

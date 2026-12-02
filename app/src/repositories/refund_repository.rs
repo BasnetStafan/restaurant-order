@@ -52,6 +52,7 @@ const REFUND_COLUMNS: &str = "id, payment_id, order_id, table_session_id, kind, 
     reason, business_date, staff_id, created_at";
 
 /// Inserts one refund row inside the caller's transaction.
+#[allow(clippy::too_many_arguments)]
 pub async fn insert_refund_in_tx(
     conn: &mut sqlx::PgConnection,
     payment_id: i64,

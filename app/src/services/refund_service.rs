@@ -27,7 +27,6 @@ use std::collections::BTreeMap;
 use sqlx::PgPool;
 
 use crate::error::AppError;
-use crate::models::jst::jst_today;
 use crate::models::ordering::{Payment, PrintJob};
 use crate::models::tax::{TaxRounding, tax_from_inclusive};
 use crate::repositories::{order_repository, payment_repository, refund_repository};
@@ -128,7 +127,15 @@ pub async fn create_item_return(
             "Choose at least one line and quantity to return.".to_string(),
         ));
     }
-    let business_date = jst_today();
+    // Refunds belong to the shop's business day (the
+    // changeover-aware date the closing totals and the
+    // closed-day guard key on), not the calendar date: with
+    // a non-midnight changeover, a late-night refund stamped
+    // with the calendar date would fall outside its day's
+    // closing and slip past the closed-day guard.
+    let business_date = crate::services::register_service::current_business_date(pool)
+        .await?
+        .0;
     let mut tx = pool.begin().await?;
     if refund_repository::date_is_closed_in_tx(&mut tx, business_date).await? {
         return Err(AppError::Conflict(
@@ -201,7 +208,13 @@ pub async fn create_item_return(
                 "A return quantity exceeds what is left of its line.".to_string(),
             ));
         }
-        let amount = return_amount(line_total, line_qty, refunded_qty, refunded_yen, line.quantity);
+        let amount = return_amount(
+            line_total,
+            line_qty,
+            refunded_qty,
+            refunded_yen,
+            line.quantity,
+        );
         total += amount;
         computed.push((line.order_item_id, line.quantity, amount));
     }
@@ -229,8 +242,14 @@ pub async fn create_item_return(
     )
     .await?;
     for (order_item_id, quantity, amount) in &computed {
-        refund_repository::insert_refund_item_in_tx(&mut tx, refund_id, *order_item_id, *quantity, *amount)
-            .await?;
+        refund_repository::insert_refund_item_in_tx(
+            &mut tx,
+            refund_id,
+            *order_item_id,
+            *quantity,
+            *amount,
+        )
+        .await?;
     }
     refund_repository::insert_refund_print_job_in_tx(&mut tx, order_id, session_id, refund_id)
         .await?;
@@ -257,7 +276,15 @@ pub async fn void_bill(
     if reason.is_empty() {
         return Err(AppError::Conflict("A void needs a reason.".to_string()));
     }
-    let business_date = jst_today();
+    // Refunds belong to the shop's business day (the
+    // changeover-aware date the closing totals and the
+    // closed-day guard key on), not the calendar date: with
+    // a non-midnight changeover, a late-night refund stamped
+    // with the calendar date would fall outside its day's
+    // closing and slip past the closed-day guard.
+    let business_date = crate::services::register_service::current_business_date(pool)
+        .await?
+        .0;
     let mut tx = pool.begin().await?;
     if refund_repository::date_is_closed_in_tx(&mut tx, business_date).await? {
         return Err(AppError::Conflict(
@@ -267,17 +294,17 @@ pub async fn void_bill(
     }
     let payments = match owner {
         RefundOwner::Order(id) => payment_repository::list_for_order_in_tx(&mut tx, id).await?,
-        RefundOwner::Session(id) => {
-            payment_repository::list_for_session_in_tx(&mut tx, id).await?
-        }
+        RefundOwner::Session(id) => payment_repository::list_for_session_in_tx(&mut tx, id).await?,
     };
     // Already voided owners refuse a second void.
     let already_voided: bool = match owner {
-        RefundOwner::Order(id) => sqlx::query_scalar("SELECT voided_at IS NOT NULL FROM orders WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .unwrap_or(false),
+        RefundOwner::Order(id) => {
+            sqlx::query_scalar("SELECT voided_at IS NOT NULL FROM orders WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .unwrap_or(false)
+        }
         RefundOwner::Session(id) => {
             sqlx::query_scalar("SELECT voided_at IS NOT NULL FROM table_sessions WHERE id = $1")
                 .bind(id)
@@ -287,7 +314,9 @@ pub async fn void_bill(
         }
     };
     if already_voided {
-        return Err(AppError::Conflict("This bill has already been voided.".to_string()));
+        return Err(AppError::Conflict(
+            "This bill has already been voided.".to_string(),
+        ));
     }
     let (order_id, session_id) = owner.ids();
     let mut refund_ids: Vec<i64> = Vec::new();
@@ -363,8 +392,7 @@ pub async fn render_refund_job(
                 .collect(),
             _ => Vec::new(),
         };
-        let items_by_order =
-            order_repository::list_items_for_orders(pool, &owner_orders).await?;
+        let items_by_order = order_repository::list_items_for_orders(pool, &owner_orders).await?;
         for (_, order_items) in items_by_order {
             for line in order_items {
                 slip_lines.push(crate::escpos::RefundSlipLine {
@@ -377,12 +405,11 @@ pub async fn render_refund_job(
         }
     } else {
         for item in &items {
-            let row: Option<(String, i32)> = sqlx::query_as(
-                "SELECT name, tax_rate FROM order_items WHERE id = $1",
-            )
-            .bind(item.order_item_id)
-            .fetch_optional(pool)
-            .await?;
+            let row: Option<(String, i32)> =
+                sqlx::query_as("SELECT name, tax_rate FROM order_items WHERE id = $1")
+                    .bind(item.order_item_id)
+                    .fetch_optional(pool)
+                    .await?;
             let (name, rate) = row.unwrap_or_else(|| ("(削除された商品)".to_string(), 0));
             slip_lines.push(crate::escpos::RefundSlipLine {
                 name,
@@ -414,15 +441,31 @@ pub async fn render_refund_job(
         crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_refund_slip::<
             crate::starprnt::StarTicket,
         >(
-            &shop_name, &time, refund.id, &slip_lines, &tax_rows, refund.amount_yen,
-            &refund.reason, staff_name.as_deref().unwrap_or(""), method_label, kick,
+            &shop_name,
+            &time,
+            refund.id,
+            &slip_lines,
+            &tax_rows,
+            refund.amount_yen,
+            &refund.reason,
+            staff_name.as_deref().unwrap_or(""),
+            method_label,
+            kick,
         )),
-        crate::config::PrinterFormat::EscPos => Ok(crate::escpos::render_refund_slip::<
-            crate::escpos::Ticket,
-        >(
-            &shop_name, &time, refund.id, &slip_lines, &tax_rows, refund.amount_yen,
-            &refund.reason, staff_name.as_deref().unwrap_or(""), method_label, kick,
-        )),
+        crate::config::PrinterFormat::EscPos => {
+            Ok(crate::escpos::render_refund_slip::<crate::escpos::Ticket>(
+                &shop_name,
+                &time,
+                refund.id,
+                &slip_lines,
+                &tax_rows,
+                refund.amount_yen,
+                &refund.reason,
+                staff_name.as_deref().unwrap_or(""),
+                method_label,
+                kick,
+            ))
+        }
     }
 }
 

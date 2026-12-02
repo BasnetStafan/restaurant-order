@@ -283,10 +283,7 @@ pub async fn list(
         .into_iter()
         .map(|item| ItemRow {
             id: item.id,
-            category_color: category_colors
-                .get(&item.category_id)
-                .copied()
-                .unwrap_or(0),
+            category_color: category_colors.get(&item.category_id).copied().unwrap_or(0),
             category_name: item.category_name,
             name: item.name,
             price_text: format!("{}{}", CONFIG.yen_symbol, item.price_yen),

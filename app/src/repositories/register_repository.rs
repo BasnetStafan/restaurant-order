@@ -114,7 +114,7 @@ pub async fn business_day_start(pool: &PgPool) -> Result<NaiveTime, AppError> {
         sqlx::query_scalar("SELECT business_day_start FROM shop_profile WHERE id = 1")
             .fetch_optional(pool)
             .await?;
-    Ok(cutoff.unwrap_or(NaiveTime::default()))
+    Ok(cutoff.unwrap_or_default())
 }
 
 /// Saves the shop's business-day cutoff (the shop settings
@@ -169,7 +169,7 @@ pub async fn latest_float(pool: &PgPool, date: NaiveDate) -> Result<Option<i64>,
 /// The summed amount of one movement kind on one date.
 pub async fn sum_movements(pool: &PgPool, date: NaiveDate, kind: &str) -> Result<i64, AppError> {
     let total: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount_yen), 0) FROM cash_movements \
+        "SELECT COALESCE(SUM(amount_yen), 0)::bigint FROM cash_movements \
          WHERE business_date = $1 AND kind = $2",
     )
     .bind(date)
@@ -210,7 +210,7 @@ pub async fn captured_sales(pool: &PgPool, date: NaiveDate, method: &str) -> Res
     };
     let expr = business_date_sql(stamp, CUTOFF_SQL);
     let total: i64 = sqlx::query_scalar(&format!(
-        "SELECT COALESCE(SUM(p.amount_yen), 0) FROM payments p \
+        "SELECT COALESCE(SUM(p.amount_yen), 0)::bigint FROM payments p \
          WHERE p.status = 'captured' AND p.method = $2 AND {expr} = $1"
     ))
     .bind(date)
@@ -229,7 +229,7 @@ pub async fn refunds_total(
     method: Option<&str>,
 ) -> Result<i64, AppError> {
     let total: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(r.amount_yen), 0) FROM refunds r \
+        "SELECT COALESCE(SUM(r.amount_yen), 0)::bigint FROM refunds r \
          JOIN payments p ON p.id = r.payment_id \
          WHERE r.business_date = $1 AND ($2::TEXT IS NULL OR p.method = $2)",
     )
@@ -251,7 +251,7 @@ pub async fn order_figures(
 ) -> Result<(i64, i64, i64, i64, i64), AppError> {
     let expr = business_date_sql("o.created_at", CUTOFF_SQL);
     let row: (i64, i64, i64, i64, i64) = sqlx::query_as(&format!(
-        "SELECT COALESCE(SUM(o.total_yen), 0), COUNT(*), \
+        "SELECT COALESCE(SUM(o.total_yen), 0)::bigint, COUNT(*), \
          COALESCE(SUM(CASE WHEN o.kind = 'dine_in' THEN 1 ELSE 0 END), 0), \
          COALESCE(SUM(CASE WHEN o.kind = 'takeout' THEN 1 ELSE 0 END), 0), \
          COALESCE(SUM(CASE WHEN o.entered_by_staff_id IS NOT NULL THEN 1 ELSE 0 END), 0) \
@@ -275,7 +275,7 @@ pub async fn order_rate_groups(
 ) -> Result<Vec<(i64, i32, i64, i64)>, AppError> {
     let expr = business_date_sql("o.created_at", CUTOFF_SQL);
     let rows: Vec<(i64, i32, i64, i64)> = sqlx::query_as(&format!(
-        "SELECT o.id, oi.tax_rate, SUM(oi.line_total_yen), o.bill_discount_yen \
+        "SELECT o.id, oi.tax_rate, SUM(oi.line_total_yen)::bigint, o.bill_discount_yen \
          FROM orders o JOIN order_items oi ON oi.order_id = o.id \
          WHERE o.status NOT IN ('cancelled', 'voided') AND {expr} = $1 \
          GROUP BY o.id, oi.tax_rate, o.bill_discount_yen ORDER BY o.id, oi.tax_rate"
@@ -294,7 +294,7 @@ pub async fn refund_rate_groups(
     date: NaiveDate,
 ) -> Result<Vec<(i32, i64)>, AppError> {
     let rows: Vec<(i32, i64)> = sqlx::query_as(
-        "SELECT oi.tax_rate, SUM(ri.amount_yen) \
+        "SELECT oi.tax_rate, SUM(ri.amount_yen)::bigint \
          FROM refunds r \
          JOIN refund_items ri ON ri.refund_id = r.id \
          JOIN order_items oi ON oi.id = ri.order_item_id \
@@ -401,7 +401,10 @@ pub async fn exists_close(pool: &PgPool, date: NaiveDate) -> Result<bool, AppErr
 }
 
 /// The Z-close of one date, when it exists.
-pub async fn find_close(pool: &PgPool, date: NaiveDate) -> Result<Option<RegisterClosing>, AppError> {
+pub async fn find_close(
+    pool: &PgPool,
+    date: NaiveDate,
+) -> Result<Option<RegisterClosing>, AppError> {
     let row = sqlx::query_as::<_, RegisterClosing>(&format!(
         "SELECT {CLOSING_COLUMNS} FROM register_closings c \
          LEFT JOIN staff s ON s.id = c.staff_id \
@@ -415,7 +418,10 @@ pub async fn find_close(pool: &PgPool, date: NaiveDate) -> Result<Option<Registe
 
 /// Every closing row (checks and the close) of one date,
 /// oldest first.
-pub async fn list_closings(pool: &PgPool, date: NaiveDate) -> Result<Vec<RegisterClosing>, AppError> {
+pub async fn list_closings(
+    pool: &PgPool,
+    date: NaiveDate,
+) -> Result<Vec<RegisterClosing>, AppError> {
     let rows = sqlx::query_as::<_, RegisterClosing>(&format!(
         "SELECT {CLOSING_COLUMNS} FROM register_closings c \
          LEFT JOIN staff s ON s.id = c.staff_id \
@@ -494,10 +500,9 @@ pub async fn print_job_closing_id(pool: &PgPool, job_id: i64) -> Result<Option<i
 
 /// One staff member's display name (receipt bylines).
 pub async fn staff_display_name(pool: &PgPool, staff_id: i64) -> Result<Option<String>, AppError> {
-    let name: Option<String> =
-        sqlx::query_scalar("SELECT display_name FROM staff WHERE id = $1")
-            .bind(staff_id)
-            .fetch_optional(pool)
-            .await?;
+    let name: Option<String> = sqlx::query_scalar("SELECT display_name FROM staff WHERE id = $1")
+        .bind(staff_id)
+        .fetch_optional(pool)
+        .await?;
     Ok(name)
 }

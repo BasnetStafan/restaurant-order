@@ -35,7 +35,10 @@ pub const PERMISSION_REGISTER_ADMIN: &str = "register_admin";
 pub const ALL_PERMISSIONS: &[(&str, &str)] = &[
     (PERMISSION_ORDER_UPDATE, "Counter order entry"),
     (PERMISSION_SETTINGS, "Settings & staff accounts"),
-    (PERMISSION_REGISTER_ADMIN, "Register closing, cash & refunds"),
+    (
+        PERMISSION_REGISTER_ADMIN,
+        "Register closing, cash & refunds",
+    ),
 ];
 
 /// A staff account row, including the password hash. Only the

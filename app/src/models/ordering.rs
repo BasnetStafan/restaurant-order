@@ -95,8 +95,10 @@ pub struct LineOption {
 pub struct CartLine {
     /// Surrogate line ID.
     pub id: i64,
-    /// The item (current master row).
-    pub item_id: i64,
+    /// The item (current master row); None for a custom
+    /// (ad-hoc) register line, whose display data comes
+    /// from the line's own custom columns instead.
+    pub item_id: Option<i64>,
     /// Item name as registered now.
     pub item_name: String,
     /// Item English name, when registered.
@@ -117,6 +119,13 @@ pub struct CartLine {
     pub discount_value: Option<i64>,
     /// Item discount resolved to yen for this line.
     pub discount_yen: i64,
+    /// The register's per-line eat-in / takeout tax toggle
+    /// ('eat_in' / 'takeout'); None keeps the item's
+    /// registered rate (every phone cart).
+    pub tax_kind: Option<String>,
+    /// When the line entered the cart (the register slip
+    /// shows it beside the line, like the reference POS).
+    pub created_at: DateTime<Utc>,
     /// Whether the item is sold out right now (recall flag).
     pub item_is_sold_out: bool,
     /// Whether the item is active right now (recall flag).
@@ -160,6 +169,29 @@ impl CartLineWithOptions {
     /// or deactivated since the line was added).
     pub fn is_unavailable(&self) -> bool {
         self.line.item_is_sold_out || !self.line.item_is_active
+    }
+
+    /// Whether this is a custom (ad-hoc) register line: no
+    /// menu item stands behind it.
+    pub fn is_custom(&self) -> bool {
+        self.line.item_id.is_none()
+    }
+
+    /// The tax rate this line is actually taxed at: the
+    /// item's registered rate, except that a reduced-rate
+    /// (8%) line toggled to eat-in is taxed at the standard
+    /// 10% -- the Japanese rule that the reduced rate
+    /// applies to takeout only. Prices are tax-inclusive,
+    /// so the toggle never moves a total; it moves the tax
+    /// breakdown the bill, the receipt and the reports
+    /// read. A line with no toggle (every phone cart) keeps
+    /// the registered rate exactly as before.
+    pub fn effective_tax_rate(&self) -> i32 {
+        if self.line.tax_kind.as_deref() == Some("eat_in") && self.line.tax_rate == 8 {
+            10
+        } else {
+            self.line.tax_rate
+        }
     }
 }
 

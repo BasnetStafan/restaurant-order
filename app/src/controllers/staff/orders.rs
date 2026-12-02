@@ -639,15 +639,20 @@ pub async fn cancel(
             &ret,
         );
     }
-    // Design section 2.2's payment guards for the newly
-    // cancellable served/ready states (applied to every
-    // cancel for uniformity): a captured payment makes
-    // this a refund/void, never a cancel; a KOMOJU payment
-    // already presented to a customer (it carries a
-    // hosted session) is left to expire — cancelling
-    // under a customer who may be mid-payment on their
-    // phone is how double money happens. A pending row
-    // that was never started stays killable, as before.
+    // Design section 2.2's payment guards. The captured
+    // payment refusal applies to every cancel: a captured
+    // payment makes this a refund/void, never a cancel.
+    // The presented-KOMOJU refusal is scoped to the newly
+    // cancellable served/ready states, exactly as section
+    // 2.2 scopes it: a KOMOJU payment already presented
+    // to a customer (it carries a hosted session) is left
+    // to expire -- cancelling under a customer who may be
+    // mid-payment on their phone is how double money
+    // happens. Earlier states keep the M1 behaviour: the
+    // cancel transaction below fails the pending payment,
+    // so it can never capture against a cancelled order.
+    // A pending row that was never started stays
+    // killable, as before.
     let owner_payments = match (order.table_session_id, order.kind.as_str()) {
         (Some(session_id), _) => {
             match payment_repository::list_for_session(&pool, session_id).await {
@@ -668,9 +673,11 @@ pub async fn cancel(
             &ret,
         );
     }
-    if owner_payments.iter().any(|p| {
-        p.status == "pending" && p.method == "komoju" && p.komoju_session_id.is_some()
-    }) {
+    if matches!(order.status.as_str(), "served" | "ready")
+        && owner_payments
+            .iter()
+            .any(|p| p.status == "pending" && p.method == "komoju" && p.komoju_session_id.is_some())
+    {
         return back(
             Some(format!(
                 "Order #{id} has a KOMOJU payment already presented to the customer;                  it cannot be cancelled while that payment may still be in progress.                  Let it expire, or settle the bill first."
@@ -1008,15 +1015,13 @@ pub async fn refund_order(
         if let Some(item_id) = key
             .strip_prefix("qty_")
             .and_then(|rest| rest.parse::<i64>().ok())
+            && let Ok(quantity) = value.parse::<i32>()
+            && quantity > 0
         {
-            if let Ok(quantity) = value.parse::<i32>() {
-                if quantity > 0 {
-                    lines.push(crate::services::refund_service::ReturnLine {
-                        order_item_id: item_id,
-                        quantity,
-                    });
-                }
-            }
+            lines.push(crate::services::refund_service::ReturnLine {
+                order_item_id: item_id,
+                quantity,
+            });
         }
     }
     match crate::services::refund_service::create_item_return(

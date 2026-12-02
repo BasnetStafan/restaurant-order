@@ -37,8 +37,7 @@ fn business_date_expr(ts_expr: &str) -> String {
 /// The capture instant of a payment (design section 5.2):
 /// KOMOJU captures land on `updated_at`, counter payments are
 /// created already captured.
-const CAPTURE_EXPR: &str =
-    "CASE WHEN p.method = 'komoju' THEN p.updated_at ELSE p.created_at END";
+const CAPTURE_EXPR: &str = "CASE WHEN p.method = 'komoju' THEN p.updated_at ELSE p.created_at END";
 
 /// Today's business date under the shop's cutoff.
 pub async fn current_business_date(pool: &PgPool) -> Result<NaiveDate, AppError> {
@@ -202,7 +201,10 @@ pub async fn day_tax_bases(pool: &PgPool, date: NaiveDate) -> Result<Vec<TaxRate
     // Group line subtotals per order, then per rate.
     let mut per_order: BTreeMap<i64, Vec<(i32, i64)>> = BTreeMap::new();
     for (order_id, rate, subtotal) in line_rows {
-        per_order.entry(order_id).or_default().push((rate, subtotal));
+        per_order
+            .entry(order_id)
+            .or_default()
+            .push((rate, subtotal));
     }
     let mut bases: BTreeMap<i32, i64> = BTreeMap::new();
     for (order_id, groups) in per_order {

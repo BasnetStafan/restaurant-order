@@ -736,43 +736,89 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     }, seconds * 1000);
 })();
 
-// Register category tabs (POS restyle, 2026-12-02): the tab
-// bar is built from the category panels themselves and
-// switches which panel is shown, the way a register's
-// category keys work. Progressive enhancement: with no JS
-// the bar stays empty and every category remains stacked
-// and reachable, exactly as before. Presentation only —
-// no form, route or field is touched.
+// Register slip tabs + menu view modes (full AirREGI
+// register, 2026-12-02): the slip's Receipt info / Order
+// list tabs, and the menu toolbar's Tile / List / Search /
+// Custom item modes with a live name filter. Progressive
+// enhancement throughout: with no JS the order list, the
+// tile grid and the custom item details all stay reachable,
+// and every action remains the server form it always was.
 (() => {
-    const bar = document.querySelector("[data-register-tabs]");
-    if (!bar) {
-        return;
-    }
-    const panels = Array.from(document.querySelectorAll("[data-register-panel]"));
-    if (!panels.length) {
-        return;
-    }
-    const tabs = panels.map((panel) => {
-        const heading = panel.querySelector(".register-category");
-        const tab = document.createElement("button");
-        tab.type = "button";
-        tab.className = "register-tab";
-        tab.textContent = heading ? heading.textContent : "";
-        tab.setAttribute("role", "tab");
-        tab.addEventListener("click", () => activate(panel));
-        bar.appendChild(tab);
-        return tab;
-    });
-    function activate(activePanel) {
-        panels.forEach((panel, i) => {
-            const on = panel === activePanel;
-            panel.hidden = !on;
-            tabs[i].classList.toggle("is-active", on);
-            tabs[i].setAttribute("aria-selected", on ? "true" : "false");
+    const slipTabs = Array.from(document.querySelectorAll("[data-slip-tab]"));
+    if (slipTabs.length) {
+        const panels = Array.from(document.querySelectorAll("[data-slip-panel]"));
+        slipTabs.forEach((tab) => {
+            tab.addEventListener("click", () => {
+                const key = tab.getAttribute("data-slip-tab");
+                slipTabs.forEach((other) =>
+                    other.classList.toggle("is-active", other === tab)
+                );
+                panels.forEach((panel) => {
+                    panel.hidden = panel.getAttribute("data-slip-panel") !== key;
+                });
+            });
         });
     }
-    bar.setAttribute("role", "tablist");
-    activate(panels[0]);
+
+    const modeButtons = Array.from(document.querySelectorAll("[data-pos-mode]"));
+    const grid = document.querySelector("[data-pos-grid]");
+    if (!modeButtons.length || !grid) {
+        return;
+    }
+    const list = document.querySelector("[data-pos-list]");
+    const searchRow = document.querySelector("[data-pos-search-row]");
+    const searchInput = document.querySelector("[data-pos-search]");
+    const customPanel = document.getElementById("pos-custom-panel");
+
+    function applyFilter() {
+        const needle = (searchInput ? searchInput.value : "").trim().toLowerCase();
+        document.querySelectorAll("[data-pos-panel]").forEach((panel) => {
+            let anyVisible = false;
+            panel.querySelectorAll("[data-name]").forEach((el) => {
+                const hit =
+                    !needle || el.getAttribute("data-name").toLowerCase().includes(needle);
+                el.hidden = !hit;
+                if (hit) {
+                    anyVisible = true;
+                }
+            });
+            panel.hidden = needle !== "" && !anyVisible;
+        });
+    }
+    if (searchInput) {
+        searchInput.addEventListener("input", applyFilter);
+    }
+
+    modeButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+            const mode = button.getAttribute("data-pos-mode");
+            modeButtons.forEach((other) =>
+                other.classList.toggle("is-active", other === button)
+            );
+            if (mode === "custom") {
+                if (customPanel) {
+                    customPanel.open = true;
+                    const nameField = customPanel.querySelector("input[name='name']");
+                    if (nameField) {
+                        nameField.focus();
+                    }
+                }
+                return;
+            }
+            const showList = mode === "list";
+            grid.hidden = showList;
+            if (list) {
+                list.hidden = !showList;
+            }
+            if (searchRow) {
+                searchRow.hidden = mode !== "search";
+            }
+            if (mode === "search" && searchInput) {
+                searchInput.focus();
+            }
+            applyFilter();
+        });
+    });
 })();
 
 // Register SP summary bar (2026-12-02): on phone widths the

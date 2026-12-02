@@ -417,7 +417,9 @@ pub async fn closing_page(
         expected_text: display_price(summary.expected_yen),
         orders_text: format!(
             "{} orders ({} dine-in, {} takeout, {} counter-entered)",
-            summary.order_count, summary.dine_in_count, summary.takeout_count,
+            summary.order_count,
+            summary.dine_in_count,
+            summary.takeout_count,
             summary.counter_count
         ),
         tax_rows: summary
@@ -461,9 +463,7 @@ pub async fn closing_page(
                     } else {
                         denominations
                             .iter()
-                            .map(|(denom, count)| {
-                                format!("{} × {}", display_price(*denom), count)
-                            })
+                            .map(|(denom, count)| format!("{} × {}", display_price(*denom), count))
                             .collect::<Vec<_>>()
                             .join(", ")
                     },

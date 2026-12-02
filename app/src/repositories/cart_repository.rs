@@ -56,11 +56,16 @@ pub async fn list_lines_on(
 ) -> Result<Vec<CartLineWithOptions>, AppError> {
     let (ts, key, draft) = owner.binds();
     let lines = sqlx::query_as::<_, CartLine>(&format!(
-        "SELECT cl.id, cl.item_id, mi.name AS item_name, mi.name_en AS item_name_en, \
-         mi.price_yen AS item_price_yen, mi.tax_rate, mi.printer_target, \
+        "SELECT cl.id, cl.item_id, \
+         COALESCE(mi.name, cl.custom_name) AS item_name, mi.name_en AS item_name_en, \
+         COALESCE(mi.price_yen, cl.custom_price_yen, 0) AS item_price_yen, \
+         COALESCE(mi.tax_rate, cl.custom_tax_rate, 10) AS tax_rate, \
+         COALESCE(mi.printer_target, 'kitchen') AS printer_target, \
          cl.quantity, cl.note, cl.discount_kind, cl.discount_value, cl.discount_yen, \
-         mi.is_sold_out AS item_is_sold_out, mi.is_active AS item_is_active \
-         FROM cart_lines cl JOIN menu_items mi ON mi.id = cl.item_id \
+         cl.tax_kind, cl.created_at, \
+         COALESCE(mi.is_sold_out, false) AS item_is_sold_out, \
+         COALESCE(mi.is_active, true) AS item_is_active \
+         FROM cart_lines cl LEFT JOIN menu_items mi ON mi.id = cl.item_id \
          WHERE {OWNER_WHERE} ORDER BY cl.id"
     ))
     .bind(ts)
@@ -213,17 +218,20 @@ async fn refresh_line_discount(
     sqlx::query(&format!(
         "UPDATE cart_lines cl SET discount_yen = CASE \
            WHEN cl.discount_kind = 'percent' THEN \
-             (GREATEST(mi.price_yen + COALESCE((SELECT SUM(price_delta_yen) \
+             (GREATEST(COALESCE((SELECT price_yen FROM menu_items \
+                WHERE id = cl.item_id), cl.custom_price_yen, 0) \
+              + COALESCE((SELECT SUM(price_delta_yen) \
                 FROM cart_line_options WHERE cart_line_id = cl.id), 0), 0) \
               * cl.quantity * COALESCE(cl.discount_value, 0)) / 100 \
            WHEN cl.discount_kind = 'yen' THEN \
              LEAST(cl.discount_yen, \
-               GREATEST(mi.price_yen + COALESCE((SELECT SUM(price_delta_yen) \
+               GREATEST(COALESCE((SELECT price_yen FROM menu_items \
+                WHERE id = cl.item_id), cl.custom_price_yen, 0) \
+              + COALESCE((SELECT SUM(price_delta_yen) \
                 FROM cart_line_options WHERE cart_line_id = cl.id), 0), 0) \
               * cl.quantity) \
            ELSE 0 END \
-         FROM menu_items mi \
-         WHERE mi.id = cl.item_id AND cl.id = $4 AND {OWNER_WHERE}"
+         WHERE cl.id = $4 AND {OWNER_WHERE}"
     ))
     .bind(ts)
     .bind(key)
@@ -258,6 +266,89 @@ pub async fn set_line_discount(
     .bind(value)
     .bind(resolved_yen)
     .bind(line_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Inserts one custom (ad-hoc) register line: no menu item
+/// stands behind it -- the name, tax-inclusive price and tax
+/// rate keyed in at the counter ride on the line itself and
+/// are snapshotted at placement like any menu item's.
+/// Custom lines never merge: each insert is its own line.
+/// Returns the new line's ID.
+pub async fn insert_custom_line(
+    pool: &PgPool,
+    owner: &CartOwner,
+    name: &str,
+    price_yen: i64,
+    tax_rate: i32,
+    quantity: i32,
+    tax_kind: Option<&str>,
+) -> Result<i64, AppError> {
+    let (ts, key, draft) = owner.binds();
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO cart_lines (table_session_id, cart_key, draft_id, item_id, \
+         quantity, tax_kind, custom_name, custom_price_yen, custom_tax_rate) \
+         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8) RETURNING id",
+    )
+    .bind(ts)
+    .bind(key)
+    .bind(draft)
+    .bind(quantity)
+    .bind(tax_kind)
+    .bind(name)
+    .bind(price_yen)
+    .bind(tax_rate)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Sets (or clears) one cart line's eat-in / takeout tax
+/// toggle. The owner predicate matches every other line
+/// mutation. Only the register calls this; phone carts keep
+/// NULL and the item's registered rate.
+pub async fn set_line_tax_kind(
+    pool: &PgPool,
+    owner: &CartOwner,
+    line_id: i64,
+    kind: Option<&str>,
+) -> Result<(), AppError> {
+    let (ts, key, draft) = owner.binds();
+    sqlx::query(&format!(
+        "UPDATE cart_lines SET tax_kind = $4 \
+         WHERE id = $5 AND {OWNER_WHERE}"
+    ))
+    .bind(ts)
+    .bind(key)
+    .bind(draft)
+    .bind(kind)
+    .bind(line_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Deletes several of the owner's lines at once (the
+/// register slip's Delete selected). IDs outside the
+/// owner's cart simply match nothing.
+pub async fn delete_lines(
+    pool: &PgPool,
+    owner: &CartOwner,
+    line_ids: &[i64],
+) -> Result<(), AppError> {
+    if line_ids.is_empty() {
+        return Ok(());
+    }
+    let (ts, key, draft) = owner.binds();
+    sqlx::query(&format!(
+        "DELETE FROM cart_lines WHERE id = ANY($4) AND {OWNER_WHERE}"
+    ))
+    .bind(ts)
+    .bind(key)
+    .bind(draft)
+    .bind(line_ids)
     .execute(pool)
     .await?;
     Ok(())

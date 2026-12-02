@@ -162,15 +162,9 @@ async fn render_bill(
                             }
                             _ => {
                                 if en {
-                                    format!(
-                                        "Discount -{}",
-                                        display_price(line.item.discount_yen)
-                                    )
+                                    format!("Discount -{}", display_price(line.item.discount_yen))
                                 } else {
-                                    format!(
-                                        "値引き −{}",
-                                        display_price(line.item.discount_yen)
-                                    )
+                                    format!("値引き −{}", display_price(line.item.discount_yen))
                                 }
                             }
                         })
@@ -278,9 +272,15 @@ async fn render_bill(
                 .map(|label| format!(" {label}"))
                 .unwrap_or_default();
             Some(if en {
-                format!("Bill discount{label} -{}", display_price(bill.discount_total))
+                format!(
+                    "Bill discount{label} -{}",
+                    display_price(bill.discount_total)
+                )
             } else {
-                format!("お会計値引き{label} −{}", display_price(bill.discount_total))
+                format!(
+                    "お会計値引き{label} −{}",
+                    display_price(bill.discount_total)
+                )
             })
         } else {
             None

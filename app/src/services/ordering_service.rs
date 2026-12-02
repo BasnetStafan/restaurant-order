@@ -104,7 +104,7 @@ pub async fn add_to_cart(
     let chosen_ids: BTreeSet<i64> = chosen.iter().map(|o| o.option_value_id).collect();
     for line in &lines {
         let line_ids: BTreeSet<i64> = line.options.iter().map(|o| o.option_value_id).collect();
-        if line.line.item_id == item_id
+        if line.line.item_id == Some(item_id)
             && line.line.note.as_deref() == note
             && line_ids == chosen_ids
         {
@@ -227,12 +227,20 @@ pub async fn place_dine_in_order(
         // Re-prove orderability inside the transaction: a
         // sold-out flip between cart and placement must refuse
         // the order, not print a ticket the kitchen cannot fill.
-        let orderable: Option<bool> = sqlx::query_scalar(
-            "SELECT is_active AND NOT is_sold_out FROM menu_items WHERE id = $1",
-        )
-        .bind(line.line.item_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        // Custom (ad-hoc) register lines have no master
+        // row to re-prove: they were keyed in at the
+        // counter and are orderable by construction.
+        let orderable: Option<bool> = match line.line.item_id {
+            Some(item_id) => {
+                sqlx::query_scalar(
+                    "SELECT is_active AND NOT is_sold_out FROM menu_items WHERE id = $1",
+                )
+                .bind(item_id)
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+            None => Some(true),
+        };
         if orderable != Some(true) {
             return Err(AppError::Conflict(format!(
                 "「{}」{}",
@@ -247,7 +255,7 @@ pub async fn place_dine_in_order(
             name_en: line.line.item_name_en.clone(),
             unit_price_yen: line.unit_price_yen(),
             quantity: line.line.quantity,
-            tax_rate: line.line.tax_rate,
+            tax_rate: line.effective_tax_rate(),
             line_total_yen: line.line_total_yen(),
             note: line.line.note.clone(),
             printer_target: line.line.printer_target.clone(),
@@ -255,6 +263,7 @@ pub async fn place_dine_in_order(
             discount_kind: line.line.discount_kind.clone(),
             discount_value: line.line.discount_value,
             discount_yen: line.line.discount_yen,
+            tax_kind: line.line.tax_kind.clone(),
         });
     }
 
@@ -345,12 +354,19 @@ pub async fn place_takeout_order_for_owner(
     let mut total: i64 = 0;
     let mut by_rate: std::collections::BTreeMap<i32, i64> = std::collections::BTreeMap::new();
     for line in &lines {
-        let orderable: Option<bool> = sqlx::query_scalar(
-            "SELECT is_active AND NOT is_sold_out FROM menu_items WHERE id = $1",
-        )
-        .bind(line.line.item_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        // Custom (ad-hoc) register lines: no master row
+        // to re-prove (see the dine-in placement).
+        let orderable: Option<bool> = match line.line.item_id {
+            Some(item_id) => {
+                sqlx::query_scalar(
+                    "SELECT is_active AND NOT is_sold_out FROM menu_items WHERE id = $1",
+                )
+                .bind(item_id)
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+            None => Some(true),
+        };
         if orderable != Some(true) {
             return Err(AppError::Conflict(format!(
                 "\u{300c}{}\u{300d}{}",
@@ -358,7 +374,7 @@ pub async fn place_takeout_order_for_owner(
             )));
         }
         total += line.line_total_yen();
-        *by_rate.entry(line.line.tax_rate).or_default() += line.line_total_yen();
+        *by_rate.entry(line.effective_tax_rate()).or_default() += line.line_total_yen();
         targets.insert(line.line.printer_target.clone());
         new_items.push(NewOrderItem {
             item_id: line.line.item_id,
@@ -366,7 +382,7 @@ pub async fn place_takeout_order_for_owner(
             name_en: line.line.item_name_en.clone(),
             unit_price_yen: line.unit_price_yen(),
             quantity: line.line.quantity,
-            tax_rate: line.line.tax_rate,
+            tax_rate: line.effective_tax_rate(),
             line_total_yen: line.line_total_yen(),
             note: line.line.note.clone(),
             printer_target: line.line.printer_target.clone(),
@@ -374,6 +390,7 @@ pub async fn place_takeout_order_for_owner(
             discount_kind: line.line.discount_kind.clone(),
             discount_value: line.line.discount_value,
             discount_yen: line.line.discount_yen,
+            tax_kind: line.line.tax_kind.clone(),
         });
     }
 

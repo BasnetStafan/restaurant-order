@@ -123,9 +123,15 @@ async fn ensure_not_closed(pool: &PgPool, date: NaiveDate) -> Result<(), AppErro
 /// Records one register audit row; a failure is logged,
 /// never fatal (the audit repository's own contract).
 async fn audit(pool: &PgPool, staff_id: i64, action: &str, target_id: Option<i64>, detail: &str) {
-    if let Err(e) =
-        audit_repository::record(pool, Some(staff_id), action, Some("register"), target_id, Some(detail))
-            .await
+    if let Err(e) = audit_repository::record(
+        pool,
+        Some(staff_id),
+        action,
+        Some("register"),
+        target_id,
+        Some(detail),
+    )
+    .await
     {
         tracing::warn!("audit record failed ({action}): {e}");
     }
@@ -164,7 +170,7 @@ fn apportion_bill_discount(groups: &[(i32, i64)], discount: i64) -> Vec<(i32, i6
         }
         // A share may never exceed its group's subtotal.
         let headroom = groups[idx].1 - shares[idx].1;
-        let add = residual.min(headroom).min(1).max(0);
+        let add = residual.min(headroom).clamp(0, 1);
         if add == 1 {
             shares[idx].1 += 1;
             residual -= 1;
@@ -326,7 +332,15 @@ pub async fn cash_out(
     amount_yen: i64,
     reason: &str,
 ) -> Result<i64, AppError> {
-    cash_movement(pool, staff_id, "out", "register.cash_out", amount_yen, reason).await
+    cash_movement(
+        pool,
+        staff_id,
+        "out",
+        "register.cash_out",
+        amount_yen,
+        reason,
+    )
+    .await
 }
 
 /// The shared in/out path: positive amount, mandatory
@@ -348,15 +362,9 @@ async fn cash_movement(
     let reason = required_reason(reason)?;
     let (date, _) = current_business_date(pool).await?;
     ensure_not_closed(pool, date).await?;
-    let id = register_repository::insert_movement(
-        pool,
-        date,
-        kind,
-        amount_yen,
-        Some(&reason),
-        staff_id,
-    )
-    .await?;
+    let id =
+        register_repository::insert_movement(pool, date, kind, amount_yen, Some(&reason), staff_id)
+            .await?;
     audit(
         pool,
         staff_id,
@@ -372,7 +380,14 @@ async fn cash_movement(
 /// print job: no order, session, refund or closing refs).
 pub async fn open_drawer(pool: &PgPool, staff_id: i64) -> Result<i64, AppError> {
     let id = register_repository::queue_print_job(pool, "drawer", None).await?;
-    audit(pool, staff_id, "register.drawer_open", Some(id), "drawer kick queued").await;
+    audit(
+        pool,
+        staff_id,
+        "register.drawer_open",
+        Some(id),
+        "drawer kick queued",
+    )
+    .await;
     Ok(id)
 }
 
@@ -488,7 +503,16 @@ pub async fn record_check(
         ));
     }
     ensure_not_closed(pool, date).await?;
-    record_closing(pool, staff_id, date, "check", counted_yen, denominations, note).await
+    record_closing(
+        pool,
+        staff_id,
+        date,
+        "check",
+        counted_yen,
+        denominations,
+        note,
+    )
+    .await
 }
 
 /// The Z-close （精算）: stores the day's single 'close'
@@ -517,7 +541,16 @@ pub async fn record_close(
             "Business day {date} is already closed — a day can be closed only once."
         )));
     }
-    let closing = record_closing(pool, staff_id, date, "close", counted_yen, denominations, note).await?;
+    let closing = record_closing(
+        pool,
+        staff_id,
+        date,
+        "close",
+        counted_yen,
+        denominations,
+        note,
+    )
+    .await?;
     if carry_forward {
         let next = date + chrono::TimeDelta::days(1);
         register_repository::insert_movement(
@@ -544,7 +577,14 @@ pub async fn queue_report(pool: &PgPool, staff_id: i64, closing_id: i64) -> Resu
         return Err(AppError::NotFound);
     }
     let id = register_repository::queue_print_job(pool, "report", Some(closing_id)).await?;
-    audit(pool, staff_id, "register.report_print", Some(id), &format!("closing {closing_id}")).await;
+    audit(
+        pool,
+        staff_id,
+        "register.report_print",
+        Some(id),
+        &format!("closing {closing_id}"),
+    )
+    .await;
     Ok(id)
 }
 
@@ -592,7 +632,10 @@ fn render_report<T: crate::escpos::TicketBuilder>(
         .bold(false)
         .align(0);
     ticket.rule();
-    ticket.line(&format!("営業日 {}", closing.business_date.format("%Y/%m/%d")));
+    ticket.line(&format!(
+        "営業日 {}",
+        closing.business_date.format("%Y/%m/%d")
+    ));
     ticket.line(&format!("記録日時 {time_text}"));
     ticket.line(&format!("担当 {staff_name}"));
     ticket.rule();
@@ -621,7 +664,10 @@ fn render_report<T: crate::escpos::TicketBuilder>(
     ticket.line(&report_row("オンライン決済売上", closing.komoju_sales_yen));
     ticket.rule();
     for row in &summary.tax_rows {
-        ticket.line(&report_row(&format!("{}%対象", row.rate_percent), row.base_yen));
+        ticket.line(&report_row(
+            &format!("{}%対象", row.rate_percent),
+            row.base_yen,
+        ));
         ticket.line(&format!("  (内消費税 {})", display_price(row.tax_yen)));
     }
     let denominations = denominations_of(closing);

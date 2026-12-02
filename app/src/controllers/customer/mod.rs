@@ -321,10 +321,10 @@ pub fn tax_summary_rows(lines: &[CartLineWithOptions]) -> Vec<(String, String, S
         let subtotal = line.line_total_yen();
         match classes
             .iter_mut()
-            .find(|(rate, _)| *rate == line.line.tax_rate)
+            .find(|(rate, _)| *rate == line.effective_tax_rate())
         {
             Some(entry) => entry.1 += subtotal,
-            None => classes.push((line.line.tax_rate, subtotal)),
+            None => classes.push((line.effective_tax_rate(), subtotal)),
         }
     }
     classes.sort_by_key(|(rate, _)| std::cmp::Reverse(*rate));

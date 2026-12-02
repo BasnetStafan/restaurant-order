@@ -74,8 +74,7 @@ pub fn distribute_bill_discount(
     kind: Option<&str>,
     value: Option<i64>,
 ) -> (Vec<(i32, i64, i64)>, i64) {
-    let zero: Vec<(i32, i64, i64)> =
-        groups.iter().map(|(rate, s)| (*rate, 0, *s)).collect();
+    let zero: Vec<(i32, i64, i64)> = groups.iter().map(|(rate, s)| (*rate, 0, *s)).collect();
     let (Some(kind), Some(value)) = (kind, value) else {
         return (zero, 0);
     };
@@ -293,8 +292,10 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
                             tax: row.tax,
                         })
                         .collect();
-                    let rows: Vec<(i32, i64, i64)> =
-                        detail.iter().map(|row| (row.rate, row.base, row.tax)).collect();
+                    let rows: Vec<(i32, i64, i64)> = detail
+                        .iter()
+                        .map(|row| (row.rate, row.base, row.tax))
+                        .collect();
                     (frozen_total, rows, detail, v2.discount_total)
                 }
                 None => {
@@ -347,7 +348,10 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
 /// the input of the discount distribution, shared by the
 /// bill computation's callers that must work from live
 /// figures even while a freeze stands (the re-freeze).
-async fn live_rate_groups(pool: &PgPool, table_session_id: i64) -> Result<Vec<(i32, i64)>, AppError> {
+async fn live_rate_groups(
+    pool: &PgPool,
+    table_session_id: i64,
+) -> Result<Vec<(i32, i64)>, AppError> {
     let orders_meta = order_repository::list_for_table_session(pool, table_session_id).await?;
     let live_ids: Vec<i64> = orders_meta
         .iter()
@@ -460,9 +464,13 @@ pub async fn set_session_bill_discount(
             paid: 0,
             remaining: total,
         };
-        let affected =
-            table_session_repository::refreeze_bill(pool, table_session_id, total, &probe.frozen_tax_json())
-                .await?;
+        let affected = table_session_repository::refreeze_bill(
+            pool,
+            table_session_id,
+            total,
+            &probe.frozen_tax_json(),
+        )
+        .await?;
         if affected == 0 {
             return Err(AppError::Conflict(
                 "Session is not in bill_requested state.".to_string(),
@@ -980,7 +988,11 @@ pub async fn render_receipt_job(
         }
     }
     let has_discount = bill.discount_total > 0 || bill.item_discount_total > 0;
-    let receipt_subtotal = if has_discount { Some(bill.gross_total) } else { None };
+    let receipt_subtotal = if has_discount {
+        Some(bill.gross_total)
+    } else {
+        None
+    };
     let receipt_bill_discount = if bill.discount_total > 0 {
         Some((
             bill.bill_discount_label.clone().unwrap_or_default(),
@@ -1070,7 +1082,9 @@ pub async fn render_receipt_job(
             change,
             kick,
             receipt_subtotal,
-            receipt_bill_discount.as_ref().map(|(label, yen)| (label.as_str(), *yen)),
+            receipt_bill_discount
+                .as_ref()
+                .map(|(label, yen)| (label.as_str(), *yen)),
         )),
         crate::config::PrinterFormat::EscPos => {
             Ok(crate::escpos::render_receipt_ext::<crate::escpos::Ticket>(
@@ -1085,7 +1099,9 @@ pub async fn render_receipt_job(
                 change,
                 kick,
                 receipt_subtotal,
-                receipt_bill_discount.as_ref().map(|(label, yen)| (label.as_str(), *yen)),
+                receipt_bill_discount
+                    .as_ref()
+                    .map(|(label, yen)| (label.as_str(), *yen)),
             ))
         }
     }

@@ -183,7 +183,11 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
         ticket
             .double(true)
             .bold(true)
-            .line(if served { "取消（提供済）" } else { "キャンセル" })
+            .line(if served {
+                "取消（提供済）"
+            } else {
+                "キャンセル"
+            })
             .bold(false)
             .double(false);
     }
@@ -271,8 +275,18 @@ pub fn render_receipt<T: TicketBuilder>(
     kick_drawer: bool,
 ) -> Vec<u8> {
     render_receipt_ext::<T>(
-        shop, place_label, time_text, lines, tax_rows, total_yen, payment_rows,
-        tendered_yen, change_yen, kick_drawer, None, None,
+        shop,
+        place_label,
+        time_text,
+        lines,
+        tax_rows,
+        total_yen,
+        payment_rows,
+        tendered_yen,
+        change_yen,
+        kick_drawer,
+        None,
+        None,
     )
 }
 

@@ -50,6 +50,7 @@ fn parse_date(raw: Option<&str>) -> Option<NaiveDate> {
 /// wins, then a single `date`, then the current business
 /// date alone (items/categories) or the last 7 business days
 /// (range list, `default_span_days` > 0).
+#[allow(clippy::result_large_err)]
 async fn resolve_range(
     pool: &PgPool,
     query: &RangeQuery,
@@ -59,7 +60,10 @@ async fn resolve_range(
         Ok(date) => date,
         Err(e) => return Err(super::server_error("report business date failed", &e)),
     };
-    if let (Some(from), Some(to)) = (parse_date(query.from.as_deref()), parse_date(query.to.as_deref())) {
+    if let (Some(from), Some(to)) = (
+        parse_date(query.from.as_deref()),
+        parse_date(query.to.as_deref()),
+    ) {
         return Ok(if from <= to { (from, to) } else { (to, from) });
     }
     if let Some(date) = parse_date(query.date.as_deref()) {

@@ -250,11 +250,29 @@ pub fn create_router(
             "/admin/counter-entry/discard",
             post(staff::counter_entry::discard),
         )
-        .route("/admin/counter-entry/drafts", get(staff::counter_entry::drafts))
-        .route("/admin/counter-entry/hold", post(staff::counter_entry::hold))
+        .route(
+            "/admin/counter-entry/drafts",
+            get(staff::counter_entry::drafts),
+        )
+        .route(
+            "/admin/counter-entry/hold",
+            post(staff::counter_entry::hold),
+        )
         .route(
             "/admin/counter-entry/line-discount",
             post(staff::counter_entry::line_discount),
+        )
+        .route(
+            "/admin/counter-entry/line-tax-kind",
+            post(staff::counter_entry::line_tax_kind),
+        )
+        .route(
+            "/admin/counter-entry/custom",
+            post(staff::counter_entry::custom_item),
+        )
+        .route(
+            "/admin/counter-entry/delete-selected",
+            post(staff::counter_entry::delete_selected),
         )
         .route(
             "/admin/calls/{id}/resolve",
@@ -263,7 +281,10 @@ pub fn create_router(
         .route("/admin/orders/{id}/advance", post(staff::orders::advance))
         .route("/admin/orders/{id}/cancel", post(staff::orders::cancel))
         .route("/admin/orders/{id}/void", post(staff::orders::void_order))
-        .route("/admin/orders/{id}/refund", post(staff::orders::refund_order))
+        .route(
+            "/admin/orders/{id}/refund",
+            post(staff::orders::refund_order),
+        )
         .route(
             "/admin/orders/payment-alerts/{id}/resolve",
             post(staff::orders::resolve_payment_alert),
@@ -281,15 +302,27 @@ pub fn create_router(
             "/admin/billing/{id}/reprint-receipt",
             post(staff::billing::reprint_receipt),
         )
-        .route("/admin/billing/{id}/discount", post(staff::billing::discount))
+        .route(
+            "/admin/billing/{id}/discount",
+            post(staff::billing::discount),
+        )
         .route("/admin/billing/{id}/void", post(staff::billing::void_bill))
         .route("/admin/billing/{id}/refund", post(staff::billing::refund))
         .route("/admin/register/cash", get(staff::register::cash_page))
-        .route("/admin/register/cash/float", post(staff::register::cash_float))
+        .route(
+            "/admin/register/cash/float",
+            post(staff::register::cash_float),
+        )
         .route("/admin/register/cash/in", post(staff::register::cash_in))
         .route("/admin/register/cash/out", post(staff::register::cash_out))
-        .route("/admin/register/cash/drawer", post(staff::register::cash_drawer))
-        .route("/admin/register/closing", get(staff::register::closing_page))
+        .route(
+            "/admin/register/cash/drawer",
+            post(staff::register::cash_drawer),
+        )
+        .route(
+            "/admin/register/closing",
+            get(staff::register::closing_page),
+        )
         .route(
             "/admin/register/closing/check",
             post(staff::register::closing_check),

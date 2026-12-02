@@ -184,7 +184,8 @@ pub async fn detail(
         match crate::repositories::refund_repository::list_items(&pool, refund.id).await {
             Ok(items) => {
                 for item in items {
-                    *returned_qty.entry(item.order_item_id).or_default() += i64::from(item.quantity);
+                    *returned_qty.entry(item.order_item_id).or_default() +=
+                        i64::from(item.quantity);
                 }
             }
             Err(e) => return super::server_error("refund items load failed", &e),
@@ -198,9 +199,7 @@ pub async fn detail(
                 Err(e) => return super::server_error("refundable load failed", &e),
             };
         let disabled_reason = if payment.method == "komoju" {
-            Some(
-                crate::services::refund_service::KOMOJU_REFUND_MESSAGE.to_string(),
-            )
+            Some(crate::services::refund_service::KOMOJU_REFUND_MESSAGE.to_string())
         } else if payment.status != "captured" {
             Some("Only captured payments can be refunded.".to_string())
         } else if remainder <= 0 {
@@ -237,8 +236,7 @@ pub async fn detail(
             }
         }
     }
-    let can_discount = staff
-        .has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE)
+    let can_discount = staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE)
         && matches!(session.status.as_str(), "open" | "bill_requested");
     let bill_discount_text = if bill.discount_total > 0 {
         Some(format!(
@@ -631,9 +629,7 @@ pub async fn discount(
         Ok(false) => {
             return back(
                 &format!("/admin/billing/{id}"),
-                Some(
-                    "Discounts need the counter order entry permission.".to_string(),
-                ),
+                Some("Discounts need the counter order entry permission.".to_string()),
             );
         }
         Err(e) => return super::server_error("permission check failed", &e),
@@ -662,10 +658,7 @@ pub async fn discount(
                 Some("table_session"),
                 Some(id),
                 Some(&match &input {
-                    Some(input) => format!(
-                        "{} {} -> {} yen",
-                        input.kind, input.value, resolved
-                    ),
+                    Some(input) => format!("{} {} -> {} yen", input.kind, input.value, resolved),
                     None => "discount cleared".to_string(),
                 }),
             )
@@ -759,15 +752,13 @@ pub async fn refund(
         if let Some(item_id) = key
             .strip_prefix("qty_")
             .and_then(|rest| rest.parse::<i64>().ok())
+            && let Ok(quantity) = value.parse::<i32>()
+            && quantity > 0
         {
-            if let Ok(quantity) = value.parse::<i32>() {
-                if quantity > 0 {
-                    lines.push(crate::services::refund_service::ReturnLine {
-                        order_item_id: item_id,
-                        quantity,
-                    });
-                }
-            }
+            lines.push(crate::services::refund_service::ReturnLine {
+                order_item_id: item_id,
+                quantity,
+            });
         }
     }
     match crate::services::refund_service::create_item_return(

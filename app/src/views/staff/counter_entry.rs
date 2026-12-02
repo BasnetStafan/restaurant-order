@@ -24,6 +24,11 @@ pub struct RegisterItem {
 pub struct RegisterCategory {
     /// Category name as registered.
     pub name: String,
+    /// The category's colour slot (0-5) in the shared
+    /// six-colour cycle: the register paints the category
+    /// tile solid in it and edges its item tiles with it,
+    /// the reference POS's category-row arrangement.
+    pub color_index: usize,
     /// The category's active items, in menu order.
     pub items: Vec<RegisterItem>,
 }
@@ -58,6 +63,23 @@ pub struct RegisterLine {
     pub discount_kind: String,
     /// The line's discount entered value for the form.
     pub discount_value: String,
+    /// Formatted unit price (options included).
+    pub unit_price_text: String,
+    /// Whether this is a custom (ad-hoc) line: no master
+    /// item stands behind it.
+    pub is_custom: bool,
+    /// The eat-in / takeout toggle's shown state
+    /// ("eat_in" / "takeout"): the stored toggle, or the
+    /// state matching the rate actually applied when the
+    /// line carries no toggle yet.
+    pub tax_kind: String,
+    /// The tax note under the line ("Reduced rate (8%)
+    /// applies" / "Standard rate (10%)"), from the
+    /// EFFECTIVE rate.
+    pub tax_note: String,
+    /// When the line entered the cart, JST HH:MM (the
+    /// reference slip shows it beside each line).
+    pub created_text: String,
 }
 
 /// One held draft on the register home's strip and the
@@ -121,6 +143,23 @@ pub struct CounterEntryTemplate {
     pub cart_empty: bool,
     /// Formatted cart total.
     pub total_text: String,
+    /// Total item count across lines (the slip footer's
+    /// "N items").
+    pub item_count: i32,
+    /// Open held receipts (the register header's
+    /// "Receipts (n)"; takeout mode).
+    pub receipts_count: usize,
+    /// The chosen table's label ("Table 3"), dine-in.
+    pub table_label: Option<String>,
+    /// The billing page for the chosen table's session
+    /// (the slip's Separate accounting / payment link),
+    /// when a session is open.
+    pub billing_href: Option<String>,
+    /// When the chosen session opened (receipt-info tab).
+    pub session_opened_text: Option<String>,
+    /// The working draft's shown label (receipt-info tab,
+    /// takeout mode).
+    pub draft_label_text: Option<String>,
     /// Per-tax-class summary rows: (rate label, class
     /// subtotal, tax included) — the shared cart tax
     /// presentation.

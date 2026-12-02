@@ -259,10 +259,7 @@ pub async fn refreeze_bill(
 /// Unlocks the bill inside the caller's transaction (the
 /// billing service cancels pending KOMOJU payments in the
 /// same transaction first, design section 3.5).
-pub async fn unlock_bill_in_tx(
-    conn: &mut sqlx::PgConnection,
-    id: i64,
-) -> Result<u64, AppError> {
+pub async fn unlock_bill_in_tx(conn: &mut sqlx::PgConnection, id: i64) -> Result<u64, AppError> {
     let affected = sqlx::query(
         "UPDATE table_sessions
             SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL
