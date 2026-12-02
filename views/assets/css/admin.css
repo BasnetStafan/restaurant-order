@@ -3456,3 +3456,62 @@ a.register-tile:hover {
         margin-left: 0;
     }
 }
+
+/* ---- Admin home menu + register fidelity pass (2026-12-03) ----
+   The home menu follows the reference register app's home:
+   large white tiles on the light admin canvas, one primary
+   tile. The register changes are the fidelity pass: name-only
+   tiles whose tap adds instantly (a form wearing the tile's
+   own classes), and the slip-panel tax context row. */
+.home-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 14px;
+    margin-top: 18px;
+}
+.home-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    background: var(--surface);
+    border: 1px solid var(--pos-line);
+    border-radius: 14px;
+    padding: 20px;
+    color: var(--ink);
+    text-decoration: none;
+    min-height: 128px;
+}
+a.home-tile:hover {
+    border-color: var(--pos-accent);
+    box-shadow: var(--shadow-sm);
+    text-decoration: none;
+}
+.home-tile-primary {
+    grid-column: span 2;
+    background: var(--pos-accent);
+    border-color: var(--pos-accent);
+    color: #fff;
+}
+.home-tile-primary .home-tile-icon {
+    color: #fff;
+}
+.home-tile-primary .home-tile-desc {
+    color: rgba(255, 255, 255, 0.88);
+}
+.home-tile-icon {
+    color: var(--pos-accent-dark);
+    line-height: 0;
+}
+.home-tile-icon svg {
+    width: 30px;
+    height: 30px;
+}
+.home-tile-label {
+    font-weight: 800;
+    font-size: 1.08rem;
+}
+.home-tile-desc {
+    color: var(--muted-strong);
+    font-size: 0.88rem;
+    line-height: 1.45;
+}

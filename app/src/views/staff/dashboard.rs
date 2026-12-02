@@ -1,4 +1,6 @@
-//! Template structs for the staff dashboard.
+//! Template structs for the staff dashboard (the admin
+//! home): the AirREGI-style tile menu, plus the shared
+//! recent-activity row.
 
 use askama::Template;
 
@@ -34,8 +36,27 @@ pub struct AuditRow {
     pub detail: String,
 }
 
-/// The staff dashboard: master-data counts and recent
-/// activity.
+/// One tile on the admin home menu: a working link into
+/// a section the signed-in staff member may open (the
+/// controller only builds tiles whose section gate the
+/// member passes, mirroring the sidebar's visibility
+/// and each page's own gate).
+pub struct HomeTile {
+    /// The section the tile opens.
+    pub href: &'static str,
+    /// The tile's bold label.
+    pub label: &'static str,
+    /// The one-line description under the label.
+    pub description: &'static str,
+    /// The icon key the template matches to its inline
+    /// SVG (first-party shapes only, no external assets).
+    pub icon: &'static str,
+    /// The visually primary tile (the tables order
+    /// entry): larger, accent-filled.
+    pub primary: bool,
+}
+
+/// The staff dashboard: the admin home menu.
 #[derive(Template)]
 #[template(path = "staff/pages/dashboard.html")]
 pub struct DashboardTemplate {
@@ -49,14 +70,8 @@ pub struct DashboardTemplate {
     pub can_settings: bool,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
-    /// How many menu categories exist.
-    pub category_count: i64,
-    /// How many menu items exist.
-    pub item_count: i64,
-    /// How many dining tables exist.
-    pub table_count: i64,
-    /// Recent audit entries, newest first.
-    pub audit_rows: Vec<AuditRow>,
+    /// The home menu's tiles, in display order.
+    pub tiles: Vec<HomeTile>,
     /// Today's date in JST, long English form.
     pub today_text: String,
 }
