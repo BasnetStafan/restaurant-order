@@ -61,38 +61,6 @@ fn default_staff_per_page() -> i64 {
     20
 }
 
-/// Which half of the application this process runs (the
-/// Session 7 role split, for running more than one process
-/// against one database): everything, HTTP only, or
-/// background tasks only. Background tasks are written to
-/// be safe under several processes regardless (atomic
-/// claims, advisory locks); the role exists so a deployment
-/// can scale the halves independently, not to make them
-/// correct.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AppRole {
-    /// HTTP and background tasks: the single-server setup.
-    #[default]
-    All,
-    /// HTTP only: no background task starts in this process.
-    Web,
-    /// Background tasks only: no HTTP listener is bound.
-    Worker,
-}
-
-impl AppRole {
-    /// Whether this process serves HTTP.
-    pub fn serves_http(&self) -> bool {
-        matches!(self, Self::All | Self::Web)
-    }
-
-    /// Whether this process runs the background tasks.
-    pub fn runs_tasks(&self) -> bool {
-        matches!(self, Self::All | Self::Worker)
-    }
-}
-
 /// The command set one printer station speaks, resolved
 /// from the deploy-time format strings in `config.toml`.
 ///
@@ -230,11 +198,6 @@ fn printer_string_problems(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Which half of the application this process runs; see
-    /// [`AppRole`]. Absent means `all` — one process doing
-    /// everything, as before the split existed.
-    #[serde(default)]
-    pub app_role: AppRole,
     /// Deployment environment: "dev" (the default) or
     /// "production". Production turns the deploy-day
     /// postures into hard validation errors (RP-03): a

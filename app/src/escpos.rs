@@ -171,10 +171,19 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
     ticket.bold(true).line(place_label).bold(false);
     ticket.line(&format!("注文 #{}  {}", order.order.id, time_text));
     if order.order.status == "cancelled" {
+        // A served order's cancellation is a bookkeeping
+        // correction, not a stop order (design section
+        // 2.2): its stored reason carries the served
+        // marker, and the ticket says so.
+        let served = order
+            .order
+            .cancel_reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("提供済"));
         ticket
             .double(true)
             .bold(true)
-            .line("キャンセル")
+            .line(if served { "取消（提供済）" } else { "キャンセル" })
             .bold(false)
             .double(false);
     }
@@ -261,6 +270,34 @@ pub fn render_receipt<T: TicketBuilder>(
     change_yen: i64,
     kick_drawer: bool,
 ) -> Vec<u8> {
+    render_receipt_ext::<T>(
+        shop, place_label, time_text, lines, tax_rows, total_yen, payment_rows,
+        tendered_yen, change_yen, kick_drawer, None, None,
+    )
+}
+
+/// [`render_receipt`] with the discount presentation of
+/// design section 3.6: when `subtotal_gross` is set, the
+/// gross subtotal and the bill discount line print ahead
+/// of the per-rate block (whose rows the caller already
+/// computed on post-discount bases), and each line's own
+/// discount prints under its amount. With no discounts
+/// the output is byte-identical to [`render_receipt`].
+#[allow(clippy::too_many_arguments)]
+pub fn render_receipt_ext<T: TicketBuilder>(
+    shop: &ReceiptShop,
+    place_label: &str,
+    time_text: &str,
+    lines: &[ReceiptLine],
+    tax_rows: &[(i32, i64, i64)],
+    total_yen: i64,
+    payment_rows: &[(String, i64)],
+    tendered_yen: i64,
+    change_yen: i64,
+    kick_drawer: bool,
+    subtotal_gross: Option<i64>,
+    bill_discount: Option<(&str, i64)>,
+) -> Vec<u8> {
     let mut ticket = T::new();
     ticket.align(1).line(&shop.name);
     for part in shop.address.lines() {
@@ -291,8 +328,22 @@ pub fn render_receipt<T: TicketBuilder>(
             ticket.line(&format!("  {}: {}", option.0, option.1));
         }
         ticket.line(&receipt_row("", line.line_total_yen));
+        if let Some(discount_text) = &line.discount_text {
+            ticket.line(discount_text);
+        }
     }
     ticket.rule();
+    if let Some(gross) = subtotal_gross {
+        ticket.line(&receipt_row("小計", gross));
+        if let Some((label, yen)) = bill_discount {
+            let name = if label.is_empty() {
+                "お会計値引き".to_string()
+            } else {
+                format!("お会計値引き {label}")
+            };
+            ticket.line(&receipt_row(&name, -yen));
+        }
+    }
     if lines.iter().any(|line| line.tax_rate == REDUCED_TAX_RATE) {
         ticket.line("※は軽減税率対象です");
     }
@@ -334,6 +385,75 @@ pub struct ReceiptLine {
     /// The line's tax class (percent): an 8% line
     /// carries the ※ reduced-rate marker (RP-14).
     pub tax_rate: i32,
+    /// The item discount line printed under the amount
+    /// (値引き / 割引(p%)), preformatted by the caller;
+    /// None when the line carries no discount. The
+    /// line_total_yen above is then the GROSS total.
+    pub discount_text: Option<String>,
+}
+
+/// A bare drawer kick (design section 4.2): the bytes of
+/// a 'drawer' print job — the printer initialises, the
+/// drawer fires, the paper cuts (there is no paper).
+pub fn render_drawer_kick<T: TicketBuilder>() -> Vec<u8> {
+    let mut ticket = T::new();
+    ticket.drawer_kick();
+    ticket.cut()
+}
+
+/// One line of a refund slip: name, quantity, net amount.
+pub struct RefundSlipLine {
+    /// Item name snapshot.
+    pub name: String,
+    /// Returned quantity.
+    pub quantity: i32,
+    /// Net amount refunded for these units.
+    pub amount_yen: i64,
+}
+
+/// Renders a refund slip (返金伝票, design section 2.3):
+/// the returned lines, the per-rate refund tax rows, the
+/// refund total, the reason and the staff name. The
+/// drawer kicks when the refund is cash.
+#[allow(clippy::too_many_arguments)]
+pub fn render_refund_slip<T: TicketBuilder>(
+    shop_name: &str,
+    time_text: &str,
+    refund_id: i64,
+    lines: &[RefundSlipLine],
+    tax_rows: &[(i32, i64, i64)],
+    total_yen: i64,
+    reason: &str,
+    staff_name: &str,
+    method_label: &str,
+    kick_drawer: bool,
+) -> Vec<u8> {
+    let mut ticket = T::new();
+    ticket.align(1).line(shop_name).line("返金伝票").align(0);
+    ticket.rule();
+    ticket.line(&format!("返金 #{}  {}", refund_id, time_text));
+    ticket.line(&format!("お支払い方法: {method_label}"));
+    ticket.rule();
+    for line in lines {
+        ticket.line(&format!("{} ×{}", line.name, line.quantity));
+        ticket.line(&receipt_row("", line.amount_yen));
+    }
+    ticket.rule();
+    for (rate, base, tax) in tax_rows {
+        ticket.line(&receipt_row(&format!("{rate}%対象"), *base));
+        ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
+    }
+    ticket
+        .bold(true)
+        .line(&receipt_row("返金合計", total_yen))
+        .bold(false);
+    ticket.line(&format!("理由: {reason}"));
+    ticket.line(&format!("担当: {staff_name}"));
+    ticket.rule();
+    if kick_drawer {
+        ticket.drawer_kick();
+    }
+    ticket.cut()
 }
 
 #[cfg(test)]
@@ -384,6 +504,13 @@ pub(crate) mod test_support {
                 created_at: at,
                 updated_at: at,
                 entered_by_staff_id: None,
+                bill_discount_kind: None,
+                bill_discount_value: None,
+                bill_discount_yen: 0,
+                bill_discount_label: None,
+                voided_at: None,
+                voided_by: None,
+                cancel_reason: None,
             },
             items: vec![
                 OrderItemWithOptions {
@@ -398,6 +525,9 @@ pub(crate) mod test_support {
                         printer_target: "kitchen".to_string(),
                         line_total_yen: 600,
                         note: Some("アレルギー: 卵".to_string()),
+                        discount_kind: None,
+                        discount_value: None,
+                        discount_yen: 0,
                     },
                     options: vec![LineOption {
                         option_value_id: 5,
@@ -418,6 +548,9 @@ pub(crate) mod test_support {
                         printer_target: "counter".to_string(),
                         line_total_yen: 250,
                         note: None,
+                        discount_kind: None,
+                        discount_value: None,
+                        discount_yen: 0,
                     },
                     options: Vec::new(),
                 },
@@ -446,6 +579,7 @@ pub(crate) mod test_support {
                 line_total_yen: 600,
                 options: Vec::new(),
                 tax_rate: 10,
+                discount_text: None,
             },
             ReceiptLine {
                 name: "ウーロン茶".to_string(),
@@ -453,6 +587,7 @@ pub(crate) mod test_support {
                 line_total_yen: 500,
                 options: vec![("サイズ".to_string(), "大盛り".to_string())],
                 tax_rate: 10,
+                discount_text: None,
             },
         ]
     }
@@ -617,6 +752,7 @@ mod tests {
                 line_total_yen: 108,
                 options: Vec::new(),
                 tax_rate: 8,
+                discount_text: None,
             },
             super::ReceiptLine {
                 name: "唐揚げ定食".to_string(),
@@ -624,6 +760,7 @@ mod tests {
                 line_total_yen: 600,
                 options: Vec::new(),
                 tax_rate: 10,
+                discount_text: None,
             },
         ];
         let bytes = render_receipt::<Ticket>(

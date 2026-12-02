@@ -35,6 +35,18 @@ pub struct TableSession {
     /// The per-rate tax rows frozen with the total, as a
     /// JSON array of [rate, subtotal, tax] triples.
     pub frozen_tax_json: Option<String>,
+    /// Bill discount kind as entered ('yen'/'percent').
+    pub bill_discount_kind: Option<String>,
+    /// Bill discount value as entered (yen or percent).
+    pub bill_discount_value: Option<i64>,
+    /// Bill discount resolved to yen (at freeze time).
+    pub bill_discount_yen: i64,
+    /// Bill discount label shown on the receipt.
+    pub bill_discount_label: Option<String>,
+    /// When this session's bill was voided (refund ledger).
+    pub voided_at: Option<DateTime<Utc>>,
+    /// Staff member who voided this session's bill.
+    pub voided_by: Option<i64>,
 }
 
 /// One staff-visible payment alert (M7): a capture that
@@ -99,6 +111,16 @@ pub struct CartLine {
     pub quantity: i32,
     /// Free-text note (allergies etc.), when given.
     pub note: Option<String>,
+    /// Item discount kind as entered ('yen'/'percent').
+    pub discount_kind: Option<String>,
+    /// Item discount value as entered (yen or percent).
+    pub discount_value: Option<i64>,
+    /// Item discount resolved to yen for this line.
+    pub discount_yen: i64,
+    /// Whether the item is sold out right now (recall flag).
+    pub item_is_sold_out: bool,
+    /// Whether the item is active right now (recall flag).
+    pub item_is_active: bool,
 }
 
 /// A cart line plus its chosen options.
@@ -122,9 +144,22 @@ impl CartLineWithOptions {
             .max(0)
     }
 
-    /// Line total: unit price times quantity.
-    pub fn line_total_yen(&self) -> i64 {
+    /// Gross line total: unit price times quantity, before
+    /// the line's item discount.
+    pub fn gross_line_total_yen(&self) -> i64 {
         self.unit_price_yen() * i64::from(self.line.quantity)
+    }
+
+    /// Line total: the NET total (gross minus the item
+    /// discount) — the figure every sum in the system uses.
+    pub fn line_total_yen(&self) -> i64 {
+        (self.gross_line_total_yen() - self.line.discount_yen).max(0)
+    }
+
+    /// Whether the item can no longer be ordered (sold out
+    /// or deactivated since the line was added).
+    pub fn is_unavailable(&self) -> bool {
+        self.line.item_is_sold_out || !self.line.item_is_active
     }
 }
 
@@ -154,6 +189,21 @@ pub struct Order {
     /// counter (the register's audit mark); NULL for
     /// phone-placed orders.
     pub entered_by_staff_id: Option<i64>,
+    /// Bill discount kind as entered ('yen'/'percent').
+    pub bill_discount_kind: Option<String>,
+    /// Bill discount value as entered (yen or percent).
+    pub bill_discount_value: Option<i64>,
+    /// Bill discount resolved to yen at placement.
+    pub bill_discount_yen: i64,
+    /// Bill discount label shown on the receipt.
+    pub bill_discount_label: Option<String>,
+    /// When this order was voided (refund ledger).
+    pub voided_at: Option<DateTime<Utc>>,
+    /// Staff member who voided this order.
+    pub voided_by: Option<i64>,
+    /// The cancellation reason, when cancelled; a served
+    /// order's reason carries the (served) marker prefix.
+    pub cancel_reason: Option<String>,
     /// When the order was placed.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.
@@ -179,10 +229,17 @@ pub struct OrderItem {
     pub tax_rate: i32,
     /// Printer the line was routed to at placement time.
     pub printer_target: String,
-    /// Line total snapshot, whole yen.
+    /// Line total snapshot, whole yen — NET of the item
+    /// discount (gross = line_total_yen + discount_yen).
     pub line_total_yen: i64,
     /// Free-text note snapshot.
     pub note: Option<String>,
+    /// Item discount kind as entered ('yen'/'percent').
+    pub discount_kind: Option<String>,
+    /// Item discount value as entered (yen or percent).
+    pub discount_value: Option<i64>,
+    /// Item discount resolved to yen for this line.
+    pub discount_yen: i64,
 }
 
 /// An order line plus its option snapshots.

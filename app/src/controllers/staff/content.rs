@@ -19,6 +19,7 @@ use crate::controllers::render;
 use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::cms_repository;
+use crate::repositories::register_repository;
 use crate::services::cms_admin::{self, NoticeForm, PageForm, ShopProfileForm};
 use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
@@ -72,6 +73,7 @@ fn profile_template(
     address: String,
     opening_hours: String,
     invoice_registration_number: String,
+    business_day_start: String,
     errors: Vec<FieldError>,
     form_ticket: String,
     stale_message: Option<String>,
@@ -88,10 +90,71 @@ fn profile_template(
         address,
         opening_hours,
         invoice_registration_number,
+        business_day_start,
         errors,
         form_ticket,
         stale_message,
     }
+}
+
+/// The shop settings page's own form: the profile form
+/// plus the business-day changeover time (section 5.2),
+/// which lives on the same shop_profile row but is saved
+/// through the register repository — the profile's own
+/// save path does not carry it.
+#[derive(Debug, Deserialize)]
+pub struct ShopSaveForm {
+    /// The one-time form ticket.
+    #[serde(default)]
+    pub form_ticket: String,
+    /// Display name of the shop.
+    pub shop_name: String,
+    /// Contact phone number, as displayed.
+    pub phone: String,
+    /// Street address, as displayed.
+    pub address: String,
+    /// Opening-hours text, as displayed.
+    pub opening_hours: String,
+    /// Invoice registration number, as typed.
+    #[serde(default)]
+    pub invoice_registration_number: String,
+    /// Business-day changeover time, as typed (HH:MM).
+    #[serde(default)]
+    pub business_day_start: String,
+}
+
+impl ShopSaveForm {
+    /// The profile half of the submission, for the
+    /// profile's own save path.
+    fn profile_form(&self) -> ShopProfileForm {
+        ShopProfileForm {
+            form_ticket: self.form_ticket.clone(),
+            shop_name: self.shop_name.clone(),
+            phone: self.phone.clone(),
+            address: self.address.clone(),
+            opening_hours: self.opening_hours.clone(),
+            invoice_registration_number: self.invoice_registration_number.clone(),
+        }
+    }
+
+    /// The changeover time parsed and validated as HH:MM.
+    fn cutoff(&self) -> Result<chrono::NaiveTime, FieldError> {
+        chrono::NaiveTime::parse_from_str(self.business_day_start.trim(), "%H:%M").map_err(|_| {
+            FieldError::new(
+                "business_day_start",
+                "Enter the business-day changeover time as HH:MM.",
+            )
+        })
+    }
+}
+
+/// The stored changeover time as the form shows it (HH:MM);
+/// midnight when the profile read fails.
+async fn cutoff_text(pool: &PgPool) -> String {
+    register_repository::business_day_start(pool)
+        .await
+        .map(|cutoff| cutoff.format("%H:%M").to_string())
+        .unwrap_or_else(|_| "00:00".to_string())
 }
 
 /// The shop-profile settings page.
@@ -116,6 +179,7 @@ pub async fn shop_page(
         profile.address,
         profile.opening_hours,
         profile.invoice_registration_number,
+        cutoff_text(&pool).await,
         Vec::new(),
         form_ticket,
         stale_message(&query),
@@ -127,8 +191,9 @@ pub async fn shop_save(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
-    Form(form): Form<ShopProfileForm>,
+    Form(form): Form<ShopSaveForm>,
 ) -> Response {
+    let profile_form = form.profile_form();
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
     let Some(expected) =
@@ -136,8 +201,43 @@ pub async fn shop_save(
     else {
         return Redirect::to("/admin/content/shop?stale=1").into_response();
     };
-    match cms_admin::save_profile(&pool, &form, staff.id, Some(expected)).await {
+    // The changeover time validates before anything is
+    // saved: a bad HH:MM re-renders the form with the
+    // typed input kept, like the profile's own errors.
+    let cutoff = match form.cutoff() {
+        Ok(cutoff) => cutoff,
+        Err(error) => {
+            let form_ticket = match cms_repository::get_profile(&pool).await {
+                Ok(profile) => {
+                    form_ticket_service::issue(
+                        &session,
+                        SHOP_SCOPE,
+                        profile.updated_at.timestamp_micros(),
+                    )
+                    .await
+                }
+                Err(_) => String::new(),
+            };
+            return render(profile_template(
+                &staff,
+                false,
+                form.shop_name.clone(),
+                form.phone.clone(),
+                form.address.clone(),
+                form.opening_hours.clone(),
+                form.invoice_registration_number.clone(),
+                form.business_day_start.clone(),
+                vec![error],
+                form_ticket,
+                None,
+            ));
+        }
+    };
+    match cms_admin::save_profile(&pool, &profile_form, staff.id, Some(expected)).await {
         Ok(()) => {
+            if let Err(e) = register_repository::set_business_day_start(&pool, cutoff).await {
+                return super::server_error("business-day cutoff save failed", &e);
+            }
             super::audit(
                 &pool,
                 Some(staff.id),
@@ -169,6 +269,7 @@ pub async fn shop_save(
                 form.address,
                 form.opening_hours,
                 form.invoice_registration_number,
+                form.business_day_start.clone(),
                 errors,
                 form_ticket,
                 None,

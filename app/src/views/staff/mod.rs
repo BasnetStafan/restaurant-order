@@ -21,3 +21,5 @@ pub mod printers;
 pub mod tables;
 
 pub use crate::views::jst_text;
+pub mod register;
+pub mod reports;

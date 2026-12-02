@@ -252,6 +252,9 @@ pub async fn place_dine_in_order(
             note: line.line.note.clone(),
             printer_target: line.line.printer_target.clone(),
             options: line.options.clone(),
+            discount_kind: line.line.discount_kind.clone(),
+            discount_value: line.line.discount_value,
+            discount_yen: line.line.discount_yen,
         });
     }
 
@@ -294,13 +297,45 @@ pub async fn place_takeout_order(
     prepay: bool,
     entered_by_staff_id: Option<i64>,
 ) -> Result<(i64, String), AppError> {
-    let owner = CartOwner::Key(cart_key.to_string());
+    let (order_id, pickup, _discount_yen) = place_takeout_order_for_owner(
+        pool,
+        &CartOwner::Key(cart_key.to_string()),
+        customer_name,
+        customer_phone,
+        prepay,
+        entered_by_staff_id,
+        None,
+    )
+    .await?;
+    Ok((order_id, pickup))
+}
+
+/// The takeout placement behind [`place_takeout_order`],
+/// owner-based (design section 1.2): the customer flow
+/// passes its phone-session Key owner; the register passes
+/// its Draft owner, and a placed draft is deleted in the
+/// same transaction (its lines were consumed into the
+/// order). `bill_discount` is the register's bill-level
+/// discount (design section 3.4), resolved here against
+/// the cart's rate groups; the order total stored is
+/// net lines minus the resolved discount. Returns the
+/// order ID, the pickup number and the resolved bill
+/// discount in yen.
+pub async fn place_takeout_order_for_owner(
+    pool: &PgPool,
+    owner: &CartOwner,
+    customer_name: &str,
+    customer_phone: &str,
+    prepay: bool,
+    entered_by_staff_id: Option<i64>,
+    bill_discount: Option<&crate::services::billing_service::BillDiscountInput>,
+) -> Result<(i64, String, i64), AppError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(90210)")
         .execute(&mut *tx)
         .await?;
 
-    let lines = cart_repository::list_lines_on(&mut tx, &owner).await?;
+    let lines = cart_repository::list_lines_on(&mut tx, owner).await?;
     if lines.is_empty() {
         return Err(AppError::Conflict(CUSTOMER_CART_EMPTY_MESSAGE.to_string()));
     }
@@ -308,6 +343,7 @@ pub async fn place_takeout_order(
     let mut new_items: Vec<NewOrderItem> = Vec::new();
     let mut targets: BTreeSet<String> = BTreeSet::new();
     let mut total: i64 = 0;
+    let mut by_rate: std::collections::BTreeMap<i32, i64> = std::collections::BTreeMap::new();
     for line in &lines {
         let orderable: Option<bool> = sqlx::query_scalar(
             "SELECT is_active AND NOT is_sold_out FROM menu_items WHERE id = $1",
@@ -322,6 +358,7 @@ pub async fn place_takeout_order(
             )));
         }
         total += line.line_total_yen();
+        *by_rate.entry(line.line.tax_rate).or_default() += line.line_total_yen();
         targets.insert(line.line.printer_target.clone());
         new_items.push(NewOrderItem {
             item_id: line.line.item_id,
@@ -334,8 +371,33 @@ pub async fn place_takeout_order(
             note: line.line.note.clone(),
             printer_target: line.line.printer_target.clone(),
             options: line.options.clone(),
+            discount_kind: line.line.discount_kind.clone(),
+            discount_value: line.line.discount_value,
+            discount_yen: line.line.discount_yen,
         });
     }
+
+    // Bill discount (design section 3.4): resolved against
+    // the net rate groups; the stored order total is the
+    // discounted figure every later sum reads.
+    let groups: Vec<(i32, i64)> = by_rate.into_iter().collect();
+    let (_, resolved_discount) = crate::services::billing_service::distribute_bill_discount(
+        &groups,
+        bill_discount.map(|d| d.kind.as_str()),
+        bill_discount.map(|d| d.value),
+    );
+    let order_discount = bill_discount.map(|d| order_repository::OrderBillDiscount {
+        kind: d.kind.clone(),
+        value: d.value,
+        resolved_yen: resolved_discount,
+        label: d
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string),
+    });
+    let total = total - resolved_discount;
 
     let sequence = order_repository::count_todays_takeout(&mut tx).await? + 1;
     let pickup_number = format!("T-{sequence:03}");
@@ -344,7 +406,7 @@ pub async fn place_takeout_order(
     } else {
         ("placed", "pickup")
     };
-    let order_id = order_repository::insert_order(
+    let order_id = order_repository::insert_order_with_discount(
         &mut tx,
         "takeout",
         None,
@@ -357,6 +419,7 @@ pub async fn place_takeout_order(
             payment_method: payment_method.to_string(),
         }),
         entered_by_staff_id,
+        order_discount.as_ref(),
     )
     .await?;
     for item in &new_items {
@@ -368,7 +431,10 @@ pub async fn place_takeout_order(
                 .await?;
         }
     }
-    cart_repository::clear_owner_in_tx(&mut tx, &owner).await?;
+    cart_repository::clear_owner_in_tx(&mut tx, owner).await?;
+    if let CartOwner::Draft(draft_id) = owner {
+        cart_repository::delete_draft_in_tx(&mut tx, *draft_id).await?;
+    }
     tx.commit().await?;
-    Ok((order_id, pickup_number))
+    Ok((order_id, pickup_number, resolved_discount))
 }

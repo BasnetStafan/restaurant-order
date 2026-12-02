@@ -1,8 +1,11 @@
-//! Cart persistence. One cart table, two owners: a dine-in
+//! Cart persistence. One cart table, three owners: a dine-in
 //! cart hangs off the table session (shared by every phone at
 //! the table); a takeout cart hangs off a random key held in
-//! the phone session.
+//! the phone session; a register (counter entry) takeout cart
+//! hangs off a register draft row (AirREGI hold/recall,
+//! design section 1.2).
 
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
@@ -15,21 +18,25 @@ pub enum CartOwner {
     TableSession(i64),
     /// A takeout cart key from the phone session.
     Key(String),
+    /// A register draft receipt (counter entry takeout).
+    Draft(i64),
 }
 
 impl CartOwner {
     /// The (column-selecting) SQL fragment values: exactly one
-    /// of the two binds is non-null in every query below.
-    fn binds(&self) -> (Option<i64>, Option<&str>) {
+    /// of the three binds is non-null in every query below.
+    fn binds(&self) -> (Option<i64>, Option<&str>, Option<i64>) {
         match self {
-            CartOwner::TableSession(id) => (Some(*id), None),
-            CartOwner::Key(key) => (None, Some(key.as_str())),
+            CartOwner::TableSession(id) => (Some(*id), None, None),
+            CartOwner::Key(key) => (None, Some(key.as_str()), None),
+            CartOwner::Draft(id) => (None, None, Some(*id)),
         }
     }
 }
 
 const OWNER_WHERE: &str = "((table_session_id IS NOT NULL AND table_session_id = $1) \
-    OR (cart_key IS NOT NULL AND cart_key = $2))";
+    OR (cart_key IS NOT NULL AND cart_key = $2) \
+    OR (draft_id IS NOT NULL AND draft_id = $3))";
 
 /// Every line of the owner's cart with the item's current
 /// display data and each line's chosen options.
@@ -47,16 +54,18 @@ pub async fn list_lines_on(
     conn: &mut sqlx::PgConnection,
     owner: &CartOwner,
 ) -> Result<Vec<CartLineWithOptions>, AppError> {
-    let (ts, key) = owner.binds();
+    let (ts, key, draft) = owner.binds();
     let lines = sqlx::query_as::<_, CartLine>(&format!(
         "SELECT cl.id, cl.item_id, mi.name AS item_name, mi.name_en AS item_name_en, \
          mi.price_yen AS item_price_yen, mi.tax_rate, mi.printer_target, \
-         cl.quantity, cl.note \
+         cl.quantity, cl.note, cl.discount_kind, cl.discount_value, cl.discount_yen, \
+         mi.is_sold_out AS item_is_sold_out, mi.is_active AS item_is_active \
          FROM cart_lines cl JOIN menu_items mi ON mi.id = cl.item_id \
          WHERE {OWNER_WHERE} ORDER BY cl.id"
     ))
     .bind(ts)
     .bind(key)
+    .bind(draft)
     .fetch_all(&mut *conn)
     .await?;
     let mut result = Vec::new();
@@ -81,13 +90,14 @@ pub async fn insert_line(
     quantity: i32,
     note: Option<&str>,
 ) -> Result<i64, AppError> {
-    let (ts, key) = owner.binds();
+    let (ts, key, draft) = owner.binds();
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO cart_lines (table_session_id, cart_key, item_id, quantity, note) \
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO cart_lines (table_session_id, cart_key, draft_id, item_id, quantity, note) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(ts)
     .bind(key)
+    .bind(draft)
     .bind(item_id)
     .bind(quantity)
     .bind(note)
@@ -135,17 +145,19 @@ pub async fn add_quantity(
     line_id: i64,
     delta: i32,
 ) -> Result<(), AppError> {
-    let (ts, key) = owner.binds();
+    let (ts, key, draft) = owner.binds();
     sqlx::query(&format!(
-        "UPDATE cart_lines SET quantity = LEAST(quantity + $3, {MAX_LINE_QUANTITY}) \
-         WHERE id = $4 AND {OWNER_WHERE}"
+        "UPDATE cart_lines SET quantity = LEAST(quantity + $4, {MAX_LINE_QUANTITY}) \
+         WHERE id = $5 AND {OWNER_WHERE}"
     ))
     .bind(ts)
     .bind(key)
+    .bind(draft)
     .bind(delta)
     .bind(line_id)
     .execute(pool)
     .await?;
+    refresh_line_discount(pool, owner, line_id).await?;
     Ok(())
 }
 
@@ -158,36 +170,106 @@ pub async fn set_quantity(
     line_id: i64,
     quantity: i32,
 ) -> Result<(), AppError> {
-    let (ts, key) = owner.binds();
+    let (ts, key, draft) = owner.binds();
     if quantity <= 0 {
         sqlx::query(&format!(
-            "DELETE FROM cart_lines WHERE id = $3 AND {OWNER_WHERE}"
+            "DELETE FROM cart_lines WHERE id = $4 AND {OWNER_WHERE}"
         ))
         .bind(ts)
         .bind(key)
+        .bind(draft)
         .bind(line_id)
         .execute(pool)
         .await?;
     } else {
         sqlx::query(&format!(
-            "UPDATE cart_lines SET quantity = $3 WHERE id = $4 AND {OWNER_WHERE}"
+            "UPDATE cart_lines SET quantity = $4 WHERE id = $5 AND {OWNER_WHERE}"
         ))
         .bind(ts)
         .bind(key)
+        .bind(draft)
         .bind(quantity.min(MAX_LINE_QUANTITY))
         .bind(line_id)
         .execute(pool)
         .await?;
+        refresh_line_discount(pool, owner, line_id).await?;
     }
+    Ok(())
+}
+
+/// Re-resolves a line's item discount after its quantity
+/// changed (design section 3.3): a percent discount
+/// re-resolves against the new gross; a fixed-yen discount
+/// is capped at the new gross. The gross is recomputed from
+/// the live item price plus the line's option deltas, the
+/// same formula as `CartLineWithOptions::unit_price_yen`
+/// (floored at zero, M13).
+async fn refresh_line_discount(
+    pool: &PgPool,
+    owner: &CartOwner,
+    line_id: i64,
+) -> Result<(), AppError> {
+    let (ts, key, draft) = owner.binds();
+    sqlx::query(&format!(
+        "UPDATE cart_lines cl SET discount_yen = CASE \
+           WHEN cl.discount_kind = 'percent' THEN \
+             (GREATEST(mi.price_yen + COALESCE((SELECT SUM(price_delta_yen) \
+                FROM cart_line_options WHERE cart_line_id = cl.id), 0), 0) \
+              * cl.quantity * COALESCE(cl.discount_value, 0)) / 100 \
+           WHEN cl.discount_kind = 'yen' THEN \
+             LEAST(cl.discount_yen, \
+               GREATEST(mi.price_yen + COALESCE((SELECT SUM(price_delta_yen) \
+                FROM cart_line_options WHERE cart_line_id = cl.id), 0), 0) \
+              * cl.quantity) \
+           ELSE 0 END \
+         FROM menu_items mi \
+         WHERE mi.id = cl.item_id AND cl.id = $4 AND {OWNER_WHERE}"
+    ))
+    .bind(ts)
+    .bind(key)
+    .bind(draft)
+    .bind(line_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Sets (or clears) one cart line's item discount. The
+/// caller (the register) resolves the yen amount from the
+/// line's current gross; this write stores the entered form
+/// and the resolved yen together.
+pub async fn set_line_discount(
+    pool: &PgPool,
+    owner: &CartOwner,
+    line_id: i64,
+    kind: Option<&str>,
+    value: Option<i64>,
+    resolved_yen: i64,
+) -> Result<(), AppError> {
+    let (ts, key, draft) = owner.binds();
+    sqlx::query(&format!(
+        "UPDATE cart_lines SET discount_kind = $4, discount_value = $5, discount_yen = $6 \
+         WHERE id = $7 AND {OWNER_WHERE}"
+    ))
+    .bind(ts)
+    .bind(key)
+    .bind(draft)
+    .bind(kind)
+    .bind(value)
+    .bind(resolved_yen)
+    .bind(line_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 /// Empties the owner's cart (after placement).
 pub async fn clear(pool: &PgPool, owner: &CartOwner) -> Result<(), AppError> {
-    let (ts, key) = owner.binds();
+    let (ts, key, draft) = owner.binds();
     sqlx::query(&format!("DELETE FROM cart_lines WHERE {OWNER_WHERE}"))
         .bind(ts)
         .bind(key)
+        .bind(draft)
         .execute(pool)
         .await?;
     Ok(())
@@ -211,11 +293,179 @@ pub async fn clear_owner_in_tx(
     conn: &mut sqlx::PgConnection,
     owner: &CartOwner,
 ) -> Result<(), AppError> {
-    let (ts, key) = owner.binds();
+    let (ts, key, draft) = owner.binds();
     sqlx::query(&format!("DELETE FROM cart_lines WHERE {OWNER_WHERE}"))
         .bind(ts)
         .bind(key)
+        .bind(draft)
         .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Register drafts (AirREGI hold/recall, design section 1.2):
+// a draft is a first-class saved register receipt. Existence
+// is the state — a draft lives until it is placed or
+// discarded, and any staff member may recall any draft.
+
+/// One register draft row, with its creator's display name.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct RegisterDraft {
+    /// Surrogate draft ID.
+    pub id: i64,
+    /// The staff member who created the draft.
+    pub staff_id: i64,
+    /// The creator's display name.
+    pub staff_name: String,
+    /// The draft mode ('takeout'; dine-in uses sessions).
+    pub mode: String,
+    /// Optional staff memo (e.g. the customer's name).
+    pub label: Option<String>,
+    /// When the draft was created.
+    pub created_at: DateTime<Utc>,
+    /// When the draft last changed.
+    pub updated_at: DateTime<Utc>,
+}
+
+const DRAFT_COLUMNS: &str = "d.id, d.staff_id, s.display_name AS staff_name, d.mode, \
+    d.label, d.created_at, d.updated_at";
+
+/// Creates an empty takeout draft for a staff member.
+pub async fn create_draft(pool: &PgPool, staff_id: i64) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO register_drafts (staff_id, mode) VALUES ($1, 'takeout') RETURNING id",
+    )
+    .bind(staff_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Creates a draft inside a transaction (the lazy
+/// conversion of a legacy per-staff cart).
+pub async fn create_draft_in_tx(
+    conn: &mut sqlx::PgConnection,
+    staff_id: i64,
+) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO register_drafts (staff_id, mode) VALUES ($1, 'takeout') RETURNING id",
+    )
+    .bind(staff_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// One draft by ID.
+pub async fn find_draft(pool: &PgPool, id: i64) -> Result<Option<RegisterDraft>, AppError> {
+    let draft = sqlx::query_as::<_, RegisterDraft>(&format!(
+        "SELECT {DRAFT_COLUMNS} FROM register_drafts d \
+         JOIN staff s ON s.id = d.staff_id WHERE d.id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(draft)
+}
+
+/// A staff member's most recent draft (the register's
+/// default working receipt), when one exists.
+pub async fn latest_draft_for_staff(
+    pool: &PgPool,
+    staff_id: i64,
+) -> Result<Option<RegisterDraft>, AppError> {
+    let draft = sqlx::query_as::<_, RegisterDraft>(&format!(
+        "SELECT {DRAFT_COLUMNS} FROM register_drafts d \
+         JOIN staff s ON s.id = d.staff_id WHERE d.staff_id = $1 \
+         ORDER BY d.updated_at DESC, d.id DESC LIMIT 1"
+    ))
+    .bind(staff_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(draft)
+}
+
+/// Every open draft, most recently touched first — the
+/// held-receipts list (shared across staff).
+pub async fn list_drafts(pool: &PgPool) -> Result<Vec<RegisterDraft>, AppError> {
+    let drafts = sqlx::query_as::<_, RegisterDraft>(&format!(
+        "SELECT {DRAFT_COLUMNS} FROM register_drafts d \
+         JOIN staff s ON s.id = d.staff_id ORDER BY d.updated_at DESC, d.id DESC"
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(drafts)
+}
+
+/// Sets a draft's label (the Hold action's memo).
+pub async fn set_draft_label(
+    pool: &PgPool,
+    draft_id: i64,
+    label: Option<&str>,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE register_drafts SET label = $2, updated_at = now() WHERE id = $1")
+        .bind(draft_id)
+        .bind(label)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Touches a draft's updated_at (recall makes it the most
+/// recent draft for its creator's default view).
+pub async fn touch_draft(pool: &PgPool, draft_id: i64) -> Result<(), AppError> {
+    sqlx::query("UPDATE register_drafts SET updated_at = now() WHERE id = $1")
+        .bind(draft_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Deletes a draft row; its cart lines go with it (the
+/// draft_id foreign key is ON DELETE CASCADE).
+pub async fn delete_draft(pool: &PgPool, draft_id: i64) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM register_drafts WHERE id = $1")
+        .bind(draft_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Deletes a draft row inside a transaction (placement
+/// consumes the draft in the same transaction as the order).
+pub async fn delete_draft_in_tx(
+    conn: &mut sqlx::PgConnection,
+    draft_id: i64,
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM register_drafts WHERE id = $1")
+        .bind(draft_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// How many lines sit under a legacy cart key (the lazy
+/// conversion's trigger check).
+pub async fn count_key_lines(pool: &PgPool, cart_key: &str) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM cart_lines WHERE cart_key = $1")
+        .bind(cart_key)
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
+
+/// Moves every line under a legacy cart key onto a draft
+/// (the one-off lazy conversion of design section 1.2).
+pub async fn move_key_lines_to_draft(
+    pool: &PgPool,
+    cart_key: &str,
+    draft_id: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE cart_lines SET draft_id = $2, cart_key = NULL WHERE cart_key = $1")
+        .bind(cart_key)
+        .bind(draft_id)
+        .execute(pool)
         .await?;
     Ok(())
 }

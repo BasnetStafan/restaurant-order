@@ -16,6 +16,9 @@ pub const PERMISSION_ORDER_UPDATE: &str = "order_update";
 /// Permission key for the settings surfaces: the printer
 /// setup page and staff account management (RP-02).
 pub const PERMISSION_SETTINGS: &str = "settings";
+/// Register closing, cash movements and refunds
+/// (AirREGI programme, design section 4.3).
+pub const PERMISSION_REGISTER_ADMIN: &str = "register_admin";
 
 /// Every grantable permission with its label for the
 /// account form and the account list, in display
@@ -32,6 +35,7 @@ pub const PERMISSION_SETTINGS: &str = "settings";
 pub const ALL_PERMISSIONS: &[(&str, &str)] = &[
     (PERMISSION_ORDER_UPDATE, "Counter order entry"),
     (PERMISSION_SETTINGS, "Settings & staff accounts"),
+    (PERMISSION_REGISTER_ADMIN, "Register closing, cash & refunds"),
 ];
 
 /// A staff account row, including the password hash. Only the

@@ -10,8 +10,11 @@ pub struct BillLineView {
     pub options_text: String,
     /// Quantity.
     pub quantity: i32,
-    /// Formatted line total.
+    /// Formatted line total (gross, before the line's
+    /// item discount).
     pub line_total_text: String,
+    /// The line's item discount line, when discounted.
+    pub discount_text: Option<String>,
 }
 
 /// One order round on the bill.
@@ -60,6 +63,11 @@ pub struct BillTemplate {
     pub tax_rows: Vec<(String, String, String)>,
     /// Formatted grand total.
     pub total_text: String,
+    /// Formatted gross subtotal, when any discount
+    /// applies (the summary then shows the discount).
+    pub subtotal_text: Option<String>,
+    /// The bill discount line, when one applies.
+    pub bill_discount_text: Option<String>,
     /// Recorded payments.
     pub payments: Vec<PaymentView>,
     /// Formatted captured total.

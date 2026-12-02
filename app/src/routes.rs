@@ -250,12 +250,20 @@ pub fn create_router(
             "/admin/counter-entry/discard",
             post(staff::counter_entry::discard),
         )
+        .route("/admin/counter-entry/drafts", get(staff::counter_entry::drafts))
+        .route("/admin/counter-entry/hold", post(staff::counter_entry::hold))
+        .route(
+            "/admin/counter-entry/line-discount",
+            post(staff::counter_entry::line_discount),
+        )
         .route(
             "/admin/calls/{id}/resolve",
             post(staff::orders::resolve_call),
         )
         .route("/admin/orders/{id}/advance", post(staff::orders::advance))
         .route("/admin/orders/{id}/cancel", post(staff::orders::cancel))
+        .route("/admin/orders/{id}/void", post(staff::orders::void_order))
+        .route("/admin/orders/{id}/refund", post(staff::orders::refund_order))
         .route(
             "/admin/orders/payment-alerts/{id}/resolve",
             post(staff::orders::resolve_payment_alert),
@@ -273,6 +281,31 @@ pub fn create_router(
             "/admin/billing/{id}/reprint-receipt",
             post(staff::billing::reprint_receipt),
         )
+        .route("/admin/billing/{id}/discount", post(staff::billing::discount))
+        .route("/admin/billing/{id}/void", post(staff::billing::void_bill))
+        .route("/admin/billing/{id}/refund", post(staff::billing::refund))
+        .route("/admin/register/cash", get(staff::register::cash_page))
+        .route("/admin/register/cash/float", post(staff::register::cash_float))
+        .route("/admin/register/cash/in", post(staff::register::cash_in))
+        .route("/admin/register/cash/out", post(staff::register::cash_out))
+        .route("/admin/register/cash/drawer", post(staff::register::cash_drawer))
+        .route("/admin/register/closing", get(staff::register::closing_page))
+        .route(
+            "/admin/register/closing/check",
+            post(staff::register::closing_check),
+        )
+        .route(
+            "/admin/register/closing/close",
+            post(staff::register::closing_close),
+        )
+        .route(
+            "/admin/register/closing/{id}/print",
+            post(staff::register::closing_print),
+        )
+        .route("/admin/reports", get(staff::reports::day))
+        .route("/admin/reports/items", get(staff::reports::items))
+        .route("/admin/reports/categories", get(staff::reports::categories))
+        .route("/admin/reports/range", get(staff::reports::range))
         .route(
             "/admin/content/shop",
             get(staff::content::shop_page).post(staff::content::shop_save),

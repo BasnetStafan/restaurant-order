@@ -15,6 +15,7 @@
 <form method="post" action="/admin/counter-entry/item/{{ item_id }}/add" class="admin-form">
   <input type="hidden" name="mode" value="{{ mode }}">
   {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+  {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
   {% for group in option_groups %}
   <fieldset class="option-group">
     <legend>{{ group.name }}</legend>

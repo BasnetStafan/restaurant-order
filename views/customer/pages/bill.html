@@ -19,6 +19,9 @@
       {% if !line.options_text.is_empty() %}
       <div class="cart-line-options">{{ line.options_text }}</div>
       {% endif %}
+      {% if let Some(dtext) = line.discount_text %}
+      <div class="cart-line-options">{{ dtext }}</div>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -30,6 +33,12 @@
   {% for (rate, subtotal, tax) in tax_rows %}
   <p>{{ rate }} {{ t.tax_target }}: {{ subtotal }}{% if en %} ({{ t.tax_included }} {{ tax }}){% else %}（{{ t.tax_included }} {{ tax }}）{% endif %}</p>
   {% endfor %}
+  {% if let Some(subtotal) = subtotal_text %}
+  <p>{{ t.subtotal }}: {{ subtotal }}</p>
+  {% endif %}
+  {% if let Some(dtext) = bill_discount_text %}
+  <p>{{ dtext }}</p>
+  {% endif %}
   <p class="cart-total">{{ t.total }} <strong>{{ total_text }}</strong></p>
   {% if !payments.is_empty() %}
   <ul class="payment-list">

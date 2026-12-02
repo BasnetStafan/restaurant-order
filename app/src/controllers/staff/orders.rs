@@ -47,6 +47,12 @@ pub struct ListQuery {
 pub struct AdvanceForm {
     /// The status to move to.
     pub to: String,
+    /// Pickup payment method (takeout pay-at-pickup
+    /// advancing to picked_up, design section 5.4):
+    /// cash / card_external.
+    pub method: Option<String>,
+    /// Tendered amount for a cash pickup payment.
+    pub tendered_yen: Option<i64>,
     /// The board's kind filter, carried home (U7).
     pub f_kind: Option<String>,
     /// The board's status filter, carried home (U7).
@@ -128,9 +134,16 @@ fn next_status(kind: &str, status: &str) -> Option<(String, String)> {
     })
 }
 
-/// Whether an order may still be cancelled.
+/// Whether an order may still be cancelled. Served and
+/// ready orders join the list (design section 2.2): the
+/// cancel handler additionally proves the owner has no
+/// captured payment and no started KOMOJU payment before
+/// it lets one of those through.
 fn can_cancel(status: &str) -> bool {
-    matches!(status, "placed" | "cooking" | "awaiting_payment")
+    matches!(
+        status,
+        "placed" | "cooking" | "awaiting_payment" | "served" | "ready"
+    )
 }
 
 /// A filter value as the repository expects it: the board
@@ -269,6 +282,9 @@ pub async fn list(
                 _ => "",
             },
             failed_jobs,
+            needs_pickup_payment: row.kind == "takeout"
+                && row.payment_method.as_deref() == Some("pickup")
+                && row.status == "ready",
         });
     }
 
@@ -379,6 +395,7 @@ pub async fn list(
                 ("picked_up", "picked_up"),
                 ("awaiting_payment", "awaiting_payment"),
                 ("cancelled", "cancelled"),
+                ("voided", "voided"),
             ],
             query.status.as_deref().unwrap_or(""),
         ),
@@ -461,6 +478,106 @@ pub async fn advance(
             &ret,
         );
     }
+    // Takeout pay-at-pickup (design section 5.4): picking
+    // the order up IS the payment moment — record the
+    // captured counter payment against the order in the
+    // same transaction as the status flip, so the day's
+    // pickup cash exists in the payments ledger.
+    if order.kind == "takeout"
+        && order.payment_method.as_deref() == Some("pickup")
+        && form.to == "picked_up"
+    {
+        let method = form.method.as_deref().unwrap_or("");
+        if !matches!(method, "cash" | "card_external") {
+            return back(
+                Some("Choose how the customer paid (cash or card) before marking the order picked up.".to_string()),
+                &ret,
+            );
+        }
+        let (tendered, change) = if method == "cash" {
+            let Some(tendered) = form.tendered_yen else {
+                return back(
+                    Some("Enter the tendered amount for a cash pickup payment.".to_string()),
+                    &ret,
+                );
+            };
+            if tendered < order.total_yen {
+                return back(
+                    Some(format!(
+                        "Tendered {tendered} is short of the {} due.",
+                        order.total_yen
+                    )),
+                    &ret,
+                );
+            }
+            (Some(tendered), Some(tendered - order.total_yen))
+        } else {
+            (None, Some(0))
+        };
+        let flipped = async {
+            let mut tx = pool.begin().await?;
+            let moved = order_repository::set_status_in_tx(
+                &mut tx,
+                id,
+                &order.status,
+                "picked_up",
+                Some(staff.id),
+            )
+            .await?;
+            if !moved {
+                tx.rollback().await?;
+                return Ok::<bool, AppError>(false);
+            }
+            payment_repository::insert_captured_counter_for_order(
+                &mut tx,
+                id,
+                method,
+                order.total_yen,
+                tendered,
+                change,
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(true)
+        }
+        .await;
+        return match flipped {
+            Ok(true) => {
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "order.pickup_payment",
+                    Some("order"),
+                    Some(id),
+                    Some(&format!(
+                        "{method} {} tendered {} change {}",
+                        order.total_yen,
+                        tendered.unwrap_or_default(),
+                        change.unwrap_or_default()
+                    )),
+                )
+                .await;
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "order.advance",
+                    Some("order"),
+                    Some(id),
+                    Some(&format!("{} -> picked_up", order.status)),
+                )
+                .await;
+                back(None, &ret)
+            }
+            Ok(false) => back(
+                Some(format!(
+                    "Order #{id} has already moved from {}; reload the board.",
+                    order.status
+                )),
+                &ret,
+            ),
+            Err(e) => super::server_error("pickup payment failed", &e),
+        };
+    }
     // Conditional on the status just read (M9): if another
     // action moved the order first, this one is refused
     // instead of overwriting it.
@@ -518,6 +635,45 @@ pub async fn cancel(
             Some(format!(
                 "Order #{id} in status {} cannot be cancelled.",
                 order.status
+            )),
+            &ret,
+        );
+    }
+    // Design section 2.2's payment guards for the newly
+    // cancellable served/ready states (applied to every
+    // cancel for uniformity): a captured payment makes
+    // this a refund/void, never a cancel; a KOMOJU payment
+    // already presented to a customer (it carries a
+    // hosted session) is left to expire — cancelling
+    // under a customer who may be mid-payment on their
+    // phone is how double money happens. A pending row
+    // that was never started stays killable, as before.
+    let owner_payments = match (order.table_session_id, order.kind.as_str()) {
+        (Some(session_id), _) => {
+            match payment_repository::list_for_session(&pool, session_id).await {
+                Ok(payments) => payments,
+                Err(e) => return super::server_error("cancel payment load failed", &e),
+            }
+        }
+        (None, _) => match payment_repository::list_for_order(&pool, id).await {
+            Ok(payments) => payments,
+            Err(e) => return super::server_error("cancel payment load failed", &e),
+        },
+    };
+    if owner_payments.iter().any(|p| p.status == "captured") {
+        return back(
+            Some(format!(
+                "Order #{id} has a captured payment; it can no longer be cancelled.                  Use a refund or a whole-bill void instead."
+            )),
+            &ret,
+        );
+    }
+    if owner_payments.iter().any(|p| {
+        p.status == "pending" && p.method == "komoju" && p.komoju_session_id.is_some()
+    }) {
+        return back(
+            Some(format!(
+                "Order #{id} has a KOMOJU payment already presented to the customer;                  it cannot be cancelled while that payment may still be in progress.                  Let it expire, or settle the bill first."
             )),
             &ret,
         );
@@ -594,6 +750,16 @@ pub async fn cancel(
             tx.rollback().await?;
             return Ok(CancelOutcome::AlreadyMoved);
         }
+        // Persist the reason on the order row (design
+        // section 2.2). A served/ready order's stored
+        // reason carries the served marker the
+        // cancellation ticket prints (取消（提供済）).
+        let stored_reason = if matches!(order.status.as_str(), "served" | "ready") {
+            format!("（提供済）{reason}")
+        } else {
+            reason.to_string()
+        };
+        order_repository::set_cancel_reason_in_tx(&mut tx, id, &stored_reason).await?;
         // Tell the kitchen on paper too, in the same
         // transaction: a cancellation ticket job for every
         // target the order originally printed to.
@@ -725,5 +891,153 @@ pub async fn resolve_payment_alert(
             Redirect::to(&ret.url(None)).into_response()
         }
         Err(e) => super::server_error("payment alert resolve failed", &e),
+    }
+}
+
+/// The whole-bill void form (takeout order detail action
+/// on the board).
+#[derive(Deserialize)]
+pub struct VoidForm {
+    /// Why the bill is voided (required).
+    pub reason: String,
+    /// The board's kind filter, carried home (U7).
+    pub f_kind: Option<String>,
+    /// The board's status filter, carried home (U7).
+    pub f_status: Option<String>,
+    /// The board's table filter, carried home (U7).
+    pub f_table: Option<String>,
+}
+
+/// The register_admin gate for the refund actions:
+/// refunds are where money leaves the till (design
+/// section 2.3). Returns the refusal message when the
+/// signed-in member does not hold the permission.
+async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_REGISTER_ADMIN,
+    )
+    .await
+    {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(
+            "Refunds need the register admin permission (Register closing, cash & refunds)."
+                .to_string(),
+        ),
+        Err(e) => Err(format!("permission check failed: {e}")),
+    }
+}
+
+/// POST /admin/orders/{id}/void — voids a paid takeout
+/// order's bill: full-remainder void refunds on every
+/// refundable payment, the order stamped voided.
+pub async fn void_order(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<VoidForm>,
+) -> Response {
+    let ret = BoardReturn {
+        f_kind: form.f_kind.clone(),
+        f_status: form.f_status.clone(),
+        f_table: form.f_table.clone(),
+    };
+    if let Err(message) = refund_gate(&pool, staff.id).await {
+        return back(Some(message), &ret);
+    }
+    match crate::services::refund_service::void_bill(
+        &pool,
+        staff.id,
+        crate::services::refund_service::RefundOwner::Order(id),
+        &form.reason,
+    )
+    .await
+    {
+        Ok(refund_ids) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "refund.void",
+                Some("order"),
+                Some(id),
+                Some(&format!(
+                    "{} ({} refund(s))",
+                    form.reason.trim(),
+                    refund_ids.len()
+                )),
+            )
+            .await;
+            back(None, &ret)
+        }
+        Err(AppError::Conflict(message)) => back(Some(message), &ret),
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("order void failed", &e),
+    }
+}
+
+/// POST /admin/orders/{id}/refund — an item return
+/// against a paid takeout order. The form carries
+/// payment_id, reason, and qty_{order_item_id} fields.
+pub async fn refund_order(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<std::collections::HashMap<String, String>>,
+) -> Response {
+    let ret = BoardReturn {
+        f_kind: form.get("f_kind").cloned(),
+        f_status: form.get("f_status").cloned(),
+        f_table: form.get("f_table").cloned(),
+    };
+    if let Err(message) = refund_gate(&pool, staff.id).await {
+        return back(Some(message), &ret);
+    }
+    let Some(payment_id) = form
+        .get("payment_id")
+        .and_then(|value| value.parse::<i64>().ok())
+    else {
+        return back(
+            Some("Choose the payment the money goes back through.".to_string()),
+            &ret,
+        );
+    };
+    let reason = form.get("reason").map(String::as_str).unwrap_or("");
+    let mut lines: Vec<crate::services::refund_service::ReturnLine> = Vec::new();
+    for (key, value) in &form {
+        if let Some(item_id) = key
+            .strip_prefix("qty_")
+            .and_then(|rest| rest.parse::<i64>().ok())
+        {
+            if let Ok(quantity) = value.parse::<i32>() {
+                if quantity > 0 {
+                    lines.push(crate::services::refund_service::ReturnLine {
+                        order_item_id: item_id,
+                        quantity,
+                    });
+                }
+            }
+        }
+    }
+    match crate::services::refund_service::create_item_return(
+        &pool, staff.id, payment_id, reason, &lines,
+    )
+    .await
+    {
+        Ok(refund_id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "refund.return",
+                Some("order"),
+                Some(id),
+                Some(&format!("refund #{refund_id}: {}", reason.trim())),
+            )
+            .await;
+            back(None, &ret)
+        }
+        Err(AppError::Conflict(message)) => back(Some(message), &ret),
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("order refund failed", &e),
     }
 }

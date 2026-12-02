@@ -140,7 +140,43 @@ async fn render_bill(
                         .collect::<Vec<_>>()
                         .join(" / "),
                     quantity: line.item.quantity,
-                    line_total_text: display_price(line.item.line_total_yen),
+                    line_total_text: display_price(
+                        line.item.line_total_yen + line.item.discount_yen,
+                    ),
+                    discount_text: if line.item.discount_yen > 0 {
+                        Some(match line.item.discount_kind.as_deref() {
+                            Some("percent") => {
+                                if en {
+                                    format!(
+                                        "Discount ({}%) -{}",
+                                        line.item.discount_value.unwrap_or_default(),
+                                        display_price(line.item.discount_yen)
+                                    )
+                                } else {
+                                    format!(
+                                        "割引({}%) −{}",
+                                        line.item.discount_value.unwrap_or_default(),
+                                        display_price(line.item.discount_yen)
+                                    )
+                                }
+                            }
+                            _ => {
+                                if en {
+                                    format!(
+                                        "Discount -{}",
+                                        display_price(line.item.discount_yen)
+                                    )
+                                } else {
+                                    format!(
+                                        "値引き −{}",
+                                        display_price(line.item.discount_yen)
+                                    )
+                                }
+                            }
+                        })
+                    } else {
+                        None
+                    },
                 })
                 .collect(),
             total_text: display_price(order.order.total_yen),
@@ -229,6 +265,26 @@ async fn render_bill(
             })
             .collect(),
         total_text: display_price(bill.total),
+        subtotal_text: if bill.discount_total > 0 || bill.item_discount_total > 0 {
+            Some(display_price(bill.gross_total))
+        } else {
+            None
+        },
+        bill_discount_text: if bill.discount_total > 0 {
+            let label = bill
+                .bill_discount_label
+                .as_deref()
+                .filter(|label| !label.is_empty())
+                .map(|label| format!(" {label}"))
+                .unwrap_or_default();
+            Some(if en {
+                format!("Bill discount{label} -{}", display_price(bill.discount_total))
+            } else {
+                format!("お会計値引き{label} −{}", display_price(bill.discount_total))
+            })
+        } else {
+            None
+        },
         payments,
         paid_text: display_price(bill.paid),
         remaining_text: display_price(bill.remaining),

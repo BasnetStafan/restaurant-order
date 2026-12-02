@@ -11,8 +11,8 @@
 <section class="admin-section">
   <h2 class="admin-h2">Payment problems</h2>
   <p class="admin-note">A card capture arrived that could not be applied, so no money was taken for it here. The provider may still be holding the customer's money: open the payment in the KOMOJU dashboard, refund it there if the money was taken, then mark the alert resolved.</p>
-  <div class="table-scroll" tabindex="0">
-  <table class="admin-table">
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
     <thead><tr><th>Alert</th><th>Payment</th><th>Problem</th><th>Detail</th><th>Since</th><th></th></tr></thead>
     <tbody>
       {% for alert in payment_alerts %}
@@ -38,8 +38,8 @@
 {% if !failed_print_jobs.is_empty() %}
 <section class="admin-section">
   <h2 class="admin-h2">Printing problems</h2>
-  <div class="table-scroll" tabindex="0">
-  <table class="admin-table">
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
     <thead><tr><th>Job</th><th>Target</th><th>Kind</th><th>Order</th><th>Attempts</th><th>Last error</th><th></th></tr></thead>
     <tbody>
       {% for job in failed_print_jobs %}
@@ -67,8 +67,8 @@
 <section class="admin-section">
   <h2 class="admin-h2">In-flight print jobs</h2>
   <p class="admin-note">Paper queued or claimed but not yet confirmed printed. A job that stays here is stuck — check the printer for that station.</p>
-  <div class="table-scroll" tabindex="0">
-  <table class="admin-table">
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
     <thead><tr><th>Job</th><th>Target</th><th>Kind</th><th>Order</th><th>Status</th><th>Attempts</th><th>Queued (JST)</th></tr></thead>
     <tbody>
       {% for job in inflight_print_jobs %}
@@ -91,8 +91,8 @@
 {% if !open_calls.is_empty() %}
 <section class="admin-section">
   <h2 class="admin-h2">Staff calls</h2>
-  <div class="table-scroll" tabindex="0">
-  <table class="admin-table">
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
     <thead><tr><th>Table</th><th>Called at</th><th></th></tr></thead>
     <tbody>
       {% for call in open_calls %}
@@ -140,8 +140,8 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No orders match.</p>
 {% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table sp-stack">
   <thead>
     <tr><th>Order</th><th>Time (JST)</th><th>Kind</th><th>Place</th><th>Status</th><th>Total</th><th>Payment</th><th>Print</th><th>Advance</th><th>Cancel</th></tr>
   </thead>
@@ -169,6 +169,13 @@
         {% if let Some((to, label)) = row.next %}
         <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
           <input type="hidden" name="to" value="{{ to }}">
+          {% if row.needs_pickup_payment %}
+          <select name="method" aria-label="Pickup payment method">
+            <option value="cash">Cash</option>
+            <option value="card_external">Card (external terminal)</option>
+          </select>
+          <input type="number" name="tendered_yen" min="0" placeholder="Tendered (cash)" aria-label="Tendered (cash)">
+          {% endif %}
           <button type="submit" class="primary-button">{{ label }}</button>
         </form>
         {% else %}-{% endif %}

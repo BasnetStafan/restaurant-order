@@ -333,6 +333,7 @@ mod tests {
             line_total_yen: 108,
             options: Vec::new(),
             tax_rate: 8,
+            discount_text: None,
         }];
         let bytes = render_receipt::<StarTicket>(
             &shop,

@@ -29,21 +29,183 @@ use crate::repositories::{
     table_repository, table_session_repository,
 };
 
+/// One tax-rate row of a bill, post-discount (design
+/// section 3.4): the group's gross (post-item-discount)
+/// subtotal, the bill discount distributed onto it, the
+/// discounted base the tax is computed from, and the tax.
+#[derive(Debug, Clone)]
+pub struct TaxRowDetail {
+    /// Tax rate percent.
+    pub rate: i32,
+    /// Group subtotal after item discounts, before the
+    /// bill discount (S_r).
+    pub gross: i64,
+    /// Bill discount distributed onto this group (D_r).
+    pub discount: i64,
+    /// Discounted base (B_r = S_r - D_r).
+    pub base: i64,
+    /// Tax contained in the base, once per group.
+    pub tax: i64,
+}
+
+/// A bill discount as entered by staff (design section
+/// 3.2): kind plus the entered value; the yen resolution
+/// happens against the bill's rate groups.
+#[derive(Debug, Clone)]
+pub struct BillDiscountInput {
+    /// 'yen' or 'percent'.
+    pub kind: String,
+    /// Yen amount or whole percent, as entered.
+    pub value: i64,
+    /// Receipt label (coupon name etc.), when given.
+    pub label: Option<String>,
+}
+
+/// Distributes a bill discount across tax-rate groups
+/// (design section 3.4, NTA invoice Q&A Q69). `groups` is
+/// (rate, post-item-discount subtotal S_r). Returns
+/// (rate, discount D_r, base B_r) rows in input order and
+/// the total discount. Percent: each group floors
+/// independently. Fixed yen: largest-remainder
+/// apportionment, residual yen going to the largest
+/// fractional parts, ties broken by higher rate first.
+pub fn distribute_bill_discount(
+    groups: &[(i32, i64)],
+    kind: Option<&str>,
+    value: Option<i64>,
+) -> (Vec<(i32, i64, i64)>, i64) {
+    let zero: Vec<(i32, i64, i64)> =
+        groups.iter().map(|(rate, s)| (*rate, 0, *s)).collect();
+    let (Some(kind), Some(value)) = (kind, value) else {
+        return (zero, 0);
+    };
+    let total_gross: i64 = groups.iter().map(|(_, s)| s).sum();
+    if total_gross <= 0 || value <= 0 {
+        return (zero, 0);
+    }
+    match kind {
+        "percent" => {
+            let p = value.min(100);
+            let mut total = 0i64;
+            let rows = groups
+                .iter()
+                .map(|(rate, s)| {
+                    let d = s * p / 100;
+                    total += d;
+                    (*rate, d, s - d)
+                })
+                .collect();
+            (rows, total)
+        }
+        "yen" => {
+            let d_total = value.min(total_gross);
+            let mut floors: Vec<i64> = Vec::new();
+            let mut fracs: Vec<i64> = Vec::new();
+            let mut floor_sum = 0i64;
+            for (_, s) in groups {
+                let numer = d_total * s;
+                floors.push(numer / total_gross);
+                fracs.push(numer % total_gross);
+                floor_sum += numer / total_gross;
+            }
+            let mut residual = d_total - floor_sum;
+            let mut order: Vec<usize> = (0..groups.len()).collect();
+            order.sort_by(|&a, &b| {
+                fracs[b]
+                    .cmp(&fracs[a])
+                    .then_with(|| groups[b].0.cmp(&groups[a].0))
+            });
+            for idx in order {
+                if residual <= 0 {
+                    break;
+                }
+                if floors[idx] < groups[idx].1 {
+                    floors[idx] += 1;
+                    residual -= 1;
+                }
+            }
+            let rows = groups
+                .iter()
+                .enumerate()
+                .map(|(i, (rate, s))| (*rate, floors[i], s - floors[i]))
+                .collect();
+            (rows, d_total)
+        }
+        _ => (zero, 0),
+    }
+}
+
 /// A computed bill for one table session.
 pub struct Bill {
     /// The session's non-cancelled orders, with items.
     pub orders: Vec<OrderWithItems>,
-    /// (rate, subtotal, tax included) per tax class, the tax
-    /// rounded once per class per bill.
+    /// (rate, discounted base, tax included) per tax class,
+    /// the tax rounded once per class per bill.
     pub tax_rows: Vec<(i32, i64, i64)>,
-    /// Grand total in yen.
+    /// The full per-rate detail (gross / discount / base /
+    /// tax) behind `tax_rows`.
+    pub tax_detail: Vec<TaxRowDetail>,
+    /// Grand total in yen (post-discount).
     pub total: i64,
+    /// Total before the bill discount (sum of gross line
+    /// totals, item discounts included in the lines).
+    pub gross_total: i64,
+    /// The bill discount resolved to yen.
+    pub discount_total: i64,
+    /// The sum of the lines' item discounts.
+    pub item_discount_total: i64,
+    /// The session's bill discount kind, when one is set.
+    pub bill_discount_kind: Option<String>,
+    /// The session's bill discount entered value.
+    pub bill_discount_value: Option<i64>,
+    /// The session's bill discount label.
+    pub bill_discount_label: Option<String>,
     /// All payments recorded against the session.
     pub payments: Vec<Payment>,
     /// Captured total in yen.
     pub paid: i64,
     /// What is still owed.
     pub remaining: i64,
+}
+
+impl Bill {
+    /// The frozen tax snapshot in the v2 shape (design
+    /// section 3.6): per-rate gross/discount/base/tax rows
+    /// plus the discount total.
+    pub fn frozen_tax_json(&self) -> String {
+        let rows: Vec<serde_json::Value> = self
+            .tax_detail
+            .iter()
+            .map(|row| {
+                serde_json::json!({
+                    "rate": row.rate, "gross": row.gross,
+                    "discount": row.discount, "base": row.base, "tax": row.tax,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "v": 2, "rows": rows, "discount_total": self.discount_total,
+        })
+        .to_string()
+    }
+}
+
+/// The v2 frozen-tax shape (design section 3.6).
+#[derive(serde::Deserialize)]
+struct FrozenTaxV2 {
+    rows: Vec<FrozenTaxRow>,
+    #[serde(default)]
+    discount_total: i64,
+}
+
+/// One row of the v2 frozen-tax shape.
+#[derive(serde::Deserialize)]
+struct FrozenTaxRow {
+    rate: i32,
+    gross: i64,
+    discount: i64,
+    base: i64,
+    tax: i64,
 }
 
 /// Computes the bill for a table session. Once the bill
@@ -63,15 +225,15 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
     // per item.
     let live_ids: Vec<i64> = orders_meta
         .iter()
-        .filter(|meta| meta.status != "cancelled")
+        .filter(|meta| meta.status != "cancelled" && meta.status != "voided")
         .map(|meta| meta.id)
         .collect();
     let mut items_by_order = order_repository::list_items_for_orders(pool, &live_ids).await?;
     let mut orders: Vec<OrderWithItems> = Vec::new();
     let mut by_rate: BTreeMap<i32, i64> = BTreeMap::new();
-    let mut total: i64 = 0;
+    let mut item_discount_total: i64 = 0;
     for meta in orders_meta {
-        if meta.status == "cancelled" {
+        if meta.status == "cancelled" || meta.status == "voided" {
             continue;
         }
         let with_items = OrderWithItems {
@@ -80,25 +242,82 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
         };
         for line in &with_items.items {
             *by_rate.entry(line.item.tax_rate).or_default() += line.item.line_total_yen;
+            item_discount_total += line.item.discount_yen;
         }
-        total += with_items.order.total_yen;
         orders.push(with_items);
     }
     let rounding = TaxRounding::configured();
-    let live_tax_rows: Vec<(i32, i64, i64)> = by_rate
-        .into_iter()
-        .map(|(rate, subtotal)| (rate, subtotal, tax_from_inclusive(subtotal, rate, rounding)))
+    // Live detail: the session's bill discount distributed
+    // over the rate groups (design section 3.4).
+    let groups: Vec<(i32, i64)> = by_rate.into_iter().collect();
+    let (distributed, live_discount_total) = distribute_bill_discount(
+        &groups,
+        session.bill_discount_kind.as_deref(),
+        session.bill_discount_value,
+    );
+    let live_detail: Vec<TaxRowDetail> = groups
+        .iter()
+        .zip(distributed.iter())
+        .map(|((rate, gross), (_, discount, base))| TaxRowDetail {
+            rate: *rate,
+            gross: *gross,
+            discount: *discount,
+            base: *base,
+            tax: tax_from_inclusive(*base, *rate, rounding),
+        })
         .collect();
-    let (total, tax_rows) = match session.frozen_total_yen {
+    let live_total: i64 = live_detail.iter().map(|row| row.base).sum();
+    let live_tax_rows: Vec<(i32, i64, i64)> = live_detail
+        .iter()
+        .map(|row| (row.rate, row.base, row.tax))
+        .collect();
+    let (total, tax_rows, tax_detail, discount_total) = match session.frozen_total_yen {
         Some(frozen_total) => {
-            let frozen_rows: Vec<(i32, i64, i64)> = session
+            // v2 snapshot first; a v1 bare array of
+            // (rate, subtotal, tax) triples parses with
+            // discount = 0 (design section 3.6).
+            let parsed_v2 = session
                 .frozen_tax_json
                 .as_deref()
-                .and_then(|json| serde_json::from_str(json).ok())
-                .unwrap_or_else(|| live_tax_rows.clone());
-            (frozen_total, frozen_rows)
+                .and_then(|json| serde_json::from_str::<FrozenTaxV2>(json).ok());
+            match parsed_v2 {
+                Some(v2) => {
+                    let detail: Vec<TaxRowDetail> = v2
+                        .rows
+                        .iter()
+                        .map(|row| TaxRowDetail {
+                            rate: row.rate,
+                            gross: row.gross,
+                            discount: row.discount,
+                            base: row.base,
+                            tax: row.tax,
+                        })
+                        .collect();
+                    let rows: Vec<(i32, i64, i64)> =
+                        detail.iter().map(|row| (row.rate, row.base, row.tax)).collect();
+                    (frozen_total, rows, detail, v2.discount_total)
+                }
+                None => {
+                    let frozen_rows: Vec<(i32, i64, i64)> = session
+                        .frozen_tax_json
+                        .as_deref()
+                        .and_then(|json| serde_json::from_str(json).ok())
+                        .unwrap_or_else(|| live_tax_rows.clone());
+                    let detail: Vec<TaxRowDetail> = frozen_rows
+                        .iter()
+                        .map(|(rate, subtotal, tax)| TaxRowDetail {
+                            rate: *rate,
+                            gross: *subtotal,
+                            discount: 0,
+                            base: *subtotal,
+                            tax: *tax,
+                        })
+                        .collect();
+                    (frozen_total, frozen_rows, detail, 0)
+                }
+            }
         }
-        None => (total, live_tax_rows),
+        None => (live_total, live_tax_rows, live_detail, live_discount_total),
     };
     let payments = payment_repository::list_for_session(pool, table_session_id).await?;
     let paid: i64 = payments
@@ -109,11 +328,148 @@ pub async fn compute_bill(pool: &PgPool, table_session_id: i64) -> Result<Bill, 
     Ok(Bill {
         orders,
         tax_rows,
+        tax_detail,
         total,
+        gross_total: total + discount_total + item_discount_total,
+        discount_total,
+        item_discount_total,
+        bill_discount_kind: session.bill_discount_kind.clone(),
+        bill_discount_value: session.bill_discount_value,
+        bill_discount_label: session.bill_discount_label.clone(),
         payments,
         paid,
         remaining: total - paid,
     })
+}
+
+/// The session's live rate groups: (rate, post-item-discount
+/// subtotal) over its non-cancelled, non-voided orders —
+/// the input of the discount distribution, shared by the
+/// bill computation's callers that must work from live
+/// figures even while a freeze stands (the re-freeze).
+async fn live_rate_groups(pool: &PgPool, table_session_id: i64) -> Result<Vec<(i32, i64)>, AppError> {
+    let orders_meta = order_repository::list_for_table_session(pool, table_session_id).await?;
+    let live_ids: Vec<i64> = orders_meta
+        .iter()
+        .filter(|meta| meta.status != "cancelled" && meta.status != "voided")
+        .map(|meta| meta.id)
+        .collect();
+    let items_by_order = order_repository::list_items_for_orders(pool, &live_ids).await?;
+    let mut by_rate: BTreeMap<i32, i64> = BTreeMap::new();
+    for (order_id, items) in &items_by_order {
+        let _ = order_id;
+        for line in items {
+            *by_rate.entry(line.item.tax_rate).or_default() += line.item.line_total_yen;
+        }
+    }
+    Ok(by_rate.into_iter().collect())
+}
+
+/// Sets (or clears) a session's bill discount (design
+/// sections 3.2 and 3.5). On an open session the discount
+/// is stored and applies at the freeze. On a bill_requested
+/// session with nothing paid and no pending payment, the
+/// freeze is recomputed and overwritten atomically
+/// (refreeze); once any payment exists the change is
+/// refused — the only path then is unlock, adjust,
+/// re-request. Returns the resolved discount in yen.
+pub async fn set_session_bill_discount(
+    pool: &PgPool,
+    table_session_id: i64,
+    input: Option<&BillDiscountInput>,
+    _staff_id: i64,
+) -> Result<i64, AppError> {
+    let session = table_session_repository::find_by_id(pool, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    match session.status.as_str() {
+        "open" | "bill_requested" => {}
+        _ => {
+            return Err(AppError::Conflict(
+                "This session is closed; its bill can no longer be discounted.".to_string(),
+            ));
+        }
+    }
+    if let Some(input) = input {
+        match input.kind.as_str() {
+            "yen" if input.value > 0 => {}
+            "percent" if (1..=100).contains(&input.value) => {}
+            _ => {
+                return Err(AppError::Conflict(
+                    "Enter a yen amount over 0, or a percent between 1 and 100.".to_string(),
+                ));
+            }
+        }
+    }
+    if session.status == "bill_requested" {
+        let payments = payment_repository::list_for_session(pool, table_session_id).await?;
+        let paid: i64 = payments
+            .iter()
+            .filter(|p| p.status == "captured")
+            .map(|p| p.amount_yen)
+            .sum();
+        let has_pending = payments.iter().any(|p| p.status == "pending");
+        if paid > 0 || has_pending {
+            return Err(AppError::Conflict(
+                "A discount cannot be applied or changed after a payment has been                  made or started. Unlock the bill first, adjust the discount,                  then request the bill again."
+                    .to_string(),
+            ));
+        }
+    }
+    let groups = live_rate_groups(pool, table_session_id).await?;
+    let (distributed, resolved) = distribute_bill_discount(
+        &groups,
+        input.map(|i| i.kind.as_str()),
+        input.map(|i| i.value),
+    );
+    table_session_repository::set_bill_discount(
+        pool,
+        table_session_id,
+        input.map(|i| i.kind.as_str()),
+        input.map(|i| i.value),
+        input.and_then(|i| i.label.as_deref()),
+        resolved,
+    )
+    .await?;
+    if session.status == "bill_requested" {
+        let rounding = TaxRounding::configured();
+        let detail: Vec<TaxRowDetail> = groups
+            .iter()
+            .zip(distributed.iter())
+            .map(|((rate, gross), (_, discount, base))| TaxRowDetail {
+                rate: *rate,
+                gross: *gross,
+                discount: *discount,
+                base: *base,
+                tax: tax_from_inclusive(*base, *rate, rounding),
+            })
+            .collect();
+        let total: i64 = detail.iter().map(|row| row.base).sum();
+        let probe = Bill {
+            orders: Vec::new(),
+            tax_rows: Vec::new(),
+            tax_detail: detail,
+            total,
+            gross_total: total + resolved,
+            discount_total: resolved,
+            item_discount_total: 0,
+            bill_discount_kind: input.map(|i| i.kind.clone()),
+            bill_discount_value: input.map(|i| i.value),
+            bill_discount_label: input.and_then(|i| i.label.clone()),
+            payments: Vec::new(),
+            paid: 0,
+            remaining: total,
+        };
+        let affected =
+            table_session_repository::refreeze_bill(pool, table_session_id, total, &probe.frozen_tax_json())
+                .await?;
+        if affected == 0 {
+            return Err(AppError::Conflict(
+                "Session is not in bill_requested state.".to_string(),
+            ));
+        }
+    }
+    Ok(resolved)
 }
 
 /// The bill request: open → bill_requested, freezing the
@@ -137,7 +493,18 @@ pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), Ap
             "お会計できる注文がありません。".to_string(),
         ));
     }
-    let tax_json = serde_json::to_string(&bill.tax_rows).unwrap_or_else(|_| "[]".to_string());
+    if bill.bill_discount_kind.is_some() {
+        table_session_repository::set_bill_discount(
+            pool,
+            table_session_id,
+            bill.bill_discount_kind.as_deref(),
+            bill.bill_discount_value,
+            bill.bill_discount_label.as_deref(),
+            bill.discount_total,
+        )
+        .await?;
+    }
+    let tax_json = bill.frozen_tax_json();
     let affected =
         table_session_repository::freeze_bill(pool, table_session_id, bill.total, &tax_json)
             .await?;
@@ -153,12 +520,21 @@ pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), Ap
 /// the freeze snapshot is cleared, so a later request
 /// re-freezes from the then-current orders.
 pub async fn unlock_bill(pool: &PgPool, table_session_id: i64) -> Result<(), AppError> {
-    let affected = table_session_repository::unlock_bill(pool, table_session_id).await?;
+    // Design section 3.5 guard: a pending KOMOJU payment is
+    // marked cancelled in the same transaction as the
+    // unlock — a stale pending row against the old frozen
+    // total is exactly the capture-mismatch case the freeze
+    // rule exists to prevent.
+    let mut tx = pool.begin().await?;
+    payment_repository::cancel_pending_komoju_for_session_in_tx(&mut tx, table_session_id).await?;
+    let affected = table_session_repository::unlock_bill_in_tx(&mut tx, table_session_id).await?;
     if affected == 0 {
+        tx.rollback().await?;
         return Err(AppError::Conflict(
             "Session is not in bill_requested state.".to_string(),
         ));
     }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -571,19 +947,48 @@ pub async fn render_receipt_job(
     let mut lines: Vec<crate::escpos::ReceiptLine> = Vec::new();
     for order in &bill.orders {
         for line in &order.items {
+            // Receipt lines print GROSS (design section
+            // 3.6); the item discount prints as its own
+            // line under the amount.
+            let discount_text = if line.item.discount_yen > 0 {
+                Some(match line.item.discount_kind.as_deref() {
+                    Some("percent") => format!(
+                        "\u{3000}割引({}%) −{}",
+                        line.item.discount_value.unwrap_or_default(),
+                        crate::pricing::display_price(line.item.discount_yen)
+                    ),
+                    _ => format!(
+                        "\u{3000}値引き −{}",
+                        crate::pricing::display_price(line.item.discount_yen)
+                    ),
+                })
+            } else {
+                None
+            };
             lines.push(crate::escpos::ReceiptLine {
                 name: line.item.name.clone(),
                 quantity: line.item.quantity,
-                line_total_yen: line.item.line_total_yen,
+                line_total_yen: line.item.line_total_yen + line.item.discount_yen,
                 tax_rate: line.item.tax_rate,
                 options: line
                     .options
                     .iter()
                     .map(|o| (o.option_name.clone(), o.value_name.clone()))
                     .collect(),
+                discount_text,
             });
         }
     }
+    let has_discount = bill.discount_total > 0 || bill.item_discount_total > 0;
+    let receipt_subtotal = if has_discount { Some(bill.gross_total) } else { None };
+    let receipt_bill_discount = if bill.discount_total > 0 {
+        Some((
+            bill.bill_discount_label.clone().unwrap_or_default(),
+            bill.discount_total,
+        ))
+    } else {
+        None
+    };
     let payment_rows: Vec<(String, i64)> = bill
         .payments
         .iter()
@@ -651,7 +1056,7 @@ pub async fn render_receipt_job(
     // the command set; the receipt layout is shared
     // (see escpos::TicketBuilder).
     match printers.station(&job.target).format {
-        crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_receipt::<
+        crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_receipt_ext::<
             crate::starprnt::StarTicket,
         >(
             &shop,
@@ -664,9 +1069,11 @@ pub async fn render_receipt_job(
             tendered,
             change,
             kick,
+            receipt_subtotal,
+            receipt_bill_discount.as_ref().map(|(label, yen)| (label.as_str(), *yen)),
         )),
         crate::config::PrinterFormat::EscPos => {
-            Ok(crate::escpos::render_receipt::<crate::escpos::Ticket>(
+            Ok(crate::escpos::render_receipt_ext::<crate::escpos::Ticket>(
                 &shop,
                 &place,
                 &time,
@@ -677,6 +1084,8 @@ pub async fn render_receipt_job(
                 tendered,
                 change,
                 kick,
+                receipt_subtotal,
+                receipt_bill_discount.as_ref().map(|(label, yen)| (label.as_str(), *yen)),
             ))
         }
     }
@@ -1031,5 +1440,46 @@ pub async fn recheck_payment(pool: &PgPool, payment_id: i64) -> Result<CaptureOu
             tracing::warn!("KOMOJU session re-check failed for payment {payment_id}: {message}");
             Ok(CaptureOutcome::NotCaptured)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::distribute_bill_discount;
+    use crate::models::tax::{TaxRounding, tax_from_inclusive};
+
+    /// The pinned NTA invoice Q&A Q69 example (design
+    /// section 3.4): goods 3300 at 10% and 2160 at 8%, a
+    /// 1000-yen discount off the total apportions 604/396,
+    /// leaving bases 2696/1764 and tax 245/130.
+    #[test]
+    fn nta_q69_bill_discount_distribution() {
+        let groups = [(10, 3300), (8, 2160)];
+        let (rows, total) = distribute_bill_discount(&groups, Some("yen"), Some(1000));
+        assert_eq!(total, 1000);
+        assert_eq!(rows, vec![(10, 604, 2696), (8, 396, 1764)]);
+        assert_eq!(tax_from_inclusive(2696, 10, TaxRounding::Floor), 245);
+        assert_eq!(tax_from_inclusive(1764, 8, TaxRounding::Floor), 130);
+    }
+
+    /// Percent discounts floor per group independently.
+    #[test]
+    fn percent_discount_floors_per_group() {
+        let groups = [(10, 999), (8, 555)];
+        let (rows, total) = distribute_bill_discount(&groups, Some("percent"), Some(10));
+        assert_eq!(rows, vec![(10, 99, 900), (8, 55, 500)]);
+        assert_eq!(total, 154);
+    }
+
+    /// A 100% discount zeroes every base; a yen discount
+    /// is capped at the bill gross.
+    #[test]
+    fn full_and_capped_discounts() {
+        let groups = [(10, 500), (8, 300)];
+        let (rows, total) = distribute_bill_discount(&groups, Some("percent"), Some(100));
+        assert_eq!(total, 800);
+        assert!(rows.iter().all(|(_, _, base)| *base == 0));
+        let (_, total) = distribute_bill_discount(&groups, Some("yen"), Some(9999));
+        assert_eq!(total, 800);
     }
 }

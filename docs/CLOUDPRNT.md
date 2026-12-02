@@ -6,6 +6,20 @@ MCP31LB units: the printers poll this app over HTTPS and
 pull their jobs, so no in-store print bridge exists
 (Basnet's decision, 2026-11-20; see docs/HARDWARE.md).
 
+## Shop setup values (Basnet's decision, 2026-11-26)
+
+Polling time is a printer-side setting (the printer's web
+configuration, CloudPRNT page); this server never dictates
+it. The mC-Print3 factory default is 5 seconds. Set the
+**counter** station's polling time to **2 seconds**: a
+receipt job is created the moment the cashier registers
+the payment, so the poll gap is the only wait before the
+receipt prints and the drawer kick fires — at 2 seconds
+that is effectively instant for a customer standing at
+the counter. The kitchen station may keep the 5-second
+default. Two printers polling at these rates are a
+negligible load on the server.
+
 The contract below is pinned from the **Star CloudPRNT
 Protocol Guide 2.6.1** (star-m.jp, StarCloudPRNT manual,
 protocol-reference). Section names in brackets are the

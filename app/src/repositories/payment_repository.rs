@@ -265,3 +265,90 @@ pub async fn forget_webhook_event(pool: &PgPool, event_id: &str) -> Result<(), A
         .await?;
     Ok(())
 }
+
+/// Creates an already-captured counter payment against an
+/// ORDER (takeout pay-at-pickup, design section 5.4): the
+/// order-owner sibling of [`insert_captured_counter`].
+pub async fn insert_captured_counter_for_order(
+    conn: &mut sqlx::PgConnection,
+    order_id: i64,
+    method: &str,
+    amount_yen: i64,
+    tendered_yen: Option<i64>,
+    change_yen: Option<i64>,
+) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO payments (order_id, method, amount_yen, tendered_yen, change_yen, status)
+         VALUES ($1, $2, $3, $4, $5, 'captured') RETURNING id",
+    )
+    .bind(order_id)
+    .bind(method)
+    .bind(amount_yen)
+    .bind(tendered_yen)
+    .bind(change_yen)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// Marks a session's pending KOMOJU payments cancelled
+/// inside the caller's transaction (the unlock guard of
+/// design section 3.5: a stale pending row against the old
+/// frozen total must never capture after an unlock).
+pub async fn cancel_pending_komoju_for_session_in_tx(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+) -> Result<u64, AppError> {
+    let done = sqlx::query(
+        "UPDATE payments SET status = 'cancelled'
+          WHERE table_session_id = $1 AND status = 'pending' AND method = 'komoju'",
+    )
+    .bind(table_session_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// All payments of an order inside a transaction, locked
+/// FOR UPDATE (the refund paths serialise on these rows).
+pub async fn list_for_order_in_tx(
+    conn: &mut sqlx::PgConnection,
+    order_id: i64,
+) -> Result<Vec<Payment>, AppError> {
+    let payments = sqlx::query_as::<_, Payment>(&format!(
+        "SELECT {COLUMNS} FROM payments WHERE order_id = $1 ORDER BY id FOR UPDATE"
+    ))
+    .bind(order_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(payments)
+}
+
+/// All payments of a session inside a transaction, locked
+/// FOR UPDATE (the refund paths serialise on these rows).
+pub async fn list_for_session_in_tx(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+) -> Result<Vec<Payment>, AppError> {
+    let payments = sqlx::query_as::<_, Payment>(&format!(
+        "SELECT {COLUMNS} FROM payments WHERE table_session_id = $1 ORDER BY id FOR UPDATE"
+    ))
+    .bind(table_session_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(payments)
+}
+
+/// One payment inside a transaction, locked FOR UPDATE.
+pub async fn find_in_tx(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+) -> Result<Option<Payment>, AppError> {
+    let payment = sqlx::query_as::<_, Payment>(&format!(
+        "SELECT {COLUMNS} FROM payments WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(payment)
+}

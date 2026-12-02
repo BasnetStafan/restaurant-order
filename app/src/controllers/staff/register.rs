@@ -1,0 +1,574 @@
+//! Register cash and closing screens (AirREGI programme
+//! Phases 4-5, design sections 4 and 5).
+//!
+//! Every handler passes the register_admin gate first: the
+//! permission is read fresh from the account row on EVERY
+//! request (never cached in the session), so a revocation
+//! closes these screens on the very next request — the
+//! counter-entry gate's pattern. Mutations redirect back
+//! to their own page (PRG) with a notice; the service
+//! phrases refusals, this module only carries them.
+
+use axum::Form;
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Redirect, Response};
+use chrono::NaiveDate;
+use serde::Deserialize;
+use sqlx::PgPool;
+
+use super::urlencoding_component;
+use crate::controllers::render;
+use crate::error::AppError;
+use crate::models::staff::{PERMISSION_REGISTER_ADMIN, StaffIdentity};
+use crate::pricing::display_price;
+use crate::repositories::register_repository;
+use crate::services::register_service;
+use crate::session::CurrentStaff;
+use crate::views::staff::register::{
+    CashMovementRow, ClosingRow, DenominationRow, RegisterCashTemplate, RegisterClosingTemplate,
+};
+
+/// The register gate: the signed-in staff member must
+/// currently hold the register_admin permission.
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_REGISTER_ADMIN)
+        .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Register administration is not permitted",
+            "Your staff account does not hold the register closing, cash & refunds \
+             permission. It can be granted on your account page \
+             (Staff Accounts → Edit → Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
+/// The page query: a notice carried by a PRG redirect, and
+/// (closing page) the date being viewed.
+#[derive(Debug, Deserialize)]
+pub struct RegisterQuery {
+    /// A notice to show, from a completed or refused action.
+    pub notice: Option<String>,
+    /// The business date to view (closing page).
+    pub date: Option<String>,
+}
+
+/// Layout fields every register page shares.
+fn layout(staff: &StaffIdentity) -> (String, String, bool, bool) {
+    (
+        crate::asset_fingerprint().to_string(),
+        staff.display_name.clone(),
+        staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+    )
+}
+
+/// Redirects back to a register page with a notice.
+fn back_to(page: &str, notice: &str) -> Response {
+    Redirect::to(&format!("{page}?notice={}", urlencoding_component(notice))).into_response()
+}
+
+/// Parses a typed yen amount; empty or non-numeric input
+/// reads as the refusal message.
+fn parse_amount(raw: &str) -> Result<i64, String> {
+    raw.trim()
+        .replace(',', "")
+        .parse::<i64>()
+        .map_err(|_| "Enter the amount as a whole number of yen.".to_string())
+}
+
+/// Maps a service outcome to the page's PRG redirect: the
+/// success notice, or the refusal's own wording.
+fn outcome(page: &str, result: Result<i64, AppError>, success: &str) -> Response {
+    match result {
+        Ok(_) => back_to(page, success),
+        Err(AppError::Validation(errors)) => back_to(
+            page,
+            &errors
+                .first()
+                .map(|e| e.message.clone())
+                .unwrap_or_else(|| "The input was refused.".to_string()),
+        ),
+        Err(AppError::Conflict(message)) => back_to(page, &message),
+        Err(e) => super::server_error("register action failed", &e),
+    }
+}
+
+// --- Register cash (section 4) ---
+
+/// GET /admin/register/cash — today's float, in/out forms,
+/// movement list and the live expected-drawer figure.
+pub async fn cash_page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<RegisterQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (date, _) = match register_service::current_business_date(&pool).await {
+        Ok(pair) => pair,
+        Err(e) => return super::server_error("business date load failed", &e),
+    };
+    let summary = match register_service::daily_summary(&pool, date).await {
+        Ok(summary) => summary,
+        Err(e) => return super::server_error("register summary load failed", &e),
+    };
+    let movements = match register_repository::list_movements(&pool, date).await {
+        Ok(rows) => rows,
+        Err(e) => return super::server_error("movement list load failed", &e),
+    };
+    let is_closed = match register_repository::exists_close(&pool, date).await {
+        Ok(closed) => closed,
+        Err(e) => return super::server_error("close check failed", &e),
+    };
+    let (asset_version, staff_name, can_counter_entry, can_settings) = layout(&staff);
+    render(RegisterCashTemplate {
+        asset_version,
+        staff_name,
+        can_counter_entry,
+        can_settings,
+        nav: "register_cash",
+        business_date_text: date.format("%Y/%m/%d").to_string(),
+        is_closed,
+        notice: query.notice,
+        float_text: if summary.float_set {
+            display_price(summary.float_yen)
+        } else {
+            "Not set".to_string()
+        },
+        float_set: summary.float_set,
+        cash_sales_text: display_price(summary.cash_sales_yen),
+        cash_in_text: display_price(summary.cash_in_yen),
+        cash_out_text: display_price(summary.cash_out_yen),
+        cash_refunds_text: display_price(summary.cash_refunds_yen),
+        expected_text: display_price(summary.expected_yen),
+        movements: movements
+            .into_iter()
+            .map(|movement| CashMovementRow {
+                id: movement.id,
+                kind_label: match movement.kind.as_str() {
+                    "float" => "Float".to_string(),
+                    "in" => "Cash in".to_string(),
+                    "out" => "Cash out".to_string(),
+                    _ => movement.kind.clone(),
+                },
+                amount_text: display_price(if movement.kind == "out" {
+                    -movement.amount_yen
+                } else {
+                    movement.amount_yen
+                }),
+                reason_text: movement
+                    .reason
+                    .filter(|reason| !reason.trim().is_empty())
+                    .unwrap_or_else(|| "—".to_string()),
+                staff_name: movement.staff_name.unwrap_or_default(),
+                time_text: crate::views::staff::jst_text(movement.created_at),
+            })
+            .collect(),
+    })
+}
+
+/// The float form.
+#[derive(Debug, Deserialize)]
+pub struct FloatForm {
+    /// The float amount in yen, as typed.
+    pub amount_yen: String,
+}
+
+/// The in/out form.
+#[derive(Debug, Deserialize)]
+pub struct MovementForm {
+    /// The amount in yen, as typed.
+    pub amount_yen: String,
+    /// The mandatory reason.
+    pub reason: String,
+}
+
+/// POST /admin/register/cash/float — set/replace the float.
+pub async fn cash_float(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<FloatForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let result = match parse_amount(&form.amount_yen) {
+        Ok(amount) => register_service::set_float(&pool, staff.id, amount).await,
+        Err(message) => Err(AppError::Conflict(message)),
+    };
+    outcome("/admin/register/cash", result, "Float saved.")
+}
+
+/// POST /admin/register/cash/in — record a cash-in.
+pub async fn cash_in(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<MovementForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let result = match parse_amount(&form.amount_yen) {
+        Ok(amount) => register_service::cash_in(&pool, staff.id, amount, &form.reason).await,
+        Err(message) => Err(AppError::Conflict(message)),
+    };
+    outcome("/admin/register/cash", result, "Cash in recorded.")
+}
+
+/// POST /admin/register/cash/out — record a cash-out.
+pub async fn cash_out(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<MovementForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let result = match parse_amount(&form.amount_yen) {
+        Ok(amount) => register_service::cash_out(&pool, staff.id, amount, &form.reason).await,
+        Err(message) => Err(AppError::Conflict(message)),
+    };
+    outcome("/admin/register/cash", result, "Cash out recorded.")
+}
+
+/// POST /admin/register/cash/drawer — queue a drawer kick.
+pub async fn cash_drawer(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let result = register_service::open_drawer(&pool, staff.id).await;
+    outcome("/admin/register/cash", result, "Drawer kick queued.")
+}
+
+// --- Day closing (section 5) ---
+
+/// The check/close form: denomination counts OR a single
+/// counted total, an optional note, and (close only) the
+/// carry-forward choice.
+#[derive(Debug, Deserialize)]
+pub struct ClosingForm {
+    /// The business date being checked/closed (hidden field).
+    pub business_date: String,
+    /// Single-total count entry; blank when counting by
+    /// denomination.
+    #[serde(default)]
+    pub counted_total: String,
+    /// Denomination counts, as typed (blank = not counted
+    /// by denomination).
+    #[serde(default)]
+    pub count_10000: String,
+    /// Denomination count (5000).
+    #[serde(default)]
+    pub count_5000: String,
+    /// Denomination count (2000).
+    #[serde(default)]
+    pub count_2000: String,
+    /// Denomination count (1000).
+    #[serde(default)]
+    pub count_1000: String,
+    /// Denomination count (500).
+    #[serde(default)]
+    pub count_500: String,
+    /// Denomination count (100).
+    #[serde(default)]
+    pub count_100: String,
+    /// Denomination count (50).
+    #[serde(default)]
+    pub count_50: String,
+    /// Denomination count (10).
+    #[serde(default)]
+    pub count_10: String,
+    /// Denomination count (5).
+    #[serde(default)]
+    pub count_5: String,
+    /// Denomination count (1).
+    #[serde(default)]
+    pub count_1: String,
+    /// Optional note stored on the closing row.
+    #[serde(default)]
+    pub note: String,
+    /// Carry-forward checkbox (close only).
+    pub carry_forward: Option<String>,
+}
+
+impl ClosingForm {
+    /// The form's denomination fields, in display order.
+    fn counts(&self) -> Vec<(i64, &str)> {
+        vec![
+            (10000, &self.count_10000),
+            (5000, &self.count_5000),
+            (2000, &self.count_2000),
+            (1000, &self.count_1000),
+            (500, &self.count_500),
+            (100, &self.count_100),
+            (50, &self.count_50),
+            (10, &self.count_10),
+            (5, &self.count_5),
+            (1, &self.count_1),
+        ]
+    }
+
+    /// Resolves the counted amount: denomination counts win
+    /// when any denomination field was filled; otherwise the
+    /// single total. Returns (counted, denominations JSON).
+    fn counted(&self) -> Result<(i64, Option<serde_json::Value>), String> {
+        let raw = self.counts();
+        if raw.iter().any(|(_, text)| !text.trim().is_empty()) {
+            let mut counts = Vec::new();
+            for (denom, text) in raw {
+                let count: i64 = if text.trim().is_empty() {
+                    0
+                } else {
+                    text.trim()
+                        .parse()
+                        .map_err(|_| "Denomination counts must be whole numbers.".to_string())?
+                };
+                if count < 0 {
+                    return Err("Denomination counts cannot be negative.".to_string());
+                }
+                counts.push((denom, count));
+            }
+            let counted = register_service::counted_from_denominations(&counts);
+            Ok((counted, Some(register_service::denominations_json(&counts))))
+        } else if !self.counted_total.trim().is_empty() {
+            Ok((parse_amount(&self.counted_total)?, None))
+        } else {
+            Err("Enter the counted amount — by denomination, or as a single total.".to_string())
+        }
+    }
+
+    /// The form's business date.
+    fn date(&self) -> Result<NaiveDate, String> {
+        NaiveDate::parse_from_str(self.business_date.trim(), "%Y-%m-%d")
+            .map_err(|_| "The business date is invalid.".to_string())
+    }
+
+    /// The optional note, trimmed.
+    fn note(&self) -> Option<String> {
+        let note = self.note.trim().to_string();
+        if note.is_empty() { None } else { Some(note) }
+    }
+}
+
+/// GET /admin/register/closing — the closing page. The
+/// business date defaults to the current business date;
+/// past dates render read-only.
+pub async fn closing_page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<RegisterQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (current, _) = match register_service::current_business_date(&pool).await {
+        Ok(pair) => pair,
+        Err(e) => return super::server_error("business date load failed", &e),
+    };
+    let date = query
+        .date
+        .as_deref()
+        .and_then(|text| NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok())
+        .unwrap_or(current);
+    let summary = match register_service::daily_summary(&pool, date).await {
+        Ok(summary) => summary,
+        Err(e) => return super::server_error("register summary load failed", &e),
+    };
+    let closings = match register_repository::list_closings(&pool, date).await {
+        Ok(rows) => rows,
+        Err(e) => return super::server_error("closing list load failed", &e),
+    };
+    let open_sessions = register_repository::count_open_sessions(&pool)
+        .await
+        .unwrap_or(0);
+    let open_drafts = register_repository::count_open_drafts(&pool)
+        .await
+        .unwrap_or(0);
+    let (asset_version, staff_name, can_counter_entry, can_settings) = layout(&staff);
+    render(RegisterClosingTemplate {
+        asset_version,
+        staff_name,
+        can_counter_entry,
+        can_settings,
+        nav: "register_closing",
+        business_date: date.format("%Y-%m-%d").to_string(),
+        business_date_text: date.format("%Y/%m/%d").to_string(),
+        is_current: date == current,
+        is_closed: closings.iter().any(|closing| closing.kind == "close"),
+        notice: query.notice,
+        float_missing: !summary.float_set,
+        float_text: display_price(summary.float_yen),
+        cash_sales_text: display_price(summary.cash_sales_yen),
+        cash_in_text: display_price(summary.cash_in_yen),
+        cash_out_text: display_price(summary.cash_out_yen),
+        cash_refunds_text: display_price(summary.cash_refunds_yen),
+        card_sales_text: display_price(summary.card_sales_yen),
+        komoju_sales_text: display_price(summary.komoju_sales_yen),
+        gross_text: display_price(summary.gross_sales_yen),
+        refunds_text: display_price(summary.refunds_yen),
+        net_text: display_price(summary.net_sales_yen),
+        expected_text: display_price(summary.expected_yen),
+        orders_text: format!(
+            "{} orders ({} dine-in, {} takeout, {} counter-entered)",
+            summary.order_count, summary.dine_in_count, summary.takeout_count,
+            summary.counter_count
+        ),
+        tax_rows: summary
+            .tax_rows
+            .iter()
+            .map(|row| {
+                (
+                    format!("{}%", row.rate_percent),
+                    display_price(row.base_yen),
+                    display_price(row.tax_yen),
+                )
+            })
+            .collect(),
+        open_sessions,
+        open_drafts,
+        denominations: register_service::DENOMINATIONS
+            .iter()
+            .map(|denom| DenominationRow {
+                denom: *denom,
+                label: display_price(*denom),
+            })
+            .collect(),
+        closings: closings
+            .into_iter()
+            .map(|closing| {
+                let denominations = register_service::denominations_of(&closing);
+                ClosingRow {
+                    id: closing.id,
+                    kind_label: if closing.kind == "close" {
+                        "Close (Z)".to_string()
+                    } else {
+                        "Check (X)".to_string()
+                    },
+                    time_text: crate::views::staff::jst_text(closing.created_at),
+                    staff_name: closing.staff_name.clone().unwrap_or_default(),
+                    expected_text: display_price(closing.expected_yen),
+                    counted_text: display_price(closing.counted_yen),
+                    difference_text: display_price(closing.difference_yen),
+                    denominations_text: if denominations.is_empty() {
+                        String::new()
+                    } else {
+                        denominations
+                            .iter()
+                            .map(|(denom, count)| {
+                                format!("{} × {}", display_price(*denom), count)
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    },
+                    note_text: closing.note.clone().unwrap_or_else(|| "—".to_string()),
+                }
+            })
+            .collect(),
+    })
+}
+
+/// POST /admin/register/closing/check — record an X-check.
+pub async fn closing_check(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<ClosingForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let page = "/admin/register/closing";
+    let (date, counted) = match form.date().and_then(|date| {
+        form.counted()
+            .map(|(counted, denominations)| (date, (counted, denominations)))
+    }) {
+        Ok(pair) => pair,
+        Err(message) => return back_to(page, &message),
+    };
+    let (counted_yen, denominations) = counted;
+    match register_service::record_check(
+        &pool,
+        staff.id,
+        date,
+        counted_yen,
+        denominations,
+        form.note(),
+    )
+    .await
+    {
+        Ok(closing) => back_to(
+            page,
+            &format!(
+                "Check recorded: expected {}, counted {}, difference {}.",
+                display_price(closing.expected_yen),
+                display_price(closing.counted_yen),
+                display_price(closing.difference_yen)
+            ),
+        ),
+        Err(AppError::Conflict(message)) => back_to(page, &message),
+        Err(e) => super::server_error("check failed", &e),
+    }
+}
+
+/// POST /admin/register/closing/close — record the Z-close.
+pub async fn closing_close(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<ClosingForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let page = "/admin/register/closing";
+    let (date, counted) = match form.date().and_then(|date| {
+        form.counted()
+            .map(|(counted, denominations)| (date, (counted, denominations)))
+    }) {
+        Ok(pair) => pair,
+        Err(message) => return back_to(page, &message),
+    };
+    let (counted_yen, denominations) = counted;
+    match register_service::record_close(
+        &pool,
+        staff.id,
+        date,
+        counted_yen,
+        denominations,
+        form.note(),
+        form.carry_forward.is_some(),
+    )
+    .await
+    {
+        Ok(closing) => back_to(
+            page,
+            &format!(
+                "Day closed: expected {}, counted {}, difference {}.",
+                display_price(closing.expected_yen),
+                display_price(closing.counted_yen),
+                display_price(closing.difference_yen)
+            ),
+        ),
+        Err(AppError::Conflict(message)) => back_to(page, &message),
+        Err(e) => super::server_error("close failed", &e),
+    }
+}
+
+/// POST /admin/register/closing/{id}/print — queue the
+/// closing's report （精算レシート） at the counter printer.
+pub async fn closing_print(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let result = register_service::queue_report(&pool, staff.id, id).await;
+    outcome("/admin/register/closing", result, "Report print queued.")
+}

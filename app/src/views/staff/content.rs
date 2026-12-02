@@ -32,6 +32,9 @@ pub struct ShopSettingsTemplate {
     pub opening_hours: String,
     /// Invoice registration number field value (RP-14).
     pub invoice_registration_number: String,
+    /// Business-day changeover time field value (HH:MM;
+    /// AirREGI programme section 5.2).
+    pub business_day_start: String,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
     /// The one-time form ticket the edit form carries

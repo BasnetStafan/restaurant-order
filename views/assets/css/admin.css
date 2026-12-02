@@ -2301,3 +2301,687 @@ button.danger,
     padding: 0;
   }
 }
+/* ============================================================
+   POS restyle (2026-12-02, Basnet's direction): the staff
+   surfaces take the AirREGI register mood — bright white and
+   light-grey surfaces, flat tiles, generous tap targets, one
+   sky-blue accent, large legible money numerals. Visual
+   inspiration only; no third-party branding or assets.
+   Presentation only: no markup hooks, class names or data
+   attributes the suites read have moved. The palette is
+   scoped to .admin-body so the shared style.css tokens (and
+   the customer pages reading them) keep the store theme;
+   admin.css itself loads only on staff pages. Rules below
+   override the matching rules above by cascade order.
+   ============================================================ */
+:root {
+    --pos-accent: #0B8BD4;
+    --pos-accent-dark: #0872B0;
+    --pos-accent-tint: #E8F4FC;
+    --pos-bg: #F2F5F7;
+    --pos-line: #DFE6EB;
+    --pos-line-strong: #C3D0D9;
+}
+
+.admin-body {
+    --paper: var(--pos-bg);
+    --accent: var(--pos-accent);
+    --accent-dark: var(--pos-accent-dark);
+    --accent-tint: var(--pos-accent-tint);
+    --line: var(--pos-line);
+    --line-strong: var(--pos-line-strong);
+    --tint: #EDF1F4;
+    --tint-strong: #E2EAF0;
+    --muted: #75808A;
+    --muted-strong: #49545D;
+    --focus-ring: 0 0 0 3px rgba(11, 139, 212, 0.35);
+}
+
+/* ---- Shell: white sidebar, dark ink text ---- */
+.admin-sidebar {
+    background: var(--surface);
+    color: #2B3339;
+    border-right: 1px solid var(--pos-line);
+}
+.admin-brand {
+    color: var(--ink);
+}
+.admin-brand span {
+    color: var(--pos-accent);
+}
+.admin-nav a {
+    color: #3D4750;
+}
+.admin-nav a:hover {
+    background: var(--tint);
+    color: var(--ink);
+}
+.admin-nav a.active {
+    background: var(--pos-accent);
+    color: var(--surface);
+}
+.admin-nav-heading {
+    color: #93A1AB;
+}
+.admin-nav-search-input {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--pos-line-strong);
+}
+.admin-nav-search-input::placeholder {
+    color: #93A1AB;
+}
+.admin-nav-toggle {
+    background: var(--surface);
+    color: #3D4750;
+    border-color: var(--pos-line-strong);
+}
+.admin-nav-toggle:hover {
+    background: var(--tint);
+    color: var(--ink);
+}
+.admin-nav-open {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--pos-line-strong);
+}
+.admin-nav-open:hover {
+    background: var(--tint);
+}
+.admin-side-foot {
+    border-top-color: var(--pos-line);
+}
+.admin-user {
+    color: var(--ink);
+}
+.admin-logout-button {
+    border-color: var(--pos-line-strong);
+    color: #3D4750;
+}
+.admin-logout-button:hover {
+    background: var(--tint);
+}
+.admin-storelink {
+    color: var(--pos-accent-dark);
+}
+
+/* ---- Buttons and tables: flat, light, one accent ---- */
+.admin-body .primary-button {
+    background-color: var(--pos-accent);
+    border-color: var(--pos-accent);
+    border-radius: 10px;
+}
+.admin-body .primary-button:hover {
+    background-color: var(--pos-accent-dark);
+    border-color: var(--pos-accent-dark);
+}
+.admin-body .primary-button:disabled {
+    background-color: #BCD3E0;
+    border-color: #BCD3E0;
+    cursor: not-allowed;
+}
+.admin-body .secondary-button {
+    border-color: var(--pos-line-strong);
+    color: var(--ink);
+    border-radius: 10px;
+}
+.admin-table th {
+    background: #EDF1F4;
+}
+.admin-table td.num,
+.admin-table th.num {
+    font-variant-numeric: tabular-nums;
+}
+.admin-flash {
+    color: var(--pos-accent-dark);
+}
+
+/* ---- Content sections become flat white cards ---- */
+.admin-section {
+    background: var(--surface);
+    border: 1px solid var(--pos-line);
+    border-radius: 14px;
+    padding: 20px 24px;
+    margin-top: 24px;
+}
+
+/* ---- Register (counter order entry) ---- */
+/* The order panel sits on the left and the product tiles on
+   the right — the register arrangement — stacking menu-first
+   on narrow screens. Placement is by grid area, so the DOM
+   order (menu, then cart) is unchanged. */
+.register-layout {
+    grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr);
+    grid-template-areas: "cart menu";
+    gap: 1.25rem;
+}
+.register-cart {
+    grid-area: cart;
+    background: var(--surface);
+    border: 1px solid var(--pos-line);
+    border-radius: 14px;
+    padding: 18px 20px;
+    position: sticky;
+    top: 16px;
+}
+.register-menu {
+    grid-area: menu;
+}
+@media (max-width: 900px) {
+    .register-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "menu" "cart";
+    }
+    .register-cart {
+        position: static;
+    }
+}
+.register-cart .admin-table {
+    border: none;
+}
+.register-cart .admin-table td {
+    padding: 10px 6px;
+}
+.register-cart tr.just-added td {
+    background: var(--pos-accent-tint);
+}
+.register-cart input[name="quantity"] {
+    min-height: 44px;
+    width: 4rem;
+    text-align: center;
+}
+.register-cart .admin-inline-form .secondary-button {
+    min-height: 44px;
+}
+.register-total {
+    font-size: 1.55rem;
+    font-weight: 800;
+    text-align: right;
+    border-top: 2px solid var(--ink);
+    margin-top: 12px;
+    padding-top: 10px;
+    font-variant-numeric: tabular-nums;
+}
+.register-place {
+    width: 100%;
+    min-height: 56px;
+    font-size: 1.05rem;
+    margin-top: 12px;
+}
+
+/* Dine-in / takeout as a segmented control. */
+.register-mode-tabs {
+    display: inline-flex;
+    background: var(--tint-strong);
+    border-radius: var(--r-pill);
+    padding: 4px;
+    gap: 4px;
+}
+.register-mode-tabs .secondary-button {
+    border: none;
+    background: transparent;
+    border-radius: var(--r-pill);
+    color: var(--muted-strong);
+    min-height: 44px;
+    padding: 8px 22px;
+}
+.register-mode-tabs .register-mode-active {
+    background: var(--surface);
+    color: var(--pos-accent-dark);
+    font-weight: 700;
+    box-shadow: var(--shadow-sm);
+    outline: none;
+}
+
+/* The table picker reads as one flat panel. */
+.register-table-form {
+    background: var(--surface);
+    border: 1px solid var(--pos-line);
+    border-radius: 14px;
+    padding: 16px 20px;
+}
+
+/* Category tabs: built by admin.js from the category panels
+   (progressive enhancement — without JS the bar stays empty
+   and every category remains stacked and reachable). */
+.register-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 14px;
+}
+.register-tabs:empty {
+    display: none;
+}
+.register-tab {
+    font: inherit;
+    font-weight: 600;
+    min-height: 44px;
+    padding: 8px 18px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--pos-line-strong);
+    background: var(--surface);
+    color: var(--muted-strong);
+    cursor: pointer;
+}
+.register-tab.is-active {
+    background: var(--pos-accent);
+    border-color: var(--pos-accent);
+    color: var(--surface);
+}
+
+/* Product tiles: one flat white tile per item, the whole
+   tile is the existing item link; a coloured top edge
+   cycles per category so the grid scans by category. */
+.register-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+}
+.register-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    justify-content: space-between;
+    min-height: 92px;
+    padding: 14px;
+    background: var(--surface);
+    border: 1px solid var(--pos-line);
+    border-top: 4px solid var(--pos-accent);
+    border-radius: 12px;
+    color: var(--ink);
+    text-decoration: none;
+}
+a.register-tile:visited {
+    color: var(--ink);
+}
+a.register-tile:hover {
+    text-decoration: none;
+    border-color: var(--pos-accent);
+    box-shadow: var(--shadow-sm);
+}
+.register-tile-name {
+    font-weight: 600;
+    line-height: 1.35;
+}
+.register-tile-price {
+    font-weight: 800;
+    font-size: 1.05rem;
+    color: var(--pos-accent-dark);
+    font-variant-numeric: tabular-nums;
+}
+.register-tile.is-soldout {
+    opacity: 0.55;
+    border-top-color: var(--pos-line-strong);
+}
+.register-tile-badge {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--danger);
+}
+.register-category-block:nth-of-type(6n+2) .register-tile {
+    border-top-color: #E8833A;
+}
+.register-category-block:nth-of-type(6n+3) .register-tile {
+    border-top-color: #3D9E63;
+}
+.register-category-block:nth-of-type(6n+4) .register-tile {
+    border-top-color: #7C5CBF;
+}
+.register-category-block:nth-of-type(6n+5) .register-tile {
+    border-top-color: #D45D5D;
+}
+.register-category-block:nth-of-type(6n+6) .register-tile {
+    border-top-color: #2A9D8F;
+}
+.register-category-block:nth-of-type(6n+2) .register-tile-price {
+    color: #B25F1D;
+}
+.register-category-block:nth-of-type(6n+3) .register-tile-price {
+    color: #2F7A4C;
+}
+.register-category-block:nth-of-type(6n+4) .register-tile-price {
+    color: #5F45A0;
+}
+.register-category-block:nth-of-type(6n+5) .register-tile-price {
+    color: #B04040;
+}
+.register-category-block:nth-of-type(6n+6) .register-tile-price {
+    color: #1F7A6E;
+}
+
+/* ---- Billing: register payment panel ---- */
+/* The hero sits as a light panel inside the summary card;
+   the total numeral grows, and the change panel takes the
+   accent tint so the two figures can never be confused.
+   Classes and data hooks are the ones the billing suite
+   reads — only their dress changes. */
+.billing-hero {
+    background: var(--tint);
+    border-radius: 12px;
+    padding: 18px 22px;
+}
+.billing-hero-amount {
+    font-size: 3rem;
+    font-variant-numeric: tabular-nums;
+}
+.billing-change {
+    background: var(--pos-accent-tint);
+    border-color: var(--pos-accent);
+    color: var(--ink);
+}
+.counter-payment-form .primary-button {
+    width: 100%;
+    min-height: 56px;
+    font-size: 1.1rem;
+}
+
+/* Register tab bar guard: however many categories the menu
+   has, the bar can never push the tiles off the register —
+   it scrolls within two rows' height instead. */
+.register-tabs {
+    max-height: 104px;
+    overflow-y: auto;
+}
+
+/* ============================================================
+   Menu management restyle + SP (smartphone) staff layout
+   (2026-12-02, Basnet's direction, following the POS restyle).
+   Menu screens take the AirREGI product-management mood:
+   categories carry a colour — the same six-colour cycle, in
+   the same display order, as the register tile top edges —
+   prices read bold, and the tax class is a pill. The SP block
+   gives every staff screen a phone layout: the register keeps
+   its total in reach through a fixed summary bar (built by
+   admin.js), list tables stack into cards, and billing's
+   total and payment action stay thumb-sized. Presentation
+   only: no markup hooks, field names or routes change.
+   ============================================================ */
+
+/* ---- Category colour system (shared with register tiles) ---- */
+.cat-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 8px;
+    background: var(--pos-accent);
+    vertical-align: baseline;
+}
+.menu-categories-table tbody tr:nth-child(6n+2) .cat-swatch { background: #E8833A; }
+.menu-categories-table tbody tr:nth-child(6n+3) .cat-swatch { background: #3D9E63; }
+.menu-categories-table tbody tr:nth-child(6n+4) .cat-swatch { background: #7C5CBF; }
+.menu-categories-table tbody tr:nth-child(6n+5) .cat-swatch { background: #D45D5D; }
+.menu-categories-table tbody tr:nth-child(6n)   .cat-swatch { background: #2A9D8F; }
+
+.cat-chip {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: var(--r-pill);
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #FFFFFF;
+    background: var(--pos-accent);
+    white-space: nowrap;
+}
+.cat-c0 { background: #0B8BD4; }
+.cat-c1 { background: #E8833A; }
+.cat-c2 { background: #3D9E63; }
+.cat-c3 { background: #7C5CBF; }
+.cat-c4 { background: #D45D5D; }
+.cat-c5 { background: #2A9D8F; }
+
+.tax-pill {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: var(--r-pill);
+    background: var(--tint-strong);
+    color: var(--muted-strong);
+    font-weight: 700;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+/* Menu lists: register-sized rows, bold prices. */
+.menu-items-table td,
+.menu-categories-table td {
+    padding-top: 13px;
+    padding-bottom: 13px;
+}
+.menu-items-table tbody tr:hover,
+.menu-categories-table tbody tr:hover {
+    background: var(--pos-accent-tint);
+}
+.menu-price {
+    font-weight: 800;
+    font-size: 1.02rem;
+    color: var(--ink);
+}
+
+/* ---- Register SP summary bar (element built by admin.js) ---- */
+.register-sp-bar {
+    display: none;
+}
+
+/* ---- SP (smartphone) staff layout ---- */
+@media (max-width: 560px) {
+    .admin-main {
+        padding: 12px 12px 28px;
+    }
+    .admin-section {
+        padding: 14px 16px;
+        border-radius: 10px;
+        margin-top: 16px;
+    }
+    .admin-h1 {
+        font-size: 1.3rem;
+    }
+    .admin-page-head {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .admin-note {
+        font-size: 0.92rem;
+    }
+    /* Forms: full-width stacked fields, 16px inputs (no
+       focus zoom), thumb-height controls and buttons. */
+    .admin-filters {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .admin-form input,
+    .admin-form select,
+    .admin-form textarea,
+    .admin-filters input,
+    .admin-filters select {
+        font-size: 16px;
+        min-height: 48px;
+    }
+    .admin-body .primary-button,
+    .admin-body .secondary-button {
+        min-height: 48px;
+    }
+    .admin-form .primary-button,
+    .admin-form .secondary-button {
+        width: 100%;
+    }
+    .admin-inline-form .secondary-button {
+        width: auto;
+    }
+
+    /* Register: two-column tiles, one-row scrolling tabs,
+       and the order panel after the menu as before — the
+       fixed summary bar keeps the total reachable. */
+    .register-tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .register-tile {
+        min-height: 78px;
+        padding: 10px 12px;
+    }
+    .register-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        max-height: none;
+        padding-bottom: 6px;
+    }
+    .register-tab {
+        flex: 0 0 auto;
+    }
+    .register-mode-tabs {
+        display: flex;
+        width: 100%;
+    }
+    .register-mode-tabs .secondary-button {
+        flex: 1 1 0;
+        text-align: center;
+    }
+    .register-cart {
+        padding: 14px 16px;
+    }
+    .register-cart input[name="quantity"] {
+        width: 3.4rem;
+    }
+    .register-sp-bar {
+        display: flex;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 60;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+        background: var(--pos-accent);
+        color: #FFFFFF;
+        font-weight: 700;
+        text-decoration: none;
+        box-shadow: 0 -4px 16px rgba(11, 60, 90, 0.25);
+    }
+    .register-sp-bar strong {
+        font-size: 1.25rem;
+        font-variant-numeric: tabular-nums;
+    }
+    body.has-sp-bar .admin-main {
+        padding-bottom: 84px;
+    }
+
+    /* Billing: the total shrinks to fit, the payment
+       action stays at thumb reach at the panel's foot. */
+    .billing-hero {
+        padding: 14px 16px;
+    }
+    .billing-hero-amount {
+        font-size: 2.1rem;
+    }
+    .counter-payment-form .primary-button {
+        position: sticky;
+        bottom: 8px;
+    }
+
+    /* List tables stack into cards: no sideways scrolling,
+       every value stays on the page. */
+    .sp-scroll {
+        overflow-x: visible;
+    }
+    .sp-stack {
+        min-width: 0;
+        width: 100%;
+    }
+    .sp-stack thead {
+        display: none;
+    }
+    .sp-stack,
+    .sp-stack tbody,
+    .sp-stack tr,
+    .sp-stack td {
+        display: block;
+    }
+    .sp-stack tr {
+        background: var(--surface);
+        border: 1px solid var(--pos-line);
+        border-radius: 12px;
+        margin-bottom: 10px;
+        padding: 10px 14px;
+    }
+    .sp-stack td {
+        border: none;
+        padding: 3px 0;
+        text-align: left;
+    }
+    .sp-stack td.num {
+        text-align: left;
+    }
+    .sp-stack td:first-child {
+        font-weight: 700;
+        font-size: 1.02rem;
+    }
+}
+
+/* ---- AirREGI image pass (2026-12-02): closing the gaps
+   against the real register screens. In the reference
+   images the category reads as a solid colour band, and
+   each product tile is white with its category colour as a
+   thick band along the BOTTOM edge, the name centred.
+   These rules override the top-edge treatment above by
+   cascade order. The payment form gains the register
+   numpad (built by admin.js beside the tendered field). */
+.register-category {
+    background: var(--pos-accent);
+    color: #FFFFFF;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 1rem;
+}
+.register-category-block:nth-of-type(6n+2) .register-category { background: #E8833A; }
+.register-category-block:nth-of-type(6n+3) .register-category { background: #3D9E63; }
+.register-category-block:nth-of-type(6n+4) .register-category { background: #7C5CBF; }
+.register-category-block:nth-of-type(6n+5) .register-category { background: #D45D5D; }
+.register-category-block:nth-of-type(6n+6) .register-category { background: #2A9D8F; }
+
+.register-tile {
+    border-top: 1px solid var(--pos-line);
+    border-bottom: 8px solid var(--pos-accent);
+    align-items: center;
+    text-align: center;
+    justify-content: center;
+    gap: 4px;
+}
+.register-category-block:nth-of-type(6n+2) .register-tile { border-bottom-color: #E8833A; }
+.register-category-block:nth-of-type(6n+3) .register-tile { border-bottom-color: #3D9E63; }
+.register-category-block:nth-of-type(6n+4) .register-tile { border-bottom-color: #7C5CBF; }
+.register-category-block:nth-of-type(6n+5) .register-tile { border-bottom-color: #D45D5D; }
+.register-category-block:nth-of-type(6n+6) .register-tile { border-bottom-color: #2A9D8F; }
+.register-tile.is-soldout {
+    border-bottom-color: var(--pos-line-strong);
+}
+
+/* Tendered-amount numpad (element built by admin.js). */
+.tender-numpad {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+    max-width: 340px;
+}
+.tender-numpad button {
+    min-height: 52px;
+    font: inherit;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--pos-line-strong);
+    border-radius: 10px;
+    cursor: pointer;
+}
+.tender-numpad button:hover {
+    background: var(--tint);
+}
+.tender-numpad button:active {
+    background: var(--pos-accent-tint);
+}

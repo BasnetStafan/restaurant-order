@@ -164,3 +164,5 @@ fn error_response(status: StatusCode, heading: &str, message: &str) -> Response 
     *response.status_mut() = status;
     response
 }
+pub mod register;
+pub mod reports;

@@ -14,3 +14,6 @@ pub mod staff_call_repository;
 pub mod staff_repository;
 pub mod table_repository;
 pub mod table_session_repository;
+pub mod refund_repository;
+pub mod register_repository;
+pub mod report_repository;

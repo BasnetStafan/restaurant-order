@@ -45,6 +45,36 @@ pub struct BillingListTemplate {
     pub pager: crate::pagination::Pager,
 }
 
+/// One payment on the billing detail's refund panel:
+/// its refundable remainder, or why it cannot be
+/// refunded (the KOMOJU guard renders disabled with its
+/// reason, design section 2.3).
+pub struct RefundPaymentView {
+    /// Payment ID (the refund form's value).
+    pub id: i64,
+    /// Method label.
+    pub method: String,
+    /// Formatted captured amount.
+    pub amount_text: String,
+    /// Formatted refundable remainder.
+    pub remainder_text: String,
+    /// Whether a refund may be started against it.
+    pub refundable: bool,
+    /// Why not, when it may not.
+    pub disabled_reason: Option<String>,
+}
+
+/// One returnable line on the billing detail's refund
+/// panel.
+pub struct RefundLineView {
+    /// Order line ID (the form field's suffix).
+    pub order_item_id: i64,
+    /// "Name ×qty — total" text.
+    pub text: String,
+    /// Units not yet returned.
+    pub max_quantity: i32,
+}
+
 /// The billing detail for one session.
 #[derive(Template)]
 #[template(path = "staff/pages/billing_detail.html")]
@@ -110,4 +140,26 @@ pub struct BillingDetailTemplate {
     /// the closed page's Reprint receipt action re-queues
     /// it (RP-01).
     pub receipt_job_id: Option<i64>,
+    /// Whether the signed-in member holds register_admin
+    /// (the refund/void actions render only for them).
+    pub can_refund: bool,
+    /// Whether the session's bill was voided.
+    pub session_voided: bool,
+    /// The refund panel's payment rows.
+    pub refund_payments: Vec<RefundPaymentView>,
+    /// The refund panel's returnable lines.
+    pub refund_lines: Vec<RefundLineView>,
+    /// Refund history rows: (kind, amount, reason, time).
+    pub refunds: Vec<(String, String, String, String)>,
+    /// Whether the signed-in member may set discounts
+    /// (order_update) and the session state allows it.
+    pub can_discount: bool,
+    /// The current bill discount summary, when one is set.
+    pub bill_discount_text: Option<String>,
+    /// Current discount kind for the form ("" when unset).
+    pub discount_kind: String,
+    /// Current discount entered value for the form.
+    pub discount_value: String,
+    /// Current discount label for the form.
+    pub discount_label: String,
 }

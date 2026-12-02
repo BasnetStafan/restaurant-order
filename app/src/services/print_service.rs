@@ -193,6 +193,20 @@ pub(crate) async fn render_job_bytes(
         "receipt" => crate::services::billing_service::render_receipt_job(pool, printers, job)
             .await
             .map_err(|e| e.to_string()),
+        "refund" => crate::services::refund_service::render_refund_job(pool, printers, job)
+            .await
+            .map_err(|e| e.to_string()),
+        "drawer" => Ok(match printers.station(&job.target).format {
+            crate::config::PrinterFormat::StarPrnt => {
+                crate::escpos::render_drawer_kick::<crate::starprnt::StarTicket>()
+            }
+            crate::config::PrinterFormat::EscPos => {
+                crate::escpos::render_drawer_kick::<crate::escpos::Ticket>()
+            }
+        }),
+        "report" => crate::services::register_service::render_report_job(pool, printers, job)
+            .await
+            .map_err(|e| e.to_string()),
         other => Err(format!("unknown job kind {other}")),
     }
 }

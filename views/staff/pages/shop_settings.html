@@ -36,6 +36,11 @@
       <span class="admin-field-help">The qualified-invoice (適格請求書) registration number: T followed by 13 digits. Printed on receipts when set; leave blank if the shop is not a registered issuer.</span>
       {% for e in errors %}{% if e.field == "invoice_registration_number" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <label>Business-day changeover time <span class="badge-optional">Optional</span>
+      <input type="time" name="business_day_start" value="{{ business_day_start }}">
+      <span class="admin-field-help">The time of day the business date rolls over (営業日変更時刻): sales and register movements before this time count to the previous business day. 00:00 means the plain calendar date.</span>
+      {% for e in errors %}{% if e.field == "business_day_start" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
   </section>
   <div class="admin-form-actions">
     <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>

@@ -18,6 +18,11 @@ pub struct SelectOption {
 pub struct ItemRow {
     /// Item ID (edit link target).
     pub id: i64,
+    /// Category colour slot (0-5): the category's rank in
+    /// display order, modulo the register tile palette size,
+    /// so the list's category chip matches the register tile
+    /// colour for the same category.
+    pub category_color: usize,
     /// Owning category's name.
     pub category_name: String,
     /// Registered name.

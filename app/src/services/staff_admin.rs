@@ -32,6 +32,9 @@ pub struct StaffCreateForm {
     pub perm_order_update: Option<String>,
     /// The settings-pages checkbox.
     pub perm_settings: Option<String>,
+    /// The register-admin checkbox (AirREGI programme
+    /// section 4.3).
+    pub perm_register_admin: Option<String>,
 }
 
 /// The permission keys whose checkbox was ticked, from
@@ -44,6 +47,7 @@ pub struct StaffCreateForm {
 fn permissions_from(
     perm_order_update: &Option<String>,
     perm_settings: &Option<String>,
+    perm_register_admin: &Option<String>,
 ) -> Vec<String> {
     let mut out = Vec::new();
     if perm_order_update.is_some() {
@@ -52,13 +56,20 @@ fn permissions_from(
     if perm_settings.is_some() {
         out.push(crate::models::staff::PERMISSION_SETTINGS.to_string());
     }
+    if perm_register_admin.is_some() {
+        out.push(crate::models::staff::PERMISSION_REGISTER_ADMIN.to_string());
+    }
     out
 }
 
 impl StaffCreateForm {
     /// The permission keys whose checkbox was ticked.
     pub fn permissions(&self) -> Vec<String> {
-        permissions_from(&self.perm_order_update, &self.perm_settings)
+        permissions_from(
+            &self.perm_order_update,
+            &self.perm_settings,
+            &self.perm_register_admin,
+        )
     }
 }
 
@@ -83,12 +94,21 @@ pub struct StaffEditForm {
     pub perm_order_update: Option<String>,
     /// The settings-pages checkbox.
     pub perm_settings: Option<String>,
+    /// The register-admin checkbox (see the create form).
+    /// This field is load-bearing (CR-20): without it the
+    /// edit save would wipe a register_admin grant on any
+    /// account edit.
+    pub perm_register_admin: Option<String>,
 }
 
 impl StaffEditForm {
     /// The permission keys whose checkbox was ticked.
     pub fn permissions(&self) -> Vec<String> {
-        permissions_from(&self.perm_order_update, &self.perm_settings)
+        permissions_from(
+            &self.perm_order_update,
+            &self.perm_settings,
+            &self.perm_register_admin,
+        )
     }
 }
 

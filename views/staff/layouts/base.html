@@ -26,6 +26,9 @@
             <a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}>Billing</a>
           {% if can_counter_entry %}<a href="/admin/counter-entry"{% if nav == "counter_entry" %} class="active" aria-current="page"{% endif %}>Counter Entry</a>{% endif %}
             <a href="/admin/tables"{% if nav == "tables" %} class="active" aria-current="page"{% endif %}>Tables</a>
+            <a href="/admin/register/cash"{% if nav == "register_cash" %} class="active" aria-current="page"{% endif %}>Register Cash</a>
+            <a href="/admin/register/closing"{% if nav == "register_closing" %} class="active" aria-current="page"{% endif %}>Day Closing</a>
+            <a href="/admin/reports"{% if nav == "reports" %} class="active" aria-current="page"{% endif %}>Sales Reports</a>
             <p class="admin-nav-heading">Menu</p>
             <a href="/admin/categories"{% if nav == "categories" %} class="active" aria-current="page"{% endif %}>Categories</a>
             <a href="/admin/items"{% if nav == "items" %} class="active" aria-current="page"{% endif %}>Items</a>

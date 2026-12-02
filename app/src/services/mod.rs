@@ -15,3 +15,5 @@ pub mod printer_settings;
 pub mod staff_admin;
 pub mod staff_auth;
 pub mod tables_admin;
+pub mod refund_service;
+pub mod register_service;

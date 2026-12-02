@@ -1,0 +1,33 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}Held Receipts{% endblock %}
+{% block content %}
+<p class="admin-back"><a href="/admin/counter-entry?mode=takeout">← Back to counter entry</a></p>
+<h1 class="admin-h1">Held Receipts</h1>
+<p class="admin-note">Receipts held at the register. Any staff member with counter entry can recall any held receipt — the creator is shown so a receipt is never anonymous. Placing or discarding a receipt removes it from this list.</p>
+{% if let Some(text) = message %}
+<p class="admin-flash">{{ text }}</p>
+{% endif %}
+<section class="admin-section" aria-label="Held receipts">
+  {% if drafts.is_empty() %}
+  <p class="admin-empty">No held receipts.</p>
+  {% else %}
+  <div class="table-scroll sp-stack" tabindex="0">
+  <table class="admin-table">
+    <thead><tr><th>Receipt</th><th>Created by</th><th>Lines</th><th>Total</th><th>Age</th><th></th></tr></thead>
+    <tbody>
+      {% for draft in drafts %}
+      <tr>
+        <td>{{ draft.label_text }}</td>
+        <td>{{ draft.creator_name }}</td>
+        <td>{{ draft.line_count }}</td>
+        <td>{{ draft.total_text }}</td>
+        <td>{{ draft.age_text }}</td>
+        <td><a class="secondary-button" href="/admin/counter-entry?mode=takeout&draft_id={{ draft.id }}">Recall</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

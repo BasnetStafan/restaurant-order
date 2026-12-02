@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::ordering::TableSession;
 
-const COLUMNS: &str = "id, table_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen, frozen_total_yen, frozen_tax_json";
+const COLUMNS: &str = "id, table_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen, frozen_total_yen, frozen_tax_json, bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, voided_at, voided_by";
 
 /// The table's live session (open or bill_requested), if any.
 /// At most one can exist — a partial unique index enforces it.
@@ -156,7 +156,7 @@ const BILLABLE_WHERE: &str = "(status IN ('open', 'bill_requested') \
                            AT TIME ZONE 'Asia/Tokyo'))) \
  AND (status <> 'open' OR COALESCE(( \
      SELECT SUM(o.total_yen) FROM orders o \
-      WHERE o.table_session_id = table_sessions.id AND o.status <> 'cancelled'), 0) > 0)";
+      WHERE o.table_session_id = table_sessions.id AND o.status NOT IN ('cancelled', 'voided')), 0) > 0)";
 
 /// How many sessions the billing list shows (the pager's
 /// total).
@@ -205,4 +205,72 @@ pub async fn record_register_pay_intent(
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// Stores the session's bill discount fields (design
+/// section 3.2): entered kind/value/label plus the resolved
+/// yen. Pass kind None to clear the discount.
+pub async fn set_bill_discount(
+    pool: &PgPool,
+    id: i64,
+    kind: Option<&str>,
+    value: Option<i64>,
+    label: Option<&str>,
+    resolved_yen: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE table_sessions SET bill_discount_kind = $2, bill_discount_value = $3, \
+         bill_discount_yen = $4, bill_discount_label = $5 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(kind)
+    .bind(value)
+    .bind(resolved_yen)
+    .bind(label)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Re-freezes a bill_requested session's snapshot (design
+/// section 3.5): overwrites the frozen total/tax rows in
+/// place. Only the billing service calls this, after it has
+/// proven no payment exists. Returns the rows affected.
+pub async fn refreeze_bill(
+    pool: &PgPool,
+    id: i64,
+    total_yen: i64,
+    tax_json: &str,
+) -> Result<u64, AppError> {
+    let affected = sqlx::query(
+        "UPDATE table_sessions
+            SET frozen_total_yen = $2, frozen_tax_json = $3
+          WHERE id = $1 AND status = 'bill_requested'",
+    )
+    .bind(id)
+    .bind(total_yen)
+    .bind(tax_json)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+/// Unlocks the bill inside the caller's transaction (the
+/// billing service cancels pending KOMOJU payments in the
+/// same transaction first, design section 3.5).
+pub async fn unlock_bill_in_tx(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+) -> Result<u64, AppError> {
+    let affected = sqlx::query(
+        "UPDATE table_sessions
+            SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL
+          WHERE id = $1 AND status = 'bill_requested'",
+    )
+    .bind(id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    Ok(affected)
 }

@@ -266,6 +266,27 @@ window.addEventListener("pageshow", (event) => {
             apply(collapsed);
         });
     });
+    // Menu auto-hide on selection (Basnet's request): choosing
+    // an admin menu entry hides the menu as the destination
+    // loads; the collapsed choice is persisted so the next page
+    // also starts with the menu hidden, and the floating open
+    // button brings it back. Modified clicks (new tab/window)
+    // leave this page's menu untouched.
+    const navLinks = sidebar.querySelectorAll(".admin-nav a");
+    navLinks.forEach((link) => {
+        link.addEventListener("click", (event) => {
+            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            collapsed = true;
+            try {
+                window.localStorage.setItem(KEY, "1");
+            } catch (error) {
+                // Persistence is a nicety; the hide still applies.
+            }
+            apply(collapsed);
+        });
+    });
 })();
 
 
@@ -713,4 +734,115 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         }
         window.location.reload();
     }, seconds * 1000);
+})();
+
+// Register category tabs (POS restyle, 2026-12-02): the tab
+// bar is built from the category panels themselves and
+// switches which panel is shown, the way a register's
+// category keys work. Progressive enhancement: with no JS
+// the bar stays empty and every category remains stacked
+// and reachable, exactly as before. Presentation only —
+// no form, route or field is touched.
+(() => {
+    const bar = document.querySelector("[data-register-tabs]");
+    if (!bar) {
+        return;
+    }
+    const panels = Array.from(document.querySelectorAll("[data-register-panel]"));
+    if (!panels.length) {
+        return;
+    }
+    const tabs = panels.map((panel) => {
+        const heading = panel.querySelector(".register-category");
+        const tab = document.createElement("button");
+        tab.type = "button";
+        tab.className = "register-tab";
+        tab.textContent = heading ? heading.textContent : "";
+        tab.setAttribute("role", "tab");
+        tab.addEventListener("click", () => activate(panel));
+        bar.appendChild(tab);
+        return tab;
+    });
+    function activate(activePanel) {
+        panels.forEach((panel, i) => {
+            const on = panel === activePanel;
+            panel.hidden = !on;
+            tabs[i].classList.toggle("is-active", on);
+            tabs[i].setAttribute("aria-selected", on ? "true" : "false");
+        });
+    }
+    bar.setAttribute("role", "tablist");
+    activate(panels[0]);
+})();
+
+// Register SP summary bar (2026-12-02): on phone widths the
+// order panel sits below the menu, so a fixed bar keeps the
+// running total visible and one tap from the panel itself.
+// Progressive enhancement, presentation only — the bar is
+// built from the server-rendered total and links to the
+// panel's existing anchor; with no JS there is simply no bar.
+(() => {
+    const total = document.querySelector(".register-total");
+    const panel = document.getElementById("current-order");
+    if (!total || !panel) {
+        return;
+    }
+    const bar = document.createElement("a");
+    bar.className = "register-sp-bar";
+    bar.href = "#current-order";
+    const label = document.createElement("span");
+    label.textContent = "Current order";
+    const amount = document.createElement("strong");
+    amount.textContent = total.textContent.replace(/^Total\s*/, "");
+    bar.append(label, amount);
+    document.body.appendChild(bar);
+    document.body.classList.add("has-sp-bar");
+})();
+
+// Tendered-amount numpad (AirREGI image pass, 2026-12-02):
+// the payment screens in the reference images key the
+// tendered amount on a big numpad beside the total. This
+// builds one beside the counter payment form's tendered
+// field. It only types into the existing input and fires
+// the same input event a keyboard does, so the change
+// readout and the submit path are untouched. Presentation
+// only; with no JS the plain input remains.
+(() => {
+    const form = document.querySelector(".counter-payment-form");
+    if (!form) {
+        return;
+    }
+    const input = form.querySelector("input[name='tendered_yen']");
+    if (!input || input.type === "hidden") {
+        return;
+    }
+    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del", "C", "1000", "10000"];
+    const pad = document.createElement("div");
+    pad.className = "tender-numpad";
+    pad.setAttribute("aria-label", "Tendered amount keypad");
+    const apply = (next) => {
+        input.value = next;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    keys.forEach((key) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = key === "del" ? "\u232B" : key;
+        button.addEventListener("click", () => {
+            const digits = (input.value || "").replace(/[^0-9]/g, "");
+            if (key === "C") {
+                apply("");
+            } else if (key === "del") {
+                apply(digits.slice(0, -1));
+            } else if (key === "1000" || key === "10000") {
+                apply(key);
+            } else {
+                const next = (digits + key).replace(/^0+(?=\d)/, "").slice(0, 9);
+                apply(next);
+            }
+            input.focus({ preventScroll: true });
+        });
+        pad.appendChild(button);
+    });
+    input.insertAdjacentElement("afterend", pad);
 })();

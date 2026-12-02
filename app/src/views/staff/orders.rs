@@ -39,6 +39,10 @@ pub struct StaffOrderRowView {
     /// Failed print jobs attached to this order (Session 3):
     /// shown as a warning badge with a reprint button.
     pub failed_jobs: Vec<i64>,
+    /// Whether advancing this order collects a pay-at-
+    /// pickup payment (design section 5.4): the advance
+    /// form then asks for the method and tendered amount.
+    pub needs_pickup_payment: bool,
 }
 
 /// The staff orders page: today's orders with kind / status /

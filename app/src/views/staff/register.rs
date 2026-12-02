@@ -1,0 +1,157 @@
+//! Template structs for the register cash/closing pages
+//! (AirREGI programme Phases 4-5).
+
+use askama::Template;
+
+/// One cash movement row on the register cash page.
+pub struct CashMovementRow {
+    /// Movement ID.
+    pub id: i64,
+    /// "Float", "Cash in" or "Cash out".
+    pub kind_label: String,
+    /// Signed amount as displayed (out is negative).
+    pub amount_text: String,
+    /// The stated reason, or "—".
+    pub reason_text: String,
+    /// The acting staff member's name.
+    pub staff_name: String,
+    /// Recorded time, as JST wall-clock text.
+    pub time_text: String,
+}
+
+/// The register cash page (/admin/register/cash): today's
+/// float, the in/out forms, today's movements and the live
+/// expected-drawer figure.
+#[derive(Template)]
+#[template(path = "staff/pages/register_cash.html")]
+pub struct RegisterCashTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The current business date, as a display label.
+    pub business_date_text: String,
+    /// Whether the business day is already closed (the
+    /// forms render disabled; the service refuses too).
+    pub is_closed: bool,
+    /// A notice from a refused or completed action.
+    pub notice: Option<String>,
+    /// Today's float as displayed; "Not set" when none.
+    pub float_text: String,
+    /// Whether a float row exists for today.
+    pub float_set: bool,
+    /// Cash sales so far today.
+    pub cash_sales_text: String,
+    /// Cash in so far today.
+    pub cash_in_text: String,
+    /// Cash out so far today.
+    pub cash_out_text: String,
+    /// Cash refunds so far today.
+    pub cash_refunds_text: String,
+    /// The live expected drawer amount (section 5.3).
+    pub expected_text: String,
+    /// Today's movements, oldest first.
+    pub movements: Vec<CashMovementRow>,
+}
+
+/// One stored check/close row on the closing page.
+pub struct ClosingRow {
+    /// Closing row ID (the report print's target).
+    pub id: i64,
+    /// "Check (X)" or "Close (Z)".
+    pub kind_label: String,
+    /// Recorded time, as JST wall-clock text.
+    pub time_text: String,
+    /// The recording staff member's name.
+    pub staff_name: String,
+    /// Expected drawer amount as recorded.
+    pub expected_text: String,
+    /// Counted amount as recorded.
+    pub counted_text: String,
+    /// Difference as recorded.
+    pub difference_text: String,
+    /// Denomination counts as recorded, in words; empty
+    /// when the count was a single total.
+    pub denominations_text: String,
+    /// The recorded note, or "—".
+    pub note_text: String,
+}
+
+/// One denomination input row of the closing count form.
+pub struct DenominationRow {
+    /// The denomination in yen (the field name's suffix).
+    pub denom: i64,
+    /// Its label, as displayed.
+    pub label: String,
+}
+
+/// The day-closing page (/admin/register/closing): the
+/// day's summary, the denomination count entry, the
+/// open-session warnings and the date's checks/closes.
+#[derive(Template)]
+#[template(path = "staff/pages/register_closing.html")]
+pub struct RegisterClosingTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The viewed business date (the date input's value).
+    pub business_date: String,
+    /// The viewed business date, as a display label.
+    pub business_date_text: String,
+    /// Whether the viewed date is the current business
+    /// date (only it accepts a check or a close).
+    pub is_current: bool,
+    /// Whether the viewed date already has its Z-close.
+    pub is_closed: bool,
+    /// A notice from a refused or completed action.
+    pub notice: Option<String>,
+    /// Whether no float was set for the viewed date.
+    pub float_missing: bool,
+    /// Opening float term.
+    pub float_text: String,
+    /// Cash sales term.
+    pub cash_sales_text: String,
+    /// Cash-in term.
+    pub cash_in_text: String,
+    /// Cash-out term.
+    pub cash_out_text: String,
+    /// Cash refunds term.
+    pub cash_refunds_text: String,
+    /// Card sales (reported only).
+    pub card_sales_text: String,
+    /// KOMOJU sales (reported only).
+    pub komoju_sales_text: String,
+    /// Gross sales.
+    pub gross_text: String,
+    /// Refunds, all methods.
+    pub refunds_text: String,
+    /// Net sales.
+    pub net_text: String,
+    /// Expected drawer amount.
+    pub expected_text: String,
+    /// Order counts line, in words.
+    pub orders_text: String,
+    /// Per-rate rows: (rate label, base text, tax text).
+    pub tax_rows: Vec<(String, String, String)>,
+    /// Table sessions still open right now.
+    pub open_sessions: i64,
+    /// Held register drafts still open right now.
+    pub open_drafts: i64,
+    /// The denomination count inputs.
+    pub denominations: Vec<DenominationRow>,
+    /// The viewed date's checks and close, oldest first.
+    pub closings: Vec<ClosingRow>,
+}

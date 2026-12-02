@@ -9,15 +9,15 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No categories yet.</p>
 {% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table menu-categories-table sp-stack">
   <thead>
     <tr><th>Name</th><th>English name</th><th>Order</th><th>Status</th><th>Updated (JST)</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td><a href="/admin/categories/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td><span class="cat-swatch" aria-hidden="true"></span><a href="/admin/categories/{{ row.id }}/edit">{{ row.name }}</a></td>
       <td>{{ row.name_en }}</td>
       <td class="num">{{ row.display_order }}</td>
       <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>

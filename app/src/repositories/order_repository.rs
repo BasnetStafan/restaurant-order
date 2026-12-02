@@ -7,9 +7,11 @@ use crate::error::AppError;
 use crate::models::ordering::{LineOption, Order, OrderItem, OrderItemWithOptions, OrderWithItems};
 
 const ORDER_COLUMNS: &str = "id, kind, table_session_id, status, total_yen, pickup_number, \
-    customer_name, customer_phone, payment_method, entered_by_staff_id, created_at, updated_at";
+    customer_name, customer_phone, payment_method, entered_by_staff_id, \
+    bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, \
+    voided_at, voided_by, cancel_reason, created_at, updated_at";
 const ITEM_COLUMNS: &str = "id, item_id, name, name_en, unit_price_yen, quantity, \
-    tax_rate, printer_target, line_total_yen, note";
+    tax_rate, printer_target, line_total_yen, note, discount_kind, discount_value, discount_yen";
 
 /// One snapshot line to insert at placement, built by the
 /// ordering service from the cart and the current master data.
@@ -34,6 +36,25 @@ pub struct NewOrderItem {
     pub printer_target: String,
     /// Chosen option snapshots.
     pub options: Vec<LineOption>,
+    /// Item discount kind as entered ('yen'/'percent').
+    pub discount_kind: Option<String>,
+    /// Item discount value as entered (yen or percent).
+    pub discount_value: Option<i64>,
+    /// Item discount resolved to yen for this line.
+    pub discount_yen: i64,
+}
+
+/// The bill discount of an order being placed (design
+/// section 3.4): entered form plus the resolved yen.
+pub struct OrderBillDiscount {
+    /// 'yen' or 'percent'.
+    pub kind: String,
+    /// The entered value (yen amount or whole percent).
+    pub value: i64,
+    /// The resolved discount in yen.
+    pub resolved_yen: i64,
+    /// The receipt label (coupon name etc.), when given.
+    pub label: Option<String>,
 }
 
 /// Inserts the order row inside the placement transaction;
@@ -59,11 +80,29 @@ pub async fn insert_order(
     takeout: Option<&TakeoutPlacement>,
     entered_by_staff_id: Option<i64>,
 ) -> Result<i64, AppError> {
+    insert_order_with_discount(
+        conn, kind, table_session_id, status, total_yen, takeout, entered_by_staff_id, None,
+    )
+    .await
+}
+
+/// [`insert_order`] with the order's bill discount columns.
+pub async fn insert_order_with_discount(
+    conn: &mut sqlx::PgConnection,
+    kind: &str,
+    table_session_id: Option<i64>,
+    status: &str,
+    total_yen: i64,
+    takeout: Option<&TakeoutPlacement>,
+    entered_by_staff_id: Option<i64>,
+    bill_discount: Option<&OrderBillDiscount>,
+) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO orders (kind, table_session_id, status, total_yen, \
                              pickup_number, customer_name, customer_phone, payment_method, \
-                             entered_by_staff_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+                             entered_by_staff_id, bill_discount_kind, bill_discount_value, \
+                             bill_discount_yen, bill_discount_label) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
     )
     .bind(kind)
     .bind(table_session_id)
@@ -74,6 +113,10 @@ pub async fn insert_order(
     .bind(takeout.map(|t| t.customer_phone.as_str()))
     .bind(takeout.map(|t| t.payment_method.as_str()))
     .bind(entered_by_staff_id)
+    .bind(bill_discount.map(|d| d.kind.as_str()))
+    .bind(bill_discount.map(|d| d.value))
+    .bind(bill_discount.map(|d| d.resolved_yen).unwrap_or(0))
+    .bind(bill_discount.and_then(|d| d.label.as_deref()))
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
@@ -126,8 +169,8 @@ pub async fn insert_order_item(
     let item_id: i64 = sqlx::query_scalar(
         "INSERT INTO order_items \
          (order_id, item_id, name, name_en, unit_price_yen, quantity, tax_rate, \
-          line_total_yen, note, printer_target) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+          line_total_yen, note, printer_target, discount_kind, discount_value, discount_yen) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
     )
     .bind(order_id)
     .bind(item.item_id)
@@ -139,6 +182,9 @@ pub async fn insert_order_item(
     .bind(item.line_total_yen)
     .bind(&item.note)
     .bind(&item.printer_target)
+    .bind(item.discount_kind.as_deref())
+    .bind(item.discount_value)
+    .bind(item.discount_yen)
     .fetch_one(&mut *conn)
     .await?;
     for option in &item.options {
@@ -477,7 +523,7 @@ pub async fn total_for_session_in_tx(
 ) -> Result<i64, AppError> {
     let total: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(total_yen)::BIGINT, 0) FROM orders
-          WHERE table_session_id = $1 AND status <> 'cancelled'",
+          WHERE table_session_id = $1 AND status NOT IN ('cancelled', 'voided')",
     )
     .bind(table_session_id)
     .fetch_one(&mut *tx)
@@ -506,4 +552,19 @@ pub async fn set_status_in_tx(
     .execute(&mut *conn)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Persists the cancellation reason on an order inside the
+/// caller's transaction (the cancel's companion write).
+pub async fn set_cancel_reason_in_tx(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    reason: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE orders SET cancel_reason = $2 WHERE id = $1")
+        .bind(id)
+        .bind(reason)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }

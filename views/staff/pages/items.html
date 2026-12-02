@@ -28,8 +28,8 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No items found.</p>
 {% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table menu-items-table sp-stack">
   <thead>
     <tr><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th></th><th></th></tr>
   </thead>
@@ -37,9 +37,9 @@
     {% for row in rows %}
     <tr>
       <td><a href="/admin/items/{{ row.id }}/edit">{{ row.name }}</a></td>
-      <td>{{ row.category_name }}</td>
-      <td class="num">{{ row.price_text }}</td>
-      <td class="num">{{ row.tax_rate }}%</td>
+      <td><span class="cat-chip cat-c{{ row.category_color }}">{{ row.category_name }}</span></td>
+      <td class="num menu-price">{{ row.price_text }}</td>
+      <td class="num"><span class="tax-pill">{{ row.tax_rate }}%</span></td>
       <td>{{ row.printer_target }}</td>
       <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
       <td>{% if row.sold_out %}<span class="admin-badge">Sold out</span>{% else %}-{% endif %}</td>

@@ -46,6 +46,37 @@ pub struct RegisterLine {
     /// Whether this is the line just added (F-6): the
     /// register highlights it on return.
     pub just_added: bool,
+    /// Whether the item is now unavailable (sold out or
+    /// inactive since the line was added): the recalled
+    /// draft flags it on the register.
+    pub unavailable: bool,
+    /// The line's item discount summary ("10% off -¥120"),
+    /// when a discount is set.
+    pub discount_text: Option<String>,
+    /// The line's discount kind for the form ("yen" /
+    /// "percent" / "" when unset).
+    pub discount_kind: String,
+    /// The line's discount entered value for the form.
+    pub discount_value: String,
+}
+
+/// One held draft on the register home's strip and the
+/// drafts list: label, creator, size and age.
+pub struct HeldDraft {
+    /// Draft ID (the recall link's target).
+    pub id: i64,
+    /// Label or auto-label (creation time + first item).
+    pub label_text: String,
+    /// Creator's display name.
+    pub creator_name: String,
+    /// Number of cart lines.
+    pub line_count: usize,
+    /// Formatted current total (live prices).
+    pub total_text: String,
+    /// Age / last-touched text.
+    pub age_text: String,
+    /// Whether this is the draft currently open.
+    pub is_current: bool,
 }
 
 /// The register page (/admin/counter-entry).
@@ -98,6 +129,33 @@ pub struct CounterEntryTemplate {
     pub name_value: String,
     /// Takeout phone field echo.
     pub phone_value: String,
+    /// The working draft's ID (takeout mode), carried by
+    /// every register form so actions stay on the draft.
+    pub draft_id: Option<i64>,
+    /// The held receipts strip (takeout mode): every open
+    /// draft, shared across staff.
+    pub held_drafts: Vec<HeldDraft>,
+}
+
+/// The held-receipts list page
+/// (/admin/counter-entry/drafts).
+#[derive(Template)]
+#[template(path = "staff/pages/drafts.html")]
+pub struct DraftsTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// Whether the sidebar shows the register link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// A refusal or notice to show.
+    pub message: Option<String>,
+    /// Every open draft.
+    pub drafts: Vec<HeldDraft>,
 }
 
 /// One option value on the register item page.
@@ -147,6 +205,9 @@ pub struct CounterEntryItemTemplate {
     pub mode: String,
     /// The dine-in table carried through, when any.
     pub table_id: Option<i64>,
+    /// The working draft carried through (takeout), when
+    /// any.
+    pub draft_id: Option<i64>,
     /// Master item ID.
     pub item_id: i64,
     /// Item name as registered.

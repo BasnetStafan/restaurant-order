@@ -13,7 +13,9 @@ use crate::pricing::display_price;
 use crate::repositories::{print_job_repository, table_repository, table_session_repository};
 use crate::services::billing_service;
 use crate::session::CurrentStaff;
-use crate::views::staff::billing::{BillingDetailTemplate, BillingListTemplate, BillingRow};
+use crate::views::staff::billing::{
+    BillingDetailTemplate, BillingListTemplate, BillingRow, RefundLineView, RefundPaymentView,
+};
 use crate::views::staff::jst_text;
 
 /// The list/detail query (an error carried over a redirect).
@@ -168,15 +170,95 @@ pub async fn detail(
         (Some(at), None) => Some(format!("Paying at register (chosen {})", jst_text(at))),
         _ => None,
     };
+    // The refund panel (design section 2.3): per-payment
+    // refundable remainders — KOMOJU rows render disabled
+    // with the guard's reason — the returnable lines with
+    // their not-yet-returned quantities, and the history.
+    let session_refunds =
+        match crate::repositories::refund_repository::list_for_session(&pool, id).await {
+            Ok(refunds) => refunds,
+            Err(e) => return super::server_error("refund load failed", &e),
+        };
+    let mut returned_qty: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+    for refund in &session_refunds {
+        match crate::repositories::refund_repository::list_items(&pool, refund.id).await {
+            Ok(items) => {
+                for item in items {
+                    *returned_qty.entry(item.order_item_id).or_default() += i64::from(item.quantity);
+                }
+            }
+            Err(e) => return super::server_error("refund items load failed", &e),
+        }
+    }
+    let mut refund_payments: Vec<RefundPaymentView> = Vec::new();
+    for payment in &bill.payments {
+        let remainder =
+            match crate::services::refund_service::refundable_remainder(&pool, payment.id).await {
+                Ok(remainder) => remainder,
+                Err(e) => return super::server_error("refundable load failed", &e),
+            };
+        let disabled_reason = if payment.method == "komoju" {
+            Some(
+                crate::services::refund_service::KOMOJU_REFUND_MESSAGE.to_string(),
+            )
+        } else if payment.status != "captured" {
+            Some("Only captured payments can be refunded.".to_string())
+        } else if remainder <= 0 {
+            Some("Fully refunded.".to_string())
+        } else {
+            None
+        };
+        refund_payments.push(RefundPaymentView {
+            id: payment.id,
+            method: payment.method.clone(),
+            amount_text: display_price(payment.amount_yen),
+            remainder_text: display_price(remainder),
+            refundable: disabled_reason.is_none(),
+            disabled_reason,
+        });
+    }
+    let mut refund_lines: Vec<RefundLineView> = Vec::new();
+    for order in &bill.orders {
+        for line in &order.items {
+            let already = returned_qty.get(&line.item.id).copied().unwrap_or(0);
+            let max_quantity = line.item.quantity - already as i32;
+            if max_quantity > 0 {
+                refund_lines.push(RefundLineView {
+                    order_item_id: line.item.id,
+                    text: format!(
+                        "#{} {} ×{} — {}",
+                        order.order.id,
+                        line.item.name,
+                        line.item.quantity,
+                        display_price(line.item.line_total_yen)
+                    ),
+                    max_quantity,
+                });
+            }
+        }
+    }
+    let can_discount = staff
+        .has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE)
+        && matches!(session.status.as_str(), "open" | "bill_requested");
+    let bill_discount_text = if bill.discount_total > 0 {
+        Some(format!(
+            "Bill discount: {} {} -> {}",
+            bill.bill_discount_kind.clone().unwrap_or_default(),
+            bill.bill_discount_value.unwrap_or_default(),
+            display_price(bill.discount_total)
+        ))
+    } else {
+        None
+    };
     render(BillingDetailTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        staff_name: staff.display_name,
+        staff_name: staff.display_name.clone(),
         nav: "billing",
         session_id: id,
         table_label,
-        state: session.status,
+        state: session.status.clone(),
         lines,
         tax_rows: bill
             .tax_rows
@@ -248,6 +330,29 @@ pub async fn detail(
             Ok(job) => job.map(|job| job.id),
             Err(e) => return super::server_error("receipt job load failed", &e),
         },
+        can_refund: staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN),
+        session_voided: session.voided_at.is_some(),
+        refund_payments,
+        refund_lines,
+        refunds: session_refunds
+            .iter()
+            .map(|refund| {
+                (
+                    refund.kind.clone(),
+                    display_price(refund.amount_yen),
+                    refund.reason.clone(),
+                    jst_text(refund.created_at),
+                )
+            })
+            .collect(),
+        can_discount,
+        bill_discount_text,
+        discount_kind: bill.bill_discount_kind.clone().unwrap_or_default(),
+        discount_value: bill
+            .bill_discount_value
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
+        discount_label: bill.bill_discount_label.clone().unwrap_or_default(),
     })
 }
 
@@ -472,5 +577,220 @@ fn pending_note(bill: &billing_service::Bill) -> Option<String> {
         ))
     } else {
         None
+    }
+}
+
+/// The bill discount form (design sections 3.2/3.5).
+#[derive(Deserialize)]
+pub struct DiscountForm {
+    /// 'yen', 'percent', or empty to clear.
+    pub kind: Option<String>,
+    /// The entered value (yen or whole percent).
+    pub value: Option<i64>,
+    /// The receipt label.
+    pub label: Option<String>,
+}
+
+/// The register_admin gate for the refund actions.
+async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_REGISTER_ADMIN,
+    )
+    .await
+    {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(
+            "Refunds need the register admin permission (Register closing, cash & refunds)."
+                .to_string(),
+        ),
+        Err(e) => Err(format!("permission check failed: {e}")),
+    }
+}
+
+/// POST /admin/billing/{id}/discount — sets or clears the
+/// session's bill discount (order_update gate). On a
+/// bill_requested session with no payments, the billing
+/// service re-freezes with the discount; after a payment
+/// exists it refuses with the unlock-first explanation.
+pub async fn discount(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<DiscountForm>,
+) -> Response {
+    let permitted = crate::services::staff_auth::has_permission(
+        &pool,
+        staff.id,
+        crate::models::staff::PERMISSION_ORDER_UPDATE,
+    )
+    .await;
+    match permitted {
+        Ok(true) => {}
+        Ok(false) => {
+            return back(
+                &format!("/admin/billing/{id}"),
+                Some(
+                    "Discounts need the counter order entry permission.".to_string(),
+                ),
+            );
+        }
+        Err(e) => return super::server_error("permission check failed", &e),
+    }
+    let kind = form
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty());
+    let input = kind.map(|kind| billing_service::BillDiscountInput {
+        kind: kind.to_string(),
+        value: form.value.unwrap_or(0),
+        label: form
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+            .map(str::to_string),
+    });
+    match billing_service::set_session_bill_discount(&pool, id, input.as_ref(), staff.id).await {
+        Ok(resolved) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "billing.discount",
+                Some("table_session"),
+                Some(id),
+                Some(&match &input {
+                    Some(input) => format!(
+                        "{} {} -> {} yen",
+                        input.kind, input.value, resolved
+                    ),
+                    None => "discount cleared".to_string(),
+                }),
+            )
+            .await;
+            back(&format!("/admin/billing/{id}"), None)
+        }
+        Err(crate::error::AppError::Conflict(message)) => {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        }
+        Err(e) => super::server_error("billing discount failed", &e),
+    }
+}
+
+/// The whole-bill void form.
+#[derive(Deserialize)]
+pub struct VoidBillForm {
+    /// Why the bill is voided (required).
+    pub reason: String,
+}
+
+/// POST /admin/billing/{id}/void — voids the session's
+/// bill (register_admin): full-remainder void refunds on
+/// every refundable payment, the session stamped voided
+/// and its orders moved to voided.
+pub async fn void_bill(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<VoidBillForm>,
+) -> Response {
+    if let Err(message) = refund_gate(&pool, staff.id).await {
+        return back(&format!("/admin/billing/{id}"), Some(message));
+    }
+    match crate::services::refund_service::void_bill(
+        &pool,
+        staff.id,
+        crate::services::refund_service::RefundOwner::Session(id),
+        &form.reason,
+    )
+    .await
+    {
+        Ok(refund_ids) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "refund.void",
+                Some("table_session"),
+                Some(id),
+                Some(&format!(
+                    "{} ({} refund(s))",
+                    form.reason.trim(),
+                    refund_ids.len()
+                )),
+            )
+            .await;
+            back(&format!("/admin/billing/{id}"), None)
+        }
+        Err(crate::error::AppError::Conflict(message)) => {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        }
+        Err(crate::error::AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("billing void failed", &e),
+    }
+}
+
+/// POST /admin/billing/{id}/refund — an item return
+/// against one of the session's payments
+/// (register_admin). The form carries payment_id,
+/// reason, and qty_{order_item_id} fields.
+pub async fn refund(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<std::collections::HashMap<String, String>>,
+) -> Response {
+    if let Err(message) = refund_gate(&pool, staff.id).await {
+        return back(&format!("/admin/billing/{id}"), Some(message));
+    }
+    let Some(payment_id) = form
+        .get("payment_id")
+        .and_then(|value| value.parse::<i64>().ok())
+    else {
+        return back(
+            &format!("/admin/billing/{id}"),
+            Some("Choose the payment the money goes back through.".to_string()),
+        );
+    };
+    let reason = form.get("reason").map(String::as_str).unwrap_or("");
+    let mut lines: Vec<crate::services::refund_service::ReturnLine> = Vec::new();
+    for (key, value) in &form {
+        if let Some(item_id) = key
+            .strip_prefix("qty_")
+            .and_then(|rest| rest.parse::<i64>().ok())
+        {
+            if let Ok(quantity) = value.parse::<i32>() {
+                if quantity > 0 {
+                    lines.push(crate::services::refund_service::ReturnLine {
+                        order_item_id: item_id,
+                        quantity,
+                    });
+                }
+            }
+        }
+    }
+    match crate::services::refund_service::create_item_return(
+        &pool, staff.id, payment_id, reason, &lines,
+    )
+    .await
+    {
+        Ok(refund_id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "refund.return",
+                Some("table_session"),
+                Some(id),
+                Some(&format!("refund #{refund_id}: {}", reason.trim())),
+            )
+            .await;
+            back(&format!("/admin/billing/{id}"), None)
+        }
+        Err(crate::error::AppError::Conflict(message)) => {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        }
+        Err(crate::error::AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("billing refund failed", &e),
     }
 }

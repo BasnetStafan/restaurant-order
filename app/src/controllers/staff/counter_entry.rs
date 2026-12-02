@@ -9,13 +9,14 @@
 //! (CartOwner::TableSession — the same cart the
 //! customer's phone sees, opened with
 //! `open_table_session`'s QR semantics) and places with
-//! `place_dine_in_order`; a takeout entry uses a
-//! per-staff transient cart key and places with
-//! `place_takeout_order` at prepay=false. Pricing, tax,
-//! sold-out and bill-freeze rules are therefore the
-//! phone flow's by construction, including the freeze:
-//! a session whose bill was requested refuses staff
-//! adds and placements exactly as it refuses the
+//! `place_dine_in_order`; a takeout entry works on a
+//! register draft receipt (AirREGI hold/recall, design
+//! section 1.2 — CartOwner::Draft) and places with
+//! `place_takeout_order_for_owner` at prepay=false.
+//! Pricing, tax, sold-out and bill-freeze rules are
+//! therefore the phone flow's by construction, including
+//! the freeze: a session whose bill was requested refuses
+//! staff adds and placements exactly as it refuses the
 //! phone's (the service enforces it; this module only
 //! rephrases the refusal for staff).
 //!
@@ -49,10 +50,11 @@ use crate::repositories::{cart_repository, menu_repository, options_repository, 
 use crate::services::ordering_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::counter_entry::{
-    CounterEntryItemTemplate, CounterEntryTemplate, RegisterCategory, RegisterItem, RegisterLine,
-    RegisterOptionGroup, RegisterOptionValue,
+    CounterEntryItemTemplate, CounterEntryTemplate, DraftsTemplate, HeldDraft, RegisterCategory,
+    RegisterItem, RegisterLine, RegisterOptionGroup, RegisterOptionValue,
 };
 use crate::views::staff::items::SelectOption;
+use crate::views::staff::jst_text;
 
 /// The register's gate: the signed-in staff member must
 /// currently hold the order_update permission. Answered
@@ -70,9 +72,10 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     }
 }
 
-/// The takeout register cart's key: one transient cart
-/// per staff member, the phone flow's Key owner with a
-/// staff-scoped key.
+/// The legacy takeout register cart's key: one transient
+/// cart per staff member. Retired by the draft model —
+/// lines still sitting under it are converted into a
+/// draft on the staff member's next register load.
 fn takeout_key(staff_id: i64) -> String {
     format!("staff-entry-{staff_id}")
 }
@@ -113,6 +116,8 @@ pub struct ContextQuery {
     pub mode: Option<String>,
     /// The dine-in table being served.
     pub table_id: Option<i64>,
+    /// The takeout draft being worked on.
+    pub draft_id: Option<i64>,
     /// A notice to show (a mapped refusal).
     pub msg: Option<String>,
     /// The just-placed order's ID (the success line).
@@ -152,24 +157,67 @@ async fn register_table(pool: &PgPool, table_id: i64) -> Result<(), AppError> {
     }
 }
 
+/// Resolves the takeout working draft (design section
+/// 1.2): an explicit draft_id recalls that draft (any
+/// staff member may recall any draft); without one, the
+/// signed-in staff member's most recent draft is the
+/// working receipt, created when none exists. Lines left
+/// under the retired per-staff cart key are converted
+/// into a fresh draft first (the one-off lazy
+/// conversion).
+async fn resolve_takeout_draft(
+    pool: &PgPool,
+    staff_id: i64,
+    requested: Option<i64>,
+) -> Result<i64, AppError> {
+    let key = takeout_key(staff_id);
+    if cart_repository::count_key_lines(pool, &key).await? > 0 {
+        let draft_id = cart_repository::create_draft(pool, staff_id).await?;
+        cart_repository::move_key_lines_to_draft(pool, &key, draft_id).await?;
+        if requested.is_none() {
+            return Ok(draft_id);
+        }
+    }
+    if let Some(draft_id) = requested {
+        if cart_repository::find_draft(pool, draft_id).await?.is_some() {
+            cart_repository::touch_draft(pool, draft_id).await?;
+            return Ok(draft_id);
+        }
+    }
+    if let Some(draft) = cart_repository::latest_draft_for_staff(pool, staff_id).await? {
+        return Ok(draft.id);
+    }
+    cart_repository::create_draft(pool, staff_id).await
+}
+
 /// Resolves the request's cart owner and, for dine-in,
 /// the session behind the chosen table (opened with
 /// the QR flow's semantics: join the live session, or
-/// start one).
+/// start one). The third element is the working draft's
+/// ID in takeout mode.
 async fn resolve_owner(
     pool: &PgPool,
     staff_id: i64,
     mode: &str,
     table_id: Option<i64>,
-) -> Result<Option<(CartOwner, Option<crate::models::ordering::TableSession>)>, AppError> {
+    draft_id: Option<i64>,
+) -> Result<
+    Option<(
+        CartOwner,
+        Option<crate::models::ordering::TableSession>,
+        Option<i64>,
+    )>,
+    AppError,
+> {
     if mode == "takeout" {
-        return Ok(Some((CartOwner::Key(takeout_key(staff_id)), None)));
+        let draft_id = resolve_takeout_draft(pool, staff_id, draft_id).await?;
+        return Ok(Some((CartOwner::Draft(draft_id), None, Some(draft_id))));
     }
     match table_id {
         Some(table_id) => {
             register_table(pool, table_id).await?;
             let session = ordering_service::open_table_session(pool, table_id).await?;
-            Ok(Some((CartOwner::TableSession(session.id), Some(session))))
+            Ok(Some((CartOwner::TableSession(session.id), Some(session), None)))
         }
         // Dine-in before a table is chosen has no cart:
         // the register shows the picker and the menu
@@ -206,6 +254,51 @@ async fn register_menu(pool: &PgPool) -> Result<Vec<RegisterCategory>, AppError>
     Ok(grouped)
 }
 
+/// The held-draft summaries shared by the register home's
+/// strip and the drafts page: label or auto-label,
+/// creator, line count, live total and age.
+async fn held_draft_views(
+    pool: &PgPool,
+    current: Option<i64>,
+) -> Result<Vec<HeldDraft>, AppError> {
+    let drafts = cart_repository::list_drafts(pool).await?;
+    let mut views: Vec<HeldDraft> = Vec::new();
+    for draft in drafts {
+        let lines = cart_repository::list_lines(pool, &CartOwner::Draft(draft.id)).await?;
+        let (_, total) = ordering_service::cart_totals(&lines);
+        let label_text = match draft
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+        {
+            Some(label) => label.to_string(),
+            None => match lines.first() {
+                Some(first) => format!(
+                    "{} · {}",
+                    jst_text(draft.created_at),
+                    first.line.item_name
+                ),
+                None => format!("{} · (empty)", jst_text(draft.created_at)),
+            },
+        };
+        views.push(HeldDraft {
+            id: draft.id,
+            label_text,
+            creator_name: draft.staff_name.clone(),
+            line_count: lines.len(),
+            total_text: display_price(total),
+            age_text: format!(
+                "created {} · updated {}",
+                jst_text(draft.created_at),
+                jst_text(draft.updated_at)
+            ),
+            is_current: current == Some(draft.id),
+        });
+    }
+    Ok(views)
+}
+
 /// GET /admin/counter-entry — the register page.
 pub async fn home(
     State(pool): State<PgPool>,
@@ -220,7 +313,8 @@ pub async fn home(
     } else {
         "dine_in"
     };
-    let resolved = match resolve_owner(&pool, staff.id, mode, query.table_id).await {
+    let resolved = match resolve_owner(&pool, staff.id, mode, query.table_id, query.draft_id).await
+    {
         Ok(pair) => pair,
         Err(AppError::Conflict(message)) => {
             return Redirect::to(&home_href(
@@ -234,9 +328,9 @@ pub async fn home(
         }
         Err(e) => return super::server_error("register load failed", &e),
     };
-    let (owner, session) = match resolved {
-        Some((owner, session)) => (Some(owner), session),
-        None => (None, None),
+    let (owner, session, draft_id) = match resolved {
+        Some((owner, session, draft_id)) => (Some(owner), session, draft_id),
+        None => (None, None, None),
     };
     let lines = match &owner {
         Some(owner) => match cart_repository::list_lines(&pool, owner).await {
@@ -262,6 +356,14 @@ pub async fn home(
             selected: query.table_id == Some(table.id),
         })
         .collect();
+    let held_drafts = if mode == "takeout" {
+        match held_draft_views(&pool, draft_id).await {
+            Ok(views) => views,
+            Err(e) => return super::server_error("register drafts load failed", &e),
+        }
+    } else {
+        Vec::new()
+    };
     let (_, total) = ordering_service::cart_totals(&lines);
     let placed_text = query.placed.map(|id| match &query.pickup {
         Some(pickup) => format!(
@@ -311,6 +413,25 @@ pub async fn home(
                 quantity: line.line.quantity,
                 line_total_text: display_price(line.line_total_yen()),
                 just_added: query.added == Some(line.line.id),
+                unavailable: line.is_unavailable(),
+                discount_text: if line.line.discount_yen > 0 {
+                    Some(match line.line.discount_kind.as_deref() {
+                        Some("percent") => format!(
+                            "{}% off −{}",
+                            line.line.discount_value.unwrap_or_default(),
+                            display_price(line.line.discount_yen)
+                        ),
+                        _ => format!("Discount −{}", display_price(line.line.discount_yen)),
+                    })
+                } else {
+                    None
+                },
+                discount_kind: line.line.discount_kind.clone().unwrap_or_default(),
+                discount_value: line
+                    .line
+                    .discount_value
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
             })
             .collect(),
         cart_empty: lines.is_empty(),
@@ -318,6 +439,34 @@ pub async fn home(
         tax_rows: crate::controllers::customer::tax_summary_rows(&lines),
         name_value: query.name.clone().unwrap_or_default(),
         phone_value: query.phone.clone().unwrap_or_default(),
+        draft_id,
+        held_drafts,
+    })
+}
+
+/// GET /admin/counter-entry/drafts — the held-receipts
+/// list (design section 1.2): every open draft, shared
+/// across staff, each recallable into the register.
+pub async fn drafts(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<ContextQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let views = match held_draft_views(&pool, None).await {
+        Ok(views) => views,
+        Err(e) => return super::server_error("drafts load failed", &e),
+    };
+    render(DraftsTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        staff_name: staff.display_name.clone(),
+        nav: "counter_entry",
+        can_counter_entry: true,
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        message: query.msg.clone(),
+        drafts: views,
     })
 }
 
@@ -330,9 +479,24 @@ fn home_href(
     placed: Option<i64>,
     pickup: Option<&str>,
 ) -> String {
+    home_href_d(mode, table_id, None, msg, placed, pickup)
+}
+
+/// [`home_href`] carrying the working draft (takeout).
+fn home_href_d(
+    mode: &str,
+    table_id: Option<i64>,
+    draft_id: Option<i64>,
+    msg: Option<&str>,
+    placed: Option<i64>,
+    pickup: Option<&str>,
+) -> String {
     let mut params: Vec<String> = vec![format!("mode={mode}")];
     if let Some(table_id) = table_id {
         params.push(format!("table_id={table_id}"));
+    }
+    if let Some(draft_id) = draft_id {
+        params.push(format!("draft_id={draft_id}"));
     }
     if let Some(msg) = msg {
         params.push(format!("msg={}", urlencoding_component(msg)));
@@ -350,10 +514,10 @@ fn home_href(
 /// placement: the notice plus the typed name and phone
 /// (CR-24), so a refusal costs a correction, not a
 /// retype.
-fn takeout_retry_href(msg: &str, name: &str, phone: &str) -> String {
+fn takeout_retry_href(msg: &str, name: &str, phone: &str, draft_id: Option<i64>) -> String {
     format!(
         "{}&name={}&phone={}",
-        home_href("takeout", None, Some(msg), None, None),
+        home_href_d("takeout", None, draft_id, Some(msg), None, None),
         urlencoding_component(name),
         urlencoding_component(phone)
     )
@@ -393,6 +557,7 @@ pub async fn item_page(
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         mode: mode.to_string(),
         table_id: query.table_id,
+        draft_id: query.draft_id,
         item_id: item.id,
         name: item.name.clone(),
         price_text: display_price(item.price_yen),
@@ -423,7 +588,7 @@ pub async fn item_page(
             })
             .collect(),
         message: query.msg.clone(),
-        back_href: home_href(mode, query.table_id, None, None, None),
+        back_href: home_href_d(mode, query.table_id, query.draft_id, None, None, None),
     })
 }
 
@@ -445,30 +610,32 @@ pub async fn add(
         "dine_in"
     };
     let table_id: Option<i64> = form.get("table_id").and_then(|value| value.parse().ok());
-    let (owner, _session) = match resolve_owner(&pool, staff.id, mode, table_id).await {
-        Ok(Some(pair)) => pair,
-        Ok(None) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some("Choose a table first."),
-                None,
-                None,
-            ))
-            .into_response();
-        }
-        Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
-        }
-        Err(e) => return super::server_error("register session load failed", &e),
-    };
+    let draft_param: Option<i64> = form.get("draft_id").and_then(|value| value.parse().ok());
+    let (owner, _session, draft_id) =
+        match resolve_owner(&pool, staff.id, mode, table_id, draft_param).await {
+            Ok(Some(pair)) => pair,
+            Ok(None) => {
+                return Redirect::to(&home_href(
+                    mode,
+                    None,
+                    Some("Choose a table first."),
+                    None,
+                    None,
+                ))
+                .into_response();
+            }
+            Err(AppError::Conflict(message)) => {
+                return Redirect::to(&home_href(
+                    mode,
+                    None,
+                    Some(&staff_message(&message)),
+                    None,
+                    None,
+                ))
+                .into_response();
+            }
+            Err(e) => return super::server_error("register session load failed", &e),
+        };
     // The customer's own parsing rule: a non-numeric
     // quantity becomes 0 and the service's range check
     // refuses it; a missing field defaults to 1.
@@ -513,15 +680,16 @@ pub async fn add(
                         })
                         .map(|line| line.line.id)
                 });
-            let mut href = home_href(mode, table_id, None, None, None);
+            let mut href = home_href_d(mode, table_id, draft_id, None, None, None);
             if let Some(line_id) = added_line {
                 href.push_str(&format!("&added={line_id}#current-order"));
             }
             Redirect::to(&href).into_response()
         }
-        Err(AppError::Conflict(message)) => Redirect::to(&home_href(
+        Err(AppError::Conflict(message)) => Redirect::to(&home_href_d(
             mode,
             table_id,
+            draft_id,
             Some(&staff_message(&message)),
             None,
             None,
@@ -538,10 +706,18 @@ pub struct PlaceForm {
     pub mode: String,
     /// The dine-in table (dine-in mode).
     pub table_id: Option<i64>,
+    /// The takeout working draft.
+    pub draft_id: Option<i64>,
     /// The takeout customer's stated name.
     pub name: Option<String>,
     /// The takeout customer's stated phone number.
     pub phone: Option<String>,
+    /// Bill discount kind ('yen'/'percent'/empty).
+    pub bill_discount_kind: Option<String>,
+    /// Bill discount entered value.
+    pub bill_discount_value: Option<i64>,
+    /// Bill discount receipt label.
+    pub bill_discount_label: Option<String>,
 }
 
 /// POST /admin/counter-entry/place — places the working
@@ -564,6 +740,7 @@ pub async fn place(
                 "Enter the customer's name (up to 50 characters).",
                 typed_name,
                 typed_phone,
+                form.draft_id,
             ))
             .into_response();
         }
@@ -573,20 +750,71 @@ pub async fn place(
                 "Enter a valid phone number (10–11 digits, starting with 0).",
                 typed_name,
                 typed_phone,
+                form.draft_id,
             ))
             .into_response();
         };
-        return match ordering_service::place_takeout_order(
+        // The working draft: an explicit draft_id recalls
+        // it; without one the staff member's current draft
+        // is placed.
+        let draft_id = match resolve_takeout_draft(&pool, staff.id, form.draft_id).await {
+            Ok(id) => id,
+            Err(e) => return super::server_error("register draft load failed", &e),
+        };
+        let owner = CartOwner::Draft(draft_id);
+        // The bill discount as entered (design section
+        // 3.2): validated here, resolved by the placement
+        // against the cart's rate groups.
+        let discount_kind = form
+            .bill_discount_kind
+            .as_deref()
+            .map(str::trim)
+            .filter(|kind| !kind.is_empty());
+        let bill_discount = match (discount_kind, form.bill_discount_value) {
+            (Some(kind @ ("yen" | "percent")), Some(value)) if value > 0 => {
+                if kind == "percent" && !(1..=100).contains(&value) {
+                    return Redirect::to(&takeout_retry_href(
+                        "A percent discount must be between 1 and 100.",
+                        typed_name,
+                        typed_phone,
+                        Some(draft_id),
+                    ))
+                    .into_response();
+                }
+                Some(crate::services::billing_service::BillDiscountInput {
+                    kind: kind.to_string(),
+                    value,
+                    label: form
+                        .bill_discount_label
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|label| !label.is_empty())
+                        .map(str::to_string),
+                })
+            }
+            (Some(_), _) => {
+                return Redirect::to(&takeout_retry_href(
+                    "Enter a discount value over 0, or leave the discount blank.",
+                    typed_name,
+                    typed_phone,
+                    Some(draft_id),
+                ))
+                .into_response();
+            }
+            _ => None,
+        };
+        return match ordering_service::place_takeout_order_for_owner(
             &pool,
-            &takeout_key(staff.id),
+            &owner,
             &name,
             &phone,
             false,
             Some(staff.id),
+            bill_discount.as_ref(),
         )
         .await
         {
-            Ok((order_id, pickup_number)) => {
+            Ok((order_id, pickup_number, resolved_discount)) => {
                 super::audit(
                     &pool,
                     Some(staff.id),
@@ -596,6 +824,22 @@ pub async fn place(
                     Some("takeout (counter entry)"),
                 )
                 .await;
+                if let Some(input) = &bill_discount {
+                    if resolved_discount > 0 {
+                        super::audit(
+                            &pool,
+                            Some(staff.id),
+                            "order.discount",
+                            Some("order"),
+                            Some(order_id),
+                            Some(&format!(
+                                "bill {} {} -> {} yen",
+                                input.kind, input.value, resolved_discount
+                            )),
+                        )
+                        .await;
+                    }
+                }
                 Redirect::to(&home_href(
                     "takeout",
                     None,
@@ -609,6 +853,7 @@ pub async fn place(
                 &staff_message(&message),
                 typed_name,
                 typed_phone,
+                Some(draft_id),
             ))
             .into_response(),
             Err(e) => super::server_error("counter entry placement failed", &e),
@@ -683,6 +928,8 @@ pub struct LineForm {
     pub mode: String,
     /// The dine-in table (dine-in mode).
     pub table_id: Option<i64>,
+    /// The takeout working draft.
+    pub draft_id: Option<i64>,
     /// The cart line to change.
     pub line_id: i64,
     /// The new quantity (0 removes the line).
@@ -711,30 +958,31 @@ pub async fn update_line(
     } else {
         "dine_in"
     };
-    let (owner, session) = match resolve_owner(&pool, staff.id, mode, form.table_id).await {
-        Ok(Some(pair)) => pair,
-        Ok(None) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some("Choose a table first."),
-                None,
-                None,
-            ))
-            .into_response();
-        }
-        Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
-        }
-        Err(e) => return super::server_error("register session load failed", &e),
-    };
+    let (owner, session, draft_id) =
+        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
+            Ok(Some(pair)) => pair,
+            Ok(None) => {
+                return Redirect::to(&home_href(
+                    mode,
+                    None,
+                    Some("Choose a table first."),
+                    None,
+                    None,
+                ))
+                .into_response();
+            }
+            Err(AppError::Conflict(message)) => {
+                return Redirect::to(&home_href(
+                    mode,
+                    None,
+                    Some(&staff_message(&message)),
+                    None,
+                    None,
+                ))
+                .into_response();
+            }
+            Err(e) => return super::server_error("register session load failed", &e),
+        };
     if let Some(session) = &session
         && session.status != "open"
     {
@@ -748,13 +996,249 @@ pub async fn update_line(
         .into_response();
     }
     match cart_repository::set_quantity(&pool, &owner, form.line_id, form.quantity).await {
-        Ok(()) => Redirect::to(&home_href(mode, form.table_id, None, None, None)).into_response(),
+        Ok(()) => {
+            Redirect::to(&home_href_d(mode, form.table_id, draft_id, None, None, None))
+                .into_response()
+        }
         Err(e) => super::server_error("register line update failed", &e),
     }
 }
 
+/// The line discount form (design section 3.2): one cart
+/// line's discount kind and entered value; an empty kind
+/// clears the discount.
+#[derive(Debug, Deserialize)]
+pub struct LineDiscountForm {
+    /// "dine_in" or "takeout".
+    pub mode: String,
+    /// The dine-in table (dine-in mode).
+    pub table_id: Option<i64>,
+    /// The takeout working draft.
+    pub draft_id: Option<i64>,
+    /// The cart line to discount.
+    pub line_id: i64,
+    /// 'yen', 'percent', or empty to clear.
+    pub discount_kind: Option<String>,
+    /// The entered value (yen or whole percent).
+    pub discount_value: Option<i64>,
+}
+
+/// POST /admin/counter-entry/line-discount — sets or
+/// clears one working cart line's item discount. The
+/// resolved yen is computed from the line's current
+/// gross here (design section 3.3) and stored with the
+/// entered form; the audit row carries both.
+pub async fn line_discount(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<LineDiscountForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let mode = if form.mode == "takeout" {
+        "takeout"
+    } else {
+        "dine_in"
+    };
+    let (owner, session, draft_id) =
+        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
+            Ok(Some(pair)) => pair,
+            Ok(None) => {
+                return Redirect::to(&home_href(
+                    mode,
+                    None,
+                    Some("Choose a table first."),
+                    None,
+                    None,
+                ))
+                .into_response();
+            }
+            Err(AppError::Conflict(message)) => {
+                return Redirect::to(&home_href(
+                    mode,
+                    None,
+                    Some(&staff_message(&message)),
+                    None,
+                    None,
+                ))
+                .into_response();
+            }
+            Err(e) => return super::server_error("register session load failed", &e),
+        };
+    if let Some(session) = &session
+        && session.status != "open"
+    {
+        return Redirect::to(&home_href(
+            mode,
+            form.table_id,
+            Some(&staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE)),
+            None,
+            None,
+        ))
+        .into_response();
+    }
+    let lines = match cart_repository::list_lines(&pool, &owner).await {
+        Ok(lines) => lines,
+        Err(e) => return super::server_error("register cart load failed", &e),
+    };
+    let Some(line) = lines.iter().find(|line| line.line.id == form.line_id) else {
+        return Redirect::to(&home_href_d(
+            mode,
+            form.table_id,
+            draft_id,
+            Some("That line is no longer in the cart."),
+            None,
+            None,
+        ))
+        .into_response();
+    };
+    let kind = form
+        .discount_kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty());
+    let (kind, value, resolved) = match kind {
+        None => (None, None, 0),
+        Some("yen") => {
+            let Some(value) = form.discount_value.filter(|value| *value > 0) else {
+                return Redirect::to(&home_href_d(
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    Some("Enter a yen discount over 0."),
+                    None,
+                    None,
+                ))
+                .into_response();
+            };
+            (
+                Some("yen"),
+                Some(value),
+                value.min(line.gross_line_total_yen()),
+            )
+        }
+        Some("percent") => {
+            let Some(value) = form
+                .discount_value
+                .filter(|value| (1..=100).contains(value))
+            else {
+                return Redirect::to(&home_href_d(
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    Some("Enter a percent discount between 1 and 100."),
+                    None,
+                    None,
+                ))
+                .into_response();
+            };
+            (
+                Some("percent"),
+                Some(value),
+                line.gross_line_total_yen() * value / 100,
+            )
+        }
+        Some(_) => {
+            return Redirect::to(&home_href_d(
+                mode,
+                form.table_id,
+                draft_id,
+                Some("Unknown discount kind."),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+    };
+    match cart_repository::set_line_discount(&pool, &owner, form.line_id, kind, value, resolved)
+        .await
+    {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "order.discount",
+                Some("cart_line"),
+                Some(form.line_id),
+                Some(&match (kind, value) {
+                    (Some(kind), Some(value)) => {
+                        format!("line {kind} {value} -> {resolved} yen")
+                    }
+                    _ => "line discount cleared".to_string(),
+                }),
+            )
+            .await;
+            Redirect::to(&home_href_d(mode, form.table_id, draft_id, None, None, None))
+                .into_response()
+        }
+        Err(e) => super::server_error("register line discount failed", &e),
+    }
+}
+
+/// The hold form (design section 1.2).
+#[derive(Debug, Deserialize)]
+pub struct HoldForm {
+    /// The takeout working draft to hold.
+    pub draft_id: Option<i64>,
+    /// The optional memo saved on the held draft.
+    pub label: Option<String>,
+}
+
+/// POST /admin/counter-entry/hold — holds the working
+/// takeout draft and returns to a fresh empty draft.
+/// The lines already hang off the draft row, so holding
+/// moves nothing; an empty draft is a no-op.
+pub async fn hold(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<HoldForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let draft_id = match resolve_takeout_draft(&pool, staff.id, form.draft_id).await {
+        Ok(id) => id,
+        Err(e) => return super::server_error("register draft load failed", &e),
+    };
+    let lines = match cart_repository::list_lines(&pool, &CartOwner::Draft(draft_id)).await {
+        Ok(lines) => lines,
+        Err(e) => return super::server_error("register cart load failed", &e),
+    };
+    if lines.is_empty() {
+        return Redirect::to(&home_href_d("takeout", None, Some(draft_id), None, None, None))
+            .into_response();
+    }
+    let label = form
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|label| !label.is_empty());
+    if let Err(e) = cart_repository::set_draft_label(&pool, draft_id, label).await {
+        return super::server_error("register hold failed", &e);
+    }
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "counter_entry.hold",
+        Some("register_draft"),
+        Some(draft_id),
+        label,
+    )
+    .await;
+    match cart_repository::create_draft(&pool, staff.id).await {
+        Ok(fresh) => {
+            Redirect::to(&home_href_d("takeout", None, Some(fresh), None, None, None))
+                .into_response()
+        }
+        Err(e) => super::server_error("register draft create failed", &e),
+    }
+}
+
 /// POST /admin/counter-entry/discard — empties the
-/// working cart without placing anything.
+/// working cart without placing anything. In takeout
+/// mode the draft row itself is deleted (design section
+/// 1.2) and the register returns to a fresh draft.
 pub async fn discard(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
@@ -768,23 +1252,24 @@ pub async fn discard(
     } else {
         "dine_in"
     };
-    let (owner, session) = match resolve_owner(&pool, staff.id, mode, form.table_id).await {
-        Ok(Some(pair)) => pair,
-        Ok(None) => {
-            return Redirect::to(&home_href(mode, None, None, None, None)).into_response();
-        }
-        Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
-        }
-        Err(e) => return super::server_error("register session load failed", &e),
-    };
+    let (owner, session, draft_id) =
+        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
+            Ok(Some(pair)) => pair,
+            Ok(None) => {
+                return Redirect::to(&home_href(mode, None, None, None, None)).into_response();
+            }
+            Err(AppError::Conflict(message)) => {
+                return Redirect::to(&home_href(
+                    mode,
+                    None,
+                    Some(&staff_message(&message)),
+                    None,
+                    None,
+                ))
+                .into_response();
+            }
+            Err(e) => return super::server_error("register session load failed", &e),
+        };
     // A frozen session's cart is shared with the
     // customer's phone (CR-23): discarding it from the
     // register would empty the cart behind a bill that
@@ -802,6 +1287,16 @@ pub async fn discard(
             None,
         ))
         .into_response();
+    }
+    if mode == "takeout" {
+        if let Some(draft_id) = draft_id {
+            return match cart_repository::delete_draft(&pool, draft_id).await {
+                Ok(()) => {
+                    Redirect::to(&home_href("takeout", None, None, None, None)).into_response()
+                }
+                Err(e) => super::server_error("register discard failed", &e),
+            };
+        }
     }
     match cart_repository::clear(&pool, &owner).await {
         Ok(()) => Redirect::to(&home_href(mode, form.table_id, None, None, None)).into_response(),
