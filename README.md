@@ -21,17 +21,16 @@ The database is the docker-compose PostgreSQL (db name
 
 ## Status
 
-Sessions 0-5 are built and verified (uncommitted, pending
-review): foundation and staff auth (0-1), dine-in QR table
-ordering with options and a shared table cart (2), ESC/POS
-printing with a supervised worker (3), takeout with daily
-pickup numbers (4), and billing with KOMOJU test-mode
-payments - bill freeze, split payments, counter fallback,
-receipts, takeout prepay, the webhook receiver (5). The
-staff surface is at /admin; the first account is created at
-boot from the STAFF_EMAIL / STAFF_PASSWORD pair in .env (only
-while no staff account exists, minimum 12 characters). The
-full plan and per-session verification notes are in
-docs/RESTAURANT_ORDER_SPEC.md. What was brought in from
-agentic-commerce, and what was deliberately left behind, is
-recorded in docs/BRING_IN_INVENTORY.md.
+The full system is built: dine-in QR table ordering with a shared
+table bill, takeout with daily pickup numbers, and a staff register
+in the style of a modern POS - counter order entry with hold/recall,
+billing with split KOMOJU payments plus cash/card at the counter,
+item and bill discounts, voids and refunds, register cash
+management, day closing with cash reconciliation, and sales
+reports. The staff UI runs on desktop and smartphone layouts.
+Printing targets ESC/POS, StarPRNT and CloudPRNT
+(Star mC-Print3) printers. The staff surface is at /admin; the
+first account is created at boot from the STAFF_EMAIL /
+STAFF_PASSWORD pair in .env (only while no staff account exists,
+minimum 12 characters). The full specification is in
+docs/RESTAURANT_ORDER_SPEC.md.

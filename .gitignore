@@ -3,3 +3,10 @@
 logs/
 views/assets/images/uploads/
 tools/
+
+.env.*
+!.env.example
+*.mp4
+*.pem
+*.key
+backups/
