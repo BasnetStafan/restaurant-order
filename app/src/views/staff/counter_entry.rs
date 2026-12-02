@@ -18,6 +18,11 @@ pub struct RegisterItem {
     pub price_text: String,
     /// Sold-out items show but cannot be added.
     pub sold_out: bool,
+    /// Whether the item carries option groups: a tile
+    /// tap on an option item opens its page, while a
+    /// plain item adds instantly (the reference
+    /// register's own split).
+    pub has_options: bool,
 }
 
 /// One menu category with its orderable items.
@@ -174,6 +179,10 @@ pub struct CounterEntryTemplate {
     /// The held receipts strip (takeout mode): every open
     /// draft, shared across staff.
     pub held_drafts: Vec<HeldDraft>,
+    /// The slip's tax context for new lines, chosen with
+    /// the slip-panel selector ("eat_in" / "takeout");
+    /// None keeps every new line at its registered rate.
+    pub tax_context: Option<String>,
 }
 
 /// The held-receipts list page
@@ -262,6 +271,9 @@ pub struct CounterEntryItemTemplate {
     /// A refusal to show (e.g. the session froze between
     /// the menu and this page).
     pub message: Option<String>,
+    /// The register's tax context for new lines, carried
+    /// through so an add can stamp a brand-new line.
+    pub tax_context: Option<String>,
     /// The URL back to the register with its context.
     pub back_href: String,
 }

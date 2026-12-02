@@ -16,6 +16,7 @@
   <input type="hidden" name="mode" value="{{ mode }}">
   {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
   {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+  {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
   {% for group in option_groups %}
   <fieldset class="option-group">
     <legend>{{ group.name }}</legend>

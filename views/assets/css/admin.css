@@ -3515,3 +3515,67 @@ a.home-tile:hover {
     font-size: 0.88rem;
     line-height: 1.45;
 }
+.pos-context-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+.pos-context-label {
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: var(--muted-strong);
+}
+.pos-context-row .pos-seg {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+}
+.pos-context-reset {
+    color: var(--pos-accent-dark);
+    font-weight: 700;
+    font-size: 0.88rem;
+}
+.pos-tile-form {
+    padding: 0;
+    margin: 0;
+}
+.pos-tile-form:hover {
+    border-color: var(--pos-accent);
+    box-shadow: var(--shadow-sm);
+}
+.pos-tile-add {
+    flex: 1;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    border-radius: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 14px;
+    width: 100%;
+}
+.pos-list-add-form {
+    margin: 0;
+}
+@media (max-width: 640px) {
+    .home-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+    .home-tile {
+        min-height: 112px;
+        padding: 14px;
+    }
+    .home-tile-primary {
+        grid-column: span 2;
+    }
+    .home-tile-desc {
+        font-size: 0.8rem;
+    }
+}

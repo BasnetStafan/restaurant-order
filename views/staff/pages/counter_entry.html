@@ -42,10 +42,18 @@
   <span class="pos-header-meta">In charge: {{ staff_name }}{% if is_takeout %} · <a href="/admin/counter-entry/drafts">Receipts ({{ receipts_count }})</a>{% endif %}</span>
 </div>
 <div class="pos-layout">
-  <section class="register-cart pos-slip" id="current-order" tabindex="-1" aria-label="Current order">
+  <section class="pos-slip" id="current-order" tabindex="-1" aria-label="Current order">
     <div class="pos-slip-tabs" role="tablist">
       <button type="button" class="pos-slip-tab" data-slip-tab="info" role="tab">Receipt info</button>
       <button type="button" class="pos-slip-tab is-active" data-slip-tab="list" role="tab">Order list</button>
+    </div>
+    <div class="pos-context-row">
+      <span class="pos-context-label">Tax for new lines</span>
+      <span class="pos-segmented" role="group" aria-label="Tax context for new lines">
+        <a class="pos-seg{% if tax_context.as_deref() == Some("eat_in") %} is-active{% endif %}" href="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}&tax_context=eat_in">Eat-in</a>
+        <a class="pos-seg{% if tax_context.as_deref() == Some("takeout") %} is-active{% endif %}" href="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}&tax_context=takeout">Takeout</a>
+      </span>
+      {% if tax_context.is_some() %}<a class="pos-context-reset" href="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}">As registered</a>{% endif %}
     </div>
     <div class="pos-slip-panel" data-slip-panel="info" hidden>
       <dl class="pos-info">
@@ -72,6 +80,7 @@
         <input type="hidden" name="mode" value="{{ mode }}">
         {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
         {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+        {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
       </form>
       {% endif %}
       {% if cart_empty %}
@@ -97,6 +106,7 @@
               <input type="hidden" name="mode" value="{{ mode }}">
               {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
               {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
               <input type="hidden" name="line_id" value="{{ line.id }}">
               <input type="number" name="quantity" value="{{ line.quantity }}" min="0" max="20" aria-label="Quantity">
               <span class="pos-line-times" aria-hidden="true">×</span>
@@ -107,6 +117,7 @@
               <input type="hidden" name="mode" value="{{ mode }}">
               {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
               {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
               <input type="hidden" name="line_id" value="{{ line.id }}">
               <input type="hidden" name="quantity" value="0">
               <button type="submit" class="pos-text-button">Remove</button>
@@ -123,6 +134,7 @@
               <input type="hidden" name="mode" value="{{ mode }}">
               {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
               {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
               <input type="hidden" name="line_id" value="{{ line.id }}">
               <span class="pos-segmented" role="group" aria-label="Eat-in or takeout">
                 <button type="submit" name="tax_kind" value="eat_in" class="pos-seg{% if line.tax_kind == "eat_in" %} is-active{% endif %}">Eat-in</button>
@@ -139,6 +151,7 @@
               <input type="hidden" name="mode" value="{{ mode }}">
               {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
               {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
               <input type="hidden" name="line_id" value="{{ line.id }}">
               <select name="discount_kind" aria-label="Discount kind">
                 <option value="">No discount</option>
@@ -229,6 +242,7 @@
         <input type="hidden" name="mode" value="{{ mode }}">
         {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
         {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+        {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
         <label>Name <input type="text" name="name" maxlength="50" required></label>
         <label>Price (incl. tax) <input type="number" name="price_yen" min="1" max="999999" required></label>
         <label>Tax rate
@@ -249,8 +263,17 @@
           {% for item in category.items %}
           {% if item.sold_out %}
           <span class="register-tile pos-tile is-soldout" data-name="{{ item.name }}"><span class="register-tile-name">{{ item.name }}</span><span class="register-tile-badge">Sold out</span></span>
+          {% else if item.has_options %}
+          <a class="register-tile pos-tile" data-name="{{ item.name }}" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}"><span class="register-tile-name">{{ item.name }}</span></a>
           {% else %}
-          <a class="register-tile pos-tile" data-name="{{ item.name }}" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}"><span class="register-tile-name">{{ item.name }}</span><span class="pos-tile-price">{{ item.price_text }}</span></a>
+          <form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="register-tile pos-tile pos-tile-form" data-name="{{ item.name }}">
+            <input type="hidden" name="mode" value="{{ mode }}">
+            {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+            {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+            {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
+            <input type="hidden" name="quantity" value="1">
+            <button type="submit" class="pos-tile-add"><span class="register-tile-name">{{ item.name }}</span></button>
+          </form>
           {% endif %}
           {% endfor %}
         </div>
@@ -265,7 +288,7 @@
         <div class="pos-list-row" data-name="{{ item.name }}">
           <span class="pos-list-name">{{ item.name }}</span>
           <span class="pos-list-price">{{ item.price_text }}</span>
-          {% if item.sold_out %}<span class="register-tile-badge">Sold out</span>{% else %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}">Add</a>{% endif %}
+          {% if item.sold_out %}<span class="register-tile-badge">Sold out</span>{% else if item.has_options %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}">Add</a>{% else %}<form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="pos-list-add-form"><input type="hidden" name="mode" value="{{ mode }}">{% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}{% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}{% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}<input type="hidden" name="quantity" value="1"><button type="submit" class="secondary-button">Add</button></form>{% endif %}
         </div>
         {% endfor %}
       </div>

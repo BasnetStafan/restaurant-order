@@ -134,6 +134,10 @@ pub struct ContextQuery {
     /// The takeout customer's stated phone number,
     /// carried back the same way.
     pub phone: Option<String>,
+    /// The slip's tax context for new lines, chosen with
+    /// the slip-panel selector ("eat_in" / "takeout");
+    /// absent keeps new lines at their registered rate.
+    pub tax_context: Option<String>,
 }
 
 /// Resolves a register table ID to a table the
@@ -236,6 +240,11 @@ async fn resolve_owner(
 async fn register_menu(pool: &PgPool) -> Result<Vec<RegisterCategory>, AppError> {
     let categories = menu_repository::list_categories(pool).await?;
     let items = menu_repository::list_active_items(pool).await?;
+    let with_options: std::collections::HashSet<i64> =
+        options_repository::item_ids_with_options(pool)
+            .await?
+            .into_iter()
+            .collect();
     let mut grouped: Vec<RegisterCategory> = Vec::new();
     for category in categories.iter().filter(|c| c.is_active) {
         let rows: Vec<RegisterItem> = items
@@ -246,6 +255,7 @@ async fn register_menu(pool: &PgPool) -> Result<Vec<RegisterCategory>, AppError>
                 name: item.name.clone(),
                 price_text: display_price(item.price_yen),
                 sold_out: item.is_sold_out,
+                has_options: with_options.contains(&item.id),
             })
             .collect();
         if !rows.is_empty() {
@@ -362,6 +372,7 @@ pub async fn home(
     } else {
         Vec::new()
     };
+    let tax_context = valid_tax_context(query.tax_context.as_deref());
     let (item_count, total) = ordering_service::cart_totals(&lines);
     let receipts_count = held_drafts.len();
     let draft_label_text = held_drafts
@@ -482,6 +493,7 @@ pub async fn home(
         phone_value: query.phone.clone().unwrap_or_default(),
         draft_id,
         held_drafts,
+        tax_context: tax_context.map(str::to_string),
     })
 }
 
@@ -564,6 +576,26 @@ fn takeout_retry_href(msg: &str, name: &str, phone: &str, draft_id: Option<i64>)
     )
 }
 
+/// A submitted tax context, validated: only the two
+/// kinds exist; anything else is no context at all.
+fn valid_tax_context(value: Option<&str>) -> Option<&str> {
+    match value {
+        Some("eat_in") => Some("eat_in"),
+        Some("takeout") => Some("takeout"),
+        _ => None,
+    }
+}
+
+/// Appends the slip's tax context to a register URL:
+/// the context rides the query string like the mode,
+/// the table and the draft do.
+fn with_tax_context(mut href: String, tax_context: Option<&str>) -> String {
+    if let Some(context) = tax_context {
+        href.push_str(&format!("&tax_context={context}"));
+    }
+    href
+}
+
 /// GET /admin/counter-entry/item/{id} — one item's
 /// options, quantity and note, mirroring the customer's
 /// item page.
@@ -586,6 +618,7 @@ pub async fn item_page(
         Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("register item load failed", &e),
     };
+    let tax_context = valid_tax_context(query.tax_context.as_deref());
     let groups = match options_repository::list_for_item(&pool, item_id, true).await {
         Ok(groups) => groups,
         Err(e) => return super::server_error("register options load failed", &e),
@@ -629,7 +662,11 @@ pub async fn item_page(
             })
             .collect(),
         message: query.msg.clone(),
-        back_href: home_href_d(mode, query.table_id, query.draft_id, None, None, None),
+        tax_context: tax_context.map(str::to_string),
+        back_href: with_tax_context(
+            home_href_d(mode, query.table_id, query.draft_id, None, None, None),
+            tax_context,
+        ),
     })
 }
 
@@ -652,6 +689,7 @@ pub async fn add(
     };
     let table_id: Option<i64> = form.get("table_id").and_then(|value| value.parse().ok());
     let draft_param: Option<i64> = form.get("draft_id").and_then(|value| value.parse().ok());
+    let tax_context = valid_tax_context(form.get("tax_context").map(String::as_str));
     let (owner, _session, draft_id) =
         match resolve_owner(&pool, staff.id, mode, table_id, draft_param).await {
             Ok(Some(pair)) => pair,
@@ -690,6 +728,29 @@ pub async fn add(
         .filter_map(|(_, value)| value.parse().ok())
         .collect();
     let note = form.get("note").map(String::as_str);
+    // The slip's tax context: when the cashier has
+    // explicitly switched the slip's context, a line
+    // this add CREATES is stamped with it (below). The
+    // pre-add line set is what tells creation from
+    // merger — a merge into an existing line (the
+    // phone's, or one added before the switch) is
+    // never re-rated (the CE-10 rule). Without a
+    // context, no snapshot is taken and nothing is
+    // stamped, exactly as the register has behaved
+    // since W0.
+    let mut pre_line_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    let mut stamp_armed = false;
+    if tax_context.is_some() {
+        match cart_repository::list_lines(&pool, &owner).await {
+            Ok(lines) => {
+                pre_line_ids = lines.iter().map(|line| line.line.id).collect();
+                stamp_armed = true;
+            }
+            Err(_) => {
+                stamp_armed = false;
+            }
+        }
+    }
     match ordering_service::add_to_cart(&pool, &owner, item_id, quantity, note, &chosen).await {
         Ok(()) => {
             // The add either merged into the line carrying
@@ -721,28 +782,60 @@ pub async fn add(
                         })
                         .map(|line| line.line.id)
                 });
-            // The line's tax toggle is NOT stamped here:
-            // an add leaves tax_kind as it was (NULL on a
-            // fresh line = the item's registered rate, the
-            // same figure the customer's phone cart shows).
-            // Stamping the mode's kind on every touch
-            // silently re-rated lines the phone created
-            // when a register add merged into them; the
-            // toggle is a deliberate per-line staff action
-            // (line_tax_kind below), never a side effect.
-            let mut href = home_href_d(mode, table_id, draft_id, None, None, None);
+            // The line's tax toggle is stamped ONLY from
+            // an explicit slip context, and only on the
+            // line this add created: an add without a
+            // context leaves tax_kind as it was (NULL on
+            // a fresh line = the item's registered rate,
+            // the same figure the customer's phone cart
+            // shows), and a merge into an existing line
+            // never re-rates it (CE-10). The per-line
+            // toggle (line_tax_kind below) stays the
+            // deliberate way to move one line.
+            if stamp_armed
+                && let Some(line_id) = added_line
+                && !pre_line_ids.contains(&line_id)
+            {
+                match cart_repository::set_line_tax_kind(&pool, &owner, line_id, tax_context).await
+                {
+                    Ok(()) => {
+                        super::audit(
+                            &pool,
+                            Some(staff.id),
+                            "order.tax_kind",
+                            Some("cart_line"),
+                            Some(line_id),
+                            Some(&format!(
+                                "line tax kind -> {} (slip context)",
+                                tax_context.unwrap_or_default()
+                            )),
+                        )
+                        .await;
+                    }
+                    Err(e) => {
+                        return super::server_error("register add tax context failed", &e);
+                    }
+                }
+            }
+            let mut href = with_tax_context(
+                home_href_d(mode, table_id, draft_id, None, None, None),
+                tax_context,
+            );
             if let Some(line_id) = added_line {
                 href.push_str(&format!("&added={line_id}#current-order"));
             }
             Redirect::to(&href).into_response()
         }
-        Err(AppError::Conflict(message)) => Redirect::to(&home_href_d(
-            mode,
-            table_id,
-            draft_id,
-            Some(&staff_message(&message)),
-            None,
-            None,
+        Err(AppError::Conflict(message)) => Redirect::to(&with_tax_context(
+            home_href_d(
+                mode,
+                table_id,
+                draft_id,
+                Some(&staff_message(&message)),
+                None,
+                None,
+            ),
+            tax_context,
         ))
         .into_response(),
         Err(e) => super::server_error("register add failed", &e),
@@ -984,6 +1077,9 @@ pub struct LineForm {
     pub line_id: i64,
     /// The new quantity (0 removes the line).
     pub quantity: i32,
+    /// The slip's tax context for new lines, carried so
+    /// the return to the register keeps it.
+    pub tax_context: Option<String>,
 }
 
 /// POST /admin/counter-entry/line — changes one working
@@ -1046,13 +1142,9 @@ pub async fn update_line(
         .into_response();
     }
     match cart_repository::set_quantity(&pool, &owner, form.line_id, form.quantity).await {
-        Ok(()) => Redirect::to(&home_href_d(
-            mode,
-            form.table_id,
-            draft_id,
-            None,
-            None,
-            None,
+        Ok(()) => Redirect::to(&with_tax_context(
+            home_href_d(mode, form.table_id, draft_id, None, None, None),
+            valid_tax_context(form.tax_context.as_deref()),
         ))
         .into_response(),
         Err(e) => super::server_error("register line update failed", &e),
@@ -1076,6 +1168,9 @@ pub struct LineDiscountForm {
     pub discount_kind: Option<String>,
     /// The entered value (yen or whole percent).
     pub discount_value: Option<i64>,
+    /// The slip's tax context for new lines, carried so
+    /// the return to the register keeps it.
+    pub tax_context: Option<String>,
 }
 
 /// POST /admin/counter-entry/line-discount — sets or
@@ -1224,13 +1319,9 @@ pub async fn line_discount(
                 }),
             )
             .await;
-            Redirect::to(&home_href_d(
-                mode,
-                form.table_id,
-                draft_id,
-                None,
-                None,
-                None,
+            Redirect::to(&with_tax_context(
+                home_href_d(mode, form.table_id, draft_id, None, None, None),
+                valid_tax_context(form.tax_context.as_deref()),
             ))
             .into_response()
         }
@@ -1383,6 +1474,9 @@ pub struct LineTaxKindForm {
     pub line_id: i64,
     /// 'eat_in' or 'takeout'.
     pub tax_kind: String,
+    /// The slip's tax context for new lines, carried so
+    /// the return to the register keeps it.
+    pub tax_context: Option<String>,
 }
 
 /// POST /admin/counter-entry/line-tax-kind -- flips one
@@ -1466,13 +1560,9 @@ pub async fn line_tax_kind(
                 Some(&format!("line tax kind -> {}", form.tax_kind)),
             )
             .await;
-            Redirect::to(&home_href_d(
-                mode,
-                form.table_id,
-                draft_id,
-                None,
-                None,
-                None,
+            Redirect::to(&with_tax_context(
+                home_href_d(mode, form.table_id, draft_id, None, None, None),
+                valid_tax_context(form.tax_context.as_deref()),
             ))
             .into_response()
         }
@@ -1499,6 +1589,9 @@ pub struct CustomItemForm {
     pub tax_rate: Option<i32>,
     /// How many (1-20, the shared line cap).
     pub quantity: Option<i32>,
+    /// The slip's tax context for new lines, carried so
+    /// the return to the register keeps it.
+    pub tax_context: Option<String>,
 }
 
 /// POST /admin/counter-entry/custom -- adds one custom
@@ -1604,7 +1697,10 @@ pub async fn custom_item(
                 )),
             )
             .await;
-            let mut href = home_href_d(mode, form.table_id, draft_id, None, None, None);
+            let mut href = with_tax_context(
+                home_href_d(mode, form.table_id, draft_id, None, None, None),
+                valid_tax_context(form.tax_context.as_deref()),
+            );
             href.push_str(&format!("&added={line_id}#current-order"));
             Redirect::to(&href).into_response()
         }
@@ -1633,6 +1729,7 @@ pub async fn delete_selected(
     };
     let table_id: Option<i64> = form.get("table_id").and_then(|value| value.parse().ok());
     let draft_param: Option<i64> = form.get("draft_id").and_then(|value| value.parse().ok());
+    let tax_context = valid_tax_context(form.get("tax_context").map(String::as_str));
     let (owner, session, draft_id) =
         match resolve_owner(&pool, staff.id, mode, table_id, draft_param).await {
             Ok(Some(pair)) => pair,
@@ -1676,9 +1773,11 @@ pub async fn delete_selected(
         .filter_map(|suffix| suffix.parse().ok())
         .collect();
     match cart_repository::delete_lines(&pool, &owner, &line_ids).await {
-        Ok(()) => {
-            Redirect::to(&home_href_d(mode, table_id, draft_id, None, None, None)).into_response()
-        }
+        Ok(()) => Redirect::to(&with_tax_context(
+            home_href_d(mode, table_id, draft_id, None, None, None),
+            tax_context,
+        ))
+        .into_response(),
         Err(e) => super::server_error("register delete selected failed", &e),
     }
 }
