@@ -162,40 +162,12 @@ async fn form_error_page(
     form: &PrinterSettingsForm,
     errors: Vec<FieldError>,
 ) -> Response {
-    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
-    page(
-        staff,
-        headers,
-        effective,
-        station_view_echo(
-            "Kitchen printer",
-            "kitchen",
-            &form.kitchen,
-            &form.kitchen_cloudprnt_username,
-            &effective.kitchen,
-        ),
-        station_view_echo(
-            "Counter printer",
-            "counter",
-            &form.counter,
-            &form.counter_cloudprnt_username,
-            &effective.counter,
-        ),
-        form.cloudprnt_username.clone(),
-        false,
-        errors,
-        fresh_ticket(pool, branch_id, session).await,
-        None,
-        branch_id,
-        branches,
-        crate::session::staff_text(session).await,
-    )
+    render(build_form_error(pool, staff, session, headers, effective, form, errors).await)
 }
 
-/// S3-05 coherence: a station user name with no
-/// credential anywhere (none typed, none stored) leaves
-/// the pair incomplete and the station silently on the
-/// shared login — refused here, where the operator can
+/// The CloudPRNT server URL for the printers' own web
+/// pages, derived from this request: the forwarded
+/// scheme when a proxy set one, else http; the Host
 /// see why, instead of saving a half pair.
 fn station_pair_errors(
     form: &PrinterSettingsForm,
@@ -303,28 +275,12 @@ async fn stale_page(
     session: &Session,
     headers: &HeaderMap,
 ) -> Response {
-    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
-    let effective = printer_settings::load_effective(pool, branch_id).await;
-    page(
-        staff,
-        headers,
-        &effective,
-        station_view("Kitchen printer", "kitchen", &effective.kitchen),
-        station_view("Counter printer", "counter", &effective.counter),
-        effective.cloudprnt_username.clone().unwrap_or_default(),
-        false,
-        Vec::new(),
-        fresh_ticket(pool, branch_id, session).await,
-        Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
-        branch_id,
-        branches,
-        crate::session::staff_text(session).await,
-    )
+    render(build_stale(pool, staff, session, headers).await)
 }
 
 /// Builds the page.
 #[allow(clippy::too_many_arguments)]
-fn page(
+fn build_page(
     staff: &crate::models::staff::StaffIdentity,
     headers: &HeaderMap,
     effective: &EffectivePrinters,
@@ -338,8 +294,8 @@ fn page(
     branch_id: i64,
     branches: Vec<crate::models::branch::BranchOption>,
     text: crate::staff_text::StaffText,
-) -> Response {
-    render(PrintersTemplate {
+) -> PrintersTemplate {
+    PrintersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
         staff_name: staff.display_name.clone(),
@@ -365,7 +321,146 @@ fn page(
         cloudprnt_url: cloudprnt_url(headers),
         form_ticket,
         stale_message,
-    })
+    }
+}
+
+
+/// Renders the page.
+#[allow(clippy::too_many_arguments)]
+fn page(
+    staff: &crate::models::staff::StaffIdentity,
+    headers: &HeaderMap,
+    effective: &EffectivePrinters,
+    kitchen: StationSettingsView,
+    counter: StationSettingsView,
+    username: String,
+    saved: bool,
+    errors: Vec<FieldError>,
+    form_ticket: String,
+    stale_message: Option<String>,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    text: crate::staff_text::StaffText,
+) -> Response {
+    render(build_page(
+        staff,
+        headers,
+        effective,
+        kitchen,
+        counter,
+        username,
+        saved,
+        errors,
+        form_ticket,
+        stale_message,
+        branch_id,
+        branches,
+        text,
+    ))
+}
+
+/// The HX answer for a settings save: the rebuilt form
+/// region.
+fn printers_form_answer(template: &PrintersTemplate) -> Response {
+    super::fragment_response(super::fragment(
+        crate::views::staff::printers::PrintersFormTemplate::from_page(template),
+    ))
+}
+
+/// Builds the stale save's landing as a template (the
+/// current stored values, the shared explanation, a
+/// fresh ticket).
+async fn build_stale(
+    pool: &PgPool,
+    staff: &crate::models::staff::StaffIdentity,
+    session: &Session,
+    headers: &HeaderMap,
+) -> PrintersTemplate {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let effective = printer_settings::load_effective(pool, branch_id).await;
+    build_page(
+        staff,
+        headers,
+        &effective,
+        station_view("Kitchen printer", "kitchen", &effective.kitchen),
+        station_view("Counter printer", "counter", &effective.counter),
+        effective.cloudprnt_username.clone().unwrap_or_default(),
+        false,
+        Vec::new(),
+        fresh_ticket(pool, branch_id, session).await,
+        Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
+    )
+}
+
+/// Builds the saved landing as a template (the setup
+/// page's build with the saved flag set).
+async fn build_saved(
+    pool: &PgPool,
+    staff: &crate::models::staff::StaffIdentity,
+    session: &Session,
+    headers: &HeaderMap,
+) -> PrintersTemplate {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let effective = printer_settings::load_effective(pool, branch_id).await;
+    build_page(
+        staff,
+        headers,
+        &effective,
+        station_view("Kitchen printer", "kitchen", &effective.kitchen),
+        station_view("Counter printer", "counter", &effective.counter),
+        effective.cloudprnt_username.clone().unwrap_or_default(),
+        true,
+        Vec::new(),
+        fresh_ticket(pool, branch_id, session).await,
+        None,
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
+    )
+}
+
+/// Builds the validation-refusal landing as a template
+/// (the submitted values echoed, the errors listed).
+async fn build_form_error(
+    pool: &PgPool,
+    staff: &crate::models::staff::StaffIdentity,
+    session: &Session,
+    headers: &HeaderMap,
+    effective: &EffectivePrinters,
+    form: &PrinterSettingsForm,
+    errors: Vec<FieldError>,
+) -> PrintersTemplate {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    build_page(
+        staff,
+        headers,
+        effective,
+        station_view_echo(
+            "Kitchen printer",
+            "kitchen",
+            &form.kitchen,
+            &form.kitchen_cloudprnt_username,
+            &effective.kitchen,
+        ),
+        station_view_echo(
+            "Counter printer",
+            "counter",
+            &form.counter,
+            &form.counter_cloudprnt_username,
+            &effective.counter,
+        ),
+        form.cloudprnt_username.clone(),
+        false,
+        errors,
+        fresh_ticket(pool, branch_id, session).await,
+        None,
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
+    )
 }
 
 /// The saved flag on the redirect target.
@@ -475,9 +570,13 @@ pub async fn save(
     }
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
+    let hx = super::is_hx(&headers);
     let Some(expected) =
         form_ticket_service::consume(&session, PRINTERS_SCOPE, &form.form_ticket).await
     else {
+        if hx {
+            return printers_form_answer(&build_stale(&pool, &staff, &session, &headers).await);
+        }
         return stale_page(&pool, &staff, &session, &headers).await;
     };
     let settings_form = PrinterSettingsForm {
@@ -508,6 +607,20 @@ pub async fn save(
         Ok(values) => {
             let pair_errors = station_pair_errors(&settings_form, &values, &effective);
             if !pair_errors.is_empty() {
+                if hx {
+                    return printers_form_answer(
+                        &build_form_error(
+                            &pool,
+                            &staff,
+                            &session,
+                            &headers,
+                            &effective,
+                            &settings_form,
+                            pair_errors,
+                        )
+                        .await,
+                    );
+                }
                 return form_error_page(
                     &pool,
                     &staff,
@@ -522,6 +635,20 @@ pub async fn save(
             values
         }
         Err(errors) => {
+            if hx {
+                return printers_form_answer(
+                    &build_form_error(
+                        &pool,
+                        &staff,
+                        &session,
+                        &headers,
+                        &effective,
+                        &settings_form,
+                        errors,
+                    )
+                    .await,
+                );
+            }
             return form_error_page(
                 &pool,
                 &staff,
@@ -544,7 +671,14 @@ pub async fn save(
         Ok(stamp) => stamp,
         // A stamp that cannot be a timestamp is a stale
         // form (CR-27), never an unguarded save.
-        Err(_) => return stale_page(&pool, &staff, &session, &headers).await,
+        Err(_) => {
+            if hx {
+                return printers_form_answer(
+                    &build_stale(&pool, &staff, &session, &headers).await,
+                );
+            }
+            return stale_page(&pool, &staff, &session, &headers).await;
+        }
     };
     match printer_settings_repository::save_settings(&pool, branch_id, &values, staff.id, stamp)
         .await
@@ -552,7 +686,14 @@ pub async fn save(
         Ok(1) => {}
         // The CAS matched nothing: the settings moved
         // after this form was rendered.
-        Ok(_) => return stale_page(&pool, &staff, &session, &headers).await,
+        Ok(_) => {
+            if hx {
+                return printers_form_answer(
+                    &build_stale(&pool, &staff, &session, &headers).await,
+                );
+            }
+            return stale_page(&pool, &staff, &session, &headers).await;
+        }
         Err(e) => return super::server_error("printer settings save failed", &e),
     }
     super::audit(
@@ -564,5 +705,8 @@ pub async fn save(
         Some("printer settings updated"),
     )
     .await;
+    if hx {
+        return printers_form_answer(&build_saved(&pool, &staff, &session, &headers).await);
+    }
     Redirect::to("/admin/printers?saved=1").into_response()
 }

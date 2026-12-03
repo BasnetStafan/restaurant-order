@@ -549,8 +549,10 @@ pub async fn quick_register(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -572,6 +574,40 @@ pub async fn quick_register(
                 Some(&names),
             )
             .await;
+            if hx {
+                // The rows region rebuilt unfiltered (the
+                // plain path lands on the same unfiltered
+                // list), plus the saved line out-of-band;
+                // the quick form itself resets client-side
+                // on a successful request.
+                let query = ListQuery {
+                    category: None,
+                    page: None,
+                    q: None,
+                    stock: None,
+                    error: None,
+                    quick: Some("1".to_string()),
+                };
+                return match build_list(&pool, &session, &staff, &query).await {
+                    Ok(template) => {
+                        let mut html = super::fragment(
+                            crate::views::staff::items::ItemsRowsTemplate {
+                                text: template.text.clone(),
+                                low_label: template.low_label.clone(),
+                                error: template.error.clone(),
+                                rows: template.rows.clone(),
+                                pager: template.pager.clone(),
+                            },
+                        );
+                        html.push_str(&format!(
+                            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
+                            super::escape_html_text(template.text.cat_saved)
+                        ));
+                        super::fragment_response(html)
+                    }
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to("/admin/items?quick=1").into_response()
         }
         Err(AppError::Validation(errors)) => {
@@ -580,6 +616,30 @@ pub async fn quick_register(
                 .map(|e| e.message.clone())
                 .collect::<Vec<_>>()
                 .join(" ");
+            if hx {
+                // The refusal banner rides the rows region,
+                // the list's established error channel.
+                let query = ListQuery {
+                    category: None,
+                    page: None,
+                    q: None,
+                    stock: None,
+                    error: Some(message),
+                    quick: None,
+                };
+                return match build_list(&pool, &session, &staff, &query).await {
+                    Ok(template) => super::fragment_response(super::fragment(
+                        crate::views::staff::items::ItemsRowsTemplate {
+                            text: template.text.clone(),
+                            low_label: template.low_label.clone(),
+                            error: template.error.clone(),
+                            rows: template.rows.clone(),
+                            pager: template.pager.clone(),
+                        },
+                    )),
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to(&format!(
                 "/admin/items?error={}",
                 super::urlencoding_component(&message)
@@ -726,11 +786,13 @@ pub async fn edit_page(
     .await
 }
 
-/// Renders the edit form for one item; shared by the edit
-/// page itself and the image handlers, which re-render it
-/// with an upload refusal in place of a redirect.
+/// Builds the edit form for one item; shared by the
+/// edit page itself, the image handlers (which re-render
+/// it with an upload refusal in place of a redirect) and
+/// the fragment answers.
 #[allow(clippy::too_many_arguments)]
-async fn render_edit(
+#[allow(clippy::result_large_err)]
+async fn build_edit(
     pool: &PgPool,
     staff: &StaffIdentity,
     session: &Session,
@@ -739,17 +801,17 @@ async fn render_edit(
     stale_message: Option<String>,
     image_error: Option<String>,
     stock_error: Option<String>,
-) -> Response {
+) -> Result<crate::views::staff::items::ItemEditTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let categories = match load_categories(pool, branch_id).await {
         Ok(categories) => categories,
-        Err(e) => return super::server_error("item screen category load failed", &e),
+        Err(e) => return Err(super::server_error("item screen category load failed", &e)),
     };
     let item = match menu_repository::find_item(pool, id).await {
         // An item of another branch reads as absent (W1).
         Ok(Some(item)) if item.branch_id == branch_id => item,
-        Ok(_) => return super::not_found(),
-        Err(e) => return super::server_error("item load failed", &e),
+        Ok(_) => return Err(super::not_found()),
+        Err(e) => return Err(super::server_error("item load failed", &e)),
     };
     // A fresh form ticket for every render of the edit
     // form (docs/LOCKING_INVENTORY.md).
@@ -790,7 +852,7 @@ async fn render_edit(
         }),
         stock_error,
     };
-    render(form_template(
+    Ok(form_template(
         staff,
         &categories,
         "Edit Item",
@@ -807,6 +869,117 @@ async fn render_edit(
     ))
 }
 
+/// Renders the edit form for one item (the full page).
+#[allow(clippy::too_many_arguments)]
+async fn render_edit(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+    saved: bool,
+    stale_message: Option<String>,
+    image_error: Option<String>,
+    stock_error: Option<String>,
+) -> Response {
+    match build_edit(
+        pool,
+        staff,
+        session,
+        id,
+        saved,
+        stale_message,
+        image_error,
+        stock_error,
+    )
+    .await
+    {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for the item save: the rebuilt form
+/// region (carrying the fresh form ticket), plus an
+/// optional out-of-band flash.
+fn edit_form_answer(
+    template: &crate::views::staff::items::ItemEditTemplate,
+    flash: Option<String>,
+) -> Response {
+    let mut html = super::fragment(crate::views::staff::items::ItemFormTemplate::from_edit(template));
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
+/// The HX answer for the editor's image actions: the
+/// rebuilt image block, plus an optional out-of-band
+/// flash.
+async fn image_block_answer(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+    image_error: Option<String>,
+    flash: Option<String>,
+) -> Response {
+    let item = match menu_repository::find_item(pool, id).await {
+        Ok(Some(item)) if item.branch_id == branch_id => item,
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("item load failed", &e),
+    };
+    let mut html = super::fragment(crate::views::staff::items::ItemImageBlockTemplate {
+        item_id: id,
+        image_error,
+        image_thumb: item
+            .image_path
+            .as_deref()
+            .map(crate::image_paths::thumb_path),
+    });
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
+/// The HX answer for a stock adjustment made from the
+/// edit page: the rebuilt stock block (fresh count, or
+/// the refusal in place of it), plus an optional
+/// out-of-band flash.
+async fn stock_block_answer(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+    stock_error: Option<String>,
+    flash: Option<String>,
+) -> Response {
+    let item = match menu_repository::find_item(pool, id).await {
+        Ok(Some(item)) if item.branch_id == branch_id => item,
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("item load failed", &e),
+    };
+    let mut html = super::fragment(crate::views::staff::items::ItemStockBlockTemplate {
+        item_id: id,
+        stock_error,
+        stock_current_text: Some(match item.stock_quantity {
+            Some(quantity) => quantity.to_string(),
+            None => "Not tracked".to_string(),
+        }),
+    });
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
 /// Attaches an uploaded image to one item: the EC upload
 /// flow (magic-byte type check, first-5 + UUID filename,
 /// derivatives) on its own endpoint, so the edit form and
@@ -816,9 +989,11 @@ pub async fn upload_image(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     mut multipart: Multipart,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -848,6 +1023,16 @@ pub async fn upload_image(
         }
     }
     let Some((original_name, bytes)) = upload else {
+        if hx {
+            return image_block_answer(
+                &pool,
+                branch_id,
+                id,
+                Some(IMAGE_FILE_REQUIRED_MESSAGE.to_string()),
+                None,
+            )
+            .await;
+        }
         return render_edit(
             &pool,
             &staff,
@@ -886,33 +1071,52 @@ pub async fn upload_image(
                 Some(&stored.filename),
             )
             .await;
+            if hx {
+                return image_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string()))
+                    .await;
+            }
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(UploadError::Refused(message)) => {
-            render_edit(
-                &pool,
-                &staff,
-                &session,
-                id,
-                false,
-                None,
-                Some(message),
-                None,
-            )
-            .await
+            if hx {
+                image_block_answer(&pool, branch_id, id, Some(message), None).await
+            } else {
+                render_edit(
+                    &pool,
+                    &staff,
+                    &session,
+                    id,
+                    false,
+                    None,
+                    Some(message),
+                    None,
+                )
+                .await
+            }
         }
         Err(UploadError::Internal) => {
-            render_edit(
-                &pool,
-                &staff,
-                &session,
-                id,
-                false,
-                None,
-                Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
-                None,
-            )
-            .await
+            if hx {
+                image_block_answer(
+                    &pool,
+                    branch_id,
+                    id,
+                    Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
+                    None,
+                )
+                .await
+            } else {
+                render_edit(
+                    &pool,
+                    &staff,
+                    &session,
+                    id,
+                    false,
+                    None,
+                    Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
+                    None,
+                )
+                .await
+            }
         }
     }
 }
@@ -923,8 +1127,10 @@ pub async fn remove_image(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -949,6 +1155,9 @@ pub async fn remove_image(
         item.image_path.as_deref(),
     )
     .await;
+    if hx {
+        return image_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string())).await;
+    }
     Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
 }
 
@@ -957,9 +1166,11 @@ pub async fn update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<ItemForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -970,6 +1181,12 @@ pub async fn update(
     let Some(expected) =
         form_ticket_service::consume(&session, &item_scope(id), &form.form_ticket).await
     else {
+        // A stale save explains itself on the reloaded
+        // page; an htmx post takes the same full
+        // navigation via the HX-Redirect conversion.
+        if hx {
+            return super::hx_full_redirect(stale_redirect(id));
+        }
         return stale_redirect(id);
     };
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -984,6 +1201,13 @@ pub async fn update(
                 Some(form.name.trim()),
             )
             .await;
+            if hx {
+                return match build_edit(&pool, &staff, &session, id, false, None, None, None).await
+                {
+                    Ok(template) => edit_form_answer(&template, Some("Saved.".to_string())),
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
@@ -1010,7 +1234,7 @@ pub async fn update(
                 )
                 .await;
             }
-            render(form_template(
+            let template = form_template(
                 &staff,
                 &categories,
                 "Edit Item",
@@ -1024,9 +1248,20 @@ pub async fn update(
                 branch_id,
                 branches,
                 crate::session::staff_text(&session).await,
-            ))
+            );
+            if hx {
+                edit_form_answer(&template, None)
+            } else {
+                render(template)
+            }
         }
-        Err(AppError::Conflict(_)) => stale_redirect(id),
+        Err(AppError::Conflict(_)) => {
+            if hx {
+                super::hx_full_redirect(stale_redirect(id))
+            } else {
+                stale_redirect(id)
+            }
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("item update failed", &e),
     }
@@ -1173,13 +1408,37 @@ pub async fn adjust_stock(
         "subtract" => crate::services::stock_admin::StockAction::Subtract,
         "waste" => crate::services::stock_admin::StockAction::Waste,
         "stop" => crate::services::stock_admin::StockAction::Stop,
-        _ => return fail("Choose a stock action."),
+        _ => {
+            if hx && from_edit {
+                return stock_block_answer(
+                    &pool,
+                    branch_id,
+                    id,
+                    Some("Choose a stock action.".to_string()),
+                    None,
+                )
+                .await;
+            }
+            return fail("Choose a stock action.");
+        }
     };
     let quantity = match form.quantity.trim() {
         "" => 0,
         raw => match raw.parse::<i64>() {
             Ok(value) => value,
-            Err(_) => return fail("Quantity must be a whole number."),
+            Err(_) => {
+                if hx && from_edit {
+                    return stock_block_answer(
+                        &pool,
+                        branch_id,
+                        id,
+                        Some("Quantity must be a whole number.".to_string()),
+                        None,
+                    )
+                    .await;
+                }
+                return fail("Quantity must be a whole number.");
+            }
         },
     };
     match crate::services::stock_admin::adjust_stock(
@@ -1227,7 +1486,12 @@ pub async fn adjust_stock(
             )
             .await;
             if from_edit {
-                Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
+                if hx {
+                    stock_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string()))
+                        .await
+                } else {
+                    Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
+                }
             } else if hx_list {
                 row_answer(&pool, &session, branch_id, id, None, false).await
             } else {
@@ -1237,6 +1501,8 @@ pub async fn adjust_stock(
         Err(AppError::Conflict(message)) => {
             if hx_list {
                 row_answer(&pool, &session, branch_id, id, Some(message), true).await
+            } else if hx && from_edit {
+                stock_block_answer(&pool, branch_id, id, Some(message), None).await
             } else {
                 fail(&message)
             }

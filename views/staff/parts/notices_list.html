@@ -1,0 +1,28 @@
+{% if rows.is_empty() %}
+<p class="admin-empty">No notices yet.</p>
+{% else %}
+<div class="table-scroll" tabindex="0">
+<table class="admin-table">
+  <thead>
+    <tr><th>Title</th><th>Body</th><th>Order</th><th>Status</th><th>Updated (JST)</th><th></th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="/admin/content/notices/{{ row.id }}/edit">{{ row.title }}</a></td>
+      <td class="admin-notice-body">{{ row.body }}</td>
+      <td class="num">{{ row.display_order }}</td>
+      <td><span class="admin-badge {{ row.state_class }}">{{ row.state_label }}</span></td>
+      <td>{{ row.updated_text }}</td>
+      <td><a href="/admin/content/notices/{{ row.id }}/edit">Edit</a></td>
+      <td>
+        <form method="post" action="/admin/content/notices/{{ row.id }}/delete" class="admin-inline-form" hx-post="/admin/content/notices/{{ row.id }}/delete" hx-target="#notices-list" hx-swap="innerHTML" onsubmit="return confirm('Delete this notice?')">
+          <button type="submit" class="secondary-button danger">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

@@ -1,0 +1,44 @@
+{% if let Some(message) = error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+{% if lines.is_empty() %}
+<p class="empty-state">{{ t.cart_empty }}</p>
+<p><a href="/takeout">{{ t.view_menu }}</a></p>
+{% else %}
+<ul class="cart-lines">
+  {% for line in lines %}
+  <li class="cart-line">
+    <div class="cart-line-head">
+      <span class="cart-line-name">{{ line.name }}</span>
+      <span class="cart-line-total">{{ line.line_total_text }}</span>
+    </div>
+    {% if !line.options_text.is_empty() %}
+    <div class="cart-line-options">{{ line.options_text }}</div>
+    {% endif %}
+    {% if !line.note.is_empty() %}
+    <div class="cart-line-note">{{ t.note_prefix }}{{ line.note }}</div>
+    {% endif %}
+    <div class="cart-line-meta">{{ t.unit_price }} {{ line.unit_price_text }}</div>
+    <form method="post" action="/takeout/cart/line" class="cart-line-form" hx-post="/takeout/cart/line" hx-target="#takeout-cart-lines" hx-swap="innerHTML" hx-disabled-elt="find button">
+      <input type="hidden" name="line_id" value="{{ line.line_id }}">
+      <label>{{ t.quantity }}
+        <select name="quantity">
+          {% for q in 0..21 %}
+          <option value="{{ q }}"{% if q == line.quantity %} selected{% endif %}>{% if q == 0 %}{{ t.remove }}{% else %}{{ q }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="secondary-button">{{ t.update }}</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+<p class="cart-total">{{ t.total }} <strong>{{ total_text }}</strong></p>
+{% if !tax_rows.is_empty() %}
+<div class="cart-tax-summary">
+  {% for row in tax_rows %}
+  <p class="cart-tax-row"><span>{{ row.0 }}{{ t.tax_target }}</span><span>{{ row.1 }}</span><span>{{ t.tax_included }} {{ row.2 }}</span></p>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}

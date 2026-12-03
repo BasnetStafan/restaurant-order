@@ -54,6 +54,223 @@ fn page_scope(id: i64) -> String {
 /// The shop profile's form-ticket scope (single row).
 const SHOP_SCOPE: &str = "shop_profile";
 
+/// The HX answer for a CMS form save: the rebuilt form
+/// region (its own saved/stale lines render inside it).
+fn shop_form_answer(template: &ShopSettingsTemplate) -> Response {
+    super::fragment_response(super::fragment(
+        crate::views::staff::content::ShopFormTemplate::from_page(template),
+    ))
+}
+
+/// The HX answer for a notice save.
+fn notice_form_answer(template: &NoticeEditTemplate) -> Response {
+    super::fragment_response(super::fragment(
+        crate::views::staff::content::NoticeFormTemplate::from_edit(template),
+    ))
+}
+
+/// The HX answer for a content-page save.
+fn page_form_answer(template: &ContentPageEditTemplate) -> Response {
+    super::fragment_response(super::fragment(
+        crate::views::staff::content::PageFormTemplate::from_edit(template),
+    ))
+}
+
+/// Rebuilds the shop profile form from the stored
+/// profile (the settings page's build, shared with the
+/// HX save answer).
+async fn build_shop_template(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    saved: bool,
+) -> Result<ShopSettingsTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let profile = match cms_repository::get_profile(pool, branch_id).await {
+        Ok(profile) => profile,
+        Err(e) => return Err(super::server_error("shop profile load failed", &e)),
+    };
+    let form_ticket =
+        form_ticket_service::issue(session, SHOP_SCOPE, profile.updated_at.timestamp_micros())
+            .await;
+    Ok(profile_template(
+        staff,
+        saved,
+        profile.shop_name,
+        profile.phone,
+        profile.address,
+        profile.opening_hours,
+        profile.invoice_registration_number,
+        cutoff_text(pool, branch_id).await,
+        Vec::new(),
+        form_ticket,
+        None,
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
+    ))
+}
+
+/// Rebuilds the notice edit form from the stored notice
+/// (the edit page's build, shared with the HX answer).
+async fn build_notice_edit(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+    saved: bool,
+    stale: Option<String>,
+) -> Result<NoticeEditTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let notice = match cms_repository::find_notice(pool, id).await {
+        Ok(Some(notice)) => notice,
+        Ok(None) => return Err(super::not_found()),
+        Err(e) => return Err(super::server_error("notice load failed", &e)),
+    };
+    let form_ticket = form_ticket_service::issue(
+        session,
+        &notice_scope(id),
+        notice.updated_at.timestamp_micros(),
+    )
+    .await;
+    Ok(notice_template(
+        staff,
+        "Edit Notice",
+        format!("/admin/content/notices/{id}"),
+        saved,
+        notice.title,
+        notice.body,
+        notice.title_en.unwrap_or_default(),
+        notice.body_en.unwrap_or_default(),
+        notice.display_order.to_string(),
+        notice.is_published,
+        Some(format!("/admin/content/notices/{id}/delete")),
+        Vec::new(),
+        form_ticket,
+        stale,
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
+    ))
+}
+
+/// Rebuilds the content-page edit form from the stored
+/// page (the edit page's build, shared with the HX
+/// answer).
+async fn build_page_edit(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+    saved: bool,
+    stale: Option<String>,
+) -> Result<ContentPageEditTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let page = match cms_repository::find_page(pool, id).await {
+        Ok(Some(page)) => page,
+        Ok(None) => return Err(super::not_found()),
+        Err(e) => return Err(super::server_error("content page load failed", &e)),
+    };
+    let form_ticket =
+        form_ticket_service::issue(session, &page_scope(id), page.updated_at.timestamp_micros())
+            .await;
+    Ok(page_template(
+        staff,
+        "Edit Page",
+        format!("/admin/content/pages/{id}"),
+        saved,
+        page.slug,
+        page.title,
+        page.title_en.unwrap_or_default(),
+        page.body,
+        page.body_en.unwrap_or_default(),
+        page.is_published,
+        Some(format!("/admin/content/pages/{id}/delete")),
+        Vec::new(),
+        form_ticket,
+        stale,
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
+    ))
+}
+
+/// The HX answer for a notice deletion on the list: the
+/// rebuilt rows region.
+async fn notice_rows_answer(pool: &PgPool) -> Response {
+    let notices = match cms_repository::list_notices(pool).await {
+        Ok(notices) => notices,
+        Err(e) => {
+            return super::hx_full_redirect(super::server_error("notice list load failed", &e))
+        }
+    };
+    let rows = notices
+        .into_iter()
+        .map(|notice| NoticeRow {
+            id: notice.id,
+            title: if notice.title.is_empty() {
+                "(no title)".to_string()
+            } else {
+                notice.title
+            },
+            body: notice.body,
+            state_label: if notice.is_published {
+                "Published"
+            } else {
+                "Hidden"
+            }
+            .to_string(),
+            state_class: if notice.is_published {
+                "notice-visible"
+            } else {
+                "notice-hidden"
+            },
+            display_order: notice.display_order,
+            updated_text: jst_text(notice.updated_at),
+        })
+        .collect();
+    super::fragment_response(super::fragment(
+        crate::views::staff::content::NoticeRowsTemplate { rows },
+    ))
+}
+
+/// The HX answer for a content-page deletion on the
+/// list: the rebuilt rows region.
+async fn page_rows_answer(pool: &PgPool) -> Response {
+    let pages = match cms_repository::list_pages(pool).await {
+        Ok(pages) => pages,
+        Err(e) => {
+            return super::hx_full_redirect(super::server_error(
+                "content page list load failed",
+                &e,
+            ))
+        }
+    };
+    let rows = pages
+        .into_iter()
+        .map(|page| ContentPageRow {
+            id: page.id,
+            title: page.title,
+            url_path: format!("/info/{}", page.slug),
+            state_label: if page.is_published {
+                "Published"
+            } else {
+                "Draft"
+            }
+            .to_string(),
+            state_class: if page.is_published {
+                "status-public"
+            } else {
+                "status-draft"
+            },
+            updated_text: jst_text(page.updated_at),
+        })
+        .collect();
+    super::fragment_response(super::fragment(
+        crate::views::staff::content::ContentPageRowsTemplate { rows },
+    ))
+}
+
 fn stale_message(query: &SavedQuery) -> Option<String> {
     query
         .stale
@@ -228,8 +445,10 @@ pub async fn shop_save(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Form(form): Form<ShopSaveForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -240,7 +459,12 @@ pub async fn shop_save(
     let Some(expected) =
         form_ticket_service::consume(&session, SHOP_SCOPE, &form.form_ticket).await
     else {
-        return Redirect::to("/admin/content/shop?stale=1").into_response();
+        let response = Redirect::to("/admin/content/shop?stale=1").into_response();
+        return if hx {
+            super::hx_full_redirect(response)
+        } else {
+            response
+        };
     };
     // The changeover time validates before anything is
     // saved: a bad HH:MM re-renders the form with the
@@ -259,7 +483,7 @@ pub async fn shop_save(
                 }
                 Err(_) => String::new(),
             };
-            return render(profile_template(
+            let template = profile_template(
                 &staff,
                 false,
                 form.shop_name.clone(),
@@ -274,7 +498,12 @@ pub async fn shop_save(
                 branch_id,
                 branches,
                 crate::session::staff_text(&session).await,
-            ));
+            );
+            return if hx {
+                shop_form_answer(&template)
+            } else {
+                render(template)
+            };
         }
     };
     match cms_admin::save_profile(&pool, branch_id, &profile_form, staff.id, Some(expected)).await {
@@ -293,6 +522,12 @@ pub async fn shop_save(
                 Some(form.shop_name.trim()),
             )
             .await;
+            if hx {
+                return match build_shop_template(&pool, &staff, &session, true).await {
+                    Ok(template) => shop_form_answer(&template),
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to("/admin/content/shop?saved=1").into_response()
         }
         Err(AppError::Validation(errors)) => {
@@ -307,7 +542,7 @@ pub async fn shop_save(
                 }
                 Err(_) => String::new(),
             };
-            render(profile_template(
+            let template = profile_template(
                 &staff,
                 false,
                 form.shop_name,
@@ -322,9 +557,21 @@ pub async fn shop_save(
                 branch_id,
                 branches,
                 crate::session::staff_text(&session).await,
-            ))
+            );
+            if hx {
+                shop_form_answer(&template)
+            } else {
+                render(template)
+            }
         }
-        Err(AppError::Conflict(_)) => Redirect::to("/admin/content/shop?stale=1").into_response(),
+        Err(AppError::Conflict(_)) => {
+            let response = Redirect::to("/admin/content/shop?stale=1").into_response();
+            if hx {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
         Err(e) => super::server_error("shop profile save failed", &e),
     }
 }
@@ -558,9 +805,11 @@ pub async fn notice_update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<NoticeForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -570,7 +819,13 @@ pub async fn notice_update(
     let Some(expected) =
         form_ticket_service::consume(&session, &notice_scope(id), &form.form_ticket).await
     else {
-        return Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response();
+        let response =
+            Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response();
+        return if hx {
+            super::hx_full_redirect(response)
+        } else {
+            response
+        };
     };
     match cms_admin::update_notice(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
@@ -583,9 +838,16 @@ pub async fn notice_update(
                 Some(form.title.trim()),
             )
             .await;
+            if hx {
+                return match build_notice_edit(&pool, &staff, &session, id, true, None).await {
+                    Ok(template) => notice_form_answer(&template),
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to(&format!("/admin/content/notices/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => render(notice_template(
+        Err(AppError::Validation(errors)) => {
+            let template = notice_template(
             &staff,
             "Edit Notice",
             format!("/admin/content/notices/{id}"),
@@ -613,9 +875,21 @@ pub async fn notice_update(
             branch_id,
             branches,
             crate::session::staff_text(&session).await,
-        )),
+            );
+            if hx {
+                notice_form_answer(&template)
+            } else {
+                render(template)
+            }
+        }
         Err(AppError::Conflict(_)) => {
-            Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response()
+            let response =
+                Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response();
+            if hx {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("notice update failed", &e),
@@ -626,8 +900,10 @@ pub async fn notice_update(
 pub async fn notice_delete(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -648,6 +924,9 @@ pub async fn notice_delete(
         Some(&notice.title),
     )
     .await;
+    if hx {
+        return notice_rows_answer(&pool).await;
+    }
     Redirect::to("/admin/content/notices").into_response()
 }
 
@@ -875,9 +1154,11 @@ pub async fn page_update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<PageForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -887,7 +1168,13 @@ pub async fn page_update(
     let Some(expected) =
         form_ticket_service::consume(&session, &page_scope(id), &form.form_ticket).await
     else {
-        return Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response();
+        let response =
+            Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response();
+        return if hx {
+            super::hx_full_redirect(response)
+        } else {
+            response
+        };
     };
     match cms_admin::update_page(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
@@ -900,9 +1187,16 @@ pub async fn page_update(
                 Some(form.slug.trim()),
             )
             .await;
+            if hx {
+                return match build_page_edit(&pool, &staff, &session, id, true, None).await {
+                    Ok(template) => page_form_answer(&template),
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to(&format!("/admin/content/pages/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => render(page_template(
+        Err(AppError::Validation(errors)) => {
+            let template = page_template(
             &staff,
             "Edit Page",
             format!("/admin/content/pages/{id}"),
@@ -930,9 +1224,21 @@ pub async fn page_update(
             branch_id,
             branches,
             crate::session::staff_text(&session).await,
-        )),
+            );
+            if hx {
+                page_form_answer(&template)
+            } else {
+                render(template)
+            }
+        }
         Err(AppError::Conflict(_)) => {
-            Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response()
+            let response =
+                Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response();
+            if hx {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("content page update failed", &e),
@@ -943,8 +1249,10 @@ pub async fn page_update(
 pub async fn page_delete(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -965,5 +1273,8 @@ pub async fn page_delete(
         Some(&page.slug),
     )
     .await;
+    if hx {
+        return page_rows_answer(&pool).await;
+    }
     Redirect::to("/admin/content/pages").into_response()
 }

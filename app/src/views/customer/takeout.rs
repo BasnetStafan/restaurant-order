@@ -219,6 +219,7 @@ pub struct LastOrderView {
 }
 
 /// One row of the status page's same-phone history.
+#[derive(Debug, Clone)]
 pub struct PhoneOrderView {
     /// Pickup number.
     pub pickup_number: String,
@@ -226,4 +227,72 @@ pub struct PhoneOrderView {
     pub status_label: String,
     /// Formatted total.
     pub total_text: String,
+}
+
+/// The takeout cart lines region as a fragment (the
+/// postback build): a line update answers this region;
+/// the checkout form below it keeps its typed values.
+#[derive(Template)]
+#[template(path = "customer/parts/takeout_cart_lines.html")]
+pub struct TakeoutCartLinesTemplate {
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The cart lines.
+    pub lines: Vec<super::dinein::CartLineView>,
+    /// Formatted grand total.
+    pub total_text: String,
+    /// Per-tax-class rows.
+    pub tax_rows: Vec<(String, String, String)>,
+    /// A refusal message, when any.
+    pub error: Option<String>,
+    /// Whether the cart has lines.
+    pub has_lines: bool,
+}
+
+impl TakeoutCartLinesTemplate {
+    /// Builds the fragment from a built cart page.
+    pub fn from_page(page: &TakeoutCartTemplate) -> Self {
+        Self {
+            t: page.t.clone(),
+            lines: page.lines.clone(),
+            total_text: page.total_text.clone(),
+            tax_rows: page.tax_rows.clone(),
+            error: page.error.clone(),
+            has_lines: page.has_lines,
+        }
+    }
+}
+
+/// The status lookup result region as a fragment (the
+/// postback build): the lookup answers this region; the
+/// lookup form keeps its typed values.
+#[derive(Template)]
+#[template(path = "customer/parts/status_result.html")]
+pub struct StatusResultTemplate {
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// Lookup result: (pickup number, status label, total).
+    pub found: Option<(String, String, String)>,
+    /// A not-found message after a lookup.
+    pub error: Option<String>,
+    /// The found order's ID (the reorder form target).
+    pub found_order_id: Option<i64>,
+    /// The normalised phone the lookup ran with.
+    pub phone_value: String,
+    /// Today's other orders under the same phone number.
+    pub phone_orders: Vec<PhoneOrderView>,
+}
+
+impl StatusResultTemplate {
+    /// Builds the fragment from a built status page.
+    pub fn from_page(page: &TakeoutStatusTemplate) -> Self {
+        Self {
+            t: page.t.clone(),
+            found: page.found.clone(),
+            error: page.error.clone(),
+            found_order_id: page.found_order_id,
+            phone_value: page.phone_value.clone(),
+            phone_orders: page.phone_orders.clone(),
+        }
+    }
 }

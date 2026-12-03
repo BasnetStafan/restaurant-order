@@ -197,17 +197,18 @@ pub async fn list(
 /// Renders the registration screen (reskin build): the
 /// branch's categories in hierarchy sequence, each as an
 /// editable row of the one-save form.
-async fn render_bulk(
+#[allow(clippy::result_large_err)]
+async fn build_bulk(
     pool: &PgPool,
     session: &Session,
     staff: &StaffIdentity,
     saved: bool,
     errors: Vec<String>,
-) -> Response {
+) -> Result<CategoryListTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let categories = match menu_repository::list_categories(pool, branch_id).await {
         Ok(categories) => categories,
-        Err(e) => return super::server_error("category list load failed", &e),
+        Err(e) => return Err(super::server_error("category list load failed", &e)),
     };
     // Hierarchy order (W5): each subcategory directly
     // under its parent, whatever the display orders say.
@@ -246,7 +247,7 @@ async fn render_bulk(
             is_system: category.is_system,
         })
         .collect();
-    render(CategoryListTemplate {
+    Ok(CategoryListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
@@ -263,6 +264,108 @@ async fn render_bulk(
     })
 }
 
+/// Renders the registration screen.
+async fn render_bulk(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    saved: bool,
+    errors: Vec<String>,
+) -> Response {
+    match build_bulk(pool, session, staff, saved, errors).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for the bulk save: the rebuilt sheet
+/// region.
+async fn bulk_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    saved: bool,
+    errors: Vec<String>,
+) -> Response {
+    match build_bulk(pool, session, staff, saved, errors).await {
+        Ok(template) => super::fragment_response(super::fragment(
+            crate::views::staff::categories::CategoryBulkTemplate::from_page(&template),
+        )),
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// The HX answer for the single-category edit save:
+/// the rebuilt form region, plus an optional
+/// out-of-band flash.
+fn category_form_answer(template: &CategoryEditTemplate, flash: Option<String>) -> Response {
+    let mut html = super::fragment(crate::views::staff::categories::CategoryFormTemplate::from_edit(
+        template,
+    ));
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
+/// Rebuilds the category edit form from the stored
+/// record (the edit page's build, shared with the HX
+/// answer).
+async fn build_category_edit(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+    saved: bool,
+    stale_message: Option<String>,
+) -> Result<CategoryEditTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let category = match menu_repository::find_category(pool, id).await {
+        Ok(Some(category)) if category.branch_id == branch_id => category,
+        Ok(_) => return Err(super::not_found()),
+        Err(e) => return Err(super::server_error("category load failed", &e)),
+    };
+    let form_ticket = form_ticket_service::issue(
+        session,
+        &category_scope(id),
+        category.updated_at.timestamp_micros(),
+    )
+    .await;
+    let categories = load_categories(pool, branch_id).await;
+    let parent_id = category.parent_id;
+    let window_data = WindowData::from_window(&category.window());
+    Ok(form_template(
+        staff,
+        "Edit Category",
+        format!("/admin/categories/{id}"),
+        saved,
+        category.name.clone(),
+        category.name_en.clone().unwrap_or_default(),
+        category.short_name.clone().unwrap_or_default(),
+        category.code.clone().unwrap_or_default(),
+        category
+            .color_index
+            .map(|index| index.to_string())
+            .unwrap_or_default(),
+        category.display_order.to_string(),
+        category.is_active,
+        Vec::new(),
+        form_ticket,
+        stale_message,
+        branch_id,
+        branches,
+        parent_options(&categories, Some(id), parent_id),
+        menu_repository::has_children(pool, id)
+            .await
+            .unwrap_or(false),
+        window_data,
+        crate::session::staff_text(session).await,
+    ))
+}
+
 /// The one-save POST of the registration screen (reskin
 /// build): the service validates every row before any
 /// write; a refusal re-renders the screen from the stored
@@ -271,8 +374,10 @@ pub async fn bulk_save(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -312,11 +417,18 @@ pub async fn bulk_save(
                 )
                 .await;
             }
+            if hx {
+                return bulk_answer(&pool, &session, &staff, true, Vec::new()).await;
+            }
             Redirect::to("/admin/categories?saved=1").into_response()
         }
         Err(AppError::Validation(errors)) => {
             let messages = errors.iter().map(|e| e.message.clone()).collect();
-            render_bulk(&pool, &session, &staff, false, messages).await
+            if hx {
+                bulk_answer(&pool, &session, &staff, false, messages).await
+            } else {
+                render_bulk(&pool, &session, &staff, false, messages).await
+            }
         }
         Err(e) => super::server_error("category bulk save failed", &e),
     }
@@ -476,9 +588,11 @@ pub async fn update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<CategoryForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -487,7 +601,12 @@ pub async fn update(
     let Some(expected) =
         form_ticket_service::consume(&session, &category_scope(id), &form.form_ticket).await
     else {
-        return stale_redirect(id);
+        let response = stale_redirect(id);
+        return if hx {
+            super::hx_full_redirect(response)
+        } else {
+            response
+        };
     };
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     match catalog_admin::update_category(&pool, branch_id, id, &form, staff.id, Some(expected))
@@ -503,6 +622,14 @@ pub async fn update(
                 Some(form.name.trim()),
             )
             .await;
+            if hx {
+                return match build_category_edit(&pool, &staff, &session, id, false, None).await {
+                    Ok(template) => {
+                        category_form_answer(&template, Some("Saved.".to_string()))
+                    }
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to(&format!("/admin/categories/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
@@ -520,7 +647,7 @@ pub async fn update(
                 _ => String::new(),
             };
             let categories = load_categories(&pool, branch_id).await;
-            render(form_template(
+            let template = form_template(
                 &staff,
                 "Edit Category",
                 format!("/admin/categories/{id}"),
@@ -543,9 +670,21 @@ pub async fn update(
                     .unwrap_or(false),
                 window_data_from_form(&form),
                 crate::session::staff_text(&session).await,
-            ))
+            );
+            if hx {
+                category_form_answer(&template, None)
+            } else {
+                render(template)
+            }
         }
-        Err(AppError::Conflict(_)) => stale_redirect(id),
+        Err(AppError::Conflict(_)) => {
+            let response = stale_redirect(id);
+            if hx {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("category update failed", &e),
     }

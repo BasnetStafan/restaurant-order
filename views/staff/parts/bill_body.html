@@ -165,7 +165,7 @@
 {% if state == "open" %}
 <section class="admin-section" aria-label="Actions">
   <h2 class="admin-h2">Actions</h2>
-  <form method="post" action="/admin/billing/{{ session_id }}/start">
+  <form method="post" action="/admin/billing/{{ session_id }}/start" hx-post="/admin/billing/{{ session_id }}/start" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="primary-button">Start billing (freeze ordering)</button>
   </form>
 </section>
@@ -174,7 +174,7 @@
 <section class="admin-section" aria-label="Close session">
   <h2 class="admin-h2">Close session</h2>
   <p class="admin-note">Nothing is due on this bill. Close the session explicitly — no payment is recorded.</p>
-  <form method="post" action="/admin/billing/{{ session_id }}/pay">
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <input type="hidden" name="method" value="cash">
     <input type="hidden" name="tendered_yen" value="0">
     <button type="submit" class="primary-button">Close session (nothing to pay)</button>
@@ -206,7 +206,7 @@
 {% if remaining_yen > 0 && collect_yen == 0 %}
 <p class="admin-note">The rest of this bill is being paid by phone; there is nothing for the counter to collect right now.</p>
 {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/unlock">
+  <form method="post" action="/admin/billing/{{ session_id }}/unlock" hx-post="/admin/billing/{{ session_id }}/unlock" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="secondary-button">Unlock (back to ordering)</button>
   </form>
 </section>
@@ -214,7 +214,7 @@
 <section class="admin-section" aria-label="Actions">
   <p class="admin-note">Session closed.</p>
   {% if let Some(job_id) = receipt_job_id %}
-  <form method="post" action="/admin/billing/{{ session_id }}/reprint-receipt">
+  <form method="post" action="/admin/billing/{{ session_id }}/reprint-receipt" hx-post="/admin/billing/{{ session_id }}/reprint-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="secondary-button">Reprint receipt</button>
   </form>
   {% endif %}

@@ -6,6 +6,7 @@
 {% if let Some(message) = notice %}
 <p class="admin-flash">{{ message }}</p>
 {% endif %}
+<div id="hx-flash" aria-live="polite"></div>
 <form method="get" action="/admin/register/closing" class="admin-filters compact-filters">
   <label><span class="sr-only">Business date</span>
     <input type="date" name="date" value="{{ business_date }}">
@@ -18,43 +19,7 @@
 {% if is_closed %}
 <p class="admin-flash">This business day is already closed.</p>
 {% endif %}
-<section class="admin-section" aria-label="Day summary">
-  <div class="billing-hero">
-    <p class="billing-hero-total"><span class="billing-hero-label">Expected in drawer</span><strong class="billing-hero-amount">{{ expected_text }}</strong></p>
-  </div>
-  {% if float_missing %}<p class="admin-note">No opening float was set for this date — the expected amount counts it as zero.</p>{% endif %}
-  <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
-    <tbody>
-      <tr><td>Opening float</td><td class="num">{{ float_text }}</td></tr>
-      <tr><td>Cash sales</td><td class="num">{{ cash_sales_text }}</td></tr>
-      <tr><td>Cash in</td><td class="num">{{ cash_in_text }}</td></tr>
-      <tr><td>Cash out</td><td class="num">{{ cash_out_text }}</td></tr>
-      <tr><td>Cash refunds</td><td class="num">{{ cash_refunds_text }}</td></tr>
-      <tr><td>Card sales (not drawer money)</td><td class="num">{{ card_sales_text }}</td></tr>
-      <tr><td>Online payment sales (not drawer money)</td><td class="num">{{ komoju_sales_text }}</td></tr>
-      <tr><td>Gross sales</td><td class="num">{{ gross_text }}</td></tr>
-      <tr><td>Refunds (all methods)</td><td class="num">{{ refunds_text }}</td></tr>
-      <tr><td>Net sales</td><td class="num">{{ net_text }}</td></tr>
-    </tbody>
-  </table>
-  </div>
-  <p class="admin-note">{{ orders_text }}</p>
-  {% if !tax_rows.is_empty() %}
-  <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
-    <thead>
-      <tr><th>Tax rate</th><th>Post-discount base</th><th>Tax included</th></tr>
-    </thead>
-    <tbody>
-      {% for row in tax_rows %}
-      <tr><td>{{ row.0 }}</td><td class="num">{{ row.1 }}</td><td class="num">{{ row.2 }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-</section>
+{% include "staff/parts/closing_summary.html" %}
 {% if open_sessions > 0 || open_drafts > 0 %}
 <section class="admin-section" aria-label="Open work warnings">
   <h2 class="admin-form-section-title">Still open</h2>
@@ -87,44 +52,12 @@
     </label>
     <p class="billing-change" id="closing-diff" aria-live="polite" hidden>Counted: <strong data-counted-amount></strong> · Difference: <strong data-diff-amount></strong></p>
     <div class="admin-form-actions">
-      <button type="submit" class="secondary-button" formaction="/admin/register/closing/check">Record check (X)</button>
+      <button type="submit" class="secondary-button" formaction="/admin/register/closing/check" hx-post="/admin/register/closing/check" hx-target="#closing-summary" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">Record check (X)</button>
       <button type="submit" class="primary-button" formaction="/admin/register/closing/close" onclick="return confirm('Close this business day? This cannot be undone.')">Close the day (Z)</button>
     </div>
   </form>
 </section>
 {% endif %}
-<section class="admin-section" aria-label="Checks and closes">
-  <h2 class="admin-form-section-title">Checks and closes for this date</h2>
-  {% if closings.is_empty() %}
-  <p class="admin-empty">No check or close recorded for this date yet.</p>
-  {% else %}
-  <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
-    <thead>
-      <tr><th>Time</th><th>Kind</th><th>Expected</th><th>Counted</th><th>Difference</th><th>Staff</th><th>Denominations</th><th>Note</th><th></th></tr>
-    </thead>
-    <tbody>
-      {% for row in closings %}
-      <tr>
-        <td>{{ row.time_text }}</td>
-        <td>{{ row.kind_label }}</td>
-        <td class="num">{{ row.expected_text }}</td>
-        <td class="num">{{ row.counted_text }}</td>
-        <td class="num">{{ row.difference_text }}</td>
-        <td>{{ row.staff_name }}</td>
-        <td>{{ row.denominations_text }}</td>
-        <td>{{ row.note_text }}</td>
-        <td>
-          <form method="post" action="/admin/register/closing/{{ row.id }}/print">
-            <button type="submit" class="secondary-button">Print report</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-</section>
+{% include "staff/parts/closing_history.html" %}
 <p class="admin-note"><a href="/admin/register/cash">← Back to register cash</a></p>
 {% endblock %}

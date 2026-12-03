@@ -1,0 +1,37 @@
+<section class="admin-section" id="closing-summary" aria-label="Day summary">
+  <div class="billing-hero">
+    <p class="billing-hero-total"><span class="billing-hero-label">Expected in drawer</span><strong class="billing-hero-amount">{{ expected_text }}</strong></p>
+  </div>
+  {% if float_missing %}<p class="admin-note">No opening float was set for this date — the expected amount counts it as zero.</p>{% endif %}
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
+    <tbody>
+      <tr><td>Opening float</td><td class="num">{{ float_text }}</td></tr>
+      <tr><td>Cash sales</td><td class="num">{{ cash_sales_text }}</td></tr>
+      <tr><td>Cash in</td><td class="num">{{ cash_in_text }}</td></tr>
+      <tr><td>Cash out</td><td class="num">{{ cash_out_text }}</td></tr>
+      <tr><td>Cash refunds</td><td class="num">{{ cash_refunds_text }}</td></tr>
+      <tr><td>Card sales (not drawer money)</td><td class="num">{{ card_sales_text }}</td></tr>
+      <tr><td>Online payment sales (not drawer money)</td><td class="num">{{ komoju_sales_text }}</td></tr>
+      <tr><td>Gross sales</td><td class="num">{{ gross_text }}</td></tr>
+      <tr><td>Refunds (all methods)</td><td class="num">{{ refunds_text }}</td></tr>
+      <tr><td>Net sales</td><td class="num">{{ net_text }}</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="admin-note">{{ orders_text }}</p>
+  {% if !tax_rows.is_empty() %}
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
+    <thead>
+      <tr><th>Tax rate</th><th>Post-discount base</th><th>Tax included</th></tr>
+    </thead>
+    <tbody>
+      {% for row in tax_rows %}
+      <tr><td>{{ row.0 }}</td><td class="num">{{ row.1 }}</td><td class="num">{{ row.2 }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>

@@ -68,6 +68,7 @@ pub struct OptionsRowsTemplate {
 }
 
 /// One value row on the group editor.
+#[derive(Debug, Clone)]
 pub struct ValueView {
     /// Value ID (delete form target).
     pub id: i64,
@@ -157,6 +158,7 @@ pub struct OptionGroupEditTemplate {
 }
 
 /// One attached group on an item's options page.
+#[derive(Debug, Clone)]
 pub struct AttachedView {
     /// Group ID (form targets).
     pub group_id: i64,
@@ -178,6 +180,7 @@ pub struct AttachedView {
 }
 
 /// One unattached group in the attach picker.
+#[derive(Debug, Clone)]
 pub struct PickerView {
     /// Group ID (submitted value).
     pub id: i64,
@@ -224,4 +227,135 @@ pub struct ItemOptionsTemplate {
     pub message: Option<String>,
     /// Validation errors from the last attempt.
     pub errors: Vec<FieldError>,
+}
+
+/// The item options page's body region (postback
+/// conversion): the attached-groups table and the attach
+/// form, swapped in place after an attach, detach,
+/// reorder or required-toggle. The picker is part of the
+/// region so it always reflects the current attachments.
+#[derive(Template)]
+#[template(path = "staff/parts/item_options_body.html")]
+pub struct ItemOptionsBodyTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The item being edited.
+    pub item_id: i64,
+    /// The attached groups, in display order.
+    pub attached: Vec<AttachedView>,
+    /// The registry groups not yet attached (the picker).
+    pub available: Vec<PickerView>,
+    /// A refusal message (guard outcomes), when any.
+    pub message: Option<String>,
+    /// Validation errors from the last attempt.
+    pub errors: Vec<FieldError>,
+}
+
+impl ItemOptionsBodyTemplate {
+    /// Builds the body fragment's view from a built
+    /// item options page.
+    pub fn from_page(t: &ItemOptionsTemplate) -> Self {
+        Self {
+            text: t.text.clone(),
+            item_id: t.item_id,
+            attached: t.attached.clone(),
+            available: t.available.clone(),
+            message: t.message.clone(),
+            errors: t.errors.clone(),
+        }
+    }
+}
+
+/// The group editor's values region (postback
+/// conversion): the values table and the add-value form,
+/// swapped in place after a value is added or deleted.
+#[derive(Template)]
+#[template(path = "staff/parts/option_values.html")]
+pub struct OptionValuesTemplate {
+    /// The group being edited (form targets).
+    pub gid: i64,
+    /// The group's values.
+    pub values: Vec<ValueView>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// Add-value form echo: the name as typed.
+    pub value_name: String,
+    /// Add-value form echo: the English name as typed.
+    pub value_name_en: String,
+    /// Add-value form echo: the price delta as typed.
+    pub value_price_delta: String,
+    /// Add-value form echo: the display order as typed.
+    pub value_display_order: String,
+}
+
+impl OptionValuesTemplate {
+    /// Builds the values fragment's view from a built
+    /// group editor page.
+    pub fn from_edit(t: &OptionGroupEditTemplate) -> Self {
+        Self {
+            gid: t.group_id.unwrap_or_default(),
+            values: t.values.clone(),
+            errors: t.errors.clone(),
+            value_name: t.value_name.clone(),
+            value_name_en: t.value_name_en.clone(),
+            value_price_delta: t.value_price_delta.clone(),
+            value_display_order: t.value_display_order.clone(),
+        }
+    }
+}
+
+/// The group editor's form region (postback conversion):
+/// the group form alone, swapped in place after a save
+/// so the fresh form ticket lands without a reload.
+#[derive(Template)]
+#[template(path = "staff/parts/option_form.html")]
+pub struct OptionFormTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The group being edited; None on the create form,
+    /// whose post stays a plain navigation to the new
+    /// group's editor (the fragment's hx attributes
+    /// render only when this is set).
+    pub group_id: Option<i64>,
+    /// Form POST target.
+    pub action: String,
+    /// Name field value.
+    pub name: String,
+    /// English name field value.
+    pub name_en: String,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The one-time form ticket the group edit form
+    /// carries (empty on the create form).
+    pub form_ticket: String,
+    /// Selection rules: the single-choice radio
+    /// starts selected.
+    pub kind_single: bool,
+    /// Selection rules: the multi-choice radio
+    /// starts selected.
+    pub kind_multi: bool,
+    /// Minimum picks field value, as typed.
+    pub min_select: String,
+    /// Maximum picks field value, as typed.
+    pub max_select: String,
+}
+
+impl OptionFormTemplate {
+    /// Builds the form fragment's view from a built
+    /// group editor page.
+    pub fn from_edit(t: &OptionGroupEditTemplate) -> Self {
+        Self {
+            text: t.text.clone(),
+            group_id: t.group_id,
+            action: t.action.clone(),
+            name: t.name.clone(),
+            name_en: t.name_en.clone(),
+            errors: t.errors.clone(),
+            form_ticket: t.form_ticket.clone(),
+            kind_single: t.kind_single,
+            kind_multi: t.kind_multi,
+            min_select: t.min_select.clone(),
+            max_select: t.max_select.clone(),
+        }
+    }
 }

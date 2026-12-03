@@ -86,9 +86,10 @@ async fn scope_options(
     options
 }
 
-/// Renders the bulk page (form + optional preview).
+/// Builds the bulk page (form + optional preview).
 #[allow(clippy::too_many_arguments)]
-async fn render_bulk(
+#[allow(clippy::result_large_err)]
+async fn build_bulk(
     pool: &PgPool,
     session: &Session,
     staff: &StaffIdentity,
@@ -96,10 +97,10 @@ async fn render_bulk(
     errors: Vec<FieldError>,
     message: Option<String>,
     preview: Option<BulkPreviewView>,
-) -> Response {
+) -> Result<BulkTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let text = crate::session::staff_text(session).await;
-    render(BulkTemplate {
+    Ok(BulkTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         scope_options: scope_options(pool, branch_id, &form.scope, text.menu_bulk_whole_branch)
             .await,
@@ -127,6 +128,43 @@ async fn render_bulk(
         message,
         preview,
     })
+}
+
+/// Renders the bulk page.
+#[allow(clippy::too_many_arguments)]
+async fn render_bulk(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    form: &BulkForm,
+    errors: Vec<FieldError>,
+    message: Option<String>,
+    preview: Option<BulkPreviewView>,
+) -> Response {
+    match build_bulk(pool, session, staff, form, errors, message, preview).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for the bulk posts: the rebuilt
+/// workspace region.
+#[allow(clippy::too_many_arguments)]
+async fn bulk_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    form: &BulkForm,
+    errors: Vec<FieldError>,
+    message: Option<String>,
+    preview: Option<BulkPreviewView>,
+) -> Response {
+    match build_bulk(pool, session, staff, form, errors, message, preview).await {
+        Ok(template) => super::fragment_response(super::fragment(
+            crate::views::staff::menu_bulk::BulkWorkspaceTemplate::from_page(&template),
+        )),
+        Err(response) => super::hx_full_redirect(response),
+    }
 }
 
 /// The blank bulk form, for handlers that render without a
@@ -227,8 +265,10 @@ pub async fn bulk_preview(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<BulkForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -236,19 +276,36 @@ pub async fn bulk_preview(
     match menu_bulk::plan_bulk(&pool, branch_id, &form).await {
         Ok(plan) => {
             let preview = preview_view(&form, &plan);
-            render_bulk(
-                &pool,
-                &session,
-                &staff,
-                &form,
-                Vec::new(),
-                None,
-                Some(preview),
-            )
-            .await
+            if hx {
+                bulk_answer(
+                    &pool,
+                    &session,
+                    &staff,
+                    &form,
+                    Vec::new(),
+                    None,
+                    Some(preview),
+                )
+                .await
+            } else {
+                render_bulk(
+                    &pool,
+                    &session,
+                    &staff,
+                    &form,
+                    Vec::new(),
+                    None,
+                    Some(preview),
+                )
+                .await
+            }
         }
         Err(AppError::Validation(errors)) => {
-            render_bulk(&pool, &session, &staff, &form, errors, None, None).await
+            if hx {
+                bulk_answer(&pool, &session, &staff, &form, errors, None, None).await
+            } else {
+                render_bulk(&pool, &session, &staff, &form, errors, None, None).await
+            }
         }
         Err(e) => super::server_error("bulk plan failed", &e),
     }
@@ -260,8 +317,10 @@ pub async fn bulk_apply(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<BulkForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -269,12 +328,27 @@ pub async fn bulk_apply(
     let plan = match menu_bulk::plan_bulk(&pool, branch_id, &form).await {
         Ok(plan) => plan,
         Err(AppError::Validation(errors)) => {
+            if hx {
+                return bulk_answer(&pool, &session, &staff, &form, errors, None, None).await;
+            }
             return render_bulk(&pool, &session, &staff, &form, errors, None, None).await;
         }
         Err(e) => return super::server_error("bulk plan failed", &e),
     };
     if plan.negative_count > 0 {
         let preview = preview_view(&form, &plan);
+        if hx {
+            return bulk_answer(
+                &pool,
+                &session,
+                &staff,
+                &form,
+                Vec::new(),
+                None,
+                Some(preview),
+            )
+            .await;
+        }
         return render_bulk(
             &pool,
             &session,
@@ -305,6 +379,19 @@ pub async fn bulk_apply(
                 Some(&detail),
             )
             .await;
+            if hx {
+                let message = format!("Applied: {changed} item(s) changed.");
+                return bulk_answer(
+                    &pool,
+                    &session,
+                    &staff,
+                    &blank_form(),
+                    Vec::new(),
+                    Some(message),
+                    None,
+                )
+                .await;
+            }
             Redirect::to(&format!("/admin/items/bulk?done={changed}")).into_response()
         }
         Err(e) => super::server_error("bulk apply failed", &e),
@@ -505,19 +592,20 @@ async fn load_batch(
     }
 }
 
-/// Renders a batch's preview page.
-async fn render_import_preview(
+/// Builds a batch's preview page.
+#[allow(clippy::result_large_err)]
+async fn build_import_preview(
     pool: &PgPool,
     session: &Session,
     staff: &StaffIdentity,
     batch: &menu_import_repository::MenuImportBatch,
-) -> Response {
+) -> ImportPreviewTemplate {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let text = crate::session::staff_text(session).await;
     let report: ImportReport = serde_json::from_str(&batch.report).unwrap_or_default();
     let applied = batch.applied_at.is_some();
     let can_apply = !applied && report.errors.is_empty();
-    render(ImportPreviewTemplate {
+    ImportPreviewTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         kind_label: if batch.kind == "categories" {
             text.menu_import_kind_categories.to_string()
@@ -538,7 +626,31 @@ async fn render_import_preview(
         errors: report.errors,
         applied,
         can_apply,
-    })
+    }
+}
+
+/// Renders a batch's preview page.
+async fn render_import_preview(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    batch: &menu_import_repository::MenuImportBatch,
+) -> Response {
+    render(build_import_preview(pool, session, staff, batch).await)
+}
+
+/// The HX answer for an import apply: the rebuilt
+/// preview body with the batch's new state.
+async fn import_preview_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    batch: &menu_import_repository::MenuImportBatch,
+) -> Response {
+    let template = build_import_preview(pool, session, staff, batch).await;
+    super::fragment_response(super::fragment(
+        crate::views::staff::menu_bulk::ImportPreviewBodyTemplate::from_page(&template),
+    ))
 }
 
 /// GET /admin/items/import/{id} — the preview page.
@@ -564,8 +676,10 @@ pub async fn import_apply(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -574,6 +688,9 @@ pub async fn import_apply(
         Err(response) => return response,
     };
     if batch.applied_at.is_some() {
+        if hx {
+            return import_preview_answer(&pool, &session, &staff, &batch).await;
+        }
         return render_import_preview(&pool, &session, &staff, &batch).await;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -592,6 +709,9 @@ pub async fn import_apply(
                 menu_bulk::apply_categories(&mut tx, branch_id, &rows, staff.id).await
             }
             Ok(_) => {
+                if hx {
+                    return import_preview_answer(&pool, &session, &staff, &batch).await;
+                }
                 return render_import_preview(&pool, &session, &staff, &batch).await;
             }
             Err(e) => return super::server_error("import revalidation failed", &e),
@@ -602,6 +722,9 @@ pub async fn import_apply(
                 menu_bulk::apply_items(&mut tx, branch_id, &rows, staff.id).await
             }
             Ok(_) => {
+                if hx {
+                    return import_preview_answer(&pool, &session, &staff, &batch).await;
+                }
                 return render_import_preview(&pool, &session, &staff, &batch).await;
             }
             Err(e) => return super::server_error("import revalidation failed", &e),
@@ -616,6 +739,9 @@ pub async fn import_apply(
             // Lost a race with a second apply: drop the
             // transaction (rollback) and show the batch.
             drop(tx);
+            if hx {
+                return import_preview_answer(&pool, &session, &staff, &batch).await;
+            }
             return render_import_preview(&pool, &session, &staff, &batch).await;
         }
         Err(e) => return super::server_error("import stamp failed", &e),
@@ -636,5 +762,11 @@ pub async fn import_apply(
         )),
     )
     .await;
+    if hx {
+        return match load_batch(&pool, &session, &staff, id).await {
+            Ok(batch) => import_preview_answer(&pool, &session, &staff, &batch).await,
+            Err(response) => super::hx_full_redirect(response),
+        };
+    }
     Redirect::to(&format!("/admin/items/import/{id}")).into_response()
 }

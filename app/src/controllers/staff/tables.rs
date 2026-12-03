@@ -74,10 +74,12 @@ fn qr_svg(url: &str) -> String {
     }
 }
 
-/// Renders the table page from explicit pieces: the list
+/// Builds the table page from explicit pieces: the list
 /// itself plus whichever notices the caller carries.
+/// The fragment answers reuse the same build.
 #[allow(clippy::too_many_arguments)]
-async fn render_list(
+#[allow(clippy::result_large_err)]
+async fn build_list_template(
     pool: &PgPool,
     staff: &StaffIdentity,
     session: &Session,
@@ -87,7 +89,7 @@ async fn render_list(
     errors: Vec<FieldError>,
     rename_echo: Option<(i64, String)>,
     page: i64,
-) -> Response {
+) -> Result<TableListTemplate, Response> {
     // One page of tables (RP-17): the unpaginated list
     // outgrew the CSRF middleware's HTML rewrite cap at
     // ~790 tables and the fallback served the page
@@ -99,12 +101,12 @@ async fn render_list(
     let per_page = crate::config::CONFIG.staff_per_page;
     let total = match table_repository::count_tables(pool, branch_id).await {
         Ok(total) => total,
-        Err(e) => return super::server_error("table count failed", &e),
+        Err(e) => return Err(super::server_error("table count failed", &e)),
     };
     let (limit, offset) = crate::pagination::page_window(page, total, per_page);
     let tables = match table_repository::list_tables_paged(pool, branch_id, limit, offset).await {
         Ok(tables) => tables,
-        Err(e) => return super::server_error("table list load failed", &e),
+        Err(e) => return Err(super::server_error("table list load failed", &e)),
     };
     let pager =
         crate::pagination::pager(page, total, per_page, |p| format!("/admin/tables?page={p}"));
@@ -142,7 +144,7 @@ async fn render_list(
             form_ticket,
         });
     }
-    render(TableListTemplate {
+    Ok(TableListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
@@ -160,6 +162,149 @@ async fn render_list(
         pager,
         current_page,
     })
+}
+
+/// Renders the table page from explicit pieces.
+#[allow(clippy::too_many_arguments)]
+async fn render_list(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    flash: Option<TableFlashView>,
+    page_error: Option<String>,
+    form_label: String,
+    errors: Vec<FieldError>,
+    rename_echo: Option<(i64, String)>,
+    page: i64,
+) -> Response {
+    match build_list_template(
+        pool,
+        staff,
+        session,
+        flash,
+        page_error,
+        form_label,
+        errors,
+        rename_echo,
+        page,
+    )
+    .await
+    {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for the create action: the rebuilt
+/// body region (the one-time URL block, the reset
+/// create form, the list).
+#[allow(clippy::too_many_arguments)]
+async fn body_answer(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    flash: Option<TableFlashView>,
+    page_error: Option<String>,
+    form_label: String,
+    errors: Vec<FieldError>,
+    page: i64,
+) -> Response {
+    match build_list_template(
+        pool,
+        staff,
+        session,
+        flash,
+        page_error,
+        form_label,
+        errors,
+        None,
+        page,
+    )
+    .await
+    {
+        Ok(template) => super::fragment_response(super::fragment(
+            crate::views::staff::tables::TablesBodyTemplate::from_page(&template),
+        )),
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// Rebuilds one table's row (a fresh rename ticket
+/// included), for the per-row fragment answers.
+async fn row_view(
+    pool: &PgPool,
+    session: &Session,
+    branch_id: i64,
+    id: i64,
+    rename_echo: Option<String>,
+) -> Result<TableRow, Response> {
+    let table = match table_repository::find_table(pool, id).await {
+        Ok(Some(table)) if table.branch_id == branch_id => table,
+        Ok(_) => return Err(super::not_found()),
+        Err(e) => return Err(super::server_error("table row load failed", &e)),
+    };
+    let form_ticket = form_ticket_service::issue(
+        session,
+        &format!("table:{}", table.id),
+        table.updated_at.timestamp_micros(),
+    )
+    .await;
+    Ok(TableRow {
+        rename_value: rename_echo.unwrap_or_else(|| table.label.clone()),
+        id: table.id,
+        label: table.label,
+        is_active: table.is_active,
+        status_label: if table.is_active {
+            "Active"
+        } else {
+            "Inactive"
+        }
+        .to_string(),
+        state_class: if table.is_active {
+            "status-public"
+        } else {
+            "status-archived"
+        },
+        updated_text: jst_text(table.updated_at),
+        form_ticket,
+    })
+}
+
+/// The HX answer for a per-row action: the rebuilt row,
+/// plus an optional out-of-band flash line and an
+/// optional one-time URL block (a regeneration mints a
+/// URL worth showing once).
+async fn row_answer(
+    pool: &PgPool,
+    session: &Session,
+    branch_id: i64,
+    id: i64,
+    page: i64,
+    rename_echo: Option<String>,
+    flash_error: Option<String>,
+    url_flash: Option<TableFlashView>,
+) -> Response {
+    let row = match row_view(pool, session, branch_id, id, rename_echo).await {
+        Ok(row) => row,
+        Err(response) => return super::hx_full_redirect(response),
+    };
+    let mut html = super::fragment(crate::views::staff::tables::TableRowTemplate {
+        row,
+        current_page: page,
+    });
+    if let Some(message) = flash_error {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"form-error\">{}</p></div>",
+            super::escape_html_text(&message)
+        ));
+    }
+    if let Some(flash) = url_flash {
+        html.push_str(&format!(
+            "<div id=\"table-flash\" hx-swap-oob=\"innerHTML\">{}</div>",
+            super::fragment(crate::views::staff::tables::TableFlashTemplate { flash })
+        ));
+    }
+    super::fragment_response(html)
 }
 
 /// The table page.
@@ -225,8 +370,10 @@ pub async fn create(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Form(form): Form<TableForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -242,21 +389,50 @@ pub async fn create(
                 Some(form.label.trim()),
             )
             .await;
-            super::set_flash_table_url(
-                &session,
-                super::TableUrlFlash {
-                    url: created.order_url,
-                    label: form.label.trim().to_string(),
-                },
-            )
-            .await;
+            let flash = super::TableUrlFlash {
+                url: created.order_url,
+                label: form.label.trim().to_string(),
+            };
+            super::set_flash_table_url(&session, flash.clone()).await;
+            if hx {
+                let flash_view = TableFlashView {
+                    qr_svg: qr_svg(&flash.url),
+                    url: flash.url,
+                    label: flash.label,
+                };
+                return body_answer(
+                    &pool,
+                    &staff,
+                    &session,
+                    Some(flash_view),
+                    None,
+                    String::new(),
+                    Vec::new(),
+                    1,
+                )
+                .await;
+            }
             Redirect::to("/admin/tables").into_response()
         }
         Err(AppError::Validation(errors)) => {
-            render_list(
-                &pool, &staff, &session, None, None, form.label, errors, None, 1,
-            )
-            .await
+            if hx {
+                body_answer(
+                    &pool,
+                    &staff,
+                    &session,
+                    None,
+                    None,
+                    form.label,
+                    errors,
+                    1,
+                )
+                .await
+            } else {
+                render_list(
+                    &pool, &staff, &session, None, None, form.label, errors, None, 1,
+                )
+                .await
+            }
         }
         Err(e) => super::server_error("table create failed", &e),
     }
@@ -269,12 +445,15 @@ pub async fn rename(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<LabelForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     // Spend the row's form ticket first
     // (docs/LOCKING_INVENTORY.md): a stale list tab is
     // refused with the explanation at the top of the
@@ -282,6 +461,19 @@ pub async fn rename(
     let Some(expected) =
         form_ticket_service::consume(&session, &format!("table:{id}"), &form.form_ticket).await
     else {
+        if hx {
+            return row_answer(
+                &pool,
+                &session,
+                branch_id,
+                id,
+                form.page.unwrap_or(1),
+                None,
+                Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+                None,
+            )
+            .await;
+        }
         return render_list(
             &pool,
             &staff,
@@ -295,7 +487,6 @@ pub async fn rename(
         )
         .await;
     };
-    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     match tables_admin::rename_table(&pool, branch_id, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
@@ -307,6 +498,19 @@ pub async fn rename(
                 Some(form.label.trim()),
             )
             .await;
+            if hx {
+                return row_answer(
+                    &pool,
+                    &session,
+                    branch_id,
+                    id,
+                    form.page.unwrap_or(1),
+                    None,
+                    None,
+                    None,
+                )
+                .await;
+            }
             Redirect::to(&list_href(form.page)).into_response()
         }
         Err(AppError::Validation(errors)) => {
@@ -315,6 +519,19 @@ pub async fn rename(
                 .next()
                 .map(|error| error.message)
                 .unwrap_or_default();
+            if hx {
+                return row_answer(
+                    &pool,
+                    &session,
+                    branch_id,
+                    id,
+                    form.page.unwrap_or(1),
+                    Some(form.label.clone()),
+                    Some(message),
+                    None,
+                )
+                .await;
+            }
             render_list(
                 &pool,
                 &staff,
@@ -329,6 +546,19 @@ pub async fn rename(
             .await
         }
         Err(AppError::Conflict(_)) => {
+            if hx {
+                return row_answer(
+                    &pool,
+                    &session,
+                    branch_id,
+                    id,
+                    form.page.unwrap_or(1),
+                    None,
+                    Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+                    None,
+                )
+                .await;
+            }
             render_list(
                 &pool,
                 &staff,
@@ -354,9 +584,11 @@ pub async fn regenerate(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<PageForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -376,14 +608,29 @@ pub async fn regenerate(
                 Ok(Some(table)) => table.label,
                 _ => String::new(),
             };
-            super::set_flash_table_url(
-                &session,
-                super::TableUrlFlash {
-                    url: order_url,
-                    label,
-                },
-            )
-            .await;
+            let flash = super::TableUrlFlash {
+                url: order_url,
+                label,
+            };
+            super::set_flash_table_url(&session, flash.clone()).await;
+            if hx {
+                let flash_view = TableFlashView {
+                    qr_svg: qr_svg(&flash.url),
+                    url: flash.url,
+                    label: flash.label,
+                };
+                return row_answer(
+                    &pool,
+                    &session,
+                    branch_id,
+                    id,
+                    form.page.unwrap_or(1),
+                    None,
+                    None,
+                    Some(flash_view),
+                )
+                .await;
+            }
             Redirect::to(&list_href(form.page)).into_response()
         }
         Err(AppError::NotFound) => super::not_found(),
@@ -396,9 +643,11 @@ pub async fn set_active(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<ActiveForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -426,6 +675,19 @@ pub async fn set_active(
         None,
     )
     .await;
+    if hx {
+        return row_answer(
+            &pool,
+            &session,
+            branch_id,
+            id,
+            form.page.unwrap_or(1),
+            None,
+            None,
+            None,
+        )
+        .await;
+    }
     Redirect::to(&list_href(form.page)).into_response()
 }
 

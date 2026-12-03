@@ -1,0 +1,23 @@
+{% if rows.is_empty() %}
+<p class="admin-empty">No tables yet.</p>
+{% else %}
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table sp-stack">
+  <thead>
+    <tr><th>Label</th><th>Status</th><th>Updated (JST)</th><th>Rename</th><th>Token</th><th>Activation</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    {% include "staff/parts/table_row.html" %}
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">Next →</a>{% endif %}
+</nav>
+{% endif %}

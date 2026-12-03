@@ -1,0 +1,25 @@
+<p>{{ text.menu_import_new }}: {{ new_count }} · {{ text.menu_import_updated }}: {{ update_count }} · {{ text.menu_import_errors }}: {{ errors.len() }}</p>
+{% if applied %}
+<p class="admin-flash">{{ text.menu_import_applied }}</p>
+{% endif %}
+{% if !errors.is_empty() %}
+<div class="table-scroll" tabindex="0">
+<table class="admin-table">
+  <thead>
+    <tr><th>Line</th><th>Error</th></tr>
+  </thead>
+  <tbody>
+    {% for e in errors %}
+    <tr><td class="num">{{ e.line }}</td><td>{{ e.message }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% if can_apply %}
+<form method="post" action="/admin/items/import/{{ batch_id }}/apply" class="admin-form" hx-post="/admin/items/import/{{ batch_id }}/apply" hx-target="#import-preview-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <div class="admin-form-actions">
+    <button type="submit" class="primary-button">{{ text.menu_import_apply_button }}</button>
+  </div>
+</form>
+{% endif %}

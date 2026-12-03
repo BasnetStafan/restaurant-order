@@ -8,6 +8,7 @@ use crate::validation::FieldError;
 use crate::views::staff::items::SelectOption;
 
 /// One price change row of the bulk preview.
+#[derive(Debug, Clone)]
 pub struct PriceChangeView {
     /// Item name.
     pub name: String,
@@ -18,6 +19,7 @@ pub struct PriceChangeView {
 }
 
 /// The bulk preview block: what the apply would do.
+#[derive(Debug, Clone)]
 pub struct BulkPreviewView {
     /// Scope echo for the apply form ("" = whole branch).
     pub scope: String,
@@ -151,4 +153,84 @@ pub struct ImportPreviewTemplate {
     pub applied: bool,
     /// Whether the apply button is offered.
     pub can_apply: bool,
+}
+
+/// The bulk workspace as a fragment (the postback
+/// build): the preview and apply posts answer this
+/// region (the form plus the preview block).
+#[derive(Template)]
+#[template(path = "staff/parts/bulk_workspace.html")]
+pub struct BulkWorkspaceTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// Scope options.
+    pub scope_options: Vec<SelectOption>,
+    /// Scope echo.
+    pub scope_value: String,
+    /// Operation echo.
+    pub op_value: String,
+    /// Price mode echo.
+    pub mode_value: String,
+    /// Amount echo, as typed.
+    pub amount_value: String,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// A completion notice, when any.
+    pub message: Option<String>,
+    /// The preview block, after a preview post.
+    pub preview: Option<BulkPreviewView>,
+}
+
+impl BulkWorkspaceTemplate {
+    /// Builds the fragment from a built bulk page.
+    pub fn from_page(page: &BulkTemplate) -> Self {
+        Self {
+            text: page.text.clone(),
+            scope_options: page.scope_options.clone(),
+            scope_value: page.scope_value.clone(),
+            op_value: page.op_value.clone(),
+            mode_value: page.mode_value.clone(),
+            amount_value: page.amount_value.clone(),
+            errors: page.errors.clone(),
+            message: page.message.clone(),
+            preview: page.preview.clone(),
+        }
+    }
+}
+
+/// The import preview body as a fragment (the postback
+/// build): the apply post answers this region with the
+/// batch's new state.
+#[derive(Template)]
+#[template(path = "staff/parts/import_preview_body.html")]
+pub struct ImportPreviewBodyTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The batch ID (the apply form's target).
+    pub batch_id: i64,
+    /// Rows that would create a record.
+    pub new_count: usize,
+    /// Rows that would update a record.
+    pub update_count: usize,
+    /// Every row error found.
+    pub errors: Vec<ImportLineError>,
+    /// Whether the batch was already applied.
+    pub applied: bool,
+    /// Whether the apply button is offered.
+    pub can_apply: bool,
+}
+
+impl ImportPreviewBodyTemplate {
+    /// Builds the fragment from a built preview page.
+    pub fn from_page(page: &ImportPreviewTemplate) -> Self {
+        Self {
+            text: page.text.clone(),
+            batch_id: page.batch_id,
+            new_count: page.new_count,
+            update_count: page.update_count,
+            errors: page.errors.clone(),
+            applied: page.applied,
+            can_apply: page.can_apply,
+        }
+    }
 }

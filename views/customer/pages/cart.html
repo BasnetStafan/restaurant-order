@@ -2,57 +2,7 @@
 {% block title %}{{ t.cart }}{% endblock %}
 {% block content %}
 <h1>{{ t.cart }}</h1>
-{% if let Some(message) = error %}
-<p class="form-error">{{ message }}</p>
-{% endif %}
-{% if frozen %}
-<p class="form-notice">{{ frozen_message }}</p>
-{% endif %}
-{% if lines.is_empty() %}
-<p class="empty-state">{{ t.cart_empty }}</p>
-<p><a href="/menu">{{ t.back_to_menu }}</a></p>
-{% else %}
-<ul class="cart-lines">
-  {% for line in lines %}
-  <li class="cart-line">
-    <div class="cart-line-main">
-      <span class="cart-line-name">{{ line.name }}</span>
-      <span class="cart-line-total">{{ line.line_total_text }}</span>
-    </div>
-    {% if !line.options_text.is_empty() %}<div class="cart-line-options">{{ line.options_text }}</div>{% endif %}
-    {% if !line.note.is_empty() %}<div class="cart-line-note">{{ line.note }}</div>{% endif %}
-    <div class="cart-line-unit">{{ line.unit_price_text }} / {{ t.each }}</div>
-    {% if !frozen %}
-    <form method="post" action="/cart/line" class="cart-line-form">
-      <input type="hidden" name="line_id" value="{{ line.line_id }}">
-      <label>{{ t.quantity }}
-        <select name="quantity">
-          {% for q in 0..21 %}
-          <option value="{{ q }}"{% if q == line.quantity %} selected{% endif %}>{% if q == 0 %}{{ t.remove }}{% else %}{{ q }}{% endif %}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <button type="submit" class="secondary-button">{{ t.update }}</button>
-    </form>
-    {% else %}
-    <div class="cart-line-qty">×{{ line.quantity }}</div>
-    {% endif %}
-  </li>
-  {% endfor %}
-</ul>
-<p class="cart-total">{{ t.total }}: {{ total_text }}</p>
-{% if !tax_rows.is_empty() %}
-<div class="cart-tax-summary">
-  {% for row in tax_rows %}
-  <p class="cart-tax-row"><span>{{ row.0 }}{{ t.tax_target }}</span><span>{{ row.1 }}</span><span>{{ t.tax_included }} {{ row.2 }}</span></p>
-  {% endfor %}
+<div id="cart-lines">
+{% include "customer/parts/cart_lines.html" %}
 </div>
-{% endif %}
-{% if !frozen %}
-<form method="post" action="/order">
-  <button type="submit" class="primary-button">{{ t.place_order }}</button>
-</form>
-{% endif %}
-<p><a href="/menu">{{ t.back_to_menu }}</a></p>
-{% endif %}
 {% endblock %}

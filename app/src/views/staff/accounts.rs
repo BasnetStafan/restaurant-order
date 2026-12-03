@@ -50,6 +50,7 @@ pub struct StaffRowsTemplate {
 /// (W2): the Custom entry (empty key) or one catalogue
 /// role, with its bundle for the form's client-side
 /// checkbox sync.
+#[derive(Debug, Clone)]
 pub struct RoleRow {
     /// The role key the option submits ("" = Custom).
     pub key: &'static str,
@@ -64,6 +65,7 @@ pub struct RoleRow {
 }
 
 /// One active staff session on the sessions page (W2).
+#[derive(Debug, Clone)]
 pub struct SessionRow {
     /// The session record's ID (the revoke form's value).
     pub session_id: String,
@@ -112,6 +114,7 @@ pub struct StaffSessionsTemplate {
 /// One permission checkbox on the account form: the
 /// catalogue row plus its granted state for the account
 /// being edited.
+#[derive(Debug, Clone)]
 pub struct PermissionRow {
     /// The permission key (the checkbox value).
     pub key: &'static str,
@@ -216,4 +219,80 @@ pub struct StaffEditTemplate {
     /// The one-time form ticket the edit form carries
     /// (empty on the register form).
     pub form_ticket: String,
+}
+
+/// The staff register/edit form as a fragment (the
+/// postback build): the edit save answers this region;
+/// the register page keeps the full-page answer.
+#[derive(Template)]
+#[template(path = "staff/parts/staff_form.html")]
+pub struct StaffFormTemplate {
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Display name field value.
+    pub display_name: String,
+    /// Email field value.
+    pub email: String,
+    /// Active checkbox state.
+    pub is_active: bool,
+    /// Whether the active checkbox renders (edit only).
+    pub show_active: bool,
+    /// A refusal message, when any.
+    pub message: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The permission checkboxes with granted states.
+    pub permission_rows: Vec<PermissionRow>,
+    /// The role picker's options.
+    pub role_rows: Vec<RoleRow>,
+    /// The account's home branch.
+    pub home_branch_id: i64,
+    /// The active branches the home-branch select offers.
+    pub home_branches: Vec<crate::models::branch::BranchOption>,
+    /// The one-time form ticket.
+    pub form_ticket: String,
+}
+
+impl StaffFormTemplate {
+    /// Builds the fragment from a built edit page.
+    pub fn from_edit(page: &StaffEditTemplate) -> Self {
+        Self {
+            action: page.action.clone(),
+            saved: page.saved,
+            display_name: page.display_name.clone(),
+            email: page.email.clone(),
+            is_active: page.is_active,
+            show_active: page.show_active,
+            message: page.message.clone(),
+            errors: page.errors.clone(),
+            permission_rows: page.permission_rows.clone(),
+            role_rows: page.role_rows.clone(),
+            home_branch_id: page.home_branch_id,
+            home_branches: page.home_branches.clone(),
+            form_ticket: page.form_ticket.clone(),
+        }
+    }
+}
+
+/// The sessions list region as a fragment (the
+/// postback build): a revocation answers this region.
+#[derive(Template)]
+#[template(path = "staff/parts/staff_sessions_list.html")]
+pub struct StaffSessionsListTemplate {
+    /// A notice from a revocation, when any.
+    pub message: Option<String>,
+    /// The active staff sessions.
+    pub rows: Vec<SessionRow>,
+}
+
+impl StaffSessionsListTemplate {
+    /// Builds the fragment from a built sessions page.
+    pub fn from_page(page: &StaffSessionsTemplate) -> Self {
+        Self {
+            message: page.message.clone(),
+            rows: page.rows.clone(),
+        }
+    }
 }

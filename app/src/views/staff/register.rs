@@ -101,6 +101,7 @@ pub struct CashMovementsTemplate {
 }
 
 /// One stored check/close row on the closing page.
+#[derive(Debug, Clone)]
 pub struct ClosingRow {
     /// Closing row ID (the report print's target).
     pub id: i64,
@@ -208,4 +209,84 @@ pub struct RegisterClosingTemplate {
     pub denominations: Vec<DenominationRow>,
     /// The viewed date's checks and close, oldest first.
     pub closings: Vec<ClosingRow>,
+}
+
+/// The closing page's day-summary section (postback
+/// conversion): swapped in place after a check is
+/// recorded, so the operator keeps the count form and
+/// their place on the page.
+#[derive(Template)]
+#[template(path = "staff/parts/closing_summary.html")]
+pub struct ClosingSummaryTemplate {
+    /// Whether no float was set for the viewed date.
+    pub float_missing: bool,
+    /// Opening float term.
+    pub float_text: String,
+    /// Cash sales term.
+    pub cash_sales_text: String,
+    /// Cash-in term.
+    pub cash_in_text: String,
+    /// Cash-out term.
+    pub cash_out_text: String,
+    /// Cash refunds term.
+    pub cash_refunds_text: String,
+    /// Card sales (reported only).
+    pub card_sales_text: String,
+    /// KOMOJU sales (reported only).
+    pub komoju_sales_text: String,
+    /// Gross sales.
+    pub gross_text: String,
+    /// Refunds, all methods.
+    pub refunds_text: String,
+    /// Net sales.
+    pub net_text: String,
+    /// Expected drawer amount.
+    pub expected_text: String,
+    /// Order counts line, in words.
+    pub orders_text: String,
+    /// Per-rate rows: (rate label, base text, tax text).
+    pub tax_rows: Vec<(String, String, String)>,
+}
+
+impl ClosingSummaryTemplate {
+    /// Builds the summary fragment's view from a built
+    /// closing page.
+    pub fn from_page(t: &RegisterClosingTemplate) -> Self {
+        Self {
+            float_missing: t.float_missing,
+            float_text: t.float_text.clone(),
+            cash_sales_text: t.cash_sales_text.clone(),
+            cash_in_text: t.cash_in_text.clone(),
+            cash_out_text: t.cash_out_text.clone(),
+            cash_refunds_text: t.cash_refunds_text.clone(),
+            card_sales_text: t.card_sales_text.clone(),
+            komoju_sales_text: t.komoju_sales_text.clone(),
+            gross_text: t.gross_text.clone(),
+            refunds_text: t.refunds_text.clone(),
+            net_text: t.net_text.clone(),
+            expected_text: t.expected_text.clone(),
+            orders_text: t.orders_text.clone(),
+            tax_rows: t.tax_rows.clone(),
+        }
+    }
+}
+
+/// The closing page's checks-and-closes history section
+/// (postback conversion): swapped out-of-band after a
+/// check is recorded.
+#[derive(Template)]
+#[template(path = "staff/parts/closing_history.html")]
+pub struct ClosingHistoryTemplate {
+    /// The viewed date's checks and close, oldest first.
+    pub closings: Vec<ClosingRow>,
+}
+
+impl ClosingHistoryTemplate {
+    /// Builds the history fragment's view from a built
+    /// closing page.
+    pub fn from_page(t: &RegisterClosingTemplate) -> Self {
+        Self {
+            closings: t.closings.clone(),
+        }
+    }
 }

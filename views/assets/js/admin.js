@@ -210,8 +210,12 @@ window.addEventListener("pageshow", (event) => {
 // state), and a read-only (archived) form never warns —
 // nothing on it can change.
 (() => {
-    document.querySelectorAll("form[data-unsaved-guard]").forEach((form) => {
+    const enhanceUnsavedGuard = (form) => {
+        if (form.dataset.unsavedGuardReady) {
+            return;
+        }
         if (form.querySelector("fieldset[data-readonly]")) return;
+        form.dataset.unsavedGuardReady = "1";
         const note = form.querySelector("[data-unsaved-note]");
         let dirty = false;
         let submitting = false;
@@ -235,6 +239,10 @@ window.addEventListener("pageshow", (event) => {
                 event.preventDefault();
             }
         });
+    };
+    document.querySelectorAll("form[data-unsaved-guard]").forEach(enhanceUnsavedGuard);
+    document.body.addEventListener("htmx:afterSwap", () => {
+        document.querySelectorAll("form[data-unsaved-guard]").forEach(enhanceUnsavedGuard);
     });
 })();
 
@@ -439,7 +447,11 @@ window.addEventListener("pageshow", (event) => {
         });
     });
     let comboboxSeq = 0;
-    document.querySelectorAll("[data-combobox]").forEach((wrap) => {
+    const enhanceCombobox = (wrap) => {
+        if (wrap.dataset.comboboxReady) {
+            return;
+        }
+        wrap.dataset.comboboxReady = "1";
         const input = wrap.querySelector("[data-combobox-input]");
         const select = wrap.querySelector("[data-combobox-select]");
         const toggle = wrap.querySelector("[data-combobox-toggle]");
@@ -654,6 +666,10 @@ window.addEventListener("pageshow", (event) => {
         }
         syncEnabled();
         syncInput();
+    };
+    document.querySelectorAll("[data-combobox]").forEach(enhanceCombobox);
+    document.body.addEventListener("htmx:afterSwap", () => {
+        document.querySelectorAll("[data-combobox]").forEach(enhanceCombobox);
     });
 })();
 
@@ -707,6 +723,17 @@ window.addEventListener("pageshow", (event) => {
         });
     });
 })();
+
+// Quick register (postback conversion): after a
+// successful save the rows region has already swapped;
+// clear the quick form so the next burst starts blank.
+// A refused save keeps the typed rows for correction.
+document.body.addEventListener("htmx:afterRequest", (event) => {
+    const form = event.target;
+    if (form && form.id === "quick-register-form" && event.detail.successful) {
+        form.reset();
+    }
+});
 
 // The counter payment form live change readout: while
 // staff type the tendered amount, show the change to hand

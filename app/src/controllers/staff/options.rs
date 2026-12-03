@@ -498,9 +498,11 @@ pub async fn registry_update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<OptionGroupForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -509,6 +511,12 @@ pub async fn registry_update(
     let Some(expected) =
         form_ticket_service::consume(&session, &group_scope(id), &form.form_ticket).await
     else {
+        // A stale save explains itself on the reloaded
+        // page; an htmx post takes the same full
+        // navigation via the HX-Redirect conversion.
+        if hx {
+            return super::hx_full_redirect(stale_redirect(id));
+        }
         return stale_redirect(id);
     };
     let rules = RulesEcho::from_form(&form);
@@ -523,10 +531,18 @@ pub async fn registry_update(
                 Some(form.name.trim()),
             )
             .await;
+            if hx {
+                match rebuild_group_template(&pool, &staff, &session, id).await {
+                    Some(template) => {
+                        return form_answer(&template, Some("Saved.".to_string()));
+                    }
+                    None => return super::not_found(),
+                }
+            }
             Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => render(
-            group_edit_template(
+        Err(AppError::Validation(errors)) => {
+            let template = group_edit_template(
                 &pool,
                 &staff,
                 &session,
@@ -539,9 +555,20 @@ pub async fn registry_update(
                 rules,
                 fresh_ticket(&pool, &session, id).await,
             )
-            .await,
-        ),
-        Err(AppError::Conflict(_)) => stale_redirect(id),
+            .await;
+            if hx {
+                form_answer(&template, None)
+            } else {
+                render(template)
+            }
+        }
+        Err(AppError::Conflict(_)) => {
+            if hx {
+                super::hx_full_redirect(stale_redirect(id))
+            } else {
+                stale_redirect(id)
+            }
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option group update failed", &e),
     }
@@ -579,14 +606,81 @@ pub async fn registry_delete(
     }
 }
 
+/// The HX answer for the value actions: the rebuilt
+/// values region, plus an optional out-of-band flash.
+fn values_answer(template: &OptionGroupEditTemplate, flash: Option<(String, bool)>) -> Response {
+    let mut html = super::fragment(
+        crate::views::staff::options::OptionValuesTemplate::from_edit(template),
+    );
+    if let Some((message, is_error)) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
+            if is_error {
+                "form-error"
+            } else {
+                "admin-flash"
+            },
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
+/// The HX answer for the group save: the rebuilt form
+/// region (carrying the fresh form ticket), plus an
+/// optional out-of-band flash.
+fn form_answer(template: &OptionGroupEditTemplate, flash: Option<String>) -> Response {
+    let mut html = super::fragment(
+        crate::views::staff::options::OptionFormTemplate::from_edit(template),
+    );
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
+/// Rebuilds the group editor from the stored record
+/// (the fragment answers after a landed write).
+async fn rebuild_group_template(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+) -> Option<OptionGroupEditTemplate> {
+    let group = options_repository::find_group(pool, id).await.ok().flatten()?;
+    let form_ticket = fresh_ticket(pool, session, id).await;
+    let rules = RulesEcho::from_group(&group);
+    Some(
+        group_edit_template(
+            pool,
+            staff,
+            session,
+            Some(id),
+            group.name.clone(),
+            group.name_en.clone().unwrap_or_default(),
+            false,
+            None,
+            Vec::new(),
+            rules,
+            form_ticket,
+        )
+        .await,
+    )
+}
+
 /// POST /admin/options/{id}/values — adds a value.
 pub async fn value_create(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<OptionValueForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -601,6 +695,14 @@ pub async fn value_create(
                 Some(form.name.trim()),
             )
             .await;
+            if hx {
+                match rebuild_group_template(&pool, &staff, &session, id).await {
+                    Some(template) => {
+                        return values_answer(&template, Some(("Saved.".to_string(), false)));
+                    }
+                    None => return super::not_found(),
+                }
+            }
             Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
@@ -637,7 +739,11 @@ pub async fn value_create(
                     template.value_name_en = form.name_en.clone();
                     template.value_price_delta = form.price_delta_yen.clone();
                     template.value_display_order = form.display_order.clone();
-                    render(template)
+                    if hx {
+                        values_answer(&template, None)
+                    } else {
+                        render(template)
+                    }
                 }
                 None => super::not_found(),
             }
@@ -652,8 +758,10 @@ pub async fn value_delete(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path((id, value_id)): Path<(i64, i64)>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -668,6 +776,14 @@ pub async fn value_delete(
                 None,
             )
             .await;
+            if hx {
+                match rebuild_group_template(&pool, &staff, &session, id).await {
+                    Some(template) => {
+                        return values_answer(&template, Some(("Saved.".to_string(), false)));
+                    }
+                    None => return super::not_found(),
+                }
+            }
             Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Conflict(message)) => {
@@ -676,8 +792,8 @@ pub async fn value_delete(
                 .ok()
                 .flatten();
             match group {
-                Some(group) => render(
-                    group_edit_template(
+                Some(group) => {
+                    let template = group_edit_template(
                         &pool,
                         &staff,
                         &session,
@@ -685,7 +801,7 @@ pub async fn value_delete(
                         group.name.clone(),
                         group.name_en.clone().unwrap_or_default(),
                         false,
-                        Some(message),
+                        Some(message.clone()),
                         Vec::new(),
                         RulesEcho::from_group(&group),
                         form_ticket_service::issue(
@@ -695,8 +811,13 @@ pub async fn value_delete(
                         )
                         .await,
                     )
-                    .await,
-                ),
+                    .await;
+                    if hx {
+                        values_answer(&template, Some((message, true)))
+                    } else {
+                        render(template)
+                    }
+                }
                 None => super::not_found(),
             }
         }
@@ -708,25 +829,27 @@ pub async fn value_delete(
 // ---------------------------------------------------------------------
 // An item's attachments.
 
-/// Renders an item's options (attachment) page.
-async fn render_item_page(
+/// Builds an item's options (attachment) page; the
+/// fragment answers reuse the same build.
+#[allow(clippy::result_large_err)]
+async fn build_item_options(
     pool: &PgPool,
     staff: &StaffIdentity,
     session: &Session,
     item_id: i64,
     message: Option<String>,
     errors: Vec<FieldError>,
-) -> Response {
+) -> Result<ItemOptionsTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let item = match menu_repository::find_item(pool, item_id).await {
         // An item of another branch reads as absent (W1).
         Ok(Some(item)) if item.branch_id == branch_id => item,
-        Ok(_) => return super::not_found(),
-        Err(e) => return super::server_error("options item load failed", &e),
+        Ok(_) => return Err(super::not_found()),
+        Err(e) => return Err(super::server_error("options item load failed", &e)),
     };
     let attachments = match options_repository::list_attachments(pool, item_id).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("attachments load failed", &e),
+        Err(e) => return Err(super::server_error("attachments load failed", &e)),
     };
     // The value summaries for every label on this page
     // come from the one batch query (D8).
@@ -771,9 +894,9 @@ async fn render_item_page(
             }
             picker
         }
-        Err(e) => return super::server_error("registry load failed", &e),
+        Err(e) => return Err(super::server_error("registry load failed", &e)),
     };
-    render(ItemOptionsTemplate {
+    Ok(ItemOptionsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
@@ -790,6 +913,39 @@ async fn render_item_page(
         message,
         errors,
     })
+}
+
+/// Renders an item's options (attachment) page.
+async fn render_item_page(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    item_id: i64,
+    message: Option<String>,
+    errors: Vec<FieldError>,
+) -> Response {
+    match build_item_options(pool, staff, session, item_id, message, errors).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for the attachment actions: the rebuilt
+/// body region (attached rows + the attach picker).
+async fn item_options_answer(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    item_id: i64,
+    message: Option<String>,
+    errors: Vec<FieldError>,
+) -> Response {
+    match build_item_options(pool, staff, session, item_id, message, errors).await {
+        Ok(template) => super::fragment_response(super::fragment(
+            crate::views::staff::options::ItemOptionsBodyTemplate::from_page(&template),
+        )),
+        Err(response) => super::hx_full_redirect(response),
+    }
 }
 
 /// Refuses an item-scoped write when the item belongs
@@ -829,9 +985,11 @@ pub async fn attach(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(item_id): Path<i64>,
     Form(form): Form<AttachForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -849,13 +1007,26 @@ pub async fn attach(
                 Some(&format!("group {group_id}")),
             )
             .await;
-            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            if hx {
+                item_options_answer(&pool, &staff, &session, item_id, None, Vec::new()).await
+            } else {
+                Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            }
         }
         Err(AppError::Validation(errors)) => {
-            render_item_page(&pool, &staff, &session, item_id, None, errors).await
+            if hx {
+                item_options_answer(&pool, &staff, &session, item_id, None, errors).await
+            } else {
+                render_item_page(&pool, &staff, &session, item_id, None, errors).await
+            }
         }
         Err(AppError::Conflict(message)) => {
-            render_item_page(&pool, &staff, &session, item_id, Some(message), Vec::new()).await
+            if hx {
+                item_options_answer(&pool, &staff, &session, item_id, Some(message), Vec::new())
+                    .await
+            } else {
+                render_item_page(&pool, &staff, &session, item_id, Some(message), Vec::new()).await
+            }
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option attach failed", &e),
@@ -867,8 +1038,10 @@ pub async fn detach(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path((item_id, group_id)): Path<(i64, i64)>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -886,7 +1059,11 @@ pub async fn detach(
                 Some(&format!("group {group_id}")),
             )
             .await;
-            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            if hx {
+                item_options_answer(&pool, &staff, &session, item_id, None, Vec::new()).await
+            } else {
+                Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            }
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option detach failed", &e),
@@ -898,9 +1075,11 @@ pub async fn set_order(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path((item_id, group_id)): Path<(i64, i64)>,
     Form(form): Form<AttachmentOrderForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -920,10 +1099,18 @@ pub async fn set_order(
                 Some(&format!("group {group_id}")),
             )
             .await;
-            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            if hx {
+                item_options_answer(&pool, &staff, &session, item_id, None, Vec::new()).await
+            } else {
+                Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            }
         }
         Err(AppError::Validation(errors)) => {
-            render_item_page(&pool, &staff, &session, item_id, None, errors).await
+            if hx {
+                item_options_answer(&pool, &staff, &session, item_id, None, errors).await
+            } else {
+                render_item_page(&pool, &staff, &session, item_id, None, errors).await
+            }
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("attachment order failed", &e),
@@ -936,9 +1123,11 @@ pub async fn set_required(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path((item_id, group_id)): Path<(i64, i64)>,
     Form(form): Form<AttachmentRequiredForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -959,7 +1148,11 @@ pub async fn set_required(
                 )),
             )
             .await;
-            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            if hx {
+                item_options_answer(&pool, &staff, &session, item_id, None, Vec::new()).await
+            } else {
+                Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+            }
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option required toggle failed", &e),

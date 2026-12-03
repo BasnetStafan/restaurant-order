@@ -1,0 +1,43 @@
+{% if let Some(preview) = preview %}
+<section class="admin-form-section">
+  <h2 class="admin-form-section-title">{{ preview.summary }}</h2>
+  <p>{{ text.menu_bulk_count_label }}: {{ preview.count }}</p>
+  {% if !preview.names.is_empty() %}
+  <ul>
+    {% for name in preview.names %}
+    <li>{{ name }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if !preview.price_changes.is_empty() %}
+  <table class="admin-table">
+    <thead>
+      <tr><th>Item</th><th>Now</th><th>After</th></tr>
+    </thead>
+    <tbody>
+      {% for change in preview.price_changes %}
+      <tr><td>{{ change.name }}</td><td class="num">{{ change.old_price }}</td><td class="num">{{ change.new_price }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if !preview.lowest_price.is_empty() %}
+  <p>Resulting prices: {{ preview.lowest_price }} – {{ preview.highest_price }}</p>
+  {% endif %}
+  {% if preview.negative_count > 0 %}
+  <p class="form-error">{{ preview.negative_count }} item(s) would drop below ¥0. Lower the adjustment or narrow the scope.</p>
+  {% endif %}
+  {% if preview.can_apply %}
+  <form method="post" action="/admin/items/bulk/apply" class="admin-form" hx-post="/admin/items/bulk/apply" hx-target="#bulk-workspace" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <input type="hidden" name="scope" value="{{ preview.scope }}">
+    <input type="hidden" name="op" value="{{ preview.op }}">
+    <input type="hidden" name="mode" value="{{ preview.mode }}">
+    <input type="hidden" name="amount" value="{{ preview.amount }}">
+    <input type="hidden" name="confirm" value="1">
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">{{ text.menu_bulk_apply_button }}</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

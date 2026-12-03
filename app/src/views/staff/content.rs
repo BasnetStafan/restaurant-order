@@ -57,6 +57,7 @@ pub struct ShopSettingsTemplate {
 }
 
 /// One row of the notice list.
+#[derive(Debug, Clone)]
 pub struct NoticeRow {
     /// Notice ID (edit link target).
     pub id: i64,
@@ -163,6 +164,7 @@ pub struct NoticeEditTemplate {
 }
 
 /// One row of the content-page list.
+#[derive(Debug, Clone)]
 pub struct ContentPageRow {
     /// Page ID (edit link target).
     pub id: i64,
@@ -262,4 +264,186 @@ pub struct ContentPageEditTemplate {
     /// The stale-save explanation, when the page was
     /// reached from a refused stale save.
     pub stale_message: Option<String>,
+}
+
+/// The shop profile form as a fragment (the postback
+/// build): the settings save answers this region.
+#[derive(Template)]
+#[template(path = "staff/parts/shop_form.html")]
+pub struct ShopFormTemplate {
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Shop name field value.
+    pub shop_name: String,
+    /// Phone field value.
+    pub phone: String,
+    /// Address field value.
+    pub address: String,
+    /// Opening-hours field value.
+    pub opening_hours: String,
+    /// Invoice registration number field value.
+    pub invoice_registration_number: String,
+    /// Business-day changeover time field value.
+    pub business_day_start: String,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The one-time form ticket.
+    pub form_ticket: String,
+    /// The stale-save explanation, when any.
+    pub stale_message: Option<String>,
+}
+
+impl ShopFormTemplate {
+    /// Builds the fragment from a built settings page.
+    pub fn from_page(page: &ShopSettingsTemplate) -> Self {
+        Self {
+            saved: page.saved,
+            shop_name: page.shop_name.clone(),
+            phone: page.phone.clone(),
+            address: page.address.clone(),
+            opening_hours: page.opening_hours.clone(),
+            invoice_registration_number: page.invoice_registration_number.clone(),
+            business_day_start: page.business_day_start.clone(),
+            errors: page.errors.clone(),
+            form_ticket: page.form_ticket.clone(),
+            stale_message: page.stale_message.clone(),
+        }
+    }
+}
+
+/// The notice form as a fragment (the postback build).
+#[derive(Template)]
+#[template(path = "staff/parts/notice_form.html")]
+pub struct NoticeFormTemplate {
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Title field value.
+    pub title: String,
+    /// Body field value.
+    pub body: String,
+    /// English title field value.
+    pub title_en: String,
+    /// English body field value.
+    pub body_en: String,
+    /// Display order field value, as typed.
+    pub display_order: String,
+    /// Published checkbox state.
+    pub is_published: bool,
+    /// The delete form target on the edit page.
+    pub delete_action: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The one-time form ticket.
+    pub form_ticket: String,
+    /// The stale-save explanation, when any.
+    pub stale_message: Option<String>,
+}
+
+impl NoticeFormTemplate {
+    /// Builds the fragment from a built edit page.
+    pub fn from_edit(page: &NoticeEditTemplate) -> Self {
+        Self {
+            action: page.action.clone(),
+            saved: page.saved,
+            title: page.title.clone(),
+            body: page.body.clone(),
+            title_en: page.title_en.clone(),
+            body_en: page.body_en.clone(),
+            display_order: page.display_order.clone(),
+            is_published: page.is_published,
+            delete_action: page.delete_action.clone(),
+            errors: page.errors.clone(),
+            form_ticket: page.form_ticket.clone(),
+            stale_message: page.stale_message.clone(),
+        }
+    }
+}
+
+/// The content-page form as a fragment (the postback
+/// build).
+#[derive(Template)]
+#[template(path = "staff/parts/page_form.html")]
+pub struct PageFormTemplate {
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Slug field value.
+    pub slug: String,
+    /// Title field value.
+    pub title: String,
+    /// English title field value.
+    pub title_en: String,
+    /// Body field value.
+    pub body: String,
+    /// English body field value.
+    pub body_en: String,
+    /// Published checkbox state.
+    pub is_published: bool,
+    /// The delete form target on the edit page.
+    pub delete_action: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The one-time form ticket.
+    pub form_ticket: String,
+    /// The stale-save explanation, when any.
+    pub stale_message: Option<String>,
+}
+
+impl PageFormTemplate {
+    /// Builds the fragment from a built edit page.
+    pub fn from_edit(page: &ContentPageEditTemplate) -> Self {
+        Self {
+            action: page.action.clone(),
+            saved: page.saved,
+            slug: page.slug.clone(),
+            title: page.title.clone(),
+            title_en: page.title_en.clone(),
+            body: page.body.clone(),
+            body_en: page.body_en.clone(),
+            is_published: page.is_published,
+            delete_action: page.delete_action.clone(),
+            errors: page.errors.clone(),
+            form_ticket: page.form_ticket.clone(),
+            stale_message: page.stale_message.clone(),
+        }
+    }
+}
+
+/// The notice rows as a fragment (the postback build):
+/// a deletion on the list answers this region.
+#[derive(Template)]
+#[template(path = "staff/parts/notices_list.html")]
+pub struct NoticeRowsTemplate {
+    /// All notices, in band order.
+    pub rows: Vec<NoticeRow>,
+}
+
+impl NoticeRowsTemplate {
+    /// Builds the fragment from a built list page.
+    pub fn from_page(page: &NoticeListTemplate) -> Self {
+        Self {
+            rows: page.rows.clone(),
+        }
+    }
+}
+
+/// The content-page rows as a fragment (the postback
+/// build).
+#[derive(Template)]
+#[template(path = "staff/parts/pages_list.html")]
+pub struct ContentPageRowsTemplate {
+    /// All pages, by slug.
+    pub rows: Vec<ContentPageRow>,
+}
+
+impl ContentPageRowsTemplate {
+    /// Builds the fragment from a built list page.
+    pub fn from_page(page: &ContentPageListTemplate) -> Self {
+        Self {
+            rows: page.rows.clone(),
+        }
+    }
 }

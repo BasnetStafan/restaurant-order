@@ -1,0 +1,51 @@
+<section class="admin-form-section">
+  <h2 class="admin-form-section-title">Values</h2>
+  {% if values.is_empty() %}
+  <p class="admin-empty">No values yet. A group with no values is not offered to customers.</p>
+  {% else %}
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead>
+      <tr><th>Value</th><th>English name</th><th>Price change</th><th>Order</th><th>Status</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for value in values %}
+      <tr>
+        <td>{{ value.name }}</td>
+        <td>{{ value.name_en }}</td>
+        <td class="num">{{ value.delta_text }}</td>
+        <td class="num">{{ value.display_order }}</td>
+        <td>{{ value.status_label }}</td>
+        <td>
+          <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" class="admin-inline-form" onsubmit="return confirm('Delete this value?')" hx-post="/admin/options/{{ gid }}/values/{{ value.id }}/delete" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+            <button type="submit" class="secondary-button danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  <form method="post" action="/admin/options/{{ gid }}/values" class="admin-form" hx-post="/admin/options/{{ gid }}/values" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <label>Value name (Japanese) <span class="badge-required">Required</span>
+      <input type="text" name="name" value="{{ value_name }}" maxlength="100" aria-required="true">
+      {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>English name <span class="badge-optional">Optional</span>
+      <input type="text" name="name_en" value="{{ value_name_en }}" maxlength="100">
+    </label>
+    <label>Price change (yen) <span class="badge-optional">Optional</span>
+      <input type="text" name="price_delta_yen" value="{{ value_price_delta }}" inputmode="numeric">
+      <span class="admin-field-help">Added to the item price when this value is chosen. Blank means no change; negative values are allowed.</span>
+      {% for e in errors %}{% if e.field == "price_delta_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>Display order <span class="badge-optional">Optional</span>
+      <input type="text" name="display_order" value="{{ value_display_order }}" inputmode="numeric">
+      {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">Add value</button>
+    </div>
+  </form>
+</section>

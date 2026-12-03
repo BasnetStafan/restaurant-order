@@ -39,7 +39,7 @@
 <div class="pos-header">
   <a class="pos-header-back" href="/admin">‹ Admin home</a>
   <span class="pos-header-title">Order entry</span>
-  <span class="pos-header-meta">In charge: {{ staff_name }}{% if is_takeout %} · <a href="/admin/counter-entry/drafts">Receipts ({{ receipts_count }})</a>{% endif %}</span>
+  <span class="pos-header-meta">In charge: {{ staff_name }}{% if is_takeout %} · <a id="receipts-link" href="/admin/counter-entry/drafts">Receipts ({{ receipts_count }})</a>{% endif %}</span>
 </div>
 <div class="pos-layout">
 {% include "staff/parts/slip.html" %}
@@ -119,32 +119,8 @@
 {% include "staff/parts/pos_actionbar.html" %}
   </section>
 </div>
-{% if is_takeout %}
-<section class="admin-section" aria-label="Held receipts">
-  <h2 class="admin-h2">Held receipts</h2>
-  {% if held_drafts.is_empty() %}
-  <p class="admin-empty">No held receipts.</p>
-  {% else %}
-  <div class="table-scroll sp-stack" tabindex="0">
-  <table class="admin-table">
-    <thead><tr><th>Receipt</th><th>By</th><th>Lines</th><th>Total</th><th>Age</th><th></th></tr></thead>
-    <tbody>
-      {% for draft in held_drafts %}
-      <tr{% if draft.is_current %} class="just-added"{% endif %}>
-        <td>{{ draft.label_text }}</td>
-        <td>{{ draft.creator_name }}</td>
-        <td>{{ draft.line_count }}</td>
-        <td>{{ draft.total_text }}</td>
-        <td>{{ draft.age_text }}</td>
-        <td>{% if draft.is_current %}<span class="admin-badge">Open</span>{% else %}<a class="secondary-button" href="/admin/counter-entry?mode=takeout&draft_id={{ draft.id }}">Recall</a>{% endif %}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-  <p class="admin-note"><a href="/admin/counter-entry/drafts">All held receipts</a></p>
-</section>
-{% endif %}
+<div id="held-strip">
+{% include "staff/parts/held_strip.html" %}
+</div>
 <div id="item-sheet"></div>
 {% endblock %}

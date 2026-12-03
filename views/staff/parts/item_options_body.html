@@ -1,0 +1,79 @@
+{% if let Some(text) = message %}
+<p class="admin-flash">{{ text }}</p>
+{% endif %}
+{% if attached.is_empty() %}
+<p class="admin-empty">No option groups attached to this item yet.</p>
+{% else %}
+<div class="table-scroll" tabindex="0">
+<table class="admin-table">
+  <thead>
+    <tr><th>Group</th><th>English name</th><th>Values</th><th>{{ text.menu_selection_kind }}</th><th>Display order</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in attached %}
+    <tr>
+      <td><a href="/admin/options/{{ row.group_id }}/edit">{{ row.name }}</a></td>
+      <td>{{ row.name_en }}</td>
+      <td>{{ row.values_summary }}</td>
+      <td>
+        {{ row.kind_label }} · {{ row.required_label }}
+        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/required" class="admin-inline-form" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/required" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+          <label class="admin-check">
+            <input type="checkbox" name="is_required" value="1"{% if row.is_required %} checked{% endif %}> {{ text.menu_required_on_item }}
+          </label>
+          <button type="submit" class="secondary-button">Save</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/order" class="admin-inline-form" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/order" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+          <input type="text" name="display_order" value="{{ row.display_order }}" inputmode="numeric" size="3" aria-label="Display order for {{ row.name }}">
+          <button type="submit" class="secondary-button">Save order</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" class="admin-inline-form" onsubmit="return confirm('Detach this group from the item? The group stays in the registry.')" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+          <button type="submit" class="secondary-button danger">Detach</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+<section class="admin-form-section">
+  <h2 class="admin-form-section-title">Attach a registered group</h2>
+  {% if available.is_empty() %}
+  <p class="admin-note">Every registered group is already attached to this item. Register more groups in the <a href="/admin/options">Options registry</a>.</p>
+  {% else %}
+  <form method="post" action="/admin/items/{{ item_id }}/options/attach" class="admin-form" hx-post="/admin/items/{{ item_id }}/options/attach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <label>Option group <span class="badge-required">Required</span>
+      <span class="admin-combobox" data-combobox>
+        <span class="admin-combobox-control">
+          <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the group list"><span aria-hidden="true">▾</span></button>
+        </span>
+        <select name="group_id" data-combobox-select aria-required="true">
+          <option value="">Select a group</option>
+          {% for group in available %}
+          <option value="{{ group.id }}">{{ group.label }}</option>
+          {% endfor %}
+        </select>
+      </span>
+      {% for e in errors %}{% if e.field == "group_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>Display order <span class="badge-optional">Optional</span>
+      <input type="text" name="display_order" value="" inputmode="numeric">
+      <span class="admin-field-help">Where the group appears among this item's groups; lower comes first.</span>
+      {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label class="admin-check">
+      <input type="hidden" name="is_required_marker" value="1">
+      <input type="checkbox" name="is_required" value="1" checked> {{ text.menu_required_on_item }}
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">Attach</button>
+    </div>
+  </form>
+  {% endif %}
+</section>

@@ -9,6 +9,7 @@ use crate::validation::FieldError;
 use crate::views::staff::items::SelectOption;
 
 /// One station's block on the setup page.
+#[derive(Debug, Clone)]
 pub struct StationSettingsView {
     /// "Kitchen printer" / "Counter printer".
     pub title: String,
@@ -94,4 +95,50 @@ pub struct PrintersTemplate {
     /// The stale-save explanation, when the page was
     /// re-rendered from a refused stale save.
     pub stale_message: Option<String>,
+}
+
+/// The printer setup form region as a fragment (the
+/// postback build): the settings save answers this
+/// region.
+#[derive(Template)]
+#[template(path = "staff/parts/printers_form.html")]
+pub struct PrintersFormTemplate {
+    /// Whether the page was just saved.
+    pub saved: bool,
+    /// Validation errors from a refused save.
+    pub errors: Vec<FieldError>,
+    /// Kitchen station block.
+    pub kitchen: StationSettingsView,
+    /// Counter station block.
+    pub counter: StationSettingsView,
+    /// Effective CloudPRNT user name.
+    pub cloudprnt_username: String,
+    /// Where the user name came from.
+    pub username_source: String,
+    /// The credential's state in words.
+    pub credential_state: String,
+    /// The exact CloudPRNT server URL for the printers.
+    pub cloudprnt_url: String,
+    /// The one-time form ticket.
+    pub form_ticket: String,
+    /// The stale-save explanation, when any.
+    pub stale_message: Option<String>,
+}
+
+impl PrintersFormTemplate {
+    /// Builds the fragment from a built setup page.
+    pub fn from_page(page: &PrintersTemplate) -> Self {
+        Self {
+            saved: page.saved,
+            errors: page.errors.clone(),
+            kitchen: page.kitchen.clone(),
+            counter: page.counter.clone(),
+            cloudprnt_username: page.cloudprnt_username.clone(),
+            username_source: page.username_source.clone(),
+            credential_state: page.credential_state.clone(),
+            cloudprnt_url: page.cloudprnt_url.clone(),
+            form_ticket: page.form_ticket.clone(),
+            stale_message: page.stale_message.clone(),
+        }
+    }
 }

@@ -182,6 +182,7 @@ pub struct ItemTemplate {
 }
 
 /// One line on the cart page.
+#[derive(Debug, Clone)]
 pub struct CartLineView {
     /// Cart line ID (update form target).
     pub line_id: i64,
@@ -363,4 +364,52 @@ pub struct CartBarTemplate {
     pub bar: CartBarView,
     /// Whether this copy is an out-of-band replacement.
     pub oob: bool,
+}
+
+/// The cart lines region as a fragment (the postback
+/// build): a line update answers this region.
+#[derive(Template)]
+#[template(path = "customer/parts/cart_lines.html")]
+pub struct CartLinesTemplate {
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The cart lines.
+    pub lines: Vec<CartLineView>,
+    /// Formatted cart total.
+    pub total_text: String,
+    /// Per-tax-class rows.
+    pub tax_rows: Vec<(String, String, String)>,
+    /// A refusal message, when any.
+    pub error: Option<String>,
+    /// Whether ordering is frozen.
+    pub frozen: bool,
+    /// The frozen notice when frozen.
+    pub frozen_message: String,
+}
+
+impl CartLinesTemplate {
+    /// Builds the fragment from a built cart page.
+    pub fn from_page(page: &CartTemplate) -> Self {
+        Self {
+            t: page.t.clone(),
+            lines: page.lines.clone(),
+            total_text: page.total_text.clone(),
+            tax_rows: page.tax_rows.clone(),
+            error: page.error.clone(),
+            frozen: page.frozen,
+            frozen_message: page.frozen_message.clone(),
+        }
+    }
+}
+
+/// The staff-call block as a fragment (the postback
+/// build): a call answers the block in its waiting
+/// state, wherever the customer is standing.
+#[derive(Template)]
+#[template(path = "customer/parts/call_staff_block.html")]
+pub struct CallStaffBlockTemplate {
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// Whether a call is already open.
+    pub call_active: bool,
 }

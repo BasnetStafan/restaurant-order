@@ -123,6 +123,7 @@ impl WindowData {
 }
 
 /// One weekday checkbox of the availability section.
+#[derive(Debug, Clone)]
 pub struct WeekdayBox {
     /// The submitted field name (avail_wd_0 .. avail_wd_6).
     pub field: &'static str,
@@ -134,6 +135,7 @@ pub struct WeekdayBox {
 
 /// The availability section as the edit templates render
 /// it: field values plus labelled weekday boxes.
+#[derive(Debug, Clone)]
 pub struct WindowFormView {
     /// Start date field value.
     pub from: String,

@@ -1321,12 +1321,28 @@ pub async fn resolve_call(
     if let Some(response) = board_gate(&pool, staff.id).await {
         return response;
     }
-    let _hx = super::is_hx(&headers);
+    let hx = super::is_hx(&headers);
     // A call of another branch reads as absent (W1).
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     match staff_call_repository::branch_of_call(&pool, id).await {
         Ok(Some(branch)) if branch == branch_id => {}
-        Ok(_) => return super::not_found(),
+        Ok(_) => {
+            // An htmx post must not swap a full 404 page
+            // into the board region: the refusal rides the
+            // board fragment as an error line instead.
+            if hx {
+                return back(
+                    &pool,
+                    &session,
+                    &staff,
+                    hx,
+                    Some("That staff call is not on this board.".to_string()),
+                    &ret,
+                )
+                .await;
+            }
+            return super::not_found();
+        }
         Err(e) => return super::server_error("staff call load failed", &e),
     }
     match staff_call_repository::resolve(&pool, id).await {
@@ -1342,7 +1358,7 @@ pub async fn resolve_call(
                 None,
             )
             .await;
-            Redirect::to(&ret.url(None)).into_response()
+            back(&pool, &session, &staff, hx, None, &ret).await
         }
         Err(e) => super::server_error("staff call resolve failed", &e),
     }

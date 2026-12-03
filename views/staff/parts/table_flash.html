@@ -1,0 +1,6 @@
+<div class="admin-flash">
+  <p><strong>Ordering URL for {{ flash.label }} (shown once — print it for the QR code now):</strong></p>
+  <p><code>{{ flash.url }}</code></p>
+  <p class="qr-inline">{{ flash.qr_svg|safe }}</p>
+  <p><a href="/admin/tables/qr">Open the printable QR sheet</a> — opening it ends this one-time display. It works on this server's address. It will not be shown again after that; regenerating the token replaces it.</p>
+</div>

@@ -1,0 +1,33 @@
+<h1 class="customer-h1"{% if found.is_some() %} data-page-refresh="30" data-refresh-resubmit{% endif %}>{{ t.status_title }}</h1>
+{% if let Some(message) = error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+{% if let Some((pickup, status, total)) = found %}
+<section class="status-result">
+  <p>{{ t.pickup_number }}: <strong>{{ pickup }}</strong></p>
+  <p>{{ t.status_row_label }}: <strong>{{ status }}</strong></p>
+  <p>{{ t.total }}: {{ total }}</p>
+  {% if let Some(oid) = found_order_id %}
+  <form method="post" action="/takeout/reorder/{{ oid }}" class="reorder-form">
+    <input type="hidden" name="phone" value="{{ phone_value }}">
+    <button type="submit" class="secondary-button">{{ t.reorder }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% if !phone_orders.is_empty() %}
+<section class="phone-orders">
+  <h2 class="customer-h2">{{ t.todays_orders }}</h2>
+  <ul class="cart-lines">
+    {% for o in phone_orders %}
+    <li class="cart-line">
+      <div class="cart-line-head">
+        <span class="cart-line-name">{{ t.pickup_number }} {{ o.pickup_number }}</span>
+        <span class="cart-line-total">{{ o.total_text }}</span>
+      </div>
+      <div class="cart-line-meta">{{ o.status_label }}</div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}

@@ -45,8 +45,9 @@ use crate::views::customer::dinein::{
     CartBadgeTemplate, CartBarTemplate, CartLineView, CartToastTemplate, MenuGroup,
 };
 use crate::views::customer::takeout::{
-    LastOrderView, PhoneOrderView, TakeoutCartTemplate, TakeoutDoneTemplate, TakeoutItemTemplate,
-    TakeoutMenuTemplate, TakeoutStatusTemplate,
+    LastOrderView, PhoneOrderView, StatusResultTemplate, TakeoutCartLinesTemplate,
+    TakeoutCartTemplate, TakeoutDoneTemplate, TakeoutItemTemplate, TakeoutMenuTemplate,
+    TakeoutStatusTemplate,
 };
 
 /// Whether the KOMOJU prepay choice is offered. Session 5
@@ -460,9 +461,10 @@ pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response
     .await
 }
 
-/// Renders the cart page (shared by the page and checkout
+/// Builds the cart page (shared by the page and checkout
 /// errors).
-async fn render_cart(
+#[allow(clippy::result_large_err)]
+async fn build_cart(
     pool: &PgPool,
     key: &str,
     name_value: String,
@@ -470,11 +472,11 @@ async fn render_cart(
     error: Option<String>,
     en: bool,
     payment_method: &str,
-) -> Response {
+) -> Result<TakeoutCartTemplate, Response> {
     let error = error.map(|message| localize_message(&message, en));
     let lines = match cart_repository::list_lines(pool, &CartOwner::Key(key.to_string())).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("takeout cart load failed", &e, en),
+        Err(e) => return Err(server_error("takeout cart load failed", &e, en)),
     };
     let (count, total) = ordering_service::cart_totals(&lines);
     let views: Vec<CartLineView> = lines
@@ -494,7 +496,7 @@ async fn render_cart(
             note: line.line.note.clone().unwrap_or_default(),
         })
         .collect();
-    render(TakeoutCartTemplate {
+    Ok(TakeoutCartTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
@@ -512,6 +514,83 @@ async fn render_cart(
     })
 }
 
+/// Renders the cart page.
+#[allow(clippy::too_many_arguments)]
+async fn render_cart(
+    pool: &PgPool,
+    key: &str,
+    name_value: String,
+    phone_value: String,
+    error: Option<String>,
+    en: bool,
+    payment_method: &str,
+) -> Response {
+    match build_cart(
+        pool,
+        key,
+        name_value,
+        phone_value,
+        error,
+        en,
+        payment_method,
+    )
+    .await
+    {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for a takeout cart line update (the
+/// postback build): the rebuilt lines region plus the
+/// header badge and cart bar out of band. The checkout
+/// form is NOT part of the swap (its typed name/phone
+/// survive); when the update empties the cart, the
+/// checkout block is cleared out of band instead.
+async fn takeout_lines_answer(pool: &PgPool, key: &str, en: bool) -> Response {
+    match build_cart(
+        pool,
+        key,
+        String::new(),
+        String::new(),
+        None,
+        en,
+        "pickup",
+    )
+    .await
+    {
+        Ok(template) => {
+            let t = texts(en);
+            let lines = match cart_repository::list_lines(
+                pool,
+                &CartOwner::Key(key.to_string()),
+            )
+            .await
+            {
+                Ok(lines) => lines,
+                Err(_) => Vec::new(),
+            };
+            let (count, total) = ordering_service::cart_totals(&lines);
+            let mut body = fragment(TakeoutCartLinesTemplate::from_page(&template));
+            body.push_str(&fragment(CartBadgeTemplate {
+                count,
+                oob: true,
+            }));
+            body.push_str(&fragment(CartBarTemplate {
+                bar: super::dine_in::cart_bar(count, total, "/takeout/cart", &t),
+                oob: true,
+            }));
+            if !template.has_lines {
+                body.push_str(
+                    "<div id=\"takeout-checkout\" hx-swap-oob=\"innerHTML\"></div>",
+                );
+            }
+            body.into_response()
+        }
+        Err(response) => response,
+    }
+}
+
 /// The quantity-update form.
 #[derive(Deserialize)]
 pub struct LineForm {
@@ -526,19 +605,30 @@ pub struct LineForm {
 pub async fn update_line(
     State(pool): State<PgPool>,
     session: Session,
+    headers: HeaderMap,
     Form(form): Form<LineForm>,
 ) -> Response {
+    let hx = is_hx(&headers);
     let en = is_en(&session).await;
     let key = cart_key(&session).await;
     let Some(quantity) = form.quantity else {
         return Redirect::to("/takeout/cart").into_response();
     };
-    if let Err(e) =
-        cart_repository::set_quantity(&pool, &CartOwner::Key(key), form.line_id, quantity).await
+    if let Err(e) = cart_repository::set_quantity(
+        &pool,
+        &CartOwner::Key(key.clone()),
+        form.line_id,
+        quantity,
+    )
+    .await
     {
         return server_error("takeout cart update failed", &e, en);
     }
-    Redirect::to("/takeout/cart").into_response()
+    if hx {
+        takeout_lines_answer(&pool, &key, en).await
+    } else {
+        Redirect::to("/takeout/cart").into_response()
+    }
 }
 
 /// The checkout form.
@@ -841,7 +931,7 @@ pub async fn status_lookup(
             Err(e) => return server_error("takeout phone history load failed", &e, en),
         }
     };
-    render(TakeoutStatusTemplate {
+    let template = TakeoutStatusTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
@@ -859,7 +949,12 @@ pub async fn status_lookup(
         phone_orders,
         phone_value: phone,
         pickup_value: pickup,
-    })
+    };
+    if is_hx(&headers) {
+        fragment(StatusResultTemplate::from_page(&template)).into_response()
+    } else {
+        render(template)
+    }
 }
 
 // ---------------------------------------------------------------------

@@ -1,0 +1,20 @@
+<section class="admin-section">
+  <h2 class="admin-h2">Item image</h2>
+  {% if let Some(message) = image_error %}
+  <p class="form-error">{{ message }}</p>
+  {% endif %}
+  {% if let Some(thumb) = image_thumb %}
+  <p><img class="item-image-preview" src="{{ thumb }}" alt=""></p>
+  <form method="post" action="/admin/items/{{ item_id }}/image/remove" hx-post="/admin/items/{{ item_id }}/image/remove" hx-target="#item-image-block" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <button type="submit" class="secondary-button">Remove image</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/admin/items/{{ item_id }}/image" enctype="multipart/form-data" class="admin-form" hx-post="/admin/items/{{ item_id }}/image" hx-encoding="multipart/form-data" hx-target="#item-image-block" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <label>Upload a new image (PNG, JPEG, WebP or GIF, up to 20 MB)
+      <input type="file" name="image">
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">Upload image</button>
+    </div>
+  </form>
+</section>

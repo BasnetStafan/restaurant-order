@@ -322,11 +322,6 @@ document.addEventListener("DOMContentLoaded", function () {
 // data-refresh-resubmit instead: its result exists only as a
 // POST response, so the refresh re-runs the lookup form.
 (function () {
-    var marker = document.querySelector("[data-page-refresh]");
-    if (!marker) {
-        return;
-    }
-    var seconds = parseInt(marker.getAttribute("data-page-refresh"), 10) || 30;
     var interacted = false;
     document.addEventListener("input", function () {
         interacted = true;
@@ -334,25 +329,60 @@ document.addEventListener("DOMContentLoaded", function () {
     document.addEventListener("change", function () {
         interacted = true;
     });
-    setInterval(function () {
-        if (document.hidden || interacted) {
+    var armed = false;
+    function arm() {
+        if (armed) {
             return;
         }
-        if (document.querySelector("form[data-submitting='1']")) {
+        var marker = document.querySelector("[data-page-refresh]");
+        if (!marker) {
             return;
         }
-        var active = document.activeElement;
-        if (active && active.closest && active.closest("form") &&
-            /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) {
-            return;
-        }
-        if (marker.hasAttribute("data-refresh-resubmit")) {
-            var form = document.querySelector("form[data-status-lookup]");
-            if (form) {
-                form.requestSubmit();
+        armed = true;
+        var seconds = parseInt(marker.getAttribute("data-page-refresh"), 10) || 30;
+        setInterval(function () {
+            if (document.hidden || interacted) {
+                return;
             }
-            return;
+            if (document.querySelector("form[data-submitting='1']")) {
+                return;
+            }
+            var active = document.activeElement;
+            if (active && active.closest && active.closest("form") &&
+                /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) {
+                return;
+            }
+            // Re-read the marker each tick: an htmx swap may
+            // have replaced it (the status result region
+            // carries the heading).
+            var current = document.querySelector("[data-page-refresh]");
+            if (!current) {
+                return;
+            }
+            if (current.hasAttribute("data-refresh-resubmit")) {
+                var form = document.querySelector("form[data-status-lookup]");
+                if (form) {
+                    form.requestSubmit();
+                }
+                return;
+            }
+            window.location.reload();
+        }, seconds * 1000);
+    }
+    arm();
+    // The postback build: a marker can arrive later, when
+    // an htmx swap brings in the status result (its
+    // heading carries the marker). Arm then, once. A
+    // completed lookup also clears the typed flag: the
+    // plain flow got that reset from its full reload, and
+    // the lookup form's values are the submitted ones at
+    // that point, so a resubmit refresh risks nothing
+    // half-typed.
+    document.addEventListener("htmx:afterSwap", function (event) {
+        if (event.detail && event.detail.target &&
+            event.detail.target.id === "status-result") {
+            interacted = false;
         }
-        window.location.reload();
-    }, seconds * 1000);
+        arm();
+    });
 })();

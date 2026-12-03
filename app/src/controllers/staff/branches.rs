@@ -109,10 +109,11 @@ pub async fn list_page(
     })
 }
 
-/// Renders the branch form from explicit values (shared
-/// by the new/edit pages and the validation re-render).
+/// Builds the branch form from explicit values (shared
+/// by the new/edit pages, the validation re-render and
+/// the fragment answers).
 #[allow(clippy::too_many_arguments)]
-async fn render_form(
+async fn build_form(
     pool: &PgPool,
     session: &Session,
     staff: &StaffIdentity,
@@ -129,9 +130,9 @@ async fn render_form(
     saved: bool,
     message: Option<String>,
     errors: Vec<FieldError>,
-) -> Response {
+) -> BranchEditTemplate {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
-    render(BranchEditTemplate {
+    BranchEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
@@ -154,9 +155,102 @@ async fn render_form(
         active_action,
         message,
         errors,
-    })
+    }
 }
 
+
+/// Renders the branch form page from explicit values.
+#[allow(clippy::too_many_arguments)]
+async fn render_form(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    heading: &str,
+    action: String,
+    name: &str,
+    name_en: &str,
+    address: &str,
+    phone: &str,
+    display_order: &str,
+    is_active: bool,
+    show_active_toggle: bool,
+    active_action: String,
+    saved: bool,
+    message: Option<String>,
+    errors: Vec<FieldError>,
+) -> Response {
+    render(
+        build_form(
+            pool,
+            session,
+            staff,
+            heading,
+            action,
+            name,
+            name_en,
+            address,
+            phone,
+            display_order,
+            is_active,
+            show_active_toggle,
+            active_action,
+            saved,
+            message,
+            errors,
+        )
+        .await,
+    )
+}
+
+/// The HX answer for a branch save or toggle: the
+/// rebuilt form region plus the shell branch switcher
+/// out of band (a rename or an activation changes what
+/// the switcher lists).
+fn form_answer(template: &BranchEditTemplate) -> Response {
+    let mut html = super::fragment(crate::views::staff::branches::BranchFormTemplate::from_edit(
+        template,
+    ));
+    html.push_str(&super::fragment(
+        crate::views::staff::branches::BranchSwitcherTemplate::from_edit(template),
+    ));
+    super::fragment_response(html)
+}
+
+/// Builds the edit form from the branch's stored values
+/// (the edit page's build, shared with the HX answers).
+async fn build_edit_form(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    id: i64,
+    saved: bool,
+    message: Option<String>,
+) -> Result<BranchEditTemplate, Response> {
+    let branch = match branch_repository::find_branch(pool, id).await {
+        Ok(Some(branch)) => branch,
+        Ok(None) => return Err(super::not_found()),
+        Err(e) => return Err(super::server_error("branch load failed", &e)),
+    };
+    Ok(build_form(
+        pool,
+        session,
+        staff,
+        "Edit Branch",
+        format!("/admin/branches/{id}"),
+        &branch.name,
+        &branch.name_en,
+        &branch.address,
+        &branch.phone,
+        &branch.display_order.to_string(),
+        branch.is_active,
+        true,
+        format!("/admin/branches/{id}/active"),
+        saved,
+        message,
+        Vec::new(),
+    )
+    .await)
+}
 /// The new-branch form (GET /admin/branches/new).
 pub async fn new_page(
     State(pool): State<PgPool>,
@@ -277,9 +371,11 @@ pub async fn update_branch(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<BranchForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -294,6 +390,12 @@ pub async fn update_branch(
                 Some(form.name.trim()),
             )
             .await;
+            if hx {
+                return match build_edit_form(&pool, &session, &staff, id, true, None).await {
+                    Ok(template) => form_answer(&template),
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to(&format!("/admin/branches/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::NotFound) => super::not_found(),
@@ -304,6 +406,28 @@ pub async fn update_branch(
                 .flatten()
                 .map(|branch| branch.is_active)
                 .unwrap_or(true);
+            if hx {
+                let template = build_form(
+                    &pool,
+                    &session,
+                    &staff,
+                    "Edit Branch",
+                    format!("/admin/branches/{id}"),
+                    &form.name,
+                    &form.name_en,
+                    &form.address,
+                    &form.phone,
+                    &form.display_order,
+                    is_active,
+                    true,
+                    format!("/admin/branches/{id}/active"),
+                    false,
+                    None,
+                    errors,
+                )
+                .await;
+                return form_answer(&template);
+            }
             render_form(
                 &pool,
                 &session,
@@ -341,9 +465,11 @@ pub async fn set_active(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<BranchActiveForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -363,6 +489,12 @@ pub async fn set_active(
                 None,
             )
             .await;
+            if hx {
+                return match build_edit_form(&pool, &session, &staff, id, true, None).await {
+                    Ok(template) => form_answer(&template),
+                    Err(response) => super::hx_full_redirect(response),
+                };
+            }
             Redirect::to("/admin/branches?saved=1").into_response()
         }
         Err(AppError::NotFound) => super::not_found(),
@@ -372,6 +504,28 @@ pub async fn set_active(
                 Ok(None) => return super::not_found(),
                 Err(e) => return super::server_error("branch load failed", &e),
             };
+            if hx {
+                let template = build_form(
+                    &pool,
+                    &session,
+                    &staff,
+                    "Edit Branch",
+                    format!("/admin/branches/{id}"),
+                    &branch.name,
+                    &branch.name_en,
+                    &branch.address,
+                    &branch.phone,
+                    &branch.display_order.to_string(),
+                    branch.is_active,
+                    true,
+                    format!("/admin/branches/{id}/active"),
+                    false,
+                    Some(message),
+                    Vec::new(),
+                )
+                .await;
+                return form_answer(&template);
+            }
             render_form(
                 &pool,
                 &session,

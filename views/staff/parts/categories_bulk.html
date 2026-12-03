@@ -1,0 +1,57 @@
+{% if saved %}
+<p class="admin-flash" role="status">{{ text.cat_saved }}</p>
+{% endif %}
+{% for message in errors %}
+<p class="form-error" role="alert">{{ message }}</p>
+{% endfor %}
+<form method="post" action="/admin/categories/bulk-save" class="cat-bulk-form" hx-post="/admin/categories/bulk-save" hx-target="#categories-bulk" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <input type="hidden" name="row_count" value="{{ rows.len() }}" data-cat-count>
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table cat-bulk-table sp-stack">
+    <thead>
+      <tr><th>{{ text.cat_colour }}</th><th>Name</th><th>English name</th><th>{{ text.cat_short_name }}</th><th>{{ text.cat_code }}</th><th>Order</th><th>{{ text.cat_visible }}</th><th>{{ text.cat_delete }}</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="cat-row{% if row.depth == 1 %} cat-row-child{% endif %}{% if row.is_system %} cat-row-system{% endif %}">
+        <td data-label="{{ text.cat_colour }}">
+          <span class="cat-swatch cat-c{{ row.effective_color }}" aria-hidden="true"></span>
+          {% if row.is_system %}
+          <input type="hidden" name="row_{{ row.index }}_color" value="{{ row.color_value }}">
+          {% else %}
+          <select name="row_{{ row.index }}_color" aria-label="{{ text.cat_colour }}">
+            <option value=""{% if row.color_value.is_empty() %} selected{% endif %}>{{ text.cat_auto_colour }}</option>
+            {% for swatch in palette %}
+            <option value="{{ swatch.index }}"{% if row.color_value == swatch.value %} selected{% endif %}>{{ swatch.index + 1 }}</option>
+            {% endfor %}
+          </select>
+          {% endif %}
+        </td>
+        <td data-label="Name">
+          {% if row.depth == 1 %}<span class="cat-child-mark" aria-hidden="true">&#8250;</span> {% endif %}
+          {% if row.is_system %}
+          <input type="hidden" name="row_{{ row.index }}_id" value="{{ row.id }}">
+          <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}" readonly>
+          {% else %}
+          {% if row.id > 0 %}<input type="hidden" name="row_{{ row.index }}_id" value="{{ row.id }}">{% endif %}
+          <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}">
+          {% endif %}
+          {% if row.scheduled %} <span class="admin-badge menu-scheduled-badge">{{ text.menu_scheduled_badge }}</span>{% endif %}
+        </td>
+        <td data-label="English name"><input type="text" name="row_{{ row.index }}_name_en" value="{{ row.name_en }}"{% if row.is_system %} readonly{% endif %}></td>
+        <td data-label="{{ text.cat_short_name }}"><input type="text" name="row_{{ row.index }}_short_name" value="{{ row.short_name }}"{% if row.is_system %} readonly{% endif %}></td>
+        <td data-label="{{ text.cat_code }}"><input type="text" name="row_{{ row.index }}_code" value="{{ row.code }}"{% if row.is_system %} readonly{% endif %}></td>
+        <td class="num" data-label="Order"><input type="text" name="row_{{ row.index }}_order" value="{{ row.display_order }}" inputmode="numeric"{% if row.is_system %} readonly{% endif %}>{% if !row.is_system %} <button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="Move up">↑</button> <button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="Move down">↓</button>{% endif %}</td>
+        <td data-label="{{ text.cat_visible }}"><input type="checkbox" name="row_{{ row.index }}_active" value="1"{% if row.is_active %} checked{% endif %}{% if row.is_system %} disabled{% endif %}>{% if row.is_system %}<input type="hidden" name="row_{{ row.index }}_active" value="1">{% endif %}</td>
+        <td data-label="{{ text.cat_delete }}">{% if row.id > 0 && !row.is_system %}<input type="checkbox" name="row_{{ row.index }}_delete" value="1" aria-label="{{ text.cat_delete }}" hidden><button type="button" class="secondary-button danger" data-cat-delete>{{ text.cat_delete }}</button>{% endif %}</td>
+        <td data-label="">{% if row.id > 0 %}<a href="/admin/categories/{{ row.id }}/edit">{{ text.cat_full_edit }}</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="admin-form-actions">
+    <button type="button" class="secondary-button" data-cat-add>{{ text.cat_add_row }}</button>
+    <button type="submit" class="primary-button">{{ text.cat_save_all }}</button>
+  </div>
+</form>

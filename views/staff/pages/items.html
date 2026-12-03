@@ -61,7 +61,7 @@
 {% endif %}
 <section class="quick-register">
   <h2 class="admin-h2">{{ text.item_quick_title }}</h2>
-  <form method="post" action="/admin/items/quick-register">
+  <form method="post" action="/admin/items/quick-register" id="quick-register-form" hx-post="/admin/items/quick-register" hx-target="#items-rows" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <input type="hidden" name="qrow_count" value="{{ quick_rows.len() }}">
     <div class="table-scroll" tabindex="0">
     <table class="admin-table quick-table">

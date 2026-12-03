@@ -8,96 +8,15 @@
 {% if let Some(text) = message %}
 <p class="admin-flash">{{ text }}</p>
 {% endif %}
-<form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard>
-  <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
-  <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Group</h2>
-    <label>Japanese name <span class="badge-required">Required</span>
-      <input type="text" name="name" value="{{ name }}" maxlength="100" aria-required="true">
-      {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-    <label>English name <span class="badge-optional">Optional</span>
-      <input type="text" name="name_en" value="{{ name_en }}" maxlength="100">
-      <span class="admin-field-help">Shown when a customer switches the menu to English; the Japanese name is used when blank.</span>
-      {% for e in errors %}{% if e.field == "name_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-  </section>
-  <section class="admin-form-section">
-    <h2 class="admin-form-section-title">{{ text.menu_selection_heading }}</h2>
-    <label class="admin-check">
-      <input type="radio" name="selection_kind" value="single"{% if kind_single %} checked{% endif %}> {{ text.menu_kind_single }}
-    </label>
-    <label class="admin-check">
-      <input type="radio" name="selection_kind" value="multi"{% if kind_multi %} checked{% endif %}> {{ text.menu_kind_multi }}
-    </label>
-    {% for e in errors %}{% if e.field == "selection_kind" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    <label>{{ text.menu_min_select }} <span class="badge-optional">{{ text.menu_optional }}</span>
-      <input type="text" name="min_select" value="{{ min_select }}" inputmode="numeric">
-      {% for e in errors %}{% if e.field == "min_select" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-    <label>{{ text.menu_max_select }} <span class="badge-optional">{{ text.menu_optional }}</span>
-      <input type="text" name="max_select" value="{{ max_select }}" inputmode="numeric">
-      {% for e in errors %}{% if e.field == "max_select" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-  </section>
-  <div class="admin-form-actions">
-    <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
-    <button type="submit" class="primary-button">Save</button>
-    <a class="secondary-button" href="/admin/options">Cancel</a>
+<div id="option-form-region">
+{% include "staff/parts/option_form.html" %}
+</div>="/admin/options">Cancel</a>
   </div>
 </form>
 {% if let Some(gid) = group_id %}
-<section class="admin-form-section">
-  <h2 class="admin-form-section-title">Values</h2>
-  {% if values.is_empty() %}
-  <p class="admin-empty">No values yet. A group with no values is not offered to customers.</p>
-  {% else %}
-  <div class="table-scroll" tabindex="0">
-  <table class="admin-table">
-    <thead>
-      <tr><th>Value</th><th>English name</th><th>Price change</th><th>Order</th><th>Status</th><th></th></tr>
-    </thead>
-    <tbody>
-      {% for value in values %}
-      <tr>
-        <td>{{ value.name }}</td>
-        <td>{{ value.name_en }}</td>
-        <td class="num">{{ value.delta_text }}</td>
-        <td class="num">{{ value.display_order }}</td>
-        <td>{{ value.status_label }}</td>
-        <td>
-          <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" class="admin-inline-form" onsubmit="return confirm('Delete this value?')">
-            <button type="submit" class="secondary-button danger">Delete</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-  <form method="post" action="/admin/options/{{ gid }}/values" class="admin-form">
-    <label>Value name (Japanese) <span class="badge-required">Required</span>
-      <input type="text" name="name" value="{{ value_name }}" maxlength="100" aria-required="true">
-      {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-    <label>English name <span class="badge-optional">Optional</span>
-      <input type="text" name="name_en" value="{{ value_name_en }}" maxlength="100">
-    </label>
-    <label>Price change (yen) <span class="badge-optional">Optional</span>
-      <input type="text" name="price_delta_yen" value="{{ value_price_delta }}" inputmode="numeric">
-      <span class="admin-field-help">Added to the item price when this value is chosen. Blank means no change; negative values are allowed.</span>
-      {% for e in errors %}{% if e.field == "price_delta_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-    <label>Display order <span class="badge-optional">Optional</span>
-      <input type="text" name="display_order" value="{{ value_display_order }}" inputmode="numeric">
-      {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-    <div class="admin-form-actions">
-      <button type="submit" class="primary-button">Add value</button>
-    </div>
-  </form>
-</section>
+<div id="option-values">
+{% include "staff/parts/option_values.html" %}
+</div>
 {% endif %}
 {% if let Some(delete_url) = delete_action %}
 <form method="post" action="{{ delete_url }}" onsubmit="return confirm('Delete this option group and all its values?')">

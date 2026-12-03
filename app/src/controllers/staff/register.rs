@@ -510,13 +510,33 @@ pub async fn closing_page(
         .as_deref()
         .and_then(|text| NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok())
         .unwrap_or(current);
+    match build_closing(&pool, &session, &staff, branch_id, branches, date, current, query.notice).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+
+/// Builds the closing page for one business date (the
+/// gate and the date resolution stay with the callers).
+#[allow(clippy::result_large_err)]
+async fn build_closing(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    date: chrono::NaiveDate,
+    current: chrono::NaiveDate,
+    notice: Option<String>,
+) -> Result<RegisterClosingTemplate, Response> {
     let summary = match register_service::daily_summary(&pool, branch_id, date).await {
         Ok(summary) => summary,
-        Err(e) => return super::server_error("register summary load failed", &e),
+        Err(e) => return Err(super::server_error("register summary load failed", &e)),
     };
     let closings = match register_repository::list_closings(&pool, branch_id, date).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("closing list load failed", &e),
+        Err(e) => return Err(super::server_error("closing list load failed", &e)),
     };
     let open_sessions = register_repository::count_open_sessions(&pool, branch_id)
         .await
@@ -525,7 +545,7 @@ pub async fn closing_page(
         .await
         .unwrap_or(0);
     let (asset_version, staff_name, can_counter_entry, can_settings) = layout(&staff);
-    render(RegisterClosingTemplate {
+    Ok(RegisterClosingTemplate {
         text: crate::session::staff_text(&session).await,
         asset_version,
         staff_name,
@@ -539,7 +559,7 @@ pub async fn closing_page(
         business_date_text: date.format("%Y/%m/%d").to_string(),
         is_current: date == current,
         is_closed: closings.iter().any(|closing| closing.kind == "close"),
-        notice: query.notice,
+        notice,
         float_missing: !summary.float_set,
         float_text: display_price(summary.float_yen),
         cash_sales_text: display_price(summary.cash_sales_yen),
@@ -612,24 +632,117 @@ pub async fn closing_page(
     })
 }
 
+/// A flash-only HX answer: nothing on the page changes
+/// except the confirmation line, swapped out-of-band into
+/// the page's `#hx-flash` slot. Used by the feedback-only
+/// actions (closing report print).
+fn flash_only(message: &str, is_error: bool) -> Response {
+    super::fragment_response(format!(
+        "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
+        if is_error {
+            "form-error"
+        } else {
+            "admin-flash"
+        },
+        super::escape_html_text(message)
+    ))
+}
+
+/// The HX answer after a recorded check: the rebuilt day
+/// summary (the swap target), the rebuilt history
+/// (out-of-band) and the result line (out-of-band). The
+/// denomination form is never part of the answer — the
+/// operator's count entry stays exactly as it stands.
+/// The HX answer for a refused check: the summary
+/// region rebuilt (the check button swaps into it, so
+/// a flash-only answer would empty the region) plus
+/// the refusal line out-of-band. The counted amounts
+/// the operator typed live in the page-level form,
+/// outside the swap target, and survive.
+async fn closing_refusal(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    date: Option<NaiveDate>,
+    message: String,
+) -> Response {
+    let current = match register_service::current_business_date(pool, branch_id).await {
+        Ok((current, _)) => current,
+        Err(_) => date.unwrap_or_default(),
+    };
+    match build_closing(
+        pool,
+        session,
+        staff,
+        branch_id,
+        branches,
+        date.unwrap_or(current),
+        current,
+        None,
+    )
+    .await
+    {
+        Ok(template) => {
+            super::fragment_response(closing_fragments(&template, Some(message), true))
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+fn closing_fragments(template: &RegisterClosingTemplate, flash: Option<String>, is_error: bool) -> String {
+    use crate::views::staff::register::{ClosingHistoryTemplate, ClosingSummaryTemplate};
+    let mut html = super::fragment(ClosingSummaryTemplate::from_page(template));
+    html.push_str(&super::fragment(ClosingHistoryTemplate::from_page(template)));
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
+            if is_error {
+                "form-error"
+            } else {
+                "admin-flash"
+            },
+            super::escape_html_text(&message)
+        ));
+    }
+    html
+}
+
 /// POST /admin/register/closing/check — record an X-check.
 pub async fn closing_check(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<ClosingForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
-    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let page = "/admin/register/closing";
     let (date, counted) = match form.date().and_then(|date| {
         form.counted()
             .map(|(counted, denominations)| (date, (counted, denominations)))
     }) {
         Ok(pair) => pair,
-        Err(message) => return back_to(page, &message),
+        Err(message) => {
+            if hx {
+                return closing_refusal(
+                    &pool,
+                    &session,
+                    &staff,
+                    branch_id,
+                    branches,
+                    form.date().ok(),
+                    message,
+                )
+                .await;
+            }
+            return back_to(page, &message);
+        }
     };
     let (counted_yen, denominations) = counted;
     match register_service::record_check(
@@ -643,16 +756,44 @@ pub async fn closing_check(
     )
     .await
     {
-        Ok(closing) => back_to(
-            page,
-            &format!(
+        Ok(closing) => {
+            let message = format!(
                 "Check recorded: expected {}, counted {}, difference {}.",
                 display_price(closing.expected_yen),
                 display_price(closing.counted_yen),
                 display_price(closing.difference_yen)
-            ),
-        ),
-        Err(AppError::Conflict(message)) => back_to(page, &message),
+            );
+            if hx {
+                match build_closing(&pool, &session, &staff, branch_id, branches, date, date, None).await
+                {
+                    Ok(template) => {
+                        return super::fragment_response(closing_fragments(
+                            &template,
+                            Some(message),
+                            false,
+                        ));
+                    }
+                    Err(response) => return super::hx_full_redirect(response),
+                }
+            }
+            back_to(page, &message)
+        }
+        Err(AppError::Conflict(message)) => {
+            if hx {
+                closing_refusal(
+                    &pool,
+                    &session,
+                    &staff,
+                    branch_id,
+                    branches,
+                    Some(date),
+                    message,
+                )
+                .await
+            } else {
+                back_to(page, &message)
+            }
+        }
         Err(e) => super::server_error("check failed", &e),
     }
 }
@@ -709,8 +850,10 @@ pub async fn closing_print(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
@@ -718,7 +861,30 @@ pub async fn closing_print(
     match register_service::queue_report(&pool, branch_id, staff.id, id).await {
         // A closing of another branch reads as absent
         // (W1).
-        Err(AppError::NotFound) => super::not_found(),
-        result => outcome("/admin/register/closing", result, "Report print queued."),
+        Err(AppError::NotFound) => {
+            if hx {
+                flash_only("That closing record is not on this page.", true)
+            } else {
+                super::not_found()
+            }
+        }
+        result => {
+            if hx {
+                match result {
+                    Ok(_) => flash_only("Report print queued.", false),
+                    Err(AppError::Validation(errors)) => flash_only(
+                        &errors
+                            .first()
+                            .map(|e| e.message.clone())
+                            .unwrap_or_else(|| "The input was refused.".to_string()),
+                        true,
+                    ),
+                    Err(AppError::Conflict(message)) => flash_only(&message, true),
+                    Err(e) => super::server_error("register action failed", &e),
+                }
+            } else {
+                outcome("/admin/register/closing", result, "Report print queued.")
+            }
+        }
     }
 }

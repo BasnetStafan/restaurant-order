@@ -5,6 +5,7 @@ use askama::Template;
 use crate::validation::FieldError;
 
 /// One row of the table list.
+#[derive(Debug, Clone)]
 pub struct TableRow {
     /// Table ID (form targets).
     pub id: i64,
@@ -33,6 +34,7 @@ pub struct TableRow {
 /// text; the template renders it with Askama's `|safe`,
 /// the staff surface's one such use, for exactly that
 /// reason).
+#[derive(Debug, Clone)]
 pub struct TableFlashView {
     /// The full ordering URL.
     pub url: String,
@@ -126,4 +128,80 @@ pub struct TableListTemplate {
     /// action forms carry it so an action returns staff
     /// to the page the row was on.
     pub current_page: i64,
+}
+
+/// One table row (postback conversion): the fragment
+/// the rename, activation and token actions swap in
+/// place.
+#[derive(Template)]
+#[template(path = "staff/parts/table_row.html")]
+pub struct TableRowTemplate {
+    /// The row.
+    pub row: TableRow,
+    /// The page being shown (the row forms carry it).
+    pub current_page: i64,
+}
+
+/// The table list region (postback conversion): the
+/// rows table and its pager.
+#[derive(Template)]
+#[template(path = "staff/parts/tables_list.html")]
+pub struct TablesListTemplate {
+    /// All tables on this page, by label.
+    pub rows: Vec<TableRow>,
+    /// The list pager.
+    pub pager: crate::pagination::Pager,
+    /// The page being shown (1-based, clamped).
+    pub current_page: i64,
+}
+
+/// The one-time ordering URL block (postback
+/// conversion): swapped out-of-band after a creation or
+/// a token regeneration, the two actions that mint a
+/// URL worth showing once.
+#[derive(Template)]
+#[template(path = "staff/parts/table_flash.html")]
+pub struct TableFlashTemplate {
+    /// The one-time ordering URL block.
+    pub flash: TableFlashView,
+}
+
+/// The table page's body region (postback conversion):
+/// the one-time URL block, the page error, the create
+/// form and the list — swapped in place after a table
+/// is created, so the new table and its one-time URL
+/// land without a reload.
+#[derive(Template)]
+#[template(path = "staff/parts/tables_body.html")]
+pub struct TablesBodyTemplate {
+    /// The one-time ordering URL block, when live.
+    pub flash: Option<TableFlashView>,
+    /// A page-level error from a per-row action.
+    pub page_error: Option<String>,
+    /// Create-form label value (kept after a validation error).
+    pub form_label: String,
+    /// Create-form validation errors.
+    pub errors: Vec<FieldError>,
+    /// All tables on this page, by label.
+    pub rows: Vec<TableRow>,
+    /// The list pager.
+    pub pager: crate::pagination::Pager,
+    /// The page being shown (1-based, clamped).
+    pub current_page: i64,
+}
+
+impl TablesBodyTemplate {
+    /// Builds the body fragment's view from a built
+    /// table list page.
+    pub fn from_page(t: &TableListTemplate) -> Self {
+        Self {
+            flash: t.flash.clone(),
+            page_error: t.page_error.clone(),
+            form_label: t.form_label.clone(),
+            errors: t.errors.clone(),
+            rows: t.rows.clone(),
+            pager: t.pager.clone(),
+            current_page: t.current_page,
+        }
+    }
 }

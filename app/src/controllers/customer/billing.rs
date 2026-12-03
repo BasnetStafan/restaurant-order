@@ -27,7 +27,9 @@ use crate::repositories::cart_repository::{self, CartOwner};
 use crate::repositories::{payment_repository, table_repository, table_session_repository};
 use crate::services::billing_service::{self, CaptureOutcome};
 use crate::session::SESSION_TABLE_SESSION_ID;
-use crate::views::customer::billing::{BillLineView, BillOrderView, BillTemplate, PaymentView};
+use crate::views::customer::billing::{
+    BillLineView, BillOrderView, BillTemplate, CustomerBillBodyTemplate, PaymentView,
+};
 
 /// The bill context: like the ordering context, but a closed
 /// session still resolves (the completion view).
@@ -107,16 +109,17 @@ pub async fn bill_page(State(pool): State<PgPool>, session: Session) -> Response
 }
 
 /// Renders the bill page for the session's current state.
-async fn render_bill(
+#[allow(clippy::result_large_err)]
+async fn build_bill(
     pool: &PgPool,
     session: &Session,
     ctx: &BillContext,
     message: Option<String>,
-) -> Response {
+) -> Result<BillTemplate, Response> {
     let en = is_en(session).await;
     let bill = match billing_service::compute_bill(pool, ctx.session_id).await {
         Ok(bill) => bill,
-        Err(e) => return server_error("bill load failed", &e, en),
+        Err(e) => return Err(server_error("bill load failed", &e, en)),
     };
     let cart_count = cart_repository::list_lines(pool, &CartOwner::TableSession(ctx.session_id))
         .await
@@ -238,7 +241,7 @@ async fn render_bill(
             .to_string(),
         })
         .collect();
-    render(BillTemplate {
+    Ok(BillTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
@@ -295,6 +298,37 @@ async fn render_bill(
     })
 }
 
+/// Renders the bill page for the session's current state.
+async fn render_bill(
+    pool: &PgPool,
+    session: &Session,
+    ctx: &BillContext,
+    message: Option<String>,
+) -> Response {
+    match build_bill(pool, session, ctx, message).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for the bill request and the
+/// pay-at-register choice (the postback build): the
+/// rebuilt bill body. A build failure falls back to the
+/// plain redirect, which re-renders the whole page.
+async fn bill_body_answer(
+    pool: &PgPool,
+    session: &Session,
+    ctx: &BillContext,
+    message: Option<String>,
+) -> Response {
+    match build_bill(pool, session, ctx, message).await {
+        Ok(template) => {
+            super::fragment(CustomerBillBodyTemplate::from_page(&template)).into_response()
+        }
+        Err(_) => Redirect::to("/bill").into_response(),
+    }
+}
+
 /// POST /bill/pay-at-register — the customer chooses to
 /// settle the remaining balance at the register instead of
 /// by phone. Records the intent once (time + the remaining
@@ -302,7 +336,12 @@ async fn render_bill(
 /// returns to the bill page, which then leads with the
 /// register state. No money moves here: staff record the
 /// counter payment as usual, which closes the session.
-pub async fn pay_at_register(State(pool): State<PgPool>, session: Session) -> Response {
+pub async fn pay_at_register(
+    State(pool): State<PgPool>,
+    session: Session,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let hx = super::is_hx(&headers);
     let Some(ctx) = bill_context(&pool, &session).await else {
         return error_response_chrome(
             &pool,
@@ -329,11 +368,25 @@ pub async fn pay_at_register(State(pool): State<PgPool>, session: Session) -> Re
     {
         return server_error("register intent record failed", &e, is_en(&session).await);
     }
+    if hx {
+        // Re-resolve the context: the intent stamp is now
+        // on the session row, and the rebuilt body leads
+        // with the register state.
+        let Some(ctx) = bill_context(&pool, &session).await else {
+            return Redirect::to("/bill").into_response();
+        };
+        return bill_body_answer(&pool, &session, &ctx, None).await;
+    }
     Redirect::to("/bill").into_response()
 }
 
 /// POST /bill/request — the freeze.
-pub async fn request_bill(State(pool): State<PgPool>, session: Session) -> Response {
+pub async fn request_bill(
+    State(pool): State<PgPool>,
+    session: Session,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let hx = super::is_hx(&headers);
     let Some(ctx) = bill_context(&pool, &session).await else {
         return error_response_chrome(
             &pool,
@@ -344,8 +397,26 @@ pub async fn request_bill(State(pool): State<PgPool>, session: Session) -> Respo
         .await;
     };
     match billing_service::request_bill(&pool, ctx.session_id).await {
-        Ok(()) => Redirect::to("/bill").into_response(),
-        Err(AppError::Conflict(message)) => bill_redirect(&session, &message).await,
+        Ok(()) => {
+            if hx {
+                // Re-resolve the context: the session is now
+                // bill_requested, and the rebuilt body shows
+                // the payment choices.
+                let Some(ctx) = bill_context(&pool, &session).await else {
+                    return Redirect::to("/bill").into_response();
+                };
+                bill_body_answer(&pool, &session, &ctx, None).await
+            } else {
+                Redirect::to("/bill").into_response()
+            }
+        }
+        Err(AppError::Conflict(message)) => {
+            if hx {
+                bill_body_answer(&pool, &session, &ctx, Some(message)).await
+            } else {
+                bill_redirect(&session, &message).await
+            }
+        }
         Err(e) => server_error("bill request failed", &e, is_en(&session).await),
     }
 }

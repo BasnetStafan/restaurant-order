@@ -118,3 +118,80 @@ pub struct BranchEditTemplate {
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
 }
+
+/// The branch edit form as a fragment (the postback
+/// build): the edit save and the active toggle answer
+/// this region.
+#[derive(Template)]
+#[template(path = "staff/parts/branch_form.html")]
+pub struct BranchFormTemplate {
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Japanese name field value.
+    pub name: String,
+    /// English name field value.
+    pub name_en: String,
+    /// Address field value.
+    pub address: String,
+    /// Phone field value.
+    pub phone: String,
+    /// Display order field value.
+    pub display_order: String,
+    /// Active state (edit page only).
+    pub is_active: bool,
+    /// Whether the activate/deactivate form renders.
+    pub show_active_toggle: bool,
+    /// The toggle form's POST target (edit only).
+    pub active_action: String,
+    /// A refusal message, when any.
+    pub message: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+}
+
+impl BranchFormTemplate {
+    /// Builds the fragment from a built edit page.
+    pub fn from_edit(page: &BranchEditTemplate) -> Self {
+        Self {
+            action: page.action.clone(),
+            saved: page.saved,
+            name: page.name.clone(),
+            name_en: page.name_en.clone(),
+            address: page.address.clone(),
+            phone: page.phone.clone(),
+            display_order: page.display_order.clone(),
+            is_active: page.is_active,
+            show_active_toggle: page.show_active_toggle,
+            active_action: page.active_action.clone(),
+            message: page.message.clone(),
+            errors: page.errors.clone(),
+        }
+    }
+}
+
+/// The shell branch switcher as an out-of-band fragment
+/// (the postback build): a branch rename or toggle
+/// refreshes the switcher alongside the form region.
+#[derive(Template)]
+#[template(path = "staff/parts/branch_switcher_oob.html")]
+pub struct BranchSwitcherTemplate {
+    /// The resolved staff strings (the switcher label).
+    pub text: crate::staff_text::StaffText,
+    /// The working branch: the switcher's current value.
+    pub branch_id: i64,
+    /// The active branches the switcher offers.
+    pub branches: Vec<crate::models::branch::BranchOption>,
+}
+
+impl BranchSwitcherTemplate {
+    /// Builds the fragment from a built edit page.
+    pub fn from_edit(page: &BranchEditTemplate) -> Self {
+        Self {
+            text: page.text.clone(),
+            branch_id: page.branch_id,
+            branches: page.branches.clone(),
+        }
+    }
+}

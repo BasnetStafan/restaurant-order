@@ -905,8 +905,10 @@ pub async fn reprint_receipt(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
@@ -915,6 +917,12 @@ pub async fn reprint_receipt(
         Err(response) => return response,
     };
     if session.status != "closed" {
+        if hx {
+            return flash_only(
+                "The receipt can be reprinted once the session is closed.",
+                true,
+            );
+        }
         return back(
             &format!("/admin/billing/{id}"),
             Some("The receipt can be reprinted once the session is closed.".to_string()),
@@ -923,6 +931,9 @@ pub async fn reprint_receipt(
     let job = match print_job_repository::find_latest_receipt_for_session(&pool, id).await {
         Ok(Some(job)) => job,
         Ok(None) => {
+            if hx {
+                return flash_only("No receipt was printed for this session.", true);
+            }
             return back(
                 &format!("/admin/billing/{id}"),
                 Some("No receipt was printed for this session.".to_string()),
@@ -941,6 +952,9 @@ pub async fn reprint_receipt(
                 Some(&format!("reprint of job #{}", job.id)),
             )
             .await;
+            if hx {
+                return flash_only("Receipt reprint queued at the counter printer.", false);
+            }
             Redirect::to(&format!(
                 "/admin/billing/{id}?notice={}",
                 urlencoding("Receipt reprint queued at the counter printer.")
@@ -958,8 +972,10 @@ pub async fn start(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
@@ -977,13 +993,37 @@ pub async fn start(
                 None,
             )
             .await;
-            back(&format!("/admin/billing/{id}"), None)
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, None, false).await
+            } else {
+                back(&format!("/admin/billing/{id}"), None)
+            }
         }
         Err(crate::error::AppError::Conflict(message)) => {
-            back(&format!("/admin/billing/{id}"), Some(message))
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
+            } else {
+                back(&format!("/admin/billing/{id}"), Some(message))
+            }
         }
         Err(e) => super::server_error("billing start failed", &e),
     }
+}
+
+/// A flash-only HX answer: nothing on the page changes
+/// except the confirmation line, swapped out-of-band into
+/// the page's `#hx-flash` slot. Used by the feedback-only
+/// actions (receipt reprint).
+fn flash_only(message: &str, is_error: bool) -> Response {
+    super::fragment_response(format!(
+        "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
+        if is_error {
+            "form-error"
+        } else {
+            "admin-flash"
+        },
+        super::escape_html_text(message)
+    ))
 }
 
 /// The HX answer for the detail page's in-place actions
@@ -1137,8 +1177,10 @@ pub async fn unlock(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
         return response;
     }
@@ -1153,10 +1195,18 @@ pub async fn unlock(
                 None,
             )
             .await;
-            back(&format!("/admin/billing/{id}"), None)
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, None, false).await
+            } else {
+                back(&format!("/admin/billing/{id}"), None)
+            }
         }
         Err(crate::error::AppError::Conflict(message)) => {
-            back(&format!("/admin/billing/{id}"), Some(message))
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
+            } else {
+                back(&format!("/admin/billing/{id}"), Some(message))
+            }
         }
         Err(e) => super::server_error("billing unlock failed", &e),
     }

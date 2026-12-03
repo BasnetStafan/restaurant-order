@@ -1,0 +1,22 @@
+<div id="table-flash">
+{% if let Some(flash) = flash %}
+{% include "staff/parts/table_flash.html" %}
+{% endif %}
+</div>
+{% if let Some(message) = page_error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+<form method="post" action="/admin/tables" class="admin-form" hx-post="/admin/tables" hx-target="#tables-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">New table</h2>
+    <label>Table label <span class="badge-required">Required</span>
+      <input type="text" name="label" value="{{ form_label }}" aria-required="true">
+      <span class="admin-field-help">The name staff and customers see for the table, for example T1 or Counter 2.</span>
+      {% for e in errors %}{% if e.field == "label" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">Add table</button>
+    </div>
+  </section>
+</form>
+{% include "staff/parts/tables_list.html" %}

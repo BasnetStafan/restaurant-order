@@ -1,0 +1,50 @@
+#!/bin/bash
+# cleanup_fixtures.sh — restore the showcase dataset
+# after a test battery.
+#
+# Standing test hygiene for this project: run this
+# after every suite battery completes (never between
+# suites of one battery — suites in a battery may rely
+# on sequential state). It removes the fixture residue
+# the suites created and keeps exactly the specified
+# showcase set; the allowlist and the identification
+# rules live in scripts/cleanup_fixtures.sql.
+#
+# Order of operations:
+#   1. a restore-proven pg_dump backup (the project's
+#      backup discipline: scripts/backup_db.sh; the
+#      cleanup aborts when the backup is not proven);
+#   2. the cleanup transaction (one transaction,
+#      allowlist-guarded, idempotent);
+#   3. a printed count of what remains, so the run
+#      leaves evidence of the restored state.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+echo "== backup (restore-proven) =="
+bash scripts/backup_db.sh
+
+echo "== cleanup transaction =="
+docker exec -i agentic-db psql -U agentic -d restaurant_order \
+  -v ON_ERROR_STOP=1 -f - < scripts/cleanup_fixtures.sql
+
+echo "== showcase state now =="
+docker exec agentic-db psql -U agentic -d restaurant_order -t -A -c "
+SELECT 'menu categories (branch 1, non-system): ' || count(*)
+  FROM menu_categories WHERE branch_id = 1 AND NOT is_system
+UNION ALL
+SELECT 'system categories (all branches): ' || count(*)
+  FROM menu_categories WHERE is_system
+UNION ALL
+SELECT 'items in the showcase categories: ' || count(*)
+  FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
+  WHERE c.branch_id = 1 AND NOT c.is_system
+UNION ALL
+SELECT 'items anywhere: ' || count(*) FROM menu_items
+UNION ALL
+SELECT 'tables (branch 1): ' || count(*)
+  FROM dining_tables WHERE branch_id = 1
+UNION ALL
+SELECT 'tables anywhere: ' || count(*) FROM dining_tables"

@@ -1,0 +1,33 @@
+<section class="admin-section" id="closing-history" aria-label="Checks and closes" hx-swap-oob="true">
+  <h2 class="admin-form-section-title">Checks and closes for this date</h2>
+  {% if closings.is_empty() %}
+  <p class="admin-empty">No check or close recorded for this date yet.</p>
+  {% else %}
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
+    <thead>
+      <tr><th>Time</th><th>Kind</th><th>Expected</th><th>Counted</th><th>Difference</th><th>Staff</th><th>Denominations</th><th>Note</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in closings %}
+      <tr>
+        <td>{{ row.time_text }}</td>
+        <td>{{ row.kind_label }}</td>
+        <td class="num">{{ row.expected_text }}</td>
+        <td class="num">{{ row.counted_text }}</td>
+        <td class="num">{{ row.difference_text }}</td>
+        <td>{{ row.staff_name }}</td>
+        <td>{{ row.denominations_text }}</td>
+        <td>{{ row.note_text }}</td>
+        <td>
+          <form method="post" action="/admin/register/closing/{{ row.id }}/print" hx-post="/admin/register/closing/{{ row.id }}/print" hx-swap="none" hx-disabled-elt="button[type=submit]">
+            <button type="submit" class="secondary-button">Print report</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>

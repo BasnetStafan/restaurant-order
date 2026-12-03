@@ -31,9 +31,10 @@ use crate::services::ordering_service::{self, cart_totals};
 use crate::services::tables_admin::token_hash;
 use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN_HASH};
 use crate::views::customer::dinein::{
-    CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView, CartTemplate, CartToastTemplate,
-    ItemTemplate, MenuGroup, MenuListItem, MenuTemplate, OptionGroupView, OptionValueView,
-    OrdersTemplate, RecentOrderView, RoundStep, RoundView,
+    CallStaffBlockTemplate, CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView,
+    CartLinesTemplate, CartTemplate, CartToastTemplate, ItemTemplate, MenuGroup, MenuListItem,
+    MenuTemplate, OptionGroupView, OptionValueView, OrdersTemplate, RecentOrderView, RoundStep,
+    RoundView,
 };
 use crate::views::jst_text;
 
@@ -638,15 +639,16 @@ pub async fn add_to_cart(
 
 /// Builds the cart page (shared by the GET and a refused
 /// placement).
-async fn render_cart(
+#[allow(clippy::result_large_err)]
+async fn build_cart(
     pool: &PgPool,
     ctx: &TableContext,
     en: bool,
     error: Option<String>,
-) -> Response {
+) -> Result<CartTemplate, Response> {
     let lines = match cart_lines(pool, ctx).await {
         Ok(lines) => lines,
-        Err(e) => return server_error("cart load failed", &e, en),
+        Err(e) => return Err(server_error("cart load failed", &e, en)),
     };
     let (cart_count, total) = cart_totals(&lines);
     let views = lines
@@ -667,7 +669,7 @@ async fn render_cart(
         })
         .collect();
     let frozen = ctx.table_session.status != "open";
-    render(CartTemplate {
+    Ok(CartTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
@@ -681,6 +683,53 @@ async fn render_cart(
         frozen,
         frozen_message: localize_message(CUSTOMER_SESSION_FROZEN_MESSAGE, en),
     })
+}
+
+/// Renders the cart page.
+async fn render_cart(
+    pool: &PgPool,
+    ctx: &TableContext,
+    en: bool,
+    error: Option<String>,
+) -> Response {
+    match build_cart(pool, ctx, en, error).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The HX answer for a cart line update (the postback
+/// build): the rebuilt lines region plus the header
+/// badge and the cart bar, refreshed out of band in the
+/// add-to-cart answer's composition.
+async fn cart_lines_answer(
+    pool: &PgPool,
+    ctx: &TableContext,
+    en: bool,
+    error: Option<String>,
+) -> Response {
+    match build_cart(pool, ctx, en, error).await {
+        Ok(template) => {
+            let t = texts(en);
+            let (count, _) = (template.cart_count, ());
+            let lines = match cart_lines(pool, ctx).await {
+                Ok(lines) => lines,
+                Err(_) => Vec::new(),
+            };
+            let (_, total) = cart_totals(&lines);
+            let mut body = fragment(CartLinesTemplate::from_page(&template));
+            body.push_str(&fragment(CartBadgeTemplate {
+                count,
+                oob: true,
+            }));
+            body.push_str(&fragment(CartBarTemplate {
+                bar: cart_bar(count, total, "/cart", &t),
+                oob: true,
+            }));
+            body.into_response()
+        }
+        Err(response) => response,
+    }
 }
 
 /// The shared cart page.
@@ -707,13 +756,24 @@ pub struct LineQuantityForm {
 pub async fn update_line(
     State(pool): State<PgPool>,
     session: Session,
+    headers: HeaderMap,
     Form(form): Form<LineQuantityForm>,
 ) -> Response {
+    let hx = is_hx(&headers);
     let Some(ctx) = require_context(&pool, &session).await else {
         return no_context_response(&pool, &session).await;
     };
     if ctx.table_session.status != "open" {
         let en = is_en(&session).await;
+        if hx {
+            return cart_lines_answer(
+                &pool,
+                &ctx,
+                en,
+                Some(CUSTOMER_SESSION_FROZEN_MESSAGE.to_string()),
+            )
+            .await;
+        }
         return render_cart(
             &pool,
             &ctx,
@@ -733,7 +793,14 @@ pub async fn update_line(
     )
     .await
     {
-        Ok(()) => Redirect::to("/cart").into_response(),
+        Ok(()) => {
+            if hx {
+                let en = is_en(&session).await;
+                cart_lines_answer(&pool, &ctx, en, None).await
+            } else {
+                Redirect::to("/cart").into_response()
+            }
+        }
         Err(e) => server_error("cart update failed", &e, is_en(&session).await),
     }
 }
@@ -937,12 +1004,38 @@ pub async fn reorder(
 /// POST /call-staff - the table-side staff call: one open
 /// call per table session; the floor screen lists it
 /// until a staff member resolves it.
-pub async fn call_staff(State(pool): State<PgPool>, session: Session) -> Response {
+pub async fn call_staff(
+    State(pool): State<PgPool>,
+    session: Session,
+    headers: HeaderMap,
+) -> Response {
+    let hx = is_hx(&headers);
     let Some(ctx) = require_context(&pool, &session).await else {
         return no_context_response(&pool, &session).await;
     };
     match staff_call_repository::open_call(&pool, ctx.table_session.id).await {
-        Ok(_) => Redirect::to("/menu").into_response(),
+        Ok(_) => {
+            if hx {
+                // The postback build (B1-17): the call is
+                // placed and the block swaps to its waiting
+                // state where the customer stands — no more
+                // bounce to the menu from the history or
+                // item pages — with the toast confirming.
+                let en = is_en(&session).await;
+                let t = texts(en);
+                let mut body = fragment(CallStaffBlockTemplate {
+                    t: t.clone(),
+                    call_active: true,
+                });
+                body.push_str(&fragment(CartToastTemplate {
+                    close_label: t.close_label.to_string(),
+                    message: t.call_staff_waiting.to_string(),
+                }));
+                body.into_response()
+            } else {
+                Redirect::to("/menu").into_response()
+            }
+        }
         Err(e) => server_error("staff call failed", &e, is_en(&session).await),
     }
 }

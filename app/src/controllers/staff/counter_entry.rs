@@ -1248,12 +1248,69 @@ pub struct PlaceForm {
 /// POST /admin/counter-entry/place — places the working
 /// cart as an order, stamped with the entering staff
 /// member.
+/// The place post's HX answer (the postback build,
+/// B2-13): the register rebuilt for the outcome — the
+/// new slip, the action bar, the held strip and the
+/// receipts count — with the outcome line in the flash
+/// region. The money path is untouched: the placement
+/// itself is the same service call either way, and the
+/// plain post keeps its redirect.
+async fn place_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: ContextQuery,
+    msg: Option<String>,
+    fallback_href: String,
+) -> Response {
+    match build_home(pool, session, staff, &query).await {
+        Ok(template) => {
+            let placed = template.placed_text.clone();
+            let mut html = slip_html(&template, msg.as_deref().or(placed.as_deref()));
+            if template.is_takeout {
+                html.push_str(&super::fragment(
+                    crate::views::staff::counter_entry::HeldStripTemplate::from_page(&template),
+                ));
+                html.push_str(&format!(
+                    "<a id=\"receipts-link\" hx-swap-oob=\"true\" href=\"/admin/counter-entry/drafts\">Receipts ({})</a>",
+                    template.receipts_count
+                ));
+            }
+            super::fragment_response(html)
+        }
+        Err(_) => super::hx_full_redirect(Redirect::to(&fallback_href).into_response()),
+    }
+}
+
+/// The register context a takeout place retry rebuilds:
+/// the working draft with the typed name/phone kept.
+fn takeout_retry_query(
+    draft_id: Option<i64>,
+    typed_name: &str,
+    typed_phone: &str,
+) -> ContextQuery {
+    ContextQuery {
+        mode: Some("takeout".to_string()),
+        table_id: None,
+        draft_id,
+        msg: None,
+        placed: None,
+        added: None,
+        pickup: None,
+        name: Some(typed_name.to_string()),
+        phone: Some(typed_phone.to_string()),
+        tax_context: None,
+    }
+}
+
 pub async fn place(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<PlaceForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -1263,6 +1320,18 @@ pub async fn place(
         let typed_phone = form.phone.as_deref().unwrap_or("");
         let name = typed_name.trim().to_string();
         if name.is_empty() || name.chars().count() > 50 {
+            let msg = "Enter the customer's name (up to 50 characters).".to_string();
+            if hx {
+                return place_answer(
+                    &pool,
+                    &session,
+                    &staff,
+                    takeout_retry_query(form.draft_id, typed_name, typed_phone),
+                    Some(msg.clone()),
+                    takeout_retry_href(&msg, typed_name, typed_phone, form.draft_id),
+                )
+                .await;
+            }
             return Redirect::to(&takeout_retry_href(
                 "Enter the customer's name (up to 50 characters).",
                 typed_name,
@@ -1273,6 +1342,18 @@ pub async fn place(
         }
         let Some(phone) = crate::controllers::customer::takeout::normalise_phone(typed_phone)
         else {
+            let msg = "Enter a valid phone number (10–11 digits, starting with 0).".to_string();
+            if hx {
+                return place_answer(
+                    &pool,
+                    &session,
+                    &staff,
+                    takeout_retry_query(form.draft_id, typed_name, typed_phone),
+                    Some(msg.clone()),
+                    takeout_retry_href(&msg, typed_name, typed_phone, form.draft_id),
+                )
+                .await;
+            }
             return Redirect::to(&takeout_retry_href(
                 "Enter a valid phone number (10–11 digits, starting with 0).",
                 typed_name,
@@ -1301,6 +1382,18 @@ pub async fn place(
         let bill_discount = match (discount_kind, form.bill_discount_value) {
             (Some(kind @ ("yen" | "percent")), Some(value)) if value > 0 => {
                 if kind == "percent" && !(1..=100).contains(&value) {
+                    let msg = "A percent discount must be between 1 and 100.".to_string();
+                    if hx {
+                        return place_answer(
+                            &pool,
+                            &session,
+                            &staff,
+                            takeout_retry_query(Some(draft_id), typed_name, typed_phone),
+                            Some(msg.clone()),
+                            takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
+                        )
+                        .await;
+                    }
                     return Redirect::to(&takeout_retry_href(
                         "A percent discount must be between 1 and 100.",
                         typed_name,
@@ -1321,6 +1414,18 @@ pub async fn place(
                 })
             }
             (Some(_), _) => {
+                let msg = "Enter a discount value over 0, or leave the discount blank.".to_string();
+                if hx {
+                    return place_answer(
+                        &pool,
+                        &session,
+                        &staff,
+                        takeout_retry_query(Some(draft_id), typed_name, typed_phone),
+                        Some(msg.clone()),
+                        takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
+                    )
+                    .await;
+                }
                 return Redirect::to(&takeout_retry_href(
                     "Enter a discount value over 0, or leave the discount blank.",
                     typed_name,
@@ -1368,6 +1473,29 @@ pub async fn place(
                     )
                     .await;
                 }
+                if hx {
+                    let query = ContextQuery {
+                        mode: Some("takeout".to_string()),
+                        table_id: None,
+                        draft_id: None,
+                        msg: None,
+                        placed: Some(order_id),
+                        added: None,
+                        pickup: Some(pickup_number.clone()),
+                        name: None,
+                        phone: None,
+                        tax_context: None,
+                    };
+                    return place_answer(
+                        &pool,
+                        &session,
+                        &staff,
+                        query,
+                        None,
+                        home_href("takeout", None, None, Some(order_id), Some(&pickup_number)),
+                    )
+                    .await;
+                }
                 Redirect::to(&home_href(
                     "takeout",
                     None,
@@ -1377,41 +1505,60 @@ pub async fn place(
                 ))
                 .into_response()
             }
-            Err(AppError::Conflict(message)) => Redirect::to(&takeout_retry_href(
-                &staff_message(&message),
-                typed_name,
-                typed_phone,
-                Some(draft_id),
-            ))
-            .into_response(),
+            Err(AppError::Conflict(message)) => {
+                let msg = staff_message(&message);
+                if hx {
+                    return place_answer(
+                        &pool,
+                        &session,
+                        &staff,
+                        takeout_retry_query(Some(draft_id), typed_name, typed_phone),
+                        Some(msg.clone()),
+                        takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
+                    )
+                    .await;
+                }
+                Redirect::to(&takeout_retry_href(
+                    &msg,
+                    typed_name,
+                    typed_phone,
+                    Some(draft_id),
+                ))
+                .into_response()
+            }
             Err(e) => super::server_error("counter entry placement failed", &e),
         };
     }
     // Dine-in: the session behind the chosen table.
     let Some(table_id) = form.table_id else {
-        return Redirect::to(&home_href(
-            "dine_in",
-            None,
-            Some("Choose a table first."),
-            None,
-            None,
-        ))
-        .into_response();
+        return refuse_answer(
+            hx,
+            home_href(
+                "dine_in",
+                None,
+                Some("Choose a table first."),
+                None,
+                None,
+            ),
+        );
     };
     match register_table(&pool, branch_id, table_id).await {
         Ok(()) => {}
         Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                "dine_in",
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(
+                    "dine_in",
+                    None,
+                    Some(&staff_message(&message)),
+                    None,
+                    None,
+                ),
+            );
         }
         Err(e) => return super::server_error("register table load failed", &e),
     }
+    let place_session = session.clone();
     let session = match ordering_service::open_table_session(&pool, table_id).await {
         Ok(session) => session,
         Err(e) => return super::server_error("register session load failed", &e),
@@ -1427,6 +1574,29 @@ pub async fn place(
                 Some("dine-in (counter entry)"),
             )
             .await;
+            if hx {
+                let query = ContextQuery {
+                    mode: Some("dine_in".to_string()),
+                    table_id: Some(table_id),
+                    draft_id: None,
+                    msg: None,
+                    placed: Some(order_id),
+                    added: None,
+                    pickup: None,
+                    name: None,
+                    phone: None,
+                    tax_context: None,
+                };
+                return place_answer(
+                    &pool,
+                    &place_session,
+                    &staff,
+                    query,
+                    None,
+                    home_href("dine_in", Some(table_id), None, Some(order_id), None),
+                )
+                .await;
+            }
             Redirect::to(&home_href(
                 "dine_in",
                 Some(table_id),
@@ -1436,14 +1606,39 @@ pub async fn place(
             ))
             .into_response()
         }
-        Err(AppError::Conflict(message)) => Redirect::to(&home_href(
-            "dine_in",
-            Some(table_id),
-            Some(&staff_message(&message)),
-            None,
-            None,
-        ))
-        .into_response(),
+        Err(AppError::Conflict(message)) => {
+            let msg = staff_message(&message);
+            if hx {
+                return place_answer(
+                    &pool,
+                    &place_session,
+                    &staff,
+                    ContextQuery {
+                        mode: Some("dine_in".to_string()),
+                        table_id: Some(table_id),
+                        draft_id: None,
+                        msg: None,
+                        placed: None,
+                        added: None,
+                        pickup: None,
+                        name: None,
+                        phone: None,
+                        tax_context: None,
+                    },
+                    Some(msg.clone()),
+                    home_href("dine_in", Some(table_id), Some(&msg), None, None),
+                )
+                .await;
+            }
+            Redirect::to(&home_href(
+                "dine_in",
+                Some(table_id),
+                Some(&msg),
+                None,
+                None,
+            ))
+            .into_response()
+        }
         Err(e) => super::server_error("counter entry placement failed", &e),
     }
 }

@@ -1,0 +1,29 @@
+<section class="admin-section">
+  <h2 class="admin-h2">Stock adjustment</h2>
+  {% if let Some(message) = stock_error %}
+  <p class="form-error" role="alert">{{ message }}</p>
+  {% endif %}
+  {% if let Some(current) = stock_current_text %}
+  <p class="admin-note">Current stock: <strong>{{ current }}</strong></p>
+  {% endif %}
+  <form method="post" action="/admin/items/{{ item_id }}/stock" class="stock-adjust-form" hx-post="/admin/items/{{ item_id }}/stock" hx-target="#item-stock-block" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <input type="hidden" name="from" value="edit">
+    <label>Action
+      <select name="action">
+        <option value="add">Add</option>
+        <option value="set">Set</option>
+        <option value="subtract">Subtract</option>
+        <option value="waste">Waste</option>
+        <option value="stop">Stop tracking</option>
+      </select>
+    </label>
+    <label>Quantity
+      <input type="number" name="quantity" min="0" step="1">
+    </label>
+    <label>Reason
+      <input type="text" name="reason" placeholder="Required" required>
+    </label>
+    <button type="submit" class="secondary-button">Adjust stock</button>
+  </form>
+  <p class="admin-field-help">Adjustments apply at once and are recorded in the stock history and the audit log. Saving the form above never changes the count.</p>
+</section>

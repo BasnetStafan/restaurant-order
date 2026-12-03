@@ -57,11 +57,11 @@
 </form>
 <p><a href="/menu">{{ t.back_to_menu }}</a></p>
 {% endif %}
-<div class="table-actions">
+<div class="table-actions" id="call-staff-block">
   {% if call_active %}
   <span class="call-staff-active">{{ t.call_staff_waiting }}</span>
   {% else %}
-  <form method="post" action="/call-staff">
+  <form method="post" action="/call-staff" hx-post="/call-staff" hx-target="#call-staff-block" hx-swap="outerHTML" hx-disabled-elt="find button">
     <button type="submit" class="secondary-button call-staff-button">{{ t.call_staff }}</button>
   </form>
   {% endif %}

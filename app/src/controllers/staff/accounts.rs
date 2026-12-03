@@ -64,13 +64,13 @@ async fn fresh_ticket(pool: &PgPool, session: &Session, id: i64) -> String {
 /// stored values with a refusal message and a fresh
 /// ticket: the stale save's landing (nothing the stale
 /// form typed is applied or kept).
-async fn render_current_edit(
+async fn current_edit_template(
     pool: &PgPool,
     staff: &StaffIdentity,
     session: &Session,
     id: i64,
-    message: String,
-) -> Response {
+    message: Option<String>,
+) -> Option<StaffEditTemplate> {
     let target = match staff_repository::find_identity_by_id(pool, id).await {
         Ok(target) => target,
         Err(e) => {
@@ -93,7 +93,7 @@ async fn render_current_edit(
             let (ctx_branch_id, ctx_branches) =
                 crate::session::branch_context(pool, session, staff).await;
             let home_branches = active_branch_options(pool).await;
-            render(edit_template(
+            Some(edit_template(
                 staff,
                 "Edit Staff",
                 format!("/admin/staff/{id}"),
@@ -102,7 +102,7 @@ async fn render_current_edit(
                 target.email.clone(),
                 target.is_active,
                 true,
-                Some(message),
+                message,
                 Vec::new(),
                 &permissions,
                 target.role.clone(),
@@ -114,7 +114,55 @@ async fn render_current_edit(
                 crate::session::staff_text(session).await,
             ))
         }
+        None => None,
+    }
+}
+
+/// Re-renders the edit form from the account's CURRENT
+/// stored values with a refusal message and a fresh
+/// ticket: the stale save's landing (nothing the stale
+/// form typed is applied or kept).
+async fn render_current_edit(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+    message: String,
+) -> Response {
+    match current_edit_template(pool, staff, session, id, Some(message)).await {
+        Some(template) => render(template),
         None => super::not_found(),
+    }
+}
+
+/// The HX answer for the staff edit save: the rebuilt
+/// form region, plus an optional out-of-band flash.
+fn form_answer(template: &StaffEditTemplate, flash: Option<String>) -> Response {
+    let mut html = super::fragment(crate::views::staff::accounts::StaffFormTemplate::from_edit(
+        template,
+    ));
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
+/// The HX answer rebuilt from the account's current
+/// stored values (the stale/conflict/success landings).
+async fn current_edit_answer(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    id: i64,
+    message: Option<String>,
+    flash: Option<String>,
+) -> Response {
+    match current_edit_template(pool, staff, session, id, message).await {
+        Some(template) => form_answer(&template, flash),
+        None => super::hx_full_redirect(super::not_found()),
     }
 }
 
@@ -493,9 +541,11 @@ pub async fn update(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<StaffEditForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -506,6 +556,17 @@ pub async fn update(
     let Some(expected) =
         form_ticket_service::consume(&session, &staff_scope(id), &form.form_ticket).await
     else {
+        if hx {
+            return current_edit_answer(
+                &pool,
+                &staff,
+                &session,
+                id,
+                Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+                None,
+            )
+            .await;
+        }
         return render_current_edit(
             &pool,
             &staff,
@@ -556,6 +617,17 @@ pub async fn update(
                 Some(&detail),
             )
             .await;
+            if hx {
+                return current_edit_answer(
+                    &pool,
+                    &staff,
+                    &session,
+                    id,
+                    None,
+                    Some("Saved.".to_string()),
+                )
+                .await;
+            }
             Redirect::to(&format!("/admin/staff/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
@@ -564,7 +636,7 @@ pub async fn update(
                 crate::session::branch_context(&pool, &session, &staff).await;
             let home_branches = active_branch_options(&pool).await;
             let home = submitted_home_branch(&form.home_branch_id, staff.home_branch_id);
-            render(edit_template(
+            let template = edit_template(
                 &staff,
                 "Edit Staff",
                 format!("/admin/staff/{id}"),
@@ -583,10 +655,19 @@ pub async fn update(
                 home,
                 home_branches,
                 crate::session::staff_text(&session).await,
-            ))
+            );
+            if hx {
+                form_answer(&template, None)
+            } else {
+                render(template)
+            }
         }
         Err(AppError::Conflict(message)) => {
-            render_current_edit(&pool, &staff, &session, id, message).await
+            if hx {
+                current_edit_answer(&pool, &staff, &session, id, Some(message), None).await
+            } else {
+                render_current_edit(&pool, &staff, &session, id, message).await
+            }
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("staff update failed", &e),
@@ -713,35 +794,62 @@ pub struct RevokeSessionForm {
 /// session is refused (signing out is Log out's job),
 /// and a customer session ID posted here is refused —
 /// the page manages staff sessions only.
+/// The HX answer for a revocation: the rebuilt
+/// sessions list carrying the same notice the plain
+/// redirect would have shown.
+async fn sessions_answer(pool: &PgPool, session: &Session, notice: &str) -> Response {
+    let current = session.id().map(|id| id.to_string());
+    match staff_session_rows(pool, current).await {
+        Ok(rows) => super::fragment_response(super::fragment(
+            crate::views::staff::accounts::StaffSessionsListTemplate {
+                message: Some(notice.to_string()),
+                rows,
+            },
+        )),
+        Err(e) => super::hx_full_redirect(super::server_error(
+            "listing staff sessions failed",
+            &e,
+        )),
+    }
+}
+
 pub async fn sessions_revoke(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<RevokeSessionForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     use std::str::FromStr;
     use tower_sessions::SessionStore;
 
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let back = |notice: &str| {
-        Redirect::to(&format!(
-            "/admin/staff/sessions?notice={}",
-            super::urlencoding_component(notice)
-        ))
-        .into_response()
-    };
+    macro_rules! back {
+        ($notice:expr) => {{
+            let notice: &str = $notice;
+            if hx {
+                return sessions_answer(&pool, &session, notice).await;
+            }
+            return Redirect::to(&format!(
+                "/admin/staff/sessions?notice={}",
+                super::urlencoding_component(notice)
+            ))
+            .into_response();
+        }};
+    }
     let Ok(session_id) = tower_sessions::session::Id::from_str(form.session_id.trim()) else {
-        return back("That session no longer exists.");
+        back!("That session no longer exists.");
     };
     if session.id() == Some(session_id) {
-        return back("You cannot revoke your own current session. Use Log out instead.");
+        back!("You cannot revoke your own current session. Use Log out instead.");
     }
     let store = tower_sessions_sqlx_store::PostgresStore::new(pool.clone());
     let record = match store.load(&session_id).await {
         Ok(Some(record)) => record,
-        Ok(None) => return back("That session no longer exists."),
+        Ok(None) => back!("That session no longer exists."),
         Err(e) => {
             return super::server_error(
                 "loading the session failed",
@@ -754,7 +862,7 @@ pub async fn sessions_revoke(
         .get(crate::session::SESSION_STAFF_ID)
         .and_then(serde_json::Value::as_i64)
     else {
-        return back("That session is not a staff session and cannot be revoked here.");
+        back!("That session is not a staff session and cannot be revoked here.");
     };
     if let Err(e) = store.delete(&session_id).await {
         return super::server_error(
@@ -771,5 +879,5 @@ pub async fn sessions_revoke(
         Some("session revoked"),
     )
     .await;
-    back("Session revoked.")
+    back!("Session revoked.")
 }

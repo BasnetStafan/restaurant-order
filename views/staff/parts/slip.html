@@ -135,7 +135,7 @@
       {% endif %}
     </div>
     {% if is_takeout %}
-    <form method="post" action="/admin/counter-entry/place" class="admin-form pos-place-form" id="register-place-form">
+    <form method="post" action="/admin/counter-entry/place" class="admin-form pos-place-form" id="register-place-form" hx-post="/admin/counter-entry/place" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="mode" value="takeout">
       {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
       <label>Customer name <span class="badge-required">Required</span>
@@ -168,7 +168,7 @@
     </form>
     {% endif %}
     {% else if table_id.is_some() %}
-    <form method="post" action="/admin/counter-entry/place" id="register-place-form">
+    <form method="post" action="/admin/counter-entry/place" id="register-place-form" hx-post="/admin/counter-entry/place" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="mode" value="dine_in">
       <input type="hidden" name="table_id" value="{{ table_id.unwrap() }}">
     </form>

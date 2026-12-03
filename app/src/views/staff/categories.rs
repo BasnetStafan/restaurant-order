@@ -6,6 +6,7 @@ use crate::validation::FieldError;
 
 /// One colour of the fixed palette (reskin build), for
 /// the registration screen's picker and swatches.
+#[derive(Debug, Clone)]
 pub struct PaletteColor {
     /// Palette index (the stored value).
     pub index: i32,
@@ -31,6 +32,7 @@ pub fn palette() -> Vec<PaletteColor> {
 
 /// One row of the category registration screen (reskin
 /// build): every field the one-save form edits inline.
+#[derive(Debug, Clone)]
 pub struct CategoryBulkRow {
     /// Row position in the submitted form (field names
     /// are indexed by it).
@@ -169,4 +171,101 @@ pub struct CategoryEditTemplate {
     pub has_children: bool,
     /// The availability window section (W5).
     pub window: super::WindowFormView,
+}
+
+/// The category bulk sheet as a fragment (the postback
+/// build): the one-save form answers this region, so the
+/// operator's scroll position in a long sheet survives.
+#[derive(Template)]
+#[template(path = "staff/parts/categories_bulk.html")]
+pub struct CategoryBulkTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// All categories, in hierarchy sequence.
+    pub rows: Vec<CategoryBulkRow>,
+    /// The palette, for the colour pickers.
+    pub palette: Vec<PaletteColor>,
+    /// Whether the "saved" notice shows.
+    pub saved: bool,
+    /// Validation messages from a refused save.
+    pub errors: Vec<String>,
+}
+
+impl CategoryBulkTemplate {
+    /// Builds the fragment from a built list page.
+    pub fn from_page(page: &CategoryListTemplate) -> Self {
+        Self {
+            text: page.text.clone(),
+            rows: page.rows.clone(),
+            palette: page.palette.clone(),
+            saved: page.saved,
+            errors: page.errors.clone(),
+        }
+    }
+}
+
+/// The category form as a fragment (the postback
+/// build): the edit save answers this region.
+#[derive(Template)]
+#[template(path = "staff/parts/category_form.html")]
+pub struct CategoryFormTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// Form POST target.
+    pub action: String,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Name field value.
+    pub name: String,
+    /// English name field value.
+    pub name_en: String,
+    /// Short name field value.
+    pub short_name: String,
+    /// Category code field value.
+    pub code: String,
+    /// Colour select value.
+    pub color_index: String,
+    /// The palette, for the colour picker.
+    pub palette: Vec<PaletteColor>,
+    /// Display order field value, as typed.
+    pub display_order: String,
+    /// Active checkbox state.
+    pub is_active: bool,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The one-time form ticket.
+    pub form_ticket: String,
+    /// The stale-save explanation, when any.
+    pub stale_message: Option<String>,
+    /// Parent select options.
+    pub parent_options: Vec<super::items::SelectOption>,
+    /// Whether the category has subcategories.
+    pub has_children: bool,
+    /// The availability window section.
+    pub window: super::WindowFormView,
+}
+
+impl CategoryFormTemplate {
+    /// Builds the fragment from a built edit page.
+    pub fn from_edit(page: &CategoryEditTemplate) -> Self {
+        Self {
+            text: page.text.clone(),
+            action: page.action.clone(),
+            saved: page.saved,
+            name: page.name.clone(),
+            name_en: page.name_en.clone(),
+            short_name: page.short_name.clone(),
+            code: page.code.clone(),
+            color_index: page.color_index.clone(),
+            palette: page.palette.clone(),
+            display_order: page.display_order.clone(),
+            is_active: page.is_active,
+            errors: page.errors.clone(),
+            form_ticket: page.form_ticket.clone(),
+            stale_message: page.stale_message.clone(),
+            parent_options: page.parent_options.clone(),
+            has_children: page.has_children,
+            window: page.window.clone(),
+        }
+    }
 }

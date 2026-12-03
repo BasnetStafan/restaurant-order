@@ -94,6 +94,7 @@ pub struct RegisterLine {
 
 /// One held draft on the register home's strip and the
 /// drafts list: label, creator, size and age.
+#[derive(Debug, Clone)]
 pub struct HeldDraft {
     /// Draft ID (the recall link's target).
     pub id: i64,
@@ -455,4 +456,26 @@ pub struct CounterEntryItemTemplate {
     pub tax_context: Option<String>,
     /// The URL back to the register with its context.
     pub back_href: String,
+}
+
+/// The held-receipts strip as an out-of-band fragment
+/// (the postback build): a takeout placement changes
+/// the held set, so the strip refreshes with the slip.
+#[derive(Template)]
+#[template(path = "staff/parts/held_strip_oob.html")]
+pub struct HeldStripTemplate {
+    /// Whether the register is in takeout mode.
+    pub is_takeout: bool,
+    /// The branch's held drafts.
+    pub held_drafts: Vec<HeldDraft>,
+}
+
+impl HeldStripTemplate {
+    /// Builds the fragment from a built register page.
+    pub fn from_page(page: &CounterEntryTemplate) -> Self {
+        Self {
+            is_takeout: page.is_takeout,
+            held_drafts: page.held_drafts.clone(),
+        }
+    }
 }

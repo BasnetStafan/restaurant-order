@@ -5,6 +5,7 @@ use askama::Template;
 use crate::validation::FieldError;
 
 /// One select option with its selection state resolved.
+#[derive(Debug, Clone)]
 pub struct SelectOption {
     /// The submitted value.
     pub value: String,
@@ -253,4 +254,125 @@ pub struct ItemEditTemplate {
     /// A stock-adjustment refusal from the editor's
     /// stock form (W6), via the redirect query.
     pub stock_error: Option<String>,
+}
+
+/// The item form region (postback conversion): the edit
+/// form alone, swapped in place after a save so the
+/// fresh form ticket lands without a reload. The create
+/// form renders the same part without hx attributes —
+/// its post stays a navigation to the new item's editor.
+#[derive(Template)]
+#[template(path = "staff/parts/item_form.html")]
+pub struct ItemFormTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// Form POST target.
+    pub action: String,
+    /// The one-time form ticket the edit form carries
+    /// (empty on the create form).
+    pub form_ticket: String,
+    /// The item's ID on the edit page; None on the
+    /// create form (the hx attributes render only when
+    /// this is set).
+    pub item_id: Option<i64>,
+    /// Category select options with the current value marked.
+    pub category_options: Vec<SelectOption>,
+    /// Tax-rate select options (8% / 10%).
+    pub tax_options: Vec<SelectOption>,
+    /// Printer-target select options (kitchen / counter).
+    pub printer_options: Vec<SelectOption>,
+    /// Highlight select options (none / popular / recommended).
+    pub highlight_options: Vec<SelectOption>,
+    /// Name field value.
+    pub name: String,
+    /// English name field value.
+    pub name_en: String,
+    /// Description field value.
+    pub description: String,
+    /// English description field value.
+    pub description_en: String,
+    /// Price field value, as typed.
+    pub price_yen: String,
+    /// Display order field value, as typed.
+    pub display_order: String,
+    /// Sold-out checkbox state.
+    pub is_sold_out: bool,
+    /// Active checkbox state.
+    pub is_active: bool,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The availability window section.
+    pub window: super::WindowFormView,
+    /// Product code field value.
+    pub code_value: String,
+    /// Barcode field value.
+    pub barcode_value: String,
+    /// Cost price field value, as typed.
+    pub cost_price_value: String,
+    /// Low-stock threshold field value, as typed.
+    pub stock_threshold_value: String,
+    /// Initial-stock field value (create form), as typed.
+    pub initial_stock_value: String,
+}
+
+impl ItemFormTemplate {
+    /// Builds the form fragment's view from a built
+    /// create/edit page.
+    pub fn from_edit(t: &ItemEditTemplate) -> Self {
+        Self {
+            text: t.text.clone(),
+            action: t.action.clone(),
+            form_ticket: t.form_ticket.clone(),
+            item_id: t.item_id,
+            category_options: t.category_options.clone(),
+            tax_options: t.tax_options.clone(),
+            printer_options: t.printer_options.clone(),
+            highlight_options: t.highlight_options.clone(),
+            name: t.name.clone(),
+            name_en: t.name_en.clone(),
+            description: t.description.clone(),
+            description_en: t.description_en.clone(),
+            price_yen: t.price_yen.clone(),
+            display_order: t.display_order.clone(),
+            is_sold_out: t.is_sold_out,
+            is_active: t.is_active,
+            errors: t.errors.clone(),
+            window: t.window.clone(),
+            code_value: t.code_value.clone(),
+            barcode_value: t.barcode_value.clone(),
+            cost_price_value: t.cost_price_value.clone(),
+            stock_threshold_value: t.stock_threshold_value.clone(),
+            initial_stock_value: t.initial_stock_value.clone(),
+        }
+    }
+}
+
+/// The item editor's stock block (postback conversion):
+/// the current count and the adjustment form, swapped in
+/// place after an adjustment from the edit page.
+#[derive(Template)]
+#[template(path = "staff/parts/item_stock_block.html")]
+pub struct ItemStockBlockTemplate {
+    /// The item being edited (form target).
+    pub item_id: i64,
+    /// A stock-adjustment refusal to show, when any.
+    pub stock_error: Option<String>,
+    /// The current stock state: the count, or
+    /// "Not tracked".
+    pub stock_current_text: Option<String>,
+}
+
+/// The item editor's image block (postback conversion):
+/// the current image, its remove form and the upload
+/// form, swapped in place after an upload or a removal.
+#[derive(Template)]
+#[template(path = "staff/parts/item_image_block.html")]
+pub struct ItemImageBlockTemplate {
+    /// The item being edited (form targets).
+    pub item_id: i64,
+    /// An image-upload refusal to show, when any.
+    pub image_error: Option<String>,
+    /// Thumbnail derivative of the current image, when
+    /// one is attached.
+    pub image_thumb: Option<String>,
 }

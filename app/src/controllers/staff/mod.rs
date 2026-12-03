@@ -107,7 +107,7 @@ pub async fn audit(
 /// The one-time table ordering URL payload (F-7): the
 /// URL itself plus the table's label, so the QR sheet can
 /// name the table it belongs to.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct TableUrlFlash {
     /// The full ordering URL (config base + raw token).
     pub url: String,
