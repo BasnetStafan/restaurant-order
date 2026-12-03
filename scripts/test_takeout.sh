@@ -46,7 +46,13 @@ order_by_phone() { db1 "SELECT id FROM orders WHERE kind = 'takeout' AND custome
 # The pickup sequence runs on the shop's day (Asia/Tokyo),
 # not the database's UTC day: the highest number issued so
 # far today, shop-local.
-today_seq_max() { db1 "SELECT COALESCE(max(substring(pickup_number from 3)::int), 0) FROM orders WHERE kind = 'takeout' AND pickup_number IS NOT NULL AND (created_at AT TIME ZONE 'Asia/Tokyo')::date = (now() AT TIME ZONE 'Asia/Tokyo')::date"; }
+# The app hands out pickup numbers per branch as
+# count-of-today + 1 (order_repository::count_todays_takeout,
+# branch-scoped since W1) -- predict with the same scope and
+# formula over the branch this suite operates in (branch 1).
+# A max-based prediction breaks after fixture cleanup deletes
+# the day's orders: the count drops, the surviving max does not.
+today_seq_count() { db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')"; }
 
 echo "== setup"
 admin_login $JA
@@ -80,7 +86,7 @@ cpost $JC /takeout/checkout /takeout/cart \
   && ok "TO-05 malformed phone refused, no order" || ng "TO-05 malformed phone refused, no order"
 
 echo "== TO-06..TO-08: pickup numbers"
-BEFORE=$(today_seq_max)
+BEFORE=$(today_seq_count)
 # This checkout goes through a header-capturing POST: the
 # guest's confirmation is /takeout/done?pickup=<number>,
 # and the number must be visible on that page.
