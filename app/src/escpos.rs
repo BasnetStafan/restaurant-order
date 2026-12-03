@@ -525,6 +525,8 @@ pub(crate) mod test_support {
                 voided_at: None,
                 voided_by: None,
                 cancel_reason: None,
+                branch_id: 1,
+                priority: "normal".to_string(),
             },
             items: vec![
                 OrderItemWithOptions {

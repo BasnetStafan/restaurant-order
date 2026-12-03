@@ -1,0 +1,1025 @@
+//! Staff-surface UI strings in English and Japanese (W3).
+//!
+//! The admin counterpart of [`crate::customer_text`]: one
+//! resolved [`StaffText`] per render, built by [`texts`]
+//! from the staff session's language (see
+//! [`crate::session::staff_text`]). W3 converts the shell —
+//! the shared layout, the home menu, the login page; the
+//! per-page sweep is W11, which adds its fields here in the
+//! same shape.
+//!
+//! The field name is the catalogue key. Keys are grouped by
+//! prefix: `shell_*` (layout chrome), `nav_*` (sidebar),
+//! `side_*` (sidebar foot), `home_*` (dashboard tiles),
+//! `login_*` (the login page), `dash_*` (the W4 analytics
+//! dashboard — the first per-page group; W11 adds its own
+//! in the same shape), `kds_*` / `svc_*` (the W7 kitchen
+//! display and service view).
+
+use chrono::{Datelike, NaiveDate};
+
+use crate::models::jst::jst_today;
+
+/// The staff UI language. English is the default and the
+/// fallback for every unknown value, so no stored or
+/// submitted string can break a render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Locale {
+    /// English (default).
+    En,
+    /// Japanese.
+    Ja,
+}
+
+impl Locale {
+    /// Parses a stored or submitted language value: only
+    /// the exact strings `"en"` and `"ja"` are known;
+    /// anything else (missing, empty, bogus) is English.
+    pub fn parse(raw: Option<&str>) -> Locale {
+        match raw {
+            Some("ja") => Locale::Ja,
+            _ => Locale::En,
+        }
+    }
+
+    /// The stored string for this locale.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Locale::En => "en",
+            Locale::Ja => "ja",
+        }
+    }
+
+    /// Whether this is the Japanese locale.
+    pub fn is_ja(&self) -> bool {
+        matches!(self, Locale::Ja)
+    }
+}
+
+/// Picks one catalogue entry for the locale: the Japanese
+/// string when the locale is Japanese and the entry is
+/// non-empty, otherwise the English string. A missing
+/// translation degrades to English per-string — never
+/// blank, never a panic.
+fn pick(en: &'static str, ja: &'static str, locale: Locale) -> &'static str {
+    match locale {
+        Locale::Ja if !ja.is_empty() => ja,
+        _ => en,
+    }
+}
+
+/// The resolved staff strings for one render.
+#[derive(Debug, Clone)]
+pub struct StaffText {
+    /// Whether the resolved locale is Japanese (the
+    /// language switcher marks its active side from this).
+    pub ja: bool,
+    /// The locale's stored string ("en" / "ja"), also the
+    /// `<html lang>` value.
+    pub locale: &'static str,
+    /// Skip-link label.
+    pub shell_skip_link: &'static str,
+    /// The brand suffix beside the shop name ("Admin").
+    pub shell_brand_suffix: &'static str,
+    /// Sidebar collapse button.
+    pub shell_close_menu: &'static str,
+    /// Sidebar reopen button (after the ☰ glyph).
+    pub shell_open_menu: &'static str,
+    /// Nav search box placeholder.
+    pub shell_nav_search_placeholder: &'static str,
+    /// Nav search box aria-label.
+    pub shell_nav_search_label: &'static str,
+    /// The sidebar nav's aria-label.
+    pub shell_nav_label: &'static str,
+    /// Nav search: nothing matched.
+    pub shell_nav_no_match: &'static str,
+    /// Sidebar: Dashboard link.
+    pub nav_dashboard: &'static str,
+    /// Sidebar: Audit Log link.
+    pub nav_audit_log: &'static str,
+    /// Sidebar heading: Operations.
+    pub nav_heading_operations: &'static str,
+    /// Sidebar: Orders link.
+    pub nav_orders: &'static str,
+    /// Sidebar: Billing link.
+    pub nav_billing: &'static str,
+    /// Sidebar: Counter Entry link.
+    pub nav_counter_entry: &'static str,
+    /// Sidebar: Tables link.
+    pub nav_tables: &'static str,
+    /// Sidebar: Register Cash link.
+    pub nav_register_cash: &'static str,
+    /// Sidebar: Day Closing link.
+    pub nav_day_closing: &'static str,
+    /// Sidebar: Sales Reports link.
+    pub nav_reports: &'static str,
+    /// Sidebar heading: Menu.
+    pub nav_heading_menu: &'static str,
+    /// Sidebar: Categories link.
+    pub nav_categories: &'static str,
+    /// Sidebar: Items link.
+    pub nav_items: &'static str,
+    /// Sidebar: Options link.
+    pub nav_options: &'static str,
+    /// Sidebar heading: Content.
+    pub nav_heading_content: &'static str,
+    /// Sidebar: Shop Profile link.
+    pub nav_shop_profile: &'static str,
+    /// Sidebar: Notices link.
+    pub nav_notices: &'static str,
+    /// Sidebar: Pages link.
+    pub nav_pages: &'static str,
+    /// Sidebar heading: Staff.
+    pub nav_heading_staff: &'static str,
+    /// Sidebar: Staff Accounts link.
+    pub nav_staff_accounts: &'static str,
+    /// Sidebar: Active Sessions link.
+    pub nav_active_sessions: &'static str,
+    /// Sidebar heading: System.
+    pub nav_heading_system: &'static str,
+    /// Sidebar: Printers link.
+    pub nav_printers: &'static str,
+    /// Sidebar foot: branch switcher label.
+    pub side_branch_label: &'static str,
+    /// Sidebar foot: language switcher aria-label.
+    pub side_lang_label: &'static str,
+    /// Sidebar foot: Change password link.
+    pub side_change_password: &'static str,
+    /// Sidebar foot: Log out button.
+    pub side_log_out: &'static str,
+    /// Sidebar foot: View the storefront link.
+    pub side_view_storefront: &'static str,
+    /// Dashboard heading / title.
+    pub home: &'static str,
+    /// Dashboard nav aria-label.
+    pub home_label: &'static str,
+    /// Tile: Order entry (tables) label.
+    pub tile_order_tables_label: &'static str,
+    /// Tile: Order entry (tables) description.
+    pub tile_order_tables_desc: &'static str,
+    /// Tile: Order entry (counter) label.
+    pub tile_order_counter_label: &'static str,
+    /// Tile: Order entry (counter) description.
+    pub tile_order_counter_desc: &'static str,
+    /// Tile: Orders label.
+    pub tile_orders_label: &'static str,
+    /// Tile: Orders description.
+    pub tile_orders_desc: &'static str,
+    /// Tile: Held receipts label.
+    pub tile_held_label: &'static str,
+    /// Tile: Held receipts description.
+    pub tile_held_desc: &'static str,
+    /// Tile: Tables & QR label.
+    pub tile_tables_label: &'static str,
+    /// Tile: Tables & QR description.
+    pub tile_tables_desc: &'static str,
+    /// Tile: Billing label.
+    pub tile_billing_label: &'static str,
+    /// Tile: Billing description.
+    pub tile_billing_desc: &'static str,
+    /// Tile: Register cash label.
+    pub tile_cash_label: &'static str,
+    /// Tile: Register cash description.
+    pub tile_cash_desc: &'static str,
+    /// Tile: Checks & closing label.
+    pub tile_closing_label: &'static str,
+    /// Tile: Checks & closing description.
+    pub tile_closing_desc: &'static str,
+    /// Tile: Sales reports label.
+    pub tile_reports_label: &'static str,
+    /// Tile: Sales reports description.
+    pub tile_reports_desc: &'static str,
+    /// Tile: Products label.
+    pub tile_products_label: &'static str,
+    /// Tile: Products description.
+    pub tile_products_desc: &'static str,
+    /// Tile: Categories label.
+    pub tile_categories_label: &'static str,
+    /// Tile: Categories description.
+    pub tile_categories_desc: &'static str,
+    /// Tile: Staff label.
+    pub tile_staff_label: &'static str,
+    /// Tile: Staff description.
+    pub tile_staff_desc: &'static str,
+    /// Tile: Printer settings label.
+    pub tile_printers_label: &'static str,
+    /// Tile: Printer settings description.
+    pub tile_printers_desc: &'static str,
+    /// Tile: Shop settings label.
+    pub tile_shop_label: &'static str,
+    /// Tile: Shop settings description.
+    pub tile_shop_desc: &'static str,
+    /// Login page heading / submit button.
+    pub login_title: &'static str,
+    /// Login form: email field label.
+    pub login_email: &'static str,
+    /// Login form: password field label.
+    pub login_password: &'static str,
+    /// Required-field badge.
+    pub login_required: &'static str,
+    /// Sidebar: Analytics (the W4 dashboard) link.
+    pub nav_analytics: &'static str,
+    /// Tile: Dashboard label.
+    pub tile_dashboard_label: &'static str,
+    /// Tile: Dashboard description.
+    pub tile_dashboard_desc: &'static str,
+    /// Dashboard page heading / title.
+    pub dash_title: &'static str,
+    /// Dashboard intro note: figures match reports and closing.
+    pub dash_note: &'static str,
+    /// Card: gross sales.
+    pub dash_gross: &'static str,
+    /// Card: net sales.
+    pub dash_net: &'static str,
+    /// Card: refunds.
+    pub dash_refunds: &'static str,
+    /// Card: refunds count suffix (after the number).
+    pub dash_refunds_count: &'static str,
+    /// Card: order count.
+    pub dash_orders: &'static str,
+    /// Card: average order value.
+    pub dash_aov: &'static str,
+    /// Card: captured payments total.
+    pub dash_payments_received: &'static str,
+    /// Section: orders by status.
+    pub dash_status_heading: &'static str,
+    /// Status: pending (placed).
+    pub dash_status_pending: &'static str,
+    /// Status: preparing (cooking).
+    pub dash_status_preparing: &'static str,
+    /// Status: ready.
+    pub dash_status_ready: &'static str,
+    /// Status: completed (served + picked up).
+    pub dash_status_completed: &'static str,
+    /// Status: cancelled (+ voided).
+    pub dash_status_cancelled: &'static str,
+    /// Status: awaiting payment.
+    pub dash_status_awaiting: &'static str,
+    /// Status: served (recent-orders rows).
+    pub dash_status_served: &'static str,
+    /// Status: picked up (recent-orders rows).
+    pub dash_status_picked_up: &'static str,
+    /// Section: payments by method.
+    pub dash_methods_heading: &'static str,
+    /// Table column: method.
+    pub dash_col_method: &'static str,
+    /// Table column: amount.
+    pub dash_col_amount: &'static str,
+    /// Table column: payment count.
+    pub dash_col_payments: &'static str,
+    /// Method: cash.
+    pub dash_method_cash: &'static str,
+    /// Method: card (external).
+    pub dash_method_card: &'static str,
+    /// Method: KOMOJU.
+    pub dash_method_komoju: &'static str,
+    /// Empty state: no captured payments today.
+    pub dash_no_payments: &'static str,
+    /// Section: net sales, last 14 days.
+    pub dash_chart_heading: &'static str,
+    /// Chart comparison: last 14 days.
+    pub dash_chart_last14: &'static str,
+    /// Chart comparison: previous 14 days.
+    pub dash_chart_prev14: &'static str,
+    /// Label: today.
+    pub dash_today: &'static str,
+    /// Chart note: same day last week.
+    pub dash_same_weekday: &'static str,
+    /// Section: popular items.
+    pub dash_popular_items: &'static str,
+    /// Section: popular categories.
+    pub dash_popular_categories: &'static str,
+    /// Label: last 7 days.
+    pub dash_last7: &'static str,
+    /// Table column: item.
+    pub dash_col_item: &'static str,
+    /// Table column: category.
+    pub dash_col_category: &'static str,
+    /// Table column: units.
+    pub dash_col_units: &'static str,
+    /// Table column: revenue.
+    pub dash_col_revenue: &'static str,
+    /// Empty state: no sales in the period.
+    pub dash_no_sales: &'static str,
+    /// Empty state: no orders yet.
+    pub dash_no_orders: &'static str,
+    /// Section: tables right now.
+    pub dash_occupancy_heading: &'static str,
+    /// Occupancy: tables occupied.
+    pub dash_occupied: &'static str,
+    /// Occupancy: active sessions.
+    pub dash_active_sessions: &'static str,
+    /// Section: recent orders.
+    pub dash_recent_heading: &'static str,
+    /// Table column: time.
+    pub dash_col_time: &'static str,
+    /// Table column: order.
+    pub dash_col_order: &'static str,
+    /// Table column: table / pickup.
+    pub dash_col_place: &'static str,
+    /// Table column: status.
+    pub dash_col_status: &'static str,
+    /// Table column: total.
+    pub dash_col_total: &'static str,
+    /// Kind: dine-in.
+    pub dash_kind_dine_in: &'static str,
+    /// Kind: takeout.
+    pub dash_kind_takeout: &'static str,
+    /// Section: needs attention.
+    pub dash_alerts_heading: &'static str,
+    /// Alert: failed print jobs.
+    pub dash_alert_print_label: &'static str,
+    /// Alert: open staff calls.
+    pub dash_alert_calls_label: &'static str,
+    /// Alert: sessions open over 3 hours.
+    pub dash_alert_long_label: &'static str,
+    /// Alert: yesterday was not closed.
+    pub dash_alert_unclosed_label: &'static str,
+    /// Alert meta: oldest.
+    pub dash_alert_oldest: &'static str,
+    /// Dashboard gate: forbidden heading.
+    pub dash_forbidden_title: &'static str,
+    /// Dashboard gate: forbidden body.
+    pub dash_forbidden_body: &'static str,
+    /// Category form: parent category label (W5).
+    pub menu_parent_category: &'static str,
+    /// Category form: the top-level choice.
+    pub menu_no_parent: &'static str,
+    /// Menu forms: availability window section heading (W5).
+    pub menu_availability_heading: &'static str,
+    /// Availability: start date label.
+    pub menu_avail_from: &'static str,
+    /// Availability: end date label.
+    pub menu_avail_to: &'static str,
+    /// Availability: weekday mask label.
+    pub menu_avail_weekdays: &'static str,
+    /// Availability: weekday short names, Mon-first, |-joined.
+    pub menu_weekdays_short: &'static str,
+    /// Availability: start time label.
+    pub menu_avail_start: &'static str,
+    /// Availability: end time label.
+    pub menu_avail_end: &'static str,
+    /// Availability: the blank-means-always hint.
+    pub menu_avail_hint: &'static str,
+    /// Option group form: selection rules heading (W5).
+    pub menu_selection_heading: &'static str,
+    /// Option group form: selection type label.
+    pub menu_selection_kind: &'static str,
+    /// Option group form: single choice.
+    pub menu_kind_single: &'static str,
+    /// Option group form: multiple choice.
+    pub menu_kind_multi: &'static str,
+    /// Option group form: minimum picks label.
+    pub menu_min_select: &'static str,
+    /// Option group form: maximum picks label.
+    pub menu_max_select: &'static str,
+    /// Item options: the attachment required toggle (W5).
+    pub menu_required_on_item: &'static str,
+    /// Marker: required.
+    pub menu_required: &'static str,
+    /// Marker: optional.
+    pub menu_optional: &'static str,
+    /// The "no choice" radio label of an optional
+    /// single-select group on the register item page (W5).
+    pub menu_option_none: &'static str,
+    /// Items page: link to the bulk / CSV page (W5).
+    pub menu_bulk_link: &'static str,
+    /// Bulk page heading.
+    pub menu_bulk_title: &'static str,
+    /// Bulk: scope label.
+    pub menu_bulk_scope: &'static str,
+    /// Bulk: the whole-branch scope choice.
+    pub menu_bulk_whole_branch: &'static str,
+    /// Bulk: operation label.
+    pub menu_bulk_op: &'static str,
+    /// Bulk: activate choice.
+    pub menu_bulk_activate: &'static str,
+    /// Bulk: deactivate choice.
+    pub menu_bulk_deactivate: &'static str,
+    /// Bulk: price adjustment choice.
+    pub menu_bulk_price: &'static str,
+    /// Bulk price: adjustment mode label.
+    pub menu_bulk_mode: &'static str,
+    /// Bulk price: fixed yen mode.
+    pub menu_bulk_fixed: &'static str,
+    /// Bulk price: percent mode.
+    pub menu_bulk_percent: &'static str,
+    /// Bulk price: amount label.
+    pub menu_bulk_amount: &'static str,
+    /// Bulk: preview submit.
+    pub menu_bulk_preview_button: &'static str,
+    /// Bulk: apply submit.
+    pub menu_bulk_apply_button: &'static str,
+    /// Bulk preview: affected count label.
+    pub menu_bulk_count_label: &'static str,
+    /// CSV import page heading (W5).
+    pub menu_import_title: &'static str,
+    /// Bulk page: items export link.
+    pub menu_export_items: &'static str,
+    /// Bulk page: categories export link.
+    pub menu_export_categories: &'static str,
+    /// Import: file type label.
+    pub menu_import_kind: &'static str,
+    /// Import: items kind.
+    pub menu_import_kind_items: &'static str,
+    /// Import: categories kind.
+    pub menu_import_kind_categories: &'static str,
+    /// Import: file input label.
+    pub menu_import_file: &'static str,
+    /// Import: upload submit.
+    pub menu_import_upload_button: &'static str,
+    /// Import preview: apply submit.
+    pub menu_import_apply_button: &'static str,
+    /// Import preview: already-applied marker.
+    pub menu_import_applied: &'static str,
+    /// Import report: new rows.
+    pub menu_import_new: &'static str,
+    /// Import report: updated rows.
+    pub menu_import_updated: &'static str,
+    /// Import report: error rows.
+    pub menu_import_errors: &'static str,
+    /// Register tile: outside-window badge (W5).
+    pub menu_unavailable_badge: &'static str,
+    /// Admin lists: has-a-window marker (W5).
+    pub menu_scheduled_badge: &'static str,
+    /// Items list: low-stock badge (W6).
+    pub menu_stock_badge_low: &'static str,
+    /// Dashboard alert A5: low-stock label (W6).
+    pub dash_alert_stock_label: &'static str,
+    /// Sidebar: Kitchen link (W7).
+    pub nav_kitchen: &'static str,
+    /// Sidebar: Service link (W7).
+    pub nav_service: &'static str,
+    /// Kitchen tile label (W7).
+    pub tile_kitchen_label: &'static str,
+    /// Kitchen tile description (W7).
+    pub tile_kitchen_desc: &'static str,
+    /// Service tile label (W7).
+    pub tile_service_label: &'static str,
+    /// Service tile description (W7).
+    pub tile_service_desc: &'static str,
+    /// Advance refusal: the transition belongs to another
+    /// work area (W7).
+    pub msg_transition_forbidden: &'static str,
+    /// KDS: page title (W7).
+    pub kds_title: &'static str,
+    /// KDS: Placed column heading (W7).
+    pub kds_placed: &'static str,
+    /// KDS: Cooking column heading (W7).
+    pub kds_cooking: &'static str,
+    /// KDS: Ready column heading (W7).
+    pub kds_ready: &'static str,
+    /// KDS: start-cooking button (W7).
+    pub kds_start_cooking: &'static str,
+    /// KDS: mark-ready button (W7).
+    pub kds_mark_ready: &'static str,
+    /// KDS: dine-in cooking chip — service's move (W7).
+    pub kds_with_service: &'static str,
+    /// KDS: ready chip (W7).
+    pub kds_ready_for_pickup: &'static str,
+    /// KDS: dine-in badge (W7).
+    pub kds_dine_in: &'static str,
+    /// KDS: takeout badge (W7).
+    pub kds_takeout: &'static str,
+    /// KDS: urgent badge (W7).
+    pub kds_urgent: &'static str,
+    /// KDS: mark-urgent button (W7).
+    pub kds_make_urgent: &'static str,
+    /// KDS: clear-urgent button (W7).
+    pub kds_clear_urgent: &'static str,
+    /// KDS: reject (cancel) disclosure label (W7).
+    pub kds_reject: &'static str,
+    /// KDS: reject reason label (W7).
+    pub kds_reject_reason: &'static str,
+    /// KDS: cancel-order button (W7).
+    pub kds_cancel_order: &'static str,
+    /// KDS: back-to-admin link (W7).
+    pub kds_back: &'static str,
+    /// KDS: empty column note (W7).
+    pub kds_empty: &'static str,
+    /// KDS: minutes suffix (W7).
+    pub kds_min: &'static str,
+    /// KDS: prep-time label (W7).
+    pub kds_prep: &'static str,
+    /// KDS: sub-minute duration label (W7).
+    pub kds_under_minute: &'static str,
+    /// Service view: page title (W7).
+    pub svc_title: &'static str,
+    /// Service view: ready-for-pickup heading (W7).
+    pub svc_ready_for_pickup: &'static str,
+    /// Service view: to-serve heading (W7).
+    pub svc_to_serve: &'static str,
+    /// Service view: just-served heading (W7).
+    pub svc_just_served: &'static str,
+    /// Service view: mark-served button (W7).
+    pub svc_mark_served: &'static str,
+    /// Service view: mark-picked-up button (W7).
+    pub svc_mark_picked_up: &'static str,
+    /// Service view: open-calls heading (W7).
+    pub svc_open_calls: &'static str,
+    /// Service view: resolve-call button (W7).
+    pub svc_resolve: &'static str,
+    /// Service view: empty-section note (W7).
+    pub svc_empty: &'static str,
+    /// Service view: prepaid label (W7).
+    pub svc_prepaid: &'static str,
+    /// Service view: pay-at-pickup label (W7).
+    pub svc_pay_at_pickup: &'static str,
+    /// Service view: cash option (W7).
+    pub svc_method_cash: &'static str,
+    /// Service view: card option (W7).
+    pub svc_method_card: &'static str,
+    /// Service view: tendered placeholder (W7).
+    pub svc_tendered: &'static str,
+    /// Service view: prep-time label (W7).
+    pub svc_prep: &'static str,
+    /// Service view: minutes suffix (W7).
+    pub svc_min: &'static str,
+}
+
+/// Resolves the string set for the locale.
+pub fn texts(locale: Locale) -> StaffText {
+    let p = |en: &'static str, ja: &'static str| pick(en, ja, locale);
+    StaffText {
+        ja: locale.is_ja(),
+        locale: locale.as_str(),
+        shell_skip_link: p("Skip to content", "コンテンツへスキップ"),
+        shell_brand_suffix: p("Admin", "管理画面"),
+        shell_close_menu: p("Close menu", "メニューを閉じる"),
+        shell_open_menu: p("Open menu", "メニューを開く"),
+        shell_nav_search_placeholder: p("Search the menu", "メニューを検索"),
+        shell_nav_search_label: p("Search the admin menu", "管理メニューを検索"),
+        shell_nav_label: p("Admin menu", "管理メニュー"),
+        shell_nav_no_match: p("No matching menu entries", "一致するメニューがありません"),
+        nav_dashboard: p("Dashboard", "ダッシュボード"),
+        nav_audit_log: p("Audit Log", "監査ログ"),
+        nav_heading_operations: p("Operations", "業務"),
+        nav_orders: p("Orders", "注文"),
+        nav_billing: p("Billing", "会計"),
+        nav_counter_entry: p("Counter Entry", "注文入力"),
+        nav_tables: p("Tables", "テーブル"),
+        nav_register_cash: p("Register Cash", "レジ現金"),
+        nav_day_closing: p("Day Closing", "点検・精算"),
+        nav_reports: p("Sales Reports", "売上レポート"),
+        nav_heading_menu: p("Menu", "メニュー"),
+        nav_categories: p("Categories", "カテゴリー"),
+        nav_items: p("Items", "商品"),
+        nav_options: p("Options", "オプション"),
+        nav_heading_content: p("Content", "コンテンツ"),
+        nav_shop_profile: p("Shop Profile", "店舗情報"),
+        nav_notices: p("Notices", "お知らせ"),
+        nav_pages: p("Pages", "ページ"),
+        nav_heading_staff: p("Staff", "スタッフ"),
+        nav_staff_accounts: p("Staff Accounts", "スタッフアカウント"),
+        nav_active_sessions: p("Active Sessions", "ログインセッション"),
+        nav_heading_system: p("System", "システム"),
+        nav_printers: p("Printers", "プリンター"),
+        side_branch_label: p("Branch", "店舗"),
+        side_lang_label: p("Language", "言語"),
+        side_change_password: p("Change password", "パスワード変更"),
+        side_log_out: p("Log out", "ログアウト"),
+        side_view_storefront: p("View the storefront", "お客様向けページを見る"),
+        home: p("Home", "ホーム"),
+        home_label: p("Admin home", "管理ホーム"),
+        tile_order_tables_label: p("Order entry (tables)", "注文入力（テーブル）"),
+        tile_order_tables_desc: p(
+            "Enter orders for a table — they join the table's session.",
+            "テーブルの注文を入力します。そのテーブルの伝票に追加されます。",
+        ),
+        tile_order_counter_label: p("Order entry (counter)", "注文入力（カウンター）"),
+        tile_order_counter_desc: p(
+            "Enter takeout orders at the counter.",
+            "カウンターでテイクアウトの注文を入力します。",
+        ),
+        tile_orders_label: p("Orders", "注文"),
+        tile_orders_desc: p(
+            "Work the orders board: advance, cancel and refund.",
+            "注文ボードで進捗の管理、取消、返金を行います。",
+        ),
+        tile_held_label: p("Held receipts", "保留中の伝票"),
+        tile_held_desc: p(
+            "Receipts parked at the register, ready to recall.",
+            "レジで保留した伝票を呼び出して再開できます。",
+        ),
+        tile_tables_label: p("Tables & QR", "テーブル・QR"),
+        tile_tables_desc: p(
+            "Dining tables, their QR codes and live sessions.",
+            "テーブルとQRコード、利用中のセッションを管理します。",
+        ),
+        tile_billing_label: p("Billing", "会計"),
+        tile_billing_desc: p(
+            "Freeze bills and take payment.",
+            "伝票を締めて、お支払いを受け付けます。",
+        ),
+        tile_cash_label: p("Register cash", "レジ現金"),
+        tile_cash_desc: p(
+            "Float, cash in and out, and the drawer.",
+            "つり銭準備金、入出金、ドロアの操作を行います。",
+        ),
+        tile_closing_label: p("Checks & closing", "点検・精算"),
+        tile_closing_desc: p(
+            "Run the register check and close the day.",
+            "レジの点検と、一日の精算を行います。",
+        ),
+        tile_reports_label: p("Sales reports", "売上レポート"),
+        tile_reports_desc: p(
+            "Sales by day, item and category.",
+            "日別・商品別・カテゴリー別の売上を確認します。",
+        ),
+        tile_products_label: p("Products", "商品"),
+        tile_products_desc: p(
+            "Menu items, prices, options and sold-out.",
+            "商品、価格、オプション、売り切れを管理します。",
+        ),
+        tile_categories_label: p("Categories", "カテゴリー"),
+        tile_categories_desc: p(
+            "Menu categories and their order.",
+            "カテゴリーと表示順を管理します。",
+        ),
+        tile_staff_label: p("Staff", "スタッフ"),
+        tile_staff_desc: p(
+            "Staff accounts and their permissions.",
+            "スタッフアカウントと権限を管理します。",
+        ),
+        tile_printers_label: p("Printer settings", "プリンター設定"),
+        tile_printers_desc: p(
+            "Kitchen and receipt printers.",
+            "キッチンとレシートのプリンターを設定します。",
+        ),
+        tile_shop_label: p("Shop settings", "店舗設定"),
+        tile_shop_desc: p(
+            "Shop profile, hours and tax settings.",
+            "店舗情報、営業時間、税の設定を管理します。",
+        ),
+        login_title: p("Log in", "ログイン"),
+        login_email: p("Email", "メールアドレス"),
+        login_password: p("Password", "パスワード"),
+        login_required: p("Required", "必須"),
+        nav_analytics: p("Analytics", "分析"),
+        tile_dashboard_label: p("Dashboard", "ダッシュボード"),
+        tile_dashboard_desc: p(
+            "Today's sales, orders and alerts at a glance.",
+            "本日の売上・注文・アラートをひと目で確認します。",
+        ),
+        dash_title: p("Dashboard", "ダッシュボード"),
+        dash_note: p(
+            "Every figure matches the sales reports and the day closing — they are computed from the same totals.",
+            "数値は売上レポートと一日の精算に使われる集計と一致します。",
+        ),
+        dash_gross: p("Gross sales", "総売上"),
+        dash_net: p("Net sales", "純売上"),
+        dash_refunds: p("Refunds", "返金"),
+        dash_refunds_count: p("refunds", "件"),
+        dash_orders: p("Orders", "注文件数"),
+        dash_aov: p("Average order value", "平均注文額"),
+        dash_payments_received: p("Payments received", "入金額"),
+        dash_status_heading: p("Orders by status", "ステータス別の注文"),
+        dash_status_pending: p("Pending", "受付済み"),
+        dash_status_preparing: p("Preparing", "調理中"),
+        dash_status_ready: p("Ready", "提供待ち"),
+        dash_status_completed: p("Completed", "提供済み"),
+        dash_status_cancelled: p("Cancelled", "キャンセル"),
+        dash_status_awaiting: p("Awaiting payment", "支払い待ち"),
+        dash_status_served: p("Served", "提供済み"),
+        dash_status_picked_up: p("Picked up", "受取済み"),
+        dash_methods_heading: p("Payments by method", "支払い方法別の入金"),
+        dash_col_method: p("Method", "支払い方法"),
+        dash_col_amount: p("Amount", "金額"),
+        dash_col_payments: p("Payments", "件数"),
+        dash_method_cash: p("Cash", "現金"),
+        dash_method_card: p("Card (external)", "カード（外部）"),
+        dash_method_komoju: p("KOMOJU", "KOMOJU"),
+        dash_no_payments: p(
+            "No captured payments today.",
+            "本日の入金はまだありません。",
+        ),
+        dash_chart_heading: p("Net sales — last 14 days", "純売上（直近14日）"),
+        dash_chart_last14: p("Last 14 days", "直近14日"),
+        dash_chart_prev14: p("Previous 14 days", "前14日"),
+        dash_today: p("Today", "本日"),
+        dash_same_weekday: p("Same day last week", "先週の同じ曜日"),
+        dash_popular_items: p("Popular items", "人気商品"),
+        dash_popular_categories: p("Popular categories", "人気カテゴリー"),
+        dash_last7: p("Last 7 days", "直近7日"),
+        dash_col_item: p("Item", "商品"),
+        dash_col_category: p("Category", "カテゴリー"),
+        dash_col_units: p("Units", "数量"),
+        dash_col_revenue: p("Revenue", "売上"),
+        dash_no_sales: p("No sales in this period.", "この期間の売上はありません。"),
+        dash_no_orders: p("No orders yet.", "注文はまだありません。"),
+        dash_occupancy_heading: p("Tables right now", "現在のテーブル状況"),
+        dash_occupied: p("Tables occupied", "使用中のテーブル"),
+        dash_active_sessions: p("Active sessions", "進行中のセッション"),
+        dash_recent_heading: p("Recent orders", "最近の注文"),
+        dash_col_time: p("Time", "日時"),
+        dash_col_order: p("Order", "注文"),
+        dash_col_place: p("Table / pickup", "テーブル・受付番号"),
+        dash_col_status: p("Status", "ステータス"),
+        dash_col_total: p("Total", "合計"),
+        dash_kind_dine_in: p("Dine-in", "店内"),
+        dash_kind_takeout: p("Takeout", "テイクアウト"),
+        dash_alerts_heading: p("Needs attention", "要対応"),
+        dash_alert_print_label: p("Failed print jobs", "印刷に失敗したジョブ"),
+        dash_alert_calls_label: p("Open staff calls", "未対応のスタッフコール"),
+        dash_alert_long_label: p(
+            "Sessions open over 3 hours",
+            "3時間以上開いているセッション",
+        ),
+        dash_alert_unclosed_label: p("Yesterday was not closed", "昨日の精算が完了していません"),
+        dash_alert_oldest: p("oldest", "最古"),
+        dash_forbidden_title: p(
+            "Dashboard is not permitted",
+            "ダッシュボードを表示できません",
+        ),
+        dash_forbidden_body: p(
+            "Your staff account does not hold the sales reports permission, which this page requires. It can be granted by an account that holds the settings permission (Staff Accounts → Edit → Permissions).",
+            "このページには売上レポート権限が必要です。設定権限を持つアカウントが、スタッフアカウントの編集画面で権限を付与できます。",
+        ),
+        menu_parent_category: p("Parent category", "親カテゴリ"),
+        menu_no_parent: p(
+            "\u{2014} Top level \u{2014}",
+            "\u{2014} トップレベル \u{2014}",
+        ),
+        menu_availability_heading: p("Availability window", "提供期間・時間"),
+        menu_avail_from: p("From (date)", "開始日"),
+        menu_avail_to: p("To (date)", "終了日"),
+        menu_avail_weekdays: p("Days of week", "曜日"),
+        menu_weekdays_short: p("Mon|Tue|Wed|Thu|Fri|Sat|Sun", "月|火|水|木|金|土|日"),
+        menu_avail_start: p("Start time", "開始時刻"),
+        menu_avail_end: p("End time", "終了時刻"),
+        menu_avail_hint: p(
+            "Leave blank for always available. A start time later than the end time runs past midnight.",
+            "空欄の項目は制限なし。開始時刻が終了時刻より遅い場合は、翌日まで継続します。",
+        ),
+        menu_selection_heading: p("Selection rules", "選択ルール"),
+        menu_selection_kind: p("Selection type", "選択方式"),
+        menu_kind_single: p("Single choice", "1つだけ選択"),
+        menu_kind_multi: p("Multiple choice", "複数選択可"),
+        menu_min_select: p("Minimum picks", "最小選択数"),
+        menu_max_select: p("Maximum picks", "最大選択数"),
+        menu_required_on_item: p("Required on this item", "この商品では必須"),
+        menu_required: p("Required", "必須"),
+        menu_optional: p("Optional", "任意"),
+        menu_option_none: p("None", "指定なし"),
+        menu_bulk_link: p("Bulk / CSV", "一括操作・CSV"),
+        menu_bulk_title: p("Bulk operations", "一括操作"),
+        menu_bulk_scope: p("Scope", "対象"),
+        menu_bulk_whole_branch: p("Whole menu", "メニュー全体"),
+        menu_bulk_op: p("Operation", "操作"),
+        menu_bulk_activate: p("Activate items", "商品を有効化"),
+        menu_bulk_deactivate: p("Deactivate items", "商品を無効化"),
+        menu_bulk_price: p("Adjust prices", "価格を調整"),
+        menu_bulk_mode: p("Adjustment", "調整方法"),
+        menu_bulk_fixed: p("Fixed amount (yen)", "金額（円）"),
+        menu_bulk_percent: p("Percent (%)", "割合（%）"),
+        menu_bulk_amount: p("Amount", "調整値"),
+        menu_bulk_preview_button: p("Preview affected items", "対象を確認"),
+        menu_bulk_apply_button: p("Apply", "実行する"),
+        menu_bulk_count_label: p("Affected items", "対象商品"),
+        menu_import_title: p("CSV import", "CSVインポート"),
+        menu_export_items: p("Export items (CSV)", "商品CSVをダウンロード"),
+        menu_export_categories: p("Export categories (CSV)", "カテゴリCSVをダウンロード"),
+        menu_import_kind: p("File type", "ファイル種別"),
+        menu_import_kind_items: p("Items", "商品"),
+        menu_import_kind_categories: p("Categories", "カテゴリ"),
+        menu_import_file: p("CSV file", "CSVファイル"),
+        menu_import_upload_button: p("Upload & validate", "アップロードして検証"),
+        menu_import_apply_button: p("Apply import", "インポートを実行"),
+        menu_import_applied: p("Applied", "実行済み"),
+        menu_import_new: p("New", "新規"),
+        menu_import_updated: p("Updated", "更新"),
+        menu_import_errors: p("Errors", "エラー"),
+        menu_unavailable_badge: p("Unavailable", "時間外"),
+        menu_scheduled_badge: p("Scheduled", "期間指定"),
+        menu_stock_badge_low: p("Low", "残りわずか"),
+        dash_alert_stock_label: p("items are low on stock", "商品の在庫が残りわずかです"),
+        nav_kitchen: p("Kitchen", "キッチン"),
+        nav_service: p("Service", "サービス"),
+        tile_kitchen_label: p("Kitchen display", "キッチンディスプレイ"),
+        tile_kitchen_desc: p(
+            "Live kitchen orders: start cooking, mark ready.",
+            "厨房の注文をライブ表示。調理開始と提供準備ができます。",
+        ),
+        tile_service_label: p("Service", "サービス"),
+        tile_service_desc: p(
+            "Ready orders: serving and pickup hand-over.",
+            "提供と受け渡しの待ち注文を確認できます。",
+        ),
+        msg_transition_forbidden: p(
+            "Your role cannot make that move — kitchen and service transitions belong to their own areas.",
+            "その操作はあなたの担当範囲外です。キッチンとサービスの操作は、それぞれの担当が行います。",
+        ),
+        kds_title: p("Kitchen", "キッチン"),
+        kds_placed: p("Placed", "新規注文"),
+        kds_cooking: p("Cooking", "調理中"),
+        kds_ready: p("Ready", "提供待ち"),
+        kds_start_cooking: p("Start cooking", "調理開始"),
+        kds_mark_ready: p("Mark ready", "提供準備完了"),
+        kds_with_service: p("With service", "サービス対応中"),
+        kds_ready_for_pickup: p("Ready for pickup", "受け渡し待ち"),
+        kds_dine_in: p("Dine-in", "店内"),
+        kds_takeout: p("Takeout", "テイクアウト"),
+        kds_urgent: p("Urgent", "急ぎ"),
+        kds_make_urgent: p("Mark urgent", "急ぎにする"),
+        kds_clear_urgent: p("Clear urgent", "急ぎを解除"),
+        kds_reject: p("Reject", "お断り"),
+        kds_reject_reason: p("Reason", "理由"),
+        kds_cancel_order: p("Cancel order", "注文を取消"),
+        kds_back: p("Back to admin", "管理画面へ戻る"),
+        kds_empty: p("No orders", "注文はありません"),
+        kds_min: p("min", "分"),
+        kds_prep: p("Prep", "調理時間"),
+        kds_under_minute: p("<1 min", "1分未満"),
+        svc_title: p("Service", "サービス"),
+        svc_ready_for_pickup: p("Ready for pickup", "受け渡し待ち"),
+        svc_to_serve: p("To serve", "提供待ち"),
+        svc_just_served: p("Just served", "提供済み"),
+        svc_mark_served: p("Mark served", "提供済みにする"),
+        svc_mark_picked_up: p("Mark picked up", "受け渡し完了"),
+        svc_open_calls: p("Open calls", "呼び出し"),
+        svc_resolve: p("Resolve", "対応済みにする"),
+        svc_empty: p("Nothing waiting", "待ち注文はありません"),
+        svc_prepaid: p("Prepaid", "支払い済み"),
+        svc_pay_at_pickup: p("Pay at pickup", "受け渡し時払い"),
+        svc_method_cash: p("Cash", "現金"),
+        svc_method_card: p("Card", "カード"),
+        svc_tendered: p("Tendered", "お預かり"),
+        svc_prep: p("Prep", "調理時間"),
+        svc_min: p("min", "分"),
+    }
+}
+
+/// Today's date in JST, in the locale's long form. English
+/// keeps the format the dashboard has always shown;
+/// Japanese renders 年月日 with the weekday kanji (chrono's
+/// `%a` is English-only, so the kanji come from a table).
+pub fn format_today(locale: Locale) -> String {
+    format_date(locale, jst_today())
+}
+
+/// One date in the locale's long form — the same rendering
+/// as `format_today`, for a date other than today (the
+/// dashboard's business-date heading, W4).
+pub fn format_date(locale: Locale, date: NaiveDate) -> String {
+    match locale {
+        Locale::En => date.format("%A, %B %-d, %Y").to_string(),
+        Locale::Ja => {
+            let weekday = match date.weekday() {
+                chrono::Weekday::Mon => "月",
+                chrono::Weekday::Tue => "火",
+                chrono::Weekday::Wed => "水",
+                chrono::Weekday::Thu => "木",
+                chrono::Weekday::Fri => "金",
+                chrono::Weekday::Sat => "土",
+                chrono::Weekday::Sun => "日",
+            };
+            format!(
+                "{}年{}月{}日（{}）",
+                date.format("%Y"),
+                date.format("%-m"),
+                date.format("%-d"),
+                weekday
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_known_values() {
+        assert_eq!(Locale::parse(Some("ja")), Locale::Ja);
+        assert_eq!(Locale::parse(Some("en")), Locale::En);
+    }
+
+    #[test]
+    fn parse_unknown_values_fall_back_to_english() {
+        assert_eq!(Locale::parse(None), Locale::En);
+        assert_eq!(Locale::parse(Some("")), Locale::En);
+        assert_eq!(Locale::parse(Some("fr")), Locale::En);
+        assert_eq!(Locale::parse(Some("JA")), Locale::En);
+        assert_eq!(Locale::parse(Some("japanese")), Locale::En);
+    }
+
+    #[test]
+    fn pick_prefers_japanese_when_present() {
+        assert_eq!(pick("Orders", "注文", Locale::Ja), "注文");
+        assert_eq!(pick("Orders", "注文", Locale::En), "Orders");
+    }
+
+    #[test]
+    fn pick_falls_back_when_japanese_entry_is_missing() {
+        assert_eq!(pick("Orders", "", Locale::Ja), "Orders");
+    }
+
+    #[test]
+    fn catalogue_resolves_both_locales() {
+        let en = texts(Locale::En);
+        assert!(!en.ja);
+        assert_eq!(en.locale, "en");
+        assert_eq!(en.nav_dashboard, "Dashboard");
+        assert_eq!(en.nav_day_closing, "Day Closing");
+        let ja = texts(Locale::Ja);
+        assert!(ja.ja);
+        assert_eq!(ja.locale, "ja");
+        assert_eq!(ja.nav_dashboard, "ダッシュボード");
+        assert_eq!(ja.nav_counter_entry, "注文入力");
+        assert_eq!(ja.nav_day_closing, "点検・精算");
+        assert_eq!(ja.home, "ホーム");
+        assert_eq!(ja.login_title, "ログイン");
+    }
+
+    #[test]
+    fn japanese_catalogue_has_no_empty_entries() {
+        let ja = texts(Locale::Ja);
+        let entries = [
+            ja.shell_skip_link,
+            ja.shell_brand_suffix,
+            ja.shell_close_menu,
+            ja.shell_open_menu,
+            ja.shell_nav_search_placeholder,
+            ja.shell_nav_search_label,
+            ja.shell_nav_label,
+            ja.shell_nav_no_match,
+            ja.nav_dashboard,
+            ja.nav_audit_log,
+            ja.nav_heading_operations,
+            ja.nav_orders,
+            ja.nav_kitchen,
+            ja.nav_service,
+            ja.kds_title,
+            ja.svc_title,
+            ja.nav_billing,
+            ja.nav_counter_entry,
+            ja.nav_tables,
+            ja.nav_register_cash,
+            ja.nav_day_closing,
+            ja.nav_reports,
+            ja.nav_heading_menu,
+            ja.nav_categories,
+            ja.nav_items,
+            ja.nav_options,
+            ja.nav_heading_content,
+            ja.nav_shop_profile,
+            ja.nav_notices,
+            ja.nav_pages,
+            ja.nav_heading_staff,
+            ja.nav_staff_accounts,
+            ja.nav_active_sessions,
+            ja.nav_heading_system,
+            ja.nav_printers,
+            ja.side_branch_label,
+            ja.side_lang_label,
+            ja.side_change_password,
+            ja.side_log_out,
+            ja.side_view_storefront,
+            ja.home,
+            ja.home_label,
+            ja.tile_order_tables_label,
+            ja.tile_order_tables_desc,
+            ja.tile_order_counter_label,
+            ja.tile_order_counter_desc,
+            ja.tile_orders_label,
+            ja.tile_orders_desc,
+            ja.tile_held_label,
+            ja.tile_held_desc,
+            ja.tile_tables_label,
+            ja.tile_tables_desc,
+            ja.tile_billing_label,
+            ja.tile_billing_desc,
+            ja.tile_cash_label,
+            ja.tile_cash_desc,
+            ja.tile_closing_label,
+            ja.tile_closing_desc,
+            ja.tile_reports_label,
+            ja.tile_reports_desc,
+            ja.tile_products_label,
+            ja.tile_products_desc,
+            ja.tile_categories_label,
+            ja.tile_categories_desc,
+            ja.tile_staff_label,
+            ja.tile_staff_desc,
+            ja.tile_printers_label,
+            ja.tile_printers_desc,
+            ja.tile_shop_label,
+            ja.tile_shop_desc,
+            ja.login_title,
+            ja.login_email,
+            ja.login_password,
+            ja.login_required,
+        ];
+        assert!(entries.iter().all(|entry| !entry.is_empty()));
+    }
+
+    #[test]
+    fn today_formats_by_locale() {
+        let en = format_today(Locale::En);
+        assert!(en.contains(','), "EN long date keeps its commas: {en}");
+        let ja = format_today(Locale::Ja);
+        assert!(ja.contains('年'), "JA date names the year: {ja}");
+        assert!(ja.contains('月'), "JA date names the month: {ja}");
+        assert!(ja.contains('日'), "JA date names the day: {ja}");
+    }
+}

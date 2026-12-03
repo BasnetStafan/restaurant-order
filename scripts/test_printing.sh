@@ -110,7 +110,9 @@ NEWBIN=$(wait_new_cap $PREV 25)
 if [ -n "$NEWBIN" ] && has_kick "$NEWBIN"; then
   ok "P-06 cash receipt carries the drawer kick"
 else ng "P-06 cash receipt carries the drawer kick"; fi
-SHOPNOW=$(db1 "SELECT shop_name FROM shop_profile ORDER BY id DESC LIMIT 1")
+# W1 made the profile per-branch: the expected name is the
+# MAIN branch's profile, not the newest row (an annex's).
+SHOPNOW=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = 1 ORDER BY id DESC LIMIT 1")
 NEWTXT="${NEWBIN%.bin}.txt"
 if [ -n "$NEWBIN" ] && grep -q '税' "$NEWTXT"; then
   ok "P-06 receipt shows the tax breakdown"

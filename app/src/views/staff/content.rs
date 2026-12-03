@@ -11,14 +11,25 @@ use crate::validation::FieldError;
 pub struct ShopSettingsTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Whether to show the "saved" notice (after the PRG
     /// redirect back to this page).
     pub saved: bool,
@@ -69,14 +80,25 @@ pub struct NoticeRow {
 pub struct NoticeListTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// All notices, in band order.
     pub rows: Vec<NoticeRow>,
 }
@@ -90,14 +112,25 @@ pub struct NoticeListTemplate {
 pub struct NoticeEditTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Page heading: "New Notice" or "Edit Notice".
     pub heading: String,
     /// Form POST target.
@@ -151,14 +184,25 @@ pub struct ContentPageRow {
 pub struct ContentPageListTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// All pages, by slug.
     pub rows: Vec<ContentPageRow>,
 }
@@ -170,14 +214,25 @@ pub struct ContentPageListTemplate {
 pub struct ContentPageEditTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Page heading: "New Page" or "Edit Page".
     pub heading: String,
     /// Form POST target.

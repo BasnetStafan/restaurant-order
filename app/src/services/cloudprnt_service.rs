@@ -199,6 +199,7 @@ pub enum PollOutcome {
 /// read the same effective values.
 pub async fn handle_poll(
     pool: &PgPool,
+    branch_id: i64,
     printers: &crate::services::printer_settings::EffectivePrinters,
     poll: &PollInfo,
 ) -> Result<PollOutcome, AppError> {
@@ -206,9 +207,9 @@ pub async fn handle_poll(
         tracing::warn!("cloudprnt poll from an unconfigured MAC address");
         return Ok(PollOutcome::Forbidden);
     };
-    let claim = print_job_repository::find_claim_for_target(pool, station).await?;
-    let has_due =
-        claim.is_none() && print_job_repository::exists_due_for_target(pool, station).await?;
+    let claim = print_job_repository::find_claim_for_target(pool, branch_id, station).await?;
+    let has_due = claim.is_none()
+        && print_job_repository::exists_due_for_target(pool, branch_id, station).await?;
     match decide_poll(
         true,
         printers.station(station).channel,
@@ -261,7 +262,13 @@ pub async fn handle_poll(
         }
         PollAction::OfferNew => {
             let token = crate::session::generate_token();
-            match print_job_repository::claim_next_due(pool, &[station.to_string()], &token).await?
+            match print_job_repository::claim_next_due(
+                pool,
+                branch_id,
+                &[station.to_string()],
+                &token,
+            )
+            .await?
             {
                 Some(job_id) => {
                     tracing::info!("cloudprnt job {job_id} claimed by station {station}");
@@ -299,11 +306,13 @@ pub enum FetchOutcome {
 /// so a job prints identically on either channel.
 pub async fn handle_fetch(
     pool: &PgPool,
+    branch_id: i64,
     printers: &crate::services::printer_settings::EffectivePrinters,
     station: &str,
     token: &str,
 ) -> Result<FetchOutcome, AppError> {
-    let Some(job) = print_job_repository::find_claimed(pool, station, token).await? else {
+    let Some(job) = print_job_repository::find_claimed(pool, branch_id, station, token).await?
+    else {
         return Ok(FetchOutcome::NotFound);
     };
     // The bytes must be the station's CURRENT format
@@ -350,11 +359,13 @@ pub async fn handle_fetch(
 /// success, not as an error.
 pub async fn handle_confirm(
     pool: &PgPool,
+    branch_id: i64,
     station: &str,
     token: &str,
     code: &str,
 ) -> Result<(), AppError> {
-    let Some(job) = print_job_repository::find_claimed(pool, station, token).await? else {
+    let Some(job) = print_job_repository::find_claimed(pool, branch_id, station, token).await?
+    else {
         tracing::warn!("cloudprnt confirmation for an unknown claim on station {station}");
         return Ok(());
     };
@@ -444,6 +455,7 @@ async fn release_job(
 
 /// The gate every CloudPRNT request passes before
 /// anything is served.
+#[derive(Debug, PartialEq, Eq)]
 pub enum AuthGate {
     /// No credentials configured: the endpoint refuses
     /// to exist (the controller answers 404), the KOMOJU

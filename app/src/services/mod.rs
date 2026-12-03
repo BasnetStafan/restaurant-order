@@ -2,11 +2,13 @@
 //! repositories.
 
 pub mod billing_service;
+pub mod branch_admin;
 pub mod catalog_admin;
 pub mod cloudprnt_service;
 pub mod cms_admin;
 pub mod form_ticket_service;
 pub mod image_upload;
+pub mod menu_bulk;
 pub mod options_admin;
 pub mod ordering_service;
 pub mod password;
@@ -16,4 +18,5 @@ pub mod refund_service;
 pub mod register_service;
 pub mod staff_admin;
 pub mod staff_auth;
+pub mod stock_admin;
 pub mod tables_admin;

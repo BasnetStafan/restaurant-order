@@ -11,11 +11,12 @@ use crate::error::AppError;
 use crate::models::table::DiningTable;
 
 /// Every dining table, by label.
-pub async fn list_tables(pool: &PgPool) -> Result<Vec<DiningTable>, AppError> {
+pub async fn list_tables(pool: &PgPool, branch_id: i64) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, label, is_active, created_at, updated_at \
-         FROM dining_tables ORDER BY label, id",
+        "SELECT id, branch_id, label, is_active, created_at, updated_at \
+         FROM dining_tables WHERE branch_id = $1 ORDER BY label, id",
     )
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(tables)
@@ -28,23 +29,26 @@ pub async fn list_tables(pool: &PgPool) -> Result<Vec<DiningTable>, AppError> {
 /// `count_tables`.
 pub async fn list_tables_paged(
     pool: &PgPool,
+    branch_id: i64,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, label, is_active, created_at, updated_at \
-         FROM dining_tables ORDER BY label, id LIMIT $1 OFFSET $2",
+        "SELECT id, branch_id, label, is_active, created_at, updated_at \
+         FROM dining_tables WHERE branch_id = $3 ORDER BY label, id LIMIT $1 OFFSET $2",
     )
     .bind(limit)
     .bind(offset)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(tables)
 }
 
 /// Counts dining tables, for the dashboard.
-pub async fn count_tables(pool: &PgPool) -> Result<i64, AppError> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dining_tables")
+pub async fn count_tables(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dining_tables WHERE branch_id = $1")
+        .bind(branch_id)
         .fetch_one(pool)
         .await?;
     Ok(count)
@@ -53,7 +57,7 @@ pub async fn count_tables(pool: &PgPool) -> Result<i64, AppError> {
 /// One dining table by ID.
 pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, label, is_active, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, created_at, updated_at \
          FROM dining_tables WHERE id = $1",
     )
     .bind(id)
@@ -65,17 +69,19 @@ pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, A
 /// Inserts one table with its token hash; returns its new ID.
 pub async fn insert_table(
     pool: &PgPool,
+    branch_id: i64,
     label: &str,
     token_hash: &str,
     updated_by: i64,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO dining_tables (label, token_hash, updated_by) VALUES ($1, $2, $3) \
-         RETURNING id",
+        "INSERT INTO dining_tables (branch_id, label, token_hash, updated_by) \
+         VALUES ($4, $1, $2, $3) RETURNING id",
     )
     .bind(label)
     .bind(token_hash)
     .bind(updated_by)
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -84,21 +90,26 @@ pub async fn insert_table(
 /// Renames one table.
 pub async fn update_label(
     pool: &PgPool,
+    branch_id: i64,
     id: i64,
     label: &str,
     updated_by: i64,
     expected: Option<DateTime<Utc>>,
 ) -> Result<u64, AppError> {
     // The form-ticket guard (docs/LOCKING_INVENTORY.md):
-    // with `expected`, the stamp rides the WHERE.
+    // with `expected`, the stamp rides the WHERE. The
+    // branch predicate keeps a cross-branch write a
+    // no-row refusal.
     let rows = sqlx::query(
         "UPDATE dining_tables SET label = $2, updated_by = $3 \
-         WHERE id = $1 AND ($4::timestamptz IS NULL OR updated_at = $4)",
+         WHERE id = $1 AND branch_id = $5 \
+         AND ($4::timestamptz IS NULL OR updated_at = $4)",
     )
     .bind(id)
     .bind(label)
     .bind(updated_by)
     .bind(expected)
+    .bind(branch_id)
     .execute(pool)
     .await?
     .rows_affected();
@@ -109,32 +120,42 @@ pub async fn update_label(
 /// previously printed code for the table dies here).
 pub async fn update_token_hash(
     pool: &PgPool,
+    branch_id: i64,
     id: i64,
     token_hash: &str,
     updated_by: i64,
 ) -> Result<(), AppError> {
-    sqlx::query("UPDATE dining_tables SET token_hash = $2, updated_by = $3 WHERE id = $1")
-        .bind(id)
-        .bind(token_hash)
-        .bind(updated_by)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE dining_tables SET token_hash = $2, updated_by = $3 \
+         WHERE id = $1 AND branch_id = $4",
+    )
+    .bind(id)
+    .bind(token_hash)
+    .bind(updated_by)
+    .bind(branch_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 /// Activates or deactivates one table.
 pub async fn set_table_active(
     pool: &PgPool,
+    branch_id: i64,
     id: i64,
     is_active: bool,
     updated_by: i64,
 ) -> Result<(), AppError> {
-    sqlx::query("UPDATE dining_tables SET is_active = $2, updated_by = $3 WHERE id = $1")
-        .bind(id)
-        .bind(is_active)
-        .bind(updated_by)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE dining_tables SET is_active = $2, updated_by = $3 \
+         WHERE id = $1 AND branch_id = $4",
+    )
+    .bind(id)
+    .bind(is_active)
+    .bind(updated_by)
+    .bind(branch_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -146,7 +167,7 @@ pub async fn find_by_token_hash(
     token_hash: &str,
 ) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, label, is_active, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, created_at, updated_at \
          FROM dining_tables WHERE token_hash = $1",
     )
     .bind(token_hash)

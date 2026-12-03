@@ -18,7 +18,7 @@ use tower_sessions::Session;
 
 use crate::hmac_util::hex_encode;
 use crate::models::staff::StaffIdentity;
-use crate::repositories::staff_repository;
+use crate::repositories::{branch_repository, staff_repository};
 
 /// Session key for the signed-in staff member's ID.
 pub const SESSION_STAFF_ID: &str = "staff_id";
@@ -46,6 +46,18 @@ pub const SESSION_CART_KEY: &str = "cart_key";
 
 /// The phone's own latest takeout order (prepay ownership).
 pub const SESSION_TAKEOUT_ORDER_ID: &str = "takeout_order_id";
+/// Session key (staff session) for the admin-UI language
+/// choice ("en" / "ja", platform programme W3). Distinct
+/// from the customer surface's SESSION_LANG on purpose:
+/// the two surfaces share one session record, and neither
+/// surface's toggle may move the other's.
+pub const SESSION_STAFF_LANG: &str = "staff_lang";
+/// Session key (staff session) for the selected working
+/// branch (platform programme W1). Written only by the
+/// branch switch endpoint, only after the branch is
+/// confirmed active; resolved per request by
+/// [`working_branch`], never trusted on its own.
+pub const SESSION_BRANCH_ID: &str = "branch_id";
 
 /// Generates a 256-bit random token as lowercase hex: CSRF
 /// tokens and dining-table tokens.
@@ -162,6 +174,91 @@ pub async fn current_staff(pool: &PgPool, session: &Session) -> Option<StaffIden
             None
         }
     }
+}
+
+/// The working branch of one staff request (W1): the
+/// session's selected branch when it names an active
+/// branch, else the staff member's home branch when
+/// active, else the shop's default branch. Every scoped
+/// staff query carries this value as its branch
+/// predicate; it is resolved here, server-side, on
+/// every request — a branch ID arriving with a request
+/// is never used directly. A failed resolution falls
+/// back to the home branch (branch 1 in a one-branch
+/// shop, where the predicate changes nothing).
+pub async fn working_branch(pool: &PgPool, session: &Session, staff: &StaffIdentity) -> i64 {
+    // A Branch Manager works only in their home branch
+    // (W2): a branch selected in the session — before the
+    // role was assigned, or by a crafted post — is ignored
+    // for them, exactly as if none was selected.
+    let selected = if staff.is_branch_manager() {
+        None
+    } else {
+        session.get::<i64>(SESSION_BRANCH_ID).await.ok().flatten()
+    };
+    match branch_repository::resolve_working_branch(pool, selected, staff.home_branch_id).await {
+        Ok(branch_id) => branch_id,
+        Err(e) => {
+            tracing::error!("working branch resolution failed: {e}");
+            staff.home_branch_id
+        }
+    }
+}
+
+/// The staff UI locale for one request (W3): the
+/// session's stored choice, resolved through
+/// [`crate::staff_text::Locale::parse`] so a missing or
+/// bogus value is English. Login seeds the key from the
+/// account's stored preference (staff.lang); the language
+/// switcher rewrites it.
+pub async fn staff_locale(session: &Session) -> crate::staff_text::Locale {
+    let raw = session
+        .get::<String>(SESSION_STAFF_LANG)
+        .await
+        .ok()
+        .flatten();
+    crate::staff_text::Locale::parse(raw.as_deref())
+}
+
+/// The resolved staff strings for one request (W3): the
+/// single lookup the staff templates receive, mirroring
+/// how the customer surface resolves its UiText.
+pub async fn staff_text(session: &Session) -> crate::staff_text::StaffText {
+    crate::staff_text::texts(staff_locale(session).await)
+}
+
+/// The layout's branch context for one staff page: the
+/// working branch and the active branches the switcher
+/// offers. The switcher renders only when the list has
+/// more than one entry, so a one-branch shop's pages
+/// are unchanged. A failed read degrades to the working
+/// branch alone (no switcher), never to an error page.
+pub async fn branch_context(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+) -> (i64, Vec<crate::models::branch::BranchOption>) {
+    let branch_id = working_branch(pool, session, staff).await;
+    let mut options = branch_repository::list_active_branches(pool)
+        .await
+        .map(|branches| {
+            branches
+                .iter()
+                .map(crate::models::branch::BranchOption::from)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|e| {
+            tracing::error!("branch list for the layout failed: {e}");
+            Vec::new()
+        });
+    if staff.is_branch_manager() {
+        // The switcher offers a Branch Manager nothing to
+        // switch to (W2): their single option is the
+        // working (home) branch, and a one-entry list does
+        // not render the switcher at all.
+        options.retain(|option| option.id == branch_id);
+    }
+    (branch_id, options)
 }
 
 /// The credential state for the session's staff member, or

@@ -27,21 +27,42 @@
     </label>
   </section>
   <section class="admin-form-section">
+    <h2 class="admin-form-section-title">Role</h2>
+    <label>Role
+      <select name="role" data-role-select>
+        {% for row in role_rows %}
+        <option value="{{ row.key }}" data-perms="{{ row.perms }}"{% if row.selected %} selected{% endif %}>{{ row.label }}</option>
+        {% endfor %}
+      </select>
+      <span class="admin-field-help">Choosing a role applies its permission bundle when you save. Custom keeps the ticked permissions below.</span>
+      {% for e in errors %}{% if e.field == "role" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+  </section>
+  <section class="admin-form-section">
     <h2 class="admin-form-section-title">Permissions</h2>
     {% for row in permission_rows %}
     <label class="admin-check">
       <input type="checkbox" name="perm_{{ row.key }}" value="1"{% if row.checked %} checked{% endif %}> {{ row.label }}
     </label>
     {% endfor %}
-    <p class="admin-field-help">Permissions are granted per account and take effect on the account's next request — revoking one closes the screen immediately, with no need to sign out. An account with nothing ticked can still use the rest of the admin.</p>
+    <p class="admin-field-help">Permissions are granted per account and take effect on the account's next request — revoking one closes the screen immediately, with no need to sign out. An account with nothing ticked can still open the dashboard and the audit log.</p>
   </section>
   {% if show_active %}
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Access</h2>
+    <label>Home branch
+      <select name="home_branch_id">
+        {% for branch in home_branches %}
+        <option value="{{ branch.id }}"{% if branch.id == home_branch_id %} selected{% endif %}>{{ branch.name }}</option>
+        {% endfor %}
+      </select>
+      <span class="admin-field-help">The branch this account starts in when it signs in. Staff can switch branches from the sidebar while working.</span>
+      {% for e in errors %}{% if e.field == "home_branch_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
     <label class="admin-check">
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> Active (can sign in)
     </label>
-    <p class="admin-field-help">You cannot deactivate your own account, and the last active account cannot be deactivated.</p>
+    <p class="admin-field-help">You cannot deactivate your own account, and the last active account cannot be deactivated. At least one active account must keep the settings permission.</p>
   </section>
   {% endif %}
   <div class="admin-form-actions">

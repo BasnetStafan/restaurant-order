@@ -1,13 +1,15 @@
 //! Staff account administration (Phase E): register,
 //! edit, reset passwords, activate/deactivate — the EC
-//! admin-account pattern at restaurant scope: a single
-//! role, an active flag, and lockout guards so the shop
-//! can never sign itself out of its own admin.
+//! admin-account pattern at restaurant scope: an active
+//! flag, a stored grant set, named role presets over
+//! that set (W2), and lockout guards so the shop can
+//! never sign itself out of its own admin.
 
 use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::error::AppError;
+use crate::models::staff::RoleDef;
 use crate::repositories::staff_repository;
 use crate::services::password::hash_password_async;
 use crate::validation::FieldError;
@@ -25,6 +27,11 @@ pub struct StaffCreateForm {
     pub email: String,
     /// Initial password (12+ characters).
     pub password: String,
+    /// The named role the save applies (W2): a catalogue
+    /// role key, or empty/absent for Custom. When a role
+    /// is chosen its bundle replaces the ticked
+    /// checkboxes wholesale (see `effective_permissions`).
+    pub role: Option<String>,
     /// The counter-entry checkbox (`perm_<key>` per
     /// permission, the EC account form's shape: one
     /// field per grant, since serde_urlencoded cannot
@@ -35,40 +42,105 @@ pub struct StaffCreateForm {
     /// The register-admin checkbox (AirREGI programme
     /// section 4.3).
     pub perm_register_admin: Option<String>,
+    /// The billing checkbox (W2).
+    pub perm_billing: Option<String>,
+    /// The orders-board checkbox (W2).
+    pub perm_orders: Option<String>,
+    /// The kitchen checkbox (W2).
+    pub perm_kitchen: Option<String>,
+    /// The service checkbox (W2).
+    pub perm_service: Option<String>,
+    /// The menu-management checkbox (W2).
+    pub perm_menu: Option<String>,
+    /// The tables checkbox (W2).
+    pub perm_tables: Option<String>,
+    /// The shop-content checkbox (W2).
+    pub perm_content: Option<String>,
+    /// The sales-reports checkbox (W2).
+    pub perm_reports: Option<String>,
+    /// The home-branch select (W1): the branch a fresh
+    /// sign-in starts in. A select on BOTH account forms
+    /// (CR-20 discipline), since the edit save writes it
+    /// with the rest of the account.
+    pub home_branch_id: Option<String>,
 }
 
-/// The permission keys whose checkbox was ticked, from
-/// the checkbox fields BOTH account forms carry. One
-/// body for the two forms (CR-21): a new permission is
+/// Collects the ticked permission keys from the
+/// checkbox fields, in catalogue order. One body for
+/// the two account forms (CR-21): a new permission is
 /// a catalogue row, a checkbox field on both forms, and
-/// a line here — never in one form only, because the
-/// edit save replaces the stored set wholesale from
-/// what its form carries (see `update_staff`).
-fn permissions_from(
-    perm_order_update: &Option<String>,
-    perm_settings: &Option<String>,
-    perm_register_admin: &Option<String>,
-) -> Vec<String> {
-    let mut out = Vec::new();
-    if perm_order_update.is_some() {
-        out.push(crate::models::staff::PERMISSION_ORDER_UPDATE.to_string());
+/// a line in each form's field list — never in one form
+/// only, because the edit save replaces the stored set
+/// wholesale from what its form carries (see
+/// `update_staff`).
+fn ticked_permissions(fields: [(&Option<String>, &str); 11]) -> Vec<String> {
+    fields
+        .into_iter()
+        .filter(|(field, _)| field.is_some())
+        .map(|(_, key)| key.to_string())
+        .collect()
+}
+
+/// The permission set a save stores: a chosen role's
+/// bundle when the role field names a catalogue role,
+/// otherwise the ticked checkboxes. The role is a
+/// preset applied at save time — the stored set stays
+/// the only input to the request-time checks, so what
+/// the form shows (the edit page re-renders from this
+/// same value) is exactly what gets enforced.
+fn effective_permissions(role: &Option<String>, ticked: Vec<String>) -> Vec<String> {
+    match role.as_deref().map(str::trim) {
+        Some(key) if !key.is_empty() => match crate::models::staff::role_def(key) {
+            Some(def) => def.permissions.iter().map(|k| (*k).to_string()).collect(),
+            None => ticked,
+        },
+        _ => ticked,
     }
-    if perm_settings.is_some() {
-        out.push(crate::models::staff::PERMISSION_SETTINGS.to_string());
+}
+
+/// Validates the submitted role field: a catalogue role
+/// key, or None for Custom (empty/absent). An unknown
+/// key is a field error — a crafted post cannot store a
+/// role the form never offered.
+fn chosen_role(raw: &Option<String>) -> Result<Option<&'static RoleDef>, AppError> {
+    match raw.as_deref().map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(key) => crate::models::staff::role_def(key)
+            .map(Some)
+            .ok_or_else(|| {
+                AppError::Validation(vec![FieldError::new("role", "Choose a valid role.")])
+            }),
     }
-    if perm_register_admin.is_some() {
-        out.push(crate::models::staff::PERMISSION_REGISTER_ADMIN.to_string());
-    }
-    out
 }
 
 impl StaffCreateForm {
-    /// The permission keys whose checkbox was ticked.
+    /// The permission set a save with this form stores
+    /// (the role bundle when a role is chosen).
     pub fn permissions(&self) -> Vec<String> {
-        permissions_from(
-            &self.perm_order_update,
-            &self.perm_settings,
-            &self.perm_register_admin,
+        effective_permissions(
+            &self.role,
+            ticked_permissions([
+                (
+                    &self.perm_order_update,
+                    crate::models::staff::PERMISSION_ORDER_UPDATE,
+                ),
+                (
+                    &self.perm_settings,
+                    crate::models::staff::PERMISSION_SETTINGS,
+                ),
+                (
+                    &self.perm_register_admin,
+                    crate::models::staff::PERMISSION_REGISTER_ADMIN,
+                ),
+                (&self.perm_billing, crate::models::staff::PERMISSION_BILLING),
+                (&self.perm_orders, crate::models::staff::PERMISSION_ORDERS),
+                (&self.perm_kitchen, crate::models::staff::PERMISSION_KITCHEN),
+                (&self.perm_service, crate::models::staff::PERMISSION_SERVICE),
+                (&self.perm_menu, crate::models::staff::PERMISSION_MENU),
+                (&self.perm_tables, crate::models::staff::PERMISSION_TABLES),
+                (&self.perm_content, crate::models::staff::PERMISSION_CONTENT),
+                (&self.perm_reports, crate::models::staff::PERMISSION_REPORTS),
+            ]),
         )
     }
 }
@@ -90,6 +162,9 @@ pub struct StaffEditForm {
     pub password: String,
     /// Active checkbox ("1" when ticked).
     pub is_active: Option<String>,
+    /// The named role the save applies (W2; see the
+    /// create form).
+    pub role: Option<String>,
     /// The counter-entry checkbox (see the create form).
     pub perm_order_update: Option<String>,
     /// The settings-pages checkbox.
@@ -99,15 +174,54 @@ pub struct StaffEditForm {
     /// edit save would wipe a register_admin grant on any
     /// account edit.
     pub perm_register_admin: Option<String>,
+    /// The billing checkbox (W2; CR-20 like the rest).
+    pub perm_billing: Option<String>,
+    /// The orders-board checkbox (W2).
+    pub perm_orders: Option<String>,
+    /// The kitchen checkbox (W2).
+    pub perm_kitchen: Option<String>,
+    /// The service checkbox (W2).
+    pub perm_service: Option<String>,
+    /// The menu-management checkbox (W2).
+    pub perm_menu: Option<String>,
+    /// The tables checkbox (W2).
+    pub perm_tables: Option<String>,
+    /// The shop-content checkbox (W2).
+    pub perm_content: Option<String>,
+    /// The sales-reports checkbox (W2).
+    pub perm_reports: Option<String>,
+    /// The home-branch select (W1; see the create form).
+    pub home_branch_id: Option<String>,
 }
 
 impl StaffEditForm {
-    /// The permission keys whose checkbox was ticked.
+    /// The permission set a save with this form stores
+    /// (the role bundle when a role is chosen).
     pub fn permissions(&self) -> Vec<String> {
-        permissions_from(
-            &self.perm_order_update,
-            &self.perm_settings,
-            &self.perm_register_admin,
+        effective_permissions(
+            &self.role,
+            ticked_permissions([
+                (
+                    &self.perm_order_update,
+                    crate::models::staff::PERMISSION_ORDER_UPDATE,
+                ),
+                (
+                    &self.perm_settings,
+                    crate::models::staff::PERMISSION_SETTINGS,
+                ),
+                (
+                    &self.perm_register_admin,
+                    crate::models::staff::PERMISSION_REGISTER_ADMIN,
+                ),
+                (&self.perm_billing, crate::models::staff::PERMISSION_BILLING),
+                (&self.perm_orders, crate::models::staff::PERMISSION_ORDERS),
+                (&self.perm_kitchen, crate::models::staff::PERMISSION_KITCHEN),
+                (&self.perm_service, crate::models::staff::PERMISSION_SERVICE),
+                (&self.perm_menu, crate::models::staff::PERMISSION_MENU),
+                (&self.perm_tables, crate::models::staff::PERMISSION_TABLES),
+                (&self.perm_content, crate::models::staff::PERMISSION_CONTENT),
+                (&self.perm_reports, crate::models::staff::PERMISSION_REPORTS),
+            ]),
         )
     }
 }
@@ -171,6 +285,30 @@ async fn account_values(
     })
 }
 
+/// Parses and validates a submitted home-branch value:
+/// it must name an existing ACTIVE branch (W1). An
+/// absent field (an old form) falls back to the shop's
+/// default branch.
+async fn home_branch_value(pool: &PgPool, raw: Option<&str>) -> Result<i64, AppError> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return crate::repositories::branch_repository::default_branch_id(pool).await;
+    };
+    let parsed: i64 = raw.parse().map_err(|_| {
+        AppError::Validation(vec![FieldError::new(
+            "home_branch_id",
+            "Choose the account's home branch.",
+        )])
+    })?;
+    if crate::repositories::branch_repository::is_active(pool, parsed).await? {
+        Ok(parsed)
+    } else {
+        Err(AppError::Validation(vec![FieldError::new(
+            "home_branch_id",
+            "Choose the account's home branch.",
+        )]))
+    }
+}
+
 /// Validates a password field into a fresh hash.
 async fn password_hash(raw: &str) -> Result<String, AppError> {
     if raw.chars().count() < MIN_PASSWORD_CHARS {
@@ -190,7 +328,9 @@ pub async fn create_staff(
     acting_staff_id: i64,
 ) -> Result<i64, AppError> {
     let values = account_values(pool, &form.display_name, &form.email, None).await?;
+    let role = chosen_role(&form.role)?;
     let hash = password_hash(&form.password).await?;
+    let home_branch_id = home_branch_value(pool, form.home_branch_id.as_deref()).await?;
     staff_repository::insert_staff(
         pool,
         &values.email,
@@ -198,6 +338,8 @@ pub async fn create_staff(
         &values.display_name,
         Some(acting_staff_id),
         &sanitise_permissions(&form.permissions()),
+        home_branch_id,
+        role.map(|def| def.key),
     )
     .await
 }
@@ -212,14 +354,19 @@ pub struct EditOutcome {
     pub deactivated: bool,
     /// The granted permission set changed.
     pub permissions_changed: bool,
+    /// The stored role changed (W2).
+    pub role_changed: bool,
 }
 
 /// Applies one edit form to an account, enforcing the
 /// lockout guards: nobody deactivates their OWN account,
-/// and the LAST active account cannot be deactivated.
-/// There is deliberately no delete path — accounts are
-/// retired by deactivation, so the bootstrap owner can
-/// never be removed outright either.
+/// the LAST active account cannot be deactivated, and
+/// the last active settings holder cannot lose the
+/// settings permission (W2 — by unticking it, by a role
+/// whose bundle lacks it, or by deactivation). There is
+/// deliberately no delete path — accounts are retired
+/// by deactivation, so the bootstrap owner can never be
+/// removed outright either.
 pub async fn update_staff(
     pool: &PgPool,
     target_id: i64,
@@ -231,12 +378,14 @@ pub async fn update_staff(
         .await?
         .ok_or(AppError::NotFound)?;
     let values = account_values(pool, &form.display_name, &form.email, Some(target_id)).await?;
+    let role = chosen_role(&form.role)?;
     let want_active = form.is_active.is_some();
     let mut outcome = EditOutcome {
         password_reset: false,
         activated: want_active && !target.is_active,
         deactivated: !want_active && target.is_active,
         permissions_changed: false,
+        role_changed: false,
     };
     if outcome.deactivated {
         if target_id == acting_staff_id {
@@ -251,6 +400,39 @@ pub async fn update_staff(
             ));
         }
     }
+    // The stored permission set is REPLACED wholesale
+    // from this form (CR-20): the ticked checkboxes, or
+    // the chosen role's bundle when a role is selected.
+    // A catalogue key with no checkbox on BOTH account
+    // forms would be wiped by any account edit, so the
+    // catalogue, the two forms and this replacement must
+    // grow together (see ALL_PERMISSIONS).
+    let permissions = sanitise_permissions(&form.permissions());
+    let permissions_changed =
+        permissions != staff_repository::find_permissions(pool, target_id).await?;
+    outcome.permissions_changed = permissions_changed;
+    outcome.role_changed = role.map(|def| def.key) != target.role.as_deref();
+    // The last-settings guard (W2): account management
+    // is itself settings-gated, so a save that strips
+    // the final active holder — unticking the key,
+    // applying a role without it, or deactivating the
+    // holder — would lock the shop out of its own staff
+    // administration. Refused before any hashing or
+    // writing, like the deactivation guards above.
+    let settings = crate::models::staff::PERMISSION_SETTINGS;
+    let target_holds_settings = target.permissions.iter().any(|p| p == settings);
+    let keeps_settings = permissions.iter().any(|p| p == settings);
+    if target.is_active
+        && target_holds_settings
+        && (!want_active || !keeps_settings)
+        && staff_repository::count_active_settings_holders_except(pool, target_id).await? == 0
+    {
+        return Err(AppError::Conflict(
+            "At least one active account must keep the settings permission. \
+             Grant it to another account first."
+                .to_string(),
+        ));
+    }
     // The password is hashed BEFORE the gate (CR-03):
     // the Argon2 cost is never paid while the write
     // transaction is open, and a form that turns out
@@ -260,16 +442,7 @@ pub async fn update_staff(
     } else {
         Some(password_hash(&form.password).await?)
     };
-    // The stored permission set is REPLACED wholesale
-    // from this form's checkboxes (CR-20): a catalogue
-    // key with no checkbox on BOTH account forms would
-    // be wiped by any account edit, so the catalogue,
-    // the two forms and this replacement must grow
-    // together (see ALL_PERMISSIONS).
-    let permissions = sanitise_permissions(&form.permissions());
-    let permissions_changed =
-        permissions != staff_repository::find_permissions(pool, target_id).await?;
-    outcome.permissions_changed = permissions_changed;
+    let home_branch_id = home_branch_value(pool, form.home_branch_id.as_deref()).await?;
 
     // The whole write set lands in ONE transaction
     // (CR-03). The profile update is the form-ticket
@@ -304,6 +477,63 @@ pub async fn update_staff(
         staff_repository::update_permissions(&mut tx, target_id, &permissions, acting_staff_id)
             .await?;
     }
+    if outcome.role_changed {
+        staff_repository::update_role(&mut tx, target_id, role.map(|def| def.key), acting_staff_id)
+            .await?;
+    }
+    if home_branch_id != target.home_branch_id {
+        staff_repository::update_home_branch(&mut tx, target_id, home_branch_id, acting_staff_id)
+            .await?;
+    }
     tx.commit().await?;
     Ok(outcome)
+}
+
+/// Changes the signed-in member's OWN password (W2):
+/// the self-service counterpart of the admin reset on
+/// the account form. The CURRENT password is the
+/// credential — knowing it is what authorises the
+/// change, so no permission gate applies; the new
+/// password must clear the same 12-character floor,
+/// match its confirmation, and differ from the current
+/// one. The hash update runs through the same
+/// repository write the admin reset uses.
+pub async fn change_own_password(
+    pool: &PgPool,
+    staff_id: i64,
+    current_password: &str,
+    new_password: &str,
+    confirmation: &str,
+) -> Result<(), AppError> {
+    let account = staff_repository::find_staff_auth_by_id(pool, staff_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let current_ok = crate::services::password::verify_password_async(
+        current_password.to_string(),
+        account.password_hash,
+    )
+    .await;
+    if !current_ok {
+        return Err(AppError::Validation(vec![FieldError::new(
+            "current_password",
+            "The current password is not correct.",
+        )]));
+    }
+    if new_password != confirmation {
+        return Err(AppError::Validation(vec![FieldError::new(
+            "password_confirm",
+            "The new password and its confirmation do not match.",
+        )]));
+    }
+    if new_password == current_password {
+        return Err(AppError::Validation(vec![FieldError::new(
+            "password",
+            "The new password must differ from the current one.",
+        )]));
+    }
+    let hash = password_hash(new_password).await?;
+    let mut tx = pool.begin().await?;
+    staff_repository::update_password_hash(&mut tx, staff_id, &hash, staff_id).await?;
+    tx.commit().await?;
+    Ok(())
 }

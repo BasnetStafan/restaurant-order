@@ -92,13 +92,14 @@ async fn render_list(
     // form on it. The window is bounded by the shared
     // staff page size, like the items/orders/billing
     // lists.
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match table_repository::count_tables(pool).await {
+    let total = match table_repository::count_tables(pool, branch_id).await {
         Ok(total) => total,
         Err(e) => return super::server_error("table count failed", &e),
     };
     let (limit, offset) = crate::pagination::page_window(page, total, per_page);
-    let tables = match table_repository::list_tables_paged(pool, limit, offset).await {
+    let tables = match table_repository::list_tables_paged(pool, branch_id, limit, offset).await {
         Ok(tables) => tables,
         Err(e) => return super::server_error("table list load failed", &e),
     };
@@ -140,10 +141,14 @@ async fn render_list(
     }
     render(TableListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "tables",
+        branch_id,
+        branches,
         flash,
         page_error,
         form_label,
@@ -155,12 +160,38 @@ async fn render_list(
 }
 
 /// The table page.
+/// The surface's gate (W2): these screens require the
+/// tables & QR permission, read fresh from the account row
+/// on every request — no grant: no page, no save. The
+/// account screens' pattern (RP-02).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_TABLES,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Table management is not permitted",
+            "Your staff account does not hold the tables & QR permission, \
+             which these screens require. It can be granted by an account \
+             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 pub async fn list(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
     Query(query): Query<ListQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     // Peeked, not taken (F-7): the URL and its QR code stay
     // on this page until the printable QR sheet is opened
     // (which consumes the flash) or another table's URL
@@ -193,7 +224,11 @@ pub async fn create(
     session: Session,
     Form(form): Form<TableForm>,
 ) -> Response {
-    match tables_admin::create_table(&pool, &form, staff.id).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    match tables_admin::create_table(&pool, branch_id, &form, staff.id).await {
         Ok(created) => {
             super::audit(
                 &pool,
@@ -234,6 +269,9 @@ pub async fn rename(
     Path(id): Path<i64>,
     Form(form): Form<LabelForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     // Spend the row's form ticket first
     // (docs/LOCKING_INVENTORY.md): a stale list tab is
     // refused with the explanation at the top of the
@@ -254,7 +292,8 @@ pub async fn rename(
         )
         .await;
     };
-    match tables_admin::rename_table(&pool, id, &form, staff.id, Some(expected)).await {
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    match tables_admin::rename_table(&pool, branch_id, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -315,7 +354,11 @@ pub async fn regenerate(
     Path(id): Path<i64>,
     Form(form): Form<PageForm>,
 ) -> Response {
-    match tables_admin::regenerate_token(&pool, id, staff.id).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    match tables_admin::regenerate_token(&pool, branch_id, id, staff.id).await {
         Ok(order_url) => {
             super::audit(
                 &pool,
@@ -348,17 +391,23 @@ pub async fn regenerate(
 /// Activates or deactivates one table.
 pub async fn set_active(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<ActiveForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     match table_repository::find_table(&pool, id).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return super::not_found(),
+        Ok(Some(table)) if table.branch_id == branch_id => {}
+        Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("table activation load failed", &e),
     }
     let active = form.active == "true";
-    if let Err(e) = table_repository::set_table_active(&pool, id, active, staff.id).await {
+    if let Err(e) = table_repository::set_table_active(&pool, branch_id, id, active, staff.id).await
+    {
         return super::server_error("table activation failed", &e);
     }
     super::audit(
@@ -382,16 +431,42 @@ pub async fn set_active(
 /// the flash: the URL's one-time display ends here. With
 /// no flash live there is nothing to show, so the sheet
 /// returns to the list.
-pub async fn qr_sheet(CurrentStaff(staff): CurrentStaff, session: Session) -> Response {
+pub async fn qr_sheet(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     let Some(flash) = super::take_flash_table_url(&session).await else {
         return Redirect::to("/admin/tables").into_response();
     };
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    // The branch name joins the sheet only in a
+    // multi-branch shop (W1, workbook D12): the table
+    // was just created or regenerated in the working
+    // branch.
+    let branch_name = if branches.len() > 1 {
+        branches
+            .iter()
+            .find(|branch| branch.id == branch_id)
+            .map(|branch| branch.name.clone())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     render(TableQrTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         nav: "tables",
+        branch_id,
+        branches,
+        branch_name,
         qr_svg: qr_svg(&flash.url),
         label: flash.label,
         url: flash.url,

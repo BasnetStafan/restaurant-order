@@ -50,14 +50,25 @@ pub struct StationSettingsView {
 pub struct PrintersTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link.
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link.
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Whether the page was just saved.
     pub saved: bool,
     /// Validation errors from a refused save.

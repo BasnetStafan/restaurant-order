@@ -23,6 +23,72 @@ pub struct StaffRow {
     pub is_self: bool,
     /// The granted permissions' labels ("—" when none).
     pub permissions_label: String,
+    /// The account's role label ("Custom" when no role
+    /// is stored) (W2).
+    pub role_label: String,
+}
+
+/// One role option on the account form's role picker
+/// (W2): the Custom entry (empty key) or one catalogue
+/// role, with its bundle for the form's client-side
+/// checkbox sync.
+pub struct RoleRow {
+    /// The role key the option submits ("" = Custom).
+    pub key: &'static str,
+    /// The display label.
+    pub label: String,
+    /// The bundle's permission keys, comma-joined (""
+    /// for Custom: the checkboxes rule).
+    pub perms: String,
+    /// Whether this option is the account's current
+    /// selection.
+    pub selected: bool,
+}
+
+/// One active staff session on the sessions page (W2).
+pub struct SessionRow {
+    /// The session record's ID (the revoke form's value).
+    pub session_id: String,
+    /// The signed-in staff member's display name.
+    pub staff_label: String,
+    /// The signed-in staff member's email.
+    pub email: String,
+    /// When the session expires, as JST wall-clock text.
+    pub expires_text: String,
+    /// Whether this row is the viewer's own session.
+    pub is_current: bool,
+}
+
+/// The admin session view (/admin/staff/sessions) (W2):
+/// every unexpired staff session, with revocation.
+#[derive(Template)]
+#[template(path = "staff/pages/staff_sessions.html")]
+pub struct StaffSessionsTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// A notice from a revocation redirect, when any.
+    pub message: Option<String>,
+    /// The active staff sessions, soonest expiry first.
+    pub rows: Vec<SessionRow>,
 }
 
 /// One permission checkbox on the account form: the
@@ -43,14 +109,25 @@ pub struct PermissionRow {
 pub struct StaffListTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// All accounts, oldest first.
     pub rows: Vec<StaffRow>,
 }
@@ -63,14 +140,25 @@ pub struct StaffListTemplate {
 pub struct StaffEditTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Page heading: "Register Staff" or "Edit Staff".
     pub heading: String,
     /// Form POST target.
@@ -92,6 +180,15 @@ pub struct StaffEditTemplate {
     pub errors: Vec<FieldError>,
     /// The permission checkboxes with granted states.
     pub permission_rows: Vec<PermissionRow>,
+    /// The role picker's options with the current
+    /// selection (W2).
+    pub role_rows: Vec<RoleRow>,
+    /// The account's home branch (W1): the branch a
+    /// fresh sign-in starts in.
+    pub home_branch_id: i64,
+    /// The active branches the home-branch select
+    /// offers (W1).
+    pub home_branches: Vec<crate::models::branch::BranchOption>,
     /// The one-time form ticket the edit form carries
     /// (empty on the register form).
     pub form_ticket: String,

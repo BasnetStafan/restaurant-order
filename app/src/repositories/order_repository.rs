@@ -4,12 +4,14 @@
 use sqlx::PgPool;
 
 use crate::error::AppError;
-use crate::models::ordering::{LineOption, Order, OrderItem, OrderItemWithOptions, OrderWithItems};
+use crate::models::ordering::{
+    LineOption, Order, OrderItem, OrderItemWithOptions, OrderStatusEvent, OrderWithItems,
+};
 
-const ORDER_COLUMNS: &str = "id, kind, table_session_id, status, total_yen, pickup_number, \
+const ORDER_COLUMNS: &str = "id, branch_id, kind, table_session_id, status, total_yen, pickup_number, \
     customer_name, customer_phone, payment_method, entered_by_staff_id, \
     bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, \
-    voided_at, voided_by, cancel_reason, created_at, updated_at";
+    voided_at, voided_by, cancel_reason, priority, created_at, updated_at";
 const ITEM_COLUMNS: &str = "id, item_id, name, name_en, unit_price_yen, quantity, \
     tax_rate, printer_target, line_total_yen, note, discount_kind, discount_value, discount_yen";
 
@@ -77,6 +79,7 @@ pub struct TakeoutPlacement {
     pub payment_method: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn insert_order(
     conn: &mut sqlx::PgConnection,
     kind: &str,
@@ -85,6 +88,7 @@ pub async fn insert_order(
     total_yen: i64,
     takeout: Option<&TakeoutPlacement>,
     entered_by_staff_id: Option<i64>,
+    branch_id: i64,
 ) -> Result<i64, AppError> {
     insert_order_with_discount(
         conn,
@@ -95,6 +99,7 @@ pub async fn insert_order(
         takeout,
         entered_by_staff_id,
         None,
+        branch_id,
     )
     .await
 }
@@ -110,13 +115,14 @@ pub async fn insert_order_with_discount(
     takeout: Option<&TakeoutPlacement>,
     entered_by_staff_id: Option<i64>,
     bill_discount: Option<&OrderBillDiscount>,
+    branch_id: i64,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO orders (kind, table_session_id, status, total_yen, \
                              pickup_number, customer_name, customer_phone, payment_method, \
                              entered_by_staff_id, bill_discount_kind, bill_discount_value, \
-                             bill_discount_yen, bill_discount_label) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
+                             bill_discount_yen, bill_discount_label, branch_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
     )
     .bind(kind)
     .bind(table_session_id)
@@ -131,21 +137,33 @@ pub async fn insert_order_with_discount(
     .bind(bill_discount.map(|d| d.value))
     .bind(bill_discount.map(|d| d.resolved_yen).unwrap_or(0))
     .bind(bill_discount.and_then(|d| d.label.as_deref()))
+    .bind(branch_id)
     .fetch_one(&mut *conn)
     .await?;
+    // W7: the order's birth event — the first row of its
+    // status history, written in the placement
+    // transaction itself.
+    record_status_event_in_tx(conn, id, None, status, entered_by_staff_id).await?;
     Ok(id)
 }
 
 /// Counts today's takeout orders (JST day) — the pickup
 /// sequence base. Call inside the placement transaction,
 /// under the advisory lock, so the number stays unique.
-pub async fn count_todays_takeout(conn: &mut sqlx::PgConnection) -> Result<i64, AppError> {
+pub async fn count_todays_takeout(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<i64, AppError> {
+    // The pickup sequence is per branch (W1): two
+    // branches may hand out the same T-number on the
+    // same day; the branch scopes the hand-off.
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM orders
-          WHERE kind = 'takeout'
+          WHERE kind = 'takeout' AND branch_id = $1
             AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo')
                                AT TIME ZONE 'Asia/Tokyo')",
     )
+    .bind(branch_id)
     .fetch_one(&mut *conn)
     .await?;
     Ok(count)
@@ -156,18 +174,21 @@ pub async fn count_todays_takeout(conn: &mut sqlx::PgConnection) -> Result<i64, 
 /// the pair plus the day scope identifies the order).
 pub async fn find_takeout_for_status(
     pool: &PgPool,
+    branch_id: i64,
     pickup_number: &str,
     phone: &str,
 ) -> Result<Option<Order>, AppError> {
     let order = sqlx::query_as::<_, Order>(&format!(
         "SELECT {ORDER_COLUMNS} FROM orders
-          WHERE kind = 'takeout' AND pickup_number = $1 AND customer_phone = $2
+          WHERE kind = 'takeout' AND branch_id = $3
+            AND pickup_number = $1 AND customer_phone = $2
             AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo')
                                AT TIME ZONE 'Asia/Tokyo')
           ORDER BY id DESC LIMIT 1"
     ))
     .bind(pickup_number)
     .bind(phone)
+    .bind(branch_id)
     .fetch_optional(pool)
     .await?;
     Ok(order)
@@ -320,8 +341,13 @@ pub struct StaffOrderRow {
     /// How a takeout order is paid (RP-08): "pickup" or
     /// "komoju"; NULL for dine-in rows.
     pub payment_method: Option<String>,
+    /// Customer name (takeout rows), for the kitchen and
+    /// service cards.
+    pub customer_name: Option<String>,
     /// Lifecycle status.
     pub status: String,
+    /// Staff-set urgency flag (W7): "normal" or "urgent".
+    pub priority: String,
     /// Snapshot total, whole yen.
     pub total_yen: i64,
     /// When the order was placed.
@@ -337,22 +363,31 @@ const TODAY_WHERE: &str = "o.created_at >= date_trunc('day', now() AT TIME ZONE 
      AT TIME ZONE 'Asia/Tokyo' \
  AND ($1::TEXT IS NULL OR o.kind = $1) \
  AND (($2::TEXT IS NULL AND o.status <> 'awaiting_payment') OR o.status = $2) \
- AND ($3::BIGINT IS NULL OR o.table_session_id = $3)";
+ AND ($3::BIGINT IS NULL OR o.table_session_id = $3) \
+ AND ($7::TEXT IS NULL OR o.pickup_number ILIKE '%' || $7 || '%' \
+      OR o.customer_phone LIKE '%' || $7 \
+      OR ($7 ~ '^[0-9]+$' AND o.id = $7::BIGINT))";
 
 /// How many of today's orders match the floor filters
 /// (the pager's total).
 pub async fn count_today(
     pool: &PgPool,
+    branch_id: i64,
     kind: Option<&str>,
     status: Option<&str>,
     table_session_id: Option<i64>,
+    search: Option<&str>,
 ) -> Result<i64, AppError> {
     let count: i64 = sqlx::query_scalar(&format!(
-        "SELECT count(*) FROM orders o WHERE {TODAY_WHERE}"
+        "SELECT count(*) FROM orders o WHERE {TODAY_WHERE} AND o.branch_id = $4"
     ))
     .bind(kind)
     .bind(status)
     .bind(table_session_id)
+    .bind(branch_id)
+    .bind(None::<i64>)
+    .bind(None::<i64>)
+    .bind(search)
     .fetch_one(pool)
     .await?;
     Ok(count)
@@ -360,23 +395,26 @@ pub async fn count_today(
 
 /// One page of today's orders for the staff floor,
 /// newest first.
+#[allow(clippy::too_many_arguments)]
 pub async fn list_today_paged(
     pool: &PgPool,
+    branch_id: i64,
     kind: Option<&str>,
     status: Option<&str>,
     table_session_id: Option<i64>,
     limit: i64,
     offset: i64,
+    search: Option<&str>,
 ) -> Result<Vec<StaffOrderRow>, AppError> {
     let rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
         "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, o.payment_method, dt.label AS table_label, \
-         o.status, o.total_yen, o.created_at, \
+         o.status, o.priority, o.total_yen, o.created_at, o.customer_name, \
          o.entered_by_staff_id, s.display_name AS entered_by_name \
          FROM orders o \
          LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
          LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
          LEFT JOIN staff s ON s.id = o.entered_by_staff_id \
-         WHERE {TODAY_WHERE} \
+         WHERE {TODAY_WHERE} AND o.branch_id = $6 \
          ORDER BY o.id DESC LIMIT $4 OFFSET $5"
     ))
     .bind(kind)
@@ -384,6 +422,8 @@ pub async fn list_today_paged(
     .bind(table_session_id)
     .bind(limit)
     .bind(offset)
+    .bind(branch_id)
+    .bind(search)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -392,16 +432,21 @@ pub async fn list_today_paged(
 /// The (table session, label) pairs that have orders
 /// today — the floor's table-filter options, from ONE
 /// DISTINCT query instead of a second full list (D3).
-pub async fn list_today_table_options(pool: &PgPool) -> Result<Vec<(i64, String)>, AppError> {
+pub async fn list_today_table_options(
+    pool: &PgPool,
+    branch_id: i64,
+) -> Result<Vec<(i64, String)>, AppError> {
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT DISTINCT o.table_session_id, dt.label \
          FROM orders o \
          JOIN table_sessions ts ON ts.id = o.table_session_id \
          JOIN dining_tables dt ON dt.id = ts.table_id \
-         WHERE o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+         WHERE o.branch_id = $1
+           AND o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
              AT TIME ZONE 'Asia/Tokyo' \
          ORDER BY o.table_session_id DESC",
     )
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -479,15 +524,20 @@ pub async fn list_items_for_orders(
 /// newest first (the takeout regular's history: the status
 /// page recognises a returning phone by the number it
 /// ordered with - no account, by the phone-only rule).
-pub async fn list_today_by_phone(pool: &PgPool, phone: &str) -> Result<Vec<Order>, AppError> {
+pub async fn list_today_by_phone(
+    pool: &PgPool,
+    branch_id: i64,
+    phone: &str,
+) -> Result<Vec<Order>, AppError> {
     let orders = sqlx::query_as::<_, Order>(&format!(
         "SELECT {ORDER_COLUMNS} FROM orders \
-         WHERE kind = 'takeout' AND customer_phone = $1 \
+         WHERE kind = 'takeout' AND branch_id = $2 AND customer_phone = $1 \
          AND created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
              AT TIME ZONE 'Asia/Tokyo' \
          ORDER BY id DESC"
     ))
     .bind(phone)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(orders)
@@ -515,6 +565,7 @@ pub async fn set_status(
     status: &str,
     updated_by: Option<i64>,
 ) -> Result<bool, AppError> {
+    let mut tx = pool.begin().await?;
     let done = sqlx::query(
         "UPDATE orders SET status = $2, updated_by = $3 \
          WHERE id = $1 AND status = $4",
@@ -523,9 +574,43 @@ pub async fn set_status(
     .bind(status)
     .bind(updated_by)
     .bind(expected)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    Ok(done.rows_affected() == 1)
+    if done.rows_affected() != 1 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    // W7: the move and its history row commit together.
+    record_status_event_in_tx(&mut tx, id, Some(expected), status, updated_by).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Records one status transition in the caller's
+/// transaction (W7): the append-only history row for a
+/// move, with the branch read off the order itself. The
+/// status writers (set_status, the void paths, the
+/// capture/sweeper moves) call this so no transition can
+/// happen off the record.
+pub async fn record_status_event_in_tx(
+    conn: &mut sqlx::PgConnection,
+    order_id: i64,
+    from_status: Option<&str>,
+    to_status: &str,
+    staff_id: Option<i64>,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO order_status_events \
+             (order_id, branch_id, from_status, to_status, staff_id) \
+         SELECT id, branch_id, $2, $3, $4 FROM orders WHERE id = $1",
+    )
+    .bind(order_id)
+    .bind(from_status)
+    .bind(to_status)
+    .bind(staff_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// The same status write inside the caller's transaction,
@@ -567,7 +652,11 @@ pub async fn set_status_in_tx(
     .bind(expected)
     .execute(&mut *conn)
     .await?;
-    Ok(done.rows_affected() == 1)
+    if done.rows_affected() == 1 {
+        record_status_event_in_tx(conn, id, Some(expected), status, updated_by).await?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Persists the cancellation reason on an order inside the
@@ -583,4 +672,69 @@ pub async fn set_cancel_reason_in_tx(
         .execute(&mut *conn)
         .await?;
     Ok(())
+}
+
+/// The status history of MANY orders at once (W7): the
+/// board, KDS and service views derive preparation
+/// durations from these rows without a per-order query.
+pub async fn list_status_events_for_orders(
+    pool: &PgPool,
+    order_ids: &[i64],
+) -> Result<std::collections::HashMap<i64, Vec<OrderStatusEvent>>, AppError> {
+    let mut by_order: std::collections::HashMap<i64, Vec<OrderStatusEvent>> =
+        std::collections::HashMap::new();
+    if order_ids.is_empty() {
+        return Ok(by_order);
+    }
+    let events = sqlx::query_as::<_, OrderStatusEvent>(
+        "SELECT id, order_id, branch_id, from_status, to_status, staff_id, created_at \
+         FROM order_status_events WHERE order_id = ANY($1) ORDER BY order_id, created_at, id",
+    )
+    .bind(order_ids)
+    .fetch_all(pool)
+    .await?;
+    for event in events {
+        by_order.entry(event.order_id).or_default().push(event);
+    }
+    Ok(by_order)
+}
+
+/// Today's orders of one branch in the given statuses,
+/// for the live work screens (W7 KDS + service view):
+/// urgent first, then oldest first — waiting time is the
+/// priority on a live board.
+pub async fn list_floor_orders(
+    pool: &PgPool,
+    branch_id: i64,
+    statuses: &[&str],
+) -> Result<Vec<StaffOrderRow>, AppError> {
+    let rows = sqlx::query_as::<_, StaffOrderRow>(
+        "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, o.payment_method, \
+         dt.label AS table_label, o.status, o.priority, o.total_yen, o.created_at, \
+         o.customer_name, o.entered_by_staff_id, s.display_name AS entered_by_name \
+         FROM orders o \
+         LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
+         LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
+         LEFT JOIN staff s ON s.id = o.entered_by_staff_id \
+         WHERE o.branch_id = $1 AND o.status = ANY($2) \
+           AND o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+                 AT TIME ZONE 'Asia/Tokyo' \
+         ORDER BY (o.priority = 'urgent') DESC, o.created_at ASC, o.id ASC",
+    )
+    .bind(branch_id)
+    .bind(statuses)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Sets the staff urgency flag on one order (W7);
+/// returns whether the row exists.
+pub async fn set_priority(pool: &PgPool, id: i64, priority: &str) -> Result<bool, AppError> {
+    let done = sqlx::query("UPDATE orders SET priority = $2 WHERE id = $1")
+        .bind(id)
+        .bind(priority)
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected() == 1)
 }

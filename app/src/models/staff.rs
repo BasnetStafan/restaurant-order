@@ -20,6 +20,42 @@ pub const PERMISSION_SETTINGS: &str = "settings";
 /// (AirREGI programme, design section 4.3).
 pub const PERMISSION_REGISTER_ADMIN: &str = "register_admin";
 
+/// Permission key: billing screens — the bill list, the
+/// bill detail, starting a bill, recording a counter
+/// payment and reprinting a receipt (W2). The discount
+/// action keeps its own `order_update` gate and the
+/// money-out actions (unlock, void, refund) keep
+/// `register_admin`; this key opens the surface itself.
+pub const PERMISSION_BILLING: &str = "billing";
+/// Permission key: the orders board — the order list and
+/// its working actions (advance, cancel, reprint, staff
+/// calls, payment alerts). The board also opens to the
+/// `service` and `kitchen` keys (W2): the floor and the
+/// kitchen work from the same list until W7 gives them
+/// their own screens. Voiding and refunding from the
+/// board keep the `register_admin` gate.
+pub const PERMISSION_ORDERS: &str = "orders";
+/// Permission key: the kitchen surface (W2). Gates the
+/// orders board today; the W7 kitchen display gates on
+/// it alone.
+pub const PERMISSION_KITCHEN: &str = "kitchen";
+/// Permission key: the service (floor) surface (W2).
+/// Gates the orders board today; the W7 service view
+/// gates on it alone.
+pub const PERMISSION_SERVICE: &str = "service";
+/// Permission key: menu management — categories, items
+/// (including sold-out and image actions) and the option
+/// registry (W2).
+pub const PERMISSION_MENU: &str = "menu";
+/// Permission key: dining-table management and the QR
+/// sheet (W2).
+pub const PERMISSION_TABLES: &str = "tables";
+/// Permission key: shop content — the shop profile,
+/// notices and content pages (W2).
+pub const PERMISSION_CONTENT: &str = "content";
+/// Permission key: the sales report screens (W2).
+pub const PERMISSION_REPORTS: &str = "reports";
+
 /// Every grantable permission with its label for the
 /// account form and the account list, in display
 /// order. The EC admin model's catalogue shape: the
@@ -34,12 +70,128 @@ pub const PERMISSION_REGISTER_ADMIN: &str = "register_admin";
 /// account edit (CR-20).
 pub const ALL_PERMISSIONS: &[(&str, &str)] = &[
     (PERMISSION_ORDER_UPDATE, "Counter order entry"),
-    (PERMISSION_SETTINGS, "Settings & staff accounts"),
+    (PERMISSION_BILLING, "Billing"),
+    (PERMISSION_ORDERS, "Orders board"),
+    (PERMISSION_KITCHEN, "Kitchen display"),
+    (PERMISSION_SERVICE, "Service (floor)"),
+    (PERMISSION_MENU, "Menu management"),
+    (PERMISSION_TABLES, "Tables & QR"),
+    (PERMISSION_CONTENT, "Shop content"),
+    (PERMISSION_REPORTS, "Sales reports"),
     (
         PERMISSION_REGISTER_ADMIN,
         "Register closing, cash & refunds",
     ),
+    (PERMISSION_SETTINGS, "Settings & staff accounts"),
 ];
+
+/// Role key: the bootstrap / platform owner (W2).
+pub const ROLE_SUPER_ADMIN: &str = "super_admin";
+/// Role key: the restaurant's owner (W2).
+pub const ROLE_OWNER: &str = "owner";
+/// Role key: a manager scoped to their home branch (W2).
+pub const ROLE_BRANCH_MANAGER: &str = "branch_manager";
+/// Role key: full operations without staff management (W2).
+pub const ROLE_ADMINISTRATOR: &str = "administrator";
+/// Role key: register + billing (W2).
+pub const ROLE_CASHIER: &str = "cashier";
+/// Role key: kitchen only (W2).
+pub const ROLE_KITCHEN: &str = "kitchen";
+/// Role key: floor service (W2).
+pub const ROLE_SERVICE: &str = "service";
+
+/// Every permission key: the Super Administrator and
+/// Restaurant Owner bundles.
+const ALL_PERMISSION_KEYS: &[&str] = &[
+    PERMISSION_ORDER_UPDATE,
+    PERMISSION_SETTINGS,
+    PERMISSION_REGISTER_ADMIN,
+    PERMISSION_BILLING,
+    PERMISSION_ORDERS,
+    PERMISSION_KITCHEN,
+    PERMISSION_SERVICE,
+    PERMISSION_MENU,
+    PERMISSION_TABLES,
+    PERMISSION_CONTENT,
+    PERMISSION_REPORTS,
+];
+
+/// Every permission key except `settings`: the Branch
+/// Manager and Administrator bundles ("all but staff
+/// management" — at today's key granularity the settings
+/// key also carries printers and branches; see
+/// docs/workbooks/WORKBOOK_ROLES.md section 3).
+const ALL_BUT_SETTINGS_KEYS: &[&str] = &[
+    PERMISSION_ORDER_UPDATE,
+    PERMISSION_REGISTER_ADMIN,
+    PERMISSION_BILLING,
+    PERMISSION_ORDERS,
+    PERMISSION_KITCHEN,
+    PERMISSION_SERVICE,
+    PERMISSION_MENU,
+    PERMISSION_TABLES,
+    PERMISSION_CONTENT,
+    PERMISSION_REPORTS,
+];
+
+/// One named role (W2): a preset bundle of permission
+/// keys applied at account save. The stored grant set
+/// stays the source of truth for every request-time
+/// check — a role is how grants get assigned, never a
+/// second check path.
+pub struct RoleDef {
+    /// The stored role key (`staff.role`).
+    pub key: &'static str,
+    /// The label the account form and list show.
+    pub label: &'static str,
+    /// The permission keys a save with this role stores.
+    pub permissions: &'static [&'static str],
+}
+
+/// The named roles, in account-form display order.
+pub const ALL_ROLES: &[RoleDef] = &[
+    RoleDef {
+        key: ROLE_SUPER_ADMIN,
+        label: "Super Administrator",
+        permissions: ALL_PERMISSION_KEYS,
+    },
+    RoleDef {
+        key: ROLE_OWNER,
+        label: "Restaurant Owner",
+        permissions: ALL_PERMISSION_KEYS,
+    },
+    RoleDef {
+        key: ROLE_BRANCH_MANAGER,
+        label: "Branch Manager",
+        permissions: ALL_BUT_SETTINGS_KEYS,
+    },
+    RoleDef {
+        key: ROLE_ADMINISTRATOR,
+        label: "Administrator",
+        permissions: ALL_BUT_SETTINGS_KEYS,
+    },
+    RoleDef {
+        key: ROLE_CASHIER,
+        label: "Cashier",
+        permissions: &[PERMISSION_ORDER_UPDATE, PERMISSION_BILLING],
+    },
+    RoleDef {
+        key: ROLE_KITCHEN,
+        label: "Kitchen Staff",
+        permissions: &[PERMISSION_KITCHEN],
+    },
+    RoleDef {
+        key: ROLE_SERVICE,
+        label: "Service Staff",
+        permissions: &[PERMISSION_SERVICE, PERMISSION_ORDERS],
+    },
+];
+
+/// The role definition for a stored role key, if it is
+/// one of the catalogue's roles.
+pub fn role_def(key: &str) -> Option<&'static RoleDef> {
+    ALL_ROLES.iter().find(|role| role.key == key)
+}
 
 /// A staff account row, including the password hash. Only the
 /// repository and the auth service handle this shape; handlers
@@ -56,6 +208,17 @@ pub struct Staff {
     pub display_name: String,
     /// Disabled accounts resolve as signed out on every request.
     pub is_active: bool,
+    /// The branch this account works by default (W1):
+    /// the working branch a fresh sign-in starts in.
+    pub home_branch_id: i64,
+    /// The named role a save last applied (W2); None is
+    /// Custom — the grant set was ticked by hand.
+    pub role: Option<String>,
+    /// The account's stored admin-UI language (W3):
+    /// 'en' / 'ja', None for no stored preference (which
+    /// resolves to English). Validated in code on every
+    /// read and write (staff_text::Locale::parse).
+    pub lang: Option<String>,
     /// When the account last signed in successfully.
     pub last_login_at: Option<DateTime<Utc>>,
     /// Row creation time.
@@ -80,6 +243,12 @@ pub struct StaffSummary {
     /// Granted permission keys (the `ALL_PERMISSIONS`
     /// catalogue); empty means no grants — default deny.
     pub permissions: Vec<String>,
+    /// The branch this account works by default (W1):
+    /// the working branch a fresh sign-in starts in.
+    pub home_branch_id: i64,
+    /// The named role a save last applied (W2); None is
+    /// Custom.
+    pub role: Option<String>,
     /// When the account last signed in successfully.
     pub last_login_at: Option<DateTime<Utc>>,
     /// Row creation time.
@@ -103,6 +272,18 @@ impl StaffSummary {
             labels.join(", ")
         }
     }
+
+    /// The account's role label for the list: the
+    /// catalogue label, or "Custom" when no role is
+    /// stored (the grants were ticked by hand).
+    pub fn role_label(&self) -> String {
+        match &self.role {
+            Some(key) => role_def(key)
+                .map(|role| role.label.to_string())
+                .unwrap_or_else(|| key.clone()),
+            None => "Custom".to_string(),
+        }
+    }
 }
 
 /// A staff account without credential material: the identity
@@ -122,11 +303,31 @@ pub struct StaffIdentity {
     /// revocation is visible on the very next page load,
     /// exactly like the active flag.
     pub permissions: Vec<String>,
+    /// The branch this account works by default (W1):
+    /// the working branch a fresh sign-in starts in.
+    pub home_branch_id: i64,
+    /// The named role a save last applied (W2); None is
+    /// Custom. Read fresh with the identity, so the
+    /// Branch Manager branch restriction (workbook
+    /// section 4) follows role changes on the next
+    /// request like any grant change.
+    pub role: Option<String>,
+    /// The account's stored admin-UI language (W3), read
+    /// fresh with the identity like the role; the login
+    /// flow seeds the session's language from it.
+    pub lang: Option<String>,
 }
 
 impl StaffIdentity {
     /// Whether the account currently holds a permission.
     pub fn has_permission(&self, key: &str) -> bool {
         self.permissions.iter().any(|held| held == key)
+    }
+
+    /// Whether the account's stored role is Branch
+    /// Manager: their working branch is pinned to their
+    /// home branch (W2, workbook section 4).
+    pub fn is_branch_manager(&self) -> bool {
+        self.role.as_deref() == Some(ROLE_BRANCH_MANAGER)
     }
 }

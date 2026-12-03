@@ -24,18 +24,49 @@ use crate::services::cloudprnt_service::{self, AuthGate, FetchOutcome, PollInfo,
 /// failure-throttle lock, 401 (with the Basic challenge
 /// the printer retries against) when they are missing or
 /// wrong, and None when the request may proceed.
+/// The request's resolved printer context (W1): the
+/// branch its MAC belongs to and that branch's effective
+/// settings. A MAC no branch knows resolves to the
+/// default branch's settings, whose station matcher then
+/// refuses it — the pre-branch behaviour for an unknown
+/// MAC.
+struct ResolvedPrinters {
+    /// The resolved branch.
+    branch_id: i64,
+    /// The resolved branch's effective settings.
+    printers: crate::services::printer_settings::EffectivePrinters,
+}
+
 async fn gate(
     pool: &PgPool,
     headers: &HeaderMap,
     peer: SocketAddr,
     mac: Option<&str>,
-) -> (
-    Option<Response>,
-    crate::services::printer_settings::EffectivePrinters,
-) {
-    // One settings snapshot per request serves both the
-    // auth gate and the station routing below it.
-    let printers = crate::services::printer_settings::load_effective(pool).await;
+) -> (Option<Response>, ResolvedPrinters) {
+    // One settings snapshot per branch per request
+    // serves both the auth gate and the station routing
+    // below it. The branch is resolved by the request's
+    // MAC across every branch's stations.
+    let all = crate::services::printer_settings::load_all_effective(pool).await;
+    let resolved = mac.and_then(|presented| {
+        all.iter()
+            .find(|(_, printers)| printers.station_for_mac(presented).is_some())
+    });
+    let (branch_id, printers) = match resolved {
+        Some((branch_id, printers)) => (*branch_id, printers.clone()),
+        None => {
+            let (branch_id, printers) = all.first().cloned().unwrap_or((
+                1,
+                crate::services::printer_settings::EffectivePrinters::from_config(),
+            ));
+            (branch_id, printers)
+        }
+    };
+    let resolved_printers = ResolvedPrinters {
+        branch_id,
+        printers,
+    };
+    let printers = &resolved_printers.printers;
     let authorization = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
@@ -51,23 +82,46 @@ async fn gate(
     let source_ip =
         crate::staff_ip_guard::effective_ip(&peer, headers).map(|addr| addr.to_string());
     let mac_key = mac.unwrap_or("");
-    if printers.any_cloudprnt_auth_configured()
+    let any_configured = all
+        .iter()
+        .any(|(_, printers)| printers.any_cloudprnt_auth_configured());
+    if any_configured
         && let Some(ip) = &source_ip
         && crate::auth_throttle::cloudprnt_is_blocked(mac_key, ip)
     {
         tracing::warn!("cloudprnt authentication throttled for mac {mac_key} from {ip}");
         return (
             Some(StatusCode::TOO_MANY_REQUESTS.into_response()),
-            printers,
+            resolved_printers,
         );
     }
     // S3-05: the gate checks the pair of the station this
     // request's MAC maps to (the same MAC hint the
     // throttle keys on), so a station with its own pair
     // no longer answers to the other station's — or the
-    // shared — credential.
+    // shared — credential. W1: the MAC's own branch
+    // supplies the pair; a MAC no branch knows is checked
+    // against every branch's shared pair, and passes if
+    // any branch accepts it (station routing below still
+    // refuses the unknown MAC itself).
     let station = mac.and_then(|presented| printers.station_for_mac(presented));
-    let refusal = match cloudprnt_service::auth_gate(&printers, station, authorization).await {
+    let gate_result = if resolved.is_some() {
+        cloudprnt_service::auth_gate(printers, station, authorization).await
+    } else {
+        let mut result = if any_configured {
+            AuthGate::Rejected
+        } else {
+            AuthGate::Unconfigured
+        };
+        for (_, candidate) in &all {
+            if cloudprnt_service::auth_gate(candidate, None, authorization).await == AuthGate::Ok {
+                result = AuthGate::Ok;
+                break;
+            }
+        }
+        result
+    };
+    let refusal = match gate_result {
         AuthGate::Ok => {
             if let Some(ip) = &source_ip {
                 crate::auth_throttle::cloudprnt_record_success(mac_key, ip);
@@ -88,7 +142,7 @@ async fn gate(
             )
         }
     };
-    (refusal, printers)
+    (refusal, resolved_printers)
 }
 
 /// Resolves the station for a request's MAC address:
@@ -146,10 +200,11 @@ pub async fn poll(
                 .and_then(|field| field.as_str())
                 .map(str::to_string)
         });
-    let (refusal, printers) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
+    let (refusal, resolved) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
     if let Some(response) = refusal {
         return response;
     }
+    let printers = &resolved.printers;
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -175,7 +230,7 @@ pub async fn poll(
             .and_then(|field| field.as_str())
             .map(str::to_string),
     };
-    match cloudprnt_service::handle_poll(&pool, &printers, &info).await {
+    match cloudprnt_service::handle_poll(&pool, resolved.branch_id, printers, &info).await {
         Ok(PollOutcome::Forbidden) => StatusCode::FORBIDDEN.into_response(),
         Ok(PollOutcome::Answer {
             job_ready,
@@ -232,11 +287,12 @@ pub async fn job_fetch(
             .and_then(|value| value.to_str().ok())
             .map(str::to_string)
     });
-    let (refusal, printers) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
+    let (refusal, resolved) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
     if let Some(response) = refusal {
         return response;
     }
-    let Some(station) = cloudprnt_station(&printers, &headers, query.mac.as_deref()) else {
+    let printers = &resolved.printers;
+    let Some(station) = cloudprnt_station(printers, &headers, query.mac.as_deref()) else {
         return StatusCode::FORBIDDEN.into_response();
     };
     if let Some(requested) = query.media_type.as_deref()
@@ -247,7 +303,9 @@ pub async fn job_fetch(
     let Some(token) = request_token(&headers, query.token) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match cloudprnt_service::handle_fetch(&pool, &printers, station, &token).await {
+    match cloudprnt_service::handle_fetch(&pool, resolved.branch_id, printers, station, &token)
+        .await
+    {
         Ok(FetchOutcome::Bytes(bytes)) => (
             [(header::CONTENT_TYPE, cloudprnt_service::MEDIA_TYPE_STARPRNT)],
             bytes,
@@ -297,18 +355,20 @@ pub async fn job_confirm(
             .and_then(|value| value.to_str().ok())
             .map(str::to_string)
     });
-    let (refusal, printers) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
+    let (refusal, resolved) = gate(&pool, &headers, peer, mac_hint.as_deref()).await;
     if let Some(response) = refusal {
         return response;
     }
-    let Some(station) = cloudprnt_station(&printers, &headers, query.mac.as_deref()) else {
+    let printers = &resolved.printers;
+    let Some(station) = cloudprnt_station(printers, &headers, query.mac.as_deref()) else {
         return StatusCode::FORBIDDEN.into_response();
     };
     let (Some(token), Some(code)) = (request_token(&headers, query.token), query.code.as_deref())
     else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    match cloudprnt_service::handle_confirm(&pool, station, &token, code).await {
+    match cloudprnt_service::handle_confirm(&pool, resolved.branch_id, station, &token, code).await
+    {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => {
             tracing::error!("cloudprnt confirmation failed: {e}");

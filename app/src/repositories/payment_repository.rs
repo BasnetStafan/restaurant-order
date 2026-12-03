@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::ordering::Payment;
 
-const COLUMNS: &str = "id, table_session_id, order_id, method, amount_yen, tendered_yen, \
+const COLUMNS: &str = "id, branch_id, table_session_id, order_id, method, amount_yen, tendered_yen, \
     change_yen, komoju_session_id, komoju_payment_id, status, created_at, updated_at";
 
 /// Creates a pending KOMOJU payment; returns its ID (which is
@@ -18,9 +18,15 @@ pub async fn insert_pending_komoju(
     order_id: Option<i64>,
     amount_yen: i64,
 ) -> Result<i64, AppError> {
+    // The branch is derived from the owning row in SQL
+    // (W1): a payment can never disagree with its
+    // session or order about the branch.
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO payments (table_session_id, order_id, method, amount_yen, status)
-         VALUES ($1, $2, 'komoju', $3, 'pending') RETURNING id",
+        "INSERT INTO payments (table_session_id, order_id, method, amount_yen, status, branch_id)
+         SELECT $1, $2, 'komoju', $3, 'pending',
+                COALESCE((SELECT branch_id FROM table_sessions WHERE id = $1),
+                         (SELECT branch_id FROM orders WHERE id = $2))
+         RETURNING id",
     )
     .bind(table_session_id)
     .bind(order_id)
@@ -41,8 +47,11 @@ pub async fn insert_captured_counter(
     change_yen: Option<i64>,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO payments (table_session_id, method, amount_yen, tendered_yen, change_yen, status)
-         VALUES ($1, $2, $3, $4, $5, 'captured') RETURNING id",
+        "INSERT INTO payments (table_session_id, method, amount_yen, tendered_yen, \
+         change_yen, status, branch_id)
+         SELECT $1, $2, $3, $4, $5, 'captured',
+                (SELECT branch_id FROM table_sessions WHERE id = $1)
+         RETURNING id",
     )
     .bind(table_session_id)
     .bind(method)
@@ -278,8 +287,11 @@ pub async fn insert_captured_counter_for_order(
     change_yen: Option<i64>,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO payments (order_id, method, amount_yen, tendered_yen, change_yen, status)
-         VALUES ($1, $2, $3, $4, $5, 'captured') RETURNING id",
+        "INSERT INTO payments (order_id, method, amount_yen, tendered_yen, change_yen, \
+         status, branch_id)
+         SELECT $1, $2, $3, $4, $5, 'captured',
+                (SELECT branch_id FROM orders WHERE id = $1)
+         RETURNING id",
     )
     .bind(order_id)
     .bind(method)

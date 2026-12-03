@@ -25,8 +25,12 @@ GHOST="t1-ghost-$RUN@example.com"
 ADMIN_ID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL' ORDER BY id DESC LIMIT 1")
 
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
-can_reach() { # jar -> 0 when the orders board answers 200
-  [ "$(code -b "$1" $BASE/admin/orders)" = "200" ]
+can_reach() { # jar -> 0 when a login-only page answers 200
+  # W2: the probe is the audit page — the orders board is
+  # permission-gated now, and a no-permission fixture must
+  # still read as signed in here. Guests get a redirect,
+  # never a 200, so refusal checks keep their meaning.
+  [ "$(code -b "$1" $BASE/admin/audit)" = "200" ]
 }
 # One login attempt through the real form. Args: jar email pw
 login_try() {
@@ -67,7 +71,7 @@ echo "== S-03..S-05: failure shape, admin login, guest exclusion"
 login_try $JT "$GHOST" "WrongPass-9999"
 can_reach $JT && ng "S-03 wrong password refused" || ok "S-03 wrong password refused (no access)"
 admin_login $JA
-can_reach $JA && ok "S-04 bootstrap admin logs in, board answers 200" || ng "S-04 bootstrap admin logs in"
+can_reach $JA && ok "S-04 bootstrap admin logs in, audit answers 200" || ng "S-04 bootstrap admin logs in"
 [ "$(code -b $JG $BASE/admin/staff)" != "200" ] && ok "S-05 guest cannot open the staff list" || ng "S-05 guest cannot open the staff list"
 
 echo "== S-06..S-09: registration"
@@ -131,7 +135,7 @@ echo "== S-20/S-21: the settings gate on account management (RP-02)"
 if [ "$(code -b $JB $BASE/admin/staff)" = "403" ] && [ "$(code -b $JB $BASE/admin/staff/new)" = "403" ] && [ "$(code -b $JB $BASE/admin/staff/$BID/edit)" = "403" ]; then
   ok "S-20 account screens refuse a login without settings (403)"
 else ng "S-20 account screens refuse a login without settings"; fi
-curl -s -b $JB $BASE/admin/orders -o /tmp/t1_s_board.html
+curl -s -b $JB $BASE/admin/audit -o /tmp/t1_s_board.html
 C=$(csrf /tmp/t1_s_board.html)
 CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff \
   --data-urlencode "display_name=T1 Staff Rogue" --data-urlencode "email=t1-rogue-$RUN@example.com" \
@@ -145,6 +149,51 @@ CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff/$
 if [ "$CODE" = "403" ] && [ "$(db1 "SELECT display_name FROM staff WHERE id = $BID")" != "T1 Rogue Rename" ]; then
   ok "S-20 an edit POST without settings is refused and changes nothing"
 else ng "S-20 edit POST without settings (got $CODE)"; fi
+
+echo "== S-28..S-31: the role picker (W2)"
+curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_s_form.html
+if grep -q 'name="role"' /tmp/t1_s_form.html && grep -q 'Super Administrator' /tmp/t1_s_form.html \
+   && grep -q 'Custom (individual permissions)' /tmp/t1_s_form.html; then
+  ok "S-28 the account form offers the role picker"
+else ng "S-28 the account form offers the role picker"; fi
+EMAIL_D="t1-staff-d-$RUN@example.com"
+C=$(csrf /tmp/t1_s_form.html)
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  --data-urlencode "display_name=T1 Staff D" --data-urlencode "email=$EMAIL_D" \
+  --data-urlencode "$PWF=$FIXPW" --data-urlencode "role=cashier" --data-urlencode "$CTF=$C"
+DID=$(db1 "SELECT id FROM staff WHERE email = '$EMAIL_D' ORDER BY id DESC LIMIT 1")
+if [ "$(db1 "SELECT role FROM staff WHERE id = $DID")" = "cashier" ] \
+   && [ "$(db1 "SELECT permissions::text FROM staff WHERE id = $DID")" = "{order_update,billing}" ]; then
+  ok "S-29 choosing a role at register stores the role and its bundle"
+else ng "S-29 choosing a role at register stores the role and its bundle"; fi
+# An edit posting the ticked boxes (no role field, the
+# legacy shape) stores exactly them — including a W2
+# key, which the edit form must carry or lose (CR-20).
+curl -s -b $JA $BASE/admin/staff/$DID/edit -o /tmp/t1_s_form.html
+C=$(csrf /tmp/t1_s_form.html)
+T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_s_form.html | head -1 | sed 's/.*value="//;s/"$//')
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$DID \
+  --data-urlencode "display_name=T1 Staff D" --data-urlencode "email=$EMAIL_D" \
+  --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
+  --data-urlencode "perm_order_update=1" --data-urlencode "perm_billing=1" --data-urlencode "perm_reports=1" \
+  --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+if [ "$(db1 "SELECT permissions::text FROM staff WHERE id = $DID")" = "{order_update,billing,reports}" ]; then
+  ok "S-30 an edit stores the ticked set, new keys included (CR-20)"
+else ng "S-30 an edit stores the ticked set, new keys included (CR-20)"; fi
+# Choosing a role at edit replaces the set with the
+# bundle and records the role.
+curl -s -b $JA $BASE/admin/staff/$DID/edit -o /tmp/t1_s_form.html
+C=$(csrf /tmp/t1_s_form.html)
+T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_s_form.html | head -1 | sed 's/.*value="//;s/"$//')
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$DID \
+  --data-urlencode "display_name=T1 Staff D" --data-urlencode "email=$EMAIL_D" \
+  --data-urlencode "$PWF=" --data-urlencode "is_active=1" --data-urlencode "role=kitchen" \
+  --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+if [ "$(db1 "SELECT role FROM staff WHERE id = $DID")" = "kitchen" ] \
+   && [ "$(db1 "SELECT permissions::text FROM staff WHERE id = $DID")" = "{kitchen}" ]; then
+  ok "S-31 choosing a role at edit applies its bundle"
+else ng "S-31 choosing a role at edit applies its bundle"; fi
+staff_edit $JA "$DID" "T1 Staff D" "$EMAIL_D" "" 0 >/dev/null
 
 echo "== S-18/S-19: throttle shape (LAST: burns the failure budget)"
 staff_create $JA "T1 Staff C" "$EMAIL_C" "$FIXPW" >/dev/null

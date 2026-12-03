@@ -1,6 +1,7 @@
 //! Data models for restaurant-order, one module per domain type.
 
 pub mod audit;
+pub mod branch;
 pub mod cms;
 pub mod jst;
 pub mod menu;

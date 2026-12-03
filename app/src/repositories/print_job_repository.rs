@@ -8,25 +8,27 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::ordering::PrintJob;
 
-const COLUMNS: &str = "id, order_id, table_session_id, target, kind, status, attempts, \
+const COLUMNS: &str = "id, branch_id, order_id, table_session_id, target, kind, status, attempts, \
     last_error, printed_at, next_attempt_at, created_at, updated_at";
 
 /// Inserts one pending job inside the caller's transaction.
 pub async fn insert_in_tx(
     conn: &mut sqlx::PgConnection,
+    branch_id: i64,
     order_id: Option<i64>,
     table_session_id: Option<i64>,
     target: &str,
     kind: &str,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO print_jobs (order_id, table_session_id, target, kind) \
-         VALUES ($1, $2, $3, $4) RETURNING id",
+        "INSERT INTO print_jobs (branch_id, order_id, table_session_id, target, kind) \
+         VALUES ($5, $1, $2, $3, $4) RETURNING id",
     )
     .bind(order_id)
     .bind(table_session_id)
     .bind(target)
     .bind(kind)
+    .bind(branch_id)
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
@@ -60,11 +62,17 @@ pub async fn find_latest_receipt_for_session(
 }
 
 /// Failed jobs, newest first: the staff alert list.
-pub async fn list_failed(pool: &PgPool, limit: i64) -> Result<Vec<PrintJob>, AppError> {
+pub async fn list_failed(
+    pool: &PgPool,
+    branch_id: i64,
+    limit: i64,
+) -> Result<Vec<PrintJob>, AppError> {
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
-        "SELECT {COLUMNS} FROM print_jobs WHERE status = 'failed' ORDER BY id DESC LIMIT $1"
+        "SELECT {COLUMNS} FROM print_jobs \
+         WHERE branch_id = $2 AND status = 'failed' ORDER BY id DESC LIMIT $1"
     ))
     .bind(limit)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(jobs)
@@ -74,12 +82,18 @@ pub async fn list_failed(pool: &PgPool, limit: i64) -> Result<Vec<PrintJob>, App
 /// the staff board's visibility into paper that has not
 /// landed yet (Batch 3b, platform P3). Oldest first
 /// because a stuck job matters more than a fresh one.
-pub async fn list_in_flight(pool: &PgPool, limit: i64) -> Result<Vec<PrintJob>, AppError> {
+pub async fn list_in_flight(
+    pool: &PgPool,
+    branch_id: i64,
+    limit: i64,
+) -> Result<Vec<PrintJob>, AppError> {
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
-        "SELECT {COLUMNS} FROM print_jobs WHERE status IN ('pending', 'claimed') \
+        "SELECT {COLUMNS} FROM print_jobs \
+         WHERE branch_id = $2 AND status IN ('pending', 'claimed') \
          ORDER BY id ASC LIMIT $1"
     ))
     .bind(limit)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(jobs)
@@ -119,12 +133,18 @@ pub async fn list_for_order(pool: &PgPool, order_id: i64) -> Result<Vec<PrintJob
 /// Whether a due pending job exists for one target (the
 /// CloudPRNT poll's pre-check; the claim itself is the
 /// atomic step that follows).
-pub async fn exists_due_for_target(pool: &PgPool, target: &str) -> Result<bool, AppError> {
+pub async fn exists_due_for_target(
+    pool: &PgPool,
+    branch_id: i64,
+    target: &str,
+) -> Result<bool, AppError> {
     let found: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM print_jobs
-          WHERE target = $1 AND status = 'pending' AND next_attempt_at <= now())",
+          WHERE branch_id = $2 AND target = $1 AND status = 'pending' \
+            AND next_attempt_at <= now())",
     )
     .bind(target)
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     Ok(found)
@@ -135,13 +155,15 @@ pub async fn exists_due_for_target(pool: &PgPool, target: &str) -> Result<bool, 
 /// the printer and not yet confirmed.
 pub async fn find_claim_for_target(
     pool: &PgPool,
+    branch_id: i64,
     target: &str,
 ) -> Result<Option<(i64, String, i32)>, AppError> {
     let row: Option<(i64, Option<String>, i32)> = sqlx::query_as(
         "SELECT id, cloudprnt_token, attempts FROM print_jobs
-          WHERE target = $1 AND status = 'claimed' ORDER BY id LIMIT 1",
+          WHERE branch_id = $2 AND target = $1 AND status = 'claimed' ORDER BY id LIMIT 1",
     )
     .bind(target)
+    .bind(branch_id)
     .fetch_optional(pool)
     .await?;
     Ok(row.and_then(|(id, token, attempts)| token.map(|t| (id, t, attempts))))
@@ -161,6 +183,7 @@ pub async fn find_claim_for_target(
 /// writes all address the job by it.
 pub async fn claim_next_due(
     pool: &PgPool,
+    branch_id: i64,
     targets: &[String],
     token: &str,
 ) -> Result<Option<i64>, AppError> {
@@ -180,7 +203,7 @@ pub async fn claim_next_due(
     let claimed = sqlx::query_scalar(
         "WITH next AS (
              SELECT id, target FROM print_jobs
-              WHERE target = ANY($1) AND status = 'pending'
+              WHERE branch_id = $3 AND target = ANY($1) AND status = 'pending'
                 AND next_attempt_at <= now()
               ORDER BY id LIMIT 1
          )
@@ -191,12 +214,13 @@ pub async fn claim_next_due(
           WHERE j.id = next.id
             AND j.status = 'pending'
             AND NOT EXISTS (SELECT 1 FROM print_jobs AS c
-                             WHERE c.target = next.target
+                             WHERE c.branch_id = $3 AND c.target = next.target
                                AND c.status = 'claimed')
           RETURNING j.id",
     )
     .bind(targets)
     .bind(token)
+    .bind(branch_id)
     .fetch_optional(pool)
     .await;
     match claimed {
@@ -219,15 +243,18 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
 /// confirmation steps address a job by both.
 pub async fn find_claimed(
     pool: &PgPool,
+    branch_id: i64,
     target: &str,
     token: &str,
 ) -> Result<Option<PrintJob>, AppError> {
     let job = sqlx::query_as::<_, PrintJob>(&format!(
         "SELECT {COLUMNS} FROM print_jobs
-          WHERE target = $1 AND status = 'claimed' AND cloudprnt_token = $2"
+          WHERE branch_id = $3 AND target = $1 AND status = 'claimed' \
+            AND cloudprnt_token = $2"
     ))
     .bind(target)
     .bind(token)
+    .bind(branch_id)
     .fetch_optional(pool)
     .await?;
     Ok(job)

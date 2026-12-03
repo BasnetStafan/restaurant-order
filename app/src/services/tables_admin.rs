@@ -99,20 +99,22 @@ fn duplicate_label_error() -> AppError {
 /// Creates one table with a fresh token.
 pub async fn create_table(
     pool: &PgPool,
+    branch_id: i64,
     form: &TableForm,
     staff_id: i64,
 ) -> Result<CreatedTable, AppError> {
     let label = validate_label(&form.label)?;
     let raw_token = generate_token();
-    let id = table_repository::insert_table(pool, &label, &token_hash(&raw_token), staff_id)
-        .await
-        .map_err(|e| {
-            if is_unique_violation(&e) {
-                duplicate_label_error()
-            } else {
-                e
-            }
-        })?;
+    let id =
+        table_repository::insert_table(pool, branch_id, &label, &token_hash(&raw_token), staff_id)
+            .await
+            .map_err(|e| {
+                if is_unique_violation(&e) {
+                    duplicate_label_error()
+                } else {
+                    e
+                }
+            })?;
     Ok(CreatedTable {
         id,
         order_url: order_url(&raw_token),
@@ -122,17 +124,20 @@ pub async fn create_table(
 /// Renames one table.
 pub async fn rename_table(
     pool: &PgPool,
+    branch_id: i64,
     id: i64,
     form: &LabelForm,
     staff_id: i64,
     expected: Option<i64>,
 ) -> Result<(), AppError> {
-    if table_repository::find_table(pool, id).await?.is_none() {
-        return Err(AppError::NotFound);
+    // A table of another branch reads as absent (W1).
+    match table_repository::find_table(pool, id).await? {
+        Some(table) if table.branch_id == branch_id => {}
+        _ => return Err(AppError::NotFound),
     }
     let label = validate_label(&form.label)?;
     let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
-    let rows = table_repository::update_label(pool, id, &label, staff_id, stamp)
+    let rows = table_repository::update_label(pool, branch_id, id, &label, staff_id, stamp)
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {
@@ -154,11 +159,18 @@ pub async fn rename_table(
 /// open session, its orders and its bill are untouched, and
 /// a scan of the new QR rejoins the same sitting. Returns
 /// the one-time ordering URL for the new token.
-pub async fn regenerate_token(pool: &PgPool, id: i64, staff_id: i64) -> Result<String, AppError> {
-    if table_repository::find_table(pool, id).await?.is_none() {
-        return Err(AppError::NotFound);
+pub async fn regenerate_token(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+    staff_id: i64,
+) -> Result<String, AppError> {
+    match table_repository::find_table(pool, id).await? {
+        Some(table) if table.branch_id == branch_id => {}
+        _ => return Err(AppError::NotFound),
     }
     let raw_token = generate_token();
-    table_repository::update_token_hash(pool, id, &token_hash(&raw_token), staff_id).await?;
+    table_repository::update_token_hash(pool, branch_id, id, &token_hash(&raw_token), staff_id)
+        .await?;
     Ok(order_url(&raw_token))
 }

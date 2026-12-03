@@ -15,6 +15,8 @@ pub struct Refund {
     pub id: i64,
     /// The payment the money goes back through.
     pub payment_id: i64,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// Takeout owner, when the payment's owner is an order.
     pub order_id: Option<i64>,
     /// Dine-in owner, when the payment's owner is a session.
@@ -48,7 +50,7 @@ pub struct RefundItem {
     pub amount_yen: i64,
 }
 
-const REFUND_COLUMNS: &str = "id, payment_id, order_id, table_session_id, kind, amount_yen, \
+const REFUND_COLUMNS: &str = "id, branch_id, payment_id, order_id, table_session_id, kind, amount_yen, \
     reason, business_date, staff_id, created_at";
 
 /// Inserts one refund row inside the caller's transaction.
@@ -64,9 +66,14 @@ pub async fn insert_refund_in_tx(
     business_date: NaiveDate,
     staff_id: i64,
 ) -> Result<i64, AppError> {
+    // The branch is derived from the payment in SQL
+    // (W1): a refund can never disagree with the
+    // payment it returns money through.
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO refunds (payment_id, order_id, table_session_id, kind, amount_yen, \
-         reason, business_date, staff_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+         reason, business_date, staff_id, branch_id) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, \
+                (SELECT branch_id FROM payments WHERE id = $1) RETURNING id",
     )
     .bind(payment_id)
     .bind(order_id)
@@ -218,12 +225,17 @@ pub async fn list_for_session(pool: &PgPool, session_id: i64) -> Result<Vec<Refu
 /// Whether a business date already has a Z-close row
 /// (migration 20261114000028's register_closings): a closed
 /// date takes no refunds (design sections 4.2/5.5).
-pub async fn date_is_closed(pool: &PgPool, business_date: NaiveDate) -> Result<bool, AppError> {
+pub async fn date_is_closed(
+    pool: &PgPool,
+    branch_id: i64,
+    business_date: NaiveDate,
+) -> Result<bool, AppError> {
     let closed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM register_closings \
-         WHERE business_date = $1 AND kind = 'close')",
+         WHERE branch_id = $2 AND business_date = $1 AND kind = 'close')",
     )
     .bind(business_date)
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     Ok(closed)
@@ -232,13 +244,15 @@ pub async fn date_is_closed(pool: &PgPool, business_date: NaiveDate) -> Result<b
 /// The closed-date check inside a transaction.
 pub async fn date_is_closed_in_tx(
     conn: &mut sqlx::PgConnection,
+    branch_id: i64,
     business_date: NaiveDate,
 ) -> Result<bool, AppError> {
     let closed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM register_closings \
-         WHERE business_date = $1 AND kind = 'close')",
+         WHERE branch_id = $2 AND business_date = $1 AND kind = 'close')",
     )
     .bind(business_date)
+    .bind(branch_id)
     .fetch_one(&mut *conn)
     .await?;
     Ok(closed)
@@ -254,8 +268,9 @@ pub async fn insert_refund_print_job_in_tx(
     refund_id: i64,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO print_jobs (order_id, table_session_id, target, kind, refund_id) \
-         VALUES ($1, $2, 'counter', 'refund', $3) RETURNING id",
+        "INSERT INTO print_jobs (branch_id, order_id, table_session_id, target, kind, refund_id) \
+         SELECT (SELECT branch_id FROM refunds WHERE id = $3), $1, $2, 'counter', 'refund', $3 \
+         RETURNING id",
     )
     .bind(order_id)
     .bind(table_session_id)
@@ -284,6 +299,24 @@ pub async fn mark_order_voided_in_tx(
     move_status: bool,
 ) -> Result<(), AppError> {
     if move_status {
+        // W7: record the transition from the status the
+        // row still carries, before the update overwrites
+        // it — the void joins the order's status history.
+        let current: Option<String> = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten();
+        if let Some(from) = current {
+            crate::repositories::order_repository::record_status_event_in_tx(
+                conn,
+                order_id,
+                Some(&from),
+                "voided",
+                Some(staff_id),
+            )
+            .await?;
+        }
         sqlx::query(
             "UPDATE orders SET voided_at = now(), voided_by = $2, status = 'voided' WHERE id = $1",
         )
@@ -323,6 +356,19 @@ pub async fn void_session_orders_in_tx(
     session_id: i64,
     staff_id: i64,
 ) -> Result<(), AppError> {
+    // W7: one history row per order about to be voided,
+    // read from the rows' current statuses before the
+    // bulk update below overwrites them.
+    sqlx::query(
+        "INSERT INTO order_status_events \
+             (order_id, branch_id, from_status, to_status, staff_id) \
+         SELECT id, branch_id, status, 'voided', $2 FROM orders \
+         WHERE table_session_id = $1 AND status NOT IN ('cancelled', 'voided')",
+    )
+    .bind(session_id)
+    .bind(staff_id)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query(
         "UPDATE orders SET status = 'voided', voided_at = now(), voided_by = $2 \
          WHERE table_session_id = $1 AND status NOT IN ('cancelled', 'voided')",

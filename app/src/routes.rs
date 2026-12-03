@@ -148,6 +148,7 @@ pub fn create_router(
         .route("/admin", get(staff::auth::entry).post(staff::auth::login))
         .route("/admin/audit", get(staff::audit::list))
         .route("/admin/logout", post(staff::auth::logout))
+        .route("/admin/lang", post(staff::auth::set_lang))
         .route(
             "/admin/categories",
             get(staff::categories::list).post(staff::categories::create),
@@ -159,16 +160,43 @@ pub fn create_router(
         )
         .route("/admin/categories/{id}", post(staff::categories::update))
         .route(
+            "/admin/categories/export",
+            get(staff::menu_bulk::export_categories),
+        )
+        .route(
             "/admin/items",
             get(staff::items::list).post(staff::items::create),
         )
         .route("/admin/items/new", get(staff::items::new_page))
+        .route("/admin/items/bulk", get(staff::menu_bulk::bulk_page))
+        .route(
+            "/admin/items/bulk/preview",
+            post(staff::menu_bulk::bulk_preview),
+        )
+        .route(
+            "/admin/items/bulk/apply",
+            post(staff::menu_bulk::bulk_apply),
+        )
+        .route("/admin/items/export", get(staff::menu_bulk::export_items))
+        .route(
+            "/admin/items/import",
+            get(staff::menu_bulk::import_page).post(staff::menu_bulk::import_upload),
+        )
+        .route(
+            "/admin/items/import/{id}",
+            get(staff::menu_bulk::import_preview),
+        )
+        .route(
+            "/admin/items/import/{id}/apply",
+            post(staff::menu_bulk::import_apply),
+        )
         .route("/admin/items/{id}/edit", get(staff::items::edit_page))
         .route("/admin/items/{id}", post(staff::items::update))
         .route(
             "/admin/items/{id}/sold-out",
             post(staff::items::toggle_sold_out),
         )
+        .route("/admin/items/{id}/stock", post(staff::items::adjust_stock))
         .route(
             "/admin/items/{id}/image",
             post(staff::items::upload_image)
@@ -190,6 +218,10 @@ pub fn create_router(
         .route(
             "/admin/items/{id}/options/{gid}/order",
             post(staff::options::set_order),
+        )
+        .route(
+            "/admin/items/{id}/options/{gid}/required",
+            post(staff::options::set_required),
         )
         .route(
             "/admin/options",
@@ -278,6 +310,12 @@ pub fn create_router(
             "/admin/calls/{id}/resolve",
             post(staff::orders::resolve_call),
         )
+        .route("/admin/kitchen", get(staff::kitchen::board))
+        .route("/admin/service", get(staff::service::view))
+        .route(
+            "/admin/orders/{id}/priority",
+            post(staff::orders::set_priority),
+        )
         .route("/admin/orders/{id}/advance", post(staff::orders::advance))
         .route("/admin/orders/{id}/cancel", post(staff::orders::cancel))
         .route("/admin/orders/{id}/void", post(staff::orders::void_order))
@@ -336,6 +374,7 @@ pub fn create_router(
             post(staff::register::closing_print),
         )
         .route("/admin/reports", get(staff::reports::day))
+        .route("/admin/dashboard", get(staff::dashboard::analytics))
         .route("/admin/reports/items", get(staff::reports::items))
         .route("/admin/reports/categories", get(staff::reports::categories))
         .route("/admin/reports/range", get(staff::reports::range))
@@ -384,12 +423,33 @@ pub fn create_router(
             post(staff::content::page_delete),
         )
         .route(
+            "/admin/account/password",
+            get(staff::account::password_page).post(staff::account::password_change),
+        )
+        .route(
             "/admin/staff",
             get(staff::accounts::list).post(staff::accounts::create),
         )
+        .route("/admin/staff/sessions", get(staff::accounts::sessions_page))
+        .route(
+            "/admin/staff/sessions/revoke",
+            post(staff::accounts::sessions_revoke),
+        )
         .route("/admin/staff/new", get(staff::accounts::new_page))
         .route("/admin/staff/{id}/edit", get(staff::accounts::edit_page))
-        .route("/admin/staff/{id}", post(staff::accounts::update));
+        .route("/admin/staff/{id}", post(staff::accounts::update))
+        .route(
+            "/admin/branches",
+            get(staff::branches::list_page).post(staff::branches::create_branch),
+        )
+        .route("/admin/branches/new", get(staff::branches::new_page))
+        .route("/admin/branches/{id}/edit", get(staff::branches::edit_page))
+        .route("/admin/branches/{id}", post(staff::branches::update_branch))
+        .route(
+            "/admin/branches/{id}/active",
+            post(staff::branches::set_active),
+        )
+        .route("/admin/branch", post(staff::branches::switch_branch));
     let staff_router = page_stack(
         staff_routes.layer(axum::middleware::from_fn_with_state(
             pool.clone(),

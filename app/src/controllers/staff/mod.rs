@@ -1,15 +1,19 @@
 //! Staff-surface controllers (English back office): sign-in,
 //! the dashboard, and the master-data screens.
 
+pub mod account;
 pub mod accounts;
 pub mod audit;
 pub mod auth;
 pub mod billing;
+pub mod branches;
 pub mod categories;
 pub mod content;
 pub mod counter_entry;
 pub mod dashboard;
 pub mod items;
+pub mod kitchen;
+pub mod menu_bulk;
 pub mod options;
 pub mod orders;
 pub mod printers;
@@ -166,3 +170,4 @@ fn error_response(status: StatusCode, heading: &str, message: &str) -> Response 
 }
 pub mod register;
 pub mod reports;
+pub mod service;

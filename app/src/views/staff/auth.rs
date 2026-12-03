@@ -9,6 +9,9 @@ use askama::Template;
 pub struct LoginTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the login page
+    /// stands alone, so it carries the catalogue itself.
+    pub text: crate::staff_text::StaffText,
     /// The failure notice to show, when the last attempt failed
     /// or was throttled. The wording comes from messages.rs via
     /// the controller; the query string only names the case.

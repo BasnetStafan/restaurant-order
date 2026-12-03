@@ -49,20 +49,36 @@ pub struct TableFlashView {
 pub struct TableQrTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link.
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link.
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// The table's label.
     pub label: String,
     /// The full ordering URL.
     pub url: String,
     /// The QR code for the URL, as an SVG document.
     pub qr_svg: String,
+    /// The branch name shown beside the table label
+    /// (W1): set only when the shop has more than one
+    /// branch, empty otherwise so a one-branch shop's
+    /// sheet is unchanged.
+    pub branch_name: String,
 }
 
 /// The dining-table page: create form, the one-time token URL
@@ -72,14 +88,25 @@ pub struct TableQrTemplate {
 pub struct TableListTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// The one-time ordering URL block, shown after a
     /// creation or regeneration while its flash lives
     /// (peeked, not taken — opening the QR sheet is what

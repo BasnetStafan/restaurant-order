@@ -178,7 +178,7 @@ PYEOF
 # The tables list is paginated (RP-17): the fresh table sits
 # on whichever page its label sorts to, so the ticket fetch
 # must ask for that page (20 per page, staff_per_page).
-TBLPAGE=$(db1 "SELECT ((rank - 1) / 20) + 1 FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY label, id) AS rank FROM dining_tables) r WHERE id = $TID2")
+TBLPAGE=$(db1 "SELECT ((rank - 1) / 20) + 1 FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY label, id) AS rank FROM dining_tables WHERE branch_id = 1) r WHERE id = $TID2")
 tbl_ticket() { # the ticket inside this table's rename form
   curl -s -b "$1" "$BASE/admin/tables?page=$TBLPAGE" -o /tmp/t1_lk_tables.html
   python3 /tmp/tbl_ticket.py "$TID2"

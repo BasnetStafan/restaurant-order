@@ -36,6 +36,7 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
     let mut conn = pool.acquire().await?;
     print_job_repository::insert_in_tx(
         &mut conn,
+        original.branch_id,
         original.order_id,
         original.table_session_id,
         &original.target,
@@ -65,11 +66,20 @@ pub fn cancellation_targets(jobs: &[PrintJob]) -> Vec<String> {
 /// the kitchen's only notice of the cancellation.
 pub async fn queue_cancellation_tickets_in_tx(
     conn: &mut sqlx::PgConnection,
+    branch_id: i64,
     order_id: i64,
     targets: &[String],
 ) -> Result<(), AppError> {
     for target in targets {
-        print_job_repository::insert_in_tx(conn, Some(order_id), None, target, "kitchen").await?;
+        print_job_repository::insert_in_tx(
+            conn,
+            branch_id,
+            Some(order_id),
+            None,
+            target,
+            "kitchen",
+        )
+        .await?;
     }
     Ok(())
 }
@@ -77,8 +87,14 @@ pub async fn queue_cancellation_tickets_in_tx(
 pub async fn queue_cancellation_tickets(pool: &PgPool, order_id: i64) -> Result<(), AppError> {
     let jobs = print_job_repository::list_for_order(pool, order_id).await?;
     let targets = cancellation_targets(&jobs);
+    // The order's branch comes from its own jobs (they
+    // all carry it); an order without jobs has nothing
+    // to cancel-print anyway.
+    let Some(branch_id) = jobs.first().map(|job| job.branch_id) else {
+        return Ok(());
+    };
     let mut conn = pool.acquire().await?;
-    queue_cancellation_tickets_in_tx(&mut conn, order_id, &targets).await
+    queue_cancellation_tickets_in_tx(&mut conn, branch_id, order_id, &targets).await
 }
 
 // ---------------------------------------------------------------------
@@ -163,7 +179,8 @@ pub(crate) async fn render_job_bytes(
                 .ok_or("order not found")?;
             let place = place_label(pool, &order.order).await;
             let time = crate::views::jst_text(order.order.created_at);
-            let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
+            let shop_name =
+                crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
             // The target station's configured format
             // picks the command set; the ticket layout
             // is shared (see escpos::TicketBuilder).
@@ -229,18 +246,40 @@ async fn send_to_printer(host: &str, port: u16, bytes: &[u8]) -> Result<(), Stri
 
 /// Works one due job if there is one; returns whether it did.
 pub async fn process_next(pool: &WorkerPool) -> Result<bool, AppError> {
-    // Settings resolve at job time: the page's values
-    // over the config file, loaded fresh for every job,
-    // so a save on the printer setup page routes the
-    // very next job.
-    let printers = crate::services::printer_settings::load_effective(pool).await;
-    // The worker pushes only to stations on the TCP
-    // channel; CloudPRNT stations pull their own jobs.
-    let tcp_targets: Vec<String> = ["kitchen", "counter"]
-        .into_iter()
-        .filter(|target| printers.station(target).channel == crate::config::PrinterChannel::Tcp)
-        .map(str::to_string)
-        .collect();
+    // Settings resolve at job time, per branch (W1):
+    // the page's values over the config file, loaded
+    // fresh for every job, so a save on the printer
+    // setup page routes the very next job. Each branch
+    // has its own stations, so the worker walks the
+    // branches and works the first due job it can claim
+    // — one job per pass, as before branches.
+    for branch in crate::repositories::branch_repository::list_branches(pool).await? {
+        let printers = crate::services::printer_settings::load_effective(pool, branch.id).await;
+        // The worker pushes only to stations on the TCP
+        // channel; CloudPRNT stations pull their own jobs.
+        let tcp_targets: Vec<String> = ["kitchen", "counter"]
+            .into_iter()
+            .filter(|target| printers.station(target).channel == crate::config::PrinterChannel::Tcp)
+            .map(str::to_string)
+            .collect();
+        if tcp_targets.is_empty() {
+            continue;
+        }
+        if process_next_for_branch(pool, branch.id, &printers, &tcp_targets).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Works one due job of one branch if there is one;
+/// returns whether it did.
+async fn process_next_for_branch(
+    pool: &WorkerPool,
+    branch_id: i64,
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    tcp_targets: &[String],
+) -> Result<bool, AppError> {
     // Claim before sending (CR-10): the job leaves
     // `pending` under a fresh claim token first, and the
     // settlement writes below are conditioned on that
@@ -250,7 +289,8 @@ pub async fn process_next(pool: &WorkerPool) -> Result<bool, AppError> {
     // a stale snapshot, and a station flipped to TCP
     // never has a claimed job pushed twice.
     let token = crate::session::generate_token();
-    let Some(job_id) = print_job_repository::claim_next_due(pool, &tcp_targets, &token).await?
+    let Some(job_id) =
+        print_job_repository::claim_next_due(pool, branch_id, tcp_targets, &token).await?
     else {
         return Ok(false);
     };
@@ -259,7 +299,7 @@ pub async fn process_next(pool: &WorkerPool) -> Result<bool, AppError> {
     };
     let station = printers.station(&job.target);
     let (host, port) = (station.host.clone(), station.port);
-    let outcome = match render_job_bytes(pool, &printers, &job).await {
+    let outcome = match render_job_bytes(pool, printers, &job).await {
         Ok(bytes) => send_to_printer(&host, port, &bytes).await,
         Err(message) => Err(message),
     };

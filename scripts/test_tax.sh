@@ -123,6 +123,8 @@ if grep -q "内消費税" /tmp/t1_tx_item10.html && grep -q "￥0" /tmp/t1_tx_it
 else ng "TX-04 item page figure"; fi
 
 echo "== TX-07: StarPRNT receipt bytes (format switched on the setup page)"
+# The strip below keeps tables+billing (W2): TX-07's own basket
+# and billing steps run as this account after the format switch.
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
 [ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
@@ -132,7 +134,8 @@ GT=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tx_form.html | head -1 |
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID \
   --data-urlencode "display_name=$(db1 "SELECT display_name FROM staff WHERE id = $AID")" \
   --data-urlencode "email=$ADMIN_EMAIL" --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
-  --data-urlencode "perm_settings=1" --data-urlencode "form_ticket=$GT" --data-urlencode "$CTF=$C"
+  --data-urlencode "perm_settings=1" --data-urlencode "perm_tables=1" --data-urlencode "perm_billing=1" \
+  --data-urlencode "form_ticket=$GT" --data-urlencode "$CTF=$C"
 curl -s -b $JA $BASE/admin/printers -o /tmp/t1_tx_form.html
 C=$(csrf /tmp/t1_tx_form.html)
 PT=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tx_form.html | head -1 | sed 's/.*value="//;s/"$//')

@@ -65,6 +65,8 @@ pub async fn bootstrap_staff(pool: &PgPool) -> Result<(), AppError> {
         &CONFIG.staff_display_name(),
         None,
         &permissions,
+        1,
+        Some(crate::models::staff::ROLE_SUPER_ADMIN),
     )
     .await?;
     tracing::info!(staff_id = id, "bootstrap staff account created");
@@ -110,6 +112,9 @@ pub async fn authenticate(
         email: staff.email,
         display_name: staff.display_name,
         is_active: staff.is_active,
+        home_branch_id: staff.home_branch_id,
+        role: staff.role.clone(),
+        lang: staff.lang.clone(),
         permissions,
     })
 }
@@ -128,4 +133,17 @@ pub async fn has_permission(
     permission: &str,
 ) -> Result<bool, AppError> {
     staff_repository::has_permission(pool, staff_id, permission).await
+}
+
+/// Whether an account currently holds ANY of the given
+/// permissions, for the multi-key gates (W2: the orders
+/// board, which the orders, service and kitchen keys all
+/// open). Same service boundary and freshness contract
+/// as [`has_permission`].
+pub async fn has_any_permission(
+    pool: &PgPool,
+    staff_id: i64,
+    permissions: &[&str],
+) -> Result<bool, AppError> {
+    staff_repository::has_any_permission(pool, staff_id, permissions).await
 }

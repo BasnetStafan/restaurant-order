@@ -42,6 +42,7 @@
       {% for e in errors %}{% if e.field == "business_day_start" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
+  <p class="admin-note">Branches: this profile belongs to the branch you are working in. Manage the shop's branches on the <a href="/admin/branches">Branches</a> page.</p>
   <div class="admin-form-actions">
     <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
     <button type="submit" class="primary-button">Save</button>

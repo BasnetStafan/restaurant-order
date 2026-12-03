@@ -1,0 +1,183 @@
+#!/bin/bash
+# Admin i18n framework verification (workbook:
+# docs/workbooks/WORKBOOK_I18N.md, checks I18N-01..I18N-11).
+#
+# Proves the W3 machinery end to end: the catalogue-driven
+# shell, the EN/JA switcher, session persistence, the
+# stored per-account preference across logout/login, the
+# bogus-value fallback, and the customer surface's
+# independence. I18N-09 (missing-key fallback) is pinned
+# by unit tests in app/src/staff_text.rs; I18N-11 is the
+# phone-width screenshot pass (scripts/i18n_shots.py),
+# whose overflow verdicts this suite asserts when the
+# Playwright venv is present.
+#
+# The bootstrap account's stored preference is restored
+# to its pre-suite value at the end. All logins here are
+# successful ones, so the login throttle is not burned.
+BASE=http://127.0.0.1:3200
+. "$(dirname "$0")/lib.sh"
+
+restart_app >/dev/null 2>&1
+
+J=/tmp/t1_i18n_admin.txt
+ORIG_LANG=$(db1 "SELECT COALESCE(lang, '') FROM staff WHERE email = '$ADMIN_EMAIL'")
+# I18N-01's premise is a fresh account: clear any stored
+# preference first (the pre-suite value is restored at
+# the end of the run).
+db "UPDATE staff SET lang = NULL WHERE email = '$ADMIN_EMAIL'" >/dev/null
+
+has() { grep -q "$1" "$2"; }
+
+# POSTs the language switch for a jar, from a referrer page.
+lang_post() { # jar lang referrer-path
+  curl -s -b "$1" "$BASE$3" -o /tmp/t1_i18n_page.html
+  local C=$(csrf /tmp/t1_i18n_page.html)
+  curl -s -b "$1" -c "$1" -o /dev/null -w '%{http_code}' -X POST $BASE/admin/lang \
+    -H "Referer: $BASE$3" \
+    --data-urlencode "lang=$2" --data-urlencode "$CTF=$C"
+}
+
+admin_get() { # jar path outfile
+  curl -s -b "$1" "$BASE$2" -o "$3"
+}
+
+echo "== I18N-01 fresh login renders the English shell =="
+admin_login $J
+admin_get $J /admin /tmp/t1_i18n_home.html
+if has 'lang="en"' /tmp/t1_i18n_home.html && has '>Dashboard<' /tmp/t1_i18n_home.html \
+   && has 'Log out' /tmp/t1_i18n_home.html && has 'Order entry (tables)' /tmp/t1_i18n_home.html; then
+  ok "I18N-01 EN shell by default"
+else
+  ng "I18N-01 EN shell by default"
+fi
+
+echo "== I18N-02 the switcher flips the shell to Japanese =="
+CODE=$(lang_post $J ja /admin)
+admin_get $J /admin /tmp/t1_i18n_home.html
+if [ "$CODE" = "303" ] && has 'lang="ja"' /tmp/t1_i18n_home.html \
+   && has 'ダッシュボード' /tmp/t1_i18n_home.html && has 'ログアウト' /tmp/t1_i18n_home.html \
+   && has 'ホーム' /tmp/t1_i18n_home.html && has '注文入力（テーブル）' /tmp/t1_i18n_home.html \
+   && grep -Eq '[0-9]{4}年[0-9]+月[0-9]+日' /tmp/t1_i18n_home.html; then
+  ok "I18N-02 JA shell after the switch (incl. JA date)"
+else
+  ng "I18N-02 JA shell after the switch (code=$CODE)"
+fi
+
+echo "== I18N-03 Japanese persists across admin pages (chrome) =="
+admin_get $J /admin/items /tmp/t1_i18n_items.html
+if has 'lang="ja"' /tmp/t1_i18n_items.html && has 'カテゴリー' /tmp/t1_i18n_items.html \
+   && has '店舗情報' /tmp/t1_i18n_items.html; then
+  ok "I18N-03 JA chrome on a non-pilot page"
+else
+  ng "I18N-03 JA chrome on a non-pilot page"
+fi
+
+echo "== I18N-04 the switcher flips back to English =="
+lang_post $J en /admin >/dev/null
+admin_get $J /admin /tmp/t1_i18n_home.html
+if has 'lang="en"' /tmp/t1_i18n_home.html && has '>Dashboard<' /tmp/t1_i18n_home.html; then
+  ok "I18N-04 back to EN"
+else
+  ng "I18N-04 back to EN"
+fi
+
+echo "== I18N-05 a bogus language falls back to English =="
+CODE=$(lang_post $J fr /admin)
+admin_get $J /admin /tmp/t1_i18n_home.html
+DBLANG=$(db1 "SELECT COALESCE(lang, '') FROM staff WHERE email = '$ADMIN_EMAIL'")
+if [ "$CODE" = "303" ] && has 'lang="en"' /tmp/t1_i18n_home.html && [ "$DBLANG" != "fr" ]; then
+  ok "I18N-05 bogus value -> EN, nothing bogus stored"
+else
+  ng "I18N-05 bogus value (code=$CODE db=$DBLANG)"
+fi
+
+echo "== I18N-06 the preference survives logout and login =="
+lang_post $J ja /admin >/dev/null
+curl -s -b $J $BASE/admin -o /tmp/t1_i18n_page.html
+C=$(csrf /tmp/t1_i18n_page.html)
+curl -s -b $J -c $J -o /dev/null -X POST $BASE/admin/logout --data-urlencode "$CTF=$C"
+admin_login $J
+admin_get $J /admin /tmp/t1_i18n_home.html
+DBLANG=$(db1 "SELECT COALESCE(lang, '') FROM staff WHERE email = '$ADMIN_EMAIL'")
+if has 'lang="ja"' /tmp/t1_i18n_home.html && has 'ダッシュボード' /tmp/t1_i18n_home.html \
+   && [ "$DBLANG" = "ja" ]; then
+  ok "I18N-06 JA after re-login, stored on the account"
+else
+  ng "I18N-06 JA after re-login (db=$DBLANG)"
+fi
+
+echo "== I18N-07 a stored English preference applies at login =="
+db "UPDATE staff SET lang = 'en' WHERE email = '$ADMIN_EMAIL'" >/dev/null
+admin_login $J
+admin_get $J /admin /tmp/t1_i18n_home.html
+if has 'lang="en"' /tmp/t1_i18n_home.html && has '>Dashboard<' /tmp/t1_i18n_home.html; then
+  ok "I18N-07 stored en -> EN shell"
+else
+  ng "I18N-07 stored en -> EN shell"
+fi
+
+echo "== I18N-08 the customer surface keeps its own language =="
+JC=/tmp/t1_i18n_mix.txt
+admin_login $JC
+# The customer switch lives on the takeout menu (the
+# landing carries no form to scrape a token from); both
+# customer fronts share the one customer session key.
+curl -s -b $JC -c $JC $BASE/takeout -o /tmp/t1_i18n_land.html
+C=$(csrf /tmp/t1_i18n_land.html)
+curl -s -b $JC -c $JC -o /dev/null -X POST $BASE/takeout/lang \
+  --data-urlencode "lang=en" --data-urlencode "$CTF=$C"
+curl -s -b $JC $BASE/ -o /tmp/t1_i18n_land.html
+CUST_EN=0; has 'Restaurant Ordering' /tmp/t1_i18n_land.html && CUST_EN=1
+lang_post $JC ja /admin >/dev/null
+curl -s -b $JC $BASE/ -o /tmp/t1_i18n_land.html
+CUST_STILL_EN=0; has 'Restaurant Ordering' /tmp/t1_i18n_land.html && CUST_STILL_EN=1
+admin_get $JC /admin /tmp/t1_i18n_home.html
+STAFF_JA=0; has 'lang="ja"' /tmp/t1_i18n_home.html && STAFF_JA=1
+if [ $CUST_EN = 1 ] && [ $CUST_STILL_EN = 1 ] && [ $STAFF_JA = 1 ]; then
+  ok "I18N-08 customer EN untouched by the staff switch to JA"
+else
+  ng "I18N-08 customer/staff independence (cust=$CUST_EN still=$CUST_STILL_EN staffja=$STAFF_JA)"
+fi
+
+echo "== I18N-10 the signed-out switcher on the login page =="
+JL=/tmp/t1_i18n_login.txt
+rm -f $JL
+curl -s -c $JL $BASE/admin -o /tmp/t1_i18n_page.html
+C=$(csrf /tmp/t1_i18n_page.html)
+curl -s -b $JL -c $JL -o /dev/null -X POST $BASE/admin/lang \
+  --data-urlencode "lang=ja" --data-urlencode "$CTF=$C"
+curl -s -b $JL $BASE/admin -o /tmp/t1_i18n_page.html
+LOGIN_JA=0
+if has 'lang="ja"' /tmp/t1_i18n_page.html && has 'ログイン' /tmp/t1_i18n_page.html; then LOGIN_JA=1; fi
+C=$(csrf /tmp/t1_i18n_page.html)
+curl -s -b $JL -c $JL -o /dev/null -X POST $BASE/admin \
+  --data-urlencode "email=$ADMIN_EMAIL" --data-urlencode "$PWF=$ADMIN_PW" \
+  --data-urlencode "$CTF=$C"
+admin_get $JL /admin /tmp/t1_i18n_home.html
+DBLANG=$(db1 "SELECT COALESCE(lang, '') FROM staff WHERE email = '$ADMIN_EMAIL'")
+if [ $LOGIN_JA = 1 ] && has 'ダッシュボード' /tmp/t1_i18n_home.html && [ "$DBLANG" = "ja" ]; then
+  ok "I18N-10 login-page choice wins at login and persists"
+else
+  ng "I18N-10 login-page switcher (loginja=$LOGIN_JA db=$DBLANG)"
+fi
+
+echo "== I18N-11 phone-width layout, both locales (screenshots) =="
+if [ -x /tmp/pw-venv/bin/python ]; then
+  if LD_LIBRARY_PATH=/tmp/pw-libs/usr/lib/x86_64-linux-gnu /tmp/pw-venv/bin/python "$(dirname "$0")/i18n_shots.py" > /tmp/t1_i18n_shots.log 2>&1; then
+    ok "I18N-11 no horizontal overflow at 390px (EN/JA home, JA items)"
+  else
+    ng "I18N-11 screenshot pass (see /tmp/t1_i18n_shots.log)"
+  fi
+else
+  ng "I18N-11 screenshot pass (playwright venv missing)"
+fi
+
+# Restore the bootstrap account's pre-suite preference.
+if [ -z "$ORIG_LANG" ]; then
+  db "UPDATE staff SET lang = NULL WHERE email = '$ADMIN_EMAIL'" >/dev/null
+else
+  db "UPDATE staff SET lang = '$ORIG_LANG' WHERE email = '$ADMIN_EMAIL'" >/dev/null
+fi
+
+result

@@ -228,7 +228,14 @@ pub fn pick_text<'a>(ja: &'a str, en_text: Option<&'a str>, en: bool) -> &'a str
 /// failures degrade to the config name and no links —
 /// the footer must never take a page down.
 pub async fn customer_chrome(pool: &PgPool, en: bool) -> CustomerChrome {
-    let profile = cms_repository::get_profile(pool).await.ok();
+    let profile = cms_repository::get_profile(
+        pool,
+        crate::repositories::branch_repository::default_branch_id(pool)
+            .await
+            .unwrap_or(1),
+    )
+    .await
+    .ok();
     let info_links = cms_repository::published_pages(pool)
         .await
         .unwrap_or_default()

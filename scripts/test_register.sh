@@ -66,6 +66,9 @@ curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
   --data-urlencode "$PWF=ManagerPass-$RUN" --data-urlencode "$CTF=$C"
 MID=$(db1 "SELECT id FROM staff WHERE email = 'rg-mgr-$RUN@example.com' ORDER BY id DESC LIMIT 1")
 # Grant order_update + register_admin through the real edit form.
+# W2 added perm_billing: the manager below pays at the billing
+# screen (RG flows POST /admin/billing/{id}/pay), and billing
+# now gates on its own billing permission.
 curl -s -b $JA $BASE/admin/staff/$MID/edit -o /tmp/t1_rg_page.html
 C=$(csrf /tmp/t1_rg_page.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_page.html | head -1 | sed 's/.*value="//;s/"$//')
@@ -73,6 +76,7 @@ curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$MID \
   --data-urlencode "display_name=RG Manager $RUN" --data-urlencode "email=rg-mgr-$RUN@example.com" \
   --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_order_update=1" --data-urlencode "perm_register_admin=1" \
+  --data-urlencode "perm_billing=1" \
   --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 staff_login $JM "rg-mgr-$RUN@example.com" "ManagerPass-$RUN"
 PERMS=$(db1 "SELECT permissions FROM staff WHERE id = $MID")

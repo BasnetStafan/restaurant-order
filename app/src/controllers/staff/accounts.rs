@@ -20,7 +20,8 @@ use crate::services::staff_admin::{self, StaffCreateForm, StaffEditForm};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::accounts::{
-    PermissionRow, StaffEditTemplate, StaffListTemplate, StaffRow,
+    PermissionRow, RoleRow, SessionRow, StaffEditTemplate, StaffListTemplate, StaffRow,
+    StaffSessionsTemplate,
 };
 use crate::views::staff::jst_text;
 
@@ -89,19 +90,28 @@ async fn render_current_edit(
                     Vec::new()
                 }
             };
+            let (ctx_branch_id, ctx_branches) =
+                crate::session::branch_context(pool, session, staff).await;
+            let home_branches = active_branch_options(pool).await;
             render(edit_template(
                 staff,
                 "Edit Staff",
                 format!("/admin/staff/{id}"),
                 false,
-                target.display_name,
-                target.email,
+                target.display_name.clone(),
+                target.email.clone(),
                 target.is_active,
                 true,
                 Some(message),
                 Vec::new(),
                 &permissions,
+                target.role.clone(),
                 fresh_ticket(pool, session, id).await,
+                ctx_branch_id,
+                ctx_branches,
+                target.home_branch_id,
+                home_branches,
+                crate::session::staff_text(session).await,
             ))
         }
         None => super::not_found(),
@@ -123,14 +133,24 @@ fn edit_template(
     message: Option<String>,
     errors: Vec<FieldError>,
     permissions: &[String],
+    role: Option<String>,
     form_ticket: String,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    home_branch_id: i64,
+    home_branches: Vec<crate::models::branch::BranchOption>,
+    text: crate::staff_text::StaffText,
 ) -> StaffEditTemplate {
     StaffEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "staff",
+        branch_id,
+        branches,
         heading: heading.to_string(),
         action,
         saved,
@@ -148,7 +168,22 @@ fn edit_template(
                 checked: permissions.iter().any(|p| p == key),
             })
             .collect(),
+        role_rows: std::iter::once(RoleRow {
+            key: "",
+            label: "Custom (individual permissions)".to_string(),
+            perms: String::new(),
+            selected: role.is_none(),
+        })
+        .chain(crate::models::staff::ALL_ROLES.iter().map(|def| RoleRow {
+            key: def.key,
+            label: def.label.to_string(),
+            perms: def.permissions.join(","),
+            selected: role.as_deref() == Some(def.key),
+        }))
+        .collect(),
         form_ticket,
+        home_branch_id,
+        home_branches,
     }
 }
 
@@ -170,11 +205,37 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     }
 }
 
+/// The active branches as select options (W1): the
+/// home-branch select on the account forms.
+async fn active_branch_options(pool: &PgPool) -> Vec<crate::models::branch::BranchOption> {
+    crate::repositories::branch_repository::list_active_branches(pool)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(crate::models::branch::BranchOption::from)
+        .collect()
+}
+
+/// The submitted home-branch value for a validation
+/// re-render (W1): the parsed ID when usable, else the
+/// fallback.
+fn submitted_home_branch(form_value: &Option<String>, fallback: i64) -> i64 {
+    form_value
+        .as_deref()
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
+        .unwrap_or(fallback)
+}
+
 /// GET /admin/staff — the account list.
-pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
+pub async fn list(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let accounts = match staff_repository::list_staff(&pool).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("staff list load failed", &e),
@@ -199,6 +260,7 @@ pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff)
                 None => "Never".to_string(),
             },
             permissions_label: account.permissions_label(),
+            role_label: account.role_label(),
             id: account.id,
             display_name: account.display_name,
             email: account.email,
@@ -206,19 +268,32 @@ pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff)
         .collect();
     render(StaffListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         nav: "staff",
+        branch_id,
+        branches,
         rows,
     })
 }
 
 /// GET /admin/staff/new — the blank register form.
-pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
+pub async fn new_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let home_branches = active_branch_options(&pool).await;
+    let default_branch = crate::repositories::branch_repository::default_branch_id(&pool)
+        .await
+        .unwrap_or(1);
     render(edit_template(
         &staff,
         "Register Staff",
@@ -231,13 +306,20 @@ pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentSt
         None,
         Vec::new(),
         &[],
+        None,
         String::new(),
+        branch_id,
+        branches,
+        default_branch,
+        home_branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
 /// POST /admin/staff — registers one account.
 pub async fn create(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<StaffCreateForm>,
 ) -> Response {
@@ -259,19 +341,32 @@ pub async fn create(
         }
         Err(AppError::Validation(errors)) => {
             let submitted = form.permissions();
+            let (branch_id, branches) =
+                crate::session::branch_context(&pool, &session, &staff).await;
+            let home_branches = active_branch_options(&pool).await;
+            let default_branch = crate::repositories::branch_repository::default_branch_id(&pool)
+                .await
+                .unwrap_or(1);
+            let home = submitted_home_branch(&form.home_branch_id, default_branch);
             render(edit_template(
                 &staff,
                 "Register Staff",
                 "/admin/staff".to_string(),
                 false,
-                form.display_name,
-                form.email,
+                form.display_name.clone(),
+                form.email.clone(),
                 true,
                 false,
                 None,
                 errors,
                 &submitted,
+                form.role.clone(),
                 String::new(),
+                branch_id,
+                branches,
+                home,
+                home_branches,
+                crate::session::staff_text(&session).await,
             ))
         }
         Err(e) => super::server_error("staff create failed", &e),
@@ -302,19 +397,27 @@ pub async fn edit_page(
         .stale
         .is_some()
         .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let home_branches = active_branch_options(&pool).await;
     render(edit_template(
         &staff,
         "Edit Staff",
         format!("/admin/staff/{id}"),
         query.saved.is_some(),
-        target.display_name,
-        target.email,
+        target.display_name.clone(),
+        target.email.clone(),
         target.is_active,
         true,
         message,
         Vec::new(),
         &permissions,
+        target.role.clone(),
         fresh_ticket(&pool, &session, id).await,
+        branch_id,
+        branches,
+        target.home_branch_id,
+        home_branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
@@ -373,6 +476,9 @@ pub async fn update(
             if outcome.permissions_changed {
                 effects.push("permissions updated");
             }
+            if outcome.role_changed {
+                effects.push("role updated");
+            }
             let detail = effects.join("; ");
             super::audit(
                 &pool,
@@ -387,19 +493,29 @@ pub async fn update(
         }
         Err(AppError::Validation(errors)) => {
             let submitted = form.permissions();
+            let (branch_id, branches) =
+                crate::session::branch_context(&pool, &session, &staff).await;
+            let home_branches = active_branch_options(&pool).await;
+            let home = submitted_home_branch(&form.home_branch_id, staff.home_branch_id);
             render(edit_template(
                 &staff,
                 "Edit Staff",
                 format!("/admin/staff/{id}"),
                 false,
-                form.display_name,
-                form.email,
+                form.display_name.clone(),
+                form.email.clone(),
                 form.is_active.is_some(),
                 true,
                 None,
                 errors,
                 &submitted,
+                form.role.clone(),
                 fresh_ticket(&pool, &session, id).await,
+                branch_id,
+                branches,
+                home,
+                home_branches,
+                crate::session::staff_text(&session).await,
             ))
         }
         Err(AppError::Conflict(message)) => {
@@ -408,4 +524,185 @@ pub async fn update(
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("staff update failed", &e),
     }
+}
+
+/// Funnels a session-store failure into the app's error
+/// type (the store's error is not a sqlx error): the
+/// detail is logged here and carried in the Db variant,
+/// the same funnel db.rs uses for configuration errors.
+fn store_error(context: &str, e: tower_sessions::session_store::Error) -> AppError {
+    tracing::error!("{context}: {e}");
+    AppError::Db(sqlx::Error::Configuration(
+        std::io::Error::other(format!("{context}: {e}")).into(),
+    ))
+}
+
+/// The query string of the sessions page.
+#[derive(Debug, Deserialize)]
+pub struct SessionsQuery {
+    /// A notice carried over the revocation redirect.
+    pub notice: Option<String>,
+}
+
+/// Decodes every unexpired staff session through the
+/// session store itself (the records are the store's
+/// binary codec — reading the table directly would
+/// re-implement it). Customer sessions (no staff ID in
+/// the record) are never listed: this page manages
+/// staff sign-ins only.
+async fn staff_session_rows(
+    pool: &PgPool,
+    current_session: Option<String>,
+) -> Result<Vec<SessionRow>, AppError> {
+    use std::str::FromStr;
+    use tower_sessions::SessionStore;
+
+    let store = tower_sessions_sqlx_store::PostgresStore::new(pool.clone());
+    let ids = staff_repository::list_unexpired_session_ids(pool).await?;
+    let mut rows = Vec::new();
+    for id_text in ids {
+        let Ok(session_id) = tower_sessions::session::Id::from_str(&id_text) else {
+            tracing::warn!("session row with an unparseable ID skipped: {id_text}");
+            continue;
+        };
+        let Some(record) = store
+            .load(&session_id)
+            .await
+            .map_err(|e| store_error("session store load failed", e))?
+        else {
+            continue;
+        };
+        let Some(staff_id) = record
+            .data
+            .get(crate::session::SESSION_STAFF_ID)
+            .and_then(serde_json::Value::as_i64)
+        else {
+            continue;
+        };
+        let identity = staff_repository::find_identity_by_id(pool, staff_id).await?;
+        let (staff_label, email) = match &identity {
+            Some(identity) => (identity.display_name.clone(), identity.email.clone()),
+            None => (format!("Staff #{staff_id}"), String::new()),
+        };
+        let expires = chrono::DateTime::<chrono::Utc>::from_timestamp(
+            record.expiry_date.unix_timestamp(),
+            record.expiry_date.nanosecond(),
+        )
+        .unwrap_or_default();
+        rows.push(SessionRow {
+            is_current: current_session.as_deref() == Some(id_text.as_str()),
+            session_id: id_text,
+            staff_label,
+            email,
+            expires_text: jst_text(expires),
+        });
+    }
+    Ok(rows)
+}
+
+/// The admin session view (W2): every active staff
+/// sign-in, so a lost device or a departed member's
+/// session can be revoked without a password reset.
+pub async fn sessions_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<SessionsQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let current = session.id().map(|id| id.to_string());
+    let rows = match staff_session_rows(&pool, current).await {
+        Ok(rows) => rows,
+        Err(e) => return super::server_error("listing staff sessions failed", &e),
+    };
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    render(StaffSessionsTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
+        staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        nav: "staff",
+        branch_id,
+        branches,
+        message: query.notice,
+        rows,
+    })
+}
+
+/// The revoke form of the sessions page.
+#[derive(Debug, Deserialize)]
+pub struct RevokeSessionForm {
+    /// The session record's ID.
+    pub session_id: String,
+}
+
+/// Revokes one staff session (W2): the record is
+/// deleted through the store, so that browser's next
+/// request starts signed out. The viewer's OWN current
+/// session is refused (signing out is Log out's job),
+/// and a customer session ID posted here is refused —
+/// the page manages staff sessions only.
+pub async fn sessions_revoke(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<RevokeSessionForm>,
+) -> Response {
+    use std::str::FromStr;
+    use tower_sessions::SessionStore;
+
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let back = |notice: &str| {
+        Redirect::to(&format!(
+            "/admin/staff/sessions?notice={}",
+            super::urlencoding_component(notice)
+        ))
+        .into_response()
+    };
+    let Ok(session_id) = tower_sessions::session::Id::from_str(form.session_id.trim()) else {
+        return back("That session no longer exists.");
+    };
+    if session.id() == Some(session_id) {
+        return back("You cannot revoke your own current session. Use Log out instead.");
+    }
+    let store = tower_sessions_sqlx_store::PostgresStore::new(pool.clone());
+    let record = match store.load(&session_id).await {
+        Ok(Some(record)) => record,
+        Ok(None) => return back("That session no longer exists."),
+        Err(e) => {
+            return super::server_error(
+                "loading the session failed",
+                &store_error("session store load failed", e),
+            );
+        }
+    };
+    let Some(target_id) = record
+        .data
+        .get(crate::session::SESSION_STAFF_ID)
+        .and_then(serde_json::Value::as_i64)
+    else {
+        return back("That session is not a staff session and cannot be revoked here.");
+    };
+    if let Err(e) = store.delete(&session_id).await {
+        return super::server_error(
+            "revoking the session failed",
+            &store_error("session store delete failed", e),
+        );
+    }
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "staff.session_revoke",
+        Some("staff"),
+        Some(target_id),
+        Some("session revoked"),
+    )
+    .await;
+    back("Session revoked.")
 }

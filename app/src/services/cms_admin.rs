@@ -159,6 +159,7 @@ fn parse_display_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
 /// Validates and saves the shop profile.
 pub async fn save_profile(
     pool: &PgPool,
+    branch_id: i64,
     form: &ShopProfileForm,
     staff_id: i64,
     expected: Option<i64>,
@@ -193,7 +194,7 @@ pub async fn save_profile(
         return Err(AppError::Validation(errors));
     }
     let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
-    let rows = cms_repository::update_profile(pool, &values, staff_id, stamp).await?;
+    let rows = cms_repository::update_profile(pool, branch_id, &values, staff_id, stamp).await?;
     if rows == 0 && expected.is_some() {
         return Err(crate::services::form_ticket_service::stale_conflict());
     }

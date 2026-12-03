@@ -133,19 +133,23 @@ pub async fn create_item_return(
     // a non-midnight changeover, a late-night refund stamped
     // with the calendar date would fall outside its day's
     // closing and slip past the closed-day guard.
-    let business_date = crate::services::register_service::current_business_date(pool)
-        .await?
-        .0;
     let mut tx = pool.begin().await?;
-    if refund_repository::date_is_closed_in_tx(&mut tx, business_date).await? {
+    let payment = payment_repository::find_in_tx(&mut tx, payment_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    // The refund's branch is the payment's (W1): its
+    // business date and closed-day guard are that
+    // branch's.
+    let business_date =
+        crate::services::register_service::current_business_date(pool, payment.branch_id)
+            .await?
+            .0;
+    if refund_repository::date_is_closed_in_tx(&mut tx, payment.branch_id, business_date).await? {
         return Err(AppError::Conflict(
             "That business day is already closed; refunds for it are no longer accepted."
                 .to_string(),
         ));
     }
-    let payment = payment_repository::find_in_tx(&mut tx, payment_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
     if payment.method == "komoju" {
         return Err(AppError::Conflict(KOMOJU_REFUND_MESSAGE.to_string()));
     }
@@ -282,11 +286,26 @@ pub async fn void_bill(
     // a non-midnight changeover, a late-night refund stamped
     // with the calendar date would fall outside its day's
     // closing and slip past the closed-day guard.
-    let business_date = crate::services::register_service::current_business_date(pool)
+    // The void's branch is the owner's (W1).
+    let branch_id = match owner {
+        RefundOwner::Order(id) => {
+            crate::repositories::order_repository::find(pool, id)
+                .await?
+                .ok_or(AppError::NotFound)?
+                .branch_id
+        }
+        RefundOwner::Session(id) => {
+            crate::repositories::table_session_repository::find_by_id(pool, id)
+                .await?
+                .ok_or(AppError::NotFound)?
+                .branch_id
+        }
+    };
+    let business_date = crate::services::register_service::current_business_date(pool, branch_id)
         .await?
         .0;
     let mut tx = pool.begin().await?;
-    if refund_repository::date_is_closed_in_tx(&mut tx, business_date).await? {
+    if refund_repository::date_is_closed_in_tx(&mut tx, branch_id, business_date).await? {
         return Err(AppError::Conflict(
             "That business day is already closed; refunds for it are no longer accepted."
                 .to_string(),
@@ -344,6 +363,55 @@ pub async fn void_bill(
         refund_repository::insert_refund_print_job_in_tx(&mut tx, order_id, session_id, refund_id)
             .await?;
         refund_ids.push(refund_id);
+    }
+    // W6: voiding restores the stock of orders that
+    // were never served (workbook STOCK section 4);
+    // served, ready and picked-up orders keep their
+    // decrement — the food was made. Statuses are read
+    // here, inside the transaction, before the void
+    // moves them; orders already cancelled or voided
+    // are not the void's to restore (their own cancel
+    // already answered for them).
+    match owner {
+        RefundOwner::Order(id) => {
+            let status: Option<String> =
+                sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if matches!(
+                status.as_deref(),
+                Some("placed" | "cooking" | "awaiting_payment")
+            ) {
+                crate::repositories::stock_repository::restore_order_in_tx(
+                    &mut tx,
+                    branch_id,
+                    id,
+                    Some(staff_id),
+                )
+                .await?;
+            }
+        }
+        RefundOwner::Session(id) => {
+            let orders: Vec<(i64, String)> = sqlx::query_as(
+                "SELECT id, status FROM orders \
+                 WHERE table_session_id = $1 AND status NOT IN ('cancelled', 'voided')",
+            )
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?;
+            for (order_id, status) in orders {
+                if matches!(status.as_str(), "placed" | "cooking" | "awaiting_payment") {
+                    crate::repositories::stock_repository::restore_order_in_tx(
+                        &mut tx,
+                        branch_id,
+                        order_id,
+                        Some(staff_id),
+                    )
+                    .await?;
+                }
+            }
+        }
     }
     match owner {
         RefundOwner::Order(id) => {
@@ -429,7 +497,8 @@ pub async fn render_refund_job(
             .bind(refund.staff_id)
             .fetch_optional(pool)
             .await?;
-    let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
+    let shop_name =
+        crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
     let time = crate::views::jst_text(refund.created_at);
     let method_label = match payment.method.as_str() {
         "cash" => "現金",

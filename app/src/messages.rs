@@ -28,6 +28,16 @@ pub const STAFF_LOGIN_FAILED_MESSAGE: &str = "Email or password is incorrect.";
 pub const STAFF_LOGIN_THROTTLED_MESSAGE: &str =
     "Too many failed attempts. Please wait a while and try again.";
 
+/// Japanese counterpart of [`STAFF_LOGIN_FAILED_MESSAGE`]
+/// (W3): the login controller picks the pair member by the
+/// staff session's locale.
+pub const STAFF_LOGIN_FAILED_MESSAGE_JA: &str =
+    "メールアドレスまたはパスワードが正しくありません。";
+
+/// Japanese counterpart of [`STAFF_LOGIN_THROTTLED_MESSAGE`].
+pub const STAFF_LOGIN_THROTTLED_MESSAGE_JA: &str =
+    "ログインの試行が続いています。しばらくしてから再度お試しください。";
+
 /// The bootstrap password is under the length floor; names the
 /// environment variable so the boot log is actionable.
 pub const STAFF_PASSWORD_TOO_SHORT_MESSAGE: &str = "STAFF_PASSWORD must be at least 12 characters.";
@@ -115,3 +125,51 @@ pub const IMAGE_UNSUPPORTED_MESSAGE: &str = "Unsupported image format. Use PNG, 
 /// Staff item image upload: storing the file failed on the
 /// server side.
 pub const IMAGE_STORE_FAILED_MESSAGE: &str = "The image could not be stored. Please try again.";
+
+/// Customer surface (Japanese): too few picks in a
+/// multi-select option group (W5). Composed with the group
+/// name and the minimum, the same composition pattern as
+/// the placement refusal (item name + constant); each
+/// surface's localizer parses it back with
+/// [`parse_option_limit_message`] and renders its own
+/// wording.
+pub fn customer_option_min_message(group_name: &str, min: usize) -> String {
+    format!("「{group_name}」は{min}つ以上選択してください。")
+}
+
+/// Customer surface (Japanese): too many picks in a
+/// multi-select option group (W5). See
+/// [`customer_option_min_message`].
+pub fn customer_option_max_message(group_name: &str, max: usize) -> String {
+    format!("「{group_name}」は{max}つまで選択できます。")
+}
+
+/// Which bound an option-limit message states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionLimitKind {
+    /// Too few picks: the message states a minimum.
+    Min,
+    /// Too many picks: the message states a maximum.
+    Max,
+}
+
+/// Parses a composed option-limit message back into
+/// (group name, bound, kind) so the customer localizer and
+/// the register's staff wording can each render their own
+/// version. Returns None for any other message.
+pub fn parse_option_limit_message(message: &str) -> Option<(String, usize, OptionLimitKind)> {
+    let rest = message.strip_prefix('「')?;
+    let (name, tail) = rest.split_once('」')?;
+    let tail = tail.strip_prefix('は')?;
+    for (suffix, kind) in [
+        ("つ以上選択してください。", OptionLimitKind::Min),
+        ("つまで選択できます。", OptionLimitKind::Max),
+    ] {
+        if let Some(num) = tail.strip_suffix(suffix)
+            && let Ok(n) = num.parse::<usize>()
+        {
+            return Some((name.to_string(), n, kind));
+        }
+    }
+    None
+}

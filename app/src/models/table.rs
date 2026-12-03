@@ -14,6 +14,8 @@ use sqlx::FromRow;
 pub struct DiningTable {
     /// Surrogate table ID.
     pub id: i64,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// Human label printed on the QR stand (for example "T1").
     pub label: String,
     /// Inactive tables refuse new ordering sessions.

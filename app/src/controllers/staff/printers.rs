@@ -162,6 +162,7 @@ async fn form_error_page(
     form: &PrinterSettingsForm,
     errors: Vec<FieldError>,
 ) -> Response {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     page(
         staff,
         headers,
@@ -183,8 +184,11 @@ async fn form_error_page(
         form.cloudprnt_username.clone(),
         false,
         errors,
-        fresh_ticket(pool, session).await,
+        fresh_ticket(pool, branch_id, session).await,
         None,
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
     )
 }
 
@@ -273,8 +277,8 @@ const PRINTERS_SCOPE: &str = "printer_settings";
 
 /// Mints a fresh ticket for the setup form from the
 /// row's current stamp.
-async fn fresh_ticket(pool: &PgPool, session: &Session) -> String {
-    match printer_settings_repository::find_updated_at(pool).await {
+async fn fresh_ticket(pool: &PgPool, branch_id: i64, session: &Session) -> String {
+    match printer_settings_repository::find_updated_at(pool, branch_id).await {
         Ok(Some(stamp)) => {
             form_ticket_service::issue(session, PRINTERS_SCOPE, stamp.timestamp_micros()).await
         }
@@ -299,7 +303,8 @@ async fn stale_page(
     session: &Session,
     headers: &HeaderMap,
 ) -> Response {
-    let effective = printer_settings::load_effective(pool).await;
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let effective = printer_settings::load_effective(pool, branch_id).await;
     page(
         staff,
         headers,
@@ -309,8 +314,11 @@ async fn stale_page(
         effective.cloudprnt_username.clone().unwrap_or_default(),
         false,
         Vec::new(),
-        fresh_ticket(pool, session).await,
+        fresh_ticket(pool, branch_id, session).await,
         Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
     )
 }
 
@@ -327,13 +335,20 @@ fn page(
     errors: Vec<FieldError>,
     form_ticket: String,
     stale_message: Option<String>,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    text: crate::staff_text::StaffText,
 ) -> Response {
     render(PrintersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: true,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "printers",
+        branch_id,
+        branches,
         saved,
         errors,
         kitchen,
@@ -376,7 +391,8 @@ pub async fn show(
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let effective = printer_settings::load_effective(&pool).await;
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let effective = printer_settings::load_effective(&pool, branch_id).await;
     let stale_message = query
         .stale
         .is_some()
@@ -390,8 +406,11 @@ pub async fn show(
         effective.cloudprnt_username.clone().unwrap_or_default(),
         query.saved.is_some(),
         Vec::new(),
-        fresh_ticket(&pool, &session).await,
+        fresh_ticket(&pool, branch_id, &session).await,
         stale_message,
+        branch_id,
+        branches,
+        crate::session::staff_text(&session).await,
     )
 }
 
@@ -483,7 +502,8 @@ pub async fn save(
         counter_cloudprnt_username: form.counter_cloudprnt_username.clone(),
         counter_cloudprnt_credential: form.counter_cloudprnt_credential.clone(),
     };
-    let effective = printer_settings::load_effective(&pool).await;
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let effective = printer_settings::load_effective(&pool, branch_id).await;
     let values = match printer_settings::validate(&settings_form) {
         Ok(values) => {
             let pair_errors = station_pair_errors(&settings_form, &values, &effective);
@@ -526,7 +546,9 @@ pub async fn save(
         // form (CR-27), never an unguarded save.
         Err(_) => return stale_page(&pool, &staff, &session, &headers).await,
     };
-    match printer_settings_repository::save_settings(&pool, &values, staff.id, stamp).await {
+    match printer_settings_repository::save_settings(&pool, branch_id, &values, staff.id, stamp)
+        .await
+    {
         Ok(1) => {}
         // The CAS matched nothing: the settings moved
         // after this form was rendered.
@@ -538,7 +560,7 @@ pub async fn save(
         Some(staff.id),
         "printers.save",
         Some("printer_settings"),
-        Some(1),
+        Some(branch_id),
         Some("printer settings updated"),
     )
     .await;

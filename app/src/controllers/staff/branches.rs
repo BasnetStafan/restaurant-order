@@ -1,0 +1,424 @@
+//! Staff branch administration (platform programme
+//! W1): the branch list and create/edit forms, the
+//! activate/deactivate toggle, and the sidebar branch
+//! switch. The pages sit behind the `settings`
+//! permission; the switch itself is open to any
+//! signed-in staff member (the working branch is a
+//! view context, not a permission).
+
+use axum::Form;
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use sqlx::PgPool;
+use tower_sessions::Session;
+
+use crate::controllers::render;
+use crate::error::AppError;
+use crate::models::staff::{PERMISSION_SETTINGS, StaffIdentity};
+use crate::repositories::branch_repository;
+use crate::services::branch_admin::{self, BranchForm};
+use crate::session::{CurrentStaff, SESSION_BRANCH_ID};
+use crate::validation::FieldError;
+use crate::views::staff::branches::{BranchEditTemplate, BranchListTemplate, BranchRow};
+use crate::views::staff::jst_text;
+
+/// Refuses the request unless the signed-in member holds
+/// the settings permission (the accounts-page gate).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_SETTINGS).await {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Branches are not permitted",
+            "Your staff account does not hold the settings permission, \
+             which branch management requires.",
+        )),
+        Err(e) => Some(super::server_error("branch gate check failed", &e)),
+    }
+}
+
+/// The list/edit pages' query flags.
+#[derive(Debug, Deserialize)]
+pub struct BranchListQuery {
+    /// Set after a successful save redirect.
+    pub saved: Option<String>,
+}
+
+/// The branch list page (GET /admin/branches).
+pub async fn list_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<BranchListQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let all = match branch_repository::list_branches(&pool).await {
+        Ok(rows) => rows,
+        Err(e) => return super::server_error("branch list load failed", &e),
+    };
+    let rows = all
+        .iter()
+        .map(|branch| BranchRow {
+            id: branch.id,
+            name: branch.name.clone(),
+            name_en: if branch.name_en.is_empty() {
+                "-".to_string()
+            } else {
+                branch.name_en.clone()
+            },
+            display_order: branch.display_order,
+            is_current: branch.id == branch_id,
+            status_label: if branch.is_active {
+                "Active"
+            } else {
+                "Inactive"
+            }
+            .to_string(),
+            state_class: if branch.is_active { "is-ok" } else { "is-off" },
+            updated_text: jst_text(branch.updated_at),
+        })
+        .collect();
+    render(BranchListTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
+        staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        nav: "branches",
+        branch_id,
+        branches,
+        notice: None,
+        saved: query.saved.is_some(),
+        rows,
+    })
+}
+
+/// Renders the branch form from explicit values (shared
+/// by the new/edit pages and the validation re-render).
+#[allow(clippy::too_many_arguments)]
+async fn render_form(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    heading: &str,
+    action: String,
+    name: &str,
+    name_en: &str,
+    address: &str,
+    phone: &str,
+    display_order: &str,
+    is_active: bool,
+    show_active_toggle: bool,
+    active_action: String,
+    saved: bool,
+    message: Option<String>,
+    errors: Vec<FieldError>,
+) -> Response {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    render(BranchEditTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(session).await,
+        staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        nav: "branches",
+        branch_id,
+        branches,
+        heading: heading.to_string(),
+        action,
+        saved,
+        name: name.to_string(),
+        name_en: name_en.to_string(),
+        address: address.to_string(),
+        phone: phone.to_string(),
+        display_order: display_order.to_string(),
+        is_active,
+        show_active_toggle,
+        active_action,
+        message,
+        errors,
+    })
+}
+
+/// The new-branch form (GET /admin/branches/new).
+pub async fn new_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    render_form(
+        &pool,
+        &session,
+        &staff,
+        "New Branch",
+        "/admin/branches".to_string(),
+        "",
+        "",
+        "",
+        "",
+        "",
+        true,
+        false,
+        String::new(),
+        false,
+        None,
+        Vec::new(),
+    )
+    .await
+}
+
+/// Creates a branch (POST /admin/branches).
+pub async fn create_branch(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<BranchForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    match branch_admin::create_branch(&pool, &form, staff.id).await {
+        Ok(id) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "branch.create",
+                Some("branch"),
+                Some(id),
+                Some(form.name.trim()),
+            )
+            .await;
+            Redirect::to("/admin/branches?saved=1").into_response()
+        }
+        Err(AppError::Validation(errors)) => {
+            render_form(
+                &pool,
+                &session,
+                &staff,
+                "New Branch",
+                "/admin/branches".to_string(),
+                &form.name,
+                &form.name_en,
+                &form.address,
+                &form.phone,
+                &form.display_order,
+                true,
+                false,
+                String::new(),
+                false,
+                None,
+                errors,
+            )
+            .await
+        }
+        Err(e) => super::server_error("branch create failed", &e),
+    }
+}
+
+/// The edit form (GET /admin/branches/{id}/edit).
+pub async fn edit_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Query(query): Query<BranchListQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let branch = match branch_repository::find_branch(&pool, id).await {
+        Ok(Some(branch)) => branch,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("branch load failed", &e),
+    };
+    render_form(
+        &pool,
+        &session,
+        &staff,
+        "Edit Branch",
+        format!("/admin/branches/{id}"),
+        &branch.name,
+        &branch.name_en,
+        &branch.address,
+        &branch.phone,
+        &branch.display_order.to_string(),
+        branch.is_active,
+        true,
+        format!("/admin/branches/{id}/active"),
+        query.saved.is_some(),
+        None,
+        Vec::new(),
+    )
+    .await
+}
+
+/// Saves an edit (POST /admin/branches/{id}).
+pub async fn update_branch(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<BranchForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    match branch_admin::update_branch(&pool, id, &form, staff.id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "branch.update",
+                Some("branch"),
+                Some(id),
+                Some(form.name.trim()),
+            )
+            .await;
+            Redirect::to(&format!("/admin/branches/{id}/edit?saved=1")).into_response()
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(AppError::Validation(errors)) => {
+            let is_active = branch_repository::find_branch(&pool, id)
+                .await
+                .ok()
+                .flatten()
+                .map(|branch| branch.is_active)
+                .unwrap_or(true);
+            render_form(
+                &pool,
+                &session,
+                &staff,
+                "Edit Branch",
+                format!("/admin/branches/{id}"),
+                &form.name,
+                &form.name_en,
+                &form.address,
+                &form.phone,
+                &form.display_order,
+                is_active,
+                true,
+                format!("/admin/branches/{id}/active"),
+                false,
+                None,
+                errors,
+            )
+            .await
+        }
+        Err(e) => super::server_error("branch update failed", &e),
+    }
+}
+
+/// The activate/deactivate form.
+#[derive(Debug, Deserialize)]
+pub struct BranchActiveForm {
+    /// "1" to activate, anything else deactivates.
+    pub active: String,
+}
+
+/// Toggles a branch's active state (POST
+/// /admin/branches/{id}/active).
+pub async fn set_active(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<BranchActiveForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let active = form.active == "1";
+    match branch_admin::set_branch_active(&pool, id, active, staff.id).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                if active {
+                    "branch.activate"
+                } else {
+                    "branch.deactivate"
+                },
+                Some("branch"),
+                Some(id),
+                None,
+            )
+            .await;
+            Redirect::to("/admin/branches?saved=1").into_response()
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(AppError::Conflict(message)) => {
+            let branch = match branch_repository::find_branch(&pool, id).await {
+                Ok(Some(branch)) => branch,
+                Ok(None) => return super::not_found(),
+                Err(e) => return super::server_error("branch load failed", &e),
+            };
+            render_form(
+                &pool,
+                &session,
+                &staff,
+                "Edit Branch",
+                format!("/admin/branches/{id}"),
+                &branch.name,
+                &branch.name_en,
+                &branch.address,
+                &branch.phone,
+                &branch.display_order.to_string(),
+                branch.is_active,
+                true,
+                format!("/admin/branches/{id}/active"),
+                false,
+                Some(message),
+                Vec::new(),
+            )
+            .await
+        }
+        Err(e) => super::server_error("branch toggle failed", &e),
+    }
+}
+
+/// The sidebar switch form.
+#[derive(Debug, Deserialize)]
+pub struct BranchSwitchForm {
+    /// The branch to work in.
+    pub branch_id: String,
+}
+
+/// Switches the working branch (POST /admin/branch).
+/// The posted ID is validated server-side: it must name
+/// an ACTIVE branch; anything else is ignored and the
+/// current context stands (W1).
+pub async fn switch_branch(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<BranchSwitchForm>,
+) -> Response {
+    if let Ok(id) = form.branch_id.trim().parse::<i64>() {
+        if staff.is_branch_manager() && id != staff.home_branch_id {
+            // A Branch Manager's working branch is pinned
+            // to their home branch (W2): a switch away is
+            // ignored, like an inactive branch ID. The
+            // resolution in session::working_branch ignores
+            // the selection anyway; this keeps the stored
+            // selection honest too.
+            return Redirect::to("/admin").into_response();
+        }
+        match branch_repository::is_active(&pool, id).await {
+            Ok(true) => {
+                let _ = session.insert(SESSION_BRANCH_ID, id).await;
+            }
+            Ok(false) => {}
+            Err(e) => return super::server_error("branch switch check failed", &e),
+        }
+    }
+    let _ = staff;
+    Redirect::to("/admin").into_response()
+}

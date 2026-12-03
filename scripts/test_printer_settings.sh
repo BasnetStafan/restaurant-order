@@ -114,13 +114,18 @@ if [ "$CODE" = "403" ] && [ "$CODE2" = "403" ] && ! grep -q "admin/printers" /tm
 else ng "PS-01 default deny (get=$CODE post=$CODE2)"; fi
 
 echo "== PS-03/PS-02: grant, then the config-fallback page"
+# The grant below also keeps orders, tables, menu and
+# billing (W2): the sim and later sections drive those
+# pages as this account (the sim alone touches all four).
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_ps_page.html
 C=$(csrf /tmp/t1_ps_page.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_ps_page.html | head -1 | sed 's/.*value="//;s/"$//')
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID \
   --data-urlencode "display_name=$(db1 "SELECT display_name FROM staff WHERE id = $AID")" \
   --data-urlencode "email=$ADMIN_EMAIL" --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
-  --data-urlencode "perm_settings=1" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+  --data-urlencode "perm_settings=1" --data-urlencode "perm_orders=1" --data-urlencode "perm_tables=1" \
+  --data-urlencode "perm_menu=1" --data-urlencode "perm_billing=1" \
+  --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 CODE=$(curl -s -b $JA -o /tmp/t1_ps_printers.html -w '%{http_code}' $BASE/admin/printers)
 if [ "$CODE" = "200" ] && grep -q "Config file" /tmp/t1_ps_printers.html \
    && grep -q "127.0.0.1:3200/cloudprnt" /tmp/t1_ps_printers.html; then

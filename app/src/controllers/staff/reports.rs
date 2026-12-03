@@ -9,6 +9,7 @@ use axum::response::Response;
 use chrono::{Days, NaiveDate};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::pricing::display_price;
@@ -53,10 +54,11 @@ fn parse_date(raw: Option<&str>) -> Option<NaiveDate> {
 #[allow(clippy::result_large_err)]
 async fn resolve_range(
     pool: &PgPool,
+    branch_id: i64,
     query: &RangeQuery,
     default_span_days: u64,
 ) -> Result<(NaiveDate, NaiveDate), Response> {
-    let today = match repo::current_business_date(pool).await {
+    let today = match repo::current_business_date(pool, branch_id).await {
         Ok(date) => date,
         Err(e) => return Err(super::server_error("report business date failed", &e)),
     };
@@ -87,35 +89,63 @@ async fn resolve_range(
 
 /// GET /admin/reports — the day view for one business date
 /// (default: the current business date).
+/// The surface's gate (W2): these screens require the
+/// sales reports permission, read fresh from the account row
+/// on every request — no grant: no page, no save. The
+/// account screens' pattern (RP-02).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_REPORTS,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Sales reports are not permitted",
+            "Your staff account does not hold the sales reports permission, \
+             which these screens require. It can be granted by an account \
+             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 pub async fn day(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<DayQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let date = match parse_date(query.date.as_deref()) {
         Some(date) => date,
-        None => match repo::current_business_date(&pool).await {
+        None => match repo::current_business_date(&pool, branch_id).await {
             Ok(date) => date,
             Err(e) => return super::server_error("report business date failed", &e),
         },
     };
-    let orders = match repo::day_order_totals(&pool, date).await {
+    let orders = match repo::day_order_totals(&pool, branch_id, date).await {
         Ok(totals) => totals,
         Err(e) => return super::server_error("report order totals failed", &e),
     };
-    let methods = match repo::day_payments_by_method(&pool, date).await {
+    let methods = match repo::day_payments_by_method(&pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("report payment totals failed", &e),
     };
-    let refunds = match repo::day_refund_totals(&pool, date).await {
+    let refunds = match repo::day_refund_totals(&pool, branch_id, date).await {
         Ok(totals) => totals,
         Err(e) => return super::server_error("report refund totals failed", &e),
     };
-    let tax_bases = match repo::day_tax_bases(&pool, date).await {
+    let tax_bases = match repo::day_tax_bases(&pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("report tax bases failed", &e),
     };
-    let closings = match repo::closings_for_date(&pool, date).await {
+    let closings = match repo::closings_for_date(&pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("report closings failed", &e),
     };
@@ -151,10 +181,14 @@ pub async fn day(
 
     render(ReportsDayTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "reports",
+        branch_id,
+        branches,
         date_value: date.format("%Y-%m-%d").to_string(),
         date_text: date.format("%A, %B %-d, %Y").to_string(),
         prev_date: date
@@ -190,23 +224,32 @@ pub async fn day(
 /// range (`?date=` or `?from=&to=`; default: today).
 pub async fn items(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<RangeQuery>,
 ) -> Response {
-    let (from, to) = match resolve_range(&pool, &query, 0).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (from, to) = match resolve_range(&pool, branch_id, &query, 0).await {
         Ok(range) => range,
         Err(response) => return response,
     };
-    let rows = match repo::item_sales(&pool, from, to).await {
+    let rows = match repo::item_sales(&pool, branch_id, from, to).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("report item sales failed", &e),
     };
     render(ReportsItemsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "reports",
+        branch_id,
+        branches,
         from_value: from.format("%Y-%m-%d").to_string(),
         to_value: to.format("%Y-%m-%d").to_string(),
         total_qty: rows.iter().map(|row| row.qty_sold - row.qty_returned).sum(),
@@ -220,23 +263,32 @@ pub async fn items(
 /// date or range (same query shape as the items view).
 pub async fn categories(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<RangeQuery>,
 ) -> Response {
-    let (from, to) = match resolve_range(&pool, &query, 0).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (from, to) = match resolve_range(&pool, branch_id, &query, 0).await {
         Ok(range) => range,
         Err(response) => return response,
     };
-    let rows = match repo::category_sales(&pool, from, to).await {
+    let rows = match repo::category_sales(&pool, branch_id, from, to).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("report category sales failed", &e),
     };
     render(ReportsCategoriesTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "reports",
+        branch_id,
+        branches,
         from_value: from.format("%Y-%m-%d").to_string(),
         to_value: to.format("%Y-%m-%d").to_string(),
         total_qty: rows.iter().map(|row| row.qty_sold - row.qty_returned).sum(),
@@ -251,23 +303,32 @@ pub async fn categories(
 /// its day view.
 pub async fn range(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<RangeQuery>,
 ) -> Response {
-    let (from, to) = match resolve_range(&pool, &query, 7).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (from, to) = match resolve_range(&pool, branch_id, &query, 7).await {
         Ok(range) => range,
         Err(response) => return response,
     };
-    let rows = match repo::range_days(&pool, from, to).await {
+    let rows = match repo::range_days(&pool, branch_id, from, to).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("report range failed", &e),
     };
     render(ReportsRangeTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "reports",
+        branch_id,
+        branches,
         from_value: from.format("%Y-%m-%d").to_string(),
         to_value: to.format("%Y-%m-%d").to_string(),
         total_orders: rows.iter().map(|row| row.order_count).sum(),

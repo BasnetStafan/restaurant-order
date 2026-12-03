@@ -575,7 +575,7 @@ pub async fn apply_capture(
     }
     let mut tx = pool.begin().await?;
     let payment: Option<Payment> = sqlx::query_as::<_, Payment>(
-        "SELECT id, table_session_id, order_id, method, amount_yen, tendered_yen,
+        "SELECT id, branch_id, table_session_id, order_id, method, amount_yen, tendered_yen,
                 change_yen, komoju_session_id, komoju_payment_id, status,
                 created_at, updated_at
            FROM payments WHERE id = $1 FOR UPDATE",
@@ -736,6 +736,16 @@ pub async fn apply_capture(
                 .bind(order_id)
                 .execute(&mut *tx)
                 .await?;
+            // W7: the capture move joins the status
+            // history (system actor — no staff member).
+            order_repository::record_status_event_in_tx(
+                &mut tx,
+                order_id,
+                Some("awaiting_payment"),
+                "placed",
+                None,
+            )
+            .await?;
             let targets: Vec<String> = sqlx::query_scalar(
                 "SELECT DISTINCT printer_target FROM order_items WHERE order_id = $1",
             )
@@ -745,6 +755,7 @@ pub async fn apply_capture(
             for target in targets {
                 print_job_repository::insert_in_tx(
                     &mut tx,
+                    payment.branch_id,
                     Some(order_id),
                     None,
                     &target,
@@ -777,6 +788,7 @@ pub async fn apply_capture(
             .await?;
             print_job_repository::insert_in_tx(
                 &mut tx,
+                payment.branch_id,
                 None,
                 Some(session_id),
                 "counter",
@@ -868,6 +880,7 @@ pub async fn record_counter_payment(
         table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
         print_job_repository::insert_in_tx(
             &mut tx,
+            locked.branch_id,
             None,
             Some(table_session_id),
             "counter",
@@ -913,6 +926,7 @@ pub async fn record_counter_payment(
         table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
         print_job_repository::insert_in_tx(
             &mut tx,
+            locked.branch_id,
             None,
             Some(table_session_id),
             "counter",
@@ -1039,14 +1053,15 @@ pub async fn render_receipt_job(
     // serve byte-identical paper, and a first render and
     // a printer's second fetch can be minutes apart.
     let time = crate::views::jst_text(job.created_at);
-    let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
+    let shop_name =
+        crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
     // The receipt's shop block (RP-14): the profile's
     // address, phone and invoice registration number
     // ride along when set. A profile read failure
     // degrades to the bare name (the display name above
     // already fell back the same way) — paper must not
     // fail for a CMS read.
-    let profile = crate::repositories::cms_repository::get_profile(pool)
+    let profile = crate::repositories::cms_repository::get_profile(pool, job.branch_id)
         .await
         .ok();
     let shop = crate::escpos::ReceiptShop {
@@ -1185,6 +1200,28 @@ pub async fn cancel_stale_prepay(pool: &PgPool) -> Result<u64, AppError> {
         .await?
         .rows_affected();
         if affected == 1 {
+            // W6: the abandoned prepay order was never
+            // served; the stock its placement reserved
+            // returns in the same transaction (workbook
+            // STOCK section 4).
+            let branch_id: i64 = sqlx::query_scalar("SELECT branch_id FROM orders WHERE id = $1")
+                .bind(order_id)
+                .fetch_one(&mut *tx)
+                .await?;
+            crate::repositories::stock_repository::restore_order_in_tx(
+                &mut tx, branch_id, order_id, None,
+            )
+            .await?;
+            // W7: the sweeper's cancel joins the status
+            // history (system actor — no staff member).
+            order_repository::record_status_event_in_tx(
+                &mut tx,
+                order_id,
+                Some("awaiting_payment"),
+                "cancelled",
+                None,
+            )
+            .await?;
             cancelled += 1;
             tx.commit().await?;
         } else {

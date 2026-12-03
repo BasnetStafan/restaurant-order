@@ -18,6 +18,7 @@ pub async fn count_staff(pool: &PgPool) -> Result<i64, AppError> {
 /// Inserts one staff account; returns its new ID. The
 /// bootstrap passes no author (None); registrations from
 /// the admin pass the acting staff member.
+#[allow(clippy::too_many_arguments)]
 pub async fn insert_staff(
     pool: &PgPool,
     email: &str,
@@ -25,16 +26,20 @@ pub async fn insert_staff(
     display_name: &str,
     updated_by: Option<i64>,
     permissions: &[String],
+    home_branch_id: i64,
+    role: Option<&str>,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO staff (email, password_hash, display_name, updated_by, permissions) \
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO staff (email, password_hash, display_name, updated_by, permissions, \
+         home_branch_id, role) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(email)
     .bind(password_hash)
     .bind(display_name)
     .bind(updated_by)
     .bind(permissions)
+    .bind(home_branch_id)
+    .bind(role)
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -44,8 +49,8 @@ pub async fn insert_staff(
 /// login path only.
 pub async fn find_staff_by_email(pool: &PgPool, email: &str) -> Result<Option<Staff>, AppError> {
     let staff = sqlx::query_as::<_, Staff>(
-        "SELECT id, email, password_hash, display_name, is_active, last_login_at, \
-         created_at, updated_at FROM staff WHERE email = $1",
+        "SELECT id, email, password_hash, display_name, is_active, home_branch_id, role, lang, \
+         last_login_at, created_at, updated_at FROM staff WHERE email = $1",
     )
     .bind(email)
     .fetch_optional(pool)
@@ -57,8 +62,8 @@ pub async fn find_staff_by_email(pool: &PgPool, email: &str) -> Result<Option<St
 /// credential-fingerprint path only.
 pub async fn find_staff_auth_by_id(pool: &PgPool, id: i64) -> Result<Option<Staff>, AppError> {
     let staff = sqlx::query_as::<_, Staff>(
-        "SELECT id, email, password_hash, display_name, is_active, last_login_at, \
-         created_at, updated_at FROM staff WHERE id = $1",
+        "SELECT id, email, password_hash, display_name, is_active, home_branch_id, role, lang, \
+         last_login_at, created_at, updated_at FROM staff WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -72,7 +77,7 @@ pub async fn find_identity_by_id(
     id: i64,
 ) -> Result<Option<StaffIdentity>, AppError> {
     let identity = sqlx::query_as::<_, StaffIdentity>(
-        "SELECT id, email, display_name, is_active, permissions FROM staff WHERE id = $1",
+        "SELECT id, email, display_name, is_active, permissions, home_branch_id, role, lang FROM staff WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -83,8 +88,8 @@ pub async fn find_identity_by_id(
 /// Every staff account for the admin list, oldest first.
 pub async fn list_staff(pool: &PgPool) -> Result<Vec<StaffSummary>, AppError> {
     let rows = sqlx::query_as::<_, StaffSummary>(
-        "SELECT id, email, display_name, is_active, permissions, last_login_at, \
-         created_at, updated_at FROM staff ORDER BY id",
+        "SELECT id, email, display_name, is_active, permissions, home_branch_id, role, \
+         last_login_at, created_at, updated_at FROM staff ORDER BY id",
     )
     .fetch_all(pool)
     .await?;
@@ -220,6 +225,79 @@ pub async fn update_permissions(
     Ok(())
 }
 
+/// Sets an account's home branch (W1). Takes the
+/// caller's connection (CR-03): the account save's write
+/// set is one transaction.
+pub async fn update_home_branch(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    home_branch_id: i64,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE staff SET home_branch_id = $1, updated_by = $2 WHERE id = $3")
+        .bind(home_branch_id)
+        .bind(updated_by)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Sets an account's named role (W2): the role a save
+/// last applied, or NULL for Custom. Takes the caller's
+/// connection (CR-03): the account save's write set is
+/// one transaction.
+pub async fn update_role(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    role: Option<&str>,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE staff SET role = $1, updated_by = $2 WHERE id = $3")
+        .bind(role)
+        .bind(updated_by)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// How many ACTIVE accounts other than `except_id` hold
+/// the settings permission (W2): the last-settings guard
+/// reads this before a save may strip or deactivate the
+/// final holder.
+pub async fn count_active_settings_holders_except(
+    pool: &PgPool,
+    except_id: i64,
+) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM staff \
+         WHERE is_active AND id <> $1 AND 'settings' = ANY(permissions)",
+    )
+    .bind(except_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
+/// The IDs of every unexpired session record (W2): the
+/// admin session view enumerates these and decodes each
+/// record through the session store — a record is a
+/// STAFF session only when its data carries a staff ID,
+/// which the store's own codec decides, never raw bytes
+/// read here. The store's table is schema
+/// `tower_sessions`, table `session` (the sqlx store's
+/// default naming) — not the legacy public-schema table
+/// that shares the schema's name.
+pub async fn list_unexpired_session_ids(pool: &PgPool) -> Result<Vec<String>, AppError> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM tower_sessions.session WHERE expiry_date > now() ORDER BY expiry_date",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
 /// One account's granted permission keys.
 pub async fn find_permissions(pool: &PgPool, id: i64) -> Result<Vec<String>, AppError> {
     let permissions: Vec<String> =
@@ -247,10 +325,43 @@ pub async fn has_permission(pool: &PgPool, id: i64, permission: &str) -> Result<
     Ok(held)
 }
 
+/// Whether an account currently holds ANY of the given
+/// permissions (W2): the orders board's gate, which the
+/// orders, service and kitchen keys all open. Same
+/// freshness contract as [`has_permission`].
+pub async fn has_any_permission(
+    pool: &PgPool,
+    id: i64,
+    permissions: &[&str],
+) -> Result<bool, AppError> {
+    let held: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM staff \
+          WHERE id = $1 AND is_active AND permissions && $2)",
+    )
+    .bind(id)
+    .bind(permissions)
+    .fetch_one(pool)
+    .await?;
+    Ok(held)
+}
+
 /// Stamps the last-login time after a successful sign-in.
 pub async fn touch_last_login(pool: &PgPool, id: i64) -> Result<(), AppError> {
     sqlx::query("UPDATE staff SET last_login_at = now() WHERE id = $1")
         .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Stores the account's admin-UI language preference
+/// (W3). The caller passes the locale's stored string
+/// ('en' / 'ja' from staff_text::Locale::as_str) — the
+/// value is validated before it reaches this writer.
+pub async fn set_lang(pool: &PgPool, id: i64, lang: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE staff SET lang = $2 WHERE id = $1")
+        .bind(id)
+        .bind(lang)
         .execute(pool)
         .await?;
     Ok(())

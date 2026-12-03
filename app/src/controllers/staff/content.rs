@@ -77,13 +77,20 @@ fn profile_template(
     errors: Vec<FieldError>,
     form_ticket: String,
     stale_message: Option<String>,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    text: crate::staff_text::StaffText,
 ) -> ShopSettingsTemplate {
     ShopSettingsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "shop",
+        branch_id,
+        branches,
         saved,
         shop_name,
         phone,
@@ -150,21 +157,48 @@ impl ShopSaveForm {
 
 /// The stored changeover time as the form shows it (HH:MM);
 /// midnight when the profile read fails.
-async fn cutoff_text(pool: &PgPool) -> String {
-    register_repository::business_day_start(pool)
+async fn cutoff_text(pool: &PgPool, branch_id: i64) -> String {
+    register_repository::business_day_start(pool, branch_id)
         .await
         .map(|cutoff| cutoff.format("%H:%M").to_string())
         .unwrap_or_else(|_| "00:00".to_string())
 }
 
 /// The shop-profile settings page.
+/// The surface's gate (W2): these screens require the
+/// shop content permission, read fresh from the account row
+/// on every request — no grant: no page, no save. The
+/// account screens' pattern (RP-02).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_CONTENT,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Shop content is not permitted",
+            "Your staff account does not hold the shop content permission, \
+             which these screens require. It can be granted by an account \
+             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 pub async fn shop_page(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
     Query(query): Query<SavedQuery>,
 ) -> Response {
-    let profile = match cms_repository::get_profile(&pool).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let profile = match cms_repository::get_profile(&pool, branch_id).await {
         Ok(profile) => profile,
         Err(e) => return super::server_error("shop profile load failed", &e),
     };
@@ -179,10 +213,13 @@ pub async fn shop_page(
         profile.address,
         profile.opening_hours,
         profile.invoice_registration_number,
-        cutoff_text(&pool).await,
+        cutoff_text(&pool, branch_id).await,
         Vec::new(),
         form_ticket,
         stale_message(&query),
+        branch_id,
+        branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
@@ -193,6 +230,10 @@ pub async fn shop_save(
     session: Session,
     Form(form): Form<ShopSaveForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let profile_form = form.profile_form();
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
@@ -207,7 +248,7 @@ pub async fn shop_save(
     let cutoff = match form.cutoff() {
         Ok(cutoff) => cutoff,
         Err(error) => {
-            let form_ticket = match cms_repository::get_profile(&pool).await {
+            let form_ticket = match cms_repository::get_profile(&pool, branch_id).await {
                 Ok(profile) => {
                     form_ticket_service::issue(
                         &session,
@@ -230,12 +271,17 @@ pub async fn shop_save(
                 vec![error],
                 form_ticket,
                 None,
+                branch_id,
+                branches,
+                crate::session::staff_text(&session).await,
             ));
         }
     };
-    match cms_admin::save_profile(&pool, &profile_form, staff.id, Some(expected)).await {
+    match cms_admin::save_profile(&pool, branch_id, &profile_form, staff.id, Some(expected)).await {
         Ok(()) => {
-            if let Err(e) = register_repository::set_business_day_start(&pool, cutoff).await {
+            if let Err(e) =
+                register_repository::set_business_day_start(&pool, branch_id, cutoff).await
+            {
                 return super::server_error("business-day cutoff save failed", &e);
             }
             super::audit(
@@ -243,14 +289,14 @@ pub async fn shop_save(
                 Some(staff.id),
                 "shop_profile.update",
                 Some("shop_profile"),
-                Some(1),
+                Some(branch_id),
                 Some(form.shop_name.trim()),
             )
             .await;
             Redirect::to("/admin/content/shop?saved=1").into_response()
         }
         Err(AppError::Validation(errors)) => {
-            let form_ticket = match cms_repository::get_profile(&pool).await {
+            let form_ticket = match cms_repository::get_profile(&pool, branch_id).await {
                 Ok(profile) => {
                     form_ticket_service::issue(
                         &session,
@@ -273,6 +319,9 @@ pub async fn shop_save(
                 errors,
                 form_ticket,
                 None,
+                branch_id,
+                branches,
+                crate::session::staff_text(&session).await,
             ))
         }
         Err(AppError::Conflict(_)) => Redirect::to("/admin/content/shop?stale=1").into_response(),
@@ -285,8 +334,13 @@ pub async fn shop_save(
 /// The notice list.
 pub async fn notices_list(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let notices = match cms_repository::list_notices(&pool).await {
         Ok(notices) => notices,
         Err(e) => return super::server_error("notice list load failed", &e),
@@ -318,10 +372,14 @@ pub async fn notices_list(
         .collect();
     render(NoticeListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "notices",
+        branch_id,
+        branches,
         rows,
     })
 }
@@ -343,13 +401,20 @@ fn notice_template(
     errors: Vec<FieldError>,
     form_ticket: String,
     stale_message: Option<String>,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    text: crate::staff_text::StaffText,
 ) -> NoticeEditTemplate {
     NoticeEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "notices",
+        branch_id,
+        branches,
         heading: heading.to_string(),
         action,
         saved,
@@ -367,7 +432,15 @@ fn notice_template(
 }
 
 /// The blank notice form. New notices start published.
-pub async fn notice_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
+pub async fn notice_new_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     render(notice_template(
         &staff,
         "New Notice",
@@ -383,15 +456,23 @@ pub async fn notice_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         Vec::new(),
         String::new(),
         None,
+        branch_id,
+        branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
 /// Creates one notice, then lands on its edit page.
 pub async fn notice_create(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<NoticeForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     match cms_admin::create_notice(&pool, &form, staff.id).await {
         Ok(id) => {
             super::audit(
@@ -420,6 +501,9 @@ pub async fn notice_create(
             errors,
             String::new(),
             None,
+            branch_id,
+            branches,
+            crate::session::staff_text(&session).await,
         )),
         Err(e) => super::server_error("notice create failed", &e),
     }
@@ -433,6 +517,10 @@ pub async fn notice_edit_page(
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let notice = match cms_repository::find_notice(&pool, id).await {
         Ok(Some(notice)) => notice,
         Ok(None) => return super::not_found(),
@@ -459,6 +547,9 @@ pub async fn notice_edit_page(
         Vec::new(),
         form_ticket,
         stale_message(&query),
+        branch_id,
+        branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
@@ -470,6 +561,10 @@ pub async fn notice_update(
     Path(id): Path<i64>,
     Form(form): Form<NoticeForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
     let Some(expected) =
@@ -515,6 +610,9 @@ pub async fn notice_update(
                 _ => String::new(),
             },
             None,
+            branch_id,
+            branches,
+            crate::session::staff_text(&session).await,
         )),
         Err(AppError::Conflict(_)) => {
             Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response()
@@ -530,6 +628,9 @@ pub async fn notice_delete(
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     let notice = match cms_repository::find_notice(&pool, id).await {
         Ok(Some(notice)) => notice,
         Ok(None) => return super::not_found(),
@@ -553,7 +654,15 @@ pub async fn notice_delete(
 // --- Content pages ---
 
 /// The content-page list.
-pub async fn pages_list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
+pub async fn pages_list(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let pages = match cms_repository::list_pages(&pool).await {
         Ok(pages) => pages,
         Err(e) => return super::server_error("content page list load failed", &e),
@@ -580,10 +689,14 @@ pub async fn pages_list(State(pool): State<PgPool>, CurrentStaff(staff): Current
         .collect();
     render(ContentPageListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "pages",
+        branch_id,
+        branches,
         rows,
     })
 }
@@ -605,13 +718,20 @@ fn page_template(
     errors: Vec<FieldError>,
     form_ticket: String,
     stale_message: Option<String>,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    text: crate::staff_text::StaffText,
 ) -> ContentPageEditTemplate {
     ContentPageEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "pages",
+        branch_id,
+        branches,
         heading: heading.to_string(),
         action,
         saved,
@@ -629,7 +749,15 @@ fn page_template(
 }
 
 /// The blank content-page form. New pages start as drafts.
-pub async fn page_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
+pub async fn page_new_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     render(page_template(
         &staff,
         "New Page",
@@ -645,15 +773,23 @@ pub async fn page_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         Vec::new(),
         String::new(),
         None,
+        branch_id,
+        branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
 /// Creates one content page, then lands on its edit page.
 pub async fn page_create(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<PageForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     match cms_admin::create_page(&pool, &form, staff.id).await {
         Ok(id) => {
             super::audit(
@@ -682,6 +818,9 @@ pub async fn page_create(
             errors,
             String::new(),
             None,
+            branch_id,
+            branches,
+            crate::session::staff_text(&session).await,
         )),
         Err(e) => super::server_error("content page create failed", &e),
     }
@@ -695,6 +834,10 @@ pub async fn page_edit_page(
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let page = match cms_repository::find_page(&pool, id).await {
         Ok(Some(page)) => page,
         Ok(None) => return super::not_found(),
@@ -721,6 +864,9 @@ pub async fn page_edit_page(
         Vec::new(),
         form_ticket,
         stale_message(&query),
+        branch_id,
+        branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
@@ -732,6 +878,10 @@ pub async fn page_update(
     Path(id): Path<i64>,
     Form(form): Form<PageForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
     let Some(expected) =
@@ -777,6 +927,9 @@ pub async fn page_update(
                 _ => String::new(),
             },
             None,
+            branch_id,
+            branches,
+            crate::session::staff_text(&session).await,
         )),
         Err(AppError::Conflict(_)) => {
             Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response()
@@ -792,6 +945,9 @@ pub async fn page_delete(
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     let page = match cms_repository::find_page(&pool, id).await {
         Ok(Some(page)) => page,
         Ok(None) => return super::not_found(),

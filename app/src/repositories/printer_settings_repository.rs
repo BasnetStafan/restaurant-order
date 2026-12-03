@@ -16,23 +16,64 @@ const COLUMNS: &str = "kitchen_channel, kitchen_host, kitchen_port, kitchen_mac,
 
 /// The stored page values (an absent row reads as all
 /// unset, like the shop profile's empty default).
-pub async fn get_settings(pool: &PgPool) -> Result<PrinterSettings, AppError> {
+pub async fn get_settings(pool: &PgPool, branch_id: i64) -> Result<PrinterSettings, AppError> {
     let row = sqlx::query_as::<_, PrinterSettings>(&format!(
-        "SELECT {COLUMNS} FROM printer_settings WHERE id = 1"
+        "SELECT {COLUMNS} FROM printer_settings WHERE branch_id = $1"
     ))
+    .bind(branch_id)
     .fetch_optional(pool)
     .await?;
     Ok(row.unwrap_or_default())
 }
 
+/// Whether the branch has a settings row at all
+/// (W1): the config file's printer values belong to
+/// the default branch, so a non-default branch with
+/// no row is UNCONFIGURED rather than config-backed.
+pub async fn has_settings(pool: &PgPool, branch_id: i64) -> Result<bool, AppError> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM printer_settings WHERE branch_id = $1)")
+            .bind(branch_id)
+            .fetch_one(pool)
+            .await?;
+    Ok(exists)
+}
+
 /// The row's current stamp, for minting the setup
 /// form's ticket.
-pub async fn find_updated_at(pool: &PgPool) -> Result<Option<DateTime<Utc>>, AppError> {
+pub async fn find_updated_at(
+    pool: &PgPool,
+    branch_id: i64,
+) -> Result<Option<DateTime<Utc>>, AppError> {
     let stamp: Option<DateTime<Utc>> =
-        sqlx::query_scalar("SELECT updated_at FROM printer_settings WHERE id = 1")
+        sqlx::query_scalar("SELECT updated_at FROM printer_settings WHERE branch_id = $1")
+            .bind(branch_id)
             .fetch_optional(pool)
             .await?;
     Ok(stamp)
+}
+
+/// One branch's stored row, for the CloudPRNT
+/// receiver's cross-branch station resolution (W1): a
+/// poll arrives with only a MAC, so the receiver loads
+/// every branch's row and matches the MAC against each.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct BranchSettingsRow {
+    /// The branch the row belongs to.
+    pub branch_id: i64,
+    /// The branch's stored settings.
+    #[sqlx(flatten)]
+    pub settings: PrinterSettings,
+}
+
+/// Every branch's stored settings rows.
+pub async fn list_settings(pool: &PgPool) -> Result<Vec<BranchSettingsRow>, AppError> {
+    let rows = sqlx::query_as::<_, BranchSettingsRow>(&format!(
+        "SELECT branch_id, {COLUMNS} FROM printer_settings ORDER BY branch_id"
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
 }
 
 /// Saves the page's values over the single row. The
@@ -45,19 +86,21 @@ pub async fn find_updated_at(pool: &PgPool) -> Result<Option<DateTime<Utc>>, App
 /// statement never writes it by hand.
 pub async fn save_settings(
     pool: &PgPool,
+    branch_id: i64,
     values: &PrinterSettings,
     updated_by: i64,
     expected: Option<DateTime<Utc>>,
 ) -> Result<u64, AppError> {
     let rows = sqlx::query(
-        "INSERT INTO printer_settings (id, kitchen_channel, kitchen_host, \
+        "INSERT INTO printer_settings (id, branch_id, kitchen_channel, kitchen_host, \
          kitchen_port, kitchen_mac, kitchen_format, counter_channel, \
          counter_host, counter_port, counter_mac, counter_format, \
          cloudprnt_username, cloudprnt_credential, \
          kitchen_cloudprnt_username, kitchen_cloudprnt_credential, \
          counter_cloudprnt_username, counter_cloudprnt_credential, updated_by) \
-         VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
-         ON CONFLICT (id) DO UPDATE SET \
+         SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM printer_settings), $19, \
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17 \
+         ON CONFLICT (branch_id) DO UPDATE SET \
          kitchen_channel = EXCLUDED.kitchen_channel, \
          kitchen_host = EXCLUDED.kitchen_host, \
          kitchen_port = EXCLUDED.kitchen_port, \
@@ -97,6 +140,7 @@ pub async fn save_settings(
     .bind(&values.counter_cloudprnt_credential)
     .bind(updated_by)
     .bind(expected)
+    .bind(branch_id)
     .execute(pool)
     .await?
     .rows_affected();

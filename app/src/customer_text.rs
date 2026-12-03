@@ -23,6 +23,16 @@ pub struct UiText {
     pub add_to_cart: &'static str,
     /// Sold-out badge.
     pub sold_out: &'static str,
+    /// Menu badge for an item outside its availability
+    /// window (W5): listed, but not orderable right now.
+    pub unavailable_now: &'static str,
+    /// The "no choice" radio label of an optional
+    /// single-select option group (W5).
+    pub option_none: &'static str,
+    /// Option group legend marker for a required group (W5).
+    pub option_required: &'static str,
+    /// Option group legend marker for an optional group (W5).
+    pub option_optional: &'static str,
     /// Quantity label.
     pub quantity: &'static str,
     /// Free-text note label.
@@ -205,6 +215,10 @@ pub fn texts(en: bool) -> UiText {
             orders_history: "Orders",
             add_to_cart: "Add to cart",
             sold_out: "Sold out",
+            unavailable_now: "Not available now",
+            option_none: "None",
+            option_required: "Required",
+            option_optional: "Optional",
             quantity: "Quantity",
             note_label: "Note (allergies, etc.)",
             place_order: "Place order",
@@ -298,6 +312,10 @@ pub fn texts(en: bool) -> UiText {
             orders_history: "注文履歴",
             add_to_cart: "カートに入れる",
             sold_out: "売り切れ",
+            unavailable_now: "時間外",
+            option_none: "指定なし",
+            option_required: "必須",
+            option_optional: "任意",
             quantity: "数量",
             note_label: "備考（アレルギーなど）",
             place_order: "注文する",
@@ -503,5 +521,34 @@ pub fn localize_message(message: &str, en: bool) -> String {
     if let Some(prefix) = message.strip_suffix(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE) {
         return format!("{prefix} is not available right now.");
     }
+    // The W5 option-limit refusals compose the group name
+    // with a bound: parse them back and restate in English.
+    if let Some((name, bound, kind)) = crate::messages::parse_option_limit_message(message) {
+        return match kind {
+            crate::messages::OptionLimitKind::Min => {
+                format!("Please choose at least {bound} options for \u{201c}{name}\u{201d}.")
+            }
+            crate::messages::OptionLimitKind::Max => {
+                format!("Please choose no more than {bound} options for \u{201c}{name}\u{201d}.")
+            }
+        };
+    }
     message.to_string()
+}
+
+/// The hint line under a multi-select group's legend (W5):
+/// the pick bounds in the customer's language. A group with
+/// no effective bounds beyond "any number" reads as a plain
+/// optional/required marker instead, handled by the caller.
+pub fn option_bounds_hint(en: bool, min: usize, max: Option<usize>) -> String {
+    match (en, max) {
+        (true, Some(max)) if min > 0 => format!("Choose {min}\u{2013}{max}"),
+        (true, Some(max)) => format!("Choose up to {max}"),
+        (true, None) if min > 0 => format!("Choose at least {min}"),
+        (true, None) => "Choose any number".to_string(),
+        (false, Some(max)) if min > 0 => format!("{min}\u{301c}{max}つ選択"),
+        (false, Some(max)) => format!("{max}つまで選択できます"),
+        (false, None) if min > 0 => format!("{min}つ以上選択してください"),
+        (false, None) => "いくつでも選択できます".to_string(),
+    }
 }

@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::ordering::TableSession;
 
-const COLUMNS: &str = "id, table_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen, frozen_total_yen, frozen_tax_json, bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, voided_at, voided_by";
+const COLUMNS: &str = "id, table_id, branch_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen, frozen_total_yen, frozen_tax_json, bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, voided_at, voided_by";
 
 /// The table's live session (open or bill_requested), if any.
 /// At most one can exist — a partial unique index enforces it.
@@ -38,8 +38,12 @@ pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<TableSession>, 
 /// exists (the insert is ignored on the partial unique index),
 /// so concurrent first scans converge on one session.
 pub async fn open_for_table(pool: &PgPool, table_id: i64) -> Result<TableSession, AppError> {
+    // The session inherits its branch from the table
+    // row itself (W1): the token -> table -> branch
+    // chain is resolved in SQL, never from a request.
     sqlx::query(
-        "INSERT INTO table_sessions (table_id) VALUES ($1) \
+        "INSERT INTO table_sessions (table_id, branch_id) \
+         SELECT id, branch_id FROM dining_tables WHERE id = $1 \
          ON CONFLICT (table_id) WHERE status IN ('open', 'bill_requested') DO NOTHING",
     )
     .bind(table_id)
@@ -160,10 +164,12 @@ const BILLABLE_WHERE: &str = "(status IN ('open', 'bill_requested') \
 
 /// How many sessions the billing list shows (the pager's
 /// total).
-pub async fn count_billable(pool: &PgPool) -> Result<i64, AppError> {
+pub async fn count_billable(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
     let count: i64 = sqlx::query_scalar(&format!(
-        "SELECT count(*) FROM table_sessions WHERE {BILLABLE_WHERE}"
+        "SELECT count(*) FROM table_sessions \
+         WHERE branch_id = $1 AND {BILLABLE_WHERE}"
     ))
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     Ok(count)
@@ -172,15 +178,18 @@ pub async fn count_billable(pool: &PgPool) -> Result<i64, AppError> {
 /// One page of the billing list's sessions.
 pub async fn list_billable_paged(
     pool: &PgPool,
+    branch_id: i64,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<TableSession>, AppError> {
     let sessions = sqlx::query_as::<_, TableSession>(&format!(
-        "SELECT {COLUMNS} FROM table_sessions WHERE {BILLABLE_WHERE}
+        "SELECT {COLUMNS} FROM table_sessions \
+         WHERE branch_id = $3 AND {BILLABLE_WHERE}
           ORDER BY id DESC LIMIT $1 OFFSET $2"
     ))
     .bind(limit)
     .bind(offset)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(sessions)

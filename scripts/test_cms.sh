@@ -36,7 +36,7 @@ notice_edit() { # id title body order published(1|"")
 }
 
 admin_login $JA
-P_ID=$(db1 "SELECT id FROM shop_profile ORDER BY id DESC LIMIT 1")
+P_ID=$(db1 "SELECT id FROM shop_profile WHERE branch_id = 1")
 P_NAME=$(db1 "SELECT shop_name FROM shop_profile WHERE id = $P_ID")
 P_PHONE=$(db1 "SELECT coalesce(phone,'') FROM shop_profile WHERE id = $P_ID")
 P_ADDR=$(db1 "SELECT coalesce(address,'') FROM shop_profile WHERE id = $P_ID")

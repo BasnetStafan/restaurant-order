@@ -104,15 +104,18 @@ pub struct DailySummary {
 
 /// The shop's current business date and the cutoff that
 /// produced it.
-pub async fn current_business_date(pool: &PgPool) -> Result<(NaiveDate, NaiveTime), AppError> {
-    let cutoff = register_repository::business_day_start(pool).await?;
+pub async fn current_business_date(
+    pool: &PgPool,
+    branch_id: i64,
+) -> Result<(NaiveDate, NaiveTime), AppError> {
+    let cutoff = register_repository::business_day_start(pool, branch_id).await?;
     Ok((business_date_of(chrono::Utc::now(), cutoff), cutoff))
 }
 
 /// Refuses a money write for a date that already has its
 /// Z-close (sections 4.2, 5.5).
-async fn ensure_not_closed(pool: &PgPool, date: NaiveDate) -> Result<(), AppError> {
-    if register_repository::exists_close(pool, date).await? {
+async fn ensure_not_closed(pool: &PgPool, branch_id: i64, date: NaiveDate) -> Result<(), AppError> {
+    if register_repository::exists_close(pool, branch_id, date).await? {
         return Err(AppError::Conflict(
             "That business day is already closed.".to_string(),
         ));
@@ -184,17 +187,23 @@ fn apportion_bill_discount(groups: &[(i32, i64)], discount: i64) -> Vec<(i32, i6
 
 /// Computes every figure of one business date. The single
 /// implementation of the section 5.3 formula.
-pub async fn daily_summary(pool: &PgPool, date: NaiveDate) -> Result<DailySummary, AppError> {
-    let float = register_repository::latest_float(pool, date).await?;
-    let cash_sales = register_repository::captured_sales(pool, date, "cash").await?;
-    let card_sales = register_repository::captured_sales(pool, date, "card_external").await?;
-    let komoju_sales = register_repository::captured_sales(pool, date, "komoju").await?;
-    let cash_in = register_repository::sum_movements(pool, date, "in").await?;
-    let cash_out = register_repository::sum_movements(pool, date, "out").await?;
-    let cash_refunds = register_repository::refunds_total(pool, date, Some("cash")).await?;
-    let refunds = register_repository::refunds_total(pool, date, None).await?;
+pub async fn daily_summary(
+    pool: &PgPool,
+    branch_id: i64,
+    date: NaiveDate,
+) -> Result<DailySummary, AppError> {
+    let float = register_repository::latest_float(pool, branch_id, date).await?;
+    let cash_sales = register_repository::captured_sales(pool, branch_id, date, "cash").await?;
+    let card_sales =
+        register_repository::captured_sales(pool, branch_id, date, "card_external").await?;
+    let komoju_sales = register_repository::captured_sales(pool, branch_id, date, "komoju").await?;
+    let cash_in = register_repository::sum_movements(pool, branch_id, date, "in").await?;
+    let cash_out = register_repository::sum_movements(pool, branch_id, date, "out").await?;
+    let cash_refunds =
+        register_repository::refunds_total(pool, branch_id, date, Some("cash")).await?;
+    let refunds = register_repository::refunds_total(pool, branch_id, date, None).await?;
     let (gross, order_count, dine_in_count, takeout_count, counter_count) =
-        register_repository::order_figures(pool, date).await?;
+        register_repository::order_figures(pool, branch_id, date).await?;
 
     // Per-rate post-discount bases: line subtotals are
     // already net of item discounts; each order's bill
@@ -204,7 +213,7 @@ pub async fn daily_summary(pool: &PgPool, date: NaiveDate) -> Result<DailySummar
     let mut bases: BTreeMap<i32, i64> = BTreeMap::new();
     let mut per_order: BTreeMap<i64, (i64, Vec<(i32, i64)>)> = BTreeMap::new();
     for (order_id, rate, subtotal, bill_discount) in
-        register_repository::order_rate_groups(pool, date).await?
+        register_repository::order_rate_groups(pool, branch_id, date).await?
     {
         per_order
             .entry(order_id)
@@ -225,10 +234,11 @@ pub async fn daily_summary(pool: &PgPool, date: NaiveDate) -> Result<DailySummar
     // Refunds net per rate (section 2.4): the refund tax
     // rows are computed on the refund amounts grouped by
     // rate, then subtracted from the sales side.
-    let refund_groups: BTreeMap<i32, i64> = register_repository::refund_rate_groups(pool, date)
-        .await?
-        .into_iter()
-        .collect();
+    let refund_groups: BTreeMap<i32, i64> =
+        register_repository::refund_rate_groups(pool, branch_id, date)
+            .await?
+            .into_iter()
+            .collect();
     let mut rates: Vec<i32> = bases.keys().copied().collect();
     for rate in refund_groups.keys() {
         if !rates.contains(rate) {
@@ -293,17 +303,24 @@ fn required_reason(reason: &str) -> Result<String, AppError> {
 /// Sets (or replaces) the opening float of the CURRENT
 /// business date. The latest float row wins; every row is
 /// kept as the correction history.
-pub async fn set_float(pool: &PgPool, staff_id: i64, amount_yen: i64) -> Result<i64, AppError> {
+pub async fn set_float(
+    pool: &PgPool,
+    branch_id: i64,
+    staff_id: i64,
+    amount_yen: i64,
+) -> Result<i64, AppError> {
     if amount_yen < 0 {
         return Err(AppError::Validation(vec![FieldError::new(
             "amount_yen",
             "The float cannot be negative.",
         )]));
     }
-    let (date, _) = current_business_date(pool).await?;
-    ensure_not_closed(pool, date).await?;
-    let id = register_repository::insert_movement(pool, date, "float", amount_yen, None, staff_id)
-        .await?;
+    let (date, _) = current_business_date(pool, branch_id).await?;
+    ensure_not_closed(pool, branch_id, date).await?;
+    let id = register_repository::insert_movement(
+        pool, branch_id, date, "float", amount_yen, None, staff_id,
+    )
+    .await?;
     audit(
         pool,
         staff_id,
@@ -318,22 +335,34 @@ pub async fn set_float(pool: &PgPool, staff_id: i64, amount_yen: i64) -> Result<
 /// Records a cash-in movement on the current business date.
 pub async fn cash_in(
     pool: &PgPool,
-    staff_id: i64,
-    amount_yen: i64,
-    reason: &str,
-) -> Result<i64, AppError> {
-    cash_movement(pool, staff_id, "in", "register.cash_in", amount_yen, reason).await
-}
-
-/// Records a cash-out movement on the current business date.
-pub async fn cash_out(
-    pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
     amount_yen: i64,
     reason: &str,
 ) -> Result<i64, AppError> {
     cash_movement(
         pool,
+        branch_id,
+        staff_id,
+        "in",
+        "register.cash_in",
+        amount_yen,
+        reason,
+    )
+    .await
+}
+
+/// Records a cash-out movement on the current business date.
+pub async fn cash_out(
+    pool: &PgPool,
+    branch_id: i64,
+    staff_id: i64,
+    amount_yen: i64,
+    reason: &str,
+) -> Result<i64, AppError> {
+    cash_movement(
+        pool,
+        branch_id,
         staff_id,
         "out",
         "register.cash_out",
@@ -347,6 +376,7 @@ pub async fn cash_out(
 /// reason, current business date only, never a closed date.
 async fn cash_movement(
     pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
     kind: &str,
     action: &str,
@@ -360,11 +390,18 @@ async fn cash_movement(
         )]));
     }
     let reason = required_reason(reason)?;
-    let (date, _) = current_business_date(pool).await?;
-    ensure_not_closed(pool, date).await?;
-    let id =
-        register_repository::insert_movement(pool, date, kind, amount_yen, Some(&reason), staff_id)
-            .await?;
+    let (date, _) = current_business_date(pool, branch_id).await?;
+    ensure_not_closed(pool, branch_id, date).await?;
+    let id = register_repository::insert_movement(
+        pool,
+        branch_id,
+        date,
+        kind,
+        amount_yen,
+        Some(&reason),
+        staff_id,
+    )
+    .await?;
     audit(
         pool,
         staff_id,
@@ -378,8 +415,8 @@ async fn cash_movement(
 
 /// Queues a bare drawer kick at the counter (a 'drawer'
 /// print job: no order, session, refund or closing refs).
-pub async fn open_drawer(pool: &PgPool, staff_id: i64) -> Result<i64, AppError> {
-    let id = register_repository::queue_print_job(pool, "drawer", None).await?;
+pub async fn open_drawer(pool: &PgPool, branch_id: i64, staff_id: i64) -> Result<i64, AppError> {
+    let id = register_repository::queue_print_job(pool, branch_id, "drawer", None).await?;
     audit(
         pool,
         staff_id,
@@ -430,8 +467,10 @@ pub fn denominations_of(closing: &register_repository::RegisterClosing) -> Vec<(
 
 /// Stores one closing row (check or close) from the day's
 /// summary and the counted amount.
+#[allow(clippy::too_many_arguments)]
 async fn record_closing(
     pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
     date: NaiveDate,
     kind: &str,
@@ -439,9 +478,10 @@ async fn record_closing(
     denominations: Option<serde_json::Value>,
     note: Option<String>,
 ) -> Result<register_repository::RegisterClosing, AppError> {
-    let summary = daily_summary(pool, date).await?;
-    let open_sessions = register_repository::count_open_sessions(pool).await?;
+    let summary = daily_summary(pool, branch_id, date).await?;
+    let open_sessions = register_repository::count_open_sessions(pool, branch_id).await?;
     let values = register_repository::ClosingValues {
+        branch_id,
         business_date: date,
         kind: kind.to_string(),
         float_yen: summary.float_yen,
@@ -490,21 +530,23 @@ async fn record_closing(
 /// checked (past dates are read-only history).
 pub async fn record_check(
     pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
     date: NaiveDate,
     counted_yen: i64,
     denominations: Option<serde_json::Value>,
     note: Option<String>,
 ) -> Result<register_repository::RegisterClosing, AppError> {
-    let (current, _) = current_business_date(pool).await?;
+    let (current, _) = current_business_date(pool, branch_id).await?;
     if date != current {
         return Err(AppError::Conflict(
             "Only the current business day can be checked or closed.".to_string(),
         ));
     }
-    ensure_not_closed(pool, date).await?;
+    ensure_not_closed(pool, branch_id, date).await?;
     record_closing(
         pool,
+        branch_id,
         staff_id,
         date,
         "check",
@@ -521,8 +563,10 @@ pub async fn record_check(
 /// `carry_forward`, the counted amount becomes the next
 /// business date's float: the one future-dated movement
 /// the movement-date guard permits, created only here.
+#[allow(clippy::too_many_arguments)]
 pub async fn record_close(
     pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
     date: NaiveDate,
     counted_yen: i64,
@@ -530,19 +574,20 @@ pub async fn record_close(
     note: Option<String>,
     carry_forward: bool,
 ) -> Result<register_repository::RegisterClosing, AppError> {
-    let (current, _) = current_business_date(pool).await?;
+    let (current, _) = current_business_date(pool, branch_id).await?;
     if date != current {
         return Err(AppError::Conflict(
             "Only the current business day can be checked or closed.".to_string(),
         ));
     }
-    if register_repository::exists_close(pool, date).await? {
+    if register_repository::exists_close(pool, branch_id, date).await? {
         return Err(AppError::Conflict(format!(
             "Business day {date} is already closed — a day can be closed only once."
         )));
     }
     let closing = record_closing(
         pool,
+        branch_id,
         staff_id,
         date,
         "close",
@@ -555,6 +600,7 @@ pub async fn record_close(
         let next = date + chrono::TimeDelta::days(1);
         register_repository::insert_movement(
             pool,
+            branch_id,
             next,
             "float",
             counted_yen,
@@ -569,14 +615,20 @@ pub async fn record_close(
 /// Queues the printed report （精算レシート） for one stored
 /// closing: a 'report' print job at the counter carrying
 /// the closing reference.
-pub async fn queue_report(pool: &PgPool, staff_id: i64, closing_id: i64) -> Result<i64, AppError> {
-    if register_repository::find_closing(pool, closing_id)
-        .await?
-        .is_none()
-    {
-        return Err(AppError::NotFound);
+pub async fn queue_report(
+    pool: &PgPool,
+    branch_id: i64,
+    staff_id: i64,
+    closing_id: i64,
+) -> Result<i64, AppError> {
+    // A closing of another branch reads as absent:
+    // its report never prints from this branch.
+    match register_repository::find_closing(pool, closing_id).await? {
+        Some(closing) if closing.branch_id == branch_id => {}
+        _ => return Err(AppError::NotFound),
     }
-    let id = register_repository::queue_print_job(pool, "report", Some(closing_id)).await?;
+    let id =
+        register_repository::queue_print_job(pool, branch_id, "report", Some(closing_id)).await?;
     audit(
         pool,
         staff_id,
@@ -711,11 +763,12 @@ pub async fn render_report_job(
     let closing = register_repository::find_closing(pool, closing_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let summary = daily_summary(pool, closing.business_date).await?;
+    let summary = daily_summary(pool, closing.branch_id, closing.business_date).await?;
     let staff_name = register_repository::staff_display_name(pool, closing.staff_id)
         .await?
         .unwrap_or_default();
-    let shop_name = crate::repositories::cms_repository::display_shop_name(pool).await;
+    let shop_name =
+        crate::repositories::cms_repository::display_shop_name(pool, closing.branch_id).await;
     // The ticket's clock is the closing's record time, not
     // the render time (the receipts' CR-06 rule).
     let time = crate::views::jst_text(closing.created_at);

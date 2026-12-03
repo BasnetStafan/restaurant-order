@@ -18,8 +18,8 @@ const PAGE_COLUMNS: &str = "id, slug, title, title_en, body, body_en, is_publish
 /// wins whenever it names the shop; the configured name
 /// is the fallback (NEW-2 — the profile is the editable
 /// source of truth, the config only a bootstrap default).
-pub async fn display_shop_name(pool: &PgPool) -> String {
-    match get_profile(pool).await {
+pub async fn display_shop_name(pool: &PgPool, branch_id: i64) -> String {
+    match get_profile(pool, branch_id).await {
         Ok(profile) if !profile.shop_name.trim().is_empty() => profile.shop_name,
         _ => crate::config::CONFIG.shop_name.clone(),
     }
@@ -27,10 +27,11 @@ pub async fn display_shop_name(pool: &PgPool) -> String {
 
 /// The shop profile (the table's single row, seeded by the
 /// migration; an absent row reads as an empty profile).
-pub async fn get_profile(pool: &PgPool) -> Result<ShopProfile, AppError> {
+pub async fn get_profile(pool: &PgPool, branch_id: i64) -> Result<ShopProfile, AppError> {
     let profile = sqlx::query_as::<_, ShopProfile>(&format!(
-        "SELECT {PROFILE_COLUMNS} FROM shop_profile WHERE id = 1"
+        "SELECT {PROFILE_COLUMNS} FROM shop_profile WHERE branch_id = $1"
     ))
+    .bind(branch_id)
     .fetch_optional(pool)
     .await?;
     Ok(profile.unwrap_or(ShopProfile {
@@ -60,17 +61,27 @@ pub struct ProfileValues {
 /// Saves the shop profile.
 pub async fn update_profile(
     pool: &PgPool,
+    branch_id: i64,
     values: &ProfileValues,
     updated_by: i64,
     expected: Option<DateTime<Utc>>,
 ) -> Result<u64, AppError> {
-    // The form-ticket guard (docs/LOCKING_INVENTORY.md):
-    // with `expected`, the stamp rides the WHERE.
+    // One row per branch (W1): the first save for a
+    // branch inserts its row, later saves update it.
+    // The form-ticket guard (docs/LOCKING_INVENTORY.md)
+    // rides the update side: with `expected`, the stamp
+    // must match or nothing is written.
     let rows = sqlx::query(
-        "UPDATE shop_profile SET shop_name = $1, phone = $2, address = $3, \
-         opening_hours = $4, invoice_registration_number = $5, updated_by = $6 \
-         WHERE id = 1 \
-         AND ($7::timestamptz IS NULL OR updated_at = $7)",
+        "INSERT INTO shop_profile (id, branch_id, shop_name, phone, address, \
+         opening_hours, invoice_registration_number, updated_by) \
+         SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM shop_profile), $8, $1, $2, $3, \
+         $4, $5, $6 \
+         ON CONFLICT (branch_id) DO UPDATE SET \
+         shop_name = EXCLUDED.shop_name, phone = EXCLUDED.phone, \
+         address = EXCLUDED.address, opening_hours = EXCLUDED.opening_hours, \
+         invoice_registration_number = EXCLUDED.invoice_registration_number, \
+         updated_by = EXCLUDED.updated_by \
+         WHERE ($7::timestamptz IS NULL OR shop_profile.updated_at = $7)",
     )
     .bind(&values.shop_name)
     .bind(&values.phone)
@@ -79,6 +90,7 @@ pub async fn update_profile(
     .bind(&values.invoice_registration_number)
     .bind(updated_by)
     .bind(expected)
+    .bind(branch_id)
     .execute(pool)
     .await?
     .rows_affected();

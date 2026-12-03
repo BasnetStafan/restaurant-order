@@ -15,6 +15,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use chrono::NaiveDate;
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use super::urlencoding_component;
 use crate::controllers::render;
@@ -102,35 +103,41 @@ fn outcome(page: &str, result: Result<i64, AppError>, success: &str) -> Response
 /// movement list and the live expected-drawer figure.
 pub async fn cash_page(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<RegisterQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (date, _) = match register_service::current_business_date(&pool).await {
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (date, _) = match register_service::current_business_date(&pool, branch_id).await {
         Ok(pair) => pair,
         Err(e) => return super::server_error("business date load failed", &e),
     };
-    let summary = match register_service::daily_summary(&pool, date).await {
+    let summary = match register_service::daily_summary(&pool, branch_id, date).await {
         Ok(summary) => summary,
         Err(e) => return super::server_error("register summary load failed", &e),
     };
-    let movements = match register_repository::list_movements(&pool, date).await {
+    let movements = match register_repository::list_movements(&pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("movement list load failed", &e),
     };
-    let is_closed = match register_repository::exists_close(&pool, date).await {
+    let is_closed = match register_repository::exists_close(&pool, branch_id, date).await {
         Ok(closed) => closed,
         Err(e) => return super::server_error("close check failed", &e),
     };
     let (asset_version, staff_name, can_counter_entry, can_settings) = layout(&staff);
     render(RegisterCashTemplate {
+        text: crate::session::staff_text(&session).await,
         asset_version,
         staff_name,
         can_counter_entry,
         can_settings,
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         nav: "register_cash",
+        branch_id,
+        branches,
         business_date_text: date.format("%Y/%m/%d").to_string(),
         is_closed,
         notice: query.notice,
@@ -190,14 +197,16 @@ pub struct MovementForm {
 /// POST /admin/register/cash/float — set/replace the float.
 pub async fn cash_float(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<FloatForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let result = match parse_amount(&form.amount_yen) {
-        Ok(amount) => register_service::set_float(&pool, staff.id, amount).await,
+        Ok(amount) => register_service::set_float(&pool, branch_id, staff.id, amount).await,
         Err(message) => Err(AppError::Conflict(message)),
     };
     outcome("/admin/register/cash", result, "Float saved.")
@@ -206,14 +215,18 @@ pub async fn cash_float(
 /// POST /admin/register/cash/in — record a cash-in.
 pub async fn cash_in(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<MovementForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let result = match parse_amount(&form.amount_yen) {
-        Ok(amount) => register_service::cash_in(&pool, staff.id, amount, &form.reason).await,
+        Ok(amount) => {
+            register_service::cash_in(&pool, branch_id, staff.id, amount, &form.reason).await
+        }
         Err(message) => Err(AppError::Conflict(message)),
     };
     outcome("/admin/register/cash", result, "Cash in recorded.")
@@ -222,14 +235,18 @@ pub async fn cash_in(
 /// POST /admin/register/cash/out — record a cash-out.
 pub async fn cash_out(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<MovementForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let result = match parse_amount(&form.amount_yen) {
-        Ok(amount) => register_service::cash_out(&pool, staff.id, amount, &form.reason).await,
+        Ok(amount) => {
+            register_service::cash_out(&pool, branch_id, staff.id, amount, &form.reason).await
+        }
         Err(message) => Err(AppError::Conflict(message)),
     };
     outcome("/admin/register/cash", result, "Cash out recorded.")
@@ -238,12 +255,14 @@ pub async fn cash_out(
 /// POST /admin/register/cash/drawer — queue a drawer kick.
 pub async fn cash_drawer(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let result = register_service::open_drawer(&pool, staff.id).await;
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let result = register_service::open_drawer(&pool, branch_id, staff.id).await;
     outcome("/admin/register/cash", result, "Drawer kick queued.")
 }
 
@@ -362,13 +381,15 @@ impl ClosingForm {
 /// past dates render read-only.
 pub async fn closing_page(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<RegisterQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (current, _) = match register_service::current_business_date(&pool).await {
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (current, _) = match register_service::current_business_date(&pool, branch_id).await {
         Ok(pair) => pair,
         Err(e) => return super::server_error("business date load failed", &e),
     };
@@ -377,27 +398,31 @@ pub async fn closing_page(
         .as_deref()
         .and_then(|text| NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok())
         .unwrap_or(current);
-    let summary = match register_service::daily_summary(&pool, date).await {
+    let summary = match register_service::daily_summary(&pool, branch_id, date).await {
         Ok(summary) => summary,
         Err(e) => return super::server_error("register summary load failed", &e),
     };
-    let closings = match register_repository::list_closings(&pool, date).await {
+    let closings = match register_repository::list_closings(&pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return super::server_error("closing list load failed", &e),
     };
-    let open_sessions = register_repository::count_open_sessions(&pool)
+    let open_sessions = register_repository::count_open_sessions(&pool, branch_id)
         .await
         .unwrap_or(0);
-    let open_drafts = register_repository::count_open_drafts(&pool)
+    let open_drafts = register_repository::count_open_drafts(&pool, branch_id)
         .await
         .unwrap_or(0);
     let (asset_version, staff_name, can_counter_entry, can_settings) = layout(&staff);
     render(RegisterClosingTemplate {
+        text: crate::session::staff_text(&session).await,
         asset_version,
         staff_name,
         can_counter_entry,
         can_settings,
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         nav: "register_closing",
+        branch_id,
+        branches,
         business_date: date.format("%Y-%m-%d").to_string(),
         business_date_text: date.format("%Y/%m/%d").to_string(),
         is_current: date == current,
@@ -477,12 +502,14 @@ pub async fn closing_page(
 /// POST /admin/register/closing/check — record an X-check.
 pub async fn closing_check(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<ClosingForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let page = "/admin/register/closing";
     let (date, counted) = match form.date().and_then(|date| {
         form.counted()
@@ -494,6 +521,7 @@ pub async fn closing_check(
     let (counted_yen, denominations) = counted;
     match register_service::record_check(
         &pool,
+        branch_id,
         staff.id,
         date,
         counted_yen,
@@ -519,12 +547,14 @@ pub async fn closing_check(
 /// POST /admin/register/closing/close — record the Z-close.
 pub async fn closing_close(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<ClosingForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let page = "/admin/register/closing";
     let (date, counted) = match form.date().and_then(|date| {
         form.counted()
@@ -536,6 +566,7 @@ pub async fn closing_close(
     let (counted_yen, denominations) = counted;
     match register_service::record_close(
         &pool,
+        branch_id,
         staff.id,
         date,
         counted_yen,
@@ -563,12 +594,18 @@ pub async fn closing_close(
 /// closing's report （精算レシート） at the counter printer.
 pub async fn closing_print(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let result = register_service::queue_report(&pool, staff.id, id).await;
-    outcome("/admin/register/closing", result, "Report print queued.")
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match register_service::queue_report(&pool, branch_id, staff.id, id).await {
+        // A closing of another branch reads as absent
+        // (W1).
+        Err(AppError::NotFound) => super::not_found(),
+        result => outcome("/admin/register/closing", result, "Report print queued."),
+    }
 }

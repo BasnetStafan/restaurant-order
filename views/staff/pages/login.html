@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ text.locale }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Log in | RESTAURANT ORDER Admin</title>
+<title>{{ text.login_title }} | RESTAURANT ORDER {{ text.shell_brand_suffix }}</title>
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
@@ -12,19 +12,23 @@
 <body class="admin-body">
 <main class="admin-bare">
     <div class="admin-card">
-        <p class="admin-login-brand">RESTAURANT ORDER<span>Admin</span></p>
-        <h1 class="admin-login-title">Log in</h1>
+        <p class="admin-login-brand">RESTAURANT ORDER<span>{{ text.shell_brand_suffix }}</span></p>
+        <h1 class="admin-login-title">{{ text.login_title }}</h1>
         {% if let Some(message) = error %}
         <p class="form-error" role="alert">{{ message }}</p>
         {% endif %}
         <form method="post" action="/admin" class="admin-login-form">
-            <label>Email <span class="badge-required">Required</span>
+            <label>{{ text.login_email }} <span class="badge-required">{{ text.login_required }}</span>
                 <input type="email" name="email" value="{{ email }}" autocomplete="username" aria-required="true">
             </label>
-            <label>Password <span class="badge-required">Required</span>
+            <label>{{ text.login_password }} <span class="badge-required">{{ text.login_required }}</span>
                 <input type="password" name="password" value="" autocomplete="current-password" aria-required="true">
             </label>
-            <button type="submit" class="primary-button">Log in</button>
+            <button type="submit" class="primary-button">{{ text.login_title }}</button>
+        </form>
+        <form method="post" action="/admin/lang" class="admin-lang-form admin-lang-login" aria-label="{{ text.side_lang_label }}">
+            <button type="submit" name="lang" value="en" class="admin-lang-button{% if !text.ja %} active{% endif %}"{% if !text.ja %} aria-current="true"{% endif %}>EN</button>
+            <button type="submit" name="lang" value="ja" class="admin-lang-button{% if text.ja %} active{% endif %}"{% if text.ja %} aria-current="true"{% endif %}>日本語</button>
         </form>
     </div>
 </main>

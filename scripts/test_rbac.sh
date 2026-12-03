@@ -1,0 +1,344 @@
+#!/bin/bash
+# Named roles & RBAC verification (workbook:
+# docs/workbooks/WORKBOOK_ROLES.md, checks RB-01..RB-29).
+#
+# Creates one fixture account per role through the real
+# staff form (role picker included), then proves the
+# page matrix role by role, the POST refusals with
+# database no-write proofs, Branch Manager branch
+# pinning, the last-settings guard, the self-service
+# password change and the admin session view.
+#
+# Throttle discipline: the suite logs many accounts in
+# but fails exactly ONE login on purpose (the old
+# password in RB-23). Fixture accounts use dated RUN
+# names and are left deactivated at the end, never
+# deleted. Restart the app before re-running back to
+# back if earlier suites burned the login budget.
+BASE=http://127.0.0.1:3200
+. "$(dirname "$0")/lib.sh"
+
+RUN=$(date +%Y%m%d-%H%M%S)
+JA=/tmp/t1_rb_admin.txt
+JS=/tmp/t1_rb_super.txt; JO=/tmp/t1_rb_owner.txt; JMG=/tmp/t1_rb_mgr.txt
+JAD=/tmp/t1_rb_adm.txt; JC=/tmp/t1_rb_cash.txt; JK=/tmp/t1_rb_kit.txt
+JV=/tmp/t1_rb_serv.txt; JU=/tmp/t1_rb_cust.txt
+FIXPW=$(printf "RbSuite%s" "Pass-2026x")
+FIXPW2=$(printf "RbSuite%s" "Pass-2027y")
+ADMIN_ID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL' ORDER BY id DESC LIMIT 1")
+
+E_SUPER="rb-super-$RUN@example.com"; E_OWNER="rb-owner-$RUN@example.com"
+E_MGR="rb-mgr-$RUN@example.com";     E_ADM="rb-adm-$RUN@example.com"
+E_CASH="rb-cash-$RUN@example.com";   E_KIT="rb-kit-$RUN@example.com"
+E_SERV="rb-serv-$RUN@example.com";   E_CUST="rb-cust-$RUN@example.com"
+E_GUARD="rb-guard-$RUN@example.com"
+
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+spost() { # jar url referrer-page [data args...]
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_rb_spage.html
+  local C=$(csrf /tmp/t1_rb_spage.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rb_spage.html | head -1 | sed 's/.*value="//;s/"$//')
+  local ARGS=("$@")
+  [ -n "$T" ] && ARGS+=(--data-urlencode "form_ticket=$T")
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rb_sresp.html -w '%{http_code}' -X POST "$BASE$url" "${ARGS[@]}" --data-urlencode "$CTF=$C"
+}
+cpost() { # jar url referrer-page [data args...] (CSRF only, no ticket)
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_rb_cpage.html
+  local C=$(csrf /tmp/t1_rb_cpage.html)
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rb_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+}
+switch_branch() { # jar branch_id
+  spost "$1" "/admin/branch" "/admin" --data-urlencode "branch_id=$2" >/dev/null
+}
+# Creates one account through the real form. Args: name email pw role home_branch
+acct_create() {
+  curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_rb_form.html
+  local C=$(csrf /tmp/t1_rb_form.html)
+  local ARGS=(--data-urlencode "display_name=$1" --data-urlencode "email=$2" --data-urlencode "$PWF=$3")
+  [ -n "$4" ] && ARGS+=(--data-urlencode "role=$4")
+  [ -n "$5" ] && ARGS+=(--data-urlencode "home_branch_id=$5")
+  curl -s -b $JA -c $JA -o /tmp/t1_rb_resp.html -w '%{http_code}' -X POST $BASE/admin/staff \
+    "${ARGS[@]}" --data-urlencode "$CTF=$C"
+}
+# Edits one account through the real form as the admin,
+# keeping it active with a blank password. Args: id name email [extra data...]
+acct_edit() {
+  local id=$1 name=$2 email=$3; shift 3
+  curl -s -b $JA $BASE/admin/staff/$id/edit -o /tmp/t1_rb_form.html
+  local C=$(csrf /tmp/t1_rb_form.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rb_form.html | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $JA -c $JA -o /tmp/t1_rb_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$id \
+    --data-urlencode "display_name=$name" --data-urlencode "email=$email" \
+    --data-urlencode "$PWF=" --data-urlencode "is_active=1" "$@" \
+    --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+}
+# Deactivates one account through the real form. Args: id name email
+acct_deactivate() {
+  curl -s -b $JA $BASE/admin/staff/$1/edit -o /tmp/t1_rb_form.html
+  local C=$(csrf /tmp/t1_rb_form.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rb_form.html | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$1 \
+    --data-urlencode "display_name=$2" --data-urlencode "email=$3" \
+    --data-urlencode "$PWF=" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+}
+staff_id() { db1 "SELECT id FROM staff WHERE email = '$1' ORDER BY id DESC LIMIT 1"; }
+perms_of() { db1 "SELECT permissions::text FROM staff WHERE id = $1"; }
+
+echo "== setup: annex branch + one account per role"
+admin_login $JA
+CODE=$(spost $JA "/admin/branches" "/admin/branches/new" \
+  --data-urlencode "name=RB Annex $RUN" --data-urlencode "name_en=RB Annex $RUN" \
+  --data-urlencode "address=1-1 Annex" --data-urlencode "phone=03-0000-0000" \
+  --data-urlencode "display_order=5")
+BID2=$(db1 "SELECT id FROM branches WHERE name = 'RB Annex $RUN'")
+[ -n "$BID2" ] && ok "setup annex branch created ($BID2)" || ng "setup annex branch created (code $CODE)"
+
+acct_create "RB Super $RUN"   "$E_SUPER" "$FIXPW" super_admin ""    >/dev/null
+acct_create "RB Owner $RUN"   "$E_OWNER" "$FIXPW" owner ""          >/dev/null
+acct_create "RB Manager $RUN" "$E_MGR"   "$FIXPW" branch_manager "$BID2" >/dev/null
+acct_create "RB Admin $RUN"   "$E_ADM"   "$FIXPW" administrator ""  >/dev/null
+acct_create "RB Cashier $RUN" "$E_CASH"  "$FIXPW" cashier ""        >/dev/null
+acct_create "RB Kitchen $RUN" "$E_KIT"   "$FIXPW" kitchen ""        >/dev/null
+acct_create "RB Service $RUN" "$E_SERV"  "$FIXPW" service ""        >/dev/null
+# The Custom fixture: no role, a single hand-ticked grant.
+spost $JA "/admin/staff" "/admin/staff/new" \
+  --data-urlencode "display_name=RB Custom $RUN" --data-urlencode "email=$E_CUST" \
+  --data-urlencode "$PWF=$FIXPW" --data-urlencode "perm_menu=1" >/dev/null
+ID_SUPER=$(staff_id "$E_SUPER"); ID_OWNER=$(staff_id "$E_OWNER")
+ID_MGR=$(staff_id "$E_MGR");     ID_ADM=$(staff_id "$E_ADM")
+ID_CASH=$(staff_id "$E_CASH");   ID_KIT=$(staff_id "$E_KIT")
+ID_SERV=$(staff_id "$E_SERV");   ID_CUST=$(staff_id "$E_CUST")
+if [ -n "$ID_SUPER" ] && [ -n "$ID_OWNER" ] && [ -n "$ID_MGR" ] && [ -n "$ID_ADM" ] \
+   && [ -n "$ID_CASH" ] && [ -n "$ID_KIT" ] && [ -n "$ID_SERV" ] && [ -n "$ID_CUST" ]; then
+  ok "setup all eight role fixtures registered"
+else ng "setup all eight role fixtures registered"; fi
+
+staff_login $JS "$E_SUPER" "$FIXPW"; staff_login $JO "$E_OWNER" "$FIXPW"
+staff_login $JMG "$E_MGR" "$FIXPW";  staff_login $JAD "$E_ADM" "$FIXPW"
+staff_login $JC "$E_CASH" "$FIXPW";  staff_login $JK "$E_KIT" "$FIXPW"
+staff_login $JV "$E_SERV" "$FIXPW";  staff_login $JU "$E_CUST" "$FIXPW"
+
+echo "== RB-01..RB-08: the page matrix, role by role"
+PAGES=(/admin/orders /admin/billing /admin/counter-entry /admin/tables /admin/register/cash /admin/reports /admin/categories /admin/content/shop /admin/staff /admin/printers /admin/branches)
+matrix() { # jar rb spec(11 x A|D)
+  local jar=$1 rb=$2 spec=$3 i want got
+  for i in $(seq 0 10); do
+    want=403; [ "${spec:$i:1}" = "A" ] && want=200
+    got=$(code -b "$jar" "$BASE${PAGES[$i]}")
+    [ "$got" = "$want" ] && ok "$rb ${PAGES[$i]} -> $want" || ng "$rb ${PAGES[$i]} -> $want (got $got)"
+  done
+}
+matrix $JS  RB-01 AAAAAAAAAAA
+matrix $JO  RB-02 AAAAAAAAAAA
+matrix $JMG RB-03 AAAAAAAADDD
+matrix $JAD RB-04 AAAAAAAADDD
+matrix $JC  RB-05 DAADDDDDDDD
+matrix $JK  RB-06 ADDDDDDDDDD
+matrix $JV  RB-07 ADDDDDDDDDD
+matrix $JU  RB-08 DDDDDDADDDD
+
+echo "== RB-09/RB-10: login-only pages, the settings trio"
+for jar in $JS $JO $JMG $JAD $JC $JK $JV $JU; do
+  [ "$(code -b $jar $BASE/admin)" = "200" ] && [ "$(code -b $jar $BASE/admin/audit)" = "200" ] \
+    && ok "RB-09 dashboard + audit open to every role" || ng "RB-09 dashboard + audit open to every role ($jar)"
+done
+# RB-10 is the staff/printers/branches tail of RB-03/RB-04 above.
+
+echo "== RB-13: nav visibility follows the gates"
+curl -s -b $JK $BASE/admin/orders -o /tmp/t1_rb_nav.html
+if grep -q 'href="/admin/orders"' /tmp/t1_rb_nav.html && ! grep -q 'href="/admin/billing"' /tmp/t1_rb_nav.html \
+   && ! grep -q 'href="/admin/staff"' /tmp/t1_rb_nav.html && ! grep -q 'href="/admin/register/cash"' /tmp/t1_rb_nav.html; then
+  ok "RB-13 kitchen nav shows Orders only of the gated sections"
+else ng "RB-13 kitchen nav shows Orders only of the gated sections"; fi
+curl -s -b $JC $BASE/admin/billing -o /tmp/t1_rb_nav.html
+if grep -q 'href="/admin/billing"' /tmp/t1_rb_nav.html && grep -q 'href="/admin/counter-entry"' /tmp/t1_rb_nav.html \
+   && ! grep -q 'href="/admin/staff"' /tmp/t1_rb_nav.html && ! grep -q 'href="/admin/reports"' /tmp/t1_rb_nav.html; then
+  ok "RB-13 cashier nav shows Billing + Counter Entry, hides Staff + Reports"
+else ng "RB-13 cashier nav shows Billing + Counter Entry, hides Staff + Reports"; fi
+
+echo "== RB-12: Branch Manager pinned to the home branch"
+spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=RB-B1-$RUN" >/dev/null
+switch_branch $JA $BID2
+spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=RB-B2-$RUN" >/dev/null
+switch_branch $JA 1
+curl -s -b $JMG $BASE/admin/tables -o /tmp/t1_rb_mgr_tables.html
+if grep -q "RB-B2-$RUN" /tmp/t1_rb_mgr_tables.html && ! grep -q "RB-B1-$RUN" /tmp/t1_rb_mgr_tables.html; then
+  ok "RB-12 manager's tables are the home branch's"
+else ng "RB-12 manager's tables are the home branch's"; fi
+spost $JMG "/admin/branch" "/admin" --data-urlencode "branch_id=1" >/dev/null
+curl -s -b $JMG $BASE/admin/tables -o /tmp/t1_rb_mgr_tables.html
+if grep -q "RB-B2-$RUN" /tmp/t1_rb_mgr_tables.html && ! grep -q "RB-B1-$RUN" /tmp/t1_rb_mgr_tables.html; then
+  ok "RB-12 a switch attempt away from home is ignored"
+else ng "RB-12 a switch attempt away from home is ignored"; fi
+curl -s -b $JMG $BASE/admin -o /tmp/t1_rb_mgr_dash.html
+grep -q 'name="branch_id"' /tmp/t1_rb_mgr_dash.html \
+  && ng "RB-12 manager is offered no branch switcher" || ok "RB-12 manager is offered no branch switcher"
+
+echo "== RB-14..RB-18: POST refusals write nothing; the granted write lands"
+CODE=$(cpost $JK "/admin/staff" "/admin/orders" \
+  --data-urlencode "display_name=RB Rogue $RUN" --data-urlencode "email=rb-rogue-$RUN@example.com" \
+  --data-urlencode "$PWF=$FIXPW")
+[ "$CODE" = "403" ] && [ "$(db1 "SELECT count(*) FROM staff WHERE email = 'rb-rogue-$RUN@example.com'")" = "0" ] \
+  && ok "RB-14 kitchen cannot create staff (403, no row)" || ng "RB-14 kitchen cannot create staff (got $CODE)"
+CODE=$(cpost $JC "/admin/staff/$ID_KIT" "/admin/billing" \
+  --data-urlencode "display_name=RB Hacked $RUN" --data-urlencode "email=$E_KIT" --data-urlencode "$PWF=")
+[ "$CODE" = "403" ] && [ "$(db1 "SELECT display_name FROM staff WHERE id = $ID_KIT")" = "RB Kitchen $RUN" ] \
+  && ok "RB-15 cashier cannot edit staff (403, unchanged)" || ng "RB-15 cashier cannot edit staff (got $CODE)"
+CODE=$(cpost $JC "/admin/tables" "/admin/billing" --data-urlencode "label=RB-NOPE-$RUN")
+[ "$CODE" = "403" ] && [ "$(db1 "SELECT count(*) FROM dining_tables WHERE label = 'RB-NOPE-$RUN'")" = "0" ] \
+  && ok "RB-16 cashier cannot create tables (403, no row)" || ng "RB-16 cashier cannot create tables (got $CODE)"
+CODE=$(cpost $JK "/admin/register/cash/in" "/admin/orders" \
+  --data-urlencode "amount_yen=100" --data-urlencode "reason=RB-NOPE-$RUN")
+[ "$CODE" = "403" ] && [ "$(db1 "SELECT count(*) FROM cash_movements WHERE reason = 'RB-NOPE-$RUN'")" = "0" ] \
+  && ok "RB-17 kitchen cannot move register cash (403, no row)" || ng "RB-17 kitchen cannot move register cash (got $CODE)"
+CODE=$(spost $JU "/admin/categories" "/admin/categories" \
+  --data-urlencode "name=RB-CAT-$RUN" --data-urlencode "name_en=" --data-urlencode "display_order=")
+[ "$CODE" != "403" ] && [ "$(db1 "SELECT count(*) FROM menu_categories WHERE name = 'RB-CAT-$RUN'")" = "1" ] \
+  && ok "RB-18 the menu grant opens the category write path" || ng "RB-18 the menu grant opens the category write path (got $CODE)"
+
+echo "== RB-19..RB-21: role mechanics"
+[ "$(db1 "SELECT role FROM staff WHERE id = $ID_CASH")" = "cashier" ] \
+  && [ "$(perms_of $ID_CASH)" = "{order_update,billing}" ] \
+  && ok "RB-19 the cashier role stored its bundle at create" || ng "RB-19 the cashier role stored its bundle at create ($(perms_of $ID_CASH))"
+[ "$(perms_of $ID_SUPER)" = "{order_update,billing,orders,kitchen,service,menu,tables,content,reports,register_admin,settings}" ] \
+  && ok "RB-19 super_admin holds the full catalogue" || ng "RB-19 super_admin holds the full catalogue ($(perms_of $ID_SUPER))"
+acct_edit $ID_CUST "RB Custom $RUN" "$E_CUST" --data-urlencode "role=kitchen" >/dev/null
+[ "$(db1 "SELECT role FROM staff WHERE id = $ID_CUST")" = "kitchen" ] \
+  && [ "$(perms_of $ID_CUST)" = "{kitchen}" ] \
+  && ok "RB-20 applying a role at edit replaces the grants with its bundle" \
+  || ng "RB-20 applying a role at edit replaces the grants ($(perms_of $ID_CUST))"
+acct_edit $ID_CUST "RB Custom $RUN" "$E_CUST" --data-urlencode "role=" --data-urlencode "perm_menu=1" >/dev/null
+[ -z "$(db1 "SELECT role FROM staff WHERE id = $ID_CUST")" ] \
+  && [ "$(perms_of $ID_CUST)" = "{menu}" ] \
+  && ok "RB-21 back to Custom: role cleared, ticked grants rule" \
+  || ng "RB-21 back to Custom ($(perms_of $ID_CUST))"
+
+echo "== RB-22: the last-settings guard"
+# Precondition hygiene: earlier suites leave active
+# settings-holding fixture accounts behind (the locking
+# suite's targets). Deactivate those leftovers so the
+# bootstrap admin + this suite's guard fixture are the
+# only active settings holders, as on a real shop floor.
+# The bootstrap admin is never touched; this suite's
+# own settings fixtures (super, owner) are deactivated
+# through the real form just below.
+db "UPDATE staff SET is_active = false WHERE is_active AND 'settings' = ANY(permissions) AND email LIKE '%@example.com' AND email NOT LIKE 'rb-%' AND id <> $ADMIN_ID" >/dev/null
+acct_deactivate $ID_SUPER "RB Super $RUN" "$E_SUPER"
+acct_deactivate $ID_OWNER "RB Owner $RUN" "$E_OWNER"
+spost $JA "/admin/staff" "/admin/staff/new" \
+  --data-urlencode "display_name=RB Guard $RUN" --data-urlencode "email=$E_GUARD" \
+  --data-urlencode "$PWF=$FIXPW" --data-urlencode "perm_settings=1" >/dev/null
+ID_GUARD=$(staff_id "$E_GUARD")
+acct_edit $ID_GUARD "RB Guard $RUN" "$E_GUARD" >/dev/null
+[ "$(perms_of $ID_GUARD)" = "{}" ] \
+  && ok "RB-22 stripping one of two settings holders is allowed" \
+  || ng "RB-22 stripping one of two settings holders is allowed ($(perms_of $ID_GUARD))"
+acct_edit $ID_GUARD "RB Guard $RUN" "$E_GUARD" --data-urlencode "perm_settings=1" >/dev/null
+acct_deactivate $ID_GUARD "RB Guard $RUN" "$E_GUARD"
+[ "$(db1 "SELECT is_active FROM staff WHERE id = $ID_GUARD")" = "f" ] \
+  && ok "RB-22 deactivating a settings holder is allowed while another remains" \
+  || ng "RB-22 deactivating a settings holder is allowed while another remains"
+acct_edit $ID_GUARD "RB Guard $RUN" "$E_GUARD" >/dev/null  # reactivates, now without settings
+APERMS_BEFORE=$(perms_of $ADMIN_ID)
+ANAME=$(db1 "SELECT display_name FROM staff WHERE id = $ADMIN_ID")
+CODE=$(acct_edit $ADMIN_ID "$ANAME" "$ADMIN_EMAIL" --data-urlencode "role=cashier")
+if [ "$CODE" = "200" ] && grep -q "must keep the settings permission" /tmp/t1_rb_resp.html \
+   && [ "$(perms_of $ADMIN_ID)" = "$APERMS_BEFORE" ] && [ -z "$(db1 "SELECT role FROM staff WHERE id = $ADMIN_ID")" ]; then
+  ok "RB-22 the last settings holder cannot be roled out of settings"
+else ng "RB-22 the last settings holder cannot be roled out of settings (code $CODE)"; fi
+CODE=$(acct_edit $ADMIN_ID "$ANAME" "$ADMIN_EMAIL" --data-urlencode "perm_order_update=1")
+if [ "$CODE" = "200" ] && [ "$(perms_of $ADMIN_ID)" = "$APERMS_BEFORE" ]; then
+  ok "RB-22 the last settings holder cannot be unticked out of settings"
+else ng "RB-22 the last settings holder cannot be unticked out of settings (code $CODE)"; fi
+
+echo "== RB-24/RB-23: self-service password change"
+KHASH_BEFORE=$(db1 "SELECT password_hash FROM staff WHERE id = $ID_KIT")
+CODE=$(cpost $JK "/admin/account/password" "/admin/account/password" \
+  --data-urlencode "current_password=WrongCurrent-123" --data-urlencode "$PWF=$FIXPW2" \
+  --data-urlencode "password_confirm=$FIXPW2")
+[ "$CODE" = "200" ] && grep -q "current password is not correct" /tmp/t1_rb_cresp.html \
+  && ok "RB-24 a wrong current password is refused" || ng "RB-24 a wrong current password is refused (got $CODE)"
+CODE=$(cpost $JK "/admin/account/password" "/admin/account/password" \
+  --data-urlencode "current_password=$FIXPW" --data-urlencode "$PWF=$FIXPW2" \
+  --data-urlencode "password_confirm=Different-2026x")
+[ "$CODE" = "200" ] && grep -q "do not match" /tmp/t1_rb_cresp.html \
+  && ok "RB-24 a mismatched confirmation is refused" || ng "RB-24 a mismatched confirmation is refused (got $CODE)"
+CODE=$(cpost $JK "/admin/account/password" "/admin/account/password" \
+  --data-urlencode "current_password=$FIXPW" --data-urlencode "$PWF=Short-26" \
+  --data-urlencode "password_confirm=Short-26")
+[ "$CODE" = "200" ] && grep -q "at least 12 characters" /tmp/t1_rb_cresp.html \
+  && ok "RB-24 a short new password is refused" || ng "RB-24 a short new password is refused (got $CODE)"
+CODE=$(cpost $JK "/admin/account/password" "/admin/account/password" \
+  --data-urlencode "current_password=$FIXPW" --data-urlencode "$PWF=$FIXPW" \
+  --data-urlencode "password_confirm=$FIXPW")
+[ "$CODE" = "200" ] && grep -q "must differ" /tmp/t1_rb_cresp.html \
+  && ok "RB-24 reusing the current password is refused" || ng "RB-24 reusing the current password is refused (got $CODE)"
+[ "$(db1 "SELECT password_hash FROM staff WHERE id = $ID_KIT")" = "$KHASH_BEFORE" ] \
+  && ok "RB-24 the refusals changed no hash" || ng "RB-24 the refusals changed no hash"
+CODE=$(cpost $JK "/admin/account/password" "/admin/account/password" \
+  --data-urlencode "current_password=$FIXPW" --data-urlencode "$PWF=$FIXPW2" \
+  --data-urlencode "password_confirm=$FIXPW2")
+[ "$CODE" = "303" ] && [ "$(db1 "SELECT password_hash FROM staff WHERE id = $ID_KIT")" != "$KHASH_BEFORE" ] \
+  && ok "RB-23 the correct change saves and redirects" || ng "RB-23 the correct change saves and redirects (got $CODE)"
+JK2=/tmp/t1_rb_kit2.txt
+staff_login $JK2 "$E_KIT" "$FIXPW2"
+[ "$(code -b $JK2 $BASE/admin/orders)" = "200" ] \
+  && ok "RB-23 the new password signs in" || ng "RB-23 the new password signs in"
+JK3=/tmp/t1_rb_kit3.txt
+staff_login $JK3 "$E_KIT" "$FIXPW"
+[ "$(code -b $JK3 $BASE/admin/orders)" != "200" ] \
+  && ok "RB-23 the old password no longer signs in" || ng "RB-23 the old password no longer signs in"
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.password_change' AND target_id = $ID_KIT AND staff_id = $ID_KIT")" = "1" ] \
+  && ok "RB-23 the change is audited as the member's own action" || ng "RB-23 the change is audited"
+# Retire the pre-change jar so exactly one kitchen
+# session (the new-password one) remains for RB-25.
+cpost $JK "/admin/logout" "/admin/orders" >/dev/null
+
+echo "== RB-25..RB-27: the admin session view"
+curl -s -b $JA $BASE/admin/staff/sessions -o /tmp/t1_rb_sessions.html
+grep -q "RB Kitchen $RUN" /tmp/t1_rb_sessions.html \
+  && ok "RB-25 the sessions page lists the kitchen sign-in" || ng "RB-25 the sessions page lists the kitchen sign-in"
+[ "$(code -b $JK2 $BASE/admin/staff/sessions)" = "403" ] \
+  && ok "RB-25 the sessions page itself is settings-gated" || ng "RB-25 the sessions page itself is settings-gated"
+KIT_SID=$(awk '$6 == "staff_session" { print $7 }' $JK2 | tail -1)
+grep -q 'name="session_id"' /tmp/t1_rb_sessions.html && [ -n "$KIT_SID" ] \
+  && ok "RB-25 the kitchen session's revoke control is offered" || ng "RB-25 the kitchen session's revoke control is offered"
+ADMIN_SID=$(awk '$6 == "staff_session" { print $7 }' $JA | tail -1)
+LOC=$(curl -s -b $JA -c $JA -D - -o /dev/null -X POST $BASE/admin/staff/sessions/revoke \
+  --data-urlencode "session_id=$ADMIN_SID" --data-urlencode "$CTF=$(curl -s -b $JA $BASE/admin/staff/sessions -o /tmp/t1_rb_spage.html; csrf /tmp/t1_rb_spage.html)" \
+  | grep -i '^location:' | tr -d '\r')
+echo "$LOC" | grep -q "revoke%20your%20own%20current%20session" \
+  && ok "RB-26 revoking your own current session is refused" || ng "RB-26 revoking your own current session is refused ($LOC)"
+[ "$(code -b $JA $BASE/admin/orders)" = "200" ] \
+  && ok "RB-26 the admin session survives the refused revocation" || ng "RB-26 the admin session survives the refused revocation"
+CODE=$(cpost $JA "/admin/staff/sessions/revoke" "/admin/staff/sessions" --data-urlencode "session_id=$KIT_SID")
+[ "$CODE" = "303" ] && ok "RB-27 revoking the kitchen session redirects" || ng "RB-27 revoking the kitchen session redirects (got $CODE)"
+[ "$(code -b $JK2 $BASE/admin/orders)" != "200" ] \
+  && ok "RB-27 the revoked session is signed out on its next request" || ng "RB-27 the revoked session is signed out on its next request"
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.session_revoke' AND target_id = $ID_KIT AND staff_id = $ADMIN_ID")" = "1" ] \
+  && ok "RB-27 the revocation is audited against the session's account" || ng "RB-27 the revocation is audited"
+
+echo "== RB-28/RB-29: audit + the bootstrap admin intact"
+[ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.update' AND target_id = $ID_CUST AND detail LIKE '%role updated%'")" -ge "1" ] \
+  && ok "RB-28 role changes land in the audit trail" || ng "RB-28 role changes land in the audit trail"
+[ "$(perms_of $ADMIN_ID)" = "$APERMS_BEFORE" ] && [ "$(code -b $JA $BASE/admin/staff)" = "200" ] \
+  && ok "RB-29 the bootstrap admin's grants are untouched" || ng "RB-29 the bootstrap admin's grants are untouched"
+
+echo "== cleanup: fixtures deactivated, annex branch retired"
+for pair in "$ID_SUPER|$E_SUPER|RB Super $RUN" "$ID_OWNER|$E_OWNER|RB Owner $RUN" \
+            "$ID_MGR|$E_MGR|RB Manager $RUN" "$ID_ADM|$E_ADM|RB Admin $RUN" \
+            "$ID_CASH|$E_CASH|RB Cashier $RUN" "$ID_KIT|$E_KIT|RB Kitchen $RUN" \
+            "$ID_SERV|$E_SERV|RB Service $RUN" "$ID_CUST|$E_CUST|RB Custom $RUN" \
+            "$ID_GUARD|$E_GUARD|RB Guard $RUN"; do
+  IFS='|' read -r fid femail fname <<< "$pair"
+  [ -n "$fid" ] && acct_deactivate "$fid" "$fname" "$femail"
+done
+spost $JA "/admin/branches/$BID2/active" "/admin/branches/$BID2/edit" --data-urlencode "active=0" >/dev/null
+[ "$(db1 "SELECT is_active FROM branches WHERE id = $BID2")" = "f" ] \
+  && ok "cleanup: annex branch deactivated" || ng "cleanup: annex branch deactivated"
+
+result
+[ "$FAIL" = "0" ]

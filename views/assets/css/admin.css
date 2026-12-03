@@ -3579,3 +3579,407 @@ a.home-tile:hover {
         font-size: 0.8rem;
     }
 }
+
+/* ---- Language switcher (W3) ----
+   A two-button segmented control in the sidebar foot and
+   under the login form: the current language is filled,
+   the other is an outline. Sized for touch (the staff
+   surface runs on phones). */
+.admin-lang-form {
+    display: flex;
+    gap: 0;
+    margin: 0 0 4px;
+}
+.admin-lang-button {
+    flex: 1;
+    background: none;
+    border: 1px solid #4a5a53;
+    color: #e8ece9;
+    padding: 7px 10px;
+    min-height: 40px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.9rem;
+}
+.admin-lang-button:first-child {
+    border-radius: var(--r-sm) 0 0 var(--r-sm);
+}
+.admin-lang-button:last-child {
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    border-left: none;
+}
+.admin-lang-button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--surface);
+    font-weight: 600;
+}
+.admin-lang-button:hover {
+    background: var(--side);
+}
+.admin-lang-button.active:hover {
+    background: var(--accent);
+}
+.admin-lang-login {
+    margin-top: 16px;
+}
+.admin-lang-login .admin-lang-button {
+    border-color: var(--pos-line-strong, #C3D0D9);
+    color: var(--pos-ink, #22303A);
+}
+.admin-lang-login .admin-lang-button.active {
+    background: var(--pos-accent, #0B8BD4);
+    border-color: var(--pos-accent, #0B8BD4);
+    color: #fff;
+}
+
+/* ---- W4 analytics dashboard ---- */
+.admin-stat-note {
+    margin: 4px 0 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.dash-alert-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.dash-alert {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 10px 14px;
+    background: #FFF7E8;
+    border: 1px solid #E8C87A;
+    border-radius: var(--r-lg);
+    color: inherit;
+    text-decoration: none;
+}
+
+.dash-alert:hover {
+    border-color: #C79A2E;
+}
+
+.dash-alert-count {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #8A6410;
+    min-width: 1.6em;
+    text-align: right;
+}
+
+.dash-alert-label {
+    font-weight: 600;
+}
+
+.dash-alert-meta {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.dash-status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+}
+
+.dash-chip {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.dash-chip-count {
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+
+.dash-chip-label {
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.dash-chart {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.dash-chart-bar {
+    fill: var(--pos-accent, #0B8BD4);
+}
+
+.dash-chart-bar.neg {
+    fill: #D9534F;
+}
+
+.dash-chart-zero {
+    stroke: var(--pos-line-strong, #C3D0D9);
+    stroke-width: 1;
+}
+
+.dash-chart-label {
+    font-size: 10px;
+    fill: var(--muted);
+}
+
+.dash-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 20px;
+}
+
+@media (max-width: 900px) {
+    .dash-cols {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* W5 menu completion: subcategory rows, scheduled
+   markers, and the option-rule hints on the register
+   item page. */
+.cat-child-mark {
+    color: var(--pos-muted, #6b7a89);
+    font-weight: 700;
+    margin-left: 18px;
+}
+
+.menu-scheduled-badge {
+    margin-left: 6px;
+}
+
+/* W6: the items list low-stock badge — an amber staff
+   warning; customers never see stock counts. */
+.menu-stock-low-badge {
+    background: #fdf0e0;
+    color: #9a5b00;
+    margin-left: 6px;
+}
+
+/* W6: the inline stock adjustment form on item rows
+   and the editor's stock section. */
+.stock-adjust-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.stock-adjust-form input[name="reason"] {
+    min-width: 140px;
+}
+
+.option-marker {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.75;
+    margin-left: 6px;
+}
+
+.option-hint {
+    font-size: 12px;
+    opacity: 0.75;
+    margin: 0 0 10px;
+}
+
+/* Kitchen display + service view (W7). The KDS is a
+   wall/tablet screen: large type, three columns, age
+   escalation in amber then red, no sidebar chrome. */
+.admin-badge.status-urgent {
+    background: #b91c1c;
+    color: #fff;
+}
+.kds-body {
+    margin: 0;
+}
+.kds-topbar {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 10px 18px;
+    background: #111827;
+    color: #f9fafb;
+}
+.kds-heading {
+    font-size: 22px;
+    margin: 0;
+}
+.kds-branch {
+    font-weight: 600;
+}
+.kds-staff {
+    margin-left: auto;
+    opacity: 0.8;
+}
+.kds-back {
+    color: #93c5fd;
+}
+.kds-board {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    padding: 14px;
+    align-items: start;
+}
+.kds-column {
+    background: #f3f4f6;
+    border-radius: 10px;
+    padding: 10px;
+    min-height: 200px;
+}
+.kds-column-title {
+    font-size: 19px;
+    margin: 2px 4px 10px;
+}
+.kds-count {
+    background: #111827;
+    color: #fff;
+    border-radius: 999px;
+    padding: 0 9px;
+    font-size: 15px;
+}
+.kds-empty {
+    color: #6b7280;
+    padding: 8px 4px;
+}
+.kds-card {
+    background: #fff;
+    border: 2px solid #d1d5db;
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+}
+.kds-card-urgent {
+    border-color: #b91c1c;
+    box-shadow: 0 0 0 2px #fecaca;
+}
+.kds-card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.kds-kind {
+    background: #e5e7eb;
+    border-radius: 6px;
+    padding: 1px 8px;
+    font-size: 14px;
+    font-weight: 600;
+}
+.kds-place {
+    font-size: 26px;
+}
+.kds-urgent-badge {
+    background: #b91c1c;
+    color: #fff;
+    border-radius: 6px;
+    padding: 1px 8px;
+    font-weight: 700;
+}
+.kds-age {
+    margin-left: auto;
+    font-size: 20px;
+    font-weight: 700;
+}
+.kds-age.age-warn {
+    color: #b45309;
+}
+.kds-age.age-late {
+    color: #b91c1c;
+}
+.kds-customer {
+    margin: 4px 0 0;
+    color: #374151;
+}
+.kds-lines {
+    list-style: none;
+    margin: 10px 0;
+    padding: 0;
+    font-size: 19px;
+}
+.kds-lines li {
+    padding: 3px 0;
+    border-bottom: 1px dashed #e5e7eb;
+}
+.kds-qty {
+    font-weight: 800;
+}
+.kds-opt {
+    display: block;
+    margin-left: 34px;
+    font-size: 15px;
+    color: #4b5563;
+}
+.kds-note {
+    display: block;
+    margin-left: 34px;
+    font-size: 15px;
+    color: #92400e;
+}
+.kds-prep {
+    margin: 6px 0 0;
+    font-weight: 600;
+}
+.kds-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 8px;
+}
+.kds-btn {
+    font-size: 17px;
+    padding: 10px 16px;
+    min-height: 44px;
+}
+.kds-chip {
+    background: #dbeafe;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-weight: 600;
+}
+.kds-reject {
+    margin-top: 10px;
+}
+.kds-reject summary {
+    cursor: pointer;
+    color: #b91c1c;
+    font-weight: 600;
+}
+.kds-reject form {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+.admin-call-list,
+.admin-served-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.admin-call-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid #e5e7eb;
+}
+.admin-served-list li {
+    padding: 5px 0;
+    border-bottom: 1px solid #e5e7eb;
+}
+@media (max-width: 900px) {
+    .kds-board {
+        grid-template-columns: 1fr;
+    }
+}

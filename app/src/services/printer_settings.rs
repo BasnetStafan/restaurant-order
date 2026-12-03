@@ -79,6 +79,37 @@ impl EffectivePrinters {
     /// The config file's values alone (the fallback
     /// when no page values exist or the row cannot be
     /// read).
+    /// No printers at all (W1): a branch other than
+    /// the default with no settings row of its own.
+    /// The config file's stations and CloudPRNT pair
+    /// belong to the default branch — a new branch
+    /// must not silently inherit the shop's physical
+    /// printers or its poll credentials.
+    pub fn unconfigured() -> Self {
+        let station = || StationEffective {
+            channel: PrinterChannel::Tcp,
+            channel_from_page: false,
+            host: String::new(),
+            host_from_page: false,
+            port: 0,
+            port_from_page: false,
+            mac: String::new(),
+            mac_from_page: false,
+            format: PrinterFormat::EscPos,
+            format_from_page: false,
+            cloudprnt_username: None,
+            cloudprnt_credential: None,
+        };
+        Self {
+            kitchen: station(),
+            counter: station(),
+            cloudprnt_username: None,
+            username_from_page: false,
+            cloudprnt_credential: None,
+            credential_from_page: false,
+        }
+    }
+
     pub fn from_config() -> Self {
         let station = |target: &str| {
             let (host, port) = CONFIG.printer_endpoint(target);
@@ -202,14 +233,84 @@ pub async fn hash_typed_credential(
 /// to the config file alone and logs — the print paths
 /// resolve through here on their way to work and must
 /// not stop over a settings read.
-pub async fn load_effective(pool: &PgPool) -> EffectivePrinters {
-    match printer_settings_repository::get_settings(pool).await {
+pub async fn load_effective(pool: &PgPool, branch_id: i64) -> EffectivePrinters {
+    // The config baseline belongs to the default
+    // branch (W1): another branch with no settings
+    // row is unconfigured, not config-backed.
+    let default_id = crate::repositories::branch_repository::default_branch_id(pool)
+        .await
+        .unwrap_or(1);
+    if branch_id != default_id {
+        match printer_settings_repository::has_settings(pool, branch_id).await {
+            Ok(false) => return EffectivePrinters::unconfigured(),
+            Ok(true) => {}
+            Err(e) => {
+                tracing::error!("printer settings existence check failed: {e}");
+                return EffectivePrinters::unconfigured();
+            }
+        }
+    }
+    match printer_settings_repository::get_settings(pool, branch_id).await {
         Ok(row) => merge(row),
         Err(e) => {
             tracing::error!("printer settings read failed, using the config file: {e}");
             EffectivePrinters::from_config()
         }
     }
+}
+
+/// Every branch's effective settings (W1), for the
+/// CloudPRNT receiver: a poll arrives carrying only a
+/// printer MAC, so the receiver resolves the branch by
+/// matching the MAC against each branch's stations.
+/// Branches without a settings row still appear: the
+/// default branch falls back to the config file's
+/// values, any other branch is unconfigured (the
+/// config's stations belong to the default branch),
+/// so a one-branch shop resolves exactly as before. A failed
+/// read degrades to the default branch alone on config
+/// values, like [`load_effective`].
+pub async fn load_all_effective(pool: &PgPool) -> Vec<(i64, EffectivePrinters)> {
+    let branches = match crate::repositories::branch_repository::list_branches(pool).await {
+        Ok(branches) => branches,
+        Err(e) => {
+            tracing::error!("branch list for printer resolution failed: {e}");
+            return vec![(1, EffectivePrinters::from_config())];
+        }
+    };
+    let rows = match printer_settings_repository::list_settings(pool).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::error!("printer settings list failed, using the config file: {e}");
+            let default_id = crate::repositories::branch_repository::default_branch_id(pool)
+                .await
+                .unwrap_or(1);
+            return branches
+                .iter()
+                .map(|branch| {
+                    if branch.id == default_id {
+                        (branch.id, EffectivePrinters::from_config())
+                    } else {
+                        (branch.id, EffectivePrinters::unconfigured())
+                    }
+                })
+                .collect();
+        }
+    };
+    let default_id = crate::repositories::branch_repository::default_branch_id(pool)
+        .await
+        .unwrap_or(1);
+    branches
+        .iter()
+        .map(|branch| {
+            let effective = match rows.iter().find(|row| row.branch_id == branch.id) {
+                Some(row) => merge(row.settings.clone()),
+                None if branch.id == default_id => EffectivePrinters::from_config(),
+                None => EffectivePrinters::unconfigured(),
+            };
+            (branch.id, effective)
+        })
+        .collect()
 }
 
 /// Merges one stored row over the config baseline.

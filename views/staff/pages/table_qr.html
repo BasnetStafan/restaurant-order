@@ -3,6 +3,7 @@
 {% block content %}
 <div class="qr-sheet">
   <h1 class="admin-h1">{{ label }}</h1>
+  {% if !branch_name.is_empty() %}<p class="qr-branch">{{ branch_name }}</p>{% endif %}
   <p class="qr-code">{{ qr_svg|safe }}</p>
   <p>Scan with a phone to open this table's ordering page.</p>
   <p><code>{{ url }}</code></p>

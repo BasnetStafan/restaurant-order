@@ -55,12 +55,26 @@ use crate::session::{
 /// handler runs.
 const MAX_FORM_BYTES: usize = 64 * 1024;
 
-/// Largest HTML body the middleware will rewrite to inject the token.
+/// Largest HTML body the middleware will rewrite to inject the
+/// token on the public surface.
 ///
 /// Pages are tens of kilobytes; a body over the cap is sent on
 /// untouched with a warning — its forms then fail their CSRF check
-/// visibly on submit, never a silent blank page.
+/// visibly on submit, never a silent blank page. The staff
+/// surface's larger cap is [`MAX_ADMIN_HTML_BYTES`].
 const MAX_HTML_BYTES: usize = 1024 * 1024;
+
+/// Largest HTML body the middleware will rewrite on the staff
+/// surface (`/admin` paths).
+///
+/// The register page renders the whole menu as tiles beside the
+/// slip, so with a full menu it passes the public cap above —
+/// and a page sent on without tokens fails every CSRF check its
+/// forms make, so each register post was refused (the W3
+/// finding). Staff pages are the app's largest by design and are
+/// served to signed-in operators, so they get twice the room;
+/// the public surface keeps the tighter [`MAX_HTML_BYTES`].
+const MAX_ADMIN_HTML_BYTES: usize = 2 * 1024 * 1024;
 
 /// Largest HTML body the middleware will buffer at all while
 /// deciding whether to rewrite it. Well above [`MAX_HTML_BYTES`]
@@ -94,6 +108,11 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
         return forbidden().into_response();
     };
     let token = csrf_token(&session).await;
+    // The rewrite cap is settled here, from the request path,
+    // before the request is consumed below: staff pages get the
+    // larger cap (see `rewrite_cap`).
+    let cap = rewrite_cap(req.uri().path());
+
     // Rotation is decided by what the handler does to the session,
     // never by the request path: snapshot the auth state now and
     // compare it after the handler runs (see `finish_and_inject`).
@@ -101,7 +120,7 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
 
     if is_safe_method(req.method()) {
         let res = next.run(req).await;
-        return finish_and_inject(res, &pool, &session, &before, &token, true).await;
+        return finish_and_inject(res, &pool, &session, &before, &token, true, cap).await;
     }
 
     // A header token decides on its own: a wrong one is a failed
@@ -117,7 +136,7 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
     {
         return if csrf_valid(&session, submitted).await {
             let res = next.run(req).await;
-            finish_and_inject(res, &pool, &session, &before, &token, false).await
+            finish_and_inject(res, &pool, &session, &before, &token, false, cap).await
         } else {
             forbidden().into_response()
         };
@@ -141,7 +160,7 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
             let res = next
                 .run(Request::from_parts(parts, Body::from(bytes)))
                 .await;
-            finish_and_inject(res, &pool, &session, &before, &token, false).await
+            finish_and_inject(res, &pool, &session, &before, &token, false, cap).await
         }
         _ => forbidden().into_response(),
     }
@@ -221,6 +240,7 @@ async fn finish_and_inject(
     before: &AuthSnapshot,
     token: &str,
     safe_method: bool,
+    cap: usize,
 ) -> Response {
     let mut effective = token.to_string();
     if res.status().is_success() || res.status().is_redirection() {
@@ -247,7 +267,7 @@ async fn finish_and_inject(
             effective = reconcile_fingerprint(pool, session, safe_method, &effective).await;
         }
     }
-    inject(res, &effective).await
+    inject(res, &effective, cap).await
 }
 
 /// Keeps the stored credential fingerprint in step with the
@@ -308,12 +328,27 @@ async fn store_fingerprint(session: &Session, fingerprint: &str) {
     let _ = session.insert(SESSION_CSRF_FINGERPRINT, fingerprint).await;
 }
 
+/// The rewrite cap for a request path.
+///
+/// Staff pages live under `/admin` — the same prefix split the
+/// router fallback uses (see [`crate::routes`]) — and get
+/// [`MAX_ADMIN_HTML_BYTES`]; every other page keeps
+/// [`MAX_HTML_BYTES`].
+fn rewrite_cap(path: &str) -> usize {
+    if path.starts_with("/admin") {
+        MAX_ADMIN_HTML_BYTES
+    } else {
+        MAX_HTML_BYTES
+    }
+}
+
 /// Writes the token into an HTML answer's forms.
 ///
-/// Only `text/html` responses are touched. A body over the rewrite
-/// cap is sent on whole with a warning logged — never truncated
-/// into a silent blank page.
-async fn inject(res: Response, token: &str) -> Response {
+/// Only `text/html` responses are touched. A body over the
+/// surface's rewrite cap (`cap`, see [`rewrite_cap`]) is sent on
+/// whole with a warning logged — never truncated into a silent
+/// blank page.
+async fn inject(res: Response, token: &str, cap: usize) -> Response {
     let is_html = res
         .headers()
         .get(CONTENT_TYPE)
@@ -331,9 +366,10 @@ async fn inject(res: Response, token: &str) -> Response {
     // The body changes length when rewritten, so a stale length
     // header must go; the rebuilt body reports its own exact size.
     parts.headers.remove(axum::http::header::CONTENT_LENGTH);
-    if bytes.len() > MAX_HTML_BYTES {
+    if bytes.len() > cap {
         tracing::warn!(
             body_bytes = bytes.len(),
+            cap,
             "HTML response over the CSRF rewrite cap; sent without injected tokens"
         );
         return Response::from_parts(parts, Body::from(bytes));
@@ -506,5 +542,45 @@ mod tests {
     fn page_without_forms_is_unchanged() {
         let html = b"<p>no forms here</p>";
         assert_eq!(inject_tokens(html, TOKEN), html);
+    }
+
+    #[test]
+    fn staff_paths_get_the_larger_rewrite_cap() {
+        assert_eq!(rewrite_cap("/admin"), MAX_ADMIN_HTML_BYTES);
+        assert_eq!(rewrite_cap("/admin/counter-entry"), MAX_ADMIN_HTML_BYTES);
+        assert_eq!(rewrite_cap("/"), MAX_HTML_BYTES);
+        assert_eq!(rewrite_cap("/takeout"), MAX_HTML_BYTES);
+        assert_eq!(rewrite_cap("/t/some-token"), MAX_HTML_BYTES);
+    }
+
+    fn html_response(html: &str) -> Response {
+        Response::builder()
+            .header(CONTENT_TYPE, "text/html; charset=utf-8")
+            .body(Body::from(html.to_string()))
+            .expect("response builds")
+    }
+
+    async fn body_string(res: Response) -> String {
+        let bytes = axum::body::to_bytes(res.into_body(), MAX_BUFFER_BYTES)
+            .await
+            .expect("body buffers");
+        String::from_utf8(bytes.to_vec()).expect("body is utf-8")
+    }
+
+    /// A page sized between the two caps — the register page's
+    /// situation: rewritten under the staff cap, passed through
+    /// untouched under the public one.
+    #[tokio::test]
+    async fn page_between_the_caps_is_rewritten_only_under_the_admin_cap() {
+        let mut html = String::from("<form method=\"post\" action=\"/x\"></form>");
+        html.push_str(&"x".repeat(MAX_HTML_BYTES));
+        assert!(html.len() > MAX_HTML_BYTES);
+        assert!(html.len() < MAX_ADMIN_HTML_BYTES);
+
+        let admin = inject(html_response(&html), TOKEN, MAX_ADMIN_HTML_BYTES).await;
+        assert!(body_string(admin).await.contains("csrf_token"));
+
+        let public = inject(html_response(&html), TOKEN, MAX_HTML_BYTES).await;
+        assert_eq!(body_string(public).await, html);
     }
 }

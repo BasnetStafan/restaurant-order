@@ -1,61 +1,86 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ text.locale }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Admin{% endblock %} | RESTAURANT ORDER Admin</title>
+<title>{% block title %}{{ text.shell_brand_suffix }}{% endblock %} | RESTAURANT ORDER {{ text.shell_brand_suffix }}</title>
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
 <script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="admin-body">
-<a class="skip-link" href="#main-content">Skip to content</a>
+<a class="skip-link" href="#main-content">{{ text.shell_skip_link }}</a>
 <div class="admin-shell">
     <aside class="admin-sidebar" data-admin-sidebar>
-        <a class="admin-brand" href="/admin">RESTAURANT ORDER<span>Admin</span></a>
-        <button type="button" class="admin-nav-toggle" data-nav-toggle aria-expanded="true">Close menu</button>
+        <a class="admin-brand" href="/admin">RESTAURANT ORDER<span>{{ text.shell_brand_suffix }}</span></a>
+        <button type="button" class="admin-nav-toggle" data-nav-toggle aria-expanded="true">{{ text.shell_close_menu }}</button>
         <div class="admin-nav-search">
-            <input type="search" class="admin-nav-search-input" data-nav-search placeholder="Search the menu" aria-label="Search the admin menu">
+            <input type="search" class="admin-nav-search-input" data-nav-search placeholder="{{ text.shell_nav_search_placeholder }}" aria-label="{{ text.shell_nav_search_label }}">
         </div>
-        <nav class="admin-nav" aria-label="Admin menu">
-            <a href="/admin"{% if nav == "dashboard" %} class="active" aria-current="page"{% endif %}>Dashboard</a>
-            <a href="/admin/audit"{% if nav == "audit" %} class="active" aria-current="page"{% endif %}>Audit Log</a>
-            <p class="admin-nav-heading">Operations</p>
-            <a href="/admin/orders"{% if nav == "orders" %} class="active" aria-current="page"{% endif %}>Orders</a>
-            <a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}>Billing</a>
-          {% if can_counter_entry %}<a href="/admin/counter-entry"{% if nav == "counter_entry" %} class="active" aria-current="page"{% endif %}>Counter Entry</a>{% endif %}
-            <a href="/admin/tables"{% if nav == "tables" %} class="active" aria-current="page"{% endif %}>Tables</a>
-            <a href="/admin/register/cash"{% if nav == "register_cash" %} class="active" aria-current="page"{% endif %}>Register Cash</a>
-            <a href="/admin/register/closing"{% if nav == "register_closing" %} class="active" aria-current="page"{% endif %}>Day Closing</a>
-            <a href="/admin/reports"{% if nav == "reports" %} class="active" aria-current="page"{% endif %}>Sales Reports</a>
-            <p class="admin-nav-heading">Menu</p>
-            <a href="/admin/categories"{% if nav == "categories" %} class="active" aria-current="page"{% endif %}>Categories</a>
-            <a href="/admin/items"{% if nav == "items" %} class="active" aria-current="page"{% endif %}>Items</a>
-            <a href="/admin/options"{% if nav == "options" %} class="active" aria-current="page"{% endif %}>Options</a>
-            <p class="admin-nav-heading">Content</p>
-            <a href="/admin/content/shop"{% if nav == "shop" %} class="active" aria-current="page"{% endif %}>Shop Profile</a>
-            <a href="/admin/content/notices"{% if nav == "notices" %} class="active" aria-current="page"{% endif %}>Notices</a>
-            <a href="/admin/content/pages"{% if nav == "pages" %} class="active" aria-current="page"{% endif %}>Pages</a>
-          {% if can_settings %}
-            <p class="admin-nav-heading">Staff</p>
-            <a href="/admin/staff"{% if nav == "staff" %} class="active" aria-current="page"{% endif %}>Staff Accounts</a>
+        <nav class="admin-nav" aria-label="{{ text.shell_nav_label }}">
+            <a href="/admin"{% if nav == "dashboard" %} class="active" aria-current="page"{% endif %}>{{ text.nav_dashboard }}</a>
+            <a href="/admin/audit"{% if nav == "audit" %} class="active" aria-current="page"{% endif %}>{{ text.nav_audit_log }}</a>
+          {% if nav_access.orders || nav_access.billing || can_counter_entry || nav_access.tables || nav_access.register || nav_access.reports %}
+            <p class="admin-nav-heading">{{ text.nav_heading_operations }}</p>
+          {% endif %}
+          {% if nav_access.orders %}<a href="/admin/orders"{% if nav == "orders" %} class="active" aria-current="page"{% endif %}>{{ text.nav_orders }}</a>{% endif %}
+          {% if nav_access.kitchen %}<a href="/admin/kitchen">{{ text.nav_kitchen }}</a>{% endif %}
+          {% if nav_access.service %}<a href="/admin/service"{% if nav == "service" %} class="active" aria-current="page"{% endif %}>{{ text.nav_service }}</a>{% endif %}
+          {% if nav_access.billing %}<a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}>{{ text.nav_billing }}</a>{% endif %}
+          {% if can_counter_entry %}<a href="/admin/counter-entry"{% if nav == "counter_entry" %} class="active" aria-current="page"{% endif %}>{{ text.nav_counter_entry }}</a>{% endif %}
+          {% if nav_access.tables %}<a href="/admin/tables"{% if nav == "tables" %} class="active" aria-current="page"{% endif %}>{{ text.nav_tables }}</a>{% endif %}
+          {% if nav_access.register %}<a href="/admin/register/cash"{% if nav == "register_cash" %} class="active" aria-current="page"{% endif %}>{{ text.nav_register_cash }}</a>{% endif %}
+          {% if nav_access.register %}<a href="/admin/register/closing"{% if nav == "register_closing" %} class="active" aria-current="page"{% endif %}>{{ text.nav_day_closing }}</a>{% endif %}
+          {% if nav_access.reports %}<a href="/admin/reports"{% if nav == "reports" %} class="active" aria-current="page"{% endif %}>{{ text.nav_reports }}</a>{% endif %}
+          {% if nav_access.reports %}<a href="/admin/dashboard"{% if nav == "analytics" %} class="active" aria-current="page"{% endif %}>{{ text.nav_analytics }}</a>{% endif %}
+          {% if nav_access.menu %}
+            <p class="admin-nav-heading">{{ text.nav_heading_menu }}</p>
+            <a href="/admin/categories"{% if nav == "categories" %} class="active" aria-current="page"{% endif %}>{{ text.nav_categories }}</a>
+            <a href="/admin/items"{% if nav == "items" %} class="active" aria-current="page"{% endif %}>{{ text.nav_items }}</a>
+            <a href="/admin/options"{% if nav == "options" %} class="active" aria-current="page"{% endif %}>{{ text.nav_options }}</a>
+          {% endif %}
+          {% if nav_access.content %}
+            <p class="admin-nav-heading">{{ text.nav_heading_content }}</p>
+            <a href="/admin/content/shop"{% if nav == "shop" %} class="active" aria-current="page"{% endif %}>{{ text.nav_shop_profile }}</a>
+            <a href="/admin/content/notices"{% if nav == "notices" %} class="active" aria-current="page"{% endif %}>{{ text.nav_notices }}</a>
+            <a href="/admin/content/pages"{% if nav == "pages" %} class="active" aria-current="page"{% endif %}>{{ text.nav_pages }}</a>
           {% endif %}
           {% if can_settings %}
-            <p class="admin-nav-heading">System</p>
-            <a href="/admin/printers"{% if nav == "printers" %} class="active" aria-current="page"{% endif %}>Printers</a>
+            <p class="admin-nav-heading">{{ text.nav_heading_staff }}</p>
+            <a href="/admin/staff"{% if nav == "staff" %} class="active" aria-current="page"{% endif %}>{{ text.nav_staff_accounts }}</a>
+            <a href="/admin/staff/sessions">{{ text.nav_active_sessions }}</a>
           {% endif %}
-            <p class="admin-nav-empty" data-nav-empty hidden>No matching menu entries</p>
+          {% if can_settings %}
+            <p class="admin-nav-heading">{{ text.nav_heading_system }}</p>
+            <a href="/admin/printers"{% if nav == "printers" %} class="active" aria-current="page"{% endif %}>{{ text.nav_printers }}</a>
+          {% endif %}
+            <p class="admin-nav-empty" data-nav-empty hidden>{{ text.shell_nav_no_match }}</p>
         </nav>
         <div class="admin-side-foot">
-            <p class="admin-user">{{ staff_name }}</p>
-            <form method="post" action="/admin/logout" class="admin-logout-form">
-                <button type="submit" class="admin-logout-button">Log out</button>
+            <form method="post" action="/admin/lang" class="admin-lang-form" aria-label="{{ text.side_lang_label }}">
+                <button type="submit" name="lang" value="en" class="admin-lang-button{% if !text.ja %} active{% endif %}"{% if !text.ja %} aria-current="true"{% endif %}>EN</button>
+                <button type="submit" name="lang" value="ja" class="admin-lang-button{% if text.ja %} active{% endif %}"{% if text.ja %} aria-current="true"{% endif %}>日本語</button>
             </form>
-            <a class="admin-storelink" href="/" target="_blank" rel="noopener">View the storefront</a>
+          {% if branches.len() > 1 %}
+            <form method="post" action="/admin/branch" class="admin-branch-form">
+                <label class="admin-branch-label" for="admin-branch-select">{{ text.side_branch_label }}</label>
+                <select id="admin-branch-select" name="branch_id" class="admin-branch-select" onchange="this.form.submit()">
+                  {% for branch in branches %}
+                    <option value="{{ branch.id }}"{% if branch.id == branch_id %} selected{% endif %}>{{ branch.name }}</option>
+                  {% endfor %}
+                </select>
+            </form>
+          {% endif %}
+            <p class="admin-user">{{ staff_name }}</p>
+            <a class="admin-storelink" href="/admin/account/password">{{ text.side_change_password }}</a>
+            <form method="post" action="/admin/logout" class="admin-logout-form">
+                <button type="submit" class="admin-logout-button">{{ text.side_log_out }}</button>
+            </form>
+            <a class="admin-storelink" href="/" target="_blank" rel="noopener">{{ text.side_view_storefront }}</a>
         </div>
     </aside>
-    <button type="button" class="admin-nav-open" data-nav-toggle hidden>☰ Open menu</button>
+    <button type="button" class="admin-nav-open" data-nav-toggle hidden>☰ {{ text.shell_open_menu }}</button>
     <main class="admin-main" id="main-content">
         {% block content %}{% endblock %}
     </main>

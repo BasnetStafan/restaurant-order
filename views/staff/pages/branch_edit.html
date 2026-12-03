@@ -1,0 +1,53 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<h1 class="admin-h1">{{ heading }}</h1>
+{% if saved %}<p class="admin-notice">Branch saved.</p>{% endif %}
+{% if let Some(text) = message %}<p class="admin-error">{{ text }}</p>{% endif %}
+<form method="post" action="{{ action }}" class="admin-form">
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">Branch details</h2>
+    <label>Branch name
+      <input type="text" name="name" value="{{ name }}" required>
+      {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>English name <span class="badge-optional">Optional</span>
+      <input type="text" name="name_en" value="{{ name_en }}">
+      {% for e in errors %}{% if e.field == "name_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>Address <span class="badge-optional">Optional</span>
+      <input type="text" name="address" value="{{ address }}">
+      {% for e in errors %}{% if e.field == "address" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>Phone <span class="badge-optional">Optional</span>
+      <input type="text" name="phone" value="{{ phone }}" autocomplete="tel">
+      {% for e in errors %}{% if e.field == "phone" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>Display order <span class="badge-optional">Optional</span>
+      <input type="text" name="display_order" value="{{ display_order }}" inputmode="numeric">
+      <span class="admin-field-help">Branches are listed in this order in the switcher.</span>
+      {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+  </section>
+  <div class="admin-form-actions">
+    <button type="submit" class="primary-button">Save</button>
+    <a href="/admin/branches">Back to branches</a>
+  </div>
+</form>
+{% if show_active_toggle %}
+<form method="post" action="{{ active_action }}" class="admin-form">
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">Branch status</h2>
+    {% if is_active %}
+    <p class="admin-note">This branch is active. Deactivating it hides its tables from customers and removes it from the branch switcher; its data stays.</p>
+    <input type="hidden" name="active" value="0">
+    <button type="submit" class="danger-button">Deactivate branch</button>
+    {% else %}
+    <p class="admin-note">This branch is inactive: its tables refuse new customer sessions and it does not appear in the branch switcher.</p>
+    <input type="hidden" name="active" value="1">
+    <button type="submit" class="primary-button">Activate branch</button>
+    {% endif %}
+  </section>
+</form>
+{% endif %}
+{% endblock %}

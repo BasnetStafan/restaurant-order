@@ -7,6 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::pricing::display_price;
@@ -52,24 +53,74 @@ fn back(path: &str, error: Option<String>) -> Response {
     }
 }
 
+/// Loads one session for a session-scoped handler and
+/// refuses it when it belongs to another branch (W1):
+/// cross-branch billing reads as absent.
+#[allow(clippy::result_large_err)]
+async fn guard_session(
+    pool: &PgPool,
+    http_session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    id: i64,
+) -> Result<crate::models::ordering::TableSession, Response> {
+    let (branch_id, _b) = crate::session::branch_context(pool, http_session, staff).await;
+    match table_session_repository::find_by_id(pool, id).await {
+        Ok(Some(session)) if session.branch_id == branch_id => Ok(session),
+        Ok(_) => Err(super::not_found()),
+        Err(e) => Err(super::server_error("session load failed", &e)),
+    }
+}
+
 /// GET /admin/billing — sessions with something to bill:
 /// open ones with orders, bill_requested, and today's closed.
+/// The surface's gate (W2): these screens require the
+/// billing permission, read fresh from the account row
+/// on every request — no grant: no page, no save. The
+/// account screens' pattern (RP-02).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_BILLING,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Billing is not permitted",
+            "Your staff account does not hold the billing permission, \
+             which these screens require. It can be granted by an account \
+             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 pub async fn list(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<BillingQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // One page of billable sessions (D5); the zero-bill
     // open sessions the list never showed are excluded in
     // the repository's WHERE now, so the pager counts what
     // it displays. Table labels load as one batch (D2).
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match table_session_repository::count_billable(&pool).await {
+    let total = match table_session_repository::count_billable(&pool, branch_id).await {
         Ok(total) => total,
         Err(e) => return super::server_error("billing count failed", &e),
     };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
-    let sessions = match table_session_repository::list_billable_paged(&pool, limit, offset).await {
+    let sessions = match table_session_repository::list_billable_paged(
+        &pool, branch_id, limit, offset,
+    )
+    .await
+    {
         Ok(sessions) => sessions,
         Err(e) => return super::server_error("billing list load failed", &e),
     };
@@ -109,10 +160,14 @@ pub async fn list(
     }
     render(BillingListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "billing",
+        branch_id,
+        branches,
         rows,
         page_error: query.error,
         pager,
@@ -123,14 +178,19 @@ pub async fn list(
 /// payment form.
 pub async fn detail(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Query(query): Query<BillingQuery>,
 ) -> Response {
-    let session = match table_session_repository::find_by_id(&pool, id).await {
-        Ok(Some(session)) => session,
-        Ok(None) => return super::not_found(),
-        Err(e) => return super::server_error("session load failed", &e),
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let staff_text = crate::session::staff_text(&session).await;
+    let session = match guard_session(&pool, &session, &staff, id).await {
+        Ok(session) => session,
+        Err(response) => return response,
     };
     let table_label = table_repository::find_table(&pool, session.table_id)
         .await
@@ -250,10 +310,14 @@ pub async fn detail(
     };
     render(BillingDetailTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: staff_text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name.clone(),
         nav: "billing",
+        branch_id,
+        branches,
         session_id: id,
         table_label,
         state: session.status.clone(),
@@ -360,13 +424,16 @@ pub async fn detail(
 /// no longer needs the orders board's failed-jobs panel.
 pub async fn reprint_receipt(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
-    let session = match table_session_repository::find_by_id(&pool, id).await {
-        Ok(Some(session)) => session,
-        Ok(None) => return super::not_found(),
-        Err(e) => return super::server_error("session load failed", &e),
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let session = match guard_session(&pool, &session, &staff, id).await {
+        Ok(session) => session,
+        Err(response) => return response,
     };
     if session.status != "closed" {
         return back(
@@ -410,9 +477,16 @@ pub async fn reprint_receipt(
 /// customer's own request).
 pub async fn start(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
     match billing_service::request_bill(&pool, id).await {
         Ok(()) => {
             super::audit(
@@ -446,10 +520,17 @@ pub struct CounterPayForm {
 /// payment and closes the session.
 pub async fn pay(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<CounterPayForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
     match billing_service::record_counter_payment(&pool, id, &form.method, form.tendered_yen).await
     {
         Ok(outcome) => {
@@ -523,9 +604,13 @@ pub async fn pay(
 /// POST /admin/billing/{id}/unlock — back to open.
 pub async fn unlock(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
     match billing_service::unlock_bill(&pool, id).await {
         Ok(()) => {
             super::audit(
@@ -614,10 +699,14 @@ async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
 /// exists it refuses with the unlock-first explanation.
 pub async fn discount(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<DiscountForm>,
 ) -> Response {
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
     let permitted = crate::services::staff_auth::has_permission(
         &pool,
         staff.id,
@@ -685,10 +774,14 @@ pub struct VoidBillForm {
 /// and its orders moved to voided.
 pub async fn void_bill(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<VoidBillForm>,
 ) -> Response {
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
     if let Err(message) = refund_gate(&pool, staff.id).await {
         return back(&format!("/admin/billing/{id}"), Some(message));
     }
@@ -730,10 +823,14 @@ pub async fn void_bill(
 /// reason, and qty_{order_item_id} fields.
 pub async fn refund(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<std::collections::HashMap<String, String>>,
 ) -> Response {
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
     if let Err(message) = refund_gate(&pool, staff.id).await {
         return back(&format!("/admin/billing/{id}"), Some(message));
     }
