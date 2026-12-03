@@ -128,15 +128,19 @@ pub struct ContextQuery {
     /// "dine_in" (default) or "takeout".
     pub mode: Option<String>,
     /// The dine-in table being served.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_id: Option<i64>,
     /// The takeout draft being worked on.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub draft_id: Option<i64>,
     /// A notice to show (a mapped refusal).
     pub msg: Option<String>,
     /// The just-placed order's ID (the success line).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub placed: Option<i64>,
     /// The cart line just added (F-6): the register
     /// returns to the cart with this line highlighted.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub added: Option<i64>,
     /// The just-placed takeout pickup number.
     pub pickup: Option<String>,
@@ -1223,8 +1227,10 @@ pub struct PlaceForm {
     /// "dine_in" or "takeout".
     pub mode: String,
     /// The dine-in table (dine-in mode).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_id: Option<i64>,
     /// The takeout working draft.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub draft_id: Option<i64>,
     /// The takeout customer's stated name.
     pub name: Option<String>,
@@ -1233,6 +1239,7 @@ pub struct PlaceForm {
     /// Bill discount kind ('yen'/'percent'/empty).
     pub bill_discount_kind: Option<String>,
     /// Bill discount entered value.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub bill_discount_value: Option<i64>,
     /// Bill discount receipt label.
     pub bill_discount_label: Option<String>,
@@ -1448,13 +1455,16 @@ pub struct LineForm {
     /// "dine_in" or "takeout".
     pub mode: String,
     /// The dine-in table (dine-in mode).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_id: Option<i64>,
     /// The takeout working draft.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub draft_id: Option<i64>,
     /// The cart line to change.
     pub line_id: i64,
     /// The new quantity (0 removes the line).
-    pub quantity: i32,
+    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
+    pub quantity: Option<i32>,
     /// The slip's tax context for new lines, carried so
     /// the return to the register keeps it.
     pub tax_context: Option<String>,
@@ -1537,7 +1547,13 @@ pub async fn update_line(
         }
         return Redirect::to(&href).into_response();
     }
-    match cart_repository::set_quantity(&pool, &owner, form.line_id, form.quantity).await {
+    let Some(quantity) = form.quantity else {
+        return refuse_answer(
+            hx,
+            home_href(mode, form.table_id, Some("Enter a quantity."), None, None),
+        );
+    };
+    match cart_repository::set_quantity(&pool, &owner, form.line_id, quantity).await {
         Ok(()) => {
             let href = with_tax_context(
                 home_href_d(mode, form.table_id, draft_id, None, None, None),
@@ -1573,14 +1589,17 @@ pub struct LineDiscountForm {
     /// "dine_in" or "takeout".
     pub mode: String,
     /// The dine-in table (dine-in mode).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_id: Option<i64>,
     /// The takeout working draft.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub draft_id: Option<i64>,
     /// The cart line to discount.
     pub line_id: i64,
     /// 'yen', 'percent', or empty to clear.
     pub discount_kind: Option<String>,
     /// The entered value (yen or whole percent).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub discount_value: Option<i64>,
     /// The slip's tax context for new lines, carried so
     /// the return to the register keeps it.
@@ -1847,6 +1866,7 @@ pub async fn line_discount(
 #[derive(Debug, Deserialize)]
 pub struct HoldForm {
     /// The takeout working draft to hold.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub draft_id: Option<i64>,
     /// The optional memo saved on the held draft.
     pub label: Option<String>,
@@ -1993,8 +2013,10 @@ pub struct LineTaxKindForm {
     /// "dine_in" or "takeout".
     pub mode: String,
     /// The dine-in table (dine-in mode).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_id: Option<i64>,
     /// The takeout working draft.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub draft_id: Option<i64>,
     /// The cart line to retoggle.
     pub line_id: i64,
@@ -2140,16 +2162,21 @@ pub struct CustomItemForm {
     /// "dine_in" or "takeout".
     pub mode: String,
     /// The dine-in table (dine-in mode).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_id: Option<i64>,
     /// The takeout working draft.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub draft_id: Option<i64>,
     /// The ad-hoc item's name as it prints.
     pub name: Option<String>,
     /// Tax-inclusive unit price in yen.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub price_yen: Option<i64>,
     /// Tax rate: 8 (reduced) or 10 (standard).
+    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
     pub tax_rate: Option<i32>,
     /// How many (1-20, the shared line cap).
+    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
     pub quantity: Option<i32>,
     /// The slip's tax context for new lines, carried so
     /// the return to the register keeps it.

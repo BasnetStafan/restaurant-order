@@ -12,7 +12,7 @@
 <p class="admin-empty">No sessions to bill.</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
-<table class="admin-table sp-stack">
+<table class="admin-table sp-stack sp-billing">
   <thead>
     <tr><th>Session</th><th>Table</th><th>State</th><th>Total</th><th>Paid</th><th>Remaining</th><th></th></tr>
   </thead>
@@ -20,7 +20,7 @@
     {% for row in rows %}
     <tr>
       <td data-label="Session">#{{ row.session_id }}</td>
-      <td data-label="Table">{{ row.table_label }}</td>
+      <td data-label="Table"><span class="bill-session-no">#{{ row.session_id }}</span>{{ row.table_label }}</td>
       <td data-label="State">{% if row.bill_requested %}<strong>Bill requested</strong>{% if let Some(elapsed) = row.elapsed_text %} <span class="admin-badge pay-awaiting">{{ elapsed }}</span>{% endif %}<br>{% endif %}<span class="admin-badge {{ row.state_class }}">{{ row.state }}</span>{% if !row.register_note.is_empty() %} <span class="admin-badge">{{ row.register_note }}</span>{% endif %}</td>
       <td class="num" data-label="Total">{{ row.total_text }}</td>
       <td class="num" data-label="Paid">{{ row.paid_text }}</td>

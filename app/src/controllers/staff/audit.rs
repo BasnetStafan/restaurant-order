@@ -6,7 +6,8 @@
 //! (super::audit), never from here.
 
 use axum::extract::{Query, State};
-use axum::response::Response;
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
 use tower_sessions::Session;
@@ -25,8 +26,10 @@ pub struct ListQuery {
     /// against the action and the target type.
     pub q: Option<String>,
     /// The list page (1-based; clamped by the pager).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
     /// Person filter: a staff account ID (HTMX build).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub staff: Option<i64>,
     /// Action-family filter: the action's prefix before
     /// the first dot (HTMX build).
@@ -75,6 +78,91 @@ pub async fn list(
     }
 }
 
+/// The page's filters, parsed once for the list and
+/// the CSV export so both read identical inputs.
+struct Filters<'a> {
+    /// Free-text filter (action / target-type substring).
+    filter: Option<&'a str>,
+    /// Action-family prefix, validated against FAMILIES.
+    family: Option<&'a str>,
+    /// One JST business date.
+    date: Option<chrono::NaiveDate>,
+}
+
+/// Parses the query's filter fields (the list's rules:
+/// blank text is no filter, an unknown family is no
+/// filter, an unparseable date is no filter).
+fn parse_filters(query: &ListQuery) -> Filters<'_> {
+    Filters {
+        filter: query
+            .q
+            .as_deref()
+            .map(str::trim)
+            .filter(|term| !term.is_empty()),
+        family: query
+            .family
+            .as_deref()
+            .filter(|family| FAMILIES.iter().any(|(key, _)| key == family)),
+        date: query
+            .date
+            .as_deref()
+            .and_then(|text| chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()),
+    }
+}
+
+/// The export's row cap: far beyond a day's activity,
+/// small enough to build in one response.
+const EXPORT_LIMIT: i64 = 5000;
+
+/// GET /admin/audit/export — the filtered audit log as
+/// a CSV download. Same access as the page itself: any
+/// signed-in staff member who can open the log can
+/// export what it shows.
+pub async fn export(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<ListQuery>,
+) -> Response {
+    let _ = (session, staff);
+    let filters = parse_filters(&query);
+    let entries = match audit_repository::list_page(
+        &pool,
+        filters.filter,
+        query.staff,
+        filters.family,
+        filters.date,
+        EXPORT_LIMIT,
+        0,
+    )
+    .await
+    {
+        Ok(entries) => entries,
+        Err(e) => return super::server_error("audit export load failed", &e),
+    };
+    csv_download(
+        crate::views::staff::audit::audit_csv(&entries),
+        "audit-log.csv",
+    )
+}
+
+/// A CSV file download response (the menu export's
+/// shape: text/csv + attachment filename).
+fn csv_download(body: String, filename: &str) -> Response {
+    let mut response = body.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    if let Ok(value) =
+        header::HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+    {
+        headers.insert(header::CONTENT_DISPOSITION, value);
+    }
+    response
+}
+
 #[allow(clippy::result_large_err)]
 async fn build_list(
     pool: &PgPool,
@@ -83,19 +171,11 @@ async fn build_list(
     query: &ListQuery,
 ) -> Result<AuditLogTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
-    let filter = query
-        .q
-        .as_deref()
-        .map(str::trim)
-        .filter(|term| !term.is_empty());
-    let family = query
-        .family
-        .as_deref()
-        .filter(|family| FAMILIES.iter().any(|(key, _)| key == family));
-    let date = query
-        .date
-        .as_deref()
-        .and_then(|text| chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok());
+    let Filters {
+        filter,
+        family,
+        date,
+    } = parse_filters(query);
     let per_page = crate::config::CONFIG.staff_per_page;
     let total =
         match audit_repository::count_filtered(pool, filter, query.staff, family, date).await {
@@ -177,5 +257,21 @@ async fn build_list(
         date_value: date
             .map(|date| date.format("%Y-%m-%d").to_string())
             .unwrap_or_default(),
+        export_href: {
+            let mut href = "/admin/audit/export?".to_string();
+            if let Some(term) = filter {
+                href.push_str(&format!("q={}&", super::urlencoding_component(term)));
+            }
+            if let Some(staff_id) = query.staff {
+                href.push_str(&format!("staff={staff_id}&"));
+            }
+            if let Some(family) = family {
+                href.push_str(&format!("family={family}&"));
+            }
+            if let Some(date) = date {
+                href.push_str(&format!("date={}&", date.format("%Y-%m-%d")));
+            }
+            href.trim_end_matches(['?', '&']).to_string()
+        },
     })
 }

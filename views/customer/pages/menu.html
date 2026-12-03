@@ -41,36 +41,22 @@
 {% if groups.is_empty() %}
 <p class="empty-state">{{ t.menu_empty }}</p>
 {% endif %}
+{% if popular_items.len() >= 2 %}
+<section class="popular-rail-section">
+  <h2>{{ t.popular_now }}</h2>
+  <div class="popular-rail">
+    {% for item in popular_items %}
+    {% include "customer/parts/menu_card.html" %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% for group in groups %}
 <section class="menu-category" id="cat-{{ group.id }}" data-menu-section>
   <h2>{{ group.name }}</h2>
   <div class="product-grid">
     {% for item in group.items %}
-    <article class="product-card{% if item.sold_out %} is-soldout{% else if item.unavailable %} is-unavailable{% endif %}" data-menu-card data-name="{{ item.search_name }}">
-      <a class="card-photo" href="/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
-      {% if !item.highlight_label.is_empty() %}
-      <div class="badges"><span class="badge promo">{{ item.highlight_label }}</span></div>
-      {% endif %}
-      <h3><a href="/item/{{ item.id }}">{{ item.name }}</a></h3>
-      <div class="card-row">
-        <div class="card-price-block">
-          <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-          {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
-        </div>
-        {% if item.sold_out %}
-        <button type="button" class="round-add" disabled aria-label="{{ t.sold_out }}">+</button>
-        {% else if item.unavailable %}
-        <button type="button" class="round-add" disabled aria-label="{{ t.unavailable_now }}">+</button>
-        {% else if item.has_options %}
-        <a href="/item/{{ item.id }}" class="round-add" aria-label="{{ t.choose_options }}">+</a>
-        {% else %}
-        <form method="post" action="/item/{{ item.id }}/add" hx-post="/item/{{ item.id }}/add" hx-swap="none" class="card-add-form">
-          <input type="hidden" name="quantity" value="1">
-          <button type="submit" class="round-add" aria-label="{{ t.add_to_cart }}">+</button>
-        </form>
-        {% endif %}
-      </div>
-    </article>
+    {% include "customer/parts/menu_card.html" %}
     {% endfor %}
   </div>
   {% for sub in group.subgroups %}
@@ -78,31 +64,7 @@
     <h3>{{ sub.name }}</h3>
     <div class="product-grid">
     {% for item in sub.items %}
-    <article class="product-card{% if item.sold_out %} is-soldout{% else if item.unavailable %} is-unavailable{% endif %}" data-menu-card data-name="{{ item.search_name }}">
-      <a class="card-photo" href="/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
-      {% if !item.highlight_label.is_empty() %}
-      <div class="badges"><span class="badge promo">{{ item.highlight_label }}</span></div>
-      {% endif %}
-      <h3><a href="/item/{{ item.id }}">{{ item.name }}</a></h3>
-      <div class="card-row">
-        <div class="card-price-block">
-          <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-          {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
-        </div>
-        {% if item.sold_out %}
-        <button type="button" class="round-add" disabled aria-label="{{ t.sold_out }}">+</button>
-        {% else if item.unavailable %}
-        <button type="button" class="round-add" disabled aria-label="{{ t.unavailable_now }}">+</button>
-        {% else if item.has_options %}
-        <a href="/item/{{ item.id }}" class="round-add" aria-label="{{ t.choose_options }}">+</a>
-        {% else %}
-        <form method="post" action="/item/{{ item.id }}/add" hx-post="/item/{{ item.id }}/add" hx-swap="none" class="card-add-form">
-          <input type="hidden" name="quantity" value="1">
-          <button type="submit" class="round-add" aria-label="{{ t.add_to_cart }}">+</button>
-        </form>
-        {% endif %}
-      </div>
-    </article>
+    {% include "customer/parts/menu_card.html" %}
     {% endfor %}
     </div>
   </section>

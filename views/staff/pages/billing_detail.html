@@ -10,6 +10,7 @@
 <p class="admin-flash">{{ message }}</p>
 {% endif %}
 <div id="hx-flash" aria-live="polite"></div>
+<p><a class="secondary-button" href="/admin/billing/{{ session_id }}/receipt">{{ text.receipt_link }}</a></p>
 <div id="bill-body">
 {% include "staff/parts/bill_body.html" %}
 </div>

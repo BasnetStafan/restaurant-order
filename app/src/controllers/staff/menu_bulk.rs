@@ -52,6 +52,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
 #[derive(Deserialize)]
 pub struct DoneQuery {
     /// Rows changed by the apply, as "?done=N".
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub done: Option<i64>,
 }
 

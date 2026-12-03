@@ -141,6 +141,15 @@ pub async fn long_open_sessions(
 /// Items at or below their low-stock threshold
 /// (alert A5, W6): tracked items whose threshold is
 /// set and whose count has reached it, this branch.
+/// Active staff accounts (the dashboard's staffing
+/// card). Staff are global, not branch-scoped.
+pub async fn active_staff_count(pool: &PgPool) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM staff WHERE is_active")
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
+
 pub async fn low_stock_count(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM menu_items \

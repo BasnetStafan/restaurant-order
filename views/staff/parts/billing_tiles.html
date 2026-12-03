@@ -1,0 +1,22 @@
+<div class="billing-rearrange-bar" data-rearrange-bar hidden>
+  <span class="billing-rearrange-hint">{{ text.billing_rearrange_hint }}</span>
+  <button type="button" class="primary-button billing-rearrange-done" data-rearrange-done>{{ text.billing_rearrange_done }}</button>
+</div>
+<p class="billing-rearrange-error" data-rearrange-error hidden></p>
+<div class="billing-tiles" data-tile-grid data-reorder-url="/admin/billing/tiles/reorder" data-rearrange-failed="{{ text.billing_rearrange_failed }}">
+  {% for tile in tiles %}
+  {% if let Some(sid) = tile.session_id %}
+  <a class="billing-tile tile-{{ tile.status }}" href="/admin/billing/{{ sid }}" data-table-id="{{ tile.table_id }}">
+    <span class="billing-tile-label">{{ tile.table_label }}</span>
+    <span class="billing-tile-status">{{ tile.status_label }}</span>
+    {% if let Some(total) = tile.total_text %}<span class="billing-tile-total">{{ total }}</span>{% endif %}
+    {% if let Some(elapsed) = tile.elapsed_text %}<span class="billing-tile-elapsed">{{ elapsed }}</span>{% endif %}
+  </a>
+  {% else %}
+  <div class="billing-tile tile-{{ tile.status }}" data-table-id="{{ tile.table_id }}">
+    <span class="billing-tile-label">{{ tile.table_label }}</span>
+    <span class="billing-tile-status">{{ tile.status_label }}</span>
+  </div>
+  {% endif %}
+  {% endfor %}
+</div>

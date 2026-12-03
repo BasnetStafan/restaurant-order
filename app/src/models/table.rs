@@ -20,6 +20,10 @@ pub struct DiningTable {
     pub label: String,
     /// Inactive tables refuse new ordering sessions.
     pub is_active: bool,
+    /// The table's place in the billing floor order:
+    /// staff arrange the tiles on the billing screen
+    /// and the arrangement is the branch's floor.
+    pub floor_order: i32,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.

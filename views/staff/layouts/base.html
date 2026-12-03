@@ -20,7 +20,7 @@
           {% if branches.len() > 1 %}
             <form method="post" action="/admin/branch" class="admin-branch-form">
                 <label class="admin-branch-label" for="admin-branch-select">{{ text.side_branch_label }}</label>
-                <select id="admin-branch-select" name="branch_id" class="admin-branch-select" onchange="this.form.submit()">
+                <select id="admin-branch-select" name="branch_id" class="admin-branch-select" data-styled-select onchange="this.form.submit()">
                   {% for branch in branches %}
                     <option value="{{ branch.id }}"{% if branch.id == branch_id %} selected{% endif %}>{{ branch.name }}</option>
                   {% endfor %}

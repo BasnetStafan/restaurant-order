@@ -15,7 +15,8 @@ use crate::repositories::{print_job_repository, table_repository, table_session_
 use crate::services::billing_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::billing::{
-    BillingDetailTemplate, BillingListTemplate, BillingRow, RefundLineView, RefundPaymentView,
+    BillingDetailTemplate, BillingListTemplate, BillingRow, BillingTile, RefundLineView,
+    RefundPaymentView,
 };
 use crate::views::staff::jst_text;
 
@@ -28,10 +29,14 @@ pub struct BillingQuery {
     /// redirect, e.g. the change to hand back).
     pub notice: Option<String>,
     /// The list page (1-based; clamped by the pager).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
     /// "1" shows settled (closed) sessions too; they are
     /// hidden by default (HTMX build, audit section 3.7).
     pub settled: Option<String>,
+    /// "list" shows the session list; anything else
+    /// (including absent) shows the floor tiles.
+    pub view: Option<String>,
 }
 
 /// Minimal percent-encoding for the error query value.
@@ -131,8 +136,16 @@ pub async fn list(
                     pager,
                     show_settled,
                     settled_href,
+                    view_tiles,
+                    tiles,
+                    text,
                     ..
                 } = template;
+                if view_tiles {
+                    return super::fragment_response(super::fragment(
+                        crate::views::staff::billing::BillingTilesTemplate { tiles, text },
+                    ));
+                }
                 super::fragment_response(super::fragment(
                     crate::views::staff::billing::BillingRowsTemplate {
                         rows,
@@ -165,6 +178,7 @@ async fn build_list(
     // the repository's WHERE now, so the pager counts what
     // it displays. Table labels load as one batch (D2).
     let show_settled = query.settled.as_deref() == Some("1");
+    let view_tiles = query.view.as_deref() != Some("list");
     let per_page = crate::config::CONFIG.staff_per_page;
     let total = match table_session_repository::count_billable(pool, branch_id, show_settled).await
     {
@@ -191,9 +205,9 @@ async fn build_list(
     };
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         if show_settled {
-            format!("/admin/billing?page={page}&settled=1")
+            format!("/admin/billing?page={page}&settled=1&view=list")
         } else {
-            format!("/admin/billing?page={page}")
+            format!("/admin/billing?page={page}&view=list")
         }
     });
     let mut rows: Vec<BillingRow> = Vec::new();
@@ -235,9 +249,75 @@ async fn build_list(
             },
         });
     }
+    // The summary cards: the same compute_bill figures
+    // the rows show, aggregated over the unsettled
+    // population and today's settled bills. Sums run
+    // over at most SUMMARY_CAP sessions; past the cap
+    // the money cards show an em dash rather than an
+    // approximated figure.
+    const SUMMARY_CAP: i64 = 500;
+    let text = crate::session::staff_text(session).await;
+    let open_count = match table_session_repository::count_billable(pool, branch_id, false).await {
+        Ok(count) => count,
+        Err(e) => return Err(super::server_error("billing summary count failed", &e)),
+    };
+    let requested_count =
+        match table_session_repository::count_bill_requested(pool, branch_id).await {
+            Ok(count) => count,
+            Err(e) => return Err(super::server_error("billing summary count failed", &e)),
+        };
+    let all_count = match table_session_repository::count_billable(pool, branch_id, true).await {
+        Ok(count) => count,
+        Err(e) => return Err(super::server_error("billing summary count failed", &e)),
+    };
+    let settled_count = all_count - open_count;
+    let (sum_open_balance, sum_settled) = if all_count <= SUMMARY_CAP {
+        let all_sessions = match table_session_repository::list_billable_paged(
+            pool,
+            branch_id,
+            SUMMARY_CAP,
+            0,
+            true,
+        )
+        .await
+        {
+            Ok(sessions) => sessions,
+            Err(e) => return Err(super::server_error("billing summary load failed", &e)),
+        };
+        let mut open_sum: i64 = 0;
+        let mut settled_sum: i64 = 0;
+        for entry in &all_sessions {
+            let bill = match billing_service::compute_bill(pool, entry.id).await {
+                Ok(bill) => bill,
+                Err(e) => return Err(super::server_error("billing summary load failed", &e)),
+            };
+            if entry.status == "closed" {
+                settled_sum += bill.total;
+            } else {
+                open_sum += bill.remaining;
+            }
+        }
+        (display_price(open_sum), display_price(settled_sum))
+    } else {
+        ("\u{2014}".to_string(), "\u{2014}".to_string())
+    };
+    let sum_open_sub = text
+        .bill_open_balance_sub
+        .replace("{}", &open_count.to_string());
+    let sum_unsettled_sub = text
+        .bill_unsettled_sub
+        .replace("{}", &requested_count.to_string());
+    let sum_settled_sub = text
+        .bill_settled_sub
+        .replace("{}", &settled_count.to_string());
+    let tiles = if view_tiles {
+        build_tiles(pool, branch_id, &text).await?
+    } else {
+        Vec::new()
+    };
     Ok(BillingListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav_access: crate::views::staff::NavAccess::from_identity(staff),
@@ -247,13 +327,303 @@ async fn build_list(
         branches,
         rows,
         page_error: query.error.clone(),
+        sum_open_balance,
+        sum_open_sub,
+        sum_unsettled_count: open_count,
+        sum_unsettled_sub,
+        sum_settled,
+        sum_settled_sub,
         pager,
         show_settled,
         settled_href: if show_settled {
-            "/admin/billing".to_string()
+            "/admin/billing?view=list".to_string()
         } else {
-            "/admin/billing?settled=1".to_string()
+            "/admin/billing?settled=1&view=list".to_string()
         },
+        view_tiles,
+        tiles,
+        tiles_href: "/admin/billing?view=tiles".to_string(),
+        list_href: if show_settled {
+            "/admin/billing?view=list&settled=1".to_string()
+        } else {
+            "/admin/billing?view=list".to_string()
+        },
+    })
+}
+
+/// Builds the floor tiles for the billing entry: every
+/// active table of the branch with its live state. The
+/// money figure is the bill's own compute_bill total --
+/// the same number the list and the detail page show.
+#[allow(clippy::result_large_err)]
+async fn build_tiles(
+    pool: &PgPool,
+    branch_id: i64,
+    text: &crate::staff_text::StaffText,
+) -> Result<Vec<BillingTile>, Response> {
+    let tables = match table_repository::list_tables(pool, branch_id).await {
+        Ok(tables) => tables,
+        Err(e) => return Err(super::server_error("billing tiles load failed", &e)),
+    };
+    let mut tiles: Vec<BillingTile> = Vec::new();
+    for table in tables {
+        if !table.is_active {
+            continue;
+        }
+        let live = match table_session_repository::find_live_by_table(pool, table.id).await {
+            Ok(live) => live,
+            Err(e) => return Err(super::server_error("billing tile session failed", &e)),
+        };
+        match live {
+            Some(session) => {
+                let bill = match billing_service::compute_bill(pool, session.id).await {
+                    Ok(bill) => bill,
+                    Err(e) => return Err(super::server_error("billing tile bill failed", &e)),
+                };
+                let minutes = (chrono::Utc::now() - session.opened_at)
+                    .num_minutes()
+                    .max(0);
+                let elapsed_text = if minutes >= 60 {
+                    format!("{} h {:02}", minutes / 60, minutes % 60)
+                } else {
+                    format!("{minutes} min")
+                };
+                let bill_requested = session.status == "bill_requested";
+                tiles.push(BillingTile {
+                    table_id: table.id,
+                    table_label: table.label.clone(),
+                    status: if bill_requested { "bill" } else { "occupied" },
+                    status_label: if bill_requested {
+                        text.billing_tile_bill_requested.to_string()
+                    } else {
+                        text.billing_tile_occupied.to_string()
+                    },
+                    total_text: Some(display_price(bill.total)),
+                    elapsed_text: Some(elapsed_text),
+                    session_id: Some(session.id),
+                });
+            }
+            None => tiles.push(BillingTile {
+                table_id: table.id,
+                table_label: table.label.clone(),
+                status: "free",
+                status_label: text.billing_tile_free.to_string(),
+                total_text: None,
+                elapsed_text: None,
+                session_id: None,
+            }),
+        }
+    }
+    Ok(tiles)
+}
+
+/// The form the rearrange mode posts when the operator
+/// taps Done: the table IDs in their new floor order.
+#[derive(Deserialize)]
+pub struct TileOrderForm {
+    /// Comma-separated table IDs in display order.
+    pub order: String,
+}
+
+/// POST /admin/billing/tiles/reorder — saves the floor
+/// arrangement made in the billing tiles' rearrange
+/// mode. Branch-scoped like every billing write, and
+/// refused whole when the list names a table outside
+/// the branch's active floor or leaves one out: a
+/// partial save would silently drop tables from the
+/// floor. The answer is a plain status the page script
+/// reads (200 = saved; a refusal keeps the mode open
+/// with the catalogue's failure line).
+pub async fn reorder_tiles(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<TileOrderForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    let mut ids: Vec<i64> = Vec::new();
+    for part in form.order.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        match part.parse::<i64>() {
+            Ok(id) => ids.push(id),
+            Err(_) => {
+                return (axum::http::StatusCode::BAD_REQUEST, "invalid order").into_response();
+            }
+        }
+    }
+    let tables = match table_repository::list_tables(&pool, branch_id).await {
+        Ok(tables) => tables,
+        Err(e) => return super::server_error("tile order load failed", &e),
+    };
+    let known: std::collections::HashSet<i64> = tables
+        .iter()
+        .filter(|t| t.is_active)
+        .map(|t| t.id)
+        .collect();
+    let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    let valid = !ids.is_empty()
+        && ids.len() == known.len()
+        && ids.iter().all(|id| known.contains(id) && seen.insert(*id));
+    if !valid {
+        return (axum::http::StatusCode::BAD_REQUEST, "unknown table").into_response();
+    }
+    match table_repository::update_floor_order(&pool, branch_id, &ids, staff.id).await {
+        Ok(()) => (axum::http::StatusCode::OK, "saved").into_response(),
+        Err(e) => super::server_error("tile order save failed", &e),
+    }
+}
+
+/// GET /admin/billing/{id}/receipt — the bill as the
+/// customer-facing receipt document, printable from
+/// the browser (80mm roll width or A4). The figures
+/// are the detail page's own compute_bill output; the
+/// header is the branch's shop profile.
+pub async fn receipt(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let table_session = match guard_session(&pool, &session, &staff, id).await {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let bill = match billing_service::compute_bill(&pool, id).await {
+        Ok(bill) => bill,
+        Err(e) => return super::server_error("bill load failed", &e),
+    };
+    let profile = match crate::repositories::cms_repository::get_profile(&pool, branch_id).await {
+        Ok(profile) => profile,
+        Err(e) => return super::server_error("shop profile load failed", &e),
+    };
+    let table_label = table_repository::find_table(&pool, table_session.table_id)
+        .await
+        .map(|t| t.map(|t| t.label).unwrap_or_default())
+        .unwrap_or_default();
+    let mut lines: Vec<crate::views::staff::billing::ReceiptLine> = Vec::new();
+    for order in &bill.orders {
+        for line in &order.items {
+            let options_text = if line.options.is_empty() {
+                String::new()
+            } else {
+                line.options
+                    .iter()
+                    .map(|o| format!("{}: {}", o.option_name, o.value_name))
+                    .collect::<Vec<String>>()
+                    .join(" / ")
+            };
+            let discount_text = if line.item.discount_yen > 0 {
+                match line.item.discount_kind.as_deref() {
+                    Some("percent") => format!(
+                        "\u{5272}\u{5f15}({}%) \u{2212}{}",
+                        line.item.discount_value.unwrap_or_default(),
+                        display_price(line.item.discount_yen)
+                    ),
+                    _ => format!(
+                        "\u{5272}\u{5f15} \u{2212}{}",
+                        display_price(line.item.discount_yen)
+                    ),
+                }
+            } else {
+                String::new()
+            };
+            lines.push(crate::views::staff::billing::ReceiptLine {
+                title: format!("{} \u{d7}{}", line.item.name, line.item.quantity),
+                options_text,
+                discount_text,
+                amount_text: display_price(line.item.line_total_yen + line.item.discount_yen),
+            });
+        }
+    }
+    let discount_note = if bill.discount_total > 0 {
+        format!(
+            "\u{4f1d}\u{7968}\u{5272}\u{5f15} \u{2212}{}",
+            display_price(bill.discount_total)
+        )
+    } else {
+        String::new()
+    };
+    let payments: Vec<(String, String)> = bill
+        .payments
+        .iter()
+        .filter(|payment| payment.status == "captured")
+        .map(|payment| {
+            let label = match payment.method.as_str() {
+                "cash" => "\u{73fe}\u{91d1}".to_string(),
+                "card" => "\u{30ab}\u{30fc}\u{30c9}".to_string(),
+                "komoju" => "\u{30aa}\u{30f3}\u{30e9}\u{30a4}\u{30f3}\u{6c7a}\u{6e08}".to_string(),
+                other => other.to_string(),
+            };
+            (label, display_price(payment.amount_yen))
+        })
+        .collect();
+    let tendered_text = match bill
+        .payments
+        .iter()
+        .filter(|payment| payment.status == "captured")
+        .filter_map(|payment| payment.tendered_yen)
+        .sum::<i64>()
+    {
+        0 => None,
+        sum => Some(display_price(sum)),
+    };
+    let change_text = match bill
+        .payments
+        .iter()
+        .filter(|payment| payment.status == "captured")
+        .filter_map(|payment| payment.change_yen)
+        .sum::<i64>()
+    {
+        0 => None,
+        sum => Some(display_price(sum)),
+    };
+    render(crate::views::staff::billing::BillReceiptTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        staff_name: staff.display_name.clone(),
+        nav: "billing",
+        branch_id,
+        branches,
+        back_href: format!("/admin/billing/{id}"),
+        shop_name: profile.shop_name.clone(),
+        shop_address: profile.address.clone(),
+        shop_phone: profile.phone.clone(),
+        invoice_number: profile.invoice_registration_number.clone(),
+        table_label,
+        issued_text: jst_text(chrono::Utc::now()),
+        lines,
+        tax_rows: bill
+            .tax_rows
+            .iter()
+            .map(|(rate, subtotal, tax)| {
+                (
+                    format!("{rate}%"),
+                    display_price(*subtotal),
+                    display_price(*tax),
+                )
+            })
+            .collect(),
+        discount_note,
+        total_text: display_price(bill.total),
+        payments,
+        tendered_text,
+        change_text,
+        paid_text: display_price(bill.paid),
+        remaining_text: display_price(bill.remaining),
+        remaining_yen: bill.remaining,
     })
 }
 
@@ -633,6 +1003,7 @@ async fn bill_body_answer(
         notice: None,
         page: None,
         settled: None,
+        view: None,
     };
     match build_detail(pool, session, staff, id, &query).await {
         Ok(template) => {
@@ -662,6 +1033,7 @@ pub struct CounterPayForm {
     /// cash / card_external.
     pub method: String,
     /// Tendered amount for cash (yen).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub tendered_yen: Option<i64>,
 }
 
@@ -828,6 +1200,7 @@ pub struct DiscountForm {
     /// 'yen', 'percent', or empty to clear.
     pub kind: Option<String>,
     /// The entered value (yen or whole percent).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub value: Option<i64>,
     /// The receipt label.
     pub label: Option<String>,

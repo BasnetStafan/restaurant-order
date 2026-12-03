@@ -104,6 +104,10 @@ pub struct StaffOrdersTemplate {
     /// The board poll URL: this view's filters and
     /// page, re-requested by the fragment poll.
     pub board_poll_url: String,
+    /// Per-status counts of today's orders, respecting
+    /// the kind/table/search filters but not the status
+    /// filter.
+    pub status_chips: Vec<StatusChip>,
     /// Open payment alerts (M7): captures that could not be
     /// applied, awaiting a staff check + provider refund.
     pub payment_alerts: Vec<PaymentAlertRow>,
@@ -186,6 +190,15 @@ pub struct FailedPrintRow {
     pub last_error: String,
 }
 
+/// One status-count chip on the orders board.
+#[derive(Debug, Clone)]
+pub struct StatusChip {
+    /// The status group's label (staff catalogue).
+    pub label: String,
+    /// How many of today's orders sit in the group.
+    pub count: i64,
+}
+
 /// The orders board fragment (HTMX build): the alert
 /// banner, the problem sections, the staff calls, the
 /// rows and the pager — everything under the page's
@@ -218,4 +231,6 @@ pub struct OrdersBoardTemplate {
     pub table_value: String,
     /// The board poll URL (this view's filters + page).
     pub board_poll_url: String,
+    /// Per-status counts of today's orders.
+    pub status_chips: Vec<StatusChip>,
 }

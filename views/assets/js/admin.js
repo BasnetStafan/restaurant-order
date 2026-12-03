@@ -24,6 +24,27 @@ document.addEventListener("click", (event) => {
     }
 });
 
+// Receipt preview format toggle: switches the sheet
+// between the 80mm roll width and A4, and marks the
+// chosen button. Pure presentation — printing uses
+// whichever width is on screen.
+document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-receipt-format]");
+    if (!button) {
+        return;
+    }
+    const sheet = document.querySelector(".receipt-sheet");
+    if (sheet) {
+        sheet.classList.toggle(
+            "receipt-a4",
+            button.getAttribute("data-receipt-format") === "a4"
+        );
+    }
+    document.querySelectorAll("[data-receipt-format]").forEach((other) => {
+        other.classList.toggle("is-active", other === button);
+    });
+});
+
 // The register's return landing (F-6): adding an item
 // sends the cashier back to #current-order. The browser
 // scrolls to the anchor; focus follows it so keyboard and
@@ -724,21 +745,36 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
 // tile grid and the custom item details all stay reachable,
 // and every action remains the server form it always was.
 (() => {
-    const slipTabs = Array.from(document.querySelectorAll("[data-slip-tab]"));
-    if (slipTabs.length) {
-        const panels = Array.from(document.querySelectorAll("[data-slip-panel]"));
-        slipTabs.forEach((tab) => {
-            tab.addEventListener("click", () => {
-                const key = tab.getAttribute("data-slip-tab");
-                slipTabs.forEach((other) =>
-                    other.classList.toggle("is-active", other === tab)
-                );
-                panels.forEach((panel) => {
-                    panel.hidden = panel.getAttribute("data-slip-panel") !== key;
-                });
-            });
+    // The slip's active tab is view state: it is kept
+    // here and re-applied after every slip swap, so
+    // adding a line never bounces the operator back to
+    // the default tab. Clicks are delegated because
+    // the slip fragment is swapped wholesale.
+    let slipActiveTab = "list";
+    function applySlipTab() {
+        document.querySelectorAll("[data-slip-tab]").forEach((other) =>
+            other.classList.toggle(
+                "is-active",
+                other.getAttribute("data-slip-tab") === slipActiveTab
+            )
+        );
+        document.querySelectorAll("[data-slip-panel]").forEach((panel) => {
+            panel.hidden = panel.getAttribute("data-slip-panel") !== slipActiveTab;
         });
     }
+    document.addEventListener("click", (event) => {
+        const tab = event.target.closest ? event.target.closest("[data-slip-tab]") : null;
+        if (!tab) {
+            return;
+        }
+        slipActiveTab = tab.getAttribute("data-slip-tab");
+        applySlipTab();
+    });
+    document.body.addEventListener("htmx:afterSwap", (event) => {
+        if (event.target && event.target.querySelector && event.target.querySelector("[data-slip-tab]")) {
+            applySlipTab();
+        }
+    });
 
     const modeButtons = Array.from(document.querySelectorAll("[data-pos-mode]"));
     const grid = document.querySelector("[data-pos-grid]");
@@ -784,6 +820,9 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
                     }
                 }
                 return;
+            }
+            if (customPanel) {
+                customPanel.open = false;
             }
             const showList = mode === "list";
             grid.hidden = showList;
@@ -1017,6 +1056,41 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
             }
         }
     });
+    // In-flight disabling for htmx forms: the forms
+    // opt in with hx-disabled-elt, but the bundled
+    // htmx build never applies it (verified in the
+    // browser: the attribute is present and the
+    // request fires, yet nothing disables). The
+    // bridge honours the markup as written: while a
+    // request from an opted-in form is in flight, its
+    // submit buttons are disabled; they are restored
+    // when the request settles, whatever the outcome.
+    const inFlightButtons = new Map();
+    document.body.addEventListener("htmx:beforeRequest", (event) => {
+        const elt = event.detail.elt;
+        if (!elt || !elt.closest) {
+            return;
+        }
+        const form = elt.tagName === "FORM" ? elt : elt.closest("form");
+        if (!form || !form.hasAttribute("hx-disabled-elt")) {
+            return;
+        }
+        const buttons = form.querySelectorAll('button[type="submit"], input[type="submit"]');
+        buttons.forEach((button) => {
+            button.disabled = true;
+        });
+        inFlightButtons.set(elt, buttons);
+    });
+    document.body.addEventListener("htmx:afterRequest", (event) => {
+        const elt = event.detail.elt;
+        const buttons = elt ? inFlightButtons.get(elt) : null;
+        if (buttons) {
+            buttons.forEach((button) => {
+                button.disabled = false;
+            });
+            inFlightButtons.delete(elt);
+        }
+    });
     document.body.addEventListener("htmx:beforeRequest", (event) => {
         const elt = event.detail.elt;
         if (!elt || !elt.hasAttribute || !elt.hasAttribute("data-poll")) {
@@ -1077,25 +1151,39 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     }, true);
 })();
 
-// KDS portrait tabs (N2): the columns container carries the
-// active tab; buttons live inside the swapped fragment, so
-// clicks are delegated.
+// KDS portrait tabs (N2): the columns container carries
+// the active tab; buttons live inside the swapped
+// fragment, so clicks are delegated. The active tab is
+// view state: it is kept here and re-applied after
+// every board swap (action posts and the poll alike),
+// so working the Cooking or Ready tab never bounces
+// the board back to Placed.
+let kdsActiveTab = "placed";
+function applyKdsTab() {
+    const columns = document.querySelector(".kds-columns");
+    if (!columns) {
+        return;
+    }
+    columns.setAttribute("data-kds-tab", kdsActiveTab);
+    document.querySelectorAll(".kds-tabs [data-kds-tab-button]").forEach((other) => {
+        other.classList.toggle(
+            "is-active",
+            other.getAttribute("data-kds-tab-button") === kdsActiveTab
+        );
+    });
+}
 document.addEventListener("click", (event) => {
     const button = event.target.closest ? event.target.closest("[data-kds-tab-button]") : null;
     if (!button) {
         return;
     }
-    const columns = document.querySelector(".kds-columns");
-    if (!columns) {
-        return;
+    kdsActiveTab = button.getAttribute("data-kds-tab-button");
+    applyKdsTab();
+});
+document.body.addEventListener("htmx:afterSwap", (event) => {
+    if (event.target && event.target.querySelector && event.target.querySelector(".kds-columns")) {
+        applyKdsTab();
     }
-    columns.setAttribute("data-kds-tab", button.getAttribute("data-kds-tab-button"));
-    columns.querySelectorAll("[data-kds-tab-button]").forEach((other) => {
-        other.classList.toggle("is-active", other === button);
-    });
-    document.querySelectorAll(".kds-tabs [data-kds-tab-button]").forEach((other) => {
-        other.classList.toggle("is-active", other.getAttribute("data-kds-tab-button") === button.getAttribute("data-kds-tab-button"));
-    });
 });
 
 // Item sheet: backdrop click and Escape close it (the sheet
@@ -1151,22 +1239,7 @@ document.addEventListener("input", (event) => {
     }
 });
 
-// Home menu search (audit §5.1): a query swaps in the results
-// region and hides the category index; clearing restores it.
-document.addEventListener("input", (event) => {
-    const input = event.target;
-    if (!input.matches || !input.matches("[data-home-search]")) {
-        return;
-    }
-    const results = document.getElementById("home-search-results");
-    const categories = document.getElementById("home-categories");
-    if (!results || !categories) {
-        return;
-    }
-    const hasQuery = input.value.trim() !== "";
-    results.hidden = !hasQuery;
-    categories.hidden = hasQuery;
-});
+
 
 // Categories sheet: up/down order buttons swap the two
 // rows' order values and move the row, and the delete
@@ -1320,3 +1393,430 @@ document.addEventListener("change", (event) => {
         form.dispatchEvent(new Event("input", { bubbles: true }));
     }
 });
+
+// ------------------------------------------------------------------
+// Billing floor tiles: a long-press (about half a
+// second, touch or mouse) on a tile enters rearrange
+// mode. In the mode, tiles drag to reorder and the
+// Done button saves the order to the server, so the
+// arrangement is the branch's floor on every device.
+// Outside the mode a tile is a plain link into its
+// bill: the press timer cancels on any real movement,
+// so scrolling the grid or tapping through can never
+// start a drag by accident.
+// ------------------------------------------------------------------
+(() => {
+    let pressTimer = null;
+    let pressTile = null;
+    let pressStart = null;
+    let suppressClick = false;
+    let dragTile = null;
+
+    function grid() {
+        return document.querySelector("[data-tile-grid]");
+    }
+
+    function inMode() {
+        const g = grid();
+        return Boolean(g && g.classList.contains("is-rearranging"));
+    }
+
+    function cancelPress() {
+        if (pressTimer) {
+            window.clearTimeout(pressTimer);
+            pressTimer = null;
+        }
+        if (pressTile) {
+            pressTile.classList.remove("is-pressing");
+        }
+        pressTile = null;
+        pressStart = null;
+    }
+
+    function enterMode() {
+        const g = grid();
+        if (!g) {
+            return;
+        }
+        g.classList.add("is-rearranging");
+        const bar = document.querySelector("[data-rearrange-bar]");
+        if (bar) {
+            bar.hidden = false;
+        }
+        if (navigator.vibrate) {
+            try {
+                navigator.vibrate(30);
+            } catch (error) {
+                // Vibration is a nicety, never a requirement.
+            }
+        }
+        suppressClick = true;
+        window.setTimeout(() => {
+            suppressClick = false;
+        }, 800);
+    }
+
+    function exitMode() {
+        const g = grid();
+        if (g) {
+            g.classList.remove("is-rearranging");
+        }
+        const bar = document.querySelector("[data-rearrange-bar]");
+        if (bar) {
+            bar.hidden = true;
+        }
+        const err = document.querySelector("[data-rearrange-error]");
+        if (err) {
+            err.hidden = true;
+        }
+    }
+
+    function dragMove(event) {
+        if (!dragTile) {
+            return;
+        }
+        const g = grid();
+        if (!g) {
+            return;
+        }
+        const target = document.elementFromPoint(event.clientX, event.clientY);
+        const over = target && target.closest ? target.closest("[data-table-id]") : null;
+        if (!over || over === dragTile || !g.contains(over)) {
+            return;
+        }
+        const children = Array.from(g.children);
+        if (children.indexOf(dragTile) < children.indexOf(over)) {
+            over.after(dragTile);
+        } else {
+            over.before(dragTile);
+        }
+    }
+
+    function dragEnd() {
+        if (dragTile) {
+            dragTile.classList.remove("is-dragging");
+            dragTile = null;
+        }
+    }
+
+    document.addEventListener("pointerdown", (event) => {
+        const tile = event.target.closest ? event.target.closest("[data-table-id]") : null;
+        if (!tile) {
+            return;
+        }
+        const g = grid();
+        if (!g || !g.contains(tile)) {
+            return;
+        }
+        if (inMode()) {
+            dragTile = tile;
+            tile.classList.add("is-dragging");
+            try {
+                tile.setPointerCapture(event.pointerId);
+            } catch (error) {
+                // Capture is an aid; the document listeners still track the drag.
+            }
+            event.preventDefault();
+            return;
+        }
+        pressTile = tile;
+        pressStart = { x: event.clientX, y: event.clientY };
+        tile.classList.add("is-pressing");
+        pressTimer = window.setTimeout(() => {
+            pressTimer = null;
+            if (pressTile) {
+                pressTile.classList.remove("is-pressing");
+            }
+            pressTile = null;
+            pressStart = null;
+            enterMode();
+        }, 500);
+    });
+
+    document.addEventListener("pointermove", (event) => {
+        if (pressTimer && pressStart) {
+            const dx = event.clientX - pressStart.x;
+            const dy = event.clientY - pressStart.y;
+            if (dx * dx + dy * dy > 100) {
+                cancelPress();
+            }
+        }
+        dragMove(event);
+    });
+
+    document.addEventListener("pointerup", () => {
+        cancelPress();
+        dragEnd();
+    });
+
+    document.addEventListener("pointercancel", () => {
+        cancelPress();
+        dragEnd();
+    });
+
+    document.addEventListener("click", (event) => {
+        if (suppressClick) {
+            suppressClick = false;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (inMode() && event.target.closest && event.target.closest("[data-table-id]")) {
+            event.preventDefault();
+        }
+    }, true);
+
+    document.addEventListener("click", async (event) => {
+        const done = event.target.closest ? event.target.closest("[data-rearrange-done]") : null;
+        if (!done) {
+            return;
+        }
+        const g = grid();
+        if (!g) {
+            return;
+        }
+        const ids = Array.from(g.querySelectorAll("[data-table-id]"))
+            .map((el) => el.getAttribute("data-table-id"));
+        const tokenInput = document.querySelector('input[name="csrf_token"]');
+        done.disabled = true;
+        try {
+            const body = new URLSearchParams();
+            body.set("order", ids.join(","));
+            const response = await fetch(g.getAttribute("data-reorder-url"), {
+                method: "POST",
+                headers: {
+                    "x-csrf-token": tokenInput ? tokenInput.value : "",
+                    "content-type": "application/x-www-form-urlencoded",
+                },
+                body: body.toString(),
+            });
+            if (!response.ok) {
+                throw new Error("save failed");
+            }
+            exitMode();
+        } catch (error) {
+            const err = document.querySelector("[data-rearrange-error]");
+            if (err) {
+                err.textContent = g.getAttribute("data-rearrange-failed") || "Could not save the tile order.";
+                err.hidden = false;
+            }
+        } finally {
+            done.disabled = false;
+        }
+    });
+})();
+
+// ------------------------------------------------------------------
+// Styled select: mirrors a native select with the
+// design system's own dropdown (button + listbox).
+// The native element stays in the form and remains
+// the submitted value and the no-JS fallback; picking
+// an option sets its value and fires input + change,
+// so every existing handler (inline onchange, the
+// branch slip warning, the payment change readout,
+// htmx change triggers) sees an ordinary edit.
+// ------------------------------------------------------------------
+(() => {
+    function enhanceStyledSelect(select) {
+        if (select.dataset.styledReady || select.closest("[data-combobox]")) {
+            return;
+        }
+        select.dataset.styledReady = "1";
+        const wrap = document.createElement("span");
+        wrap.className = "styled-select";
+        select.parentNode.insertBefore(wrap, select);
+        wrap.appendChild(select);
+        select.classList.add("styled-select-native");
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "styled-select-btn";
+        btn.setAttribute("aria-haspopup", "listbox");
+        btn.setAttribute("aria-expanded", "false");
+        const label = document.createElement("span");
+        label.className = "styled-select-label";
+        const chevron = document.createElement("span");
+        chevron.className = "styled-select-chevron";
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.textContent = "\u25BE";
+        btn.appendChild(label);
+        btn.appendChild(chevron);
+
+        const panel = document.createElement("span");
+        panel.className = "styled-select-panel";
+        panel.setAttribute("role", "listbox");
+        panel.hidden = true;
+
+        wrap.appendChild(btn);
+        wrap.appendChild(panel);
+
+        let activeIndex = -1;
+
+        function syncLabel() {
+            const opt = select.options[select.selectedIndex];
+            label.textContent = opt ? opt.textContent : "";
+        }
+
+        function buildOptions() {
+            panel.innerHTML = "";
+            Array.from(select.options).forEach((opt, index) => {
+                const row = document.createElement("span");
+                row.className = "styled-select-option";
+                row.setAttribute("role", "option");
+                row.id = "";
+                row.setAttribute("aria-selected", index === select.selectedIndex ? "true" : "false");
+                row.tabIndex = -1;
+                row.textContent = opt.textContent;
+                row.addEventListener("click", (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    pick(index, true);
+                });
+                row.addEventListener("mousemove", () => setActive(index, false));
+                panel.appendChild(row);
+            });
+        }
+
+        function setActive(index, focus) {
+            activeIndex = index;
+            Array.from(panel.children).forEach((row, i) => {
+                row.classList.toggle("is-active", i === index);
+            });
+            if (focus && panel.children[index]) {
+                panel.children[index].focus();
+            }
+        }
+
+        function openPanel() {
+            document.querySelectorAll(".styled-select-panel").forEach((other) => {
+                if (other !== panel) {
+                    other.hidden = true;
+                }
+            });
+            buildOptions();
+            syncLabel();
+            panel.hidden = false;
+            btn.setAttribute("aria-expanded", "true");
+            panel.classList.remove("is-flipped");
+            panel.style.left = "";
+            let rect = panel.getBoundingClientRect();
+            if (rect.right > window.innerWidth - 8) {
+                panel.classList.add("is-flipped");
+                rect = panel.getBoundingClientRect();
+                if (rect.left < 8) {
+                    // Right-aligning still leaves the
+                    // viewport (a wide panel on a narrow
+                    // screen): pin the panel's left edge
+                    // to the viewport margin instead.
+                    panel.classList.remove("is-flipped");
+                    const wrapRect = wrap.getBoundingClientRect();
+                    panel.style.left = (8 - wrapRect.left) + "px";
+                }
+            }
+            setActive(select.selectedIndex >= 0 ? select.selectedIndex : 0, false);
+        }
+
+        function closePanel() {
+            panel.hidden = true;
+            btn.setAttribute("aria-expanded", "false");
+        }
+
+        function pick(index, refocus) {
+            const opt = select.options[index];
+            if (!opt) {
+                closePanel();
+                return;
+            }
+            const changed = select.selectedIndex !== index;
+            select.selectedIndex = index;
+            syncLabel();
+            closePanel();
+            if (changed) {
+                select.dispatchEvent(new Event("input", { bubbles: true }));
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+            if (refocus) {
+                btn.focus();
+            }
+        }
+
+        btn.addEventListener("click", () => {
+            if (panel.hidden) {
+                openPanel();
+            } else {
+                closePanel();
+            }
+        });
+        btn.addEventListener("keydown", (event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                if (panel.hidden) {
+                    openPanel();
+                    setActive(select.selectedIndex >= 0 ? select.selectedIndex : 0, true);
+                }
+            }
+        });
+        panel.addEventListener("keydown", (event) => {
+            const count = panel.children.length;
+            if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setActive(Math.min(activeIndex + 1, count - 1), true);
+            } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setActive(Math.max(activeIndex - 1, 0), true);
+            } else if (event.key === "Home") {
+                event.preventDefault();
+                setActive(0, true);
+            } else if (event.key === "End") {
+                event.preventDefault();
+                setActive(count - 1, true);
+            } else if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                if (activeIndex >= 0) {
+                    pick(activeIndex, true);
+                }
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                closePanel();
+                btn.focus();
+            } else if (event.key === "Tab") {
+                closePanel();
+            }
+        });
+        panel.addEventListener("mousedown", (event) => {
+            event.preventDefault();
+        });
+        document.addEventListener("pointerdown", (event) => {
+            if (!panel.hidden && !wrap.contains(event.target)) {
+                closePanel();
+            }
+        });
+        select.addEventListener("change", syncLabel);
+        syncLabel();
+    }
+
+    function enhanceAll(root) {
+        (root || document).querySelectorAll("select[data-styled-select]").forEach(enhanceStyledSelect);
+    }
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") {
+            return;
+        }
+        document.querySelectorAll(".styled-select-panel").forEach((panel) => {
+            panel.hidden = true;
+        });
+        document.querySelectorAll(".styled-select-btn").forEach((btn) => {
+            btn.setAttribute("aria-expanded", "false");
+        });
+    });
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => enhanceAll());
+    } else {
+        enhanceAll();
+    }
+    document.body.addEventListener("htmx:afterSwap", (event) => {
+        enhanceAll(event.target);
+    });
+})();

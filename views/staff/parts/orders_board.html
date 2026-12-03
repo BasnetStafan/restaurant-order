@@ -3,6 +3,12 @@
 <p class="form-error">{{ message }}</p>
 {% endif %}
 
+<div class="dash-status-grid board-status-chips" aria-label="Order status counts">
+    {% for chip in status_chips %}
+    <span class="dash-status-chip"><strong>{{ chip.count }}</strong> {{ chip.label }}</span>
+    {% endfor %}
+</div>
+
 {% if !payment_alerts.is_empty() %}
 <details class="alert-banner">
   <summary>⚠ {{ alerts_summary }}</summary>
@@ -65,7 +71,7 @@
         <td data-label="Target">{{ job.target }}</td>
         <td data-label="Kind">{{ job.kind }}</td>
         <td data-label="Order">{{ job.order_text }}</td>
-        <td data-label="Status">{{ job.status }}</td>
+        <td data-label="Status"><span class="admin-badge job-{{ job.status }}">{{ job.status }}</span></td>
         <td class="num" data-label="Attempts">{{ job.attempts }}</td>
         <td data-label="Queued (JST)">{{ job.queued_text }}</td>
       </tr>

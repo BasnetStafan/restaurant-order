@@ -1,23 +1,26 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}Audit Log{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Audit Log</h1>
+<div class="admin-page-head">
+  <h1 class="admin-h1">Audit Log</h1>
+  <a class="secondary-button admin-new-button" href="{{ export_href }}">{{ text.audit_export_csv }}</a>
+</div>
 <p class="admin-note">Every recorded staff action, newest first. The dashboard shows the latest few; this page is the full record. Filter by person, by kind of action, by date, or by text matched against the action name (for example <code>order.cancel</code>) or the kind of thing acted on (for example <code>order</code>).</p>
-<form method="get" action="/admin/audit" class="admin-filters" hx-get="/admin/audit" hx-target="#audit-rows" hx-swap="innerHTML" hx-push-url="true">
-  <label>Person
-    <select name="staff">
+<form method="get" action="/admin/audit" class="admin-filters compact-filters" hx-get="/admin/audit" hx-target="#audit-rows" hx-swap="innerHTML" hx-push-url="true">
+  <label><span class="sr-only">Person</span>
+    <select name="staff" data-styled-select>
       {% for option in staff_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
     </select>
   </label>
-  <label>Kind of action
-    <select name="family">
+  <label><span class="sr-only">Kind of action</span>
+    <select name="family" data-styled-select>
       {% for option in family_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
     </select>
   </label>
-  <label>Date
+  <label><span class="sr-only">Date</span>
     <input type="date" name="date" value="{{ date_value }}">
   </label>
-  <label>Text
+  <label><span class="sr-only">Text</span>
     <input type="text" name="q" value="{{ filter_value }}" placeholder="Action or target kind">
   </label>
   <button type="submit" class="secondary-button">Filter</button>

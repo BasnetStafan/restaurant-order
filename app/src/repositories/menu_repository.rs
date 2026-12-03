@@ -221,6 +221,39 @@ pub async fn update_category(
 }
 
 /// Counts menu items, for the dashboard.
+/// The items page's stat-strip counts for one branch:
+/// active items, how many of them are effectively sold
+/// out (manual flag or tracked stock at zero — the
+/// model's own rule), active categories, and the
+/// (global) option groups.
+#[derive(Debug, Default, Clone, sqlx::FromRow)]
+pub struct MenuCounts {
+    /// Active items in the branch.
+    pub active_items: i64,
+    /// Active items currently sold out.
+    pub sold_out: i64,
+    /// Active categories in the branch.
+    pub categories: i64,
+    /// Option groups (a global registry).
+    pub option_groups: i64,
+}
+
+/// Loads the stat-strip counts in one round trip.
+pub async fn menu_counts(pool: &PgPool, branch_id: i64) -> Result<MenuCounts, AppError> {
+    let counts: MenuCounts = sqlx::query_as(
+        "SELECT \
+            (SELECT count(*) FROM menu_items WHERE branch_id = $1 AND is_active) AS active_items, \
+            (SELECT count(*) FROM menu_items WHERE branch_id = $1 AND is_active \
+                AND (is_sold_out OR stock_quantity = 0)) AS sold_out, \
+            (SELECT count(*) FROM menu_categories WHERE branch_id = $1 AND is_active) AS categories, \
+            (SELECT count(*) FROM option_groups) AS option_groups",
+    )
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(counts)
+}
+
 pub async fn count_items(pool: &PgPool) -> Result<i64, AppError> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM menu_items")
         .fetch_one(pool)

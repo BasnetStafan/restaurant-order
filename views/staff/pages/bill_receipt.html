@@ -1,0 +1,61 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ text.receipt_title }}{% endblock %}
+{% block content %}
+<p class="admin-back no-print"><a href="{{ back_href }}">{{ text.receipt_back }}</a></p>
+<h1 class="admin-h1 no-print">{{ text.receipt_title }}</h1>
+<div class="receipt-toolbar no-print">
+  <button type="button" class="secondary-button is-active" data-receipt-format="80">{{ text.receipt_80mm }}</button>
+  <button type="button" class="secondary-button" data-receipt-format="a4">{{ text.receipt_a4 }}</button>
+  <button type="button" class="primary-button" data-print-page>{{ text.receipt_print }}</button>
+</div>
+<div class="receipt-sheet">
+  <p class="receipt-shop">{{ shop_name }}</p>
+  {% if !shop_address.is_empty() %}<p class="receipt-meta">{{ shop_address }}</p>{% endif %}
+  {% if !shop_phone.is_empty() %}<p class="receipt-meta">TEL {{ shop_phone }}</p>{% endif %}
+  {% if !invoice_number.is_empty() %}<p class="receipt-meta">登録番号 {{ invoice_number }}</p>{% endif %}
+  <p class="receipt-meta">{{ issued_text }}{% if !table_label.is_empty() %} テーブル {{ table_label }}{% endif %}</p>
+  <hr class="receipt-rule">
+  {% for line in lines %}
+  <div class="receipt-line">
+    <span class="receipt-line-name">{{ line.title }}</span>
+    <span class="receipt-line-amount">{{ line.amount_text }}</span>
+  </div>
+  {% if !line.options_text.is_empty() %}<p class="receipt-sub">{{ line.options_text }}</p>{% endif %}
+  {% if !line.discount_text.is_empty() %}<p class="receipt-sub">{{ line.discount_text }}</p>{% endif %}
+  {% endfor %}
+  <hr class="receipt-rule">
+  {% if !discount_note.is_empty() %}<div class="receipt-line"><span>{{ discount_note }}</span><span></span></div>{% endif %}
+  <div class="receipt-line receipt-total">
+    <span>合計（税込）</span>
+    <span>{{ total_text }}</span>
+  </div>
+  {% for row in tax_rows %}
+  <p class="receipt-sub">{{ row.0 }}対象 {{ row.1 }} うち消費税 {{ row.2 }}</p>
+  {% endfor %}
+  {% for payment in payments %}
+  <div class="receipt-line">
+    <span>{{ payment.0 }}</span>
+    <span>{{ payment.1 }}</span>
+  </div>
+  {% endfor %}
+  {% if let Some(tendered) = tendered_text %}
+  <div class="receipt-line">
+    <span>お預かり</span>
+    <span>{{ tendered }}</span>
+  </div>
+  {% endif %}
+  {% if let Some(change) = change_text %}
+  <div class="receipt-line">
+    <span>お釣り</span>
+    <span>{{ change }}</span>
+  </div>
+  {% endif %}
+  {% if remaining_yen > 0 %}
+  <div class="receipt-line">
+    <span>残額（合計 {{ total_text }} / お支払い {{ paid_text }}）</span>
+    <span>{{ remaining_text }}</span>
+  </div>
+  {% endif %}
+  <p class="receipt-foot">ありがとうございました</p>
+</div>
+{% endblock %}

@@ -56,6 +56,7 @@ pub struct AdvanceForm {
     /// cash / card_external.
     pub method: Option<String>,
     /// Tendered amount for a cash pickup payment.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub tendered_yen: Option<i64>,
     /// The board's kind filter, carried home (U7).
     pub f_kind: Option<String>,
@@ -534,10 +535,56 @@ async fn build_list(
         Err(e) => return Err(super::server_error("staff calls load failed", &e)),
     };
 
+    // The board's status chips: counts of today's
+    // orders under the kind/table/search filters (not
+    // the status filter).
+    let counts = match order_repository::count_today_by_status(
+        pool,
+        branch_id,
+        query.kind.as_deref(),
+        query.table_session,
+        query.q.as_deref(),
+    )
+    .await
+    {
+        Ok(counts) => counts,
+        Err(e) => return Err(super::server_error("board counts load failed", &e)),
+    };
+    let text = crate::session::staff_text(session).await;
+    let status_chips = vec![
+        crate::views::staff::orders::StatusChip {
+            label: text.board_active.to_string(),
+            count: counts.pending + counts.preparing + counts.ready,
+        },
+        crate::views::staff::orders::StatusChip {
+            label: text.dash_status_pending.to_string(),
+            count: counts.pending,
+        },
+        crate::views::staff::orders::StatusChip {
+            label: text.dash_status_preparing.to_string(),
+            count: counts.preparing,
+        },
+        crate::views::staff::orders::StatusChip {
+            label: text.dash_status_ready.to_string(),
+            count: counts.ready,
+        },
+        crate::views::staff::orders::StatusChip {
+            label: text.dash_status_completed.to_string(),
+            count: counts.completed,
+        },
+        crate::views::staff::orders::StatusChip {
+            label: text.dash_status_awaiting.to_string(),
+            count: counts.awaiting_payment,
+        },
+        crate::views::staff::orders::StatusChip {
+            label: text.dash_status_cancelled.to_string(),
+            count: counts.cancelled,
+        },
+    ];
     let board_poll_url = orders_href(&query, query.page.unwrap_or(1));
     Ok(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav_access: crate::views::staff::NavAccess::from_identity(staff),
@@ -579,6 +626,7 @@ async fn build_list(
         page_error: query.error,
         alerts_summary,
         board_poll_url,
+        status_chips,
         pager,
         payment_alerts,
         failed_print_jobs,
@@ -603,6 +651,7 @@ fn board_html(template: StaffOrdersTemplate) -> String {
         status_value: template.status_value,
         table_value: template.table_value,
         board_poll_url: template.board_poll_url,
+        status_chips: template.status_chips,
     };
     super::fragment(board)
 }

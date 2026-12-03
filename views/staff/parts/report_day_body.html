@@ -5,13 +5,12 @@
   <a href="{{ tab_range_href }}" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Daily list</a>
 </nav>
 <p class="admin-note">One business date, two ledgers: what was sold (orders, after discounts) and how it was paid (captured payments). The two totals differ while bills are still open.</p>
-<form method="get" action="/admin/reports" class="admin-filters" hx-get="/admin/reports" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
-  <label>Business date
+<form method="get" action="/admin/reports" class="admin-filters day-nav" hx-get="/admin/reports" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true" hx-trigger="submit, change">
+  <a class="secondary-button day-nav-step" href="/admin/reports?date={{ prev_date }}" hx-get="/admin/reports?date={{ prev_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">← Prev</a>
+  <label><span class="sr-only">Business date</span>
     <input type="date" name="date" value="{{ date_value }}">
   </label>
-  <button type="submit" class="secondary-button">Show</button>
-  <a class="secondary-button" href="/admin/reports?date={{ prev_date }}" hx-get="/admin/reports?date={{ prev_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">← Previous day</a>
-  <a class="secondary-button" href="/admin/reports?date={{ next_date }}" hx-get="/admin/reports?date={{ next_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Next day →</a>
+  <a class="secondary-button day-nav-step" href="/admin/reports?date={{ next_date }}" hx-get="/admin/reports?date={{ next_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Next →</a>
 </form>
 <p class="admin-today">{{ date_text }}</p>
 {% if is_closed %}

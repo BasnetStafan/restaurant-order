@@ -355,6 +355,7 @@ pub async fn request_bill(State(pool): State<PgPool>, session: Session) -> Respo
 #[derive(Deserialize)]
 pub struct PayForm {
     /// Amount to pay now, whole yen.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub amount_yen: Option<i64>,
 }
 
@@ -409,6 +410,7 @@ pub async fn pay(
 #[derive(Deserialize)]
 pub struct ReturnQuery {
     /// Our payment ID.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub payment: Option<i64>,
 }
 

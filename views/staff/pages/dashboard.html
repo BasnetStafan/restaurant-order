@@ -5,7 +5,7 @@
 <p class="admin-today">{{ today_text }}</p>
 <nav class="home-ops" aria-label="{{ text.home_label }}">
   {% for tile in tiles %}
-  <a class="home-op{% if tile.primary %} home-op-primary{% endif %}" href="{{ tile.href }}">
+  <a class="home-op" href="{{ tile.href }}">
     <span class="home-op-icon" aria-hidden="true">
         {% if tile.icon == "kitchen" %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16a8 8 0 0 1 16 0"/><line x1="2.5" y1="19.5" x2="21.5" y2="19.5"/><line x1="12" y1="8" x2="12" y2="5.5"/><circle cx="12" cy="4.5" r="1.1"/></svg>
         {% else if tile.icon == "service" %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19a2 2 0 0 0 2-2v-4a5 5 0 0 1 10 0v4a2 2 0 0 0 2 2z"/><path d="M3.5 19h17"/><circle cx="12" cy="5.5" r="1.6"/></svg>
@@ -37,48 +37,4 @@
   {% endfor %}
 </nav>
 
-<section class="home-menu" aria-label="{{ text.nav_menu_home }}">
-  <div class="home-menu-toolbar">
-    <form method="get" action="/admin" class="home-search" role="search" hx-get="/admin" hx-target="#home-search-results" hx-swap="innerHTML">
-      <input type="search" name="q" value="{{ search_value }}" placeholder="{{ text.home_search_placeholder }}" aria-label="{{ text.home_search_placeholder }}" data-home-search hx-get="/admin" hx-include="closest form" hx-target="#home-search-results" hx-swap="innerHTML" hx-trigger="input delay:400ms">
-      <button type="submit" class="secondary-button">{{ text.shell_nav_search_label }}</button>
-    </form>
-    {% if can_menu %}
-    <div class="home-menu-actions">
-      <a class="primary-button" href="/admin/items/new">{{ text.home_add_item }}</a>
-      <a class="secondary-button" href="/admin/categories">{{ text.home_add_category }}</a>
-      <a class="secondary-button" href="/admin/items">{{ text.nav_items }}</a>
-      <a class="secondary-button" href="/admin/items/bulk">{{ text.menu_bulk_link }}</a>
-      <a class="secondary-button" href="/admin/items/import">{{ text.menu_import_title }}</a>
-      <a class="secondary-button" href="/admin/items/export">{{ text.menu_export_items }}</a>
-    </div>
-    {% endif %}
-  </div>
-  {% if !has_menu %}
-  <p class="admin-empty">{{ text.home_no_results }}</p>
-  {% else if no_results %}
-  <p class="admin-empty">{{ text.home_no_results }}</p>
-  {% endif %}
-  <div id="home-categories">
-  {% for section in sections %}
-  <details class="home-menu-section{% if section.depth == 1 %} home-menu-sub{% endif %}{% if section.is_system %} home-menu-system{% endif %}"{% if loop.first %} open{% endif %}{% if section.lazy %} hx-get="/admin/home-category/{{ section.id }}" hx-trigger="toggle once" hx-target="find .home-cat-body" hx-swap="innerHTML"{% endif %}>
-    <summary class="home-menu-heading">
-      <span class="cat-swatch cat-c{{ section.color }}" aria-hidden="true"></span>
-      <span class="home-menu-heading-text">{{ section.heading }}</span>
-      {% if !section.full_name.is_empty() %}<span class="home-menu-fullname">{{ section.full_name }}</span>{% endif %}
-      {% if can_menu %}<a class="home-menu-edit" href="/admin/categories/{{ section.id }}/edit">{{ text.home_edit }}</a>{% endif %}
-    </summary>
-    <div class="home-cat-body">
-    {% if section.lazy %}
-    <p class="admin-note home-menu-empty">…</p>
-    <noscript><p class="admin-note"><a href="/admin/items?category={{ section.id }}">{{ section.heading }} — {{ text.nav_items }}</a></p></noscript>
-    {% else %}
-    {% include "staff/parts/home_grid.html" %}
-    {% endif %}
-    </div>
-  </details>
-  {% endfor %}
-  </div>
-  <div id="home-search-results" hidden></div>
-</section>
 {% endblock %}

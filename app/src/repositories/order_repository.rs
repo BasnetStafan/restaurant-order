@@ -393,6 +393,63 @@ pub async fn count_today(
     Ok(count)
 }
 
+/// Per-status counts of today's orders for the board's
+/// stat chips: the dashboard's status mapping
+/// (dashboard_repository::status_counts) over the
+/// board's own day scope and filters — kind, table and
+/// search apply; the status filter does not, so the
+/// chips explain the full distribution the filter is
+/// choosing from.
+#[derive(Debug, Default, Clone, sqlx::FromRow)]
+pub struct TodayStatusCounts {
+    /// Orders placed, not yet cooking.
+    pub pending: i64,
+    /// Orders cooking.
+    pub preparing: i64,
+    /// Orders ready to serve / pick up.
+    pub ready: i64,
+    /// Orders served or picked up.
+    pub completed: i64,
+    /// Orders cancelled or voided.
+    pub cancelled: i64,
+    /// Takeout orders awaiting payment.
+    pub awaiting_payment: i64,
+}
+
+/// Counts today's orders by status group for one branch.
+pub async fn count_today_by_status(
+    pool: &PgPool,
+    branch_id: i64,
+    kind: Option<&str>,
+    table_session_id: Option<i64>,
+    search: Option<&str>,
+) -> Result<TodayStatusCounts, AppError> {
+    let counts: TodayStatusCounts = sqlx::query_as(
+        "SELECT COUNT(*) FILTER (WHERE o.status = 'placed')::bigint AS pending, \
+                COUNT(*) FILTER (WHERE o.status = 'cooking')::bigint AS preparing, \
+                COUNT(*) FILTER (WHERE o.status = 'ready')::bigint AS ready, \
+                COUNT(*) FILTER (WHERE o.status IN ('served', 'picked_up'))::bigint AS completed, \
+                COUNT(*) FILTER (WHERE o.status IN ('cancelled', 'voided'))::bigint AS cancelled, \
+                COUNT(*) FILTER (WHERE o.status = 'awaiting_payment')::bigint AS awaiting_payment \
+         FROM orders o \
+         WHERE o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+                               AT TIME ZONE 'Asia/Tokyo' \
+           AND o.branch_id = $3 \
+           AND ($1::TEXT IS NULL OR o.kind = $1) \
+           AND ($2::BIGINT IS NULL OR o.table_session_id = $2) \
+           AND ($4::TEXT IS NULL OR o.pickup_number ILIKE '%' || $4 || '%' \
+                OR o.customer_phone LIKE '%' || $4 \
+                OR ($4 ~ '^[0-9]+$' AND o.id = $4::BIGINT))",
+    )
+    .bind(kind)
+    .bind(table_session_id)
+    .bind(branch_id)
+    .bind(search)
+    .fetch_one(pool)
+    .await?;
+    Ok(counts)
+}
+
 /// One page of today's orders for the staff floor,
 /// newest first.
 #[allow(clippy::too_many_arguments)]

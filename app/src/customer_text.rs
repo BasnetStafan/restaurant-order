@@ -99,6 +99,8 @@ pub struct UiText {
     pub tax_note_8: &'static str,
     /// Recently-ordered rail heading on the menu.
     pub recent_orders_title: &'static str,
+    /// Popular-items rail heading on the menu.
+    pub popular_now: &'static str,
     /// Reorder button (order history / status).
     pub reorder: &'static str,
     /// Reorder done notice.
@@ -252,6 +254,7 @@ pub fn texts(en: bool) -> UiText {
             tax_note_10: "Incl. tax - 10% standard rate",
             tax_note_8: "Incl. tax - 8% reduced rate",
             recent_orders_title: "Recently ordered",
+            popular_now: "Popular now",
             reorder: "Order again",
             reorder_notice: "The order was added to your cart.",
             notice_title: "Notice",
@@ -349,6 +352,7 @@ pub fn texts(en: bool) -> UiText {
             tax_note_10: "税込・標準税率10%",
             tax_note_8: "税込・軽減税率8%",
             recent_orders_title: "最近の注文",
+            popular_now: "人気メニュー",
             reorder: "もう一度注文する",
             reorder_notice: "ご注文の内容をカートに追加しました。",
             notice_title: "ご案内",
@@ -495,6 +499,9 @@ pub fn localize_message(message: &str, en: bool) -> String {
         }
         CUSTOMER_ITEM_UNAVAILABLE_MESSAGE => "Sorry, this item is not available right now.",
         CUSTOMER_PAGE_NOT_FOUND_MESSAGE => "That page could not be found.",
+        CUSTOMER_REQUEST_UNREADABLE_MESSAGE => {
+            "We couldn't read that request. Please check your entries and try again."
+        }
         CUSTOMER_SERVER_ERROR_MESSAGE => "Something went wrong. Please try again in a moment.",
         CUSTOMER_TABLE_NOT_FOUND_MESSAGE => {
             "This QR code is invalid. Please ask a member of staff for help."

@@ -60,10 +60,64 @@ pub struct BillingListTemplate {
     pub page_error: Option<String>,
     /// The list pager (Batch 5).
     pub pager: crate::pagination::Pager,
+    /// Summary card: the open balance across unsettled
+    /// sessions, formatted (an em dash when the
+    /// population is too large to sum honestly).
+    pub sum_open_balance: String,
+    /// Summary card: the open-balance sub-line.
+    pub sum_open_sub: String,
+    /// Summary card: how many bills are unsettled.
+    pub sum_unsettled_count: i64,
+    /// Summary card: the unsettled sub-line.
+    pub sum_unsettled_sub: String,
+    /// Summary card: today's settled total, formatted.
+    pub sum_settled: String,
+    /// Summary card: the settled sub-line.
+    pub sum_settled_sub: String,
     /// Whether settled (closed) sessions are shown.
     pub show_settled: bool,
     /// The toggle link's href (flips `settled`).
     pub settled_href: String,
+    /// True when the floor tiles are the showing view
+    /// (the default); false for the session list.
+    pub view_tiles: bool,
+    /// The floor tiles (built only in tiles view).
+    pub tiles: Vec<BillingTile>,
+    /// The view toggle's tiles href.
+    pub tiles_href: String,
+    /// The view toggle's list href.
+    pub list_href: String,
+}
+
+/// One table on the billing floor: its live state at a
+/// glance. Free tables carry no session; occupied and
+/// bill-requested tiles link straight to the bill.
+pub struct BillingTile {
+    /// Dining table ID (the rearrange mode's save key).
+    pub table_id: i64,
+    /// Table label.
+    pub table_label: String,
+    /// "free" | "occupied" | "bill" (style hook).
+    pub status: &'static str,
+    /// The status line in the staff language.
+    pub status_label: String,
+    /// The open session's total (occupied/bill only).
+    pub total_text: Option<String>,
+    /// Time since the session opened (occupied/bill only).
+    pub elapsed_text: Option<String>,
+    /// The bill's session (occupied/bill only).
+    pub session_id: Option<i64>,
+}
+
+/// The billing floor tiles (HTMX build): the fragment
+/// the view toggle swaps in.
+#[derive(Template)]
+#[template(path = "staff/parts/billing_tiles.html")]
+pub struct BillingTilesTemplate {
+    /// The resolved staff strings (the rearrange bar).
+    pub text: crate::staff_text::StaffText,
+    /// The floor tiles.
+    pub tiles: Vec<BillingTile>,
 }
 
 /// The billing list's rows region (HTMX build): the
@@ -309,4 +363,81 @@ pub struct BillingDetailTemplate {
     pub discount_value: String,
     /// Current discount label for the form.
     pub discount_label: String,
+}
+
+/// One line on the receipt preview: the item name with
+/// its option sub-line, quantity, and gross amount —
+/// the paper receipt's line shape.
+#[derive(Debug, Clone)]
+pub struct ReceiptLine {
+    /// "name ×qty".
+    pub title: String,
+    /// The chosen options, joined; empty when none.
+    pub options_text: String,
+    /// The item discount sub-line; empty when none.
+    pub discount_text: String,
+    /// The formatted gross line amount.
+    pub amount_text: String,
+}
+
+/// The receipt preview page: the bill rendered as the
+/// customer-facing document (shop profile, itemised
+/// lines, per-rate tax breakdown, payments), printable
+/// at 80mm or A4 from the browser.
+#[derive(Template)]
+#[template(path = "staff/pages/bill_receipt.html")]
+pub struct BillReceiptTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings (W3).
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member.
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key for the layout's active state.
+    pub nav: &'static str,
+    /// The working branch (W1).
+    pub branch_id: i64,
+    /// The active branches (W1).
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// Back link to the billing detail.
+    pub back_href: String,
+    /// The shop's display name (profile).
+    pub shop_name: String,
+    /// The shop's address (profile); empty when unset.
+    pub shop_address: String,
+    /// The shop's phone (profile); empty when unset.
+    pub shop_phone: String,
+    /// The invoice registration number (profile);
+    /// empty when the shop is not a qualified issuer.
+    pub invoice_number: String,
+    /// Table label for the session.
+    pub table_label: String,
+    /// When this preview was rendered (JST).
+    pub issued_text: String,
+    /// The itemised lines.
+    pub lines: Vec<ReceiptLine>,
+    /// (rate, base, tax) formatted tax rows.
+    pub tax_rows: Vec<(String, String, String)>,
+    /// The bill-level discount note; empty when none.
+    pub discount_note: String,
+    /// Formatted grand total.
+    pub total_text: String,
+    /// (method label, amount) captured payment rows.
+    pub payments: Vec<(String, String)>,
+    /// Formatted tendered total (cash), when recorded.
+    pub tendered_text: Option<String>,
+    /// Formatted change total, when any is due back.
+    pub change_text: Option<String>,
+    /// Formatted captured total.
+    pub paid_text: String,
+    /// Formatted remaining balance.
+    pub remaining_text: String,
+    /// The remaining balance in yen (0 hides the row).
+    pub remaining_yen: i64,
 }

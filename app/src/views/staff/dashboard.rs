@@ -52,9 +52,6 @@ pub struct HomeTile {
     /// The icon key the template matches to its inline
     /// SVG (first-party shapes only, no external assets).
     pub icon: &'static str,
-    /// The visually primary tile (the tables order
-    /// entry): larger, accent-filled.
-    pub primary: bool,
 }
 
 /// The staff dashboard: the admin home menu.
@@ -87,79 +84,9 @@ pub struct DashboardTemplate {
     /// Today's date in JST, long form in the session's
     /// language (W3).
     pub today_text: String,
-    /// The menu search text to echo (home-as-menu,
-    /// reskin build); empty when not searching.
-    pub search_value: String,
-    /// The working branch's menu, sectioned by category
-    /// (home-as-menu, reskin build): the home page's main
-    /// content since Basnet's 2026-12-03 decision.
-    pub sections: Vec<HomeMenuSection>,
-    /// Whether the branch has any category at all (the
-    /// empty-menu state offers the first category).
-    pub has_menu: bool,
-    /// Whether a search matched nothing.
-    pub no_results: bool,
-    /// Whether this member may manage the menu (the
-    /// quick actions render only then).
-    pub can_menu: bool,
 }
 
-/// One category section of the home menu (reskin build).
-pub struct HomeMenuSection {
-    /// Category ID (edit link target).
-    pub id: i64,
-    /// Heading: the short name when set, else the name.
-    pub heading: String,
-    /// The full registered name when it differs from the
-    /// heading; empty otherwise.
-    pub full_name: String,
-    /// Palette slot (0-11) for the section swatch.
-    pub color: usize,
-    /// 0 for a top-level category, 1 for a subcategory.
-    pub depth: usize,
-    /// The parent category's ID for a subcategory
-    /// (the home sequences children under parents).
-    pub parent_id: Option<i64>,
-    /// The system category: rendered muted.
-    pub is_system: bool,
-    /// The section's items, in menu order.
-    pub items: Vec<HomeMenuItem>,
-    /// Render the grid lazily (HTMX build): the section
-    /// ships as a header and loads its grid on first
-    /// open. The first section and search results are
-    /// never lazy.
-    pub lazy: bool,
-}
-
-/// One home category's item grid (HTMX build): the
-/// fragment a lazy section loads on first open.
-#[derive(Template)]
-#[template(path = "staff/parts/home_grid.html")]
-pub struct HomeGridTemplate {
-    /// The resolved staff strings.
-    pub text: crate::staff_text::StaffText,
-    /// The section whose grid this is.
-    pub section: HomeMenuSection,
-    /// Whether the member may manage the menu.
-    pub can_menu: bool,
-}
-
-/// The home search results (HTMX build): the sections
-/// a search matched, swapped into the results region.
-#[derive(Template)]
-#[template(path = "staff/parts/home_sections.html")]
-pub struct HomeSectionsTemplate {
-    /// The resolved staff strings.
-    pub text: crate::staff_text::StaffText,
-    /// The matched sections.
-    pub sections: Vec<HomeMenuSection>,
-    /// Whether the member may manage the menu.
-    pub can_menu: bool,
-    /// Whether the search matched nothing.
-    pub no_results: bool,
-}
-
-/// One item card of the home menu (reskin build).
+/// One search-result row of the home menu.
 pub struct HomeMenuItem {
     /// Item ID (edit link target).
     pub id: i64,
@@ -415,6 +342,11 @@ pub struct AnalyticsTemplate {
     pub aov_text: String,
     /// Captured payments today, all methods, formatted.
     pub payments_text: String,
+    /// Orders waiting on the kitchen right now
+    /// (placed + cooking, today's counts).
+    pub kitchen_queue: i64,
+    /// Active staff accounts.
+    pub active_staff: i64,
     /// Status chips (D3).
     pub pending: i64,
     /// Status chips (D3).

@@ -5,20 +5,20 @@
   <a href="{{ tab_range_href }}" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Daily list</a>
 </nav>
 <p class="admin-note">Per menu item over the period: quantity sold, gross, item discounts, returns and net. Bill-level discounts are not attributed to items.</p>
-<form method="get" action="/admin/reports/items" class="admin-filters" hx-get="/admin/reports/items" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
-  <label>Name
+<form method="get" action="/admin/reports/items" class="admin-filters compact-filters" hx-get="/admin/reports/items" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
+  <label><span class="sr-only">Name</span>
     <input type="text" name="q" value="{{ search_value }}" placeholder="Filter by name">
   </label>
-  <label>Sort
+  <label><span class="sr-only">Sort</span>
     <select name="sort">
       <option value="best"{% if sort_value != "worst" %} selected{% endif %}>Best sellers first</option>
       <option value="worst"{% if sort_value == "worst" %} selected{% endif %}>Worst sellers first</option>
     </select>
   </label>
-  <label>From
+  <label><span class="sr-only">From</span>
     <input type="date" name="from" value="{{ from_value }}">
   </label>
-  <label>To
+  <label><span class="sr-only">To</span>
     <input type="date" name="to" value="{{ to_value }}">
   </label>
   <button type="submit" class="secondary-button">Show</button>

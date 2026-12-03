@@ -7,9 +7,27 @@
   <a class="secondary-button admin-new-button" href="/admin/items/bulk">{{ text.menu_bulk_link }}</a>
 </div>
 <p class="admin-note">Dishes and drinks as customers see them. Sold-out items stay on the menu, marked and unorderable; inactive items disappear entirely.</p>
+<section class="admin-cards" aria-label="{{ text.items_stat_active }}">
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.items_stat_active }}</p>
+    <p class="admin-stat-value">{{ stat_active }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.items_stat_sold_out }}</p>
+    <p class="admin-stat-value">{{ stat_sold_out }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.items_stat_categories }}</p>
+    <p class="admin-stat-value">{{ stat_categories }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.items_stat_option_groups }}</p>
+    <p class="admin-stat-value">{{ stat_option_groups }}</p>
+  </div>
+</section>
 <div id="hx-flash" aria-live="polite"></div>
-<form method="get" action="/admin/items" class="admin-filters" hx-get="/admin/items" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true" hx-trigger="submit, change delay:300ms from:select">
-  <label>Category
+<form method="get" action="/admin/items" class="admin-filters compact-filters" hx-get="/admin/items" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true" hx-trigger="submit, change delay:300ms from:select">
+  <label><span class="sr-only">Category</span>
     <span class="admin-combobox" data-combobox>
         <span class="admin-combobox-control">
           <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
@@ -22,11 +40,11 @@
     </select>
       </span>
   </label>
-  <label>Name search
+  <label><span class="sr-only">Name search</span>
     <input type="text" name="q" value="{{ search_value }}" placeholder="Name, code or barcode" hx-get="/admin/items" hx-include="closest form" hx-target="#items-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms">
   </label>
-  <label>Stock
-    <select name="stock">
+  <label><span class="sr-only">Stock</span>
+    <select name="stock" data-styled-select>
       {% for option in stock_filter_options %}
       <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
       {% endfor %}

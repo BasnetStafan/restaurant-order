@@ -50,6 +50,24 @@ where
     }
 }
 
+/// Deserialises an optional numeric field: an empty
+/// submitted value reads as None (unset) — never as a
+/// parse failure that rejects the whole request with a
+/// raw framework error page. Real values parse exactly
+/// as serde's own reading did.
+pub fn empty_as_none_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+    let raw = Option::<String>::deserialize(deserializer)?;
+    match raw {
+        None => Ok(None),
+        Some(text) if text.trim().is_empty() => Ok(None),
+        Some(text) => text.parse::<i32>().map(Some).map_err(D::Error::custom),
+    }
+}
+
 /// Percent-encodes one query value (notice texts and
 /// search terms carry spaces and punctuation;
 /// alphanumerics and the unreserved marks pass through).
@@ -154,6 +172,13 @@ pub fn not_found() -> Response {
         "Page not found",
         "That page or record does not exist — it may have been removed, or the address is mistyped.",
     )
+}
+
+/// The styled page for a request the framework could
+/// not read (empty or malformed fields): the error
+/// backstop's staff face, in the member's language.
+pub fn request_error(status: StatusCode, heading: &str, message: &str) -> Response {
+    error_response(status, heading, message)
 }
 
 /// Renders the staff surface's styled error page (U12):

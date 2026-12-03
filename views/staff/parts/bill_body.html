@@ -1,14 +1,16 @@
-{% if state == "bill_requested" && remaining_yen > 0 %}
-<div class="bill-sticky-due"><span>Remaining <strong>{{ remaining_text }}</strong></span><a href="#bill-pay">Go to payment ↓</a></div>
-{% endif %}
 <section class="admin-section" aria-label="Summary">
-  <h2 class="admin-h2">Summary</h2>
-  <div class="billing-hero">
-    <p class="billing-hero-total"><span class="billing-hero-label">Total</span><strong class="billing-hero-amount">{{ total_text }}</strong></p>
-    {% if let Some(text) = change_text %}
-    <p class="billing-change"><span class="billing-hero-label">Change to return</span><strong class="billing-change-amount">{{ text }}</strong></p>
-    {% endif %}
+  <h2 class="sr-only">Summary</h2>
+  <div class="bill-price-head">
+    <p class="bill-price-main"><span class="billing-hero-label">Remaining</span><strong class="billing-hero-amount bill-price-remaining">{{ remaining_text }}</strong></p>
+    <div class="bill-price-side">
+      <p><span class="billing-hero-label">Total</span><strong class="bill-price-figure">{{ total_text }}</strong></p>
+      <p><span class="billing-hero-label">Paid</span><strong class="bill-price-figure">{{ paid_text }}</strong></p>
+    </div>
+    <a class="bill-price-jump" href="#bill-pay">Go to payment ↓</a>
   </div>
+  {% if let Some(text) = change_text %}
+  <p class="billing-change"><span class="billing-hero-label">Change to return</span><strong class="billing-change-amount">{{ text }}</strong></p>
+  {% endif %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table kv-table">
     <tbody>
@@ -19,11 +21,9 @@
       {% for (rate, subtotal, tax) in tax_rows %}
       <tr><th>{{ rate }} items</th><td class="num">{{ subtotal }} (tax included: {{ tax }})</td></tr>
       {% endfor %}
-      <tr><th>Paid</th><td class="num">{{ paid_text }}</td></tr>
       {% if let Some(text) = tendered_text %}
       <tr><th>Tendered</th><td class="num">{{ text }}</td></tr>
       {% endif %}
-      <tr><th>Remaining</th><td class="num"><strong>{{ remaining_text }}</strong></td></tr>
     </tbody>
   </table>
   </div>
@@ -47,6 +47,16 @@
   {% endif %}
 </section>
 
+{% if can_discount %}
+<section class="admin-section" aria-label="Bill discount">
+  <h2 class="admin-h2">Bill discount</h2>
+  <p class="admin-note">A discount on an open session applies when the bill is frozen. On a frozen bill with no payments yet, saving re-freezes the bill with the discount; after any payment, unlock the bill first.</p>
+  <form method="post" action="/admin/billing/{{ session_id }}/discount" class="admin-form" hx-post="/admin/billing/{{ session_id }}/discount" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <label>Kind
+      <select name="kind" data-styled-select>
+        <option value="">No discount</option>
+        <option value="yen"{% if discount_kind == "yen" %} selected{% endif %}
+
 <section class="admin-section" aria-label="Payments">
   <h2 class="admin-h2">Payments</h2>
   {% if payments.is_empty() %}
@@ -65,15 +75,7 @@
   {% endif %}
 </section>
 
-{% if can_discount %}
-<section class="admin-section" aria-label="Bill discount">
-  <h2 class="admin-h2">Bill discount</h2>
-  <p class="admin-note">A discount on an open session applies when the bill is frozen. On a frozen bill with no payments yet, saving re-freezes the bill with the discount; after any payment, unlock the bill first.</p>
-  <form method="post" action="/admin/billing/{{ session_id }}/discount" class="admin-form" hx-post="/admin/billing/{{ session_id }}/discount" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <label>Kind
-      <select name="kind">
-        <option value="">No discount</option>
-        <option value="yen"{% if discount_kind == "yen" %} selected{% endif %}>¥ off the bill</option>
+>¥ off the bill</option>
         <option value="percent"{% if discount_kind == "percent" %} selected{% endif %}>% off the bill</option>
       </select>
     </label>
@@ -187,7 +189,7 @@
   {% endif %}
   <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <label>Method
-      <select name="method">
+      <select name="method" data-styled-select>
         <option value="cash">Cash</option>
         <option value="card_external">Card (external terminal)</option>
       </select>

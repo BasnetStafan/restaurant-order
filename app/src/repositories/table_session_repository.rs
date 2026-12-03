@@ -182,6 +182,21 @@ pub async fn count_billable(
 }
 
 /// One page of the billing list's sessions.
+/// How many of the branch's billable sessions are
+/// waiting on a bill request right now (the billing
+/// list's summary card).
+pub async fn count_bill_requested(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM table_sessions \
+         WHERE branch_id = $1 AND {BILLABLE_WHERE} \
+         AND status = 'bill_requested'"
+    ))
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
 pub async fn list_billable_paged(
     pool: &PgPool,
     branch_id: i64,

@@ -27,6 +27,7 @@ use crate::views::staff::tables::{TableFlashView, TableListTemplate, TableQrTemp
 #[derive(Deserialize)]
 pub struct ListQuery {
     /// The list page (1-based; clamped by the pager).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
 }
 
@@ -37,6 +38,7 @@ pub struct ActiveForm {
     pub active: String,
     /// The list page the row was on, so the redirect
     /// returns there (RP-17).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
 }
 
@@ -45,6 +47,7 @@ pub struct ActiveForm {
 #[derive(Deserialize)]
 pub struct PageForm {
     /// The list page (1-based).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
 }
 

@@ -24,6 +24,13 @@
 <section class="order-round">
   <h2>{{ t.order_number }}: {{ round.id }} <span class="order-status">{{ round.status_label }}</span></h2>
   <p class="order-time">{{ round.time_text }}</p>
+  {% if !round.steps.is_empty() %}
+  <ol class="order-steps">
+    {% for step in round.steps %}
+    <li class="order-step is-{{ step.state }}"><span class="order-step-dot"></span>{{ step.label }}</li>
+    {% endfor %}
+  </ol>
+  {% endif %}
   <ul>
     {% for line in round.lines %}
     <li>{{ line }}</li>

@@ -6,13 +6,11 @@
 {% if let Some(message) = notice %}
 <p class="admin-flash">{{ message }}</p>
 {% endif %}
-<form method="get" action="/admin/register/closing" class="admin-form">
-  <label>Business date
+<form method="get" action="/admin/register/closing" class="admin-filters compact-filters">
+  <label><span class="sr-only">Business date</span>
     <input type="date" name="date" value="{{ business_date }}">
   </label>
-  <div class="admin-form-actions">
-    <button type="submit" class="secondary-button">View date</button>
-  </div>
+  <button type="submit" class="secondary-button">View date</button>
 </form>
 {% if !is_current %}
 <p class="admin-flash">This is a past business date — shown read-only. Checks and closes apply to the current business day only.</p>

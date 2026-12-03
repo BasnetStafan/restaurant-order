@@ -97,6 +97,11 @@ pub struct StaffText {
     pub nav_dashboard: &'static str,
     /// Sidebar: Audit Log link.
     pub nav_audit_log: &'static str,
+    /// Error backstop heading (a request the framework
+    /// could not read).
+    pub error_unreadable_heading: &'static str,
+    /// Error backstop explanation line.
+    pub error_unreadable_message: &'static str,
     /// Sidebar heading: Operations.
     pub nav_heading_operations: &'static str,
     /// Sidebar: Orders link.
@@ -625,6 +630,57 @@ pub struct StaffText {
     pub svc_prep: &'static str,
     /// Service view: minutes suffix (W7).
     pub svc_min: &'static str,
+    /// Billing list: open-balance card label.
+    pub bill_open_balance: &'static str,
+    /// Billing list: open-balance card sub-line, {} = open session count.
+    pub bill_open_balance_sub: &'static str,
+    /// Billing list: unsettled-bills card label.
+    pub bill_unsettled: &'static str,
+    /// Billing list: unsettled card sub-line, {} = bill-requested count.
+    pub bill_unsettled_sub: &'static str,
+    /// Billing list: settled-today card label.
+    pub bill_settled_today: &'static str,
+    pub billing_view_tiles: &'static str,
+    pub billing_view_list: &'static str,
+    pub billing_tile_free: &'static str,
+    pub billing_tile_occupied: &'static str,
+    pub billing_tile_bill_requested: &'static str,
+    /// Billing floor: the rearrange mode's Done button.
+    pub billing_rearrange_done: &'static str,
+    /// Billing floor: the rearrange mode's hint line.
+    pub billing_rearrange_hint: &'static str,
+    /// Billing floor: the rearrange save failure line.
+    pub billing_rearrange_failed: &'static str,
+    /// Billing list: settled card sub-line, {} = settled bill count.
+    pub bill_settled_sub: &'static str,
+    /// Items list: active-items stat label.
+    pub items_stat_active: &'static str,
+    /// Items list: sold-out stat label.
+    pub items_stat_sold_out: &'static str,
+    /// Items list: categories stat label.
+    pub items_stat_categories: &'static str,
+    /// Items list: option-groups stat label.
+    pub items_stat_option_groups: &'static str,
+    /// Audit page: CSV export button.
+    pub audit_export_csv: &'static str,
+    /// Billing detail: receipt-preview link label.
+    pub receipt_link: &'static str,
+    /// Receipt preview: page title.
+    pub receipt_title: &'static str,
+    /// Receipt preview: print button.
+    pub receipt_print: &'static str,
+    /// Receipt preview: 80mm format toggle.
+    pub receipt_80mm: &'static str,
+    /// Receipt preview: A4 format toggle.
+    pub receipt_a4: &'static str,
+    /// Receipt preview: back link.
+    pub receipt_back: &'static str,
+    /// Orders board: active-tickets chip label.
+    pub board_active: &'static str,
+    /// Dashboard: kitchen-queue stat label.
+    pub dash_kitchen_queue: &'static str,
+    /// Dashboard: active-staff stat label.
+    pub dash_active_staff: &'static str,
 }
 
 /// Resolves the string set for the locale.
@@ -643,6 +699,14 @@ pub fn texts(locale: Locale) -> StaffText {
         shell_nav_no_match: p("No matching menu entries", "一致するメニューがありません"),
         nav_dashboard: p("Dashboard", "ダッシュボード"),
         nav_audit_log: p("Audit Log", "監査ログ"),
+        error_unreadable_heading: p(
+            "That request could not be read",
+            "\u{30ea}\u{30af}\u{30a8}\u{30b9}\u{30c8}\u{3092}\u{8aad}\u{307f}\u{53d6}\u{308c}\u{307e}\u{305b}\u{3093}\u{3067}\u{3057}\u{305f}",
+        ),
+        error_unreadable_message: p(
+            "A field was left empty, or a value arrived in a format this page cannot use. Nothing was saved \u{2014} go back, check the entries, and try again.",
+            "\u{5165}\u{529b}\u{6b04}\u{304c}\u{7a7a}\u{3001}\u{307e}\u{305f}\u{306f}\u{5f62}\u{5f0f}\u{304c}\u{6b63}\u{3057}\u{304f}\u{3042}\u{308a}\u{307e}\u{305b}\u{3093}\u{3002}\u{4fdd}\u{5b58}\u{306f}\u{3055}\u{308c}\u{3066}\u{3044}\u{307e}\u{305b}\u{3093}\u{3002}\u{623b}\u{3063}\u{3066}\u{5165}\u{529b}\u{3092}\u{78ba}\u{8a8d}\u{3057}\u{3001}\u{3082}\u{3046}\u{4e00}\u{5ea6}\u{304a}\u{8a66}\u{3057}\u{304f}\u{3060}\u{3055}\u{3044}\u{3002}",
+        ),
         nav_heading_operations: p("Operations", "業務"),
         nav_orders: p("Orders", "注文ボード"),
         nav_billing: p("Billing", "会計"),
@@ -1011,6 +1075,79 @@ pub fn texts(locale: Locale) -> StaffText {
         svc_tendered: p("Tendered", "お預かり"),
         svc_prep: p("Prep", "調理時間"),
         svc_min: p("min", "分"),
+        bill_open_balance: p("Open balance", "\u{672a}\u{7cbe}\u{7b97}\u{6b8b}\u{9ad8}"),
+        bill_open_balance_sub: p(
+            "Remaining across {} open sessions",
+            "\u{672a}\u{7cbe}\u{7b97}\u{30bb}\u{30c3}\u{30b7}\u{30e7}\u{30f3}{}\u{4ef6}\u{306e}\u{6b8b}\u{984d}",
+        ),
+        bill_unsettled: p(
+            "Unsettled bills",
+            "\u{672a}\u{7cbe}\u{7b97}\u{306e}\u{4f1d}\u{7968}",
+        ),
+        bill_unsettled_sub: p(
+            "{} bill requested",
+            "\u{304a}\u{4f1a}\u{8a08}\u{4f9d}\u{983c} {}\u{4ef6}",
+        ),
+        bill_settled_today: p(
+            "Settled today",
+            "\u{672c}\u{65e5}\u{7cbe}\u{7b97}\u{6e08}\u{307f}",
+        ),
+        bill_settled_sub: p(
+            "{} bills settled",
+            "{}\u{4ef6}\u{7cbe}\u{7b97}\u{6e08}\u{307f}",
+        ),
+        billing_view_tiles: p("Tiles", "\u{30bf}\u{30a4}\u{30eb}"),
+        billing_view_list: p("List", "\u{30ea}\u{30b9}\u{30c8}"),
+        billing_tile_free: p("Free", "\u{7a7a}\u{5e2d}"),
+        billing_tile_occupied: p("Occupied", "\u{5229}\u{7528}\u{4e2d}"),
+        billing_tile_bill_requested: p(
+            "Bill requested",
+            "\u{304a}\u{4f1a}\u{8a08}\u{4f9d}\u{983c}",
+        ),
+        billing_rearrange_done: p("Done", "\u{5b8c}\u{4e86}"),
+        billing_rearrange_hint: p(
+            "Drag tiles to rearrange. The order is saved when you tap Done.",
+            "\u{30bf}\u{30a4}\u{30eb}\u{3092}\u{30c9}\u{30e9}\u{30c3}\u{30b0}\u{3057}\u{3066}\u{4e26}\u{3073}\u{66ff}\u{3048}\u{3001}\u{300c}\u{5b8c}\u{4e86}\u{300d}\u{3067}\u{4fdd}\u{5b58}\u{3057}\u{307e}\u{3059}\u{3002}",
+        ),
+        billing_rearrange_failed: p(
+            "Could not save the tile order. Please try again.",
+            "\u{4e26}\u{3073}\u{9806}\u{3092}\u{4fdd}\u{5b58}\u{3067}\u{304d}\u{307e}\u{305b}\u{3093}\u{3067}\u{3057}\u{305f}\u{3002}\u{3082}\u{3046}\u{4e00}\u{5ea6}\u{304a}\u{8a66}\u{3057}\u{304f}\u{3060}\u{3055}\u{3044}\u{3002}",
+        ),
+        items_stat_active: p("Active items", "\u{6709}\u{52b9}\u{306a}\u{5546}\u{54c1}"),
+        items_stat_sold_out: p("Sold out", "\u{58f2}\u{308a}\u{5207}\u{308c}"),
+        items_stat_categories: p("Categories", "\u{30ab}\u{30c6}\u{30b4}\u{30ea}\u{30fc}"),
+        items_stat_option_groups: p(
+            "Option groups",
+            "\u{30aa}\u{30d7}\u{30b7}\u{30e7}\u{30f3}\u{30b0}\u{30eb}\u{30fc}\u{30d7}",
+        ),
+        audit_export_csv: p(
+            "Export CSV",
+            "CSV\u{30a8}\u{30af}\u{30b9}\u{30dd}\u{30fc}\u{30c8}",
+        ),
+        receipt_link: p("Customer bill", "\u{304a}\u{4f1a}\u{8a08}\u{7968}"),
+        receipt_title: p(
+            "Customer bill / Receipt",
+            "\u{304a}\u{4f1a}\u{8a08}\u{7968}\u{30fb}\u{30ec}\u{30b7}\u{30fc}\u{30c8}",
+        ),
+        receipt_print: p(
+            "Print / Save PDF",
+            "\u{5370}\u{5237}\u{30fb}PDF\u{4fdd}\u{5b58}",
+        ),
+        receipt_80mm: p("80mm receipt", "80mm\u{30ec}\u{30b7}\u{30fc}\u{30c8}"),
+        receipt_a4: p("A4 invoice", "A4\u{8acb}\u{6c42}\u{66f8}"),
+        receipt_back: p(
+            "Back to the bill",
+            "\u{4f1d}\u{7968}\u{306b}\u{623b}\u{308b}",
+        ),
+        board_active: p("Active", "\u{9032}\u{884c}\u{4e2d}"),
+        dash_kitchen_queue: p(
+            "Kitchen queue",
+            "\u{30ad}\u{30c3}\u{30c1}\u{30f3}\u{5f85}\u{3061}",
+        ),
+        dash_active_staff: p(
+            "Active staff",
+            "\u{7a3c}\u{50cd}\u{30b9}\u{30bf}\u{30c3}\u{30d5}",
+        ),
     }
 }
 
@@ -1110,6 +1247,28 @@ mod tests {
             ja.shell_nav_no_match,
             ja.nav_dashboard,
             ja.nav_audit_log,
+            ja.error_unreadable_heading,
+            ja.error_unreadable_message,
+            ja.bill_open_balance,
+            ja.bill_open_balance_sub,
+            ja.bill_unsettled,
+            ja.bill_unsettled_sub,
+            ja.bill_settled_today,
+            ja.bill_settled_sub,
+            ja.items_stat_active,
+            ja.items_stat_sold_out,
+            ja.items_stat_categories,
+            ja.items_stat_option_groups,
+            ja.audit_export_csv,
+            ja.receipt_link,
+            ja.receipt_title,
+            ja.receipt_print,
+            ja.receipt_80mm,
+            ja.receipt_a4,
+            ja.receipt_back,
+            ja.board_active,
+            ja.dash_kitchen_queue,
+            ja.dash_active_staff,
             ja.nav_heading_operations,
             ja.nav_orders,
             ja.nav_kitchen,

@@ -5,11 +5,11 @@
   <a href="{{ tab_range_href }}" class="is-active" aria-current="page" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Daily list</a>
 </nav>
 <p class="admin-note">Net sales per business date. Open a date for its day view.</p>
-<form method="get" action="/admin/reports/range" class="admin-filters" hx-get="/admin/reports/range" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
-  <label>From
+<form method="get" action="/admin/reports/range" class="admin-filters compact-filters" hx-get="/admin/reports/range" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
+  <label><span class="sr-only">From</span>
     <input type="date" name="from" value="{{ from_value }}">
   </label>
-  <label>To
+  <label><span class="sr-only">To</span>
     <input type="date" name="to" value="{{ to_value }}">
   </label>
   <button type="submit" class="secondary-button">Show</button>

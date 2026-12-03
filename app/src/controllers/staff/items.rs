@@ -492,6 +492,12 @@ async fn build_list(
         .into_iter()
         .map(|item| item_row(item, &category_colors))
         .collect();
+    // The stat strip: branch-wide counts, independent
+    // of the list's filters.
+    let counts = match menu_repository::menu_counts(pool, branch_id).await {
+        Ok(counts) => counts,
+        Err(e) => return Err(super::server_error("item stats load failed", &e)),
+    };
     let text = crate::session::staff_text(session).await;
     let low_label = text.menu_stock_badge_low.to_string();
     Ok(ItemListTemplate {
@@ -518,6 +524,10 @@ async fn build_list(
         error: query.error.clone(),
         low_label,
         search_value: search.unwrap_or_default().to_string(),
+        stat_active: counts.active_items,
+        stat_sold_out: counts.sold_out,
+        stat_categories: counts.categories,
+        stat_option_groups: counts.option_groups,
         rows,
         pager,
         quick_rows: (0..3)

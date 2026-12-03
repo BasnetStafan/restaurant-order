@@ -33,7 +33,7 @@ use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN
 use crate::views::customer::dinein::{
     CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView, CartTemplate, CartToastTemplate,
     ItemTemplate, MenuGroup, MenuListItem, MenuTemplate, OptionGroupView, OptionValueView,
-    OrdersTemplate, RecentOrderView, RoundView,
+    OrdersTemplate, RecentOrderView, RoundStep, RoundView,
 };
 use crate::views::jst_text;
 
@@ -379,6 +379,22 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         }
     }
 
+    // The popular rail: the menu's highlight-flagged
+    // items (popular first, then recommended, in menu
+    // order), as cards above the category groups.
+    let mut popular_items: Vec<MenuListItem> = Vec::new();
+    for flag in ["popular", "recommended"] {
+        for item in items.iter().filter(|i| i.highlight == flag) {
+            popular_items.push(menu_card(
+                item,
+                en,
+                &t,
+                &option_item_ids,
+                item_unavailable(item, &categories, now),
+            ));
+        }
+    }
+
     // The recently-ordered rail: this sitting's own rounds,
     // newest items first, only items still on the menu.
     // One query (D7) brings the session's ordered item IDs
@@ -410,6 +426,7 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         notices: super::menu_notices(&pool, en).await,
         chrome: super::customer_chrome(&pool, en).await,
         recent_orders,
+        popular_items,
         bar,
         call_active,
         flash: take_flash_message(&session).await,
@@ -681,7 +698,8 @@ pub struct LineQuantityForm {
     /// The cart line to change.
     pub line_id: i64,
     /// The new quantity (0 removes the line).
-    pub quantity: i32,
+    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
+    pub quantity: Option<i32>,
 }
 
 /// Changes one cart line's quantity (0 removes it) and
@@ -704,11 +722,14 @@ pub async fn update_line(
         )
         .await;
     }
+    let Some(quantity) = form.quantity else {
+        return Redirect::to("/cart").into_response();
+    };
     match cart_repository::set_quantity(
         &pool,
         &CartOwner::TableSession(ctx.table_session.id),
         form.line_id,
-        form.quantity,
+        quantity,
     )
     .await
     {
@@ -738,6 +759,7 @@ pub async fn place_order(State(pool): State<PgPool>, session: Session) -> Respon
 #[derive(Deserialize)]
 pub struct OrdersQuery {
     /// Present as ?placed=ID right after a placement.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub placed: Option<i64>,
     /// Present as ?reorder=added|partial after a reorder.
     pub reorder: Option<String>,
@@ -777,6 +799,34 @@ pub async fn orders_page(
             grand_total += order.total_yen;
         }
         let items = items_by_order.remove(&order.id).unwrap_or_default();
+        // The progression stepper: the four kitchen
+        // stages, marked done/current/todo from the
+        // round's status. Terminal off-path statuses
+        // (cancelled, voided, awaiting payment) get no
+        // stepper — their label already says it.
+        let stage: Option<usize> = match order.status.as_str() {
+            "placed" => Some(0),
+            "cooking" => Some(1),
+            "served" | "picked_up" => Some(2),
+            _ => None,
+        };
+        let steps: Vec<RoundStep> = match stage {
+            Some(stage) => ["placed", "cooking", "served"]
+                .iter()
+                .enumerate()
+                .map(|(index, key)| RoundStep {
+                    label: status_label(key, en).to_string(),
+                    state: if index < stage {
+                        "done".to_string()
+                    } else if index == stage {
+                        "current".to_string()
+                    } else {
+                        "todo".to_string()
+                    },
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         rounds.push(RoundView {
             id: order.id,
             status_label: status_label(&order.status, en).to_string(),
@@ -793,6 +843,7 @@ pub async fn orders_page(
                 })
                 .collect(),
             total_text: display_price(order.total_yen),
+            steps,
             reorderable: ctx.table_session.status == "open" && order.status != "cancelled",
         });
     }

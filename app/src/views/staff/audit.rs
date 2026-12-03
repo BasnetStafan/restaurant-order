@@ -44,6 +44,38 @@ pub struct AuditLogTemplate {
     pub family_options: Vec<super::items::SelectOption>,
     /// The date filter echo (`YYYY-MM-DD` or empty).
     pub date_value: String,
+    /// The CSV export href carrying the active filters.
+    pub export_href: String,
+}
+
+/// Serializes audit entries as CSV with the export
+/// convention (csv crate, UTF-8 with BOM — the menu
+/// export's shape): one row per entry, JST timestamps,
+/// "-" for an unknown actor.
+pub fn audit_csv(entries: &[crate::models::audit::AuditEntry]) -> String {
+    let mut writer = csv::Writer::from_writer(Vec::new());
+    let _ = writer.write_record([
+        "timestamp_jst",
+        "staff",
+        "action",
+        "target_type",
+        "target_id",
+        "detail",
+    ]);
+    for entry in entries {
+        let _ = writer.write_record([
+            super::jst_text(entry.created_at),
+            entry.staff_name.clone().unwrap_or_else(|| "-".to_string()),
+            entry.action.clone(),
+            entry.target_type.clone().unwrap_or_default(),
+            entry.target_id.map(|id| id.to_string()).unwrap_or_default(),
+            entry.detail.clone().unwrap_or_default(),
+        ]);
+    }
+    let bytes = writer.into_inner().unwrap_or_default();
+    let mut out = String::from("\u{feff}");
+    out.push_str(&String::from_utf8_lossy(&bytes));
+    out
 }
 
 /// The audit list's rows region (HTMX build): the

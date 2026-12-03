@@ -78,6 +78,9 @@ pub struct MenuTemplate {
     pub chrome: CustomerChrome,
     /// This sitting's recently ordered items (the rail).
     pub recent_orders: Vec<RecentOrderView>,
+    /// The menu's highlight-flagged items (the popular
+    /// rail); the page renders the rail at two or more.
+    pub popular_items: Vec<MenuListItem>,
     /// The persistent bottom cart bar.
     pub bar: CartBarView,
     /// Whether a staff call is currently open for the table.
@@ -243,6 +246,19 @@ pub struct RoundView {
     pub total_text: String,
     /// Whether the round can be reordered into the cart.
     pub reorderable: bool,
+    /// The status progression steps; empty for rounds
+    /// without a progression (cancelled / voided).
+    pub steps: Vec<RoundStep>,
+}
+
+/// One step of a round's status progression
+/// (Received → Cooking → Served — the dine-in path).
+#[derive(Debug, Clone)]
+pub struct RoundStep {
+    /// The step's status label (language-resolved).
+    pub label: String,
+    /// "done", "current" or "todo".
+    pub state: String,
 }
 
 /// The table session's order history page.

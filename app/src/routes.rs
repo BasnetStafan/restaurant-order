@@ -74,6 +74,76 @@ async fn top_not_found(uri: axum::http::Uri) -> axum::response::Response {
     }
 }
 
+/// The error backstop for the human surfaces: a
+/// framework-level refusal (an unreadable form or query,
+/// a wrong method, an oversized body, a CSRF refusal)
+/// arrives as a bare plain-text response — this layer
+/// rewrites those into the surface's styled, bilingual
+/// error page with the status preserved, so a person
+/// never meets raw framework text. Handler-rendered
+/// pages (HTML) and the machine surfaces (webhooks,
+/// printer protocol — separate routers, never layered
+/// with this) pass through untouched.
+async fn error_backstop(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::header::CONTENT_TYPE;
+    use axum::response::IntoResponse;
+
+    let path = req.uri().path().to_string();
+    let session = req.extensions().get::<tower_sessions::Session>().cloned();
+    let response = next.run(req).await;
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let plain = content_type.starts_with("text/plain");
+    let untyped = content_type.is_empty();
+    let rewrite = match status.as_u16() {
+        400 | 405 | 413 | 422 => plain || untyped,
+        403 | 500 => plain,
+        _ => false,
+    };
+    if !rewrite {
+        return response;
+    }
+    tracing::warn!("error backstop rewrote a bare {status} response for {path} ({content_type})");
+    if path.starts_with("/admin") {
+        let (heading, message) = match &session {
+            Some(session) => {
+                let text = crate::session::staff_text(session).await;
+                (
+                    text.error_unreadable_heading.to_string(),
+                    text.error_unreadable_message.to_string(),
+                )
+            }
+            None => (
+                "That request could not be read".to_string(),
+                "A field was left empty, or a value arrived in a format this page cannot use. Nothing was saved \u{2014} go back, check the entries, and try again.".to_string(),
+            ),
+        };
+        crate::controllers::staff::request_error(status, &heading, &message)
+    } else {
+        let en = match &session {
+            Some(session) => crate::controllers::customer::is_en(session).await,
+            None => false,
+        };
+        crate::controllers::customer::error_response(
+            crate::customer_text::localize_message(
+                crate::messages::CUSTOMER_REQUEST_UNREADABLE_MESSAGE,
+                en,
+            ),
+            en,
+            status,
+        )
+        .into_response()
+    }
+}
+
 pub fn create_router(
     pool: PgPool,
     staff_session_layer: SessionManagerLayer<PostgresStore>,
@@ -134,10 +204,12 @@ pub fn create_router(
         .route("/takeout/reorder/{id}", post(takeout::reorder))
         .route("/takeout/pay/{id}/return", get(takeout::pay_return));
     let customer = page_stack(
-        customer_routes.layer(axum::middleware::from_fn_with_state(
-            pool.clone(),
-            crate::csrf::protect,
-        )),
+        customer_routes
+            .layer(axum::middleware::from_fn_with_state(
+                pool.clone(),
+                crate::csrf::protect,
+            ))
+            .layer(axum::middleware::from_fn(error_backstop)),
         &pool,
         Surface::Customer,
     )
@@ -147,6 +219,7 @@ pub fn create_router(
     let staff_routes: Router<PgPool> = Router::new()
         .route("/admin", get(staff::auth::entry).post(staff::auth::login))
         .route("/admin/audit", get(staff::audit::list))
+        .route("/admin/audit/export", get(staff::audit::export))
         .route("/admin/logout", post(staff::auth::logout))
         .route("/admin/lang", post(staff::auth::set_lang))
         .route(
@@ -340,7 +413,12 @@ pub fn create_router(
             post(staff::orders::reprint),
         )
         .route("/admin/billing", get(staff::billing::list))
+        .route(
+            "/admin/billing/tiles/reorder",
+            post(staff::billing::reorder_tiles),
+        )
         .route("/admin/billing/{id}", get(staff::billing::detail))
+        .route("/admin/billing/{id}/receipt", get(staff::billing::receipt))
         .route("/admin/billing/{id}/start", post(staff::billing::start))
         .route("/admin/billing/{id}/pay", post(staff::billing::pay))
         .route("/admin/billing/{id}/unlock", post(staff::billing::unlock))
@@ -383,10 +461,6 @@ pub fn create_router(
         )
         .route("/admin/reports", get(staff::reports::day))
         .route("/admin/dashboard", get(staff::dashboard::analytics))
-        .route(
-            "/admin/home-category/{id}",
-            get(staff::dashboard::home_category),
-        )
         .route("/admin/reports/items", get(staff::reports::items))
         .route("/admin/reports/categories", get(staff::reports::categories))
         .route("/admin/reports/range", get(staff::reports::range))
@@ -463,10 +537,12 @@ pub fn create_router(
         )
         .route("/admin/branch", post(staff::branches::switch_branch));
     let staff_router = page_stack(
-        staff_routes.layer(axum::middleware::from_fn_with_state(
-            pool.clone(),
-            crate::csrf::protect,
-        )),
+        staff_routes
+            .layer(axum::middleware::from_fn_with_state(
+                pool.clone(),
+                crate::csrf::protect,
+            ))
+            .layer(axum::middleware::from_fn(error_backstop)),
         &pool,
         Surface::Staff,
     )

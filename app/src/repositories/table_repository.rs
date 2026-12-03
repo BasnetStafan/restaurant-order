@@ -13,8 +13,8 @@ use crate::models::table::DiningTable;
 /// Every dining table, by label.
 pub async fn list_tables(pool: &PgPool, branch_id: i64) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, created_at, updated_at \
-         FROM dining_tables WHERE branch_id = $1 ORDER BY label, id",
+        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
+         FROM dining_tables WHERE branch_id = $1 ORDER BY floor_order, label, id",
     )
     .bind(branch_id)
     .fetch_all(pool)
@@ -34,7 +34,7 @@ pub async fn list_tables_paged(
     offset: i64,
 ) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
          FROM dining_tables WHERE branch_id = $3 ORDER BY label, id LIMIT $1 OFFSET $2",
     )
     .bind(limit)
@@ -57,7 +57,7 @@ pub async fn count_tables(pool: &PgPool, branch_id: i64) -> Result<i64, AppError
 /// One dining table by ID.
 pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
          FROM dining_tables WHERE id = $1",
     )
     .bind(id)
@@ -167,7 +167,7 @@ pub async fn find_by_token_hash(
     token_hash: &str,
 ) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
          FROM dining_tables WHERE token_hash = $1",
     )
     .bind(token_hash)
@@ -215,4 +215,33 @@ pub async fn labels_by_ids(
             .fetch_all(pool)
             .await?;
     Ok(rows.into_iter().collect())
+}
+
+/// Rewrites the floor order of the branch's tables:
+/// the IDs in display order take positions 1..=n in
+/// one transaction, so the billing floor shows the
+/// same arrangement on every device. The branch
+/// predicate keeps a foreign ID a no-row write (the
+/// caller refuses foreign IDs before calling).
+pub async fn update_floor_order(
+    pool: &PgPool,
+    branch_id: i64,
+    ordered_ids: &[i64],
+    updated_by: i64,
+) -> Result<(), AppError> {
+    let mut tx = pool.begin().await?;
+    for (index, id) in ordered_ids.iter().enumerate() {
+        sqlx::query(
+            "UPDATE dining_tables SET floor_order = $2, updated_by = $3 \
+             WHERE id = $1 AND branch_id = $4",
+        )
+        .bind(id)
+        .bind((index + 1) as i32)
+        .bind(updated_by)
+        .bind(branch_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }

@@ -50,6 +50,10 @@ pub const CUSTOMER_TABLE_NOT_FOUND_MESSAGE: &str =
 /// Customer surface (Japanese): the requested page does
 /// not exist (U12 — styled, localized 404s).
 pub const CUSTOMER_PAGE_NOT_FOUND_MESSAGE: &str = "ページが見つかりませんでした。";
+/// A request the framework could not read (empty or
+/// malformed fields): the error backstop's customer face.
+pub const CUSTOMER_REQUEST_UNREADABLE_MESSAGE: &str =
+    "リクエストを読み取れませんでした。入力内容を確認して、もう一度お試しください。";
 
 /// Customer surface (Japanese): a server error (U12 —
 /// one styled, localized error page per surface).

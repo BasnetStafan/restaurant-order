@@ -123,6 +123,43 @@ pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableCont
 /// the quantity, note and chosen option values as typed,
 /// so the re-render keeps the customer's input instead of
 /// resetting the form.
+/// Deserialises an optional numeric field: an empty
+/// submitted value reads as None (unset) — never as a
+/// parse failure that rejects the whole request with a
+/// raw framework error page. Real values parse exactly
+/// as serde's own reading did.
+pub fn empty_as_none_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+    use serde::de::Error as _;
+    let raw = Option::<String>::deserialize(deserializer)?;
+    match raw {
+        None => Ok(None),
+        Some(text) if text.trim().is_empty() => Ok(None),
+        Some(text) => text.parse::<i64>().map(Some).map_err(D::Error::custom),
+    }
+}
+/// Deserialises an optional numeric field: an empty
+/// submitted value reads as None (unset) — never as a
+/// parse failure that rejects the whole request with a
+/// raw framework error page. Real values parse exactly
+/// as serde's own reading did.
+pub fn empty_as_none_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+    use serde::de::Error as _;
+    let raw = Option::<String>::deserialize(deserializer)?;
+    match raw {
+        None => Ok(None),
+        Some(text) if text.trim().is_empty() => Ok(None),
+        Some(text) => text.parse::<i32>().map(Some).map_err(D::Error::custom),
+    }
+}
+
 pub struct ItemEcho {
     /// Quantity as typed.
     pub quantity: i32,

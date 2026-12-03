@@ -128,6 +128,14 @@ pub struct ItemListTemplate {
     /// The name search text to echo into the filter input
     /// (F-10); empty when not searching.
     pub search_value: String,
+    /// Stat-strip counts for the branch: active items.
+    pub stat_active: i64,
+    /// Stat-strip counts: sold-out items.
+    pub stat_sold_out: i64,
+    /// Stat-strip counts: active categories.
+    pub stat_categories: i64,
+    /// Stat-strip counts: option groups.
+    pub stat_option_groups: i64,
     /// The items under the current filter, in menu order.
     pub rows: Vec<ItemRow>,
     /// The list pager (Batch 5).

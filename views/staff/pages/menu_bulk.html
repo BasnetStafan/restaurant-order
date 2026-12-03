@@ -74,7 +74,7 @@
   </table>
   {% endif %}
   {% if !preview.lowest_price.is_empty() %}
-  <p>Resulting prices: {{ preview.lowest_price }} \u{2013} {{ preview.highest_price }}</p>
+  <p>Resulting prices: {{ preview.lowest_price }} – {{ preview.highest_price }}</p>
   {% endif %}
   {% if preview.negative_count > 0 %}
   <p class="form-error">{{ preview.negative_count }} item(s) would drop below ¥0. Lower the adjustment or narrow the scope.</p>

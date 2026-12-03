@@ -518,7 +518,8 @@ pub struct LineForm {
     /// Cart line ID.
     pub line_id: i64,
     /// New quantity; 0 removes the line.
-    pub quantity: i32,
+    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
+    pub quantity: Option<i32>,
 }
 
 /// POST /takeout/cart/line.
@@ -529,9 +530,11 @@ pub async fn update_line(
 ) -> Response {
     let en = is_en(&session).await;
     let key = cart_key(&session).await;
+    let Some(quantity) = form.quantity else {
+        return Redirect::to("/takeout/cart").into_response();
+    };
     if let Err(e) =
-        cart_repository::set_quantity(&pool, &CartOwner::Key(key), form.line_id, form.quantity)
-            .await
+        cart_repository::set_quantity(&pool, &CartOwner::Key(key), form.line_id, quantity).await
     {
         return server_error("takeout cart update failed", &e, en);
     }
@@ -962,6 +965,7 @@ pub async fn pay_start(
 #[derive(Deserialize)]
 pub struct PayReturnQuery {
     /// Our payment ID.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub payment: Option<i64>,
 }
 

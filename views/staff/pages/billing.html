@@ -3,7 +3,32 @@
 {% block content %}
 <h1 class="admin-h1">Billing</h1>
 <p class="admin-note">One row per live table session with something to settle. Open a session to freeze its bill, record a counter payment, or unlock it back to ordering.</p>
+<div class="admin-cards">
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.bill_open_balance }}</p>
+    <p class="admin-stat-value">{{ sum_open_balance }}</p>
+    <p class="admin-stat-note">{{ sum_open_sub }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.bill_unsettled }}</p>
+    <p class="admin-stat-value">{{ sum_unsettled_count }}</p>
+    <p class="admin-stat-note">{{ sum_unsettled_sub }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.bill_settled_today }}</p>
+    <p class="admin-stat-value">{{ sum_settled }}</p>
+    <p class="admin-stat-note">{{ sum_settled_sub }}</p>
+  </div>
+</div>
+<div class="billing-view-toggle" role="group" aria-label="{{ text.billing_view_tiles }} / {{ text.billing_view_list }}">
+  <a class="billing-view-btn{% if view_tiles %} is-active{% endif %}" href="{{ tiles_href }}" hx-get="{{ tiles_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.billing_view_tiles }}</a>
+  <a class="billing-view-btn{% if !view_tiles %} is-active{% endif %}" href="{{ list_href }}" hx-get="{{ list_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.billing_view_list }}</a>
+</div>
 <div id="billing-rows">
+{% if view_tiles %}
+{% include "staff/parts/billing_tiles.html" %}
+{% else %}
 {% include "staff/parts/billing_rows.html" %}
+{% endif %}
 </div>
 {% endblock %}
