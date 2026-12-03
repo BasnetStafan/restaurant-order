@@ -1043,8 +1043,13 @@ pub struct QuickRegisterOutcome {
 /// transaction with the standard defaults (kitchen
 /// printer, active, no window, untracked stock). Detail
 /// (options, windows, stock, codes) is the full editor's
-/// job. Fully blank rows are skipped; no rows at all is
-/// a validation error.
+/// job. A row with neither a name nor a price is an
+/// untouched row and is skipped: the category select
+/// always submits a value from the browser, so it cannot
+/// mark a row as used, and its value is ignored for
+/// skipped rows. A row with any content but no name is
+/// a validation error, as is a sheet with no usable
+/// rows at all.
 pub async fn quick_register_items(
     pool: &PgPool,
     branch_id: i64,
@@ -1063,7 +1068,7 @@ pub async fn quick_register_items(
     for i in 0..row_count {
         let at = |key: &str| bulk_field(fields, &format!("q_{key}_{i}"));
         let (name, price, tax, category) = (at("name"), at("price"), at("tax"), at("category"));
-        if name.trim().is_empty() && price.trim().is_empty() && category.trim().is_empty() {
+        if name.trim().is_empty() && price.trim().is_empty() {
             continue;
         }
         let label = format!("Row {}", i + 1);

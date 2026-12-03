@@ -157,6 +157,46 @@ QID=$(db1 "SELECT id FROM menu_items WHERE name = '$QITEM' ORDER BY id DESC LIMI
 [ -n "$QID" ] && [ "$(db1 "SELECT tax_rate FROM menu_items WHERE id = $QID")" = "8" ] \
   && ok "RS-09 quick register created the item (blank row skipped)" || ng "RS-09 quick register created the item (blank row skipped)"
 
+# RS-09B: the real-browser submit shape — every row's
+# category select sends a value (the selects carry no
+# blank option), so untouched rows arrive with a
+# category but no name and no price. They must be
+# skipped, not refused: only the filled row registers.
+QITEM2="RS QuickB $RUN"
+BEFORE=$(db1 "SELECT COUNT(*) FROM menu_items")
+cpost $JA "/admin/items/quick-register" "/admin/items" \
+  --data-urlencode "qrow_count=3" \
+  --data-urlencode "q_name_0=$QITEM2" --data-urlencode "q_price_0=800" \
+  --data-urlencode "q_tax_0=10" --data-urlencode "q_category_0=$CID2" \
+  --data-urlencode "q_name_1=" --data-urlencode "q_price_1=" \
+  --data-urlencode "q_tax_1=10" --data-urlencode "q_category_1=$CID2" \
+  --data-urlencode "q_name_2=" --data-urlencode "q_price_2=" \
+  --data-urlencode "q_tax_2=8" --data-urlencode "q_category_2=$CID2" >/dev/null
+AFTER=$(db1 "SELECT COUNT(*) FROM menu_items")
+[ -n "$(db1 "SELECT id FROM menu_items WHERE name = '$QITEM2'")" ] && [ "$AFTER" = "$((BEFORE + 1))" ] \
+  && ok "RS-09B browser-shape submit registers only the filled row" || ng "RS-09B browser-shape submit registers only the filled row"
+
+# RS-09C: a half-filled row (price typed, name left
+# empty) still refuses the whole save — nothing is
+# written, not even the valid first row, and the
+# refusal names the half-filled row.
+QITEM3="RS QuickC $RUN"
+BEFORE=$(db1 "SELECT COUNT(*) FROM menu_items")
+curl -s -b $JA "$BASE/admin/items" -o /tmp/t1_rs_page.html
+C=$(csrf /tmp/t1_rs_page.html)
+LOC=$(curl -s -b $JA -c $JA -o /dev/null -D - -X POST "$BASE/admin/items/quick-register" \
+  --data-urlencode "qrow_count=2" \
+  --data-urlencode "q_name_0=$QITEM3" --data-urlencode "q_price_0=900" \
+  --data-urlencode "q_tax_0=10" --data-urlencode "q_category_0=$CID2" \
+  --data-urlencode "q_name_1=" --data-urlencode "q_price_1=500" \
+  --data-urlencode "q_tax_1=10" --data-urlencode "q_category_1=$CID2" \
+  --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r')
+AFTER=$(db1 "SELECT COUNT(*) FROM menu_items")
+[ "$AFTER" = "$BEFORE" ] && [ -z "$(db1 "SELECT id FROM menu_items WHERE name = '$QITEM3'")" ] \
+  && ok "RS-09C half-filled row refuses the save, nothing written" || ng "RS-09C half-filled row refuses the save, nothing written"
+echo "$LOC" | grep -q 'Row%202' \
+  && ok "RS-09C refusal names the half-filled row" || ng "RS-09C refusal names the half-filled row"
+
 # RS-10: code/barcode land via the full editor and the
 # items search finds the item by either.
 curl -s -b $JA "$BASE/admin/items/$QID/edit" -o /tmp/t1_rs_edit.html
