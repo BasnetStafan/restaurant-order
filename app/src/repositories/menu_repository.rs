@@ -10,7 +10,7 @@ use crate::models::menu::{AvailabilityWindow, MenuCategory, MenuItem, MenuItemLi
 /// every `MenuCategory` query selects exactly these.
 const CATEGORY_COLUMNS: &str = "id, branch_id, parent_id, name, name_en, display_order, \
     is_active, available_from, available_to, available_weekdays, available_start_time, \
-    available_end_time, created_at, updated_at";
+    available_end_time, short_name, code, color_index, is_system, created_at, updated_at";
 
 /// The full column list of an item row, in struct order:
 /// every `MenuItem` query selects exactly these.
@@ -18,7 +18,7 @@ const ITEM_COLUMNS: &str = "id, category_id, branch_id, name, name_en, descripti
     description_en, price_yen, tax_rate, printer_target, is_sold_out, is_active, \
     image_path, highlight, display_order, available_from, available_to, \
     available_weekdays, available_start_time, available_end_time, stock_quantity, \
-    low_stock_threshold, created_at, updated_at";
+    low_stock_threshold, code, barcode, cost_price_yen, created_at, updated_at";
 
 /// The editable values of one category, shared by insert and
 /// update so the two paths cannot drift apart.
@@ -36,6 +36,12 @@ pub struct CategoryValues<'a> {
     pub parent_id: Option<i64>,
     /// Availability window (W5).
     pub window: AvailabilityWindow,
+    /// Short name (reskin build); None shows the full name.
+    pub short_name: Option<&'a str>,
+    /// Optional category code (reskin build).
+    pub code: Option<&'a str>,
+    /// Stored tile colour (reskin build); None = rotation.
+    pub color_index: Option<i32>,
 }
 
 /// The editable values of one item, shared by insert and
@@ -75,6 +81,13 @@ pub struct ItemValues<'a> {
     /// writes stock_quantity (stock moves only through
     /// stock_movements, workbook STOCK section 5).
     pub initial_stock: Option<i64>,
+    /// Product code (reskin build); None = unregistered.
+    pub code: Option<&'a str>,
+    /// Barcode (reskin build); None = unregistered.
+    pub barcode: Option<&'a str>,
+    /// Cost price in yen (reskin build); staff-only
+    /// master data, never read by a money path.
+    pub cost_price_yen: Option<i64>,
 }
 
 /// The staff items list's stock filter (W6): which
@@ -141,8 +154,8 @@ pub async fn insert_category(
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO menu_categories (branch_id, parent_id, name, name_en, display_order, \
          is_active, available_from, available_to, available_weekdays, available_start_time, \
-         available_end_time, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+         available_end_time, updated_by, short_name, code, color_index) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
     )
     .bind(branch_id)
     .bind(values.parent_id)
@@ -156,6 +169,9 @@ pub async fn insert_category(
     .bind(values.window.start)
     .bind(values.window.end)
     .bind(updated_by)
+    .bind(values.short_name)
+    .bind(values.code)
+    .bind(values.color_index)
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
@@ -177,7 +193,8 @@ pub async fn update_category(
         "UPDATE menu_categories SET name = $2, name_en = $3, display_order = $4, \
          is_active = $5, updated_by = $6, parent_id = $9, available_from = $10, \
          available_to = $11, available_weekdays = $12, available_start_time = $13, \
-         available_end_time = $14 WHERE id = $1 AND branch_id = $8 \
+         available_end_time = $14, short_name = $15, code = $16, color_index = $17 \
+         WHERE id = $1 AND branch_id = $8 \
          AND ($7::timestamptz IS NULL OR updated_at = $7)",
     )
     .bind(id)
@@ -194,6 +211,9 @@ pub async fn update_category(
     .bind(values.window.weekdays)
     .bind(values.window.start)
     .bind(values.window.end)
+    .bind(values.short_name)
+    .bind(values.code)
+    .bind(values.color_index)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -226,6 +246,26 @@ fn name_search_pattern(search: Option<&str>) -> Option<String> {
     })
 }
 
+/// The LIKE pattern for a product-code search (reskin
+/// build): a PREFIX match, as Airレジ's settings search
+/// does — typing the head of a code finds it. Same
+/// escaping discipline as the name pattern.
+fn code_search_pattern(search: Option<&str>) -> Option<String> {
+    search.map(|term| {
+        let escaped = term
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        format!("{escaped}%")
+    })
+}
+
+/// The search predicate the staff items list shares
+/// (count + page): name / English name partial, product
+/// code prefix, barcode partial (reskin build).
+const SEARCH_PREDICATE: &str = "($2::TEXT IS NULL OR i.name ILIKE $2 OR i.name_en ILIKE $2 \
+    OR i.code ILIKE {CODE} OR i.barcode ILIKE $2)";
+
 pub async fn count_items_filtered(
     pool: &PgPool,
     branch_id: i64,
@@ -238,12 +278,14 @@ pub async fn count_items_filtered(
           WHERE i.branch_id = $3
             AND ($1::BIGINT IS NULL OR i.category_id = $1
                  OR i.category_id IN (SELECT id FROM menu_categories WHERE parent_id = $1))
-            AND ($2::TEXT IS NULL OR i.name ILIKE $2 OR i.name_en ILIKE $2){}",
+            AND {}{}",
+        SEARCH_PREDICATE.replace("{CODE}", "$4"),
         stock_filter_clause(stock_filter)
     ))
     .bind(category_id)
     .bind(name_search_pattern(search))
     .bind(branch_id)
+    .bind(code_search_pattern(search))
     .fetch_one(pool)
     .await?;
     Ok(count)
@@ -273,11 +315,12 @@ pub async fn list_items_paged(
          WHERE i.branch_id = $5
            AND ($1::BIGINT IS NULL OR i.category_id = $1
                 OR i.category_id IN (SELECT id FROM menu_categories WHERE parent_id = $1)) \
-           AND ($2::TEXT IS NULL OR i.name ILIKE $2 OR i.name_en ILIKE $2){} \
+           AND {}{} \
          ORDER BY COALESCE(p.display_order, c.display_order), \
            CASE WHEN c.parent_id IS NULL THEN 0 ELSE 1 END, \
            c.display_order, c.id, i.display_order, i.id \
          LIMIT $3 OFFSET $4",
+        SEARCH_PREDICATE.replace("{CODE}", "$6"),
         stock_filter_clause(stock_filter)
     ))
     .bind(category_id)
@@ -285,6 +328,7 @@ pub async fn list_items_paged(
     .bind(limit)
     .bind(offset)
     .bind(branch_id)
+    .bind(code_search_pattern(search))
     .fetch_all(pool)
     .await?;
     Ok(items)
@@ -353,9 +397,9 @@ pub async fn insert_item(
          description_en, price_yen, tax_rate, printer_target, is_sold_out, is_active, \
          display_order, updated_by, highlight, available_from, available_to, \
          available_weekdays, available_start_time, available_end_time, stock_quantity, \
-         low_stock_threshold) \
+         low_stock_threshold, code, barcode, cost_price_yen) \
          VALUES ($1, $14, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, $16, \
-         $17, $18, $19, $20, $21) RETURNING id",
+         $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id",
     )
     .bind(values.category_id)
     .bind(values.name)
@@ -378,6 +422,9 @@ pub async fn insert_item(
     .bind(values.window.end)
     .bind(values.initial_stock)
     .bind(values.low_stock_threshold)
+    .bind(values.code)
+    .bind(values.barcode)
+    .bind(values.cost_price_yen)
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
@@ -403,7 +450,7 @@ pub async fn update_item(
          printer_target = $9, is_sold_out = $10, is_active = $11, display_order = $12, \
          updated_by = $13, highlight = $14, available_from = $17, available_to = $18, \
          available_weekdays = $19, available_start_time = $20, available_end_time = $21, \
-         low_stock_threshold = $22 \
+         low_stock_threshold = $22, code = $23, barcode = $24, cost_price_yen = $25 \
          WHERE id = $1 AND branch_id = $16 \
          AND ($15::timestamptz IS NULL OR updated_at = $15)",
     )
@@ -429,6 +476,9 @@ pub async fn update_item(
     .bind(values.window.start)
     .bind(values.window.end)
     .bind(values.low_stock_threshold)
+    .bind(values.code)
+    .bind(values.barcode)
+    .bind(values.cost_price_yen)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -488,7 +538,8 @@ pub async fn list_active_items(pool: &PgPool, branch_id: i64) -> Result<Vec<Menu
          i.is_sold_out, i.is_active, i.image_path, i.highlight, i.display_order, \
          i.available_from, i.available_to, i.available_weekdays, \
          i.available_start_time, i.available_end_time, i.stock_quantity, \
-         i.low_stock_threshold, i.created_at, i.updated_at \
+         i.low_stock_threshold, i.code, i.barcode, i.cost_price_yen, \
+         i.created_at, i.updated_at \
          FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
          WHERE i.branch_id = $1 AND i.is_active AND c.is_active \
          ORDER BY c.display_order, c.id, i.display_order, i.id",
@@ -508,7 +559,8 @@ pub async fn list_all_items(pool: &PgPool, branch_id: i64) -> Result<Vec<MenuIte
          i.is_sold_out, i.is_active, i.image_path, i.highlight, i.display_order, \
          i.available_from, i.available_to, i.available_weekdays, \
          i.available_start_time, i.available_end_time, i.stock_quantity, \
-         i.low_stock_threshold, i.created_at, i.updated_at \
+         i.low_stock_threshold, i.code, i.barcode, i.cost_price_yen, \
+         i.created_at, i.updated_at \
          FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
          WHERE i.branch_id = $1 \
          ORDER BY c.display_order, c.id, i.display_order, i.id",
@@ -525,6 +577,100 @@ pub async fn list_all_items(pool: &PgPool, branch_id: i64) -> Result<Vec<MenuIte
 
 /// Whether a category has child categories (the service
 /// refuses a parent for such a category: two levels max).
+/// The branch's system "Uncategorised" category ID
+/// (reskin build), creating the row when a branch somehow
+/// lacks one (the migration seeds existing branches; the
+/// branch service seeds new ones). The row is the landing
+/// place for items whose category is deleted.
+pub async fn ensure_system_category(
+    conn: &mut PgConnection,
+    branch_id: i64,
+    updated_by: i64,
+) -> Result<i64, AppError> {
+    if let Some(id) = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM menu_categories WHERE branch_id = $1 AND is_system ORDER BY id LIMIT 1",
+    )
+    .bind(branch_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    {
+        return Ok(id);
+    }
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO menu_categories (branch_id, name, name_en, display_order, is_active, \
+         is_system, updated_by) VALUES ($1, '未設定', 'Uncategorised', 999999, true, true, $2) \
+         RETURNING id",
+    )
+    .bind(branch_id)
+    .bind(updated_by)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// What a category deletion moved (reskin build).
+pub struct CategoryDeleteOutcome {
+    /// Items reassigned to the system category.
+    pub items_moved: u64,
+    /// Subcategories lifted to top level.
+    pub children_lifted: u64,
+}
+
+/// Deletes one category (reskin build, Airレジ semantics):
+/// its items are reassigned to the branch's system
+/// "Uncategorised" category — never deleted — and its
+/// subcategories are lifted to top level. The system
+/// category itself refuses. One transaction.
+pub async fn delete_category(
+    tx: &mut PgConnection,
+    branch_id: i64,
+    id: i64,
+    updated_by: i64,
+) -> Result<CategoryDeleteOutcome, AppError> {
+    // The caller owns the transaction (the bulk save is
+    // all-or-nothing); this function only writes.
+    let category = sqlx::query_as::<_, MenuCategory>(&format!(
+        "SELECT {CATEGORY_COLUMNS} FROM menu_categories WHERE id = $1 AND branch_id = $2"
+    ))
+    .bind(id)
+    .bind(branch_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    if category.is_system {
+        return Err(AppError::Conflict(
+            "The uncategorised category cannot be deleted.".to_string(),
+        ));
+    }
+    let system_id = ensure_system_category(tx, branch_id, updated_by).await?;
+    let items_moved = sqlx::query(
+        "UPDATE menu_items SET category_id = $2, updated_by = $3 WHERE category_id = $1",
+    )
+    .bind(id)
+    .bind(system_id)
+    .bind(updated_by)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    let children_lifted = sqlx::query(
+        "UPDATE menu_categories SET parent_id = NULL, updated_by = $2 WHERE parent_id = $1",
+    )
+    .bind(id)
+    .bind(updated_by)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    sqlx::query("DELETE FROM menu_categories WHERE id = $1 AND branch_id = $2")
+        .bind(id)
+        .bind(branch_id)
+        .execute(&mut *tx)
+        .await?;
+    Ok(CategoryDeleteOutcome {
+        items_moved,
+        children_lifted,
+    })
+}
+
 pub async fn has_children(pool: &PgPool, category_id: i64) -> Result<bool, AppError> {
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM menu_categories WHERE parent_id = $1")

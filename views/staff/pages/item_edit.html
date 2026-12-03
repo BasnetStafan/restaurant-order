@@ -51,6 +51,18 @@
       <input type="text" name="price_yen" value="{{ price_yen }}" inputmode="numeric" aria-required="true">
       {% for e in errors %}{% if e.field == "price_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <label>{{ text.item_cost_price }} <span class="badge-optional">Optional</span>
+      <input type="text" name="cost_price_yen" value="{{ cost_price_value }}" inputmode="numeric">
+      {% for e in errors %}{% if e.field == "cost_price_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.item_code }} <span class="badge-optional">Optional</span>
+      <input type="text" name="code" value="{{ code_value }}">
+      {% for e in errors %}{% if e.field == "code" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.item_barcode }} <span class="badge-optional">Optional</span>
+      <input type="text" name="barcode" value="{{ barcode_value }}">
+      {% for e in errors %}{% if e.field == "barcode" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
     <label>Tax rate <span class="badge-required">Required</span>
       <select name="tax_rate">
         {% for option in tax_options %}

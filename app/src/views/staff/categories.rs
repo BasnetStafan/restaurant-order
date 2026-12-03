@@ -4,56 +4,100 @@ use askama::Template;
 
 use crate::validation::FieldError;
 
-/// One row of the category list.
-pub struct CategoryRow {
-    /// Category ID (edit link target).
+/// One colour of the fixed palette (reskin build), for
+/// the registration screen's picker and swatches.
+pub struct PaletteColor {
+    /// Palette index (the stored value).
+    pub index: i32,
+    /// CSS hex, for the swatch.
+    pub hex: &'static str,
+    /// The index as form text, for template comparisons
+    /// (Askama compares strings cleanly).
+    pub value: String,
+}
+
+/// The twelve picker colours, in palette order.
+pub fn palette() -> Vec<PaletteColor> {
+    crate::models::menu::CATEGORY_COLORS
+        .iter()
+        .enumerate()
+        .map(|(index, hex)| PaletteColor {
+            index: index as i32,
+            hex,
+            value: index.to_string(),
+        })
+        .collect()
+}
+
+/// One row of the category registration screen (reskin
+/// build): every field the one-save form edits inline.
+pub struct CategoryBulkRow {
+    /// Row position in the submitted form (field names
+    /// are indexed by it).
+    pub index: usize,
+    /// Category ID; 0 for the (JS-added) new-row template.
     pub id: i64,
     /// Registered name.
     pub name: String,
-    /// English name, or "-" when unset.
+    /// English name, or "" when unset.
     pub name_en: String,
+    /// Short name, or "" when unset.
+    pub short_name: String,
+    /// Category code, or "" when unset.
+    pub code: String,
+    /// Stored colour index; None = rotation (Auto).
+    pub color_value: String,
+    /// The colour this row renders with (stored or
+    /// rotation), as a palette index.
+    pub effective_color: usize,
     /// Display order.
     pub display_order: i32,
-    /// "Active" or "Inactive".
-    pub status_label: String,
-    /// Badge modifier (the EC state classes).
-    pub state_class: &'static str,
-    /// Last update, as JST wall-clock text.
-    pub updated_text: String,
+    /// Active (visible) checkbox state.
+    pub is_active: bool,
     /// Hierarchy depth (W5): 0 top-level, 1 subcategory.
     pub depth: usize,
     /// Whether the category carries an availability
-    /// window (W5): the list shows the Scheduled marker.
+    /// window (W5): the row shows the Scheduled marker.
     pub scheduled: bool,
+    /// The branch's system category: rendered read-only
+    /// (no delete, no rename).
+    pub is_system: bool,
 }
 
-/// The category list page.
+/// The category registration screen (reskin build): all
+/// of the branch's categories as editable rows under one
+/// save, Airレジ-style.
 #[derive(Template)]
 #[template(path = "staff/pages/categories.html")]
 pub struct CategoryListTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
-    /// The resolved staff strings (W3): the shared layout
-    /// renders its chrome from the catalogue.
+    /// The resolved staff strings (W3).
     pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
-    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
+    /// Whether the sidebar shows the Counter Entry link.
     pub can_counter_entry: bool,
-    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
+    /// Whether the sidebar shows the Printers link.
     pub can_settings: bool,
-    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    /// Which gated sections the layout shows (W2).
     pub nav_access: super::NavAccess,
-    /// Sidebar section key for the layout's active nav state.
+    /// Sidebar section key for the active nav state.
     pub nav: &'static str,
-    /// The working branch (W1): the layout switcher's
-    /// current value.
+    /// The working branch (W1).
     pub branch_id: i64,
-    /// The active branches (W1): the layout switcher
-    /// renders only when this holds more than one.
+    /// The active branches (W1).
     pub branches: Vec<crate::models::branch::BranchOption>,
-    /// All categories, in display order.
-    pub rows: Vec<CategoryRow>,
+    /// All categories, in hierarchy sequence.
+    pub rows: Vec<CategoryBulkRow>,
+    /// The palette, for the colour pickers.
+    pub palette: Vec<PaletteColor>,
+    /// Whether the "saved" notice shows (after the PRG
+    /// redirect back to this screen).
+    pub saved: bool,
+    /// Validation messages from a refused save (the save
+    /// is all-or-nothing; nothing was written).
+    pub errors: Vec<String>,
 }
 
 /// The category create/edit form. One struct for both: the
@@ -95,6 +139,15 @@ pub struct CategoryEditTemplate {
     pub name: String,
     /// English name field value.
     pub name_en: String,
+    /// Short name field value (reskin build).
+    pub short_name: String,
+    /// Category code field value (reskin build).
+    pub code: String,
+    /// Colour select value (reskin build): "" = Auto,
+    /// else the palette index as text.
+    pub color_index: String,
+    /// The palette, for the colour picker (reskin build).
+    pub palette: Vec<PaletteColor>,
     /// Display order field value, as typed.
     pub display_order: String,
     /// Active checkbox state.

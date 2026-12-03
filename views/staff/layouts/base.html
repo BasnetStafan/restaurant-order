@@ -12,56 +12,10 @@
 <body class="admin-body">
 <a class="skip-link" href="#main-content">{{ text.shell_skip_link }}</a>
 <div class="admin-shell">
-    <aside class="admin-sidebar" data-admin-sidebar>
+    <header class="admin-topbar">
+        <button type="button" class="admin-burger" data-nav-toggle aria-expanded="true" aria-label="{{ text.shell_close_menu }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
         <a class="admin-brand" href="/admin">RESTAURANT ORDER<span>{{ text.shell_brand_suffix }}</span></a>
-        <button type="button" class="admin-nav-toggle" data-nav-toggle aria-expanded="true">{{ text.shell_close_menu }}</button>
-        <div class="admin-nav-search">
-            <input type="search" class="admin-nav-search-input" data-nav-search placeholder="{{ text.shell_nav_search_placeholder }}" aria-label="{{ text.shell_nav_search_label }}">
-        </div>
-        <nav class="admin-nav" aria-label="{{ text.shell_nav_label }}">
-            <a href="/admin"{% if nav == "dashboard" %} class="active" aria-current="page"{% endif %}>{{ text.nav_dashboard }}</a>
-            <a href="/admin/audit"{% if nav == "audit" %} class="active" aria-current="page"{% endif %}>{{ text.nav_audit_log }}</a>
-          {% if nav_access.orders || nav_access.billing || can_counter_entry || nav_access.tables || nav_access.register || nav_access.reports %}
-            <p class="admin-nav-heading">{{ text.nav_heading_operations }}</p>
-          {% endif %}
-          {% if nav_access.orders %}<a href="/admin/orders"{% if nav == "orders" %} class="active" aria-current="page"{% endif %}>{{ text.nav_orders }}</a>{% endif %}
-          {% if nav_access.kitchen %}<a href="/admin/kitchen">{{ text.nav_kitchen }}</a>{% endif %}
-          {% if nav_access.service %}<a href="/admin/service"{% if nav == "service" %} class="active" aria-current="page"{% endif %}>{{ text.nav_service }}</a>{% endif %}
-          {% if nav_access.billing %}<a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}>{{ text.nav_billing }}</a>{% endif %}
-          {% if can_counter_entry %}<a href="/admin/counter-entry"{% if nav == "counter_entry" %} class="active" aria-current="page"{% endif %}>{{ text.nav_counter_entry }}</a>{% endif %}
-          {% if nav_access.tables %}<a href="/admin/tables"{% if nav == "tables" %} class="active" aria-current="page"{% endif %}>{{ text.nav_tables }}</a>{% endif %}
-          {% if nav_access.register %}<a href="/admin/register/cash"{% if nav == "register_cash" %} class="active" aria-current="page"{% endif %}>{{ text.nav_register_cash }}</a>{% endif %}
-          {% if nav_access.register %}<a href="/admin/register/closing"{% if nav == "register_closing" %} class="active" aria-current="page"{% endif %}>{{ text.nav_day_closing }}</a>{% endif %}
-          {% if nav_access.reports %}<a href="/admin/reports"{% if nav == "reports" %} class="active" aria-current="page"{% endif %}>{{ text.nav_reports }}</a>{% endif %}
-          {% if nav_access.reports %}<a href="/admin/dashboard"{% if nav == "analytics" %} class="active" aria-current="page"{% endif %}>{{ text.nav_analytics }}</a>{% endif %}
-          {% if nav_access.menu %}
-            <p class="admin-nav-heading">{{ text.nav_heading_menu }}</p>
-            <a href="/admin/categories"{% if nav == "categories" %} class="active" aria-current="page"{% endif %}>{{ text.nav_categories }}</a>
-            <a href="/admin/items"{% if nav == "items" %} class="active" aria-current="page"{% endif %}>{{ text.nav_items }}</a>
-            <a href="/admin/options"{% if nav == "options" %} class="active" aria-current="page"{% endif %}>{{ text.nav_options }}</a>
-          {% endif %}
-          {% if nav_access.content %}
-            <p class="admin-nav-heading">{{ text.nav_heading_content }}</p>
-            <a href="/admin/content/shop"{% if nav == "shop" %} class="active" aria-current="page"{% endif %}>{{ text.nav_shop_profile }}</a>
-            <a href="/admin/content/notices"{% if nav == "notices" %} class="active" aria-current="page"{% endif %}>{{ text.nav_notices }}</a>
-            <a href="/admin/content/pages"{% if nav == "pages" %} class="active" aria-current="page"{% endif %}>{{ text.nav_pages }}</a>
-          {% endif %}
-          {% if can_settings %}
-            <p class="admin-nav-heading">{{ text.nav_heading_staff }}</p>
-            <a href="/admin/staff"{% if nav == "staff" %} class="active" aria-current="page"{% endif %}>{{ text.nav_staff_accounts }}</a>
-            <a href="/admin/staff/sessions">{{ text.nav_active_sessions }}</a>
-          {% endif %}
-          {% if can_settings %}
-            <p class="admin-nav-heading">{{ text.nav_heading_system }}</p>
-            <a href="/admin/printers"{% if nav == "printers" %} class="active" aria-current="page"{% endif %}>{{ text.nav_printers }}</a>
-          {% endif %}
-            <p class="admin-nav-empty" data-nav-empty hidden>{{ text.shell_nav_no_match }}</p>
-        </nav>
-        <div class="admin-side-foot">
-            <form method="post" action="/admin/lang" class="admin-lang-form" aria-label="{{ text.side_lang_label }}">
-                <button type="submit" name="lang" value="en" class="admin-lang-button{% if !text.ja %} active{% endif %}"{% if !text.ja %} aria-current="true"{% endif %}>EN</button>
-                <button type="submit" name="lang" value="ja" class="admin-lang-button{% if text.ja %} active{% endif %}"{% if text.ja %} aria-current="true"{% endif %}>日本語</button>
-            </form>
+        <div class="admin-topbar-right">
           {% if branches.len() > 1 %}
             <form method="post" action="/admin/branch" class="admin-branch-form">
                 <label class="admin-branch-label" for="admin-branch-select">{{ text.side_branch_label }}</label>
@@ -73,14 +27,60 @@
             </form>
           {% endif %}
             <p class="admin-user">{{ staff_name }}</p>
-            <a class="admin-storelink" href="/admin/account/password">{{ text.side_change_password }}</a>
+            <a class="admin-topbar-link" href="/admin/account/password">{{ text.side_change_password }}</a>
             <form method="post" action="/admin/logout" class="admin-logout-form">
-                <button type="submit" class="admin-logout-button">{{ text.side_log_out }}</button>
+                <button type="submit" class="admin-logout-button" aria-label="{{ text.side_log_out }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span class="logout-text">{{ text.side_log_out }}</span></button>
             </form>
-            <a class="admin-storelink" href="/" target="_blank" rel="noopener">{{ text.side_view_storefront }}</a>
+        </div>
+    </header>
+    <aside class="admin-sidebar" data-admin-sidebar>
+        <div class="admin-nav-search">
+            <input type="search" class="admin-nav-search-input" data-nav-search placeholder="{{ text.shell_nav_search_placeholder }}" aria-label="{{ text.shell_nav_search_label }}">
+        </div>
+        <nav class="admin-nav" aria-label="{{ text.shell_nav_label }}">
+          {% if nav_access.orders || nav_access.kitchen || nav_access.service || nav_access.billing || can_counter_entry || nav_access.register %}
+            <p class="admin-nav-heading">{{ text.nav_heading_register }}</p>
+          {% endif %}
+          {% if nav_access.orders %}<a href="/admin/orders"{% if nav == "orders" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg><span class="nav-label">{{ text.nav_orders }}</span></a>{% endif %}
+          {% if nav_access.kitchen %}<a href="/admin/kitchen"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16a8 8 0 0 1 16 0"/><line x1="2.5" y1="19.5" x2="21.5" y2="19.5"/><line x1="12" y1="8" x2="12" y2="5.5"/><circle cx="12" cy="4.5" r="1.1"/></svg><span class="nav-label">{{ text.nav_kitchen }}</span></a>{% endif %}
+          {% if nav_access.service %}<a href="/admin/service"{% if nav == "service" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19a2 2 0 0 0 2-2v-4a5 5 0 0 1 10 0v4a2 2 0 0 0 2 2z"/><path d="M3.5 19h17"/><circle cx="12" cy="5.5" r="1.6"/></svg><span class="nav-label">{{ text.nav_service }}</span></a>{% endif %}
+          {% if can_counter_entry %}<a href="/admin/counter-entry"{% if nav == "counter_entry" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/></svg><span class="nav-label">{{ text.nav_counter_entry }}</span></a>{% endif %}
+          {% if can_counter_entry %}<a href="/admin/counter-entry/drafts"{% if nav == "drafts" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg><span class="nav-label">{{ text.nav_held }}</span></a>{% endif %}
+          {% if nav_access.billing %}<a href="/admin/billing"{% if nav == "billing" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/></svg><span class="nav-label">{{ text.nav_billing }}</span></a>{% endif %}
+          {% if nav_access.register %}<a href="/admin/register/cash"{% if nav == "register_cash" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg><span class="nav-label">{{ text.nav_register_cash }}</span></a>{% endif %}
+          {% if nav_access.register %}<a href="/admin/register/closing"{% if nav == "register_closing" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 13l2 2 4-4.5"/></svg><span class="nav-label">{{ text.nav_day_closing }}</span></a>{% endif %}
+          {% if nav_access.reports %}
+            <p class="admin-nav-heading">{{ text.nav_heading_sales }}</p>
+            <a href="/admin/dashboard"{% if nav == "analytics" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a8 8 0 1 1 16 0"/><line x1="12" y1="14" x2="16" y2="9"/><line x1="2.5" y1="19" x2="21.5" y2="19"/></svg><span class="nav-label">{{ text.nav_analytics }}</span></a>
+            <a href="/admin/reports"{% if nav == "reports" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="20" x2="20" y2="20"/><line x1="7" y1="20" x2="7" y2="12"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="17" y1="20" x2="17" y2="8"/></svg><span class="nav-label">{{ text.nav_reports }}</span></a>
+          {% endif %}
+          {% if nav_access.menu %}
+            <p class="admin-nav-heading">{{ text.nav_heading_products }}</p>
+            <a href="/admin"{% if nav == "dashboard" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/></svg><span class="nav-label">{{ text.nav_menu_home }}</span></a>
+            <a href="/admin/items"{% if nav == "items" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="8" cy="8" r="1.6"/></svg><span class="nav-label">{{ text.nav_items }}</span></a>
+            <a href="/admin/options"{% if nav == "options" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2"/></svg><span class="nav-label">{{ text.nav_options }}</span></a>
+          {% endif %}
+            <p class="admin-nav-heading">{{ text.nav_heading_settings }}</p>
+          {% if can_settings %}<a href="/admin/branches"{% if nav == "branches" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l1.5-4h13L20 7"/><path d="M4 7h16v3a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 10z"/><path d="M5.5 13.5V21h13v-7.5"/></svg><span class="nav-label">{{ text.nav_branches }}</span></a>{% endif %}
+          {% if nav_access.tables %}<a href="/admin/tables"{% if nav == "tables" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/></svg><span class="nav-label">{{ text.nav_tables }}</span></a>{% endif %}
+          {% if can_settings %}<a href="/admin/staff"{% if nav == "staff" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16.2 4.7a3.5 3.5 0 0 1 0 6.6M21 20c0-2.8-1.9-4.7-4.5-5.3"/></svg><span class="nav-label">{{ text.nav_staff_accounts }}</span></a>{% endif %}
+          {% if can_settings %}<a href="/admin/staff/sessions"{% if nav == "sessions" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><polyline points="12 7.5 12 12 15 13.8"/></svg><span class="nav-label">{{ text.nav_active_sessions }}</span></a>{% endif %}
+          {% if can_settings %}<a href="/admin/printers"{% if nav == "printers" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg><span class="nav-label">{{ text.nav_printers }}</span></a>{% endif %}
+          {% if nav_access.content %}<a href="/admin/content/shop"{% if nav == "shop" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="nav-label">{{ text.nav_shop_profile }}</span></a>{% endif %}
+          {% if nav_access.content %}<a href="/admin/content/notices"{% if nav == "notices" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l7 5V5l-7 5z"/><path d="M17.5 9.5a4 4 0 0 1 0 5"/></svg><span class="nav-label">{{ text.nav_notices }}</span></a>{% endif %}
+          {% if nav_access.content %}<a href="/admin/content/pages"{% if nav == "pages" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h8L19 7.5v14H6z"/><path d="M13.5 2.5v5.5H19"/><line x1="9" y1="13" x2="16" y2="13"/><line x1="9" y1="17" x2="14" y2="17"/></svg><span class="nav-label">{{ text.nav_pages }}</span></a>{% endif %}
+            <a href="/admin/audit"{% if nav == "audit" %} class="active" aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 4.9M3.5 12l1.2 1.2L7 10.9M3.5 18l1.2 1.2L7 16.9"/></svg><span class="nav-label">{{ text.nav_audit_log }}</span></a>
+            <p class="admin-nav-empty" data-nav-empty hidden>{{ text.shell_nav_no_match }}</p>
+        </nav>
+        <div class="admin-side-foot">
+            <form method="post" action="/admin/lang" class="admin-lang-form" aria-label="{{ text.side_lang_label }}">
+                <button type="submit" name="lang" value="en" class="admin-lang-button{% if !text.ja %} active{% endif %}"{% if !text.ja %} aria-current="true"{% endif %}>EN</button>
+                <button type="submit" name="lang" value="ja" class="admin-lang-button{% if text.ja %} active{% endif %}"{% if text.ja %} aria-current="true"{% endif %}>日本語</button>
+            </form>
+            <button type="button" class="admin-icons-toggle" data-icons-toggle aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="14 6 8 12 14 18"/></svg><span class="nav-label">{{ text.shell_close_menu }}</span></button>
+            <a class="admin-storelink" href="/" target="_blank" rel="noopener"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><polyline points="9 7 17 7 17 15"/></svg><span class="nav-label">{{ text.side_view_storefront }}</span></a>
         </div>
     </aside>
-    <button type="button" class="admin-nav-open" data-nav-toggle hidden>☰ {{ text.shell_open_menu }}</button>
     <main class="admin-main" id="main-content">
         {% block content %}{% endblock %}
     </main>

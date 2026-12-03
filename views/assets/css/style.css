@@ -1954,3 +1954,9 @@ a.round-add:visited {
     gap: 10px;
     margin-top: 20px;
 }
+
+/* Tile text standard (Basnet 2026-12-03): wrapped menu
+   card names sit straight and even. */
+.product-card h3 {
+    text-wrap: balance;
+}

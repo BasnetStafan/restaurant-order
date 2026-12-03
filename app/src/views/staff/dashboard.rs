@@ -87,6 +87,65 @@ pub struct DashboardTemplate {
     /// Today's date in JST, long form in the session's
     /// language (W3).
     pub today_text: String,
+    /// The menu search text to echo (home-as-menu,
+    /// reskin build); empty when not searching.
+    pub search_value: String,
+    /// The working branch's menu, sectioned by category
+    /// (home-as-menu, reskin build): the home page's main
+    /// content since Basnet's 2026-12-03 decision.
+    pub sections: Vec<HomeMenuSection>,
+    /// Whether the branch has any category at all (the
+    /// empty-menu state offers the first category).
+    pub has_menu: bool,
+    /// Whether a search matched nothing.
+    pub no_results: bool,
+    /// Whether this member may manage the menu (the
+    /// quick actions render only then).
+    pub can_menu: bool,
+}
+
+/// One category section of the home menu (reskin build).
+pub struct HomeMenuSection {
+    /// Category ID (edit link target).
+    pub id: i64,
+    /// Heading: the short name when set, else the name.
+    pub heading: String,
+    /// The full registered name when it differs from the
+    /// heading; empty otherwise.
+    pub full_name: String,
+    /// Palette slot (0-11) for the section swatch.
+    pub color: usize,
+    /// 0 for a top-level category, 1 for a subcategory.
+    pub depth: usize,
+    /// The parent category's ID for a subcategory
+    /// (the home sequences children under parents).
+    pub parent_id: Option<i64>,
+    /// The system category: rendered muted.
+    pub is_system: bool,
+    /// The section's items, in menu order.
+    pub items: Vec<HomeMenuItem>,
+}
+
+/// One item card of the home menu (reskin build).
+pub struct HomeMenuItem {
+    /// Item ID (edit link target).
+    pub id: i64,
+    /// Registered name.
+    pub name: String,
+    /// Price, formatted with the yen symbol.
+    pub price_text: String,
+    /// State badge text (sold out / hidden / out of
+    /// window); empty when the item is orderable.
+    pub badge: String,
+    /// Badge modifier class (is-out | is-off | is-window).
+    pub badge_class: &'static str,
+    /// Stock line ("Stock: 12") when tracked; empty
+    /// when untracked.
+    pub stock_text: String,
+    /// At or below the low-stock threshold.
+    pub low_stock: bool,
+    /// Item or category inactive (the card dims).
+    pub is_inactive: bool,
 }
 
 // ---- W4: the analytics dashboard (/admin/dashboard) ----

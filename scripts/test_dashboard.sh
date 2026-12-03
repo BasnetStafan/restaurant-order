@@ -130,7 +130,7 @@ PK=$(grep -bo '<td>KOMOJU</td>' $DN | head -1 | cut -d: -f1)
   && ok "DASH-04 methods sorted by amount (cash first)" || ng "DASH-04 methods sorted by amount (cash first)"
 
 echo "== DASH-05: chart and comparison"
-[ "$(grep -o '<rect' $D | wc -l)" = "14" ] && ok "DASH-05 chart has 14 bars" || ng "DASH-05 chart has 14 bars"
+[ "$(grep -o 'dash-chart-bar' $D | wc -l)" = "14" ] && ok "DASH-05 chart has 14 bars" || ng "DASH-05 chart has 14 bars"
 has $D "${Y}11,000" "DASH-05 last-14 total is 11,000"
 has $D "${Y}2,000" "DASH-05 previous-14 total is 2,000"
 has $D "+450.0%" "DASH-05 comparison is +450.0%"

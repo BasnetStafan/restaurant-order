@@ -3,6 +3,8 @@
 //! decides what may be saved and returns one error per failing
 //! field (English: the staff surface).
 
+use std::collections::HashMap;
+
 use chrono::{NaiveDate, NaiveTime};
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -64,6 +66,17 @@ pub struct CategoryForm {
     pub avail_wd_5: Option<String>,
     /// Weekday checkbox Sunday (W5).
     pub avail_wd_6: Option<String>,
+    /// Short name (reskin build); blank shows the full
+    /// name on order-entry surfaces.
+    #[serde(default)]
+    pub short_name: String,
+    /// Optional category code (reskin build).
+    #[serde(default)]
+    pub code: String,
+    /// Tile colour (reskin build): blank = rotation,
+    /// else a palette index 0..=11 as text.
+    #[serde(default)]
+    pub color_index: String,
 }
 
 /// The item edit form. Same submission contract as
@@ -135,6 +148,15 @@ pub struct ItemForm {
     /// moves only through the adjustment action.
     #[serde(default)]
     pub initial_stock: String,
+    /// Product code (reskin build); blank = none.
+    #[serde(default)]
+    pub code: String,
+    /// Barcode (reskin build); blank = none.
+    #[serde(default)]
+    pub barcode: String,
+    /// Cost price in yen (reskin build); blank = none.
+    #[serde(default)]
+    pub cost_price_yen: String,
 }
 
 /// Trims a required text field and records its error, if any.
@@ -311,6 +333,32 @@ struct CategoryInput {
     parent_id: Option<i64>,
     /// Validated availability window (W5).
     window: AvailabilityWindow,
+    /// Short name (reskin build); None shows the full name.
+    short_name: Option<String>,
+    /// Category code (reskin build); None = unregistered.
+    code: Option<String>,
+    /// Tile colour (reskin build); None = rotation.
+    color_index: Option<i32>,
+}
+
+/// Parses the tile-colour field (reskin build): blank is
+/// None (the rotation colour); anything else must be a
+/// palette index.
+fn parse_color_index(errors: &mut Vec<FieldError>, raw: &str) -> Option<i32> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    match raw.parse::<i32>() {
+        Ok(value) if (0..12).contains(&value) => Some(value),
+        _ => {
+            errors.push(FieldError::new(
+                "color_index",
+                "Choose a colour from the palette.",
+            ));
+            None
+        }
+    }
 }
 
 /// Validates the category form, including the W5 parent
@@ -338,6 +386,15 @@ async fn category_input(
         display_order: parse_display_order(&mut errors, &form.display_order),
         is_active: form.is_active.is_some(),
         parent_id,
+        short_name: optional_text(
+            &mut errors,
+            "short_name",
+            "Short name",
+            &form.short_name,
+            50,
+        ),
+        code: optional_text(&mut errors, "code", "Category code", &form.code, 50),
+        color_index: parse_color_index(&mut errors, &form.color_index),
         window: parse_window(
             &mut errors,
             &form.available_from,
@@ -421,6 +478,9 @@ pub async fn create_category(
         is_active: input.is_active,
         parent_id: input.parent_id,
         window: input.window,
+        short_name: input.short_name.as_deref(),
+        code: input.code.as_deref(),
+        color_index: input.color_index,
     };
     let mut conn = pool.acquire().await?;
     menu_repository::insert_category(&mut conn, branch_id, &values, staff_id).await
@@ -439,11 +499,13 @@ pub async fn update_category(
     expected: Option<i64>,
 ) -> Result<(), AppError> {
     // A category of another branch reads as absent (W1).
-    if menu_repository::find_category_in_branch(pool, branch_id, id)
+    let existing = menu_repository::find_category_in_branch(pool, branch_id, id)
         .await?
-        .is_none()
-    {
-        return Err(AppError::NotFound);
+        .ok_or(AppError::NotFound)?;
+    if existing.is_system {
+        return Err(AppError::Conflict(
+            "The uncategorised category cannot be edited.".to_string(),
+        ));
     }
     let input = category_input(pool, branch_id, form, Some(id)).await?;
     let values = CategoryValues {
@@ -453,6 +515,9 @@ pub async fn update_category(
         is_active: input.is_active,
         parent_id: input.parent_id,
         window: input.window,
+        short_name: input.short_name.as_deref(),
+        code: input.code.as_deref(),
+        color_index: input.color_index,
     };
     let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
     let mut conn = pool.acquire().await?;
@@ -497,6 +562,12 @@ struct ItemInput {
     low_stock_threshold: Option<i64>,
     /// Initial stock on create (W6); None = untracked.
     initial_stock: Option<i64>,
+    /// Product code (reskin build); None = unregistered.
+    code: Option<String>,
+    /// Barcode (reskin build); None = unregistered.
+    barcode: Option<String>,
+    /// Cost price in yen (reskin build); None = unset.
+    cost_price_yen: Option<i64>,
 }
 
 /// Parses an optional stock figure (W6): blank is None
@@ -621,6 +692,14 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
             "Initial stock",
             &form.initial_stock,
         ),
+        code: optional_text(&mut errors, "code", "Product code", &form.code, 50),
+        barcode: optional_text(&mut errors, "barcode", "Barcode", &form.barcode, 100),
+        cost_price_yen: parse_optional_stock(
+            &mut errors,
+            "cost_price_yen",
+            "Cost price",
+            &form.cost_price_yen,
+        ),
         window: parse_window(
             &mut errors,
             &form.available_from,
@@ -669,6 +748,9 @@ pub async fn create_item(
         window: input.window,
         low_stock_threshold: input.low_stock_threshold,
         initial_stock: input.initial_stock,
+        code: input.code.as_deref(),
+        barcode: input.barcode.as_deref(),
+        cost_price_yen: input.cost_price_yen,
     };
     // One transaction: the item and its initial-stock
     // movement land together or not at all (W6).
@@ -724,6 +806,9 @@ pub async fn update_item(
         window: input.window,
         low_stock_threshold: input.low_stock_threshold,
         initial_stock: None,
+        code: input.code.as_deref(),
+        barcode: input.barcode.as_deref(),
+        cost_price_yen: input.cost_price_yen,
     };
     let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
     let mut conn = pool.acquire().await?;
@@ -733,4 +818,335 @@ pub async fn update_item(
         return Err(crate::services::form_ticket_service::stale_conflict());
     }
     Ok(())
+}
+
+/// Reads one field of a multi-row form submission (the
+/// category registration screen and the item quick
+/// register post indexed fields, `row_3_name` style);
+/// a missing key reads as blank.
+/// A checkbox value as the forms submit it: the boxes
+/// carry value="1" (the house form pattern); "on" (a
+/// bare checkbox) and "true" count as checked too.
+fn bulk_checked(value: &str) -> bool {
+    matches!(value.trim(), "1" | "on" | "true")
+}
+
+fn bulk_field<'a>(fields: &'a HashMap<String, String>, key: &str) -> &'a str {
+    fields.get(key).map(String::as_str).unwrap_or("")
+}
+
+/// What the category bulk save did (reskin build), for
+/// the controller's audit entries: (id, name) per change.
+pub struct CategoryBulkOutcome {
+    /// Newly created categories.
+    pub created: Vec<(i64, String)>,
+    /// Updated categories.
+    pub updated: Vec<(i64, String)>,
+    /// Deleted categories.
+    pub deleted: Vec<(i64, String)>,
+}
+
+/// Saves the whole category registration screen at once
+/// (reskin build, Airレジ shape): every row is validated
+/// before anything is written, then deletions run (each
+/// in the repository's own transaction: items land in
+/// the branch's uncategorised category, subcategories
+/// lift to top level), then updates and inserts land in
+/// one transaction. A row's parent and availability
+/// window are NOT this screen's fields — updates keep
+/// the stored ones; the full edit page owns them.
+pub async fn save_categories_bulk(
+    pool: &PgPool,
+    branch_id: i64,
+    fields: &HashMap<String, String>,
+    staff_id: i64,
+) -> Result<CategoryBulkOutcome, AppError> {
+    let existing = menu_repository::list_categories(pool, branch_id).await?;
+    let by_id: HashMap<i64, &crate::models::menu::MenuCategory> =
+        existing.iter().map(|c| (c.id, c)).collect();
+    let row_count: usize = bulk_field(fields, "row_count").trim().parse().unwrap_or(0);
+    let mut errors: Vec<FieldError> = Vec::new();
+    struct Row {
+        id: Option<i64>,
+        delete: bool,
+        name: String,
+        name_en: Option<String>,
+        short_name: Option<String>,
+        code: Option<String>,
+        color_index: Option<i32>,
+        display_order: i32,
+        is_active: bool,
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    let mut seen_ids: Vec<i64> = Vec::new();
+    for i in 0..row_count {
+        let at = |key: &str| bulk_field(fields, &format!("row_{i}_{key}"));
+        let label = format!("Row {}", i + 1);
+        let id_raw = at("id").trim();
+        let id = if id_raw.is_empty() {
+            None
+        } else {
+            match id_raw.parse::<i64>() {
+                Ok(id) if by_id.contains_key(&id) => {
+                    if seen_ids.contains(&id) {
+                        errors.push(FieldError::new(
+                            "bulk",
+                            &format!("{label}: the same category appears twice."),
+                        ));
+                    }
+                    seen_ids.push(id);
+                    Some(id)
+                }
+                _ => {
+                    errors.push(FieldError::new(
+                        "bulk",
+                        &format!("{label}: unknown category."),
+                    ));
+                    None
+                }
+            }
+        };
+        let delete = bulk_checked(at("delete"));
+        if delete {
+            match id.and_then(|id| by_id.get(&id)) {
+                Some(category) if category.is_system => {
+                    errors.push(FieldError::new(
+                        "bulk",
+                        &format!("{label}: the uncategorised category cannot be deleted."),
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    errors.push(FieldError::new(
+                        "bulk",
+                        &format!("{label}: only an existing category can be deleted."),
+                    ));
+                }
+            }
+            rows.push(Row {
+                id,
+                delete: true,
+                name: String::new(),
+                name_en: None,
+                short_name: None,
+                code: None,
+                color_index: None,
+                display_order: 0,
+                is_active: false,
+            });
+            continue;
+        }
+        let mut row_errors: Vec<FieldError> = Vec::new();
+        let name = required_text(&mut row_errors, "name", "Name", at("name"), MAX_NAME_CHARS);
+        let name_en = optional_text(
+            &mut row_errors,
+            "name_en",
+            "English name",
+            at("name_en"),
+            MAX_NAME_CHARS,
+        );
+        let short_name = optional_text(
+            &mut row_errors,
+            "short_name",
+            "Short name",
+            at("short_name"),
+            50,
+        );
+        let code = optional_text(&mut row_errors, "code", "Category code", at("code"), 50);
+        let color_index = parse_color_index(&mut row_errors, at("color"));
+        let display_order = parse_display_order(&mut row_errors, at("order"));
+        for error in row_errors {
+            errors.push(FieldError::new(
+                "bulk",
+                &format!("{label}: {}", error.message),
+            ));
+        }
+        rows.push(Row {
+            id,
+            delete: false,
+            name,
+            name_en,
+            short_name,
+            code,
+            color_index,
+            display_order,
+            is_active: bulk_checked(at("active")),
+        });
+    }
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    let mut outcome = CategoryBulkOutcome {
+        created: Vec::new(),
+        updated: Vec::new(),
+        deleted: Vec::new(),
+    };
+    let mut tx = pool.begin().await?;
+    for row in rows.iter().filter(|row| row.delete) {
+        let id = row.id.unwrap_or(0);
+        let name = by_id.get(&id).map(|c| c.name.clone()).unwrap_or_default();
+        menu_repository::delete_category(&mut tx, branch_id, id, staff_id).await?;
+        outcome.deleted.push((id, name));
+    }
+    for row in rows.iter().filter(|row| !row.delete) {
+        // The system category's row is display-only on
+        // this screen: a save never renames, reorders or
+        // deactivates it.
+        if row
+            .id
+            .and_then(|id| by_id.get(&id))
+            .is_some_and(|category| category.is_system)
+        {
+            continue;
+        }
+        let (parent_id, window) = match row.id.and_then(|id| by_id.get(&id)) {
+            Some(category) => (category.parent_id, category.window()),
+            None => (None, AvailabilityWindow::default()),
+        };
+        let values = CategoryValues {
+            name: &row.name,
+            name_en: row.name_en.as_deref(),
+            display_order: row.display_order,
+            is_active: row.is_active,
+            parent_id,
+            window,
+            short_name: row.short_name.as_deref(),
+            code: row.code.as_deref(),
+            color_index: row.color_index,
+        };
+        match row.id {
+            Some(id) => {
+                menu_repository::update_category(&mut tx, branch_id, id, &values, staff_id, None)
+                    .await?;
+                outcome.updated.push((id, row.name.clone()));
+            }
+            None => {
+                let id =
+                    menu_repository::insert_category(&mut tx, branch_id, &values, staff_id).await?;
+                outcome.created.push((id, row.name.clone()));
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// What the item quick register created (reskin build).
+pub struct QuickRegisterOutcome {
+    /// The created items: (id, name) per row.
+    pub created: Vec<(i64, String)>,
+}
+
+/// Registers several items at once (reskin build,
+/// Airレジ shape): rows of name / price / tax class /
+/// category, validated together and inserted in one
+/// transaction with the standard defaults (kitchen
+/// printer, active, no window, untracked stock). Detail
+/// (options, windows, stock, codes) is the full editor's
+/// job. Fully blank rows are skipped; no rows at all is
+/// a validation error.
+pub async fn quick_register_items(
+    pool: &PgPool,
+    branch_id: i64,
+    fields: &HashMap<String, String>,
+    staff_id: i64,
+) -> Result<QuickRegisterOutcome, AppError> {
+    let row_count: usize = bulk_field(fields, "qrow_count").trim().parse().unwrap_or(0);
+    let mut errors: Vec<FieldError> = Vec::new();
+    struct Row {
+        category_id: i64,
+        name: String,
+        price_yen: i64,
+        tax_rate: i32,
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    for i in 0..row_count {
+        let at = |key: &str| bulk_field(fields, &format!("q_{key}_{i}"));
+        let (name, price, tax, category) = (at("name"), at("price"), at("tax"), at("category"));
+        if name.trim().is_empty() && price.trim().is_empty() && category.trim().is_empty() {
+            continue;
+        }
+        let label = format!("Row {}", i + 1);
+        let mut row_errors: Vec<FieldError> = Vec::new();
+        let name = required_text(&mut row_errors, "name", "Name", name, MAX_NAME_CHARS);
+        let price_yen = match price.trim().parse::<i64>() {
+            Ok(value) if value >= 0 => value,
+            _ => {
+                row_errors.push(FieldError::new(
+                    "price_yen",
+                    "Price must be a whole number of yen (0 or more).",
+                ));
+                0
+            }
+        };
+        let tax_rate = match tax.trim() {
+            "8" => 8,
+            _ => 10,
+        };
+        let category_id = match category.trim().parse::<i64>() {
+            Ok(id)
+                if menu_repository::find_category_in_branch(pool, branch_id, id)
+                    .await?
+                    .is_some() =>
+            {
+                id
+            }
+            _ => {
+                row_errors.push(FieldError::new(
+                    "category_id",
+                    "Choose an existing category.",
+                ));
+                0
+            }
+        };
+        for error in row_errors {
+            errors.push(FieldError::new(
+                "quick",
+                &format!("{label}: {}", error.message),
+            ));
+        }
+        rows.push(Row {
+            category_id,
+            name,
+            price_yen,
+            tax_rate,
+        });
+    }
+    if rows.is_empty() && errors.is_empty() {
+        errors.push(FieldError::new(
+            "quick",
+            "Enter at least one item to register.",
+        ));
+    }
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    let mut tx = pool.begin().await?;
+    let mut created = Vec::new();
+    for row in &rows {
+        let values = ItemValues {
+            category_id: row.category_id,
+            name: &row.name,
+            name_en: None,
+            description: None,
+            description_en: None,
+            price_yen: row.price_yen,
+            tax_rate: row.tax_rate,
+            printer_target: "kitchen",
+            is_sold_out: false,
+            is_active: true,
+            display_order: 0,
+            highlight: "",
+            window: AvailabilityWindow::default(),
+            low_stock_threshold: None,
+            initial_stock: None,
+            code: None,
+            barcode: None,
+            cost_price_yen: None,
+        };
+        let id = menu_repository::insert_item(&mut tx, branch_id, &values, staff_id).await?;
+        created.push((id, row.name.clone()));
+    }
+    tx.commit().await?;
+    Ok(QuickRegisterOutcome { created })
 }

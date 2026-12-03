@@ -69,13 +69,58 @@ pub struct MenuCategory {
     pub available_start_time: Option<NaiveTime>,
     /// Availability window end time (W5); None = open.
     pub available_end_time: Option<NaiveTime>,
+    /// Short name (reskin build): shown on the register
+    /// and the home menu in place of the full name when
+    /// set; None (or blank) falls back to the full name.
+    pub short_name: Option<String>,
+    /// Optional category code (reskin build): master-data
+    /// identifier, shown on the registration screen.
+    pub code: Option<String>,
+    /// Stored tile colour (reskin build): an index into
+    /// [`CATEGORY_COLORS`]; None keeps the rotation colour
+    /// the register used before the field existed.
+    pub color_index: Option<i32>,
+    /// The branch's seeded "Uncategorised" category
+    /// (reskin build): items of a deleted category land
+    /// here; the row itself cannot be deleted or renamed.
+    pub is_system: bool,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.
     pub updated_at: DateTime<Utc>,
 }
 
+/// The fixed category colour palette (reskin build): the
+/// twelve colours the registration screen's picker offers,
+/// in picker order. The first six are the register's
+/// historical rotation colours, unchanged, so an unstored
+/// (rotation) colour looks exactly as it always has.
+pub const CATEGORY_COLORS: [&str; 12] = [
+    "#0B8BD4", "#E8833A", "#3D9E63", "#7C5CBF", "#D45D5D", "#2A9D8F", "#4C6FFF", "#C2188B",
+    "#7A9A01", "#8D6E63", "#546E7A", "#B58900",
+];
+
 impl MenuCategory {
+    /// The name order-entry and home surfaces show: the
+    /// short name when one is registered, else the full
+    /// name.
+    pub fn display_name(&self) -> &str {
+        match self.short_name.as_deref() {
+            Some(short) if !short.trim().is_empty() => short,
+            _ => &self.name,
+        }
+    }
+
+    /// The palette index this category renders with: the
+    /// stored choice, or the rotation position the caller
+    /// passes (its index among the branch's categories).
+    pub fn effective_color(&self, rotation: usize) -> usize {
+        match self.color_index {
+            Some(index) if (0..12).contains(&index) => index as usize,
+            _ => rotation % CATEGORY_COLORS.len(),
+        }
+    }
+
     /// This category's availability window (W5).
     pub fn window(&self) -> AvailabilityWindow {
         AvailabilityWindow {
@@ -137,6 +182,15 @@ pub struct MenuItem {
     /// Low-stock warning level (W6); None = no warning.
     /// Staff-only: customers never see counts.
     pub low_stock_threshold: Option<i64>,
+    /// Product code (reskin build): optional master-data
+    /// identifier; the staff items search matches it.
+    pub code: Option<String>,
+    /// Barcode (reskin build): optional; the staff items
+    /// search matches it.
+    pub barcode: Option<String>,
+    /// Cost price in whole yen (reskin build): staff-only
+    /// master data (原価); no money path reads it.
+    pub cost_price_yen: Option<i64>,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.

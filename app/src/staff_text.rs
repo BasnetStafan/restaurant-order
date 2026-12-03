@@ -139,6 +139,73 @@ pub struct StaffText {
     pub nav_heading_system: &'static str,
     /// Sidebar: Printers link.
     pub nav_printers: &'static str,
+    /// Sidebar heading: Register (reskin build).
+    pub nav_heading_register: &'static str,
+    /// Sidebar heading: Sales (reskin build).
+    pub nav_heading_sales: &'static str,
+    /// Sidebar heading: Products (reskin build).
+    pub nav_heading_products: &'static str,
+    /// Sidebar heading: Settings (reskin build).
+    pub nav_heading_settings: &'static str,
+    /// Sidebar: the home menu link (reskin build).
+    pub nav_menu_home: &'static str,
+    /// Sidebar: Held receipts link (reskin build).
+    pub nav_held: &'static str,
+    /// Sidebar: Branches link (reskin build).
+    pub nav_branches: &'static str,
+    /// Home menu: search box placeholder (reskin build).
+    pub home_search_placeholder: &'static str,
+    /// Home menu: Add item button (reskin build).
+    pub home_add_item: &'static str,
+    /// Home menu: Add category button (reskin build).
+    pub home_add_category: &'static str,
+    /// Home menu: per-row Edit link (reskin build).
+    pub home_edit: &'static str,
+    /// Home menu: search matched nothing (reskin build).
+    pub home_no_results: &'static str,
+    /// Home menu: stock label (reskin build).
+    pub home_stock_label: &'static str,
+    /// Home menu: sold-out badge (reskin build).
+    pub home_sold_out: &'static str,
+    /// Home menu: inactive badge (reskin build).
+    pub home_inactive: &'static str,
+    /// Home menu: out-of-window badge (reskin build).
+    pub home_unavailable: &'static str,
+    /// Category screen: colour column (reskin build).
+    pub cat_colour: &'static str,
+    /// Category screen: short-name column (reskin build).
+    pub cat_short_name: &'static str,
+    /// Category screen: code column (reskin build).
+    pub cat_code: &'static str,
+    /// Category screen: visible column (reskin build).
+    pub cat_visible: &'static str,
+    /// Category screen: delete column (reskin build).
+    pub cat_delete: &'static str,
+    /// Category screen: save-all button (reskin build).
+    pub cat_save_all: &'static str,
+    /// Category screen: add-row button (reskin build).
+    pub cat_add_row: &'static str,
+    /// Category screen: automatic colour (reskin build).
+    pub cat_auto_colour: &'static str,
+    /// Category screen: saved notice (reskin build).
+    pub cat_saved: &'static str,
+    /// Category screen: delete semantics note (reskin).
+    pub cat_delete_note: &'static str,
+    /// Category screen: full-edit link (reskin build).
+    pub cat_full_edit: &'static str,
+    /// Items: quick-register heading (reskin build).
+    pub menu_item_name: &'static str,
+    pub menu_price: &'static str,
+    pub menu_tax_rate: &'static str,
+    pub item_quick_title: &'static str,
+    /// Items: quick-register submit (reskin build).
+    pub item_quick_submit: &'static str,
+    /// Items: product code label (reskin build).
+    pub item_code: &'static str,
+    /// Items: barcode label (reskin build).
+    pub item_barcode: &'static str,
+    /// Items: cost price label (reskin build).
+    pub item_cost_price: &'static str,
     /// Sidebar foot: branch switcher label.
     pub side_branch_label: &'static str,
     /// Sidebar foot: language switcher aria-label.
@@ -574,6 +641,47 @@ pub fn texts(locale: Locale) -> StaffText {
         nav_active_sessions: p("Active Sessions", "ログインセッション"),
         nav_heading_system: p("System", "システム"),
         nav_printers: p("Printers", "プリンター"),
+        nav_heading_register: p("Register", "レジ"),
+        nav_heading_sales: p("Sales", "売上"),
+        nav_heading_products: p("Products", "商品"),
+        nav_heading_settings: p("Settings", "設定"),
+        nav_menu_home: p("Menu", "メニュー"),
+        nav_held: p("Held Receipts", "一時保存伝票"),
+        nav_branches: p("Branches", "店舗"),
+        home_search_placeholder: p(
+            "Search by name, code or barcode",
+            "商品名・コード・バーコードで検索",
+        ),
+        home_add_item: p("Add item", "商品を追加"),
+        home_add_category: p("Categories", "カテゴリー設定"),
+        home_edit: p("Edit", "編集"),
+        home_no_results: p("No items match your search.", "該当する商品がありません。"),
+        home_stock_label: p("Stock", "在庫"),
+        home_sold_out: p("Sold out", "売り切れ"),
+        home_inactive: p("Inactive", "非表示"),
+        home_unavailable: p("Not available now", "時間外"),
+        cat_colour: p("Colour", "カラー"),
+        cat_short_name: p("Short name", "略称"),
+        cat_code: p("Code", "コード"),
+        cat_visible: p("Visible", "表示"),
+        cat_delete: p("Delete", "削除"),
+        cat_save_all: p("Save all", "すべて保存"),
+        cat_add_row: p("Add a category", "カテゴリーを追加"),
+        cat_auto_colour: p("Auto", "自動"),
+        cat_saved: p("Saved.", "保存しました。"),
+        cat_delete_note: p(
+            "Deleting a category moves its items to Uncategorised — items are never deleted. Subcategories become top-level.",
+            "カテゴリーを削除すると、商品は「未設定」へ移動します（商品は削除されません）。サブカテゴリーはトップレベルになります。",
+        ),
+        cat_full_edit: p("Full edit", "詳細編集"),
+        menu_item_name: p("Item name", "\u{5546}\u{54c1}\u{540d}"),
+        menu_price: p("Price", "\u{4fa1}\u{683c}"),
+        menu_tax_rate: p("Tax rate", "\u{7a0e}\u{7387}"),
+        item_quick_title: p("Quick register", "かんたん登録"),
+        item_quick_submit: p("Register items", "登録する"),
+        item_code: p("Product code", "商品コード"),
+        item_barcode: p("Barcode", "バーコード"),
+        item_cost_price: p("Cost price (¥)", "原価（円）"),
         side_branch_label: p("Branch", "店舗"),
         side_lang_label: p("Language", "言語"),
         side_change_password: p("Change password", "パスワード変更"),

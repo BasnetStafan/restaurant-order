@@ -25,7 +25,7 @@
       </span>
   </label>
   <label>Name search
-    <input type="text" name="q" value="{{ search_value }}" placeholder="Part of the item name (Japanese or English)">
+    <input type="text" name="q" value="{{ search_value }}" placeholder="Name, code or barcode">
   </label>
   <label>Stock
     <select name="stock">
@@ -87,6 +87,33 @@
 </table>
 </div>
 {% endif %}
+{% if quick_saved %}
+<p class="admin-flash" role="status">{{ text.cat_saved }}</p>
+{% endif %}
+<section class="quick-register">
+  <h2 class="admin-h2">{{ text.item_quick_title }}</h2>
+  <form method="post" action="/admin/items/quick-register">
+    <input type="hidden" name="qrow_count" value="{{ quick_rows.len() }}">
+    <div class="table-scroll" tabindex="0">
+    <table class="admin-table quick-table">
+      <thead><tr><th>{{ text.menu_item_name }}</th><th>{{ text.menu_price }}</th><th>{{ text.menu_tax_rate }}</th><th>{{ text.nav_categories }}</th></tr></thead>
+      <tbody>
+      {% for row in quick_rows %}
+        <tr>
+          <td><input type="text" name="q_name_{{ row.index }}" aria-label="{{ text.menu_item_name }}"></td>
+          <td><input type="text" name="q_price_{{ row.index }}" inputmode="numeric" aria-label="{{ text.menu_price }}"></td>
+          <td><select name="q_tax_{{ row.index }}" aria-label="{{ text.menu_tax_rate }}"><option value="10">10%</option><option value="8">8%</option></select></td>
+          <td><select name="q_category_{{ row.index }}" aria-label="{{ text.nav_categories }}">{% for option in row.category_options %}<option value="{{ option.value }}">{{ option.label }}</option>{% endfor %}</select></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">{{ text.item_quick_submit }}</button>
+    </div>
+  </form>
+</section>
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">
   {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}

@@ -21,9 +21,12 @@ use crate::services::catalog_admin::{self, CategoryForm};
 use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
-use crate::views::staff::categories::{CategoryEditTemplate, CategoryListTemplate, CategoryRow};
+use crate::views::staff::categories::{
+    CategoryBulkRow, CategoryEditTemplate, CategoryListTemplate, palette,
+};
+use std::collections::HashMap;
+
 use crate::views::staff::items::SelectOption;
-use crate::views::staff::jst_text;
 use crate::views::staff::{WindowData, WindowFormView};
 
 /// Query of the edit page: the saved flag after a PRG save.
@@ -109,6 +112,9 @@ fn form_template(
     saved: bool,
     name: String,
     name_en: String,
+    short_name: String,
+    code: String,
+    color_index: String,
     display_order: String,
     is_active: bool,
     errors: Vec<FieldError>,
@@ -137,6 +143,10 @@ fn form_template(
         saved,
         name,
         name_en,
+        short_name,
+        code,
+        color_index,
+        palette: palette(),
         display_order,
         is_active,
         errors,
@@ -176,12 +186,26 @@ pub async fn list(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<SavedQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let categories = match menu_repository::list_categories(&pool, branch_id).await {
+    render_bulk(&pool, &session, &staff, query.saved.is_some(), Vec::new()).await
+}
+
+/// Renders the registration screen (reskin build): the
+/// branch's categories in hierarchy sequence, each as an
+/// editable row of the one-save form.
+async fn render_bulk(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    saved: bool,
+    errors: Vec<String>,
+) -> Response {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let categories = match menu_repository::list_categories(pool, branch_id).await {
         Ok(categories) => categories,
         Err(e) => return super::server_error("category list load failed", &e),
     };
@@ -194,8 +218,6 @@ pub async fn list(
             sequenced.push(child.clone());
         }
     }
-    // A child whose parent is missing (cannot happen via
-    // the service) still lists, at the end.
     for orphan in categories
         .iter()
         .filter(|c| c.parent_id.is_some() && !categories.iter().any(|p| Some(p.id) == c.parent_id))
@@ -203,44 +225,101 @@ pub async fn list(
         sequenced.push(orphan.clone());
     }
     let rows = sequenced
-        .into_iter()
-        .map(|category| {
-            let scheduled = !category.window().is_unrestricted();
-            let depth = usize::from(category.parent_id.is_some());
-            CategoryRow {
-                id: category.id,
-                name: category.name,
-                name_en: category.name_en.unwrap_or_else(|| "-".to_string()),
-                display_order: category.display_order,
-                status_label: if category.is_active {
-                    "Active"
-                } else {
-                    "Inactive"
-                }
-                .to_string(),
-                state_class: if category.is_active {
-                    "status-public"
-                } else {
-                    "status-archived"
-                },
-                updated_text: jst_text(category.updated_at),
-                depth,
-                scheduled,
-            }
+        .iter()
+        .enumerate()
+        .map(|(index, category)| CategoryBulkRow {
+            index,
+            id: category.id,
+            name: category.name.clone(),
+            name_en: category.name_en.clone().unwrap_or_default(),
+            short_name: category.short_name.clone().unwrap_or_default(),
+            code: category.code.clone().unwrap_or_default(),
+            color_value: category
+                .color_index
+                .map(|color| color.to_string())
+                .unwrap_or_default(),
+            effective_color: category.effective_color(index),
+            display_order: category.display_order,
+            is_active: category.is_active,
+            depth: usize::from(category.parent_id.is_some()),
+            scheduled: !category.window().is_unrestricted(),
+            is_system: category.is_system,
         })
         .collect();
     render(CategoryListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "categories",
         branch_id,
         branches,
         rows,
+        palette: palette(),
+        saved,
+        errors,
     })
+}
+
+/// The one-save POST of the registration screen (reskin
+/// build): the service validates every row before any
+/// write; a refusal re-renders the screen from the stored
+/// records with the messages listed (nothing was saved).
+pub async fn bulk_save(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match catalog_admin::save_categories_bulk(&pool, branch_id, &form, staff.id).await {
+        Ok(outcome) => {
+            for (id, name) in &outcome.created {
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "menu_category.create",
+                    Some("menu_category"),
+                    Some(*id),
+                    Some(name),
+                )
+                .await;
+            }
+            for (id, name) in &outcome.updated {
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "menu_category.update",
+                    Some("menu_category"),
+                    Some(*id),
+                    Some(name),
+                )
+                .await;
+            }
+            for (id, name) in &outcome.deleted {
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "menu_category.delete",
+                    Some("menu_category"),
+                    Some(*id),
+                    Some(name),
+                )
+                .await;
+            }
+            Redirect::to("/admin/categories?saved=1").into_response()
+        }
+        Err(AppError::Validation(errors)) => {
+            let messages = errors.iter().map(|e| e.message.clone()).collect();
+            render_bulk(&pool, &session, &staff, false, messages).await
+        }
+        Err(e) => super::server_error("category bulk save failed", &e),
+    }
 }
 
 /// The blank create form. New categories start active.
@@ -259,6 +338,9 @@ pub async fn new_page(
         "New Category",
         "/admin/categories".to_string(),
         false,
+        String::new(),
+        String::new(),
+        String::new(),
         String::new(),
         String::new(),
         "0".to_string(),
@@ -308,6 +390,9 @@ pub async fn create(
                 false,
                 form.name.clone(),
                 form.name_en.clone(),
+                form.short_name.clone(),
+                form.code.clone(),
+                form.color_index.clone(),
                 form.display_order.clone(),
                 form.is_active.is_some(),
                 errors,
@@ -362,8 +447,14 @@ pub async fn edit_page(
         "Edit Category",
         format!("/admin/categories/{id}"),
         query.saved.is_some(),
-        category.name,
-        category.name_en.unwrap_or_default(),
+        category.name.clone(),
+        category.name_en.clone().unwrap_or_default(),
+        category.short_name.clone().unwrap_or_default(),
+        category.code.clone().unwrap_or_default(),
+        category
+            .color_index
+            .map(|index| index.to_string())
+            .unwrap_or_default(),
         category.display_order.to_string(),
         category.is_active,
         Vec::new(),
@@ -436,6 +527,9 @@ pub async fn update(
                 false,
                 form.name.clone(),
                 form.name_en.clone(),
+                form.short_name.clone(),
+                form.code.clone(),
+                form.color_index.clone(),
                 form.display_order.clone(),
                 form.is_active.is_some(),
                 errors,

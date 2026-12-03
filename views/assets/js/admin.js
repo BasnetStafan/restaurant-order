@@ -233,11 +233,18 @@ window.addEventListener("pageshow", (event) => {
     }
     const buttons = document.querySelectorAll("[data-nav-toggle]");
     const KEY = "admin-sidebar-collapsed";
+    const shell = document.querySelector(".admin-shell");
     const apply = (collapsed) => {
         sidebar.classList.toggle("is-collapsed", collapsed);
+        if (shell) {
+            shell.classList.toggle("is-nav-hidden", collapsed);
+        }
         buttons.forEach((button) => {
             if (button.classList.contains("admin-nav-open")) {
                 button.hidden = !collapsed;
+            }
+            if (button.classList.contains("admin-burger")) {
+                button.setAttribute("aria-expanded", collapsed ? "false" : "true");
             }
             if (button.classList.contains("admin-nav-toggle")) {
                 button.setAttribute("aria-expanded", collapsed ? "false" : "true");
@@ -912,5 +919,89 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
             .forEach((box) => {
                 box.checked = perms.includes(box.name.slice("perm_".length));
             });
+    });
+})();
+
+
+// Icons-only sidebar (reskin build): the side menu collapses
+// to an icon rail, Basnet's back-office shape. The choice
+// persists per browser, like the open/closed state.
+(() => {
+    const toggle = document.querySelector("[data-icons-toggle]");
+    const shell = document.querySelector(".admin-shell");
+    if (!toggle || !shell) {
+        return;
+    }
+    const KEY = "admin-sidebar-icons";
+    const apply = (icons) => {
+        shell.classList.toggle("is-icons", icons);
+        toggle.setAttribute("aria-pressed", icons ? "true" : "false");
+    };
+    let icons = false;
+    try {
+        icons = window.localStorage.getItem(KEY) === "1";
+    } catch (error) {
+        icons = false;
+    }
+    apply(icons);
+    toggle.addEventListener("click", () => {
+        icons = !icons;
+        try {
+            window.localStorage.setItem(KEY, icons ? "1" : "0");
+        } catch (error) {
+            // Persistence is a nicety; the toggle still works.
+        }
+        apply(icons);
+    });
+})();
+
+// Category registration screen (reskin build): the add-row
+// button clones the last editable category row, clears it,
+// and renumbers its fields so the one-save POST picks the
+// new row up as a create.
+(() => {
+    const button = document.querySelector("[data-cat-add]");
+    if (!button) {
+        return;
+    }
+    const form = button.closest("form");
+    const countInput = form ? form.querySelector("[data-cat-count]") : null;
+    if (!form || !countInput) {
+        return;
+    }
+    button.addEventListener("click", () => {
+        const rows = form.querySelectorAll(".cat-row:not(.cat-row-system)");
+        if (rows.length === 0) {
+            return;
+        }
+        const source = rows[rows.length - 1];
+        const clone = source.cloneNode(true);
+        const next = parseInt(countInput.value, 10) || rows.length;
+        clone.classList.remove("cat-row-child");
+        clone.querySelectorAll("[name]").forEach((field) => {
+            field.name = field.name.replace(/row_\d+_/, "row_" + next + "_");
+            if (field.type === "checkbox") {
+                field.checked = false;
+            } else if (field.tagName === "SELECT") {
+                field.selectedIndex = 0;
+            } else {
+                field.value = "";
+            }
+        });
+        clone.querySelectorAll("input[type=hidden]").forEach((field) => field.remove());
+        const badge = clone.querySelector(".menu-scheduled-badge");
+        if (badge) {
+            badge.remove();
+        }
+        const cells = clone.querySelectorAll("td");
+        if (cells.length > 0) {
+            cells[cells.length - 1].innerHTML = "";
+        }
+        source.parentNode.appendChild(clone);
+        countInput.value = String(next + 1);
+        const nameField = clone.querySelector("input[type=text]");
+        if (nameField) {
+            nameField.focus();
+        }
     });
 })();

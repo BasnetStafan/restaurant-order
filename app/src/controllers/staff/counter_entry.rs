@@ -302,16 +302,26 @@ async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCate
         {
             let rows = rows_for(child, Some(category));
             if !rows.is_empty() {
-                child_blocks.push((format!("{} \u{203a} {}", category.name, child.name), rows));
+                child_blocks.push((
+                    format!(
+                        "{} \u{203a} {}",
+                        category.display_name(),
+                        child.display_name()
+                    ),
+                    rows,
+                ));
             }
         }
         if own.is_empty() && child_blocks.is_empty() {
             continue;
         }
-        let color_index = top_rank % 6;
+        // The stored colour wins (reskin build); the
+        // rotation is only the fallback for categories
+        // that never picked one.
+        let color_index = category.effective_color(top_rank);
         top_rank += 1;
         grouped.push(RegisterCategory {
-            name: category.name.clone(),
+            name: category.display_name().to_string(),
             color_index,
             items: own,
         });

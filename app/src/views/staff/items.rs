@@ -98,6 +98,20 @@ pub struct ItemListTemplate {
     pub rows: Vec<ItemRow>,
     /// The list pager (Batch 5).
     pub pager: crate::pagination::Pager,
+    /// Quick-register rows (reskin build): blank item
+    /// rows rendered under the list, one save for all.
+    pub quick_rows: Vec<QuickRow>,
+    /// Whether the quick register just saved (the PRG
+    /// redirect back to this page says so).
+    pub quick_saved: bool,
+}
+
+/// One blank quick-register row (reskin build).
+pub struct QuickRow {
+    /// Row position (the submitted field names index it).
+    pub index: usize,
+    /// Category options for this row's select.
+    pub category_options: Vec<SelectOption>,
 }
 
 /// The item create/edit form. Same one-struct contract as the
@@ -178,6 +192,12 @@ pub struct ItemEditTemplate {
     pub stale_message: Option<String>,
     /// The availability window section (W5).
     pub window: super::WindowFormView,
+    /// Product code field value (reskin build).
+    pub code_value: String,
+    /// Barcode field value (reskin build).
+    pub barcode_value: String,
+    /// Cost price field value (reskin build), as typed.
+    pub cost_price_value: String,
     /// Low-stock threshold field value (W6), as typed.
     pub stock_threshold_value: String,
     /// Initial-stock field value (W6, create form), as

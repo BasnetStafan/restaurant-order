@@ -895,6 +895,19 @@ pub async fn apply_items(
     staff_id: i64,
 ) -> Result<(), AppError> {
     for row in rows {
+        // Reskin fields: the CSV carries no code /
+        // barcode / cost columns, so an update row
+        // preserves what the item editor stored.
+        let preserved_item_fields: (Option<String>, Option<String>, Option<i64>) = match row.id {
+            Some(id) => sqlx::query_as::<_, (Option<String>, Option<String>, Option<i64>)>(
+                "SELECT code, barcode, cost_price_yen FROM menu_items WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .unwrap_or((None, None, None)),
+            None => (None, None, None),
+        };
         let values = ItemValues {
             category_id: row.category_id,
             name: &row.name,
@@ -921,6 +934,9 @@ pub async fn apply_items(
             // (workbook STOCK section 6). An update row
             // preserves the item's existing threshold;
             // a new row starts without one, untracked.
+            code: preserved_item_fields.0.as_deref(),
+            barcode: preserved_item_fields.1.as_deref(),
+            cost_price_yen: preserved_item_fields.2,
             low_stock_threshold: match row.id {
                 Some(id) => sqlx::query_scalar::<_, Option<i64>>(
                     "SELECT low_stock_threshold FROM menu_items WHERE id = $1",
@@ -959,9 +975,30 @@ pub async fn apply_categories(
             if (pass == 0) != row.parent_id.is_none() {
                 continue;
             }
+            // Reskin fields: preserved on update rows,
+            // blank on creates (the CSV has no columns
+            // for them).
+            let (short_name, code, color_index) = match row.id {
+                Some(id) => {
+                    let stored = sqlx::query_as::<_, (Option<String>, Option<String>, Option<i32>)>(
+                        "SELECT short_name, code, color_index FROM menu_categories WHERE id = $1",
+                    )
+                    .bind(id)
+                    .fetch_optional(&mut *conn)
+                    .await?;
+                    match stored {
+                        Some((short, code, color)) => (short, code, color),
+                        None => (None, None, None),
+                    }
+                }
+                None => (None, None, None),
+            };
             let values = CategoryValues {
                 name: &row.name,
                 name_en: row.name_en.as_deref(),
+                short_name: short_name.as_deref(),
+                code: code.as_deref(),
+                color_index,
                 display_order: row.display_order,
                 is_active: row.is_active,
                 parent_id: row.parent_id,

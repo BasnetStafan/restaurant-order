@@ -47,9 +47,18 @@ pub async fn entry(
     session: Session,
     current: OptionalCurrentStaff,
     Query(query): Query<LoginQuery>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> Response {
     match current.0 {
-        Some(staff) => super::dashboard::dashboard(State(pool), session, CurrentStaff(staff)).await,
+        Some(staff) => {
+            super::dashboard::dashboard(
+                State(pool),
+                session,
+                CurrentStaff(staff),
+                params.get("q").cloned(),
+            )
+            .await
+        }
         None => login_page(session, OptionalCurrentStaff(None), Query(query)).await,
     }
 }

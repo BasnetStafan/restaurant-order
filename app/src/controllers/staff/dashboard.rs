@@ -15,13 +15,14 @@ use crate::models::staff::{
 };
 use crate::pricing::display_price;
 use crate::repositories::dashboard_repository as dash_repo;
+use crate::repositories::menu_repository;
 use crate::repositories::report_repository as repo;
 use crate::repositories::staff_call_repository;
 use crate::services::register_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::dashboard::{
-    AlertRow, AnalyticsTemplate, DashMethodRow, DashboardTemplate, HomeTile, PopularRow, RecentRow,
-    build_chart, duration_text,
+    AlertRow, AnalyticsTemplate, DashMethodRow, DashboardTemplate, HomeMenuItem, HomeMenuSection,
+    HomeTile, PopularRow, RecentRow, build_chart, duration_text,
 };
 
 /// One home tile (see `HomeTile`).
@@ -56,6 +57,7 @@ pub async fn dashboard(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    search: Option<String>,
 ) -> Response {
     let locale = crate::session::staff_locale(&session).await;
     let text = crate::staff_text::texts(locale);
@@ -210,6 +212,126 @@ pub async fn dashboard(
         ));
     }
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    // The home page IS the menu (Basnet, 2026-12-03):
+    // the working branch's categories and items render
+    // as the main content under the slim operations
+    // strip, with the search narrowing server-side.
+    let categories = match menu_repository::list_categories(&pool, branch_id).await {
+        Ok(categories) => categories,
+        Err(e) => return super::server_error("home menu category load failed", &e),
+    };
+    let all_items = match menu_repository::list_all_items(&pool, branch_id).await {
+        Ok(items) => items,
+        Err(e) => return super::server_error("home menu item load failed", &e),
+    };
+    let term = search
+        .as_deref()
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+        .map(str::to_lowercase);
+    let now = crate::models::jst::jst_now();
+    let by_id: std::collections::HashMap<i64, &crate::models::menu::MenuCategory> =
+        categories.iter().map(|c| (c.id, c)).collect();
+    let color_rank: std::collections::HashMap<i64, usize> = categories
+        .iter()
+        .enumerate()
+        .map(|(rank, category)| (category.id, rank))
+        .collect();
+    let build_section = |category: &crate::models::menu::MenuCategory| -> Option<HomeMenuSection> {
+        let parent = category
+            .parent_id
+            .and_then(|parent_id| by_id.get(&parent_id).copied());
+        let items: Vec<HomeMenuItem> = all_items
+            .iter()
+            .filter(|item| item.category_id == category.id)
+            .filter(|item| {
+                let Some(term) = &term else { return true };
+                item.name.to_lowercase().contains(term)
+                    || item
+                        .name_en
+                        .as_deref()
+                        .is_some_and(|name| name.to_lowercase().contains(term))
+                    || item
+                        .code
+                        .as_deref()
+                        .is_some_and(|code| code.to_lowercase().contains(term))
+                    || item
+                        .barcode
+                        .as_deref()
+                        .is_some_and(|barcode| barcode.to_lowercase().contains(term))
+            })
+            .map(|item| {
+                let (badge, badge_class) =
+                    match menu_repository::availability_at(item, category, parent, now) {
+                        menu_repository::Availability::SoldOut => {
+                            (text.home_sold_out.to_string(), "is-out")
+                        }
+                        menu_repository::Availability::Inactive => {
+                            (text.home_inactive.to_string(), "is-off")
+                        }
+                        menu_repository::Availability::OutOfWindow => {
+                            (text.home_unavailable.to_string(), "is-window")
+                        }
+                        menu_repository::Availability::Orderable => (String::new(), ""),
+                    };
+                HomeMenuItem {
+                    id: item.id,
+                    name: item.name.clone(),
+                    price_text: display_price(item.price_yen),
+                    badge,
+                    badge_class,
+                    stock_text: item
+                        .stock_quantity
+                        .map(|quantity| format!("{}: {}", text.home_stock_label, quantity))
+                        .unwrap_or_default(),
+                    low_stock: item.is_low_stock(),
+                    is_inactive: !item.is_active || !category.is_active,
+                }
+            })
+            .collect();
+        if term.is_some() && items.is_empty() {
+            return None;
+        }
+        let heading = category.display_name();
+        Some(HomeMenuSection {
+            id: category.id,
+            full_name: if heading == category.name {
+                String::new()
+            } else {
+                category.name.clone()
+            },
+            heading: heading.to_string(),
+            color: category.effective_color(color_rank.get(&category.id).copied().unwrap_or(0)),
+            depth: usize::from(category.parent_id.is_some()),
+            parent_id: category.parent_id,
+            is_system: category.is_system,
+            items,
+        })
+    };
+    // Hierarchy sequence: each subcategory directly
+    // under its parent (the categories screen's order).
+    let mut sections: Vec<HomeMenuSection> = Vec::new();
+    for parent in categories.iter().filter(|c| c.parent_id.is_none()) {
+        if let Some(section) = build_section(parent) {
+            sections.push(section);
+        }
+        for child in categories.iter().filter(|c| c.parent_id == Some(parent.id)) {
+            if let Some(section) = build_section(child) {
+                sections.push(section);
+            }
+        }
+    }
+    for orphan in categories
+        .iter()
+        .filter(|c| c.parent_id.is_some() && !categories.iter().any(|p| Some(p.id) == c.parent_id))
+    {
+        if let Some(section) = build_section(orphan) {
+            sections.push(section);
+        }
+    }
+    let no_results = term.is_some() && sections.is_empty();
+    let has_menu = !categories.is_empty();
+    let can_menu = access.menu;
     render(DashboardTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
@@ -222,6 +344,11 @@ pub async fn dashboard(
         branches,
         tiles,
         today_text: crate::staff_text::format_today(locale),
+        search_value: search.unwrap_or_default(),
+        sections,
+        has_menu,
+        no_results,
+        can_menu,
     })
 }
 

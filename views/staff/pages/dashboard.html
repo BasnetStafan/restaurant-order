@@ -3,10 +3,10 @@
 {% block content %}
 <h1 class="admin-h1">{{ text.home }}</h1>
 <p class="admin-today">{{ today_text }}</p>
-<nav class="home-grid" aria-label="{{ text.home_label }}">
+<nav class="home-ops" aria-label="{{ text.home_label }}">
   {% for tile in tiles %}
-  <a class="home-tile{% if tile.primary %} home-tile-primary{% endif %}" href="{{ tile.href }}">
-    <span class="home-tile-icon" aria-hidden="true">
+  <a class="home-op{% if tile.primary %} home-op-primary{% endif %}" href="{{ tile.href }}">
+    <span class="home-op-icon" aria-hidden="true">
         {% if tile.icon == "kitchen" %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16a8 8 0 0 1 16 0"/><line x1="2.5" y1="19.5" x2="21.5" y2="19.5"/><line x1="12" y1="8" x2="12" y2="5.5"/><circle cx="12" cy="4.5" r="1.1"/></svg>
         {% else if tile.icon == "service" %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19a2 2 0 0 0 2-2v-4a5 5 0 0 1 10 0v4a2 2 0 0 0 2 2z"/><path d="M3.5 19h17"/><circle cx="12" cy="5.5" r="1.6"/></svg>
         {% else if tile.icon == "tables" %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
@@ -26,9 +26,57 @@
         {% else if tile.icon == "shop" %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>
         {% endif %}
     </span>
-    <span class="home-tile-label">{{ tile.label }}</span>
-    <span class="home-tile-desc">{{ tile.description }}</span>
+    <span class="home-op-label">{{ tile.label }}</span>
   </a>
   {% endfor %}
 </nav>
+
+<section class="home-menu" aria-label="{{ text.nav_menu_home }}">
+  <div class="home-menu-toolbar">
+    <form method="get" action="/admin" class="home-search" role="search">
+      <input type="search" name="q" value="{{ search_value }}" placeholder="{{ text.home_search_placeholder }}" aria-label="{{ text.home_search_placeholder }}">
+      <button type="submit" class="secondary-button">{{ text.shell_nav_search_label }}</button>
+    </form>
+    {% if can_menu %}
+    <div class="home-menu-actions">
+      <a class="primary-button" href="/admin/items/new">{{ text.home_add_item }}</a>
+      <a class="secondary-button" href="/admin/categories">{{ text.home_add_category }}</a>
+      <a class="secondary-button" href="/admin/items">{{ text.nav_items }}</a>
+      <a class="secondary-button" href="/admin/items/bulk">{{ text.menu_bulk_link }}</a>
+      <a class="secondary-button" href="/admin/items/import">{{ text.menu_import_title }}</a>
+      <a class="secondary-button" href="/admin/items/export">{{ text.menu_export_items }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if !has_menu %}
+  <p class="admin-empty">{{ text.home_no_results }}</p>
+  {% else if no_results %}
+  <p class="admin-empty">{{ text.home_no_results }}</p>
+  {% endif %}
+  {% for section in sections %}
+  <section class="home-menu-section{% if section.depth == 1 %} home-menu-sub{% endif %}{% if section.is_system %} home-menu-system{% endif %}">
+    <h2 class="home-menu-heading">
+      <span class="cat-swatch cat-c{{ section.color }}" aria-hidden="true"></span>
+      <span class="home-menu-heading-text">{{ section.heading }}</span>
+      {% if !section.full_name.is_empty() %}<span class="home-menu-fullname">{{ section.full_name }}</span>{% endif %}
+      {% if can_menu %}<a class="home-menu-edit" href="/admin/categories/{{ section.id }}/edit">{{ text.home_edit }}</a>{% endif %}
+    </h2>
+    {% if section.items.is_empty() %}
+    <p class="admin-note home-menu-empty">—</p>
+    {% else %}
+    <ul class="home-menu-grid">
+      {% for item in section.items %}
+      <li class="home-menu-card{% if item.is_inactive %} is-inactive{% endif %}">
+        <span class="home-menu-name">{{ item.name }}</span>
+        <span class="home-menu-price">{{ item.price_text }}</span>
+        {% if !item.badge.is_empty() %}<span class="home-badge {{ item.badge_class }}">{{ item.badge }}</span>{% endif %}
+        {% if !item.stock_text.is_empty() %}<span class="home-menu-stock{% if item.low_stock %} is-low{% endif %}">{{ item.stock_text }}</span>{% endif %}
+        {% if can_menu %}<a class="home-menu-edit" href="/admin/items/{{ item.id }}/edit">{{ text.home_edit }}</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endfor %}
+</section>
 {% endblock %}

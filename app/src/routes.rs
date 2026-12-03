@@ -155,6 +155,10 @@ pub fn create_router(
         )
         .route("/admin/categories/new", get(staff::categories::new_page))
         .route(
+            "/admin/categories/bulk-save",
+            post(staff::categories::bulk_save),
+        )
+        .route(
             "/admin/categories/{id}/edit",
             get(staff::categories::edit_page),
         )
@@ -168,6 +172,10 @@ pub fn create_router(
             get(staff::items::list).post(staff::items::create),
         )
         .route("/admin/items/new", get(staff::items::new_page))
+        .route(
+            "/admin/items/quick-register",
+            post(staff::items::quick_register),
+        )
         .route("/admin/items/bulk", get(staff::menu_bulk::bulk_page))
         .route(
             "/admin/items/bulk/preview",

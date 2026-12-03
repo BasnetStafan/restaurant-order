@@ -134,6 +134,11 @@ pub async fn create_branch(
     // a copy of the default branch's, under its own
     // name.
     branch_repository::seed_profile(pool, id, &input.name, staff_id).await?;
+    // …and its system "Uncategorised" category (reskin
+    // build), the landing place for items whose category
+    // is later deleted.
+    let mut conn = pool.acquire().await?;
+    crate::repositories::menu_repository::ensure_system_category(&mut conn, id, staff_id).await?;
     Ok(id)
 }
 

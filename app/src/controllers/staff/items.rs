@@ -21,7 +21,11 @@ use crate::services::form_ticket_service;
 use crate::services::image_upload::{self, UploadError};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
-use crate::views::staff::items::{ItemEditTemplate, ItemListTemplate, ItemRow, SelectOption};
+use std::collections::HashMap;
+
+use crate::views::staff::items::{
+    ItemEditTemplate, ItemListTemplate, ItemRow, QuickRow, SelectOption,
+};
 
 /// Query of the list page: the category filter.
 #[derive(Deserialize)]
@@ -45,6 +49,9 @@ pub struct ListQuery {
     /// A stock-adjustment refusal to banner (W6),
     /// carried by the adjustment redirect.
     pub error: Option<String>,
+    /// Set after a successful quick register (reskin
+    /// build): the list shows the saved notice.
+    pub quick: Option<String>,
 }
 
 /// Query of the edit page: the saved flag after a PRG save.
@@ -187,6 +194,9 @@ fn form_template(
         form_ticket,
         stale_message,
         window,
+        code_value: form_values.code_value,
+        barcode_value: form_values.barcode_value,
+        cost_price_value: form_values.cost_price_value,
         stock_threshold_value: form_values.stock_threshold_value,
         initial_stock_value: form_values.initial_stock_value,
         stock_current_text: form_values.stock_current_text,
@@ -227,6 +237,12 @@ struct FormValues {
     image_path: Option<String>,
     /// Availability window form values (W5).
     window: crate::views::staff::WindowData,
+    /// Product code field value (reskin build).
+    code_value: String,
+    /// Barcode field value (reskin build).
+    barcode_value: String,
+    /// Cost price field value (reskin build), as typed.
+    cost_price_value: String,
     /// Low-stock threshold field value (W6), as typed.
     stock_threshold_value: String,
     /// Initial-stock field value (W6, create form).
@@ -255,6 +271,9 @@ impl From<&ItemForm> for FormValues {
             is_active: form.is_active.is_some(),
             item_id: None,
             image_path: None,
+            code_value: form.code.clone(),
+            barcode_value: form.barcode.clone(),
+            cost_price_value: form.cost_price_yen.clone(),
             stock_threshold_value: form.low_stock_threshold.clone(),
             initial_stock_value: form.initial_stock.clone(),
             stock_current_text: None,
@@ -394,7 +413,7 @@ pub async fn list(
     let category_colors: std::collections::HashMap<i64, usize> = categories
         .iter()
         .enumerate()
-        .map(|(rank, category)| (category.id, rank % 6))
+        .map(|(rank, category)| (category.id, category.effective_color(rank)))
         .collect();
     let rows = items
         .into_iter()
@@ -462,7 +481,64 @@ pub async fn list(
         search_value: search.unwrap_or_default().to_string(),
         rows,
         pager,
+        quick_rows: (0..3)
+            .map(|index| QuickRow {
+                index,
+                category_options: category_options(&categories, ""),
+            })
+            .collect(),
+        quick_saved: query.quick.is_some(),
     })
+}
+
+/// The quick register's one-save POST (reskin build):
+/// the service validates every row before writing; the
+/// outcome returns to the list — saved notice on success,
+/// the refusal banner on a validation failure (the list's
+/// established error channel).
+pub async fn quick_register(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match catalog_admin::quick_register_items(&pool, branch_id, &form, staff.id).await {
+        Ok(outcome) => {
+            let names = outcome
+                .created
+                .iter()
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "menu_item.quick_register",
+                Some("menu_item"),
+                None,
+                Some(&names),
+            )
+            .await;
+            Redirect::to("/admin/items?quick=1").into_response()
+        }
+        Err(AppError::Validation(errors)) => {
+            let message = errors
+                .iter()
+                .map(|e| e.message.clone())
+                .collect::<Vec<_>>()
+                .join(" ");
+            Redirect::to(&format!(
+                "/admin/items?error={}",
+                super::urlencoding_component(&message)
+            ))
+            .into_response()
+        }
+        Err(e) => super::server_error("quick register failed", &e),
+    }
 }
 
 /// The blank create form. New items start active and on sale,
@@ -499,6 +575,9 @@ pub async fn new_page(
         item_id: None,
         image_path: None,
         window: crate::views::staff::WindowData::default(),
+        code_value: String::new(),
+        barcode_value: String::new(),
+        cost_price_value: String::new(),
         stock_threshold_value: String::new(),
         initial_stock_value: String::new(),
         stock_current_text: None,
@@ -645,6 +724,12 @@ async fn render_edit(
         is_active: item.is_active,
         item_id: Some(id),
         window,
+        code_value: item.code.clone().unwrap_or_default(),
+        barcode_value: item.barcode.clone().unwrap_or_default(),
+        cost_price_value: item
+            .cost_price_yen
+            .map(|cost| cost.to_string())
+            .unwrap_or_default(),
         stock_threshold_value: item
             .low_stock_threshold
             .map(|threshold| threshold.to_string())
