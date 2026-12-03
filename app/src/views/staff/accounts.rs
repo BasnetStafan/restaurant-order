@@ -26,6 +26,24 @@ pub struct StaffRow {
     /// The account's role label ("Custom" when no role
     /// is stored) (W2).
     pub role_label: String,
+    /// Whether the account is active (the list's
+    /// default view hides inactive accounts).
+    pub is_active: bool,
+    /// How many permissions the account holds.
+    pub permissions_count: usize,
+}
+
+/// The staff list's rows region (HTMX build): the
+/// fragment the search and the active-only toggle swap.
+#[derive(Template)]
+#[template(path = "staff/parts/staff_rows.html")]
+pub struct StaffRowsTemplate {
+    /// The rows (after filtering).
+    pub rows: Vec<StaffRow>,
+    /// Whether inactive accounts are shown.
+    pub show_all: bool,
+    /// The toggle link's href (flips `all`).
+    pub all_href: String,
 }
 
 /// One role option on the account form's role picker
@@ -130,6 +148,12 @@ pub struct StaffListTemplate {
     pub branches: Vec<crate::models::branch::BranchOption>,
     /// All accounts, oldest first.
     pub rows: Vec<StaffRow>,
+    /// The name/email search echo.
+    pub search_value: String,
+    /// Whether inactive accounts are shown.
+    pub show_all: bool,
+    /// The toggle link's href (flips `all`).
+    pub all_href: String,
 }
 
 /// The register/edit form. One struct for both, like the

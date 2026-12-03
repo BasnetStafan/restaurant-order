@@ -8,6 +8,7 @@
 <p class="admin-note">A branch is one physical location: its own tables, menu, register and reports. Staff work in one branch at a time and can switch from the sidebar when the shop has more than one active branch.</p>
 {% if saved %}<p class="admin-notice">Branch saved.</p>{% endif %}
 {% if let Some(text) = notice %}<p class="admin-notice">{{ text }}</p>{% endif %}
+<p class="admin-note">{% if show_all %}Showing every branch, including inactive ones. <a href="{{ all_href }}">Show active branches only</a>{% else %}Inactive branches are hidden. <a href="{{ all_href }}">Show all branches</a>{% endif %}</p>
 {% if rows.is_empty() %}
 <p class="admin-empty">No branches yet.</p>
 {% else %}
@@ -19,11 +20,11 @@
   <tbody>
     {% for row in rows %}
     <tr>
-      <td><a href="/admin/branches/{{ row.id }}/edit">{{ row.name }}</a>{% if row.is_current %} <span class="admin-badge">Current</span>{% endif %}</td>
-      <td>{{ row.name_en }}</td>
-      <td class="num">{{ row.display_order }}</td>
-      <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
-      <td>{{ row.updated_text }}</td>
+      <td data-label="Name"><a href="/admin/branches/{{ row.id }}/edit">{{ row.name }}</a>{% if row.is_current %} <span class="admin-badge">Current</span>{% endif %}</td>
+      <td data-label="English name">{{ row.name_en }}</td>
+      <td class="num" data-label="Order">{{ row.display_order }}</td>
+      <td data-label="Status"><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
+      <td data-label="Updated (JST)">{{ row.updated_text }}</td>
       <td><a href="/admin/branches/{{ row.id }}/edit">Edit</a></td>
     </tr>
     {% endfor %}

@@ -276,6 +276,19 @@ pub struct StaffText {
     pub tile_shop_label: &'static str,
     /// Tile: Shop settings description.
     pub tile_shop_desc: &'static str,
+    /// Tile: Options description (Directive #3 parity:
+    /// every sidebar destination is a Home tile).
+    pub tile_options_desc: &'static str,
+    /// Tile: Branches description.
+    pub tile_branches_desc: &'static str,
+    /// Tile: Active Sessions description.
+    pub tile_sessions_desc: &'static str,
+    /// Tile: Notices description.
+    pub tile_notices_desc: &'static str,
+    /// Tile: Pages description.
+    pub tile_pages_desc: &'static str,
+    /// Tile: Audit Log description.
+    pub tile_audit_desc: &'static str,
     /// Login page heading / submit button.
     pub login_title: &'static str,
     /// Login form: email field label.
@@ -396,6 +409,9 @@ pub struct StaffText {
     pub dash_alerts_heading: &'static str,
     /// Alert: failed print jobs.
     pub dash_alert_print_label: &'static str,
+    /// Dashboard alert when NO active account holds the
+    /// register_admin permission (HTMX build, P1).
+    pub dash_alert_no_register_admin_label: &'static str,
     /// Alert: open staff calls.
     pub dash_alert_calls_label: &'static str,
     /// Alert: sessions open over 3 hours.
@@ -566,6 +582,13 @@ pub struct StaffText {
     pub kds_empty: &'static str,
     /// KDS: minutes suffix (W7).
     pub kds_min: &'static str,
+    /// KDS: hours suffix (HTMX build: ages past an hour
+    /// read as h:mm).
+    pub kds_hour: &'static str,
+    /// KDS: leftovers strip heading (HTMX build).
+    pub kds_leftovers: &'static str,
+    /// "+N more older orders" suffix on the leftovers strip.
+    pub kds_leftovers_more: &'static str,
     /// KDS: prep-time label (W7).
     pub kds_prep: &'static str,
     /// KDS: sub-minute duration label (W7).
@@ -621,7 +644,7 @@ pub fn texts(locale: Locale) -> StaffText {
         nav_dashboard: p("Dashboard", "ダッシュボード"),
         nav_audit_log: p("Audit Log", "監査ログ"),
         nav_heading_operations: p("Operations", "業務"),
-        nav_orders: p("Orders", "注文"),
+        nav_orders: p("Orders", "注文ボード"),
         nav_billing: p("Billing", "会計"),
         nav_counter_entry: p("Counter Entry", "注文入力"),
         nav_tables: p("Tables", "テーブル"),
@@ -699,7 +722,7 @@ pub fn texts(locale: Locale) -> StaffText {
             "Enter takeout orders at the counter.",
             "カウンターでテイクアウトの注文を入力します。",
         ),
-        tile_orders_label: p("Orders", "注文"),
+        tile_orders_label: p("Orders", "注文ボード"),
         tile_orders_desc: p(
             "Work the orders board: advance, cancel and refund.",
             "注文ボードで進捗の管理、取消、返金を行います。",
@@ -758,6 +781,30 @@ pub fn texts(locale: Locale) -> StaffText {
         tile_shop_desc: p(
             "Shop profile, hours and tax settings.",
             "店舗情報、営業時間、税の設定を管理します。",
+        ),
+        tile_options_desc: p(
+            "Option groups attached to items.",
+            "商品に付けるオプショングループを管理します。",
+        ),
+        tile_branches_desc: p(
+            "Branches and their settings.",
+            "店舗（ブランチ）とその設定を管理します。",
+        ),
+        tile_sessions_desc: p(
+            "Signed-in staff sessions.",
+            "ログイン中のスタッフセッションを確認します。",
+        ),
+        tile_notices_desc: p(
+            "Notices shown to customers.",
+            "お客様向けのお知らせを管理します。",
+        ),
+        tile_pages_desc: p(
+            "Information pages for customers.",
+            "お客様向けの案内ページを管理します。",
+        ),
+        tile_audit_desc: p(
+            "Every recorded staff action.",
+            "記録されたスタッフの操作を確認します。",
         ),
         login_title: p("Log in", "ログイン"),
         login_email: p("Email", "メールアドレス"),
@@ -828,6 +875,10 @@ pub fn texts(locale: Locale) -> StaffText {
         dash_kind_takeout: p("Takeout", "テイクアウト"),
         dash_alerts_heading: p("Needs attention", "要対応"),
         dash_alert_print_label: p("Failed print jobs", "印刷に失敗したジョブ"),
+        dash_alert_no_register_admin_label: p(
+            "No account can close the register",
+            "レジ締めできるアカウントがありません",
+        ),
         dash_alert_calls_label: p("Open staff calls", "未対応のスタッフコール"),
         dash_alert_long_label: p(
             "Sessions open over 3 hours",
@@ -936,6 +987,12 @@ pub fn texts(locale: Locale) -> StaffText {
         kds_back: p("Back to admin", "管理画面へ戻る"),
         kds_empty: p("No orders", "注文はありません"),
         kds_min: p("min", "分"),
+        kds_hour: p("h", "時間"),
+        kds_leftovers: p(
+            "Leftovers from earlier days — still open",
+            "前日以前の未完了分",
+        ),
+        kds_leftovers_more: p("more older orders", "件の古い注文"),
         kds_prep: p("Prep", "調理時間"),
         kds_under_minute: p("<1 min", "1分未満"),
         svc_title: p("Service", "サービス"),

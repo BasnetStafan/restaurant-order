@@ -1,0 +1,63 @@
+<div class="item-sheet-backdrop">
+  <div class="item-sheet-panel" role="dialog" aria-modal="true" aria-label="{{ name }}">
+    <div class="item-sheet-head">
+      <h2>{{ name }}</h2>
+      <button type="button" class="item-sheet-close" data-sheet-close aria-label="Close">✕</button>
+    </div>
+    <p class="detail-price">{{ price_text }}</p>
+    {% if !description.is_empty() %}<p class="admin-note">{{ description }}</p>{% endif %}
+    {% if let Some(text) = on_slip_text %}<p class="item-sheet-on-slip">{{ text }}</p>{% endif %}
+    {% if let Some(text) = message %}
+    <p class="admin-flash">{{ text }}</p>
+    {% endif %}
+    {% if sold_out %}
+    <p><span class="admin-badge status-archived">Sold out</span></p>
+    <p class="admin-note">This item is sold out and cannot be added — the same rule as the customer's menu.</p>
+    {% else if unavailable %}
+    <p><span class="admin-badge status-archived">{{ text.menu_unavailable_badge }}</span></p>
+    <p class="admin-note">This item is outside its availability window and cannot be added — the same rule as the customer's menu.</p>
+    {% else %}
+    <form method="post" action="/admin/counter-entry/item/{{ item_id }}/add" class="admin-form" data-sheet-form data-base-yen="{{ price_yen }}" hx-post="/admin/counter-entry/item/{{ item_id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+      {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+      {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
+      {% for group in option_groups %}
+      <fieldset class="option-group">
+        <legend>{{ group.name }} <span class="option-marker">{% if group.required %}{{ text.menu_required }}{% else %}{{ text.menu_optional }}{% endif %}</span></legend>
+        {% if !group.hint.is_empty() %}<p class="option-hint">{{ group.hint }}</p>{% endif %}
+        {% if !group.multi && !group.required %}
+        <label class="option-value">
+          <input type="radio" name="opt_{{ group.id }}" value="" data-delta-yen="0"{% if group.none_checked %} checked{% endif %}>
+          {{ text.menu_option_none }}
+        </label>
+        {% endif %}
+        {% for value in group.values %}
+        <label class="option-value">
+          <input type="{% if group.multi %}checkbox{% else %}radio{% endif %}" name="opt_{{ group.id }}" value="{{ value.id }}" data-delta-yen="{{ value.delta_yen }}"{% if value.checked %} checked{% endif %}>
+          {{ value.name }}{% if !value.delta_text.is_empty() %} ({{ value.delta_text }}){% endif %}
+        </label>
+        {% endfor %}
+      </fieldset>
+      {% endfor %}
+      <div class="qty-row">
+        <span class="qty-label">Quantity</span>
+        <div class="qty-stepper">
+          <button type="button" class="qty-step-btn" data-step="-1" aria-label="-">−</button>
+          <input class="qty-input" type="number" name="quantity" value="1" min="1" max="20" inputmode="numeric" aria-label="Quantity">
+          <button type="button" class="qty-step-btn" data-step="1" aria-label="+">+</button>
+        </div>
+      </div>
+      <label>Note
+        <input type="text" name="note" maxlength="200" value="">
+        <span class="admin-field-help">Allergies or requests, as the customer states them.</span>
+      </label>
+      <p class="item-sheet-total"><span>Total</span><strong data-sheet-total>{{ price_text }}</strong></p>
+      <div class="admin-form-actions">
+        <button type="submit" class="primary-button">Add to order</button>
+        <button type="button" class="secondary-button" data-sheet-close>Cancel</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</div>

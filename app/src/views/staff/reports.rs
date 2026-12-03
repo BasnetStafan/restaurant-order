@@ -175,6 +175,14 @@ pub struct ReportsDayTemplate {
     pub average_spend_text: String,
     /// Closing/check rows of the day, newest first.
     pub closing_rows: Vec<ClosingRowView>,
+    /// The report tab hrefs (HTMX build).
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
 }
 
 /// One item-sales row (items view).
@@ -247,6 +255,18 @@ pub struct ReportsItemsTemplate {
     pub total_gross_text: String,
     /// Total net, formatted.
     pub total_net_text: String,
+    /// The sort echo: "best" (gross desc) or "worst".
+    pub sort_value: String,
+    /// The name filter echo.
+    pub search_value: String,
+    /// The report tab hrefs (HTMX build).
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
 }
 
 /// One category-sales row (categories view).
@@ -319,6 +339,18 @@ pub struct ReportsCategoriesTemplate {
     pub total_gross_text: String,
     /// Total net, formatted.
     pub total_net_text: String,
+    /// The sort echo: "best" (gross desc) or "worst".
+    pub sort_value: String,
+    /// The name filter echo.
+    pub search_value: String,
+    /// The report tab hrefs (HTMX build).
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
 }
 
 /// One day row of the range (daily sales) view.
@@ -390,4 +422,155 @@ pub struct ReportsRangeTemplate {
     pub total_refunds_text: String,
     /// Total net, formatted.
     pub total_net_text: String,
+    /// The report tab hrefs (HTMX build).
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
+}
+
+/// The day report's body (HTMX build): tab bar, date
+/// form and every section below the page head.
+#[derive(Template)]
+#[template(path = "staff/parts/report_day_body.html")]
+pub struct ReportsDayBodyTemplate {
+    /// Viewed date, `YYYY-MM-DD`.
+    pub date_value: String,
+    /// Viewed date, long form.
+    pub date_text: String,
+    /// Previous business date.
+    pub prev_date: String,
+    /// Next business date.
+    pub next_date: String,
+    /// Whether the date is closed (Z).
+    pub is_closed: bool,
+    /// Gross sales, formatted.
+    pub gross_text: String,
+    /// Refunds, formatted.
+    pub refunds_text: String,
+    /// Net sales, formatted.
+    pub net_text: String,
+    /// Orders-ledger total, formatted.
+    pub orders_total_text: String,
+    /// Payments-ledger total, formatted.
+    pub payments_total_text: String,
+    /// Discounts given, formatted.
+    pub discounts_text: String,
+    /// Per-method rows.
+    pub method_rows: Vec<MethodRow>,
+    /// Per-rate tax rows.
+    pub tax_rows: Vec<TaxRow>,
+    /// Orders on the date.
+    pub order_count: i64,
+    /// Dine-in orders.
+    pub dine_in_count: i64,
+    /// Takeout orders.
+    pub takeout_count: i64,
+    /// Counter-entered orders.
+    pub counter_entered_count: i64,
+    /// Refunds on the date.
+    pub refund_count: i64,
+    /// Average spend, formatted.
+    pub average_spend_text: String,
+    /// The date's closing records.
+    pub closing_rows: Vec<ClosingRowView>,
+    /// Tab hrefs.
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
+}
+
+/// The items report's body (HTMX build).
+#[derive(Template)]
+#[template(path = "staff/parts/report_items_body.html")]
+pub struct ReportsItemsBodyTemplate {
+    /// Range start, `YYYY-MM-DD`.
+    pub from_value: String,
+    /// Range end, `YYYY-MM-DD`.
+    pub to_value: String,
+    /// Item rows.
+    pub rows: Vec<ItemSalesRowView>,
+    /// Totals across the shown rows.
+    pub total_qty: i64,
+    /// Total gross, formatted.
+    pub total_gross_text: String,
+    /// Total net, formatted.
+    pub total_net_text: String,
+    /// The sort echo.
+    pub sort_value: String,
+    /// The name filter echo.
+    pub search_value: String,
+    /// Tab hrefs.
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
+}
+
+/// The categories report's body (HTMX build).
+#[derive(Template)]
+#[template(path = "staff/parts/report_categories_body.html")]
+pub struct ReportsCategoriesBodyTemplate {
+    /// Range start, `YYYY-MM-DD`.
+    pub from_value: String,
+    /// Range end, `YYYY-MM-DD`.
+    pub to_value: String,
+    /// Category rows.
+    pub rows: Vec<CategorySalesRowView>,
+    /// Totals across the shown rows.
+    pub total_qty: i64,
+    /// Total gross, formatted.
+    pub total_gross_text: String,
+    /// Total net, formatted.
+    pub total_net_text: String,
+    /// The sort echo.
+    pub sort_value: String,
+    /// The name filter echo.
+    pub search_value: String,
+    /// Tab hrefs.
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
+}
+
+/// The daily-list report's body (HTMX build).
+#[derive(Template)]
+#[template(path = "staff/parts/report_range_body.html")]
+pub struct ReportsRangeBodyTemplate {
+    /// Range start, `YYYY-MM-DD`.
+    pub from_value: String,
+    /// Range end, `YYYY-MM-DD`.
+    pub to_value: String,
+    /// Totals across the rows.
+    pub total_orders: i64,
+    /// Total gross, formatted.
+    pub total_gross_text: String,
+    /// Total refunds, formatted.
+    pub total_refunds_text: String,
+    /// Total net, formatted.
+    pub total_net_text: String,
+    /// Day rows.
+    pub rows: Vec<RangeDayRowView>,
+    /// Tab hrefs.
+    pub tab_day_href: String,
+    /// Items tab href.
+    pub tab_items_href: String,
+    /// Categories tab href.
+    pub tab_categories_href: String,
+    /// Daily-list tab href.
+    pub tab_range_href: String,
 }

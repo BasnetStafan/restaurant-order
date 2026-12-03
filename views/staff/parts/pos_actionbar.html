@@ -1,0 +1,16 @@
+    <div class="pos-actionbar" id="pos-actionbar" hx-swap-oob="true">
+      {% if !cart_empty && !session_frozen %}
+      <button type="submit" form="register-discard-form" class="pos-btn pos-btn-delete">Delete slip</button>
+      {% endif %}
+      {% if is_takeout && !cart_empty %}
+      <button type="submit" form="register-hold-form" class="pos-btn pos-btn-hold">Hold</button>
+      {% endif %}
+      {% if let Some(href) = billing_href %}
+      <a class="pos-btn pos-btn-billing" href="{{ href }}">Billing</a>
+      {% endif %}
+      {% if is_takeout || table_id.is_some() %}
+      <button type="submit" form="register-place-form" class="pos-btn pos-btn-primary"{% if cart_empty %} disabled{% endif %}>{% if is_takeout %}Proceed to payment{% else %}Place order{% endif %}</button>
+      {% else %}
+      <button type="button" class="pos-btn pos-btn-primary" disabled>Choose a table first</button>
+      {% endif %}
+    </div>

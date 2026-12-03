@@ -15,3 +15,38 @@ pub struct StaffErrorTemplate {
     /// The explanation line.
     pub message: String,
 }
+
+/// The in-shell permission refusal (HTMX build, P1):
+/// rendered INSIDE the staff layout, naming the
+/// permission and the accounts that hold it, so a
+/// refused operator knows exactly who to ask.
+#[derive(Template)]
+#[template(path = "staff/pages/forbidden_shell.html")]
+pub struct ForbiddenShellTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings (W3).
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member.
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key (empty: nothing highlighted).
+    pub nav: &'static str,
+    /// The working branch (W1).
+    pub branch_id: i64,
+    /// The active branches (W1).
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// Page heading.
+    pub heading: String,
+    /// The explanation line.
+    pub message: String,
+    /// The permission's operator-facing label.
+    pub permission_label: String,
+    /// (display name, email) of active holders.
+    pub holders: Vec<(String, String)>,
+}

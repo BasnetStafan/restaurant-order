@@ -107,21 +107,37 @@ async fn render_registry(
     session: &Session,
     message: Option<String>,
 ) -> Response {
+    match build_registry(pool, staff, session, message, None).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
+}
+
+/// The registry list with the HTMX build's name filter
+/// applied (in memory: the registry is small).
+#[allow(clippy::result_large_err)]
+async fn build_registry(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    message: Option<String>,
+    filter: Option<&str>,
+) -> Result<crate::views::staff::options::OptionRegistryTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let groups = match options_repository::list_groups(pool).await {
         Ok(groups) => groups,
-        Err(e) => return super::server_error("option registry load failed", &e),
+        Err(e) => return Err(super::server_error("option registry load failed", &e)),
     };
     // Attachment counts and value summaries arrive in one
     // query each (D8; was two queries per group).
     let counts: std::collections::HashMap<i64, i64> =
         match options_repository::attachment_counts(pool).await {
             Ok(rows) => rows.into_iter().collect(),
-            Err(e) => return super::server_error("option registry load failed", &e),
+            Err(e) => return Err(super::server_error("option registry load failed", &e)),
         };
     let summaries = match options_repository::all_value_summaries(pool).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("option registry load failed", &e),
+        Err(e) => return Err(super::server_error("option registry load failed", &e)),
     };
     let mut rows = Vec::new();
     for group in groups {
@@ -147,7 +163,15 @@ async fn render_registry(
             name: group.name.clone(),
         });
     }
-    render(OptionRegistryTemplate {
+    let search_value = filter.unwrap_or_default().to_string();
+    if let Some(term) = filter {
+        let needle = term.to_lowercase();
+        rows.retain(|row| {
+            row.name.to_lowercase().contains(&needle)
+                || row.name_en.to_lowercase().contains(&needle)
+        });
+    }
+    Ok(OptionRegistryTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
@@ -159,6 +183,7 @@ async fn render_registry(
         branches,
         rows,
         message,
+        search_value,
     })
 }
 
@@ -186,15 +211,42 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     }
 }
 
+/// Query of the registry list (HTMX build): the name
+/// filter text.
+#[derive(serde::Deserialize)]
+pub struct RegistryQuery {
+    /// Filter text matched against group names.
+    pub q: Option<String>,
+}
+
 pub async fn registry_list(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<RegistryQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    render_registry(&pool, &staff, &session, None).await
+    let filter = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|term| !term.is_empty());
+    match build_registry(&pool, &staff, &session, None, filter).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                let crate::views::staff::options::OptionRegistryTemplate { rows, .. } = template;
+                super::fragment_response(super::fragment(
+                    crate::views::staff::options::OptionsRowsTemplate { rows },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
 }
 
 /// Builds the group editor (shared by new/edit/refusals).

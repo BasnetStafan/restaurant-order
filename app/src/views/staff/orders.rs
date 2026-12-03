@@ -22,6 +22,9 @@ pub struct StaffOrderRowView {
     pub status_class: &'static str,
     /// Formatted total.
     pub total_text: String,
+    /// The order total in yen (the pickup change-due
+    /// readout's collect figure).
+    pub total_yen: i64,
     /// Placement time as JST text.
     pub time_text: String,
     /// The next status this order may advance to, with its
@@ -94,6 +97,13 @@ pub struct StaffOrdersTemplate {
     pub rows: Vec<StaffOrderRowView>,
     /// A page-level error (e.g. an illegal transition).
     pub page_error: Option<String>,
+    /// The payment-alert banner's summary line
+    /// ("N payments need checking — the newest has
+    /// waited …"); empty when there are no alerts.
+    pub alerts_summary: String,
+    /// The board poll URL: this view's filters and
+    /// page, re-requested by the fragment poll.
+    pub board_poll_url: String,
     /// Open payment alerts (M7): captures that could not be
     /// applied, awaiting a staff check + provider refund.
     pub payment_alerts: Vec<PaymentAlertRow>,
@@ -123,9 +133,15 @@ pub struct PaymentAlertRow {
     pub detail: String,
     /// When the alert was raised, as JST text.
     pub time_text: String,
+    /// The problem in floor language (HTMX build,
+    /// audit §3.4): what may have happened, in one line.
+    pub headline: String,
+    /// What to do about it, in floor language.
+    pub guidance: String,
 }
 
 /// One open staff call on the floor screen.
+#[derive(Debug, Clone)]
 pub struct OpenCallView {
     /// Call ID (the resolve form target).
     pub id: i64,
@@ -168,4 +184,38 @@ pub struct FailedPrintRow {
     pub attempts: i32,
     /// Last error message.
     pub last_error: String,
+}
+
+/// The orders board fragment (HTMX build): the alert
+/// banner, the problem sections, the staff calls, the
+/// rows and the pager — everything under the page's
+/// heading and filter form, swapped in place on the
+/// poll and after every board action.
+#[derive(Template)]
+#[template(path = "staff/parts/orders_board.html")]
+pub struct OrdersBoardTemplate {
+    /// A refusal carried into the board.
+    pub page_error: Option<String>,
+    /// Open payment alerts (operator language).
+    pub payment_alerts: Vec<PaymentAlertRow>,
+    /// The alert banner's summary line.
+    pub alerts_summary: String,
+    /// Print jobs that failed.
+    pub failed_print_jobs: Vec<FailedPrintRow>,
+    /// Print jobs queued or claimed.
+    pub inflight_print_jobs: Vec<InFlightPrintRow>,
+    /// Open staff calls.
+    pub open_calls: Vec<OpenCallView>,
+    /// The order rows of this page.
+    pub rows: Vec<StaffOrderRowView>,
+    /// The pager for the filtered list.
+    pub pager: crate::pagination::Pager,
+    /// The kind filter value the row forms carry home.
+    pub kind_value: String,
+    /// The status filter value the row forms carry home.
+    pub status_value: String,
+    /// The table filter value the row forms carry home.
+    pub table_value: String,
+    /// The board poll URL (this view's filters + page).
+    pub board_poll_url: String,
 }

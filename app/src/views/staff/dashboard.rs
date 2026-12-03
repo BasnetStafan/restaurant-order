@@ -124,6 +124,39 @@ pub struct HomeMenuSection {
     pub is_system: bool,
     /// The section's items, in menu order.
     pub items: Vec<HomeMenuItem>,
+    /// Render the grid lazily (HTMX build): the section
+    /// ships as a header and loads its grid on first
+    /// open. The first section and search results are
+    /// never lazy.
+    pub lazy: bool,
+}
+
+/// One home category's item grid (HTMX build): the
+/// fragment a lazy section loads on first open.
+#[derive(Template)]
+#[template(path = "staff/parts/home_grid.html")]
+pub struct HomeGridTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The section whose grid this is.
+    pub section: HomeMenuSection,
+    /// Whether the member may manage the menu.
+    pub can_menu: bool,
+}
+
+/// The home search results (HTMX build): the sections
+/// a search matched, swapped into the results region.
+#[derive(Template)]
+#[template(path = "staff/parts/home_sections.html")]
+pub struct HomeSectionsTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The matched sections.
+    pub sections: Vec<HomeMenuSection>,
+    /// Whether the member may manage the menu.
+    pub can_menu: bool,
+    /// Whether the search matched nothing.
+    pub no_results: bool,
 }
 
 /// One item card of the home menu (reskin build).

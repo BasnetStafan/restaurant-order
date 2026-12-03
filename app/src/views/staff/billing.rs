@@ -21,6 +21,12 @@ pub struct BillingRow {
     /// "Paying at register" when the customer chose the
     /// counter from the bill page, else empty.
     pub register_note: String,
+    /// True when the session is waiting for its bill to
+    /// be settled (bill_requested): the row leads with it.
+    pub bill_requested: bool,
+    /// "waiting 12 min" / "waiting 1 h 05" for a
+    /// bill-requested row (from the row's last update).
+    pub elapsed_text: Option<String>,
 }
 
 /// The billing list: live sessions with a bill.
@@ -54,12 +60,130 @@ pub struct BillingListTemplate {
     pub page_error: Option<String>,
     /// The list pager (Batch 5).
     pub pager: crate::pagination::Pager,
+    /// Whether settled (closed) sessions are shown.
+    pub show_settled: bool,
+    /// The toggle link's href (flips `settled`).
+    pub settled_href: String,
+}
+
+/// The billing list's rows region (HTMX build): the
+/// fragment the settled toggle and the pager swap.
+#[derive(Template)]
+#[template(path = "staff/parts/billing_rows.html")]
+pub struct BillingRowsTemplate {
+    /// The rows.
+    pub rows: Vec<BillingRow>,
+    /// A page-level error carried over a redirect.
+    pub page_error: Option<String>,
+    /// The list pager.
+    pub pager: crate::pagination::Pager,
+    /// Whether settled (closed) sessions are shown.
+    pub show_settled: bool,
+    /// The toggle link's href (flips `settled`).
+    pub settled_href: String,
+}
+
+/// The billing detail's body (HTMX build): everything
+/// below the page head — summary, items, payments,
+/// discount, refunds and the action sections — swapped
+/// as one fragment after a payment or a discount save.
+#[derive(Template)]
+#[template(path = "staff/parts/bill_body.html")]
+pub struct BillingBodyTemplate {
+    /// Table session ID.
+    pub session_id: i64,
+    /// Session status.
+    pub state: String,
+    /// Itemised lines across the session's orders.
+    pub lines: Vec<String>,
+    /// (rate, subtotal, tax) formatted rows.
+    pub tax_rows: Vec<(String, String, String)>,
+    /// Formatted grand total.
+    pub total_text: String,
+    /// (method, amount, status, time, detail) rows.
+    pub payments: Vec<(String, String, String, String, Option<String>)>,
+    /// Formatted total tendered, when any.
+    pub tendered_text: Option<String>,
+    /// Formatted total change, when any.
+    pub change_text: Option<String>,
+    /// Formatted captured total.
+    pub paid_text: String,
+    /// Formatted remaining balance.
+    pub remaining_text: String,
+    /// Remaining balance in yen.
+    pub remaining_yen: i64,
+    /// What the counter would record right now.
+    pub collect_text: String,
+    /// The same, in yen.
+    pub collect_yen: i64,
+    /// Phone-payment-in-flight note, when any.
+    pub pending_text: Option<String>,
+    /// The pay-at-the-register intent line, when set.
+    pub register_text: Option<String>,
+    /// The session's newest receipt job, when one exists.
+    pub receipt_job_id: Option<i64>,
+    /// Whether the member holds register_admin.
+    pub can_refund: bool,
+    /// Whether the session's bill was voided.
+    pub session_voided: bool,
+    /// The refund panel's payment rows.
+    pub refund_payments: Vec<RefundPaymentView>,
+    /// The refund panel's returnable lines.
+    pub refund_lines: Vec<RefundLineView>,
+    /// Refund history rows.
+    pub refunds: Vec<(String, String, String, String)>,
+    /// Whether the member may set discounts now.
+    pub can_discount: bool,
+    /// The current bill discount summary, when set.
+    pub bill_discount_text: Option<String>,
+    /// Current discount kind for the form.
+    pub discount_kind: String,
+    /// Current discount entered value.
+    pub discount_value: String,
+    /// Current discount label.
+    pub discount_label: String,
+}
+
+impl BillingBodyTemplate {
+    /// Builds the body fragment's view from a built
+    /// detail page.
+    pub fn from_detail(t: &BillingDetailTemplate) -> Self {
+        Self {
+            session_id: t.session_id,
+            state: t.state.clone(),
+            lines: t.lines.clone(),
+            tax_rows: t.tax_rows.clone(),
+            total_text: t.total_text.clone(),
+            payments: t.payments.clone(),
+            tendered_text: t.tendered_text.clone(),
+            change_text: t.change_text.clone(),
+            paid_text: t.paid_text.clone(),
+            remaining_text: t.remaining_text.clone(),
+            remaining_yen: t.remaining_yen,
+            collect_text: t.collect_text.clone(),
+            collect_yen: t.collect_yen,
+            pending_text: t.pending_text.clone(),
+            register_text: t.register_text.clone(),
+            receipt_job_id: t.receipt_job_id,
+            can_refund: t.can_refund,
+            session_voided: t.session_voided,
+            refund_payments: t.refund_payments.clone(),
+            refund_lines: t.refund_lines.clone(),
+            refunds: t.refunds.clone(),
+            can_discount: t.can_discount,
+            bill_discount_text: t.bill_discount_text.clone(),
+            discount_kind: t.discount_kind.clone(),
+            discount_value: t.discount_value.clone(),
+            discount_label: t.discount_label.clone(),
+        }
+    }
 }
 
 /// One payment on the billing detail's refund panel:
 /// its refundable remainder, or why it cannot be
 /// refunded (the KOMOJU guard renders disabled with its
 /// reason, design section 2.3).
+#[derive(Debug, Clone)]
 pub struct RefundPaymentView {
     /// Payment ID (the refund form's value).
     pub id: i64,
@@ -77,6 +201,7 @@ pub struct RefundPaymentView {
 
 /// One returnable line on the billing detail's refund
 /// panel.
+#[derive(Debug, Clone)]
 pub struct RefundLineView {
     /// Order line ID (the form field's suffix).
     pub order_item_id: i64,

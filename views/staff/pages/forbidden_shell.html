@@ -1,0 +1,20 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<h1 class="admin-h1">{{ heading }}</h1>
+<p class="admin-note">{{ message }}</p>
+<section class="admin-section" aria-label="Who can do this">
+  <h2 class="admin-h2">Who can do this</h2>
+  <p>This screen needs the <strong>{{ permission_label }}</strong> permission.</p>
+  {% if holders.is_empty() %}
+  <p class="form-error">No active account currently holds this permission. An account holding the settings permission can grant it under Staff Accounts → Edit → Permissions.</p>
+  {% else %}
+  <p>Ask one of these accounts — they hold it:</p>
+  <ul class="holder-list">
+    {% for (name, email) in holders %}
+    <li><strong>{{ name }}</strong> — {{ email }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

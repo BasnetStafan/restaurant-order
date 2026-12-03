@@ -15,6 +15,7 @@ pub struct SelectOption {
 }
 
 /// One row of the item list.
+#[derive(Debug, Clone)]
 pub struct ItemRow {
     /// Item ID (edit link target).
     pub id: i64,
@@ -53,6 +54,39 @@ pub struct ItemRow {
     /// Tracked and at zero (W6): the row shows the
     /// sold-out badge beside the count.
     pub stock_out: bool,
+    /// The item photo's thumbnail URL, when it has one
+    /// (the Photos toggle's cell).
+    pub image_url: Option<String>,
+}
+
+/// The items list's rows region (HTMX build): the
+/// fragment the filter swaps.
+#[derive(Template)]
+#[template(path = "staff/parts/items_rows.html")]
+pub struct ItemsRowsTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The low-stock badge label.
+    pub low_label: String,
+    /// A refusal banner carried over a redirect.
+    pub error: Option<String>,
+    /// The rows.
+    pub rows: Vec<ItemRow>,
+    /// The list pager.
+    pub pager: crate::pagination::Pager,
+}
+
+/// One item row (HTMX build): the fragment the sold-out
+/// toggle and the stock adjust swap in place.
+#[derive(Template)]
+#[template(path = "staff/parts/item_row.html")]
+pub struct ItemRowTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The low-stock badge label.
+    pub low_label: String,
+    /// The row.
+    pub row: ItemRow,
 }
 
 /// The item list page, with its category filter.

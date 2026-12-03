@@ -31,6 +31,33 @@ pub struct ServiceRow {
     pub prep_text: Option<String>,
     /// When the order was placed / served, as JST text.
     pub time_text: String,
+    /// The amount due at pickup, formatted (HTMX
+    /// build, audit §3.6): pickup rows lead with it.
+    pub due_text: String,
+    /// The amount due in yen (the change-due readout's
+    /// collect figure; the server re-validates the
+    /// tendered amount when the pickup is recorded).
+    pub due_yen: i64,
+}
+
+/// The service board fragment (HTMX build): the calls,
+/// pickup, serve and served sections, swapped in place
+/// on the board poll and after every action.
+#[derive(Template)]
+#[template(path = "staff/parts/service_board.html")]
+pub struct ServiceBoardTemplate {
+    /// The resolved staff strings (W3 catalogue).
+    pub text: crate::staff_text::StaffText,
+    /// A refusal from the action just attempted.
+    pub page_error: Option<String>,
+    /// Takeout orders ready for pickup.
+    pub pickups: Vec<ServiceRow>,
+    /// Dine-in orders to serve.
+    pub to_serve: Vec<ServiceRow>,
+    /// The latest dine-in orders served today.
+    pub just_served: Vec<ServiceRow>,
+    /// Unresolved staff calls.
+    pub open_calls: Vec<super::orders::OpenCallView>,
 }
 
 /// The service view page (admin chrome; nav "service").

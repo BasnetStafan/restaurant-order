@@ -1,0 +1,41 @@
+<nav class="report-tabs" aria-label="Sales reports">
+  <a href="{{ tab_day_href }}" hx-get="{{ tab_day_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Day</a>
+  <a href="{{ tab_items_href }}" hx-get="{{ tab_items_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Items</a>
+  <a href="{{ tab_categories_href }}" hx-get="{{ tab_categories_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Categories</a>
+  <a href="{{ tab_range_href }}" class="is-active" aria-current="page" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Daily list</a>
+</nav>
+<p class="admin-note">Net sales per business date. Open a date for its day view.</p>
+<form method="get" action="/admin/reports/range" class="admin-filters" hx-get="/admin/reports/range" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
+  <label>From
+    <input type="date" name="from" value="{{ from_value }}">
+  </label>
+  <label>To
+    <input type="date" name="to" value="{{ to_value }}">
+  </label>
+  <button type="submit" class="secondary-button">Show</button>
+</form>
+{% if rows.is_empty() %}
+<p class="admin-empty">No days in this period.</p>
+{% else %}
+<div class="table-scroll" tabindex="0">
+<table class="admin-table">
+  <thead>
+    <tr><th>Business date</th><th class="num">Orders</th><th class="num">Gross sales</th><th class="num">Refunds</th><th class="num">Net sales</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="/admin/reports?date={{ row.date_value }}" hx-get="/admin/reports?date={{ row.date_value }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ row.date_text }}</a></td>
+      <td class="num">{{ row.order_count }}</td>
+      <td class="num">{{ row.gross_text }}</td>
+      <td class="num">{{ row.refunds_text }}</td>
+      <td class="num">{{ row.net_text }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th>Total</th><th class="num">{{ total_orders }}</th><th class="num">{{ total_gross_text }}</th><th class="num">{{ total_refunds_text }}</th><th class="num">{{ total_net_text }}</th></tr>
+  </tfoot>
+</table>
+</div>
+{% endif %}

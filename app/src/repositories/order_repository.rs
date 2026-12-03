@@ -703,6 +703,38 @@ pub async fn list_status_events_for_orders(
 /// for the live work screens (W7 KDS + service view):
 /// urgent first, then oldest first — waiting time is the
 /// priority on a live board.
+/// Open floor orders created before `before` (the
+/// KDS leftovers strip, HTMX build): the same row
+/// shape as [`list_floor_orders`] without its
+/// calendar-day floor, so an order left open from a
+/// previous day stays visible — in the strip, never
+/// mixed into today's columns.
+pub async fn list_open_orders_before(
+    pool: &PgPool,
+    branch_id: i64,
+    statuses: &[&str],
+    before: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<StaffOrderRow>, AppError> {
+    let rows = sqlx::query_as::<_, StaffOrderRow>(
+        "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, o.payment_method, \
+         dt.label AS table_label, o.status, o.priority, o.total_yen, o.created_at, \
+         o.customer_name, o.entered_by_staff_id, s.display_name AS entered_by_name \
+         FROM orders o \
+         LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
+         LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
+         LEFT JOIN staff s ON s.id = o.entered_by_staff_id \
+         WHERE o.branch_id = $1 AND o.status = ANY($2) \
+           AND o.created_at < $3 \
+         ORDER BY (o.priority = 'urgent') DESC, o.created_at ASC, o.id ASC",
+    )
+    .bind(branch_id)
+    .bind(statuses)
+    .bind(before)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn list_floor_orders(
     pool: &PgPool,
     branch_id: i64,

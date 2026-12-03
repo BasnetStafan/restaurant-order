@@ -1,0 +1,15 @@
+{% if section.items.is_empty() %}
+<p class="admin-note home-menu-empty">—</p>
+{% else %}
+<ul class="home-menu-grid">
+  {% for item in section.items %}
+  <li class="home-menu-card{% if item.is_inactive %} is-inactive{% endif %}">
+    <span class="home-menu-name">{{ item.name }}</span>
+    <span class="home-menu-price">{{ item.price_text }}</span>
+    {% if !item.badge.is_empty() %}<span class="home-badge {{ item.badge_class }}">{{ item.badge }}</span>{% endif %}
+    {% if !item.stock_text.is_empty() %}<span class="home-menu-stock{% if item.low_stock %} is-low{% endif %}">{{ item.stock_text }}</span>{% endif %}
+    {% if can_menu %}<a class="home-menu-edit" href="/admin/items/{{ item.id }}/edit">{{ text.home_edit }}</a>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

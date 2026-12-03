@@ -42,6 +42,9 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
 pub struct BranchListQuery {
     /// Set after a successful save redirect.
     pub saved: Option<String>,
+    /// `all=1` shows inactive branches too (HTMX build:
+    /// active-only is the default view).
+    pub all: Option<String>,
 }
 
 /// The branch list page (GET /admin/branches).
@@ -59,8 +62,10 @@ pub async fn list_page(
         Ok(rows) => rows,
         Err(e) => return super::server_error("branch list load failed", &e),
     };
+    let show_all = query.all.is_some();
     let rows = all
         .iter()
+        .filter(|branch| show_all || branch.is_active)
         .map(|branch| BranchRow {
             id: branch.id,
             name: branch.name.clone(),
@@ -79,6 +84,7 @@ pub async fn list_page(
             .to_string(),
             state_class: if branch.is_active { "is-ok" } else { "is-off" },
             updated_text: jst_text(branch.updated_at),
+            is_active: branch.is_active,
         })
         .collect();
     render(BranchListTemplate {
@@ -94,6 +100,12 @@ pub async fn list_page(
         notice: None,
         saved: query.saved.is_some(),
         rows,
+        show_all,
+        all_href: if show_all {
+            "/admin/branches".to_string()
+        } else {
+            "/admin/branches?all=1".to_string()
+        },
     })
 }
 

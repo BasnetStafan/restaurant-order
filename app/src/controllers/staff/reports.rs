@@ -39,6 +39,12 @@ pub struct RangeQuery {
     pub from: Option<String>,
     /// Range end (`YYYY-MM-DD`).
     pub to: Option<String>,
+    /// Sort order for the items/categories views
+    /// (HTMX build): "worst" flips the default
+    /// gross-descending "best" order.
+    pub sort: Option<String>,
+    /// Name filter for the items/categories views.
+    pub q: Option<String>,
 }
 
 /// Parses a `YYYY-MM-DD` query value; anything unparseable is
@@ -112,42 +118,171 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     }
 }
 
+/// The name filter + best/worst sort for the sales
+/// views (HTMX build): rows arrive gross-descending
+/// ("best"); "worst" flips them; `q` narrows by name.
+/// Totals are computed over the rows this returns.
+fn filter_sort_sales<T: SalesRow>(
+    mut rows: Vec<T>,
+    query: &RangeQuery,
+) -> (Vec<T>, String, String) {
+    let search_value = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+        .unwrap_or_default()
+        .to_string();
+    if !search_value.is_empty() {
+        let needle = search_value.to_lowercase();
+        rows.retain(|row| row.sales_name().to_lowercase().contains(&needle));
+    }
+    let sort_value = if query.sort.as_deref() == Some("worst") {
+        rows.sort_by_key(|row| row.sales_gross_yen());
+        "worst".to_string()
+    } else {
+        rows.sort_by_key(|row| std::cmp::Reverse(row.sales_gross_yen()));
+        "best".to_string()
+    };
+    (rows, sort_value, search_value)
+}
+
+/// The two sales-row shapes' shared filter/sort surface.
+trait SalesRow {
+    /// The row's display name.
+    fn sales_name(&self) -> &str;
+    /// The row's gross sales in yen.
+    fn sales_gross_yen(&self) -> i64;
+}
+
+impl SalesRow for crate::repositories::report_repository::ItemSalesRow {
+    fn sales_name(&self) -> &str {
+        &self.name
+    }
+    fn sales_gross_yen(&self) -> i64 {
+        self.gross_yen
+    }
+}
+
+impl SalesRow for crate::repositories::report_repository::CategorySalesRow {
+    fn sales_name(&self) -> &str {
+        &self.category_name
+    }
+    fn sales_gross_yen(&self) -> i64 {
+        self.gross_yen
+    }
+}
+
 pub async fn day(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<DayQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match build_day(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                let crate::views::staff::reports::ReportsDayTemplate {
+                    date_value,
+                    date_text,
+                    prev_date,
+                    next_date,
+                    is_closed,
+                    gross_text,
+                    refunds_text,
+                    net_text,
+                    orders_total_text,
+                    payments_total_text,
+                    discounts_text,
+                    method_rows,
+                    tax_rows,
+                    order_count,
+                    dine_in_count,
+                    takeout_count,
+                    counter_entered_count,
+                    refund_count,
+                    average_spend_text,
+                    closing_rows,
+                    tab_day_href,
+                    tab_items_href,
+                    tab_categories_href,
+                    tab_range_href,
+                    ..
+                } = template;
+                super::fragment_response(super::fragment(
+                    crate::views::staff::reports::ReportsDayBodyTemplate {
+                        date_value,
+                        date_text,
+                        prev_date,
+                        next_date,
+                        is_closed,
+                        gross_text,
+                        refunds_text,
+                        net_text,
+                        orders_total_text,
+                        payments_total_text,
+                        discounts_text,
+                        method_rows,
+                        tax_rows,
+                        order_count,
+                        dine_in_count,
+                        takeout_count,
+                        counter_entered_count,
+                        refund_count,
+                        average_spend_text,
+                        closing_rows,
+                        tab_day_href,
+                        tab_items_href,
+                        tab_categories_href,
+                        tab_range_href,
+                    },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+async fn build_day(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &DayQuery,
+) -> Result<crate::views::staff::reports::ReportsDayTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let date = match parse_date(query.date.as_deref()) {
         Some(date) => date,
-        None => match repo::current_business_date(&pool, branch_id).await {
+        None => match repo::current_business_date(pool, branch_id).await {
             Ok(date) => date,
-            Err(e) => return super::server_error("report business date failed", &e),
+            Err(e) => return Err(super::server_error("report business date failed", &e)),
         },
     };
-    let orders = match repo::day_order_totals(&pool, branch_id, date).await {
+    let orders = match repo::day_order_totals(pool, branch_id, date).await {
         Ok(totals) => totals,
-        Err(e) => return super::server_error("report order totals failed", &e),
+        Err(e) => return Err(super::server_error("report order totals failed", &e)),
     };
-    let methods = match repo::day_payments_by_method(&pool, branch_id, date).await {
+    let methods = match repo::day_payments_by_method(pool, branch_id, date).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("report payment totals failed", &e),
+        Err(e) => return Err(super::server_error("report payment totals failed", &e)),
     };
-    let refunds = match repo::day_refund_totals(&pool, branch_id, date).await {
+    let refunds = match repo::day_refund_totals(pool, branch_id, date).await {
         Ok(totals) => totals,
-        Err(e) => return super::server_error("report refund totals failed", &e),
+        Err(e) => return Err(super::server_error("report refund totals failed", &e)),
     };
-    let tax_bases = match repo::day_tax_bases(&pool, branch_id, date).await {
+    let tax_bases = match repo::day_tax_bases(pool, branch_id, date).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("report tax bases failed", &e),
+        Err(e) => return Err(super::server_error("report tax bases failed", &e)),
     };
-    let closings = match repo::closings_for_date(&pool, branch_id, date).await {
+    let closings = match repo::closings_for_date(pool, branch_id, date).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("report closings failed", &e),
+        Err(e) => return Err(super::server_error("report closings failed", &e)),
     };
 
     // A closed date's headline figures are the closing row's
@@ -179,13 +314,13 @@ pub async fn day(
         0
     };
 
-    render(ReportsDayTemplate {
+    Ok(ReportsDayTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "reports",
         branch_id,
         branches,
@@ -217,6 +352,10 @@ pub async fn day(
         refund_count: refunds.refund_count,
         average_spend_text: display_price(average_spend),
         closing_rows: closings.iter().map(ClosingRowView::from_closing).collect(),
+        tab_day_href: format!("/admin/reports?date={}", date.format("%Y-%m-%d")),
+        tab_items_href: format!("/admin/reports/items?date={}", date.format("%Y-%m-%d")),
+        tab_categories_href: format!("/admin/reports/categories?date={}", date.format("%Y-%m-%d")),
+        tab_range_href: "/admin/reports/range".to_string(),
     })
 }
 
@@ -226,27 +365,78 @@ pub async fn items(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<RangeQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let (from, to) = match resolve_range(&pool, branch_id, &query, 0).await {
+    match build_items(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                let crate::views::staff::reports::ReportsItemsTemplate {
+                    from_value,
+                    to_value,
+                    rows,
+                    total_qty,
+                    total_gross_text,
+                    total_net_text,
+                    sort_value,
+                    search_value,
+                    tab_day_href,
+                    tab_items_href,
+                    tab_categories_href,
+                    tab_range_href,
+                    ..
+                } = template;
+                super::fragment_response(super::fragment(
+                    crate::views::staff::reports::ReportsItemsBodyTemplate {
+                        from_value,
+                        to_value,
+                        rows,
+                        total_qty,
+                        total_gross_text,
+                        total_net_text,
+                        sort_value,
+                        search_value,
+                        tab_day_href,
+                        tab_items_href,
+                        tab_categories_href,
+                        tab_range_href,
+                    },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+async fn build_items(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &RangeQuery,
+) -> Result<crate::views::staff::reports::ReportsItemsTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let (from, to) = match resolve_range(pool, branch_id, query, 0).await {
         Ok(range) => range,
-        Err(response) => return response,
+        Err(response) => return Err(response),
     };
-    let rows = match repo::item_sales(&pool, branch_id, from, to).await {
+    let rows = match repo::item_sales(pool, branch_id, from, to).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("report item sales failed", &e),
+        Err(e) => return Err(super::server_error("report item sales failed", &e)),
     };
-    render(ReportsItemsTemplate {
+    let (rows, sort_value, search_value) = filter_sort_sales(rows, query);
+    Ok(ReportsItemsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "reports",
         branch_id,
         branches,
@@ -256,6 +446,24 @@ pub async fn items(
         total_gross_text: display_price(rows.iter().map(|row| row.gross_yen).sum()),
         total_net_text: display_price(rows.iter().map(|row| row.net_yen).sum()),
         rows: rows.iter().map(ItemSalesRowView::from_row).collect(),
+        sort_value,
+        search_value,
+        tab_day_href: format!("/admin/reports?date={}", from.format("%Y-%m-%d")),
+        tab_items_href: format!(
+            "/admin/reports/items?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
+        tab_categories_href: format!(
+            "/admin/reports/categories?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
+        tab_range_href: format!(
+            "/admin/reports/range?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
     })
 }
 
@@ -265,27 +473,78 @@ pub async fn categories(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<RangeQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let (from, to) = match resolve_range(&pool, branch_id, &query, 0).await {
+    match build_categories(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                let crate::views::staff::reports::ReportsCategoriesTemplate {
+                    from_value,
+                    to_value,
+                    rows,
+                    total_qty,
+                    total_gross_text,
+                    total_net_text,
+                    sort_value,
+                    search_value,
+                    tab_day_href,
+                    tab_items_href,
+                    tab_categories_href,
+                    tab_range_href,
+                    ..
+                } = template;
+                super::fragment_response(super::fragment(
+                    crate::views::staff::reports::ReportsCategoriesBodyTemplate {
+                        from_value,
+                        to_value,
+                        rows,
+                        total_qty,
+                        total_gross_text,
+                        total_net_text,
+                        sort_value,
+                        search_value,
+                        tab_day_href,
+                        tab_items_href,
+                        tab_categories_href,
+                        tab_range_href,
+                    },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+async fn build_categories(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &RangeQuery,
+) -> Result<crate::views::staff::reports::ReportsCategoriesTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let (from, to) = match resolve_range(pool, branch_id, query, 0).await {
         Ok(range) => range,
-        Err(response) => return response,
+        Err(response) => return Err(response),
     };
-    let rows = match repo::category_sales(&pool, branch_id, from, to).await {
+    let rows = match repo::category_sales(pool, branch_id, from, to).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("report category sales failed", &e),
+        Err(e) => return Err(super::server_error("report category sales failed", &e)),
     };
-    render(ReportsCategoriesTemplate {
+    let (rows, sort_value, search_value) = filter_sort_sales(rows, query);
+    Ok(ReportsCategoriesTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "reports",
         branch_id,
         branches,
@@ -295,6 +554,24 @@ pub async fn categories(
         total_gross_text: display_price(rows.iter().map(|row| row.gross_yen).sum()),
         total_net_text: display_price(rows.iter().map(|row| row.net_yen).sum()),
         rows: rows.iter().map(CategorySalesRowView::from_row).collect(),
+        sort_value,
+        search_value,
+        tab_day_href: format!("/admin/reports?date={}", from.format("%Y-%m-%d")),
+        tab_items_href: format!(
+            "/admin/reports/items?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
+        tab_categories_href: format!(
+            "/admin/reports/categories?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
+        tab_range_href: format!(
+            "/admin/reports/range?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
     })
 }
 
@@ -305,27 +582,75 @@ pub async fn range(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<RangeQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let (from, to) = match resolve_range(&pool, branch_id, &query, 7).await {
+    match build_range(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                let crate::views::staff::reports::ReportsRangeTemplate {
+                    from_value,
+                    to_value,
+                    total_orders,
+                    total_gross_text,
+                    total_refunds_text,
+                    total_net_text,
+                    rows,
+                    tab_day_href,
+                    tab_items_href,
+                    tab_categories_href,
+                    tab_range_href,
+                    ..
+                } = template;
+                super::fragment_response(super::fragment(
+                    crate::views::staff::reports::ReportsRangeBodyTemplate {
+                        from_value,
+                        to_value,
+                        total_orders,
+                        total_gross_text,
+                        total_refunds_text,
+                        total_net_text,
+                        rows,
+                        tab_day_href,
+                        tab_items_href,
+                        tab_categories_href,
+                        tab_range_href,
+                    },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+async fn build_range(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &RangeQuery,
+) -> Result<crate::views::staff::reports::ReportsRangeTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let (from, to) = match resolve_range(pool, branch_id, query, 7).await {
         Ok(range) => range,
-        Err(response) => return response,
+        Err(response) => return Err(response),
     };
-    let rows = match repo::range_days(&pool, branch_id, from, to).await {
+    let rows = match repo::range_days(pool, branch_id, from, to).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("report range failed", &e),
+        Err(e) => return Err(super::server_error("report range failed", &e)),
     };
-    render(ReportsRangeTemplate {
+    Ok(ReportsRangeTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "reports",
         branch_id,
         branches,
@@ -336,5 +661,21 @@ pub async fn range(
         total_refunds_text: display_price(rows.iter().map(|row| row.refunds_yen).sum()),
         total_net_text: display_price(rows.iter().map(|row| row.net_yen).sum()),
         rows: rows.iter().map(RangeDayRowView::from_row).collect(),
+        tab_day_href: format!("/admin/reports?date={}", from.format("%Y-%m-%d")),
+        tab_items_href: format!(
+            "/admin/reports/items?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
+        tab_categories_href: format!(
+            "/admin/reports/categories?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
+        tab_range_href: format!(
+            "/admin/reports/range?from={}&to={}",
+            from.format("%Y-%m-%d"),
+            to.format("%Y-%m-%d")
+        ),
     })
 }

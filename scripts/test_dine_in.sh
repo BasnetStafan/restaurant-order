@@ -270,14 +270,14 @@ if [ "$LOC" = "$WANT" ] && [ "$(db1 "SELECT is_active FROM dining_tables WHERE i
 else ng "DI-26 row action return (loc=$LOC)"; fi
 spost $JA "/admin/tables/$TID/active" "/admin/tables" --data-urlencode "active=true" >/dev/null
 
-echo "== DI-27: the orders board auto-refresh hook (RP-09)"
+echo "== DI-27: the orders board fragment poll (HTMX build; was RP-09)"
 curl -s -b $JA $BASE/admin/orders -o /tmp/t1_di_board.html
-grep -q 'data-board-refresh="30"' /tmp/t1_di_board.html \
-  && ok "DI-27 the board opts into the 30s auto-refresh" || ng "DI-27 board refresh marker"
+grep -q 'hx-trigger="every 30s"' /tmp/t1_di_board.html && grep -q 'data-poll' /tmp/t1_di_board.html && grep -q 'id="board"' /tmp/t1_di_board.html \
+  && ok "DI-27 the board polls its fragment every 30s" || ng "DI-27 board poll marker"
 curl -s "$BASE/assets/js/admin.js" -o /tmp/t1_di_adminjs.txt
-if grep -q 'data-board-refresh' /tmp/t1_di_adminjs.txt && grep -q 'document.hidden' /tmp/t1_di_adminjs.txt && grep -q 'data-submitting' /tmp/t1_di_adminjs.txt && grep -q 'activeElement' /tmp/t1_di_adminjs.txt; then
-  ok "DI-27 the refresh defers while hidden, submitting, or editing"
-else ng "DI-27 refresh defer conditions"; fi
+if grep -q 'htmx:beforeRequest' /tmp/t1_di_adminjs.txt && grep -q 'data-poll' /tmp/t1_di_adminjs.txt && grep -q 'document.hidden' /tmp/t1_di_adminjs.txt && grep -q 'activeElement' /tmp/t1_di_adminjs.txt; then
+  ok "DI-27 the poll defers while hidden or while the operator is editing the board"
+else ng "DI-27 poll defer conditions"; fi
 
 echo "== DI-28..DI-32: batch 3a customer fixes (C-05, C-10, C-11, C-07)"
 # A fresh table and phone for these checks: DI-25's

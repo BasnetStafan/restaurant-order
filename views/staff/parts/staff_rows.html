@@ -1,0 +1,31 @@
+<p class="billing-settled-toggle">
+  {% if show_all %}
+  <a href="{{ all_href }}" hx-get="{{ all_href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">Hide inactive accounts</a>
+  {% else %}
+  <a href="{{ all_href }}" hx-get="{{ all_href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">Show inactive accounts</a>
+  {% endif %}
+</p>
+{% if rows.is_empty() %}
+<p class="admin-empty">No staff accounts match.</p>
+{% else %}
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table sp-stack">
+  <thead>
+    <tr><th>Name</th><th>Email</th><th>Status</th><th>Role</th><th>Permissions</th><th>Last login (JST)</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-label="Name"><a href="/admin/staff/{{ row.id }}/edit">{{ row.display_name }}</a>{% if row.is_self %} (you){% endif %}</td>
+      <td data-label="Email">{{ row.email }}</td>
+      <td data-label="Status"><span class="admin-badge {{ row.state_class }}">{{ row.state_label }}</span></td>
+      <td data-label="Role">{{ row.role_label }}</td>
+      <td data-label="Permissions">{{ row.permissions_count }} — {{ row.permissions_label }}</td>
+      <td data-label="Last login (JST)">{{ row.last_login_text }}</td>
+      <td><a href="/admin/staff/{{ row.id }}/edit">Edit</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

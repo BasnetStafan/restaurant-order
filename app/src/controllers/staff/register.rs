@@ -31,17 +31,25 @@ use crate::views::staff::register::{
 
 /// The register gate: the signed-in staff member must
 /// currently hold the register_admin permission.
-async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
-    match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_REGISTER_ADMIN)
+async fn gate(pool: &PgPool, session: &Session, staff: &StaffIdentity) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(pool, staff.id, PERMISSION_REGISTER_ADMIN)
         .await
     {
         Ok(true) => None,
-        Ok(false) => Some(super::forbidden(
-            "Register administration is not permitted",
-            "Your staff account does not hold the register closing, cash & refunds \
-             permission. It can be granted on your account page \
-             (Staff Accounts → Edit → Permissions).",
-        )),
+        Ok(false) => Some(
+            super::forbidden_in_shell(
+                pool,
+                session,
+                staff,
+                PERMISSION_REGISTER_ADMIN,
+                "register closing, cash & refunds",
+                "Register administration is not permitted",
+                "Your staff account does not hold the register closing, cash & refunds \
+                 permission. It can be granted on your account page \
+                 (Staff Accounts → Edit → Permissions).",
+            )
+            .await,
+        ),
         Err(e) => Some(super::server_error("permission check failed", &e)),
     }
 }
@@ -105,42 +113,64 @@ pub async fn cash_page(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<RegisterQuery>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let (date, _) = match register_service::current_business_date(&pool, branch_id).await {
+    match build_cash(&pool, &session, &staff, query.notice).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                super::fragment_response(cash_fragments(&template, None, false))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// The cash page builder (the full page and the HX
+/// fragment answers share it).
+#[allow(clippy::result_large_err)]
+async fn build_cash(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    notice: Option<String>,
+) -> Result<RegisterCashTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let (date, _) = match register_service::current_business_date(pool, branch_id).await {
         Ok(pair) => pair,
-        Err(e) => return super::server_error("business date load failed", &e),
+        Err(e) => return Err(super::server_error("business date load failed", &e)),
     };
-    let summary = match register_service::daily_summary(&pool, branch_id, date).await {
+    let summary = match register_service::daily_summary(pool, branch_id, date).await {
         Ok(summary) => summary,
-        Err(e) => return super::server_error("register summary load failed", &e),
+        Err(e) => return Err(super::server_error("register summary load failed", &e)),
     };
-    let movements = match register_repository::list_movements(&pool, branch_id, date).await {
+    let movements = match register_repository::list_movements(pool, branch_id, date).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("movement list load failed", &e),
+        Err(e) => return Err(super::server_error("movement list load failed", &e)),
     };
-    let is_closed = match register_repository::exists_close(&pool, branch_id, date).await {
+    let is_closed = match register_repository::exists_close(pool, branch_id, date).await {
         Ok(closed) => closed,
-        Err(e) => return super::server_error("close check failed", &e),
+        Err(e) => return Err(super::server_error("close check failed", &e)),
     };
-    let (asset_version, staff_name, can_counter_entry, can_settings) = layout(&staff);
-    render(RegisterCashTemplate {
-        text: crate::session::staff_text(&session).await,
+    let (asset_version, staff_name, can_counter_entry, can_settings) = layout(staff);
+    Ok(RegisterCashTemplate {
+        text: crate::session::staff_text(session).await,
         asset_version,
         staff_name,
         can_counter_entry,
         can_settings,
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "register_cash",
         branch_id,
         branches,
         business_date_text: date.format("%Y/%m/%d").to_string(),
         is_closed,
-        notice: query.notice,
+        notice,
         float_text: if summary.float_set {
             display_price(summary.float_yen)
         } else {
@@ -178,6 +208,68 @@ pub async fn cash_page(
     })
 }
 
+/// The HX fragment body for the cash page: the movements
+/// list (the swap target), the figures out-of-band, and
+/// an optional flash line out-of-band.
+fn cash_fragments(
+    template: &RegisterCashTemplate,
+    flash: Option<String>,
+    is_error: bool,
+) -> String {
+    use crate::views::staff::register::{CashFiguresTemplate, CashMovementsTemplate};
+    let mut html = super::fragment(CashMovementsTemplate {
+        movements: template.movements.clone(),
+    });
+    html.push_str(&super::fragment(CashFiguresTemplate {
+        float_text: template.float_text.clone(),
+        cash_sales_text: template.cash_sales_text.clone(),
+        cash_in_text: template.cash_in_text.clone(),
+        cash_out_text: template.cash_out_text.clone(),
+        cash_refunds_text: template.cash_refunds_text.clone(),
+        expected_text: template.expected_text.clone(),
+    }));
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
+            if is_error {
+                "form-error"
+            } else {
+                "admin-flash"
+            },
+            super::escape_html_text(&message)
+        ));
+    }
+    html
+}
+
+/// The HX answer for a cash mutation: rebuild the page
+/// and answer with its fragments, carrying the outcome's
+/// own wording as the flash.
+async fn cash_outcome(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    result: Result<i64, AppError>,
+    success: &str,
+) -> Response {
+    let (flash, is_error) = match &result {
+        Ok(_) => (success.to_string(), false),
+        Err(AppError::Validation(errors)) => (
+            errors
+                .first()
+                .map(|e| e.message.clone())
+                .unwrap_or_else(|| "The input was refused.".to_string()),
+            true,
+        ),
+        Err(AppError::Conflict(message)) => (message.clone(), true),
+        Err(e) => return super::server_error("register action failed", e),
+    };
+    match build_cash(pool, session, staff, None).await {
+        Ok(template) => super::fragment_response(cash_fragments(&template, Some(flash), is_error)),
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
 /// The float form.
 #[derive(Debug, Deserialize)]
 pub struct FloatForm {
@@ -199,9 +291,10 @@ pub async fn cash_float(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<FloatForm>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -209,7 +302,11 @@ pub async fn cash_float(
         Ok(amount) => register_service::set_float(&pool, branch_id, staff.id, amount).await,
         Err(message) => Err(AppError::Conflict(message)),
     };
-    outcome("/admin/register/cash", result, "Float saved.")
+    if super::is_hx(&headers) {
+        cash_outcome(&pool, &session, &staff, result, "Float saved.").await
+    } else {
+        outcome("/admin/register/cash", result, "Float saved.")
+    }
 }
 
 /// POST /admin/register/cash/in — record a cash-in.
@@ -217,9 +314,10 @@ pub async fn cash_in(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<MovementForm>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -229,7 +327,11 @@ pub async fn cash_in(
         }
         Err(message) => Err(AppError::Conflict(message)),
     };
-    outcome("/admin/register/cash", result, "Cash in recorded.")
+    if super::is_hx(&headers) {
+        cash_outcome(&pool, &session, &staff, result, "Cash in recorded.").await
+    } else {
+        outcome("/admin/register/cash", result, "Cash in recorded.")
+    }
 }
 
 /// POST /admin/register/cash/out — record a cash-out.
@@ -237,9 +339,10 @@ pub async fn cash_out(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<MovementForm>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -249,7 +352,11 @@ pub async fn cash_out(
         }
         Err(message) => Err(AppError::Conflict(message)),
     };
-    outcome("/admin/register/cash", result, "Cash out recorded.")
+    if super::is_hx(&headers) {
+        cash_outcome(&pool, &session, &staff, result, "Cash out recorded.").await
+    } else {
+        outcome("/admin/register/cash", result, "Cash out recorded.")
+    }
 }
 
 /// POST /admin/register/cash/drawer — queue a drawer kick.
@@ -257,13 +364,18 @@ pub async fn cash_drawer(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let result = register_service::open_drawer(&pool, branch_id, staff.id).await;
-    outcome("/admin/register/cash", result, "Drawer kick queued.")
+    if super::is_hx(&headers) {
+        cash_outcome(&pool, &session, &staff, result, "Drawer kick queued.").await
+    } else {
+        outcome("/admin/register/cash", result, "Drawer kick queued.")
+    }
 }
 
 // --- Day closing (section 5) ---
@@ -385,7 +497,7 @@ pub async fn closing_page(
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<RegisterQuery>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -440,6 +552,7 @@ pub async fn closing_page(
         refunds_text: display_price(summary.refunds_yen),
         net_text: display_price(summary.net_sales_yen),
         expected_text: display_price(summary.expected_yen),
+        expected_yen: summary.expected_yen,
         orders_text: format!(
             "{} orders ({} dine-in, {} takeout, {} counter-entered)",
             summary.order_count,
@@ -506,7 +619,7 @@ pub async fn closing_check(
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<ClosingForm>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -551,7 +664,7 @@ pub async fn closing_close(
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<ClosingForm>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -598,7 +711,7 @@ pub async fn closing_print(
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;

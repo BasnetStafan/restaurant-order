@@ -25,18 +25,19 @@ pub struct KitchenQuery {
     pub error: Option<String>,
 }
 
-/// Renders the kitchen display. Gated by the `kitchen`
-/// permission, checked fresh from the database like
-/// every staff gate (the session's identity snapshot is
-/// never the authority).
-pub async fn board(
-    State(pool): State<PgPool>,
-    session: Session,
-    CurrentStaff(staff): CurrentStaff,
-    Query(query): Query<KitchenQuery>,
-) -> Response {
+/// The board's data, built once for the full page and
+/// the fragment answers (HTMX build). An early refusal
+/// rides Err as the response the page would have
+/// returned.
+#[allow(clippy::result_large_err)]
+async fn build_board(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    error: Option<String>,
+) -> Result<KitchenTemplate, Response> {
     match crate::services::staff_auth::has_permission(
-        &pool,
+        pool,
         staff.id,
         crate::models::staff::PERMISSION_KITCHEN,
     )
@@ -44,48 +45,85 @@ pub async fn board(
     {
         Ok(true) => {}
         Ok(false) => {
-            return super::forbidden(
+            return Err(super::forbidden(
                 "Kitchen display",
                 "The kitchen display needs the kitchen permission (Kitchen display). \\
                  It can be granted by an account that holds the settings permission \\
                  (Settings & staff accounts).",
-            );
+            ));
         }
-        Err(e) => return super::server_error("permission check failed", &e),
+        Err(e) => return Err(super::server_error("permission check failed", &e)),
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let branch_name = branches
         .iter()
         .find(|b| b.id == branch_id)
         .map(|b| b.name.clone())
         .unwrap_or_default();
-    let text = crate::session::staff_text(&session).await;
+    let text = crate::session::staff_text(session).await;
 
-    let rows = match order_repository::list_floor_orders(
-        &pool,
+    let rows =
+        match order_repository::list_floor_orders(pool, branch_id, &["placed", "cooking", "ready"])
+            .await
+        {
+            Ok(rows) => rows,
+            Err(e) => return Err(super::server_error("kitchen board load failed", &e)),
+        };
+    // HTMX build (audit §3.5): the columns show the
+    // current BUSINESS day (the shop profile's
+    // day-start). Open orders from before it — last
+    // night's pre-cutoff orders and anything older —
+    // collect in the leftovers strip instead of ageing
+    // inside today's columns.
+    let cutoff = crate::repositories::register_repository::business_day_start(pool, branch_id)
+        .await
+        .unwrap_or_default();
+    let business_today = crate::models::jst::business_date_of(chrono::Utc::now(), cutoff);
+    let business_start = chrono::TimeZone::from_local_datetime(
+        &crate::models::jst::jst(),
+        &business_today.and_time(cutoff),
+    )
+    .single()
+    .map(|local| local.with_timezone(&chrono::Utc))
+    .unwrap_or_else(chrono::Utc::now);
+    let older_rows = match order_repository::list_open_orders_before(
+        pool,
         branch_id,
         &["placed", "cooking", "ready"],
+        business_start,
     )
     .await
     {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("kitchen board load failed", &e),
+        Err(e) => return Err(super::server_error("kitchen leftovers load failed", &e)),
     };
+    let mut all_rows = rows;
+    {
+        let mut seen: std::collections::HashSet<i64> = all_rows.iter().map(|row| row.id).collect();
+        for row in older_rows {
+            if seen.insert(row.id) {
+                all_rows.push(row);
+            }
+        }
+    }
+    let rows = all_rows;
     let order_ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
-    let items_by_order = match order_repository::list_items_for_orders(&pool, &order_ids).await {
+    let items_by_order = match order_repository::list_items_for_orders(pool, &order_ids).await {
         Ok(map) => map,
-        Err(e) => return super::server_error("kitchen lines load failed", &e),
+        Err(e) => return Err(super::server_error("kitchen lines load failed", &e)),
     };
     let events_by_order =
-        match order_repository::list_status_events_for_orders(&pool, &order_ids).await {
+        match order_repository::list_status_events_for_orders(pool, &order_ids).await {
             Ok(map) => map,
-            Err(e) => return super::server_error("kitchen history load failed", &e),
+            Err(e) => return Err(super::server_error("kitchen history load failed", &e)),
         };
 
     let mut placed = Vec::new();
     let mut cooking = Vec::new();
     let mut ready = Vec::new();
+    let mut leftovers = Vec::new();
     for row in rows {
+        let is_leftover = row.created_at < business_start;
         // The kitchen cooks kitchen-target lines; an
         // order with none is the counter's business and
         // never reaches this board.
@@ -154,21 +192,94 @@ pub async fn board(
             },
             can_cancel: matches!(row.status.as_str(), "placed" | "cooking"),
         };
-        match row.status.as_str() {
-            "placed" => placed.push(card),
-            "cooking" => cooking.push(card),
-            _ => ready.push(card),
+        if is_leftover {
+            leftovers.push(card);
+        } else {
+            match row.status.as_str() {
+                "placed" => placed.push(card),
+                "cooking" => cooking.push(card),
+                _ => ready.push(card),
+            }
         }
     }
 
-    render(KitchenTemplate {
+    let leftovers_hidden = if leftovers.len() > 100 {
+        let hidden = (leftovers.len() - 100) as i64;
+        leftovers.truncate(100);
+        hidden
+    } else {
+        0
+    };
+
+    Ok(KitchenTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
-        staff_name: staff.display_name,
+        staff_name: staff.display_name.clone(),
         branch_name,
-        page_error: query.error,
+        page_error: error,
         placed,
         cooking,
         ready,
+        leftovers,
+        leftovers_hidden,
     })
+}
+
+/// The board fragment for a built page (the poll and
+/// action answers, and the orders handlers' kitchen
+/// returns).
+fn board_html(template: &KitchenTemplate) -> String {
+    super::fragment(crate::views::staff::kitchen::KdsBoardTemplate {
+        text: template.text.clone(),
+        page_error: template.page_error.clone(),
+        placed: template.placed.clone(),
+        cooking: template.cooking.clone(),
+        ready: template.ready.clone(),
+        leftovers: template.leftovers.clone(),
+        leftovers_hidden: template.leftovers_hidden,
+    })
+}
+
+/// The fragment answer other handlers reuse when an
+/// action taken from the kitchen returns there.
+pub async fn board_fragment(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    error: Option<String>,
+) -> Response {
+    match build_board(pool, session, staff, error).await {
+        Ok(template) => super::fragment_response(board_html(&template)),
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// Renders the kitchen display. Gated by the `kitchen`
+/// permission, checked fresh from the database like
+/// every staff gate (the session's identity snapshot is
+/// never the authority). An htmx request (the board
+/// poll) gets the board fragment.
+pub async fn board(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<KitchenQuery>,
+) -> Response {
+    match build_board(&pool, &session, &staff, query.error).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                super::fragment_response(board_html(&template))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => {
+            if super::is_hx(&headers) {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
+    }
 }

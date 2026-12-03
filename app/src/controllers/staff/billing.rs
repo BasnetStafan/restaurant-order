@@ -29,6 +29,9 @@ pub struct BillingQuery {
     pub notice: Option<String>,
     /// The list page (1-based; clamped by the pager).
     pub page: Option<i64>,
+    /// "1" shows settled (closed) sessions too; they are
+    /// hidden by default (HTMX build, audit section 3.7).
+    pub settled: Option<String>,
 }
 
 /// Minimal percent-encoding for the error query value.
@@ -77,21 +80,33 @@ async fn guard_session(
 /// billing permission, read fresh from the account row
 /// on every request — no grant: no page, no save. The
 /// account screens' pattern (RP-02).
-async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+async fn gate(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+) -> Option<Response> {
     match crate::services::staff_auth::has_permission(
         pool,
-        staff_id,
+        staff.id,
         crate::models::staff::PERMISSION_BILLING,
     )
     .await
     {
         Ok(true) => None,
-        Ok(false) => Some(super::forbidden(
-            "Billing is not permitted",
-            "Your staff account does not hold the billing permission, \
-             which these screens require. It can be granted by an account \
-             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
-        )),
+        Ok(false) => Some(
+            super::forbidden_in_shell(
+                pool,
+                session,
+                staff,
+                crate::models::staff::PERMISSION_BILLING,
+                "billing",
+                "Billing is not permitted",
+                "Your staff account does not hold the billing permission, \
+                 which these screens require. It can be granted by an account \
+                 that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+            )
+            .await,
+        ),
         Err(e) => Some(super::server_error("permission check failed", &e)),
     }
 }
@@ -100,43 +115,92 @@ pub async fn list(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<BillingQuery>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let hx = super::is_hx(&headers);
+    match build_list(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if hx {
+                let crate::views::staff::billing::BillingListTemplate {
+                    rows,
+                    page_error,
+                    pager,
+                    show_settled,
+                    settled_href,
+                    ..
+                } = template;
+                super::fragment_response(super::fragment(
+                    crate::views::staff::billing::BillingRowsTemplate {
+                        rows,
+                        page_error,
+                        pager,
+                        show_settled,
+                        settled_href,
+                    },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// The list page builder (the full page and the rows
+/// fragment share it).
+#[allow(clippy::result_large_err)]
+async fn build_list(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &BillingQuery,
+) -> Result<BillingListTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     // One page of billable sessions (D5); the zero-bill
     // open sessions the list never showed are excluded in
     // the repository's WHERE now, so the pager counts what
     // it displays. Table labels load as one batch (D2).
+    let show_settled = query.settled.as_deref() == Some("1");
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match table_session_repository::count_billable(&pool, branch_id).await {
+    let total = match table_session_repository::count_billable(pool, branch_id, show_settled).await
+    {
         Ok(total) => total,
-        Err(e) => return super::server_error("billing count failed", &e),
+        Err(e) => return Err(super::server_error("billing count failed", &e)),
     };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
     let sessions = match table_session_repository::list_billable_paged(
-        &pool, branch_id, limit, offset,
+        pool,
+        branch_id,
+        limit,
+        offset,
+        show_settled,
     )
     .await
     {
         Ok(sessions) => sessions,
-        Err(e) => return super::server_error("billing list load failed", &e),
+        Err(e) => return Err(super::server_error("billing list load failed", &e)),
     };
     let table_ids: Vec<i64> = sessions.iter().map(|s| s.table_id).collect();
-    let labels = match table_repository::labels_by_ids(&pool, &table_ids).await {
+    let labels = match table_repository::labels_by_ids(pool, &table_ids).await {
         Ok(labels) => labels,
-        Err(e) => return super::server_error("billing labels load failed", &e),
+        Err(e) => return Err(super::server_error("billing labels load failed", &e)),
     };
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
-        format!("/admin/billing?page={page}")
+        if show_settled {
+            format!("/admin/billing?page={page}&settled=1")
+        } else {
+            format!("/admin/billing?page={page}")
+        }
     });
     let mut rows: Vec<BillingRow> = Vec::new();
     for session in sessions {
-        let bill = match billing_service::compute_bill(&pool, session.id).await {
+        let bill = match billing_service::compute_bill(pool, session.id).await {
             Ok(bill) => bill,
-            Err(e) => return super::server_error("bill load failed", &e),
+            Err(e) => return Err(super::server_error("bill load failed", &e)),
         };
         let table_label = labels.get(&session.table_id).cloned().unwrap_or_default();
         rows.push(BillingRow {
@@ -156,21 +220,40 @@ pub async fn list(
             } else {
                 String::new()
             },
+            bill_requested: session.status == "bill_requested",
+            elapsed_text: if session.status == "bill_requested" {
+                let minutes = (chrono::Utc::now() - session.updated_at)
+                    .num_minutes()
+                    .max(0);
+                Some(if minutes >= 60 {
+                    format!("waiting {} h {:02}", minutes / 60, minutes % 60)
+                } else {
+                    format!("waiting {minutes} min")
+                })
+            } else {
+                None
+            },
         });
     }
-    render(BillingListTemplate {
+    Ok(BillingListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "billing",
         branch_id,
         branches,
         rows,
-        page_error: query.error,
+        page_error: query.error.clone(),
         pager,
+        show_settled,
+        settled_href: if show_settled {
+            "/admin/billing".to_string()
+        } else {
+            "/admin/billing?settled=1".to_string()
+        },
     })
 }
 
@@ -180,25 +263,51 @@ pub async fn detail(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Query(query): Query<BillingQuery>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let staff_text = crate::session::staff_text(&session).await;
-    let session = match guard_session(&pool, &session, &staff, id).await {
+    let hx = super::is_hx(&headers);
+    match build_detail(&pool, &session, &staff, id, &query).await {
+        Ok(template) => {
+            if hx {
+                super::fragment_response(super::fragment(
+                    crate::views::staff::billing::BillingBodyTemplate::from_detail(&template),
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// The detail page builder (the full page and the body
+/// fragment share it).
+#[allow(clippy::result_large_err)]
+async fn build_detail(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    id: i64,
+    query: &BillingQuery,
+) -> Result<BillingDetailTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let staff_text = crate::session::staff_text(session).await;
+    let session = match guard_session(pool, session, staff, id).await {
         Ok(session) => session,
-        Err(response) => return response,
+        Err(response) => return Err(response),
     };
-    let table_label = table_repository::find_table(&pool, session.table_id)
+    let table_label = table_repository::find_table(pool, session.table_id)
         .await
         .map(|t| t.map(|t| t.label).unwrap_or_default())
         .unwrap_or_default();
-    let bill = match billing_service::compute_bill(&pool, id).await {
+    let bill = match billing_service::compute_bill(pool, id).await {
         Ok(bill) => bill,
-        Err(e) => return super::server_error("bill load failed", &e),
+        Err(e) => return Err(super::server_error("bill load failed", &e)),
     };
     let mut lines: Vec<String> = Vec::new();
     for order in &bill.orders {
@@ -235,28 +344,28 @@ pub async fn detail(
     // with the guard's reason — the returnable lines with
     // their not-yet-returned quantities, and the history.
     let session_refunds =
-        match crate::repositories::refund_repository::list_for_session(&pool, id).await {
+        match crate::repositories::refund_repository::list_for_session(pool, id).await {
             Ok(refunds) => refunds,
-            Err(e) => return super::server_error("refund load failed", &e),
+            Err(e) => return Err(super::server_error("refund load failed", &e)),
         };
     let mut returned_qty: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     for refund in &session_refunds {
-        match crate::repositories::refund_repository::list_items(&pool, refund.id).await {
+        match crate::repositories::refund_repository::list_items(pool, refund.id).await {
             Ok(items) => {
                 for item in items {
                     *returned_qty.entry(item.order_item_id).or_default() +=
                         i64::from(item.quantity);
                 }
             }
-            Err(e) => return super::server_error("refund items load failed", &e),
+            Err(e) => return Err(super::server_error("refund items load failed", &e)),
         }
     }
     let mut refund_payments: Vec<RefundPaymentView> = Vec::new();
     for payment in &bill.payments {
         let remainder =
-            match crate::services::refund_service::refundable_remainder(&pool, payment.id).await {
+            match crate::services::refund_service::refundable_remainder(pool, payment.id).await {
                 Ok(remainder) => remainder,
-                Err(e) => return super::server_error("refundable load failed", &e),
+                Err(e) => return Err(super::server_error("refundable load failed", &e)),
             };
         let disabled_reason = if payment.method == "komoju" {
             Some(crate::services::refund_service::KOMOJU_REFUND_MESSAGE.to_string())
@@ -308,12 +417,12 @@ pub async fn detail(
     } else {
         None
     };
-    render(BillingDetailTemplate {
+    Ok(BillingDetailTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: staff_text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         staff_name: staff.display_name.clone(),
         nav: "billing",
         branch_id,
@@ -385,12 +494,12 @@ pub async fn detail(
         collect_yen: collect_yen(&bill),
         pending_text: pending_note(&bill),
         register_text,
-        page_error: query.error,
-        page_notice: query.notice,
-        receipt_job_id: match print_job_repository::find_latest_receipt_for_session(&pool, id).await
+        page_error: query.error.clone(),
+        page_notice: query.notice.clone(),
+        receipt_job_id: match print_job_repository::find_latest_receipt_for_session(pool, id).await
         {
             Ok(job) => job.map(|job| job.id),
-            Err(e) => return super::server_error("receipt job load failed", &e),
+            Err(e) => return Err(super::server_error("receipt job load failed", &e)),
         },
         can_refund: staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN),
         session_voided: session.voided_at.is_some(),
@@ -428,7 +537,7 @@ pub async fn reprint_receipt(
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     let session = match guard_session(&pool, &session, &staff, id).await {
@@ -481,7 +590,7 @@ pub async fn start(
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
@@ -507,6 +616,46 @@ pub async fn start(
     }
 }
 
+/// The HX answer for the detail page's in-place actions
+/// (pay, discount): the rebuilt bill body plus an
+/// out-of-band flash line. Falls back to the full-page
+/// redirect conversion when the rebuild itself fails.
+async fn bill_body_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    id: i64,
+    flash: Option<String>,
+    is_error: bool,
+) -> Response {
+    let query = BillingQuery {
+        error: None,
+        notice: None,
+        page: None,
+        settled: None,
+    };
+    match build_detail(pool, session, staff, id, &query).await {
+        Ok(template) => {
+            let mut html = super::fragment(
+                crate::views::staff::billing::BillingBodyTemplate::from_detail(&template),
+            );
+            if let Some(message) = flash {
+                html.push_str(&format!(
+                    "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
+                    if is_error {
+                        "form-error"
+                    } else {
+                        "admin-flash"
+                    },
+                    super::escape_html_text(&message)
+                ));
+            }
+            super::fragment_response(html)
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
 /// The counter payment form.
 #[derive(Deserialize)]
 pub struct CounterPayForm {
@@ -522,10 +671,12 @@ pub async fn pay(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<CounterPayForm>,
 ) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
@@ -585,6 +736,10 @@ pub async fn pay(
                     .await;
                 }
             }
+            if hx {
+                let flash = notice.or_else(|| Some("Payment recorded.".to_string()));
+                return bill_body_answer(&pool, &session, &staff, id, flash, false).await;
+            }
             match notice {
                 Some(message) => Redirect::to(&format!(
                     "/admin/billing/{id}?notice={}",
@@ -595,7 +750,11 @@ pub async fn pay(
             }
         }
         Err(crate::error::AppError::Conflict(message)) => {
-            back(&format!("/admin/billing/{id}"), Some(message))
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
+            } else {
+                back(&format!("/admin/billing/{id}"), Some(message))
+            }
         }
         Err(e) => super::server_error("counter payment failed", &e),
     }
@@ -701,9 +860,11 @@ pub async fn discount(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<DiscountForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
         return response;
     }
@@ -716,10 +877,11 @@ pub async fn discount(
     match permitted {
         Ok(true) => {}
         Ok(false) => {
-            return back(
-                &format!("/admin/billing/{id}"),
-                Some("Discounts need the counter order entry permission.".to_string()),
-            );
+            let message = "Discounts need the counter order entry permission.".to_string();
+            if hx {
+                return bill_body_answer(&pool, &session, &staff, id, Some(message), true).await;
+            }
+            return back(&format!("/admin/billing/{id}"), Some(message));
         }
         Err(e) => return super::server_error("permission check failed", &e),
     }
@@ -752,10 +914,26 @@ pub async fn discount(
                 }),
             )
             .await;
-            back(&format!("/admin/billing/{id}"), None)
+            if hx {
+                bill_body_answer(
+                    &pool,
+                    &session,
+                    &staff,
+                    id,
+                    Some("Discount saved.".to_string()),
+                    false,
+                )
+                .await
+            } else {
+                back(&format!("/admin/billing/{id}"), None)
+            }
         }
         Err(crate::error::AppError::Conflict(message)) => {
-            back(&format!("/admin/billing/{id}"), Some(message))
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
+            } else {
+                back(&format!("/admin/billing/{id}"), Some(message))
+            }
         }
         Err(e) => super::server_error("billing discount failed", &e),
     }

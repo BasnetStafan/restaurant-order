@@ -1,0 +1,24 @@
+{% if rows.is_empty() %}
+<p class="admin-empty">No option groups match.</p>
+{% else %}
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table sp-stack">
+  <thead>
+    <tr><th>Group</th><th>English name</th><th>Values</th><th>Selection</th><th>Attached to</th><th>Updated (JST)</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-label="Group"><a href="/admin/options/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td data-label="English name">{{ row.name_en }}</td>
+      <td data-label="Values">{{ row.values_summary }}</td>
+      <td data-label="Selection">{{ row.rules_label }}</td>
+      <td class="num" data-label="Attached to">{{ row.attachment_count }} item(s)</td>
+      <td data-label="Updated (JST)">{{ row.updated_text }}</td>
+      <td><a href="/admin/options/{{ row.id }}/edit">Edit</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

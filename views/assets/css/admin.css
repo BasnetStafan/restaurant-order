@@ -3827,6 +3827,7 @@ a.home-tile:hover {
 .kds-topbar {
     display: flex;
     align-items: baseline;
+    flex-wrap: nowrap;
     gap: 16px;
     padding: 10px 18px;
     background: #111827;
@@ -3835,6 +3836,12 @@ a.home-tile:hover {
 .kds-heading {
     font-size: 22px;
     margin: 0;
+    white-space: nowrap;
+}
+.kds-staff {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .kds-branch {
     font-weight: 600;
@@ -3847,10 +3854,16 @@ a.home-tile:hover {
     color: #93c5fd;
 }
 .kds-board {
+    display: block;
+    padding: 14px;
+}
+/* The columns carry the grid (HTMX build): the board
+   root also holds the leftovers strip and the portrait
+   tabs, which are not grid columns. */
+.kds-columns {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 14px;
-    padding: 14px;
     align-items: start;
 }
 .kds-column {
@@ -4003,7 +4016,7 @@ a.home-tile:hover {
     border-bottom: 1px solid #e5e7eb;
 }
 @media (max-width: 900px) {
-    .kds-board {
+    .kds-columns {
         grid-template-columns: 1fr;
     }
 }
@@ -4397,3 +4410,449 @@ a.home-tile:hover {
 }
 .quick-table input[type="text"],
 .quick-table select { width: 100%; box-sizing: border-box; }
+
+/* ============================================================
+   HTMX build (2026-12-03): native-feel admin. Fragment regions,
+   the account menu, the fitted topbar (N1), the item sheet,
+   labelled stacked cards (N3), KDS tabs, the kv-table fix.
+   ============================================================ */
+
+/* ---- Topbar: one fitted bar at every width (N1/N6) ---- */
+.admin-topbar { flex-wrap: nowrap; }
+.admin-topbar .admin-brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.admin-topbar-right { flex: 1 1 auto; justify-content: flex-end; }
+.admin-account { position: relative; min-width: 0; }
+.admin-account summary.admin-user {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 180px;
+    margin: 0;
+    padding: 8px 4px;
+    min-height: 44px;
+    box-sizing: border-box;
+}
+.admin-account summary.admin-user::-webkit-details-marker { display: none; }
+.admin-account summary .admin-user-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.admin-account summary::after {
+    content: "";
+    border: solid currentColor;
+    border-width: 0 1.6px 1.6px 0;
+    padding: 2.6px;
+    transform: rotate(45deg);
+    flex: 0 0 auto;
+    color: var(--muted);
+}
+.admin-account-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
+    box-shadow: 0 10px 28px rgba(20, 18, 12, 0.16);
+    padding: 6px;
+    min-width: 190px;
+    z-index: 80;
+}
+.admin-account-menu a {
+    display: block;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    color: var(--ink);
+    font-size: 0.92rem;
+    white-space: nowrap;
+}
+.admin-account-menu a:hover { background: var(--tint); }
+@media (max-width: 1100px) {
+    .admin-topbar .admin-brand span { display: none; }
+    .admin-topbar .admin-branch-label { display: none; }
+    .admin-topbar .admin-branch-select { min-width: 0; max-width: 150px; }
+    .admin-account summary.admin-user { max-width: 120px; }
+    .admin-topbar { gap: 10px; padding: 6px 12px; }
+}
+@media (max-width: 767px) {
+    /* One 56px row: burger, brand, branch, account, logout. */
+    .admin-topbar { gap: 8px; padding: 6px 10px; min-height: 56px; flex-wrap: nowrap; }
+    .admin-topbar .admin-user { display: flex; }
+    .admin-account summary.admin-user { max-width: 84px; padding: 8px 2px; }
+    .admin-topbar .admin-branch-select { max-width: 104px; }
+    .admin-topbar-right { gap: 8px; }
+}
+
+/* ---- Fragment flash (out-of-band answers) ---- */
+#hx-flash { position: sticky; top: 60px; z-index: 60; }
+#hx-flash:empty { display: none; }
+#hx-flash .admin-flash, #hx-flash .form-error { margin: 0 0 10px; }
+
+/* ---- htmx working states: instant tap feedback ---- */
+.htmx-request { cursor: progress; }
+button.htmx-request, .pos-tile.htmx-request { opacity: 0.62; }
+.pos-tile:active, .kds-card button:active { transform: scale(0.985); }
+form.htmx-request button[type="submit"] { opacity: 0.62; }
+
+/* ---- Key-value summary tables (billing detail, reports) ---- */
+.kv-table { table-layout: fixed; }
+.kv-table th { width: 240px; }
+.kv-table td { overflow-wrap: break-word; }
+@media (max-width: 767px) {
+    .kv-table th { width: 38%; }
+}
+
+/* ---- Stacked cards keep their labels (N3) ---- */
+@media (max-width: 767px) {
+    .sp-stack td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.74rem;
+        font-weight: 600;
+        color: var(--muted-strong);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 2px;
+    }
+    .sp-stack td.sp-lead { font-size: 1.3rem; font-weight: 700; }
+    .sp-stack td.sp-lead::before { font-size: 0.78rem; }
+}
+
+/* ---- Register item sheet (overlay) ---- */
+#item-sheet:empty { display: none; }
+.item-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(24, 22, 16, 0.45);
+    z-index: 90;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+.item-sheet-panel {
+    background: var(--surface);
+    width: 100%;
+    max-height: 88vh;
+    overflow-y: auto;
+    border-radius: 16px 16px 0 0;
+    padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+}
+@media (min-width: 768px) {
+    .item-sheet-backdrop { align-items: stretch; justify-content: flex-end; }
+    .item-sheet-panel { width: 430px; max-height: none; border-radius: 0; }
+}
+.item-sheet-head { display: flex; align-items: flex-start; gap: 10px; }
+.item-sheet-head h2 { margin: 0; font-size: 1.15rem; flex: 1 1 auto; }
+.item-sheet-close {
+    flex: 0 0 auto;
+    width: 44px; height: 44px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    font-size: 1.1rem;
+    cursor: pointer;
+}
+.item-sheet-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    margin-top: 14px;
+    font-size: 1.05rem;
+}
+.item-sheet-total strong { font-size: 1.5rem; }
+.item-sheet-on-slip { color: var(--muted-strong); font-size: 0.88rem; margin: 4px 0 0; }
+
+/* ---- KDS leftovers strip + portrait tabs (N2) ---- */
+.kds-leftovers {
+    border: 1px dashed #6b7280;
+    border-radius: var(--r-md);
+    padding: 8px 12px;
+    margin-bottom: 12px;
+}
+.kds-leftovers summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.kds-tabs { display: none; }
+@media (max-width: 900px) {
+    .kds-tabs {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 10px;
+    }
+    .kds-tabs button {
+        flex: 1 1 0;
+        min-height: 48px;
+        border-radius: var(--r-md);
+        border: 1px solid #4b5563;
+        background: #1f2937;
+        color: #f9fafb;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .kds-tabs button.is-active { background: #f59e0b; color: #111827; border-color: #f59e0b; }
+    .kds-columns[data-kds-tab="placed"] .kds-column:not([data-kds-col="placed"]),
+    .kds-columns[data-kds-tab="cooking"] .kds-column:not([data-kds-col="cooking"]),
+    .kds-columns[data-kds-tab="ready"] .kds-column:not([data-kds-col="ready"]) { display: none; }
+}
+
+/* ---- Register portrait rail (N2): sticky slip summary ---- */
+.pos-branch-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--tint);
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    padding: 4px 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    min-height: 32px;
+}
+.pos-tax-summary { color: var(--muted-strong); font-size: 0.86rem; margin: 2px 0 0; }
+
+/* ---- Boards: alert banner + operator language ---- */
+.alert-banner { border: 1px solid var(--danger); background: var(--danger-bg); border-radius: var(--r-md); padding: 10px 14px; margin-bottom: 14px; }
+.alert-banner summary { cursor: pointer; font-weight: 700; color: var(--danger); min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.alert-row { border-top: 1px solid var(--line); padding: 10px 0; }
+.alert-row:first-of-type { border-top: none; }
+.alert-ref { color: var(--muted); font-size: 0.78rem; }
+
+/* ---- Phone sticky money bar (billing detail) ---- */
+@media (max-width: 767px) {
+    .bill-sticky-due {
+        position: sticky;
+        bottom: 0;
+        z-index: 40;
+        background: var(--ink);
+        color: #fff;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 16px;
+        font-size: 1.05rem;
+        margin: 0 -14px;
+    }
+    .bill-sticky-due strong { font-size: 1.35rem; }
+}
+
+/* ---- Report tab bar ---- */
+.report-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--line); margin: 10px 0 16px; flex-wrap: wrap; }
+.report-tabs a {
+    padding: 10px 16px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted-strong);
+    font-weight: 600;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+}
+.report-tabs a.active { color: var(--ink); border-bottom-color: var(--accent); }
+
+/* ---- Tap-target floor on rush surfaces (N5) ---- */
+.kds-card button, .pos-actionbar button, .service-board button[type="submit"] { min-height: 48px; }
+.admin-table button, .admin-table .secondary-button { min-height: 44px; }
+
+/* Items list (HTMX build): compact density is the
+   default; photo thumbnails stay hidden until the
+   Photos toggle asks for them. */
+.items-compact td { padding-top: 5px; padding-bottom: 5px; }
+.item-photo-cell { display: none; }
+#items-rows.show-photos .item-photo-cell { display: block; }
+@media (min-width: 768px) {
+  #items-rows.show-photos .item-photo-cell { display: table-cell; }
+}
+.item-photo-cell img { border-radius: 6px; object-fit: cover; }
+.holder-list { margin: 6px 0 0; padding-left: 20px; }
+.holder-list li { margin: 4px 0; }
+.billing-settled-toggle { margin: 0 0 10px; }
+
+/* Home menu accordion (HTMX build): sections are
+   <details>; the summary carries the heading row. */
+details.home-menu-section > summary.home-menu-heading {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+details.home-menu-section > summary.home-menu-heading::-webkit-details-marker { display: none; }
+details.home-menu-section > summary.home-menu-heading::after {
+  content: "\25B8";
+  margin-left: auto;
+  color: var(--hatch-widget-muted, #68707c);
+}
+details.home-menu-section[open] > summary.home-menu-heading::after { content: "\25BE"; }
+.home-cat-body { min-height: 24px; }
+
+
+
+/* ---- Tile language repairs (Defect report #2,
+   2026-12-03) ----
+   D-A: text on an accent-filled (selected / primary)
+   surface is explicit white — never a theme token, so a
+   storefront theme can never make it blue-on-blue. The
+   icon inherits the same colour.
+   D-B: the tile IS the tap target — anchors and tile
+   buttons fill their grid cell; the home menu card's
+   Edit link stretches over the whole card.
+   D-C: the home ops strip and the menu actions speak
+   the menu's tile language: one uniform grid of even
+   tiles, icon over label, no ragged pill rows. */
+.register-tab.is-active,
+.pos-seg.is-active,
+.home-op-primary,
+.admin-lang-button.active,
+.hero-preview-widths button.is-active {
+    color: #fff;
+}
+.home-op-primary .home-op-icon,
+.home-op-primary .home-op-label {
+    color: #fff;
+}
+.home-ops {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
+    margin: 14px 0 22px;
+}
+.home-op {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 78px;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 10px 8px;
+    text-align: center;
+    font-size: 0.9rem;
+}
+.home-op-icon svg { width: 22px; height: 22px; }
+.home-op-label { line-height: 1.3; }
+.home-menu-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
+    flex: 1 1 340px;
+}
+.home-menu-actions a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: 8px;
+    border-radius: var(--r-md);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.9rem;
+    line-height: 1.3;
+}
+.home-menu-actions a.primary-button {
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: #fff;
+}
+.home-menu-actions a.secondary-button {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    box-shadow: var(--shadow-sm);
+}
+.home-menu-card { position: relative; }
+.home-menu-card .home-menu-edit::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+.pos-tile-form { display: flex; }
+.pos-tile-form .pos-tile-add { flex: 1; }
+a.register-tile.pos-tile { height: 100%; box-sizing: border-box; }
+
+/* The account menu's language switcher shows only where
+   the sidebar is gone (below); on desktop the sidebar
+   foot carries it. */
+.admin-account-lang { display: none; }
+
+/* ---- No sidebar on phone and tablet (Directive #3,
+   2026-12-03, superseding the drawer design): below the
+   desktop breakpoint there is no sidebar, no icon rail
+   and no hamburger drawer at any width — navigation is
+   the Home screen's tile grid, and the brand in the
+   header is the Home link. The header keeps the branch
+   switcher, the account menu (staff name, change
+   password, language) and Log out, on one truncating
+   row. Desktop keeps the sidebar exactly as built. ---- */
+@media (max-width: 1180px) {
+    .admin-shell,
+    .admin-shell.is-icons,
+    .admin-shell.is-nav-hidden {
+        display: block;
+    }
+    .admin-sidebar,
+    .admin-shell.is-icons .admin-sidebar,
+    .admin-sidebar.is-collapsed {
+        display: none !important;
+    }
+    .admin-burger { display: none !important; }
+    .admin-main {
+        grid-column: auto;
+        padding: 16px 14px 40px;
+    }
+    .admin-topbar {
+        flex-wrap: nowrap;
+        gap: 8px;
+        padding: 8px 10px;
+    }
+    .admin-topbar .admin-brand {
+        font-size: 0.88rem;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .admin-topbar .admin-brand span { display: none; }
+    .admin-topbar-right {
+        gap: 8px;
+        flex: 0 1 auto;
+        min-width: 0;
+    }
+    .admin-topbar .admin-branch-form { min-width: 0; }
+    .admin-topbar .admin-branch-label { display: none; }
+    .admin-topbar .admin-branch-select {
+        min-width: 0;
+        width: 100%;
+        max-width: 96px;
+        text-overflow: ellipsis;
+    }
+    .admin-topbar .admin-user {
+        display: block;
+        max-width: 72px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .logout-text { display: none; }
+    .admin-logout-button { padding: 7px 9px; }
+    .admin-account-lang {
+        display: flex;
+        margin-top: 8px;
+    }
+    .admin-account-lang .admin-lang-button {
+        border-color: var(--line-strong);
+        color: var(--ink);
+        min-height: 36px;
+    }
+    .admin-account-lang .admin-lang-button.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+    }
+}

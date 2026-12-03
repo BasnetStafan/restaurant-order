@@ -4,6 +4,7 @@
 use askama::Template;
 
 /// One cash movement row on the register cash page.
+#[derive(Debug, Clone)]
 pub struct CashMovementRow {
     /// Movement ID.
     pub id: i64,
@@ -67,6 +68,34 @@ pub struct RegisterCashTemplate {
     pub cash_refunds_text: String,
     /// The live expected drawer amount (section 5.3).
     pub expected_text: String,
+    /// Today's movements, oldest first.
+    pub movements: Vec<CashMovementRow>,
+}
+
+/// The cash page's expected-drawer figures (HTMX build):
+/// swapped out-of-band after a movement lands.
+#[derive(Template)]
+#[template(path = "staff/parts/cash_figures.html")]
+pub struct CashFiguresTemplate {
+    /// Today's float as displayed; "Not set" when none.
+    pub float_text: String,
+    /// Cash sales so far today.
+    pub cash_sales_text: String,
+    /// Cash in so far today.
+    pub cash_in_text: String,
+    /// Cash out so far today.
+    pub cash_out_text: String,
+    /// Cash refunds so far today.
+    pub cash_refunds_text: String,
+    /// The live expected drawer amount.
+    pub expected_text: String,
+}
+
+/// The cash page's movements list (HTMX build): the
+/// fragment the movement forms swap.
+#[derive(Template)]
+#[template(path = "staff/parts/cash_movements.html")]
+pub struct CashMovementsTemplate {
     /// Today's movements, oldest first.
     pub movements: Vec<CashMovementRow>,
 }
@@ -164,6 +193,9 @@ pub struct RegisterClosingTemplate {
     pub net_text: String,
     /// Expected drawer amount.
     pub expected_text: String,
+    /// The expected drawer amount in yen (the closing
+    /// form's live difference readout reads it).
+    pub expected_yen: i64,
     /// Order counts line, in words.
     pub orders_text: String,
     /// Per-rate rows: (rate label, base text, tax text).

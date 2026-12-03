@@ -383,6 +383,10 @@ pub fn create_router(
         )
         .route("/admin/reports", get(staff::reports::day))
         .route("/admin/dashboard", get(staff::dashboard::analytics))
+        .route(
+            "/admin/home-category/{id}",
+            get(staff::dashboard::home_category),
+        )
         .route("/admin/reports/items", get(staff::reports::items))
         .route("/admin/reports/categories", get(staff::reports::categories))
         .route("/admin/reports/range", get(staff::reports::range))

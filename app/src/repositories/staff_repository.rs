@@ -280,6 +280,37 @@ pub async fn count_active_settings_holders_except(
     Ok(count)
 }
 
+/// Active accounts holding a permission, shop-wide
+/// (HTMX build): the in-shell refusal names who CAN do
+/// the thing instead of dead-ending the operator.
+pub async fn list_active_permission_holders(
+    pool: &PgPool,
+    permission: &str,
+) -> Result<Vec<(String, String)>, AppError> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT display_name, email FROM staff \
+         WHERE is_active AND $1 = ANY(permissions) ORDER BY display_name LIMIT 3",
+    )
+    .bind(permission)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// How many active accounts hold a permission: the
+/// dashboard's no-holder alert reads this.
+pub async fn count_active_permission_holders(
+    pool: &PgPool,
+    permission: &str,
+) -> Result<i64, AppError> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM staff WHERE is_active AND $1 = ANY(permissions)")
+            .bind(permission)
+            .fetch_one(pool)
+            .await?;
+    Ok(count)
+}
+
 /// The IDs of every unexpired session record (W2): the
 /// admin session view enumerates these and decodes each
 /// record through the session store — a record is a

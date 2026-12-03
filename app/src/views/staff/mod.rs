@@ -189,7 +189,18 @@ pub fn age_badge(
     at: chrono::DateTime<chrono::Utc>,
 ) -> (String, &'static str) {
     let minutes = (chrono::Utc::now() - at).num_minutes().max(0);
-    let label = if text.ja {
+    // Ages past an hour read as h:mm ("1 h 05"), never
+    // as a bare minute count nobody can judge at a
+    // glance (HTMX build, audit §3.5).
+    let label = if minutes >= 60 {
+        let hours = minutes / 60;
+        let rest = minutes % 60;
+        if text.ja {
+            format!("{hours}{}{rest:02}{}", text.kds_hour, text.kds_min)
+        } else {
+            format!("{hours} {} {rest:02}", text.kds_hour)
+        }
+    } else if text.ja {
         format!("{minutes}{}", text.kds_min)
     } else {
         format!("{minutes} {}", text.kds_min)

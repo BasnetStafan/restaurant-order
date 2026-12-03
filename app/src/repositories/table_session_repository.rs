@@ -164,12 +164,18 @@ const BILLABLE_WHERE: &str = "(status IN ('open', 'bill_requested') \
 
 /// How many sessions the billing list shows (the pager's
 /// total).
-pub async fn count_billable(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
+pub async fn count_billable(
+    pool: &PgPool,
+    branch_id: i64,
+    include_settled: bool,
+) -> Result<i64, AppError> {
     let count: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM table_sessions \
-         WHERE branch_id = $1 AND {BILLABLE_WHERE}"
+         WHERE branch_id = $1 AND {BILLABLE_WHERE} \
+         AND ($2 OR status <> 'closed')"
     ))
     .bind(branch_id)
+    .bind(include_settled)
     .fetch_one(pool)
     .await?;
     Ok(count)
@@ -181,15 +187,18 @@ pub async fn list_billable_paged(
     branch_id: i64,
     limit: i64,
     offset: i64,
+    include_settled: bool,
 ) -> Result<Vec<TableSession>, AppError> {
     let sessions = sqlx::query_as::<_, TableSession>(&format!(
         "SELECT {COLUMNS} FROM table_sessions \
          WHERE branch_id = $3 AND {BILLABLE_WHERE}
+          AND ($4 OR status <> 'closed')
           ORDER BY id DESC LIMIT $1 OFFSET $2"
     ))
     .bind(limit)
     .bind(offset)
     .bind(branch_id)
+    .bind(include_settled)
     .fetch_all(pool)
     .await?;
     Ok(sessions)

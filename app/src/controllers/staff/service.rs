@@ -27,16 +27,19 @@ pub struct ServiceQuery {
     pub error: Option<String>,
 }
 
-/// Renders the service view. Gated by the `service`
-/// permission, checked fresh from the database.
-pub async fn view(
-    State(pool): State<PgPool>,
-    session: Session,
-    CurrentStaff(staff): CurrentStaff,
-    Query(query): Query<ServiceQuery>,
-) -> Response {
+/// The service view's data, built once for the full
+/// page and the fragment answers (HTMX build). An
+/// early refusal rides Err as the response the page
+/// would have returned.
+#[allow(clippy::result_large_err)]
+async fn build_view(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    error: Option<String>,
+) -> Result<ServiceTemplate, Response> {
     match crate::services::staff_auth::has_permission(
-        &pool,
+        pool,
         staff.id,
         crate::models::staff::PERMISSION_SERVICE,
     )
@@ -44,31 +47,31 @@ pub async fn view(
     {
         Ok(true) => {}
         Ok(false) => {
-            return super::forbidden(
+            return Err(super::forbidden(
                 "Service",
                 "The service view needs the service permission (Service (floor)). \\
                  It can be granted by an account that holds the settings permission \\
                  (Settings & staff accounts).",
-            );
+            ));
         }
-        Err(e) => return super::server_error("permission check failed", &e),
+        Err(e) => return Err(super::server_error("permission check failed", &e)),
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let text = crate::session::staff_text(&session).await;
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let text = crate::session::staff_text(session).await;
 
-    let ready_rows = match order_repository::list_floor_orders(&pool, branch_id, &["ready"]).await {
+    let ready_rows = match order_repository::list_floor_orders(pool, branch_id, &["ready"]).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("service pickups load failed", &e),
+        Err(e) => return Err(super::server_error("service pickups load failed", &e)),
     };
     let cooking_rows =
-        match order_repository::list_floor_orders(&pool, branch_id, &["cooking"]).await {
+        match order_repository::list_floor_orders(pool, branch_id, &["cooking"]).await {
             Ok(rows) => rows,
-            Err(e) => return super::server_error("service serve list load failed", &e),
+            Err(e) => return Err(super::server_error("service serve list load failed", &e)),
         };
     let mut served_rows =
-        match order_repository::list_floor_orders(&pool, branch_id, &["served"]).await {
+        match order_repository::list_floor_orders(pool, branch_id, &["served"]).await {
             Ok(rows) => rows,
-            Err(e) => return super::server_error("service served list load failed", &e),
+            Err(e) => return Err(super::server_error("service served list load failed", &e)),
         };
     served_rows.retain(|row| row.kind == "dine_in");
     served_rows.sort_by_key(|row| std::cmp::Reverse(row.created_at));
@@ -78,14 +81,14 @@ pub async fn view(
     order_ids.extend(ready_rows.iter().map(|r| r.id));
     order_ids.extend(cooking_rows.iter().map(|r| r.id));
     order_ids.extend(served_rows.iter().map(|r| r.id));
-    let items_by_order = match order_repository::list_items_for_orders(&pool, &order_ids).await {
+    let items_by_order = match order_repository::list_items_for_orders(pool, &order_ids).await {
         Ok(map) => map,
-        Err(e) => return super::server_error("service lines load failed", &e),
+        Err(e) => return Err(super::server_error("service lines load failed", &e)),
     };
     let events_by_order =
-        match order_repository::list_status_events_for_orders(&pool, &order_ids).await {
+        match order_repository::list_status_events_for_orders(pool, &order_ids).await {
             Ok(map) => map,
-            Err(e) => return super::server_error("service history load failed", &e),
+            Err(e) => return Err(super::server_error("service history load failed", &e)),
         };
     let items_text = |id: i64| -> String {
         items_by_order
@@ -139,6 +142,8 @@ pub async fn view(
                 needs_pickup_payment: row.payment_method.as_deref() == Some("pickup"),
                 prep_text: prep_text(row.id),
                 time_text: jst_text(row.created_at),
+                due_text: crate::pricing::display_price(row.total_yen),
+                due_yen: row.total_yen,
             }
         })
         .collect();
@@ -159,6 +164,8 @@ pub async fn view(
                 needs_pickup_payment: false,
                 prep_text: None,
                 time_text: jst_text(row.created_at),
+                due_text: String::new(),
+                due_yen: 0,
             }
         })
         .collect();
@@ -176,10 +183,12 @@ pub async fn view(
             needs_pickup_payment: false,
             prep_text: prep_text(row.id),
             time_text: jst_text(row.created_at),
+            due_text: String::new(),
+            due_yen: 0,
         })
         .collect();
 
-    let open_calls = match staff_call_repository::list_open(&pool, branch_id).await {
+    let open_calls = match staff_call_repository::list_open(pool, branch_id).await {
         Ok(calls) => calls
             .into_iter()
             .map(|call| OpenCallView {
@@ -188,26 +197,83 @@ pub async fn view(
                 time_text: jst_text(call.created_at),
             })
             .collect(),
-        Err(e) => return super::server_error("staff calls load failed", &e),
+        Err(e) => return Err(super::server_error("staff calls load failed", &e)),
     };
 
     let can_counter_entry = staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE);
     let can_settings = staff.has_permission(crate::models::staff::PERMISSION_SETTINGS);
-    let nav_access = crate::views::staff::NavAccess::from_identity(&staff);
-    render(ServiceTemplate {
+    let nav_access = crate::views::staff::NavAccess::from_identity(staff);
+    Ok(ServiceTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
-        staff_name: staff.display_name,
+        staff_name: staff.display_name.clone(),
         can_counter_entry,
         can_settings,
         nav_access,
         nav: "service",
         branch_id,
         branches,
-        page_error: query.error,
+        page_error: error,
         pickups,
         to_serve,
         just_served,
         open_calls,
     })
+}
+
+/// The board fragment for a built view (the poll and
+/// action answers, and the orders handlers' service
+/// returns).
+fn board_html(template: &ServiceTemplate) -> String {
+    super::fragment(crate::views::staff::service::ServiceBoardTemplate {
+        text: template.text.clone(),
+        page_error: template.page_error.clone(),
+        pickups: template.pickups.clone(),
+        to_serve: template.to_serve.clone(),
+        just_served: template.just_served.clone(),
+        open_calls: template.open_calls.clone(),
+    })
+}
+
+/// The fragment answer other handlers reuse when an
+/// action taken from the service view returns there.
+pub async fn board_fragment(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    error: Option<String>,
+) -> Response {
+    match build_view(pool, session, staff, error).await {
+        Ok(template) => super::fragment_response(board_html(&template)),
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// Renders the service view. Gated by the `service`
+/// permission, checked fresh from the database. An
+/// htmx request (the board poll) gets the board
+/// fragment.
+pub async fn view(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<ServiceQuery>,
+) -> Response {
+    match build_view(&pool, &session, &staff, query.error).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                super::fragment_response(board_html(&template))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => {
+            if super::is_hx(&headers) {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
+    }
 }

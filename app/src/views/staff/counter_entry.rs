@@ -42,6 +42,8 @@ pub struct RegisterCategory {
 }
 
 /// One cart line on the register.
+/// One cart line on the slip.
+#[derive(Clone)]
 pub struct RegisterLine {
     /// Cart line ID (the line-edit forms' target).
     pub id: i64,
@@ -197,6 +199,125 @@ pub struct CounterEntryTemplate {
     /// the slip-panel selector ("eat_in" / "takeout");
     /// None keeps every new line at its registered rate.
     pub tax_context: Option<String>,
+    /// The working branch's name (the slip's branch
+    /// chip, audit §2).
+    pub branch_name: String,
+    /// The slip footer's one-line rate summary
+    /// ("2 lines at 8% · 3 lines at 10%"); empty when
+    /// the cart is empty.
+    pub tax_summary_text: String,
+}
+
+/// The slip fragment (HTMX build): the register's
+/// `#current-order` section on its own, rendered by the
+/// page template as an include and by the register's
+/// mutation handlers as the HX answer. Field-for-field
+/// the slip half of CounterEntryTemplate.
+#[derive(Template)]
+#[template(path = "staff/parts/slip.html")]
+pub struct SlipTemplate {
+    /// "dine_in" / "takeout".
+    pub mode: String,
+    /// Whether takeout mode.
+    pub is_takeout: bool,
+    /// The dine-in table carried through, when any.
+    pub table_id: Option<i64>,
+    /// The working draft carried through, when any.
+    pub draft_id: Option<i64>,
+    /// The slip's tax context for new lines.
+    pub tax_context: Option<String>,
+    /// The session state line, when a session exists.
+    pub session_state: Option<String>,
+    /// Whether the session's bill was requested.
+    pub session_frozen: bool,
+    /// The current draft's label (takeout info tab).
+    pub draft_label_text: Option<String>,
+    /// "Table X" for the info tab.
+    pub table_label: Option<String>,
+    /// When the session opened (info tab).
+    pub session_opened_text: Option<String>,
+    /// The signed-in staff member's name (info tab).
+    pub staff_name: String,
+    /// The slip's lines.
+    pub lines: Vec<RegisterLine>,
+    /// Whether the cart is empty.
+    pub cart_empty: bool,
+    /// Per-rate rows (rate label, subtotal, tax).
+    pub tax_rows: Vec<(String, String, String)>,
+    /// Total item count across lines.
+    pub item_count: i32,
+    /// Formatted cart total.
+    pub total_text: String,
+    /// The billing page for the session, when any.
+    pub billing_href: Option<String>,
+    /// Takeout name field echo.
+    pub name_value: String,
+    /// Takeout phone field echo.
+    pub phone_value: String,
+    /// The working branch's name (branch chip).
+    pub branch_name: String,
+    /// The one-line rate summary for the footer.
+    pub tax_summary_text: String,
+}
+
+/// The register action bar fragment (HTMX build): the
+/// `.pos-menu` action strip whose buttons depend on the
+/// cart's state; swapped out-of-band with the slip.
+#[derive(Template)]
+#[template(path = "staff/parts/pos_actionbar.html")]
+pub struct PosActionbarTemplate {
+    /// Whether the cart is empty.
+    pub cart_empty: bool,
+    /// Whether the session's bill was requested.
+    pub session_frozen: bool,
+    /// Whether takeout mode.
+    pub is_takeout: bool,
+    /// The billing page for the session, when any.
+    pub billing_href: Option<String>,
+    /// The dine-in table carried through, when any.
+    pub table_id: Option<i64>,
+}
+
+/// The item sheet fragment (HTMX build): the register
+/// item page's content as an overlay over the register,
+/// the slip still visible behind it. Field-for-field
+/// the item half of CounterEntryItemTemplate.
+#[derive(Template)]
+#[template(path = "staff/parts/item_sheet.html")]
+pub struct ItemSheetTemplate {
+    /// The resolved staff strings (option markers).
+    pub text: crate::staff_text::StaffText,
+    /// The register mode carried through.
+    pub mode: String,
+    /// The dine-in table carried through, when any.
+    pub table_id: Option<i64>,
+    /// The working draft carried through, when any.
+    pub draft_id: Option<i64>,
+    /// Master item ID.
+    pub item_id: i64,
+    /// Item name as registered.
+    pub name: String,
+    /// Formatted tax-inclusive price.
+    pub price_text: String,
+    /// The tax-inclusive price in yen (live total base).
+    pub price_yen: i64,
+    /// Item description, when registered.
+    pub description: String,
+    /// Whether the item is sold out (no form is shown).
+    pub sold_out: bool,
+    /// Whether the item is outside its window.
+    pub unavailable: bool,
+    /// The item's option groups.
+    pub option_groups: Vec<RegisterOptionGroup>,
+    /// A refusal to show.
+    pub message: Option<String>,
+    /// The register's tax context for new lines.
+    pub tax_context: Option<String>,
+    /// The URL back to the register with its context.
+    pub back_href: String,
+    /// "Already on this slip: ×N" when the working cart
+    /// already carries the item.
+    pub on_slip_text: Option<String>,
 }
 
 /// The held-receipts list page
@@ -232,6 +353,7 @@ pub struct DraftsTemplate {
 }
 
 /// One option value on the register item page.
+#[derive(Clone)]
 pub struct RegisterOptionValue {
     /// Master value ID (the submitted value).
     pub id: i64,
@@ -240,6 +362,9 @@ pub struct RegisterOptionValue {
     /// Formatted signed price delta ("+¥100"), empty
     /// when the delta is zero.
     pub delta_text: String,
+    /// The signed price delta in yen (the item sheet's
+    /// live total reads it from the input's data).
+    pub delta_yen: i64,
     /// Whether the radio starts checked (the first
     /// value of each group, like the customer page).
     pub checked: bool,
@@ -248,6 +373,7 @@ pub struct RegisterOptionValue {
 /// One option group on the register item page (W5
 /// rules, the phone flow's own: single or multi select,
 /// required per attachment).
+#[derive(Clone)]
 pub struct RegisterOptionGroup {
     /// Master group ID (the radio name's suffix).
     pub id: i64,
@@ -309,6 +435,9 @@ pub struct CounterEntryItemTemplate {
     pub name: String,
     /// Formatted tax-inclusive price.
     pub price_text: String,
+    /// The tax-inclusive price in yen (the item sheet's
+    /// live total base).
+    pub price_yen: i64,
     /// Item description, when registered.
     pub description: String,
     /// Whether the item is sold out (no form is shown).

@@ -330,15 +330,88 @@ pub async fn list(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let categories = match load_categories(&pool, branch_id).await {
+    match build_list(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                super::fragment_response(super::fragment(
+                    crate::views::staff::items::ItemsRowsTemplate {
+                        text: template.text.clone(),
+                        low_label: template.low_label.clone(),
+                        error: template.error.clone(),
+                        rows: template.rows.clone(),
+                        pager: template.pager.clone(),
+                    },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// One list row from its repository row (shared by the
+/// list and the in-place row rebuilds).
+fn item_row(
+    item: crate::models::menu::MenuItemListRow,
+    category_colors: &std::collections::HashMap<i64, usize>,
+) -> ItemRow {
+    let stock_tracked = item.stock_quantity.is_some();
+    let stock_text = item
+        .stock_quantity
+        .map(|quantity| quantity.to_string())
+        .unwrap_or_default();
+    let stock_low = item.is_low_stock();
+    let stock_out = item.stock_quantity == Some(0);
+    ItemRow {
+        id: item.id,
+        category_color: category_colors.get(&item.category_id).copied().unwrap_or(0),
+        category_name: match &item.category_parent_name {
+            Some(parent) => format!("{parent} \u{203a} {}", item.category_name),
+            None => item.category_name,
+        },
+        name: item.name,
+        price_text: format!("{}{}", CONFIG.yen_symbol, item.price_yen),
+        tax_rate: item.tax_rate,
+        printer_target: item.printer_target,
+        sold_out: item.is_sold_out,
+        status_label: if item.is_active { "Active" } else { "Inactive" }.to_string(),
+        state_class: if item.is_active {
+            "status-public"
+        } else {
+            "status-archived"
+        },
+        scheduled: item.has_window,
+        stock_tracked,
+        stock_text,
+        stock_low,
+        stock_out,
+        image_url: item
+            .image_path
+            .as_deref()
+            .map(crate::image_paths::thumb_path),
+    }
+}
+
+/// The list page builder (the full page and the rows
+/// fragment share it).
+#[allow(clippy::result_large_err)]
+async fn build_list(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &ListQuery,
+) -> Result<ItemListTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let categories = match load_categories(pool, branch_id).await {
         Ok(categories) => categories,
-        Err(e) => return super::server_error("item screen category load failed", &e),
+        Err(e) => return Err(super::server_error("item screen category load failed", &e)),
     };
     // One page of items (D6), counted under the same
     // category filter and name search.
@@ -358,7 +431,7 @@ pub async fn list(
     };
     let per_page = crate::config::CONFIG.staff_per_page;
     let total = match menu_repository::count_items_filtered(
-        &pool,
+        pool,
         branch_id,
         query.category,
         search,
@@ -367,11 +440,11 @@ pub async fn list(
     .await
     {
         Ok(total) => total,
-        Err(e) => return super::server_error("item count failed", &e),
+        Err(e) => return Err(super::server_error("item count failed", &e)),
     };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
     let items = match menu_repository::list_items_paged(
-        &pool,
+        pool,
         branch_id,
         query.category,
         search,
@@ -382,7 +455,7 @@ pub async fn list(
     .await
     {
         Ok(items) => items,
-        Err(e) => return super::server_error("item list load failed", &e),
+        Err(e) => return Err(super::server_error("item list load failed", &e)),
     };
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         let mut href = "/admin/items?".to_string();
@@ -417,51 +490,17 @@ pub async fn list(
         .collect();
     let rows = items
         .into_iter()
-        .map(|item| {
-            // Read the stock state before the row's
-            // fields move out of the item (W6).
-            let stock_tracked = item.stock_quantity.is_some();
-            let stock_text = item
-                .stock_quantity
-                .map(|quantity| quantity.to_string())
-                .unwrap_or_default();
-            let stock_low = item.is_low_stock();
-            let stock_out = item.stock_quantity == Some(0);
-            ItemRow {
-                id: item.id,
-                category_color: category_colors.get(&item.category_id).copied().unwrap_or(0),
-                category_name: match &item.category_parent_name {
-                    Some(parent) => format!("{parent} \u{203a} {}", item.category_name),
-                    None => item.category_name,
-                },
-                name: item.name,
-                price_text: format!("{}{}", CONFIG.yen_symbol, item.price_yen),
-                tax_rate: item.tax_rate,
-                printer_target: item.printer_target,
-                sold_out: item.is_sold_out,
-                status_label: if item.is_active { "Active" } else { "Inactive" }.to_string(),
-                state_class: if item.is_active {
-                    "status-public"
-                } else {
-                    "status-archived"
-                },
-                scheduled: item.has_window,
-                stock_tracked,
-                stock_text,
-                stock_low,
-                stock_out,
-            }
-        })
+        .map(|item| item_row(item, &category_colors))
         .collect();
-    let text = crate::session::staff_text(&session).await;
+    let text = crate::session::staff_text(session).await;
     let low_label = text.menu_stock_badge_low.to_string();
-    render(ItemListTemplate {
+    Ok(ItemListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "items",
         branch_id,
         branches,
@@ -986,10 +1025,55 @@ pub async fn update(
 /// The sold-out quick toggle: flips the flag and returns to
 /// the list, still filtered to the item's category (the
 /// back-office list rule).
+/// The HX answer for a row action: the rebuilt row,
+/// plus an optional flash line out-of-band.
+async fn row_answer(
+    pool: &PgPool,
+    session: &Session,
+    branch_id: i64,
+    id: i64,
+    flash: Option<String>,
+    is_error: bool,
+) -> Response {
+    let categories = match load_categories(pool, branch_id).await {
+        Ok(categories) => categories,
+        Err(e) => return super::server_error("item screen category load failed", &e),
+    };
+    let category_colors: std::collections::HashMap<i64, usize> = categories
+        .iter()
+        .enumerate()
+        .map(|(rank, category)| (category.id, category.effective_color(rank)))
+        .collect();
+    let row = match menu_repository::find_item_list_row(pool, branch_id, id).await {
+        Ok(Some(row)) => item_row(row, &category_colors),
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("item row load failed", &e),
+    };
+    let text = crate::session::staff_text(session).await;
+    let mut html = super::fragment(crate::views::staff::items::ItemRowTemplate {
+        text: text.clone(),
+        low_label: text.menu_stock_badge_low.to_string(),
+        row,
+    });
+    if let Some(message) = flash {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
+            if is_error {
+                "form-error"
+            } else {
+                "admin-flash"
+            },
+            super::escape_html_text(&message)
+        ));
+    }
+    super::fragment_response(html)
+}
+
 pub async fn toggle_sold_out(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<SoldOutForm>,
 ) -> Response {
@@ -1017,7 +1101,11 @@ pub async fn toggle_sold_out(
         Some(if sold_out { "sold out" } else { "back on sale" }),
     )
     .await;
-    Redirect::to(&format!("/admin/items?category={}", item.category_id)).into_response()
+    if super::is_hx(&headers) {
+        row_answer(&pool, &session, branch_id, id, None, false).await
+    } else {
+        Redirect::to(&format!("/admin/items?category={}", item.category_id)).into_response()
+    }
 }
 
 /// The stock adjustment form (W6), posted by the items
@@ -1050,14 +1138,17 @@ pub async fn adjust_stock(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<StockAdjustForm>,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let from_edit = form.from == "edit";
+    let hx_list = hx && !from_edit;
     let fail = |message: &str| -> Response {
         let encoded = super::urlencoding_component(message);
         if from_edit {
@@ -1127,11 +1218,19 @@ pub async fn adjust_stock(
             .await;
             if from_edit {
                 Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
+            } else if hx_list {
+                row_answer(&pool, &session, branch_id, id, None, false).await
             } else {
                 Redirect::to("/admin/items").into_response()
             }
         }
-        Err(AppError::Conflict(message)) => fail(&message),
+        Err(AppError::Conflict(message)) => {
+            if hx_list {
+                row_answer(&pool, &session, branch_id, id, Some(message), true).await
+            } else {
+                fail(&message)
+            }
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("stock adjustment failed", &e),
     }

@@ -20,7 +20,7 @@ pub mod printers;
 pub mod tables;
 
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde::de::Error as _;
 use sqlx::PgPool;
@@ -168,6 +168,103 @@ fn error_response(status: StatusCode, heading: &str, message: &str) -> Response 
     *response.status_mut() = status;
     response
 }
+/// Minimal HTML escaping for a message interpolated
+/// into a fragment by hand (flash lines built in code).
+pub fn escape_html_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// The in-shell permission refusal (HTMX build, P1):
+/// renders the refusal INSIDE the staff layout, naming
+/// the permission and the active accounts that hold it,
+/// so a refused operator knows who to ask instead of
+/// hitting a dead end. Presentation only — the gate
+/// itself is unchanged.
+pub async fn forbidden_in_shell(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    permission: &str,
+    permission_label: &str,
+    heading: &str,
+    message: &str,
+) -> Response {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let holders =
+        crate::repositories::staff_repository::list_active_permission_holders(pool, permission)
+            .await
+            .unwrap_or_default();
+    let mut response =
+        crate::controllers::render(crate::views::staff::error::ForbiddenShellTemplate {
+            asset_version: crate::asset_fingerprint().to_string(),
+            text: crate::session::staff_text(session).await,
+            staff_name: staff.display_name.clone(),
+            can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+            can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+            nav_access: crate::views::staff::NavAccess::from_identity(staff),
+            nav: "",
+            branch_id,
+            branches,
+            heading: heading.to_string(),
+            message: message.to_string(),
+            permission_label: permission_label.to_string(),
+            holders,
+        });
+    *response.status_mut() = StatusCode::FORBIDDEN;
+    response
+}
+
+/// Whether the request came from htmx.
+pub fn is_hx(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get("hx-request")
+        .and_then(|value| value.to_str().ok())
+        == Some("true")
+}
+
+/// Renders one Askama template to a string (the
+/// fragment answers for htmx swaps). A render failure
+/// is logged and yields an empty fragment rather than
+/// failing the request — the operator's screen keeps
+/// its last good state and the poll retries.
+pub fn fragment<T: askama::Template>(view: T) -> String {
+    match view.render() {
+        Ok(html) => html,
+        Err(error) => {
+            tracing::error!("staff fragment render failed: {error}");
+            String::new()
+        }
+    }
+}
+
+/// An HTML fragment answer for an htmx request.
+pub fn fragment_response(html: String) -> Response {
+    axum::response::Html(html).into_response()
+}
+
+/// Converts a redirect answer into the htmx-native
+/// equivalent: when an HX request cannot be answered
+/// with a fragment (the gate, a vanished context), the
+/// `HX-Redirect` header makes the client navigate in
+/// full — the same destination the plain postback
+/// would have reached. Non-redirect answers pass
+/// through unchanged.
+pub fn hx_full_redirect(response: Response) -> Response {
+    if response.status().is_redirection()
+        && let Some(location) = response
+            .headers()
+            .get(axum::http::header::LOCATION)
+            .cloned()
+    {
+        let mut converted = Response::new(axum::body::Body::empty());
+        converted.headers_mut().insert("hx-redirect", location);
+        return converted;
+    }
+    response
+}
+
 pub mod register;
 pub mod reports;
 pub mod service;

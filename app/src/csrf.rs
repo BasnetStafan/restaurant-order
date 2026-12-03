@@ -99,7 +99,23 @@ const MAX_MENU_HTML_BYTES: usize = 1536 * 1024;
 /// save routes — so a route that merely starts with the same
 /// letters is not swept in. Any route not listed keeps
 /// [`MAX_HTML_BYTES`].
-const RAISED_CAP_ROUTES: [(&str, usize); 3] = [
+/// Largest HTML body the middleware will rewrite on the
+/// register (`/admin/counter-entry`): it renders the whole
+/// menu as one form per tile beside the slip, and measured
+/// 2,098,199 bytes with the current menu — just over the
+/// staff cap — once the tiles carried their htmx attributes
+/// (HTMX build). A page sent on without tokens fails every
+/// CSRF check its forms make, so the register gets twice
+/// the staff room; every other staff page keeps
+/// [`MAX_ADMIN_HTML_BYTES`].
+const MAX_REGISTER_HTML_BYTES: usize = 4 * 1024 * 1024;
+
+const RAISED_CAP_ROUTES: [(&str, usize); 5] = [
+    ("/admin/counter-entry", MAX_REGISTER_HTML_BYTES),
+    // The KDS board renders one card (three forms) per
+    // open order; a long day plus the leftovers strip can
+    // pass the 2 MiB /admin cap the same way. 4 MiB.
+    ("/admin/kitchen", 4 * 1024 * 1024),
     ("/admin", MAX_ADMIN_HTML_BYTES),
     ("/menu", MAX_MENU_HTML_BYTES),
     ("/takeout", MAX_MENU_HTML_BYTES),
@@ -576,7 +592,13 @@ mod tests {
     #[test]
     fn listed_routes_get_their_raised_caps() {
         assert_eq!(rewrite_cap("/admin"), MAX_ADMIN_HTML_BYTES);
-        assert_eq!(rewrite_cap("/admin/counter-entry"), MAX_ADMIN_HTML_BYTES);
+        // The register and KDS pages outgrew the admin cap
+        // (HTMX build measurements: the dine-in register
+        // page is ~2.1 MB and the KDS page ~5.3 MB before
+        // its leftovers cap), so both carry their own
+        // raised cap, matched before the /admin prefix.
+        assert_eq!(rewrite_cap("/admin/counter-entry"), MAX_REGISTER_HTML_BYTES);
+        assert_eq!(rewrite_cap("/admin/kitchen"), MAX_REGISTER_HTML_BYTES);
         assert_eq!(rewrite_cap("/menu"), MAX_MENU_HTML_BYTES);
         assert_eq!(rewrite_cap("/takeout"), MAX_MENU_HTML_BYTES);
         assert_eq!(rewrite_cap("/takeout/cart"), MAX_MENU_HTML_BYTES);

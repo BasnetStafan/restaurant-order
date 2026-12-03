@@ -7,6 +7,7 @@
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
+<script src="/assets/js/htmx.min.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="admin-body">
@@ -26,8 +27,16 @@
                 </select>
             </form>
           {% endif %}
-            <p class="admin-user">{{ staff_name }}</p>
-            <a class="admin-topbar-link" href="/admin/account/password">{{ text.side_change_password }}</a>
+            <details class="admin-account">
+              <summary class="admin-user" title="{{ staff_name }}">{{ staff_name }}</summary>
+              <div class="admin-account-menu">
+                <a href="/admin/account/password">{{ text.side_change_password }}</a>
+                <form method="post" action="/admin/lang" class="admin-lang-form admin-account-lang" aria-label="{{ text.side_lang_label }}">
+                    <button type="submit" name="lang" value="en" class="admin-lang-button{% if !text.ja %} active{% endif %}"{% if !text.ja %} aria-current="true"{% endif %}>EN</button>
+                    <button type="submit" name="lang" value="ja" class="admin-lang-button{% if text.ja %} active{% endif %}"{% if text.ja %} aria-current="true"{% endif %}>日本語</button>
+                </form>
+              </div>
+            </details>
             <form method="post" action="/admin/logout" class="admin-logout-form">
                 <button type="submit" class="admin-logout-button" aria-label="{{ text.side_log_out }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span class="logout-text">{{ text.side_log_out }}</span></button>
             </form>

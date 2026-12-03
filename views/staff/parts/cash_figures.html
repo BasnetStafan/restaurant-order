@@ -1,0 +1,16 @@
+<section class="admin-section" id="cash-figures" aria-label="Expected drawer" hx-swap-oob="true">
+  <div class="billing-hero">
+    <p class="billing-hero-total"><span class="billing-hero-label">Expected in drawer</span><strong class="billing-hero-amount">{{ expected_text }}</strong></p>
+  </div>
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
+    <tbody>
+      <tr><td>Opening float</td><td class="num">{{ float_text }}</td></tr>
+      <tr><td>Cash sales</td><td class="num">{{ cash_sales_text }}</td></tr>
+      <tr><td>Cash in</td><td class="num">{{ cash_in_text }}</td></tr>
+      <tr><td>Cash out</td><td class="num">{{ cash_out_text }}</td></tr>
+      <tr><td>Cash refunds</td><td class="num">{{ cash_refunds_text }}</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>

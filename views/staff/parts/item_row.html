@@ -1,0 +1,37 @@
+<tr id="item-row-{{ row.id }}">
+  <td data-label="Photo" class="item-photo-cell">{% if let Some(url) = row.image_url %}<img src="{{ url }}" alt="" loading="lazy" width="44" height="44">{% endif %}</td>
+  <td data-label="Name"><a href="/admin/items/{{ row.id }}/edit">{{ row.name }}</a>{% if row.scheduled %} <span class="admin-badge menu-scheduled-badge">{{ text.menu_scheduled_badge }}</span>{% endif %}</td>
+  <td data-label="Category"><span class="cat-chip cat-c{{ row.category_color }}">{{ row.category_name }}</span></td>
+  <td class="num menu-price" data-label="Price">{{ row.price_text }}</td>
+  <td class="num" data-label="Tax"><span class="tax-pill">{{ row.tax_rate }}%</span></td>
+  <td data-label="Printer">{{ row.printer_target }}</td>
+  <td data-label="Status"><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
+  <td data-label="Sold out">{% if row.sold_out %}<span class="admin-badge">Sold out</span>{% else %}-{% endif %}</td>
+  <td class="num" data-label="Stock">{% if row.stock_tracked %}{{ row.stock_text }}{% if row.stock_out %} <span class="admin-badge">Sold out</span>{% endif %}{% if row.stock_low %} <span class="admin-badge menu-stock-low-badge">{{ low_label }}</span>{% endif %}{% else %}-{% endif %}</td>
+  <td><a href="/admin/items/{{ row.id }}/options">Options</a></td>
+  <td>
+    <form method="post" action="/admin/items/{{ row.id }}/sold-out" class="admin-inline-form" hx-post="/admin/items/{{ row.id }}/sold-out" hx-target="#item-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+      {% if row.sold_out %}
+      <input type="hidden" name="sold_out" value="false">
+      <button type="submit" class="secondary-button">Back on sale</button>
+      {% else %}
+      <input type="hidden" name="sold_out" value="true">
+      <button type="submit" class="secondary-button">Mark sold out</button>
+      {% endif %}
+    </form>
+  </td>
+  <td>
+    <form method="post" action="/admin/items/{{ row.id }}/stock" class="admin-inline-form stock-adjust-form" hx-post="/admin/items/{{ row.id }}/stock" hx-target="#item-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+      <select name="action" aria-label="Stock action">
+        <option value="add">Add</option>
+        <option value="set">Set</option>
+        <option value="subtract">Subtract</option>
+        <option value="waste">Waste</option>
+        <option value="stop">Stop tracking</option>
+      </select>
+      <input type="number" name="quantity" min="0" step="1" size="4" aria-label="Quantity">
+      <input type="text" name="reason" placeholder="Reason (required)" aria-label="Reason" required>
+      <button type="submit" class="secondary-button">Adjust</button>
+    </form>
+  </td>
+</tr>

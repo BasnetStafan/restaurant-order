@@ -71,7 +71,7 @@
 <section class="admin-section" aria-label="Count and close">
   <h2 class="admin-form-section-title">Count the drawer</h2>
   <p class="admin-note">Count by denomination, or enter a single total instead — denominations win when both are filled. Expected {{ expected_text }}; the difference is counted minus expected.</p>
-  <form method="post" action="/admin/register/closing/check" class="admin-form" id="closing-form">
+  <form method="post" action="/admin/register/closing/check" class="admin-form" id="closing-form" data-expected-yen="{{ expected_yen }}">
     <input type="hidden" name="business_date" value="{{ business_date }}">
     {% for row in denominations %}
     <label>{{ row.label }} count
@@ -87,6 +87,7 @@
     <label class="admin-check">
       <input type="checkbox" name="carry_forward" value="1"> Carry the counted amount forward as the next business day's float (close only)
     </label>
+    <p class="billing-change" id="closing-diff" aria-live="polite" hidden>Counted: <strong data-counted-amount></strong> · Difference: <strong data-diff-amount></strong></p>
     <div class="admin-form-actions">
       <button type="submit" class="secondary-button" formaction="/admin/register/closing/check">Record check (X)</button>
       <button type="submit" class="primary-button" formaction="/admin/register/closing/close" onclick="return confirm('Close this business day? This cannot be undone.')">Close the day (Z)</button>

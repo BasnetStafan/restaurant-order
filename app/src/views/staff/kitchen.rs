@@ -84,4 +84,36 @@ pub struct KitchenTemplate {
     pub cooking: Vec<KdsCard>,
     /// Ready column (takeout), urgent first then oldest.
     pub ready: Vec<KdsCard>,
+    /// Open orders from before the current business
+    /// day (HTMX build): the leftovers strip's cards.
+    pub leftovers: Vec<KdsCard>,
+    /// Leftover cards NOT rendered (the strip caps at 100
+    /// so a pathological backlog cannot bloat the board
+    /// past the CSRF middleware's page budget).
+    pub leftovers_hidden: i64,
+}
+
+/// The KDS board fragment (HTMX build): the columns,
+/// the portrait tabs and the leftovers strip, swapped
+/// in place on the board's poll and after every card
+/// action.
+#[derive(Template)]
+#[template(path = "staff/parts/kds_board.html")]
+pub struct KdsBoardTemplate {
+    /// The resolved staff strings (W3 catalogue).
+    pub text: crate::staff_text::StaffText,
+    /// A refusal from the action just attempted.
+    pub page_error: Option<String>,
+    /// Placed column.
+    pub placed: Vec<KdsCard>,
+    /// Cooking column.
+    pub cooking: Vec<KdsCard>,
+    /// Ready column.
+    pub ready: Vec<KdsCard>,
+    /// Leftovers from before the business day.
+    pub leftovers: Vec<KdsCard>,
+    /// Leftover cards NOT rendered (the strip caps at 100
+    /// so a pathological backlog cannot bloat the board
+    /// past the CSRF middleware's page budget).
+    pub leftovers_hidden: i64,
 }

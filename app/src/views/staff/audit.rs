@@ -38,4 +38,21 @@ pub struct AuditLogTemplate {
     pub rows: Vec<AuditRow>,
     /// The list pager (the shared admin pager).
     pub pager: crate::pagination::Pager,
+    /// The person filter's options (HTMX build).
+    pub staff_options: Vec<super::items::SelectOption>,
+    /// The action-family filter's options.
+    pub family_options: Vec<super::items::SelectOption>,
+    /// The date filter echo (`YYYY-MM-DD` or empty).
+    pub date_value: String,
+}
+
+/// The audit list's rows region (HTMX build): the
+/// fragment the filters swap.
+#[derive(Template)]
+#[template(path = "staff/parts/audit_rows.html")]
+pub struct AuditRowsTemplate {
+    /// The page's audit entries, newest first.
+    pub rows: Vec<AuditRow>,
+    /// The list pager.
+    pub pager: crate::pagination::Pager,
 }

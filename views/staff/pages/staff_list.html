@@ -7,28 +7,14 @@
 </div>
 <p class="admin-note">Everyone who can sign in to this admin. Deactivating an account ends its access on its next request — there is no delete, so an account (including the first one created at setup) can always be brought back by reactivating it.</p>
 <p class="admin-note"><a href="/admin/staff/sessions">Active Sessions</a> — see who is signed in and revoke a session.</p>
-{% if rows.is_empty() %}
-<p class="admin-empty">No staff accounts.</p>
-{% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
-  <thead>
-    <tr><th>Name</th><th>Email</th><th>Status</th><th>Role</th><th>Permissions</th><th>Last login (JST)</th><th></th></tr>
-  </thead>
-  <tbody>
-    {% for row in rows %}
-    <tr>
-      <td><a href="/admin/staff/{{ row.id }}/edit">{{ row.display_name }}</a>{% if row.is_self %} (you){% endif %}</td>
-      <td>{{ row.email }}</td>
-      <td><span class="admin-badge {{ row.state_class }}">{{ row.state_label }}</span></td>
-      <td>{{ row.role_label }}</td>
-      <td>{{ row.permissions_label }}</td>
-      <td>{{ row.last_login_text }}</td>
-      <td><a href="/admin/staff/{{ row.id }}/edit">Edit</a></td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<form method="get" action="/admin/staff" class="admin-filters" hx-get="/admin/staff" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">
+  <label>Name or email
+    <input type="text" name="q" value="{{ search_value }}" placeholder="Search staff" hx-get="/admin/staff" hx-include="closest form" hx-target="#staff-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms">
+  </label>
+  {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
+  <button type="submit" class="secondary-button">Search</button>
+</form>
+<div id="staff-rows">
+{% include "staff/parts/staff_rows.html" %}
 </div>
-{% endif %}
 {% endblock %}

@@ -9,28 +9,13 @@
 {% if let Some(text) = message %}
 <p class="admin-flash">{{ text }}</p>
 {% endif %}
-{% if rows.is_empty() %}
-<p class="admin-empty">No option groups registered yet.</p>
-{% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
-  <thead>
-    <tr><th>Group</th><th>English name</th><th>Values</th><th>Selection</th><th>Attached to</th><th>Updated (JST)</th><th></th></tr>
-  </thead>
-  <tbody>
-    {% for row in rows %}
-    <tr>
-      <td><a href="/admin/options/{{ row.id }}/edit">{{ row.name }}</a></td>
-      <td>{{ row.name_en }}</td>
-      <td>{{ row.values_summary }}</td>
-      <td>{{ row.rules_label }}</td>
-      <td class="num">{{ row.attachment_count }} item(s)</td>
-      <td>{{ row.updated_text }}</td>
-      <td><a href="/admin/options/{{ row.id }}/edit">Edit</a></td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<form method="get" action="/admin/options" class="admin-filters" hx-get="/admin/options" hx-target="#options-rows" hx-swap="innerHTML">
+  <label>Group name
+    <input type="search" name="q" value="{{ search_value }}" placeholder="Filter by name" hx-get="/admin/options" hx-target="#options-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms" hx-include="closest form">
+  </label>
+  <button type="submit" class="secondary-button">Filter</button>
+</form>
+<div id="options-rows">
+{% include "staff/parts/options_rows.html" %}
 </div>
-{% endif %}
 {% endblock %}

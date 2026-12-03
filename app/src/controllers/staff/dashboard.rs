@@ -21,8 +21,9 @@ use crate::repositories::staff_call_repository;
 use crate::services::register_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::dashboard::{
-    AlertRow, AnalyticsTemplate, DashMethodRow, DashboardTemplate, HomeMenuItem, HomeMenuSection,
-    HomeTile, PopularRow, RecentRow, build_chart, duration_text,
+    AlertRow, AnalyticsTemplate, DashMethodRow, DashboardTemplate, HomeGridTemplate, HomeMenuItem,
+    HomeMenuSection, HomeSectionsTemplate, HomeTile, PopularRow, RecentRow, build_chart,
+    duration_text,
 };
 
 /// One home tile (see `HomeTile`).
@@ -57,6 +58,7 @@ pub async fn dashboard(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     search: Option<String>,
 ) -> Response {
     let locale = crate::session::staff_locale(&session).await;
@@ -185,13 +187,34 @@ pub async fn dashboard(
             "categories",
             false,
         ));
+        tiles.push(tile(
+            "/admin/options",
+            text.nav_options,
+            text.tile_options_desc,
+            "options",
+            false,
+        ));
     }
     if can_settings {
+        tiles.push(tile(
+            "/admin/branches",
+            text.nav_branches,
+            text.tile_branches_desc,
+            "branches",
+            false,
+        ));
         tiles.push(tile(
             "/admin/staff",
             text.tile_staff_label,
             text.tile_staff_desc,
             "staff",
+            false,
+        ));
+        tiles.push(tile(
+            "/admin/staff/sessions",
+            text.nav_active_sessions,
+            text.tile_sessions_desc,
+            "sessions",
             false,
         ));
         tiles.push(tile(
@@ -210,7 +233,31 @@ pub async fn dashboard(
             "shop",
             false,
         ));
+        tiles.push(tile(
+            "/admin/content/notices",
+            text.nav_notices,
+            text.tile_notices_desc,
+            "notices",
+            false,
+        ));
+        tiles.push(tile(
+            "/admin/content/pages",
+            text.nav_pages,
+            text.tile_pages_desc,
+            "pages",
+            false,
+        ));
     }
+    // The audit log closes the settings group, as in the
+    // sidebar (Directive #3 parity: it carries no gate
+    // there, so it carries none here).
+    tiles.push(tile(
+        "/admin/audit",
+        text.nav_audit_log,
+        text.tile_audit_desc,
+        "audit",
+        false,
+    ));
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // The home page IS the menu (Basnet, 2026-12-03):
     // the working branch's categories and items render
@@ -230,83 +277,8 @@ pub async fn dashboard(
         .filter(|term| !term.is_empty())
         .map(str::to_lowercase);
     let now = crate::models::jst::jst_now();
-    let by_id: std::collections::HashMap<i64, &crate::models::menu::MenuCategory> =
-        categories.iter().map(|c| (c.id, c)).collect();
-    let color_rank: std::collections::HashMap<i64, usize> = categories
-        .iter()
-        .enumerate()
-        .map(|(rank, category)| (category.id, rank))
-        .collect();
     let build_section = |category: &crate::models::menu::MenuCategory| -> Option<HomeMenuSection> {
-        let parent = category
-            .parent_id
-            .and_then(|parent_id| by_id.get(&parent_id).copied());
-        let items: Vec<HomeMenuItem> = all_items
-            .iter()
-            .filter(|item| item.category_id == category.id)
-            .filter(|item| {
-                let Some(term) = &term else { return true };
-                item.name.to_lowercase().contains(term)
-                    || item
-                        .name_en
-                        .as_deref()
-                        .is_some_and(|name| name.to_lowercase().contains(term))
-                    || item
-                        .code
-                        .as_deref()
-                        .is_some_and(|code| code.to_lowercase().contains(term))
-                    || item
-                        .barcode
-                        .as_deref()
-                        .is_some_and(|barcode| barcode.to_lowercase().contains(term))
-            })
-            .map(|item| {
-                let (badge, badge_class) =
-                    match menu_repository::availability_at(item, category, parent, now) {
-                        menu_repository::Availability::SoldOut => {
-                            (text.home_sold_out.to_string(), "is-out")
-                        }
-                        menu_repository::Availability::Inactive => {
-                            (text.home_inactive.to_string(), "is-off")
-                        }
-                        menu_repository::Availability::OutOfWindow => {
-                            (text.home_unavailable.to_string(), "is-window")
-                        }
-                        menu_repository::Availability::Orderable => (String::new(), ""),
-                    };
-                HomeMenuItem {
-                    id: item.id,
-                    name: item.name.clone(),
-                    price_text: display_price(item.price_yen),
-                    badge,
-                    badge_class,
-                    stock_text: item
-                        .stock_quantity
-                        .map(|quantity| format!("{}: {}", text.home_stock_label, quantity))
-                        .unwrap_or_default(),
-                    low_stock: item.is_low_stock(),
-                    is_inactive: !item.is_active || !category.is_active,
-                }
-            })
-            .collect();
-        if term.is_some() && items.is_empty() {
-            return None;
-        }
-        let heading = category.display_name();
-        Some(HomeMenuSection {
-            id: category.id,
-            full_name: if heading == category.name {
-                String::new()
-            } else {
-                category.name.clone()
-            },
-            heading: heading.to_string(),
-            color: category.effective_color(color_rank.get(&category.id).copied().unwrap_or(0)),
-            depth: usize::from(category.parent_id.is_some()),
-            parent_id: category.parent_id,
-            is_system: category.is_system,
-            items,
-        })
+        build_home_section(category, &categories, &all_items, &term, &text, now)
     };
     // Hierarchy sequence: each subcategory directly
     // under its parent (the categories screen's order).
@@ -332,6 +304,23 @@ pub async fn dashboard(
     let no_results = term.is_some() && sections.is_empty();
     let has_menu = !categories.is_empty();
     let can_menu = access.menu;
+    // Lazy grids (HTMX build): with no search term the
+    // page ships the first category's grid inline and
+    // loads the rest on first open, so the landing no
+    // longer renders the whole menu.
+    if term.is_none() {
+        for (index, section) in sections.iter_mut().enumerate() {
+            section.lazy = index > 0;
+        }
+    }
+    if super::is_hx(&headers) {
+        return super::fragment_response(super::fragment(HomeSectionsTemplate {
+            text,
+            sections,
+            can_menu,
+            no_results,
+        }));
+    }
     render(DashboardTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
@@ -350,6 +339,131 @@ pub async fn dashboard(
         no_results,
         can_menu,
     })
+}
+
+/// Builds one home menu section (shared by the home
+/// page and the lazy category fragment).
+fn build_home_section(
+    category: &crate::models::menu::MenuCategory,
+    categories: &[crate::models::menu::MenuCategory],
+    all_items: &[crate::models::menu::MenuItem],
+    term: &Option<String>,
+    text: &crate::staff_text::StaffText,
+    now: chrono::DateTime<chrono::FixedOffset>,
+) -> Option<HomeMenuSection> {
+    let by_id: std::collections::HashMap<i64, &crate::models::menu::MenuCategory> =
+        categories.iter().map(|c| (c.id, c)).collect();
+    let color_rank: std::collections::HashMap<i64, usize> = categories
+        .iter()
+        .enumerate()
+        .map(|(rank, category)| (category.id, rank))
+        .collect();
+    let parent = category
+        .parent_id
+        .and_then(|parent_id| by_id.get(&parent_id).copied());
+    let items: Vec<HomeMenuItem> = all_items
+        .iter()
+        .filter(|item| item.category_id == category.id)
+        .filter(|item| {
+            let Some(term) = term else { return true };
+            item.name.to_lowercase().contains(term)
+                || item
+                    .name_en
+                    .as_deref()
+                    .is_some_and(|name| name.to_lowercase().contains(term))
+                || item
+                    .code
+                    .as_deref()
+                    .is_some_and(|code| code.to_lowercase().contains(term))
+                || item
+                    .barcode
+                    .as_deref()
+                    .is_some_and(|barcode| barcode.to_lowercase().contains(term))
+        })
+        .map(|item| {
+            let (badge, badge_class) =
+                match menu_repository::availability_at(item, category, parent, now) {
+                    menu_repository::Availability::SoldOut => {
+                        (text.home_sold_out.to_string(), "is-out")
+                    }
+                    menu_repository::Availability::Inactive => {
+                        (text.home_inactive.to_string(), "is-off")
+                    }
+                    menu_repository::Availability::OutOfWindow => {
+                        (text.home_unavailable.to_string(), "is-window")
+                    }
+                    menu_repository::Availability::Orderable => (String::new(), ""),
+                };
+            HomeMenuItem {
+                id: item.id,
+                name: item.name.clone(),
+                price_text: display_price(item.price_yen),
+                badge,
+                badge_class,
+                stock_text: item
+                    .stock_quantity
+                    .map(|quantity| format!("{}: {}", text.home_stock_label, quantity))
+                    .unwrap_or_default(),
+                low_stock: item.is_low_stock(),
+                is_inactive: !item.is_active || !category.is_active,
+            }
+        })
+        .collect();
+    if term.is_some() && items.is_empty() {
+        return None;
+    }
+    let heading = category.display_name();
+    Some(HomeMenuSection {
+        id: category.id,
+        full_name: if heading == category.name {
+            String::new()
+        } else {
+            category.name.clone()
+        },
+        heading: heading.to_string(),
+        color: category.effective_color(color_rank.get(&category.id).copied().unwrap_or(0)),
+        depth: usize::from(category.parent_id.is_some()),
+        parent_id: category.parent_id,
+        is_system: category.is_system,
+        items,
+        lazy: false,
+    })
+}
+
+/// GET /admin/home-category/{id} — one category's item
+/// grid (HTMX build): a lazy home section loads this on
+/// first open. The no-JS path reaches the same items
+/// through the items list's category filter.
+pub async fn home_category(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Response {
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let categories = match menu_repository::list_categories(&pool, branch_id).await {
+        Ok(categories) => categories,
+        Err(e) => return super::server_error("home menu category load failed", &e),
+    };
+    let Some(category) = categories.iter().find(|c| c.id == id) else {
+        return super::not_found();
+    };
+    let all_items = match menu_repository::list_all_items(&pool, branch_id).await {
+        Ok(items) => items,
+        Err(e) => return super::server_error("home menu item load failed", &e),
+    };
+    let text = crate::session::staff_text(&session).await;
+    let now = crate::models::jst::jst_now();
+    let Some(section) = build_home_section(category, &categories, &all_items, &None, &text, now)
+    else {
+        return super::not_found();
+    };
+    let access = crate::views::staff::NavAccess::from_identity(&staff);
+    super::fragment_response(super::fragment(HomeGridTemplate {
+        text,
+        section,
+        can_menu: access.menu,
+    }))
 }
 
 /// GET /admin/dashboard — the analytics dashboard (W4,
@@ -600,6 +714,21 @@ pub async fn analytics(
         }
         Ok(_) => {}
         Err(e) => return super::server_error("dashboard closings check failed", &e),
+    }
+    match crate::repositories::staff_repository::count_active_permission_holders(
+        &pool,
+        crate::models::staff::PERMISSION_REGISTER_ADMIN,
+    )
+    .await
+    {
+        Ok(0) => alerts.push(AlertRow {
+            count_text: String::new(),
+            label: text.dash_alert_no_register_admin_label.to_string(),
+            meta: String::new(),
+            href: "/admin/staff",
+        }),
+        Ok(_) => {}
+        Err(e) => return super::server_error("dashboard holder check failed", &e),
     }
     match dash_repo::low_stock_count(&pool, branch_id).await {
         Ok(low) if low > 0 => alerts.push(AlertRow {

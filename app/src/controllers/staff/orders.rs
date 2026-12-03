@@ -20,8 +20,8 @@ use crate::session::CurrentStaff;
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
 use crate::views::staff::orders::{
-    FailedPrintRow, InFlightPrintRow, OpenCallView, PaymentAlertRow, StaffOrderRowView,
-    StaffOrdersTemplate,
+    FailedPrintRow, InFlightPrintRow, OpenCallView, OrdersBoardTemplate, PaymentAlertRow,
+    StaffOrderRowView, StaffOrdersTemplate,
 };
 
 /// Query of the orders page: the filters.
@@ -239,16 +239,21 @@ async fn board_gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     }
 }
 
-pub async fn list(
-    State(pool): State<PgPool>,
-    session: Session,
-    CurrentStaff(staff): CurrentStaff,
-    Query(mut query): Query<ListQuery>,
-) -> Response {
-    if let Some(response) = board_gate(&pool, staff.id).await {
-        return response;
+/// The board's data, built once for the full page and
+/// the fragment answers (HTMX build). An early refusal
+/// rides Err as the response the page would have
+/// returned.
+#[allow(clippy::result_large_err)]
+async fn build_list(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    mut query: ListQuery,
+) -> Result<StaffOrdersTemplate, Response> {
+    if let Some(response) = board_gate(pool, staff.id).await {
+        return Err(response);
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     // The filter form's "All" options submit empty strings;
     // unset filters must reach the repository as None, not
     // as values that match nothing (NEW-BTN-2).
@@ -259,9 +264,9 @@ pub async fn list(
     // The table filter options come from one DISTINCT query
     // (D3): a table with no orders today is not a useful
     // filter, and the full list no longer loads twice.
-    let table_pairs = match order_repository::list_today_table_options(&pool, branch_id).await {
+    let table_pairs = match order_repository::list_today_table_options(pool, branch_id).await {
         Ok(pairs) => pairs,
-        Err(e) => return super::server_error("orders load failed", &e),
+        Err(e) => return Err(super::server_error("orders load failed", &e)),
     };
     let mut table_options = vec![SelectOption {
         value: String::new(),
@@ -281,7 +286,7 @@ pub async fn list(
     // query (D3).
     let per_page = crate::config::CONFIG.staff_per_page;
     let total = match order_repository::count_today(
-        &pool,
+        pool,
         branch_id,
         query.kind.as_deref(),
         query.status.as_deref(),
@@ -291,11 +296,11 @@ pub async fn list(
     .await
     {
         Ok(total) => total,
-        Err(e) => return super::server_error("orders count failed", &e),
+        Err(e) => return Err(super::server_error("orders count failed", &e)),
     };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
     let rows = match order_repository::list_today_paged(
-        &pool,
+        pool,
         branch_id,
         query.kind.as_deref(),
         query.status.as_deref(),
@@ -307,25 +312,25 @@ pub async fn list(
     .await
     {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("orders load failed", &e),
+        Err(e) => return Err(super::server_error("orders load failed", &e)),
     };
     let order_ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
     let mut failed_by_order: std::collections::HashMap<i64, Vec<i64>> =
         std::collections::HashMap::new();
-    match print_job_repository::failed_ids_for_orders(&pool, &order_ids).await {
+    match print_job_repository::failed_ids_for_orders(pool, &order_ids).await {
         Ok(pairs) => {
             for (order_id, job_id) in pairs {
                 failed_by_order.entry(order_id).or_default().push(job_id);
             }
         }
-        Err(e) => return super::server_error("failed print jobs load failed", &e),
+        Err(e) => return Err(super::server_error("failed print jobs load failed", &e)),
     }
     // W7: the page's status histories in one set query —
     // the rows show the preparation durations they prove.
     let events_by_order =
-        match order_repository::list_status_events_for_orders(&pool, &order_ids).await {
+        match order_repository::list_status_events_for_orders(pool, &order_ids).await {
             Ok(map) => map,
-            Err(e) => return super::server_error("order history load failed", &e),
+            Err(e) => return Err(super::server_error("order history load failed", &e)),
         };
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         orders_href(&query, page)
@@ -357,6 +362,7 @@ pub async fn list(
                 _ => "",
             },
             total_text: display_price(row.total_yen),
+            total_yen: row.total_yen,
             time_text: jst_text(row.created_at),
             next: next_status(&row.kind, &row.status),
             can_cancel: can_cancel(&row.status),
@@ -388,7 +394,7 @@ pub async fn list(
         });
     }
 
-    let failed_print_jobs = match print_job_repository::list_failed(&pool, branch_id, 20).await {
+    let failed_print_jobs = match print_job_repository::list_failed(pool, branch_id, 20).await {
         Ok(jobs) => jobs
             .into_iter()
             .map(|job| FailedPrintRow {
@@ -403,10 +409,10 @@ pub async fn list(
                 last_error: job.last_error.unwrap_or_default(),
             })
             .collect(),
-        Err(e) => return super::server_error("failed print jobs load failed", &e),
+        Err(e) => return Err(super::server_error("failed print jobs load failed", &e)),
     };
 
-    let inflight_print_jobs = match print_job_repository::list_in_flight(&pool, branch_id, 20).await
+    let inflight_print_jobs = match print_job_repository::list_in_flight(pool, branch_id, 20).await
     {
         Ok(jobs) => jobs
             .into_iter()
@@ -423,44 +429,100 @@ pub async fn list(
                 queued_text: jst_text(job.created_at),
             })
             .collect(),
-        Err(e) => return super::server_error("in-flight print jobs load failed", &e),
+        Err(e) => return Err(super::server_error("in-flight print jobs load failed", &e)),
     };
 
-    let payment_alerts = match payment_alert_repository::list_open(&pool, 20).await {
+    let payment_alerts = match payment_alert_repository::list_open(pool, 20).await {
         Ok(alerts) => {
             let mut rows = Vec::new();
             for alert in alerts {
-                let payment_text = match payment_repository::find(&pool, alert.payment_id).await {
-                    Ok(Some(payment)) => format!(
+                let payment = payment_repository::find(pool, alert.payment_id)
+                    .await
+                    .ok()
+                    .flatten();
+                let payment_text = match &payment {
+                    Some(payment) => format!(
                         "#{} · {} · {}",
                         payment.id,
                         payment.method,
                         display_price(payment.amount_yen)
                     ),
-                    _ => format!("#{}", alert.payment_id),
+                    None => format!("#{}", alert.payment_id),
+                };
+                let amount_text = payment
+                    .as_ref()
+                    .map(|payment| display_price(payment.amount_yen))
+                    .unwrap_or_else(|| "A card payment".to_string());
+                // Floor language (audit §3.4): what may
+                // have happened and what to do, with the
+                // provider's own words kept as the small
+                // print (the detail field).
+                let (reason_text, headline, guidance) = match alert.reason.as_str() {
+                    "amount_mismatch" => (
+                        "Amount mismatch",
+                        format!(
+                            "{amount_text} was captured, but it does not match the bill it was reported for."
+                        ),
+                        "No money was taken here. The provider may be holding the customer's money — check the payment in the KOMOJU dashboard and refund it there if it was taken.",
+                    ),
+                    "binding_mismatch" => (
+                        "Capture reported for a different payment",
+                        format!(
+                            "A capture for {amount_text} arrived naming a different payment than the one it belongs to."
+                        ),
+                        "No money was taken here. Check the payment in the KOMOJU dashboard; if the money was taken there, refund it there.",
+                    ),
+                    "capture_after_cancel" => (
+                        "Capture after cancellation",
+                        format!("{amount_text} was captured after its order had been cancelled."),
+                        "No money was taken here, and the order stays cancelled. If the provider took the money, refund it in the KOMOJU dashboard.",
+                    ),
+                    "capture_on_failed_payment" => (
+                        "Capture on a failed payment",
+                        format!(
+                            "A capture for {amount_text} arrived on a payment that had already failed."
+                        ),
+                        "No money was taken here. Check the payment in the KOMOJU dashboard; if the money was taken there, refund it there.",
+                    ),
+                    other => (
+                        other,
+                        format!("A payment problem was reported for {amount_text}."),
+                        "No money was taken here. Check the payment in the KOMOJU dashboard before resolving.",
+                    ),
                 };
                 rows.push(PaymentAlertRow {
                     id: alert.id,
                     payment_text,
-                    reason_text: match alert.reason.as_str() {
-                        "amount_mismatch" => "Amount mismatch".to_string(),
-                        "binding_mismatch" => {
-                            "Capture reported for a different payment".to_string()
-                        }
-                        "capture_after_cancel" => "Capture after cancellation".to_string(),
-                        "capture_on_failed_payment" => "Capture on a failed payment".to_string(),
-                        other => other.to_string(),
-                    },
+                    reason_text: reason_text.to_string(),
                     detail: alert.detail,
                     time_text: jst_text(alert.created_at),
+                    headline,
+                    guidance: guidance.to_string(),
                 });
             }
             rows
         }
-        Err(e) => return super::server_error("payment alerts load failed", &e),
+        Err(e) => return Err(super::server_error("payment alerts load failed", &e)),
+    };
+    let alerts_summary = if payment_alerts.is_empty() {
+        String::new()
+    } else {
+        // The banner counts the open problems and ages
+        // the newest one (list_open is oldest first).
+        let newest_age = payment_alerts
+            .last()
+            .map(|row| row.time_text.clone())
+            .unwrap_or_default();
+        format!(
+            "{} payment{} need{} checking — newest raised {}",
+            payment_alerts.len(),
+            if payment_alerts.len() == 1 { "" } else { "s" },
+            if payment_alerts.len() == 1 { "s" } else { "" },
+            newest_age
+        )
     };
 
-    let open_calls = match staff_call_repository::list_open(&pool, branch_id).await {
+    let open_calls = match staff_call_repository::list_open(pool, branch_id).await {
         Ok(calls) => calls
             .into_iter()
             .map(|call| OpenCallView {
@@ -469,16 +531,17 @@ pub async fn list(
                 time_text: jst_text(call.created_at),
             })
             .collect(),
-        Err(e) => return super::server_error("staff calls load failed", &e),
+        Err(e) => return Err(super::server_error("staff calls load failed", &e)),
     };
 
-    render(StaffOrdersTemplate {
+    let board_poll_url = orders_href(&query, query.page.unwrap_or(1));
+    Ok(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name,
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        staff_name: staff.display_name.clone(),
         nav: "orders",
         branch_id,
         branches,
@@ -514,6 +577,8 @@ pub async fn list(
             .unwrap_or_default(),
         rows: views,
         page_error: query.error,
+        alerts_summary,
+        board_poll_url,
         pager,
         payment_alerts,
         failed_print_jobs,
@@ -522,10 +587,93 @@ pub async fn list(
     })
 }
 
-/// Redirects back to the orders page, carrying an error when
-/// the transition was refused.
-fn back(error: Option<String>, ret: &BoardReturn) -> Response {
-    Redirect::to(&ret.url(error.as_deref())).into_response()
+/// The board fragment for a built page (the poll and
+/// action answers).
+fn board_html(template: StaffOrdersTemplate) -> String {
+    let board = OrdersBoardTemplate {
+        page_error: template.page_error,
+        payment_alerts: template.payment_alerts,
+        alerts_summary: template.alerts_summary,
+        failed_print_jobs: template.failed_print_jobs,
+        inflight_print_jobs: template.inflight_print_jobs,
+        open_calls: template.open_calls,
+        rows: template.rows,
+        pager: template.pager,
+        kind_value: template.kind_value,
+        status_value: template.status_value,
+        table_value: template.table_value,
+        board_poll_url: template.board_poll_url,
+    };
+    super::fragment(board)
+}
+
+/// The orders page. An htmx request (the board poll,
+/// the filter form) gets the board fragment; anything
+/// else gets the full page.
+pub async fn list(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<ListQuery>,
+) -> Response {
+    match build_list(&pool, &session, &staff, query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                super::fragment_response(board_html(template))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => {
+            if super::is_hx(&headers) {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
+    }
+}
+
+/// Returns to the originating board, carrying an
+/// error when the transition was refused. A plain
+/// postback redirects, as always; an htmx post gets
+/// the re-rendered fragment of the surface the action
+/// came from (orders, kitchen or service), the
+/// refusal line riding the fragment.
+async fn back(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    hx: bool,
+    error: Option<String>,
+    ret: &BoardReturn,
+) -> Response {
+    if !hx {
+        return Redirect::to(&ret.url(error.as_deref())).into_response();
+    }
+    match ret.ret.as_deref() {
+        Some("kitchen") => super::kitchen::board_fragment(pool, session, staff, error).await,
+        Some("service") => super::service::board_fragment(pool, session, staff, error).await,
+        _ => {
+            let query = ListQuery {
+                kind: non_empty_filter(ret.f_kind.clone()),
+                status: non_empty_filter(ret.f_status.clone()),
+                table_session: ret
+                    .f_table
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                    .and_then(|value| value.parse().ok()),
+                q: None,
+                error,
+                page: None,
+            };
+            match build_list(pool, session, staff, query).await {
+                Ok(template) => super::fragment_response(board_html(template)),
+                Err(response) => super::hx_full_redirect(response),
+            }
+        }
+    }
 }
 
 /// Builds a list href for one page, preserving the
@@ -565,12 +713,14 @@ pub async fn advance(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<AdvanceForm>,
 ) -> Response {
     if let Some(response) = board_gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
     let ret = BoardReturn {
         f_kind: form.f_kind.clone(),
         f_status: form.f_status.clone(),
@@ -584,12 +734,17 @@ pub async fn advance(
     let allowed = next_status(&order.kind, &order.status).map(|(status, _)| status);
     if allowed.as_deref() != Some(form.to.as_str()) {
         return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
             Some(format!(
                 "Order #{id} cannot move from {} to {}.",
                 order.status, form.to
             )),
             &ret,
-        );
+        )
+        .await;
     }
     // W7: the transition's area gate. Holding the orders
     // permission covers every advance (the board's
@@ -632,7 +787,15 @@ pub async fn advance(
         _ => {
             let locale = crate::session::staff_locale(&session).await;
             let text = crate::staff_text::texts(locale);
-            return back(Some(text.msg_transition_forbidden.to_string()), &ret);
+            return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
+                Some(text.msg_transition_forbidden.to_string()),
+                &ret,
+            )
+            .await;
         }
     }
     // Takeout pay-at-pickup (design section 5.4): picking
@@ -646,26 +809,36 @@ pub async fn advance(
     {
         let method = form.method.as_deref().unwrap_or("");
         if !matches!(method, "cash" | "card_external") {
-            return back(
+            return back(&pool, &session, &staff, hx,
                 Some("Choose how the customer paid (cash or card) before marking the order picked up.".to_string()),
                 &ret,
-            );
+            ).await;
         }
         let (tendered, change) = if method == "cash" {
             let Some(tendered) = form.tendered_yen else {
                 return back(
+                    &pool,
+                    &session,
+                    &staff,
+                    hx,
                     Some("Enter the tendered amount for a cash pickup payment.".to_string()),
                     &ret,
-                );
+                )
+                .await;
             };
             if tendered < order.total_yen {
                 return back(
+                    &pool,
+                    &session,
+                    &staff,
+                    hx,
                     Some(format!(
                         "Tendered {tendered} is short of the {} due.",
                         order.total_yen
                     )),
                     &ret,
-                );
+                )
+                .await;
             }
             (Some(tendered), Some(tendered - order.total_yen))
         } else {
@@ -723,15 +896,22 @@ pub async fn advance(
                     Some(&format!("{} -> picked_up", order.status)),
                 )
                 .await;
-                back(None, &ret)
+                back(&pool, &session, &staff, hx, None, &ret).await
             }
-            Ok(false) => back(
-                Some(format!(
-                    "Order #{id} has already moved from {}; reload the board.",
-                    order.status
-                )),
-                &ret,
-            ),
+            Ok(false) => {
+                back(
+                    &pool,
+                    &session,
+                    &staff,
+                    hx,
+                    Some(format!(
+                        "Order #{id} has already moved from {}; reload the board.",
+                        order.status
+                    )),
+                    &ret,
+                )
+                .await
+            }
             Err(e) => super::server_error("pickup payment failed", &e),
         };
     }
@@ -742,12 +922,17 @@ pub async fn advance(
         Ok(true) => {}
         Ok(false) => {
             return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
                 Some(format!(
                     "Order #{id} has already moved from {}; reload the board.",
                     order.status
                 )),
                 &ret,
-            );
+            )
+            .await;
         }
         Err(e) => return super::server_error("order advance failed", &e),
     }
@@ -760,7 +945,7 @@ pub async fn advance(
         Some(&format!("{} -> {}", order.status, form.to)),
     )
     .await;
-    back(None, &ret)
+    back(&pool, &session, &staff, hx, None, &ret).await
 }
 
 /// Cancels one order with a reason (audited). A cancellation
@@ -771,12 +956,14 @@ pub async fn cancel(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<CancelForm>,
 ) -> Response {
     if let Some(response) = board_gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
     let ret = BoardReturn {
         f_kind: form.f_kind.clone(),
         f_status: form.f_status.clone(),
@@ -785,7 +972,15 @@ pub async fn cancel(
     };
     let reason = form.reason.trim();
     if reason.is_empty() {
-        return back(Some("A cancellation needs a reason.".to_string()), &ret);
+        return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
+            Some("A cancellation needs a reason.".to_string()),
+            &ret,
+        )
+        .await;
     }
     let order = match guard_order(&pool, &session, &staff, id).await {
         Ok(order) => order,
@@ -793,12 +988,17 @@ pub async fn cancel(
     };
     if !can_cancel(&order.status) {
         return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
             Some(format!(
                 "Order #{id} in status {} cannot be cancelled.",
                 order.status
             )),
             &ret,
-        );
+        )
+        .await;
     }
     // Design section 2.2's payment guards. The captured
     // payment refusal applies to every cancel: a captured
@@ -827,24 +1027,24 @@ pub async fn cancel(
         },
     };
     if owner_payments.iter().any(|p| p.status == "captured") {
-        return back(
+        return back(&pool, &session, &staff, hx,
             Some(format!(
                 "Order #{id} has a captured payment; it can no longer be cancelled.                  Use a refund or a whole-bill void instead."
             )),
             &ret,
-        );
+        ).await;
     }
     if matches!(order.status.as_str(), "served" | "ready")
         && owner_payments
             .iter()
             .any(|p| p.status == "pending" && p.method == "komoju" && p.komoju_session_id.is_some())
     {
-        return back(
+        return back(&pool, &session, &staff, hx,
             Some(format!(
                 "Order #{id} has a KOMOJU payment already presented to the customer;                  it cannot be cancelled while that payment may still be in progress.                  Let it expire, or settle the bill first."
             )),
             &ret,
-        );
+        ).await;
     }
     // The cancellation ticket's destinations, read from
     // the order's job history before the transaction (the
@@ -966,28 +1166,43 @@ pub async fn cancel(
         Ok(CancelOutcome::Moved) => {}
         Ok(CancelOutcome::Frozen) => {
             return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
                 Some(format!(
                     "Order #{id} is on a frozen bill; unlock the bill before cancelling it."
                 )),
                 &ret,
-            );
+            )
+            .await;
         }
         Ok(CancelOutcome::Closed) => {
             return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
                 Some(format!(
                     "Order #{id} is on a closed bill and can no longer be cancelled."
                 )),
                 &ret,
-            );
+            )
+            .await;
         }
         Ok(CancelOutcome::AlreadyMoved) => {
             return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
                 Some(format!(
                     "Order #{id} has already moved from {}; reload the board.",
                     order.status
                 )),
                 &ret,
-            );
+            )
+            .await;
         }
         Err(e) => return super::server_error("order cancel failed", &e),
     }
@@ -1000,7 +1215,7 @@ pub async fn cancel(
         Some(reason),
     )
     .await;
-    back(None, &ret)
+    back(&pool, &session, &staff, hx, None, &ret).await
 }
 
 /// Reprints one failed (or any) print job: a NEW job stamped
@@ -1010,12 +1225,14 @@ pub async fn reprint(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(job_id): Path<i64>,
     Form(ret): Form<BoardReturn>,
 ) -> Response {
     if let Some(response) = board_gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
     // A print job of another branch reads as absent
     // (W1): jobs carry their branch since migration 32.
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -1035,7 +1252,7 @@ pub async fn reprint(
                 Some(&format!("reprint of job #{job_id}")),
             )
             .await;
-            back(None, &ret)
+            back(&pool, &session, &staff, hx, None, &ret).await
         }
         Err(crate::error::AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("reprint queue failed", &e),
@@ -1048,12 +1265,14 @@ pub async fn resolve_call(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(ret): Form<BoardReturn>,
 ) -> Response {
     if let Some(response) = board_gate(&pool, staff.id).await {
         return response;
     }
+    let _hx = super::is_hx(&headers);
     // A call of another branch reads as absent (W1).
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     match staff_call_repository::branch_of_call(&pool, id).await {
@@ -1085,13 +1304,16 @@ pub async fn resolve_call(
 /// money was taken); the resolution is audited.
 pub async fn resolve_payment_alert(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(ret): Form<BoardReturn>,
 ) -> Response {
     if let Some(response) = board_gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
     match payment_alert_repository::resolve(&pool, id, staff.id).await {
         Ok(()) => {
             super::audit(
@@ -1103,7 +1325,7 @@ pub async fn resolve_payment_alert(
                 None,
             )
             .await;
-            Redirect::to(&ret.url(None)).into_response()
+            back(&pool, &session, &staff, hx, None, &ret).await
         }
         Err(e) => super::server_error("payment alert resolve failed", &e),
     }
@@ -1153,6 +1375,7 @@ pub async fn void_order(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<VoidForm>,
 ) -> Response {
@@ -1162,8 +1385,9 @@ pub async fn void_order(
         f_table: form.f_table.clone(),
         ret: form.ret.clone(),
     };
+    let hx = super::is_hx(&headers);
     if let Err(message) = refund_gate(&pool, staff.id).await {
-        return back(Some(message), &ret);
+        return back(&pool, &session, &staff, hx, Some(message), &ret).await;
     }
     if let Err(response) = guard_order(&pool, &session, &staff, id).await {
         return response;
@@ -1190,9 +1414,11 @@ pub async fn void_order(
                 )),
             )
             .await;
-            back(None, &ret)
+            back(&pool, &session, &staff, hx, None, &ret).await
         }
-        Err(AppError::Conflict(message)) => back(Some(message), &ret),
+        Err(AppError::Conflict(message)) => {
+            back(&pool, &session, &staff, hx, Some(message), &ret).await
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("order void failed", &e),
     }
@@ -1205,6 +1431,7 @@ pub async fn refund_order(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<std::collections::HashMap<String, String>>,
 ) -> Response {
@@ -1214,8 +1441,9 @@ pub async fn refund_order(
         f_table: form.get("f_table").cloned(),
         ret: form.get("ret").cloned(),
     };
+    let hx = super::is_hx(&headers);
     if let Err(message) = refund_gate(&pool, staff.id).await {
-        return back(Some(message), &ret);
+        return back(&pool, &session, &staff, hx, Some(message), &ret).await;
     }
     if let Err(response) = guard_order(&pool, &session, &staff, id).await {
         return response;
@@ -1225,9 +1453,14 @@ pub async fn refund_order(
         .and_then(|value| value.parse::<i64>().ok())
     else {
         return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
             Some("Choose the payment the money goes back through.".to_string()),
             &ret,
-        );
+        )
+        .await;
     };
     let reason = form.get("reason").map(String::as_str).unwrap_or("");
     let mut lines: Vec<crate::services::refund_service::ReturnLine> = Vec::new();
@@ -1259,9 +1492,11 @@ pub async fn refund_order(
                 Some(&format!("refund #{refund_id}: {}", reason.trim())),
             )
             .await;
-            back(None, &ret)
+            back(&pool, &session, &staff, hx, None, &ret).await
         }
-        Err(AppError::Conflict(message)) => back(Some(message), &ret),
+        Err(AppError::Conflict(message)) => {
+            back(&pool, &session, &staff, hx, Some(message), &ret).await
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("order refund failed", &e),
     }
@@ -1289,12 +1524,14 @@ pub async fn set_priority(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<PriorityForm>,
 ) -> Response {
     if let Some(response) = board_gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
     let ret = BoardReturn {
         f_kind: form.f_kind.clone(),
         f_status: form.f_status.clone(),
@@ -1302,7 +1539,15 @@ pub async fn set_priority(
         ret: form.ret.clone(),
     };
     if !matches!(form.priority.as_str(), "urgent" | "normal") {
-        return back(Some(format!("Unknown priority {}.", form.priority)), &ret);
+        return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
+            Some(format!("Unknown priority {}.", form.priority)),
+            &ret,
+        )
+        .await;
     }
     let order = match guard_order(&pool, &session, &staff, id).await {
         Ok(order) => order,
@@ -1311,7 +1556,15 @@ pub async fn set_priority(
     match order_repository::set_priority(&pool, id, &form.priority).await {
         Ok(true) => {}
         Ok(false) => {
-            return back(Some(format!("Order #{id} no longer exists.")), &ret);
+            return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
+                Some(format!("Order #{id} no longer exists.")),
+                &ret,
+            )
+            .await;
         }
         Err(e) => return super::server_error("priority update failed", &e),
     }
@@ -1326,5 +1579,5 @@ pub async fn set_priority(
         )
         .await;
     }
-    back(None, &ret)
+    back(&pool, &session, &staff, hx, None, &ret).await
 }

@@ -1,0 +1,41 @@
+{% if let Some(message) = page_error %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+<p class="billing-settled-toggle">
+  {% if show_settled %}
+  <a href="{{ settled_href }}" hx-get="{{ settled_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">Hide settled sessions</a>
+  {% else %}
+  <a href="{{ settled_href }}" hx-get="{{ settled_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">Show settled (closed today)</a>
+  {% endif %}
+</p>
+{% if rows.is_empty() %}
+<p class="admin-empty">No sessions to bill.</p>
+{% else %}
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table sp-stack">
+  <thead>
+    <tr><th>Session</th><th>Table</th><th>State</th><th>Total</th><th>Paid</th><th>Remaining</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-label="Session">#{{ row.session_id }}</td>
+      <td data-label="Table">{{ row.table_label }}</td>
+      <td data-label="State">{% if row.bill_requested %}<strong>Bill requested</strong>{% if let Some(elapsed) = row.elapsed_text %} <span class="admin-badge pay-awaiting">{{ elapsed }}</span>{% endif %}<br>{% endif %}<span class="admin-badge {{ row.state_class }}">{{ row.state }}</span>{% if !row.register_note.is_empty() %} <span class="admin-badge">{{ row.register_note }}</span>{% endif %}</td>
+      <td class="num" data-label="Total">{{ row.total_text }}</td>
+      <td class="num" data-label="Paid">{{ row.paid_text }}</td>
+      <td class="num sp-lead" data-label="Remaining">{{ row.remaining_text }}</td>
+      <td><a href="/admin/billing/{{ row.session_id }}">Open</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">← Previous</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">Next →</a>{% endif %}
+</nav>
+{% endif %}

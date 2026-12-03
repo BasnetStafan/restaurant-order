@@ -2,41 +2,7 @@
 {% block title %}Sales Report — Items{% endblock %}
 {% block content %}
 <h1 class="admin-h1">Sales by Item</h1>
-<p class="admin-note">Per menu item over the period: quantity sold, gross, item discounts, returns and net. Bill-level discounts are not attributed to items. <a href="/admin/reports">Day view</a> · <a href="/admin/reports/categories?from={{ from_value }}&amp;to={{ to_value }}">Categories</a> · <a href="/admin/reports/range">Daily list</a></p>
-<form method="get" action="/admin/reports/items" class="admin-filters">
-  <label>From
-    <input type="date" name="from" value="{{ from_value }}">
-  </label>
-  <label>To
-    <input type="date" name="to" value="{{ to_value }}">
-  </label>
-  <button type="submit" class="secondary-button">Show</button>
-</form>
-{% if rows.is_empty() %}
-<p class="admin-empty">No item sales in this period.</p>
-{% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
-  <thead>
-    <tr><th>Item</th><th class="num">Qty sold</th><th class="num">Returned</th><th class="num">Gross</th><th class="num">Item discounts</th><th class="num">Returns</th><th class="num">Net</th></tr>
-  </thead>
-  <tbody>
-    {% for row in rows %}
-    <tr>
-      <td>{{ row.name }}</td>
-      <td class="num">{{ row.qty_sold }}</td>
-      <td class="num">{{ row.qty_returned }}</td>
-      <td class="num">{{ row.gross_text }}</td>
-      <td class="num">{{ row.discounts_text }}</td>
-      <td class="num">{{ row.returns_text }}</td>
-      <td class="num">{{ row.net_text }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-  <tfoot>
-    <tr><th>Total</th><th class="num">{{ total_qty }}</th><th></th><th class="num">{{ total_gross_text }}</th><th></th><th></th><th class="num">{{ total_net_text }}</th></tr>
-  </tfoot>
-</table>
+<div id="report-body">
+{% include "staff/parts/report_items_body.html" %}
 </div>
-{% endif %}
 {% endblock %}

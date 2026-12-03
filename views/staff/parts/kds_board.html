@@ -1,0 +1,40 @@
+{% if let Some(error) = page_error %}<p class="admin-error" role="alert">{{ error }}</p>{% endif %}
+{% if !leftovers.is_empty() %}
+<details class="kds-leftovers">
+  <summary>{{ text.kds_leftovers }} ({{ leftovers.len() }})</summary>
+  {% for card in leftovers %}
+  {% include "staff/parts/kds_card.html" %}
+  {% endfor %}
+  {% if leftovers_hidden > 0 %}
+  <p class="admin-note">+{{ leftovers_hidden }} {{ text.kds_leftovers_more }}</p>
+  {% endif %}
+</details>
+{% endif %}
+<div class="kds-tabs" role="tablist" aria-label="Kitchen columns">
+  <button type="button" data-kds-tab-button="placed" class="is-active">{{ text.kds_placed }} ({{ placed.len() }})</button>
+  <button type="button" data-kds-tab-button="cooking">{{ text.kds_cooking }} ({{ cooking.len() }})</button>
+  <button type="button" data-kds-tab-button="ready">{{ text.kds_ready }} ({{ ready.len() }})</button>
+</div>
+<div class="kds-columns" data-kds-tab="placed">
+  <section class="kds-column" data-kds-col="placed" aria-label="{{ text.kds_placed }}">
+    <h2 class="kds-column-title">{{ text.kds_placed }} <span class="kds-count">{{ placed.len() }}</span></h2>
+    {% if placed.is_empty() %}<p class="kds-empty">{{ text.kds_empty }}</p>{% endif %}
+    {% for card in placed %}
+    {% include "staff/parts/kds_card.html" %}
+    {% endfor %}
+  </section>
+  <section class="kds-column" data-kds-col="cooking" aria-label="{{ text.kds_cooking }}">
+    <h2 class="kds-column-title">{{ text.kds_cooking }} <span class="kds-count">{{ cooking.len() }}</span></h2>
+    {% if cooking.is_empty() %}<p class="kds-empty">{{ text.kds_empty }}</p>{% endif %}
+    {% for card in cooking %}
+    {% include "staff/parts/kds_card.html" %}
+    {% endfor %}
+  </section>
+  <section class="kds-column" data-kds-col="ready" aria-label="{{ text.kds_ready }}">
+    <h2 class="kds-column-title">{{ text.kds_ready }} <span class="kds-count">{{ ready.len() }}</span></h2>
+    {% if ready.is_empty() %}<p class="kds-empty">{{ text.kds_empty }}</p>{% endif %}
+    {% for card in ready %}
+    {% include "staff/parts/kds_card.html" %}
+    {% endfor %}
+  </section>
+</div>

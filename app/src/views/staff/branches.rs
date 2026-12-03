@@ -23,6 +23,9 @@ pub struct BranchRow {
     pub state_class: &'static str,
     /// Last update, as JST wall-clock text.
     pub updated_text: String,
+    /// Whether the branch is active (HTMX build: the
+    /// list hides inactive branches by default).
+    pub is_active: bool,
 }
 
 /// The branch list (/admin/branches).
@@ -56,6 +59,10 @@ pub struct BranchListTemplate {
     pub saved: bool,
     /// All branches, in display order.
     pub rows: Vec<BranchRow>,
+    /// Whether inactive branches are shown (HTMX build).
+    pub show_all: bool,
+    /// Href toggling the inactive-branches view.
+    pub all_href: String,
 }
 
 /// The branch create/edit form. One struct for both.

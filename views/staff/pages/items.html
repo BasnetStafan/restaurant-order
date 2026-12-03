@@ -7,10 +7,8 @@
   <a class="secondary-button admin-new-button" href="/admin/items/bulk">{{ text.menu_bulk_link }}</a>
 </div>
 <p class="admin-note">Dishes and drinks as customers see them. Sold-out items stay on the menu, marked and unorderable; inactive items disappear entirely.</p>
-{% if let Some(message) = error %}
-<p class="form-error" role="alert">{{ message }}</p>
-{% endif %}
-<form method="get" action="/admin/items" class="admin-filters">
+<div id="hx-flash" aria-live="polite"></div>
+<form method="get" action="/admin/items" class="admin-filters" hx-get="/admin/items" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true" hx-trigger="submit, change delay:300ms from:select">
   <label>Category
     <span class="admin-combobox" data-combobox>
         <span class="admin-combobox-control">
@@ -25,7 +23,7 @@
       </span>
   </label>
   <label>Name search
-    <input type="text" name="q" value="{{ search_value }}" placeholder="Name, code or barcode">
+    <input type="text" name="q" value="{{ search_value }}" placeholder="Name, code or barcode" hx-get="/admin/items" hx-include="closest form" hx-target="#items-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms">
   </label>
   <label>Stock
     <select name="stock">
@@ -35,58 +33,11 @@
     </select>
   </label>
   <button type="submit" class="secondary-button">Filter</button>
+  <button type="button" class="secondary-button" data-photos-toggle aria-pressed="false">Photos</button>
 </form>
-{% if rows.is_empty() %}
-<p class="admin-empty">No items found.</p>
-{% else %}
-<div class="table-scroll sp-scroll" tabindex="0">
-<table class="admin-table menu-items-table sp-stack">
-  <thead>
-    <tr><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th>Stock</th><th></th><th></th><th>Adjust stock</th></tr>
-  </thead>
-  <tbody>
-    {% for row in rows %}
-    <tr>
-      <td><a href="/admin/items/{{ row.id }}/edit">{{ row.name }}</a>{% if row.scheduled %} <span class="admin-badge menu-scheduled-badge">{{ text.menu_scheduled_badge }}</span>{% endif %}</td>
-      <td><span class="cat-chip cat-c{{ row.category_color }}">{{ row.category_name }}</span></td>
-      <td class="num menu-price">{{ row.price_text }}</td>
-      <td class="num"><span class="tax-pill">{{ row.tax_rate }}%</span></td>
-      <td>{{ row.printer_target }}</td>
-      <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
-      <td>{% if row.sold_out %}<span class="admin-badge">Sold out</span>{% else %}-{% endif %}</td>
-      <td class="num">{% if row.stock_tracked %}{{ row.stock_text }}{% if row.stock_out %} <span class="admin-badge">Sold out</span>{% endif %}{% if row.stock_low %} <span class="admin-badge menu-stock-low-badge">{{ low_label }}</span>{% endif %}{% else %}-{% endif %}</td>
-      <td><a href="/admin/items/{{ row.id }}/options">Options</a></td>
-      <td>
-        <form method="post" action="/admin/items/{{ row.id }}/sold-out" class="admin-inline-form">
-          {% if row.sold_out %}
-          <input type="hidden" name="sold_out" value="false">
-          <button type="submit" class="secondary-button">Back on sale</button>
-          {% else %}
-          <input type="hidden" name="sold_out" value="true">
-          <button type="submit" class="secondary-button">Mark sold out</button>
-          {% endif %}
-        </form>
-      </td>
-      <td>
-        <form method="post" action="/admin/items/{{ row.id }}/stock" class="admin-inline-form stock-adjust-form">
-          <select name="action" aria-label="Stock action">
-            <option value="add">Add</option>
-            <option value="set">Set</option>
-            <option value="subtract">Subtract</option>
-            <option value="waste">Waste</option>
-            <option value="stop">Stop tracking</option>
-          </select>
-          <input type="number" name="quantity" min="0" step="1" size="4" aria-label="Quantity">
-          <input type="text" name="reason" placeholder="Reason (required)" aria-label="Reason" required>
-          <button type="submit" class="secondary-button">Adjust</button>
-        </form>
-      </td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<div id="items-rows">
+{% include "staff/parts/items_rows.html" %}
 </div>
-{% endif %}
 {% if quick_saved %}
 <p class="admin-flash" role="status">{{ text.cat_saved }}</p>
 {% endif %}
@@ -114,11 +65,4 @@
     </div>
   </form>
 </section>
-{% if pager.total_pages > 1 %}
-<nav class="admin-pager">
-  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}
-  <span>{{ pager.page_text }}</span>
-  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">Next →</a>{% endif %}
-</nav>
-{% endif %}
 {% endblock %}

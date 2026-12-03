@@ -1,0 +1,26 @@
+{% if let Some(message) = error %}
+<p class="form-error" role="alert">{{ message }}</p>
+{% endif %}
+{% if rows.is_empty() %}
+<p class="admin-empty">No items found.</p>
+{% else %}
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table menu-items-table items-compact sp-stack">
+  <thead>
+    <tr><th class="item-photo-cell">Photo</th><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th>Stock</th><th></th><th></th><th>Adjust stock</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    {% include "staff/parts/item_row.html" %}
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true">← Previous</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true">Next →</a>{% endif %}
+</nav>
+{% endif %}

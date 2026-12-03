@@ -258,6 +258,13 @@ window.addEventListener("pageshow", (event) => {
         collapsed = stored !== null
             ? stored === "1"
             : window.matchMedia("(max-width: 860px)").matches;
+        // On phones the menu is a drawer (HTMX build): it
+        // always starts closed, whatever the stored
+        // desktop preference says — the preference itself
+        // is left untouched for wide screens.
+        if (window.matchMedia("(max-width: 860px)").matches) {
+            collapsed = true;
+        }
     } catch (error) {
         collapsed = false;
     }
@@ -709,40 +716,6 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     update();
 });
 
-// Orders board auto-refresh (RP-09): the floor board is
-// a live screen, so a page that opts in with
-// data-board-refresh (the interval, in seconds) reloads
-// itself on that interval — but only when a reload
-// cannot hurt: the tab must be visible, no form
-// submission may be in flight (the multiple-click
-// guard's submitting mark above), and focus must not
-// sit inside a form control (a half-typed cancel
-// reason, an open filter picker). A deferred refresh
-// simply tries again next cycle; an in-progress staff
-// action is never interrupted or lost. The board's
-// filters ride the URL, so the reload keeps them.
-(() => {
-    const marker = document.querySelector("[data-board-refresh]");
-    if (!marker) {
-        return;
-    }
-    const seconds = parseInt(marker.getAttribute("data-board-refresh"), 10) || 30;
-    setInterval(() => {
-        if (document.hidden) {
-            return;
-        }
-        if (document.querySelector("form[data-submitting='1']")) {
-            return;
-        }
-        const active = document.activeElement;
-        if (active && active.closest && active.closest("form") &&
-            /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) {
-            return;
-        }
-        window.location.reload();
-    }, seconds * 1000);
-})();
-
 // Register slip tabs + menu view modes (full AirREGI
 // register, 2026-12-02): the slip's Receipt info / Order
 // list tabs, and the menu toolbar's Tile / List / Search /
@@ -1005,3 +978,345 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         }
     });
 })();
+
+// ------------------------------------------------------------------
+// HTMX build (2026-12-03): the staff surface's fragment wiring.
+// CSRF rides the x-csrf-token header the middleware already
+// honours; the token is read from a csrf_token field the
+// middleware injected into this page (the shell's logout form
+// guarantees one exists). Polls defer while the operator is
+// interacting with the region they would replace (the RP-09
+// lesson, carried to fragment swaps).
+// ------------------------------------------------------------------
+(() => {
+    if (!window.htmx) {
+        return;
+    }
+    document.body.addEventListener("htmx:configRequest", (event) => {
+        const tokenInput = document.querySelector('input[name="csrf_token"]');
+        if (tokenInput && tokenInput.value) {
+            event.detail.headers["x-csrf-token"] = tokenInput.value;
+        }
+        // Register adds: the slip on screen is the single
+        // source of truth for the tax context — a tile
+        // form rendered before a context switch carries
+        // the old hidden field, so the parameter is
+        // rewritten from the slip's own marker (HTMX
+        // build; the no-JS path never switches without a
+        // full navigation, so its fields are never stale).
+        const path = event.detail.path || "";
+        if (path.startsWith("/admin/counter-entry/")) {
+            const slip = document.getElementById("current-order");
+            if (slip) {
+                const context = slip.getAttribute("data-tax-context");
+                if (context) {
+                    event.detail.parameters.tax_context = context;
+                } else if ("tax_context" in event.detail.parameters) {
+                    delete event.detail.parameters.tax_context;
+                }
+            }
+        }
+    });
+    document.body.addEventListener("htmx:beforeRequest", (event) => {
+        const elt = event.detail.elt;
+        if (!elt || !elt.hasAttribute || !elt.hasAttribute("data-poll")) {
+            return;
+        }
+        if (document.hidden) {
+            event.preventDefault();
+            return;
+        }
+        const targetSelector = elt.getAttribute("hx-target");
+        const region = targetSelector ? document.querySelector(targetSelector) : elt;
+        if (!region) {
+            return;
+        }
+        const active = document.activeElement;
+        if (active && region.contains(active) &&
+            /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) {
+            event.preventDefault();
+            return;
+        }
+        if (region.querySelector("details[open]")) {
+            event.preventDefault();
+        }
+    });
+})();
+
+// Branch switch with a slip on screen (audit §2): the header
+// branch select normally submits on change via its inline
+// handler; when a register slip with lines is open, ask first.
+// The capture-phase listener runs before the inline handler,
+// so on this path the attribute comes off and this handler
+// owns the submit.
+(() => {
+    const select = document.getElementById("admin-branch-select");
+    if (!select) {
+        return;
+    }
+    let current = select.value;
+    document.addEventListener("change", (event) => {
+        if (event.target !== select) {
+            return;
+        }
+        if (!document.querySelector("[data-slip-active]")) {
+            current = select.value;
+            return;
+        }
+        select.removeAttribute("onchange");
+        const slipBranch = document.querySelector("[data-slip-active]").getAttribute("data-slip-active");
+        const target = select.options[select.selectedIndex];
+        const message = "Switch to " + (target ? target.textContent.trim() : "another branch") +
+            "? The slip you are entering belongs to " + slipBranch + " and stays there.";
+        if (window.confirm(message)) {
+            current = select.value;
+            select.form.submit();
+        } else {
+            select.value = current;
+        }
+    }, true);
+})();
+
+// KDS portrait tabs (N2): the columns container carries the
+// active tab; buttons live inside the swapped fragment, so
+// clicks are delegated.
+document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest("[data-kds-tab-button]") : null;
+    if (!button) {
+        return;
+    }
+    const columns = document.querySelector(".kds-columns");
+    if (!columns) {
+        return;
+    }
+    columns.setAttribute("data-kds-tab", button.getAttribute("data-kds-tab-button"));
+    columns.querySelectorAll("[data-kds-tab-button]").forEach((other) => {
+        other.classList.toggle("is-active", other === button);
+    });
+    document.querySelectorAll(".kds-tabs [data-kds-tab-button]").forEach((other) => {
+        other.classList.toggle("is-active", other.getAttribute("data-kds-tab-button") === button.getAttribute("data-kds-tab-button"));
+    });
+});
+
+// Item sheet: backdrop click and Escape close it (the sheet
+// is an overlay; the slip underneath never moved).
+document.addEventListener("click", (event) => {
+    if (event.target.classList && event.target.classList.contains("item-sheet-backdrop")) {
+        event.target.remove();
+    }
+    const closer = event.target.closest ? event.target.closest("[data-sheet-close]") : null;
+    if (closer) {
+        const sheet = document.getElementById("item-sheet");
+        if (sheet) {
+            sheet.innerHTML = "";
+        }
+    }
+});
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+        const sheet = document.getElementById("item-sheet");
+        if (sheet) {
+            sheet.innerHTML = "";
+        }
+    }
+});
+
+// Change-due readout for swapped-in payment forms (billing
+// detail fragments, service pickup rows): delegated on input,
+// display only — the server computes the authoritative change
+// when the payment is recorded.
+document.addEventListener("input", (event) => {
+    const tendered = event.target;
+    if (!tendered.matches || !tendered.matches("[name='tendered_yen']")) {
+        return;
+    }
+    const form = tendered.closest(".counter-payment-form, .service-pickup-form");
+    if (!form) {
+        return;
+    }
+    const readout = form.querySelector("[data-change-readout]");
+    const amount = form.querySelector("[data-change-amount]");
+    if (!readout || !amount) {
+        return;
+    }
+    const method = form.querySelector("[name='method']");
+    const collect = parseInt(form.dataset.collectYen || "0", 10);
+    const tenderedYen = parseInt(tendered.value, 10);
+    const change = tenderedYen - collect;
+    if ((!method || method.value === "cash") && !Number.isNaN(tenderedYen) && change > 0) {
+        amount.textContent = "\uFFE5" + change.toLocaleString("en-US");
+        readout.hidden = false;
+    } else {
+        readout.hidden = true;
+    }
+});
+
+// Home menu search (audit §5.1): a query swaps in the results
+// region and hides the category index; clearing restores it.
+document.addEventListener("input", (event) => {
+    const input = event.target;
+    if (!input.matches || !input.matches("[data-home-search]")) {
+        return;
+    }
+    const results = document.getElementById("home-search-results");
+    const categories = document.getElementById("home-categories");
+    if (!results || !categories) {
+        return;
+    }
+    const hasQuery = input.value.trim() !== "";
+    results.hidden = !hasQuery;
+    categories.hidden = hasQuery;
+});
+
+// Categories sheet: up/down order buttons swap the two
+// rows' order values and move the row, and the delete
+// button asks with the category's name before ticking
+// its (hidden) delete box and saving the sheet. The
+// bulk-save endpoint stays the one writer.
+document.addEventListener("click", (event) => {
+    const move = event.target.closest ? event.target.closest("[data-cat-move]") : null;
+    if (move) {
+        const row = move.closest("tr");
+        const other = parseInt(move.dataset.catMove, 10) < 0
+            ? row.previousElementSibling
+            : row.nextElementSibling;
+        if (!row || !other) {
+            return;
+        }
+        const mine = row.querySelector('input[name$="_order"]');
+        const theirs = other.querySelector('input[name$="_order"]');
+        if (mine && theirs) {
+            const swap = mine.value;
+            mine.value = theirs.value;
+            theirs.value = swap;
+        }
+        if (parseInt(move.dataset.catMove, 10) < 0) {
+            row.parentElement.insertBefore(row, other);
+        } else {
+            row.parentElement.insertBefore(other, row);
+        }
+        return;
+    }
+    const del = event.target.closest ? event.target.closest("[data-cat-delete]") : null;
+    if (del) {
+        const row = del.closest("tr");
+        const nameInput = row ? row.querySelector('input[name$="_name"]') : null;
+        const box = row ? row.querySelector('input[name$="_delete"]') : null;
+        const form = del.closest("form");
+        if (!row || !box || !form) {
+            return;
+        }
+        const name = nameInput ? nameInput.value : "";
+        if (window.confirm('Delete category "' + name + '"? Saving the sheet applies it.')) {
+            box.checked = true;
+            form.requestSubmit();
+        }
+    }
+});
+
+// Items list Photos toggle: thumbnails stay hidden
+// until asked (the rush-hour list is text-first).
+document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest("[data-photos-toggle]") : null;
+    if (!button) {
+        return;
+    }
+    const region = document.getElementById("items-rows");
+    if (!region) {
+        return;
+    }
+    const on = region.classList.toggle("show-photos");
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+});
+
+// Closing count: live counted / difference readout while
+// the operator counts the drawer (denomination counts, or
+// the single counted total when typed). Display only —
+// the server computes the recorded difference at
+// check/close.
+document.addEventListener("input", (event) => {
+    const form = event.target.closest ? event.target.closest("#closing-form") : null;
+    if (!form) {
+        return;
+    }
+    const expected = parseInt(form.dataset.expectedYen || "0", 10);
+    const totalField = form.querySelector('input[name="counted_total"]');
+    let counted = null;
+    if (totalField && totalField.value.trim() !== "") {
+        const v = parseInt(totalField.value.replace(/,/g, ""), 10);
+        if (!Number.isNaN(v)) {
+            counted = v;
+        }
+    } else {
+        let sum = 0;
+        let any = false;
+        form.querySelectorAll('input[name^="count_"]').forEach((input) => {
+            const denom = parseInt(input.name.slice(6), 10);
+            const n = parseInt((input.value || "").replace(/,/g, ""), 10);
+            if (!Number.isNaN(denom) && !Number.isNaN(n)) {
+                sum += denom * n;
+                any = true;
+            }
+        });
+        if (any) {
+            counted = sum;
+        }
+    }
+    const box = document.getElementById("closing-diff");
+    if (!box) {
+        return;
+    }
+    if (counted === null) {
+        box.hidden = true;
+        return;
+    }
+    box.hidden = false;
+    box.querySelector("[data-counted-amount]").textContent =
+        "\uFFE5" + counted.toLocaleString("en-US");
+    const diff = counted - expected;
+    box.querySelector("[data-diff-amount]").textContent =
+        (diff < 0 ? "-" : "") + "\uFFE5" + Math.abs(diff).toLocaleString("en-US");
+});
+
+// Item sheet: quantity steppers and the live total. The
+// total is display only — (base + chosen option deltas)
+// x quantity, from figures the server printed on the
+// sheet; the add itself is priced by the server.
+document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest("[data-sheet-form] [data-step]") : null;
+    if (!button) {
+        return;
+    }
+    const stepper = button.closest(".qty-stepper");
+    const input = stepper ? stepper.querySelector(".qty-input") : null;
+    if (!input) {
+        return;
+    }
+    const step = parseInt(button.getAttribute("data-step"), 10) || 0;
+    const next = Math.min(20, Math.max(1, (parseInt(input.value, 10) || 1) + step));
+    input.value = String(next);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+document.addEventListener("input", (event) => {
+    const form = event.target.closest ? event.target.closest("[data-sheet-form]") : null;
+    if (!form) {
+        return;
+    }
+    const total = form.querySelector("[data-sheet-total]");
+    if (!total) {
+        return;
+    }
+    let unit = parseInt(form.getAttribute("data-base-yen") || "0", 10) || 0;
+    form.querySelectorAll("input[data-delta-yen]:checked").forEach((input) => {
+        unit += parseInt(input.getAttribute("data-delta-yen") || "0", 10) || 0;
+    });
+    const qtyInput = form.querySelector("[name='quantity']");
+    const qty = Math.max(1, parseInt(qtyInput ? qtyInput.value : "1", 10) || 1);
+    total.textContent = "\uFFE5" + (unit * qty).toLocaleString("en-US");
+});
+document.addEventListener("change", (event) => {
+    const form = event.target.closest ? event.target.closest("[data-sheet-form]") : null;
+    if (form) {
+        form.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+});

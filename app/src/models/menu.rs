@@ -264,6 +264,9 @@ pub struct MenuItemListRow {
     pub is_active: bool,
     /// Sort key within the category; lower shows first.
     pub display_order: i32,
+    /// Optional uploaded image path (the list's Photos
+    /// toggle renders its thumbnail).
+    pub image_path: Option<String>,
     /// Units on hand (W6); None = untracked.
     pub stock_quantity: Option<i64>,
     /// Low-stock warning level (W6); None = no warning.

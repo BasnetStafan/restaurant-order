@@ -305,7 +305,7 @@ pub async fn list_items_paged(
     let items = sqlx::query_as::<_, MenuItemListRow>(&format!(
         "SELECT i.id, i.category_id, i.branch_id, c.name AS category_name, i.name, i.name_en, \
          i.price_yen, i.tax_rate, i.printer_target, i.is_sold_out, i.is_active, \
-         i.display_order, i.stock_quantity, i.low_stock_threshold, \
+         i.display_order, i.image_path, i.stock_quantity, i.low_stock_threshold, \
          p.name AS category_parent_name, \
          (i.available_from IS NOT NULL OR i.available_to IS NOT NULL \
           OR i.available_weekdays IS NOT NULL OR i.available_start_time IS NOT NULL \
@@ -335,6 +335,33 @@ pub async fn list_items_paged(
 }
 
 /// One item by ID.
+/// One item as a list row (joined category names and
+/// the window flag), scoped to a branch: the items
+/// list's in-place row swaps rebuild through here.
+pub async fn find_item_list_row(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+) -> Result<Option<MenuItemListRow>, AppError> {
+    let row = sqlx::query_as::<_, MenuItemListRow>(
+        "SELECT i.id, i.category_id, i.branch_id, c.name AS category_name, i.name, i.name_en, \
+         i.price_yen, i.tax_rate, i.printer_target, i.is_sold_out, i.is_active, \
+         i.display_order, i.image_path, i.stock_quantity, i.low_stock_threshold, \
+         p.name AS category_parent_name, \
+         (i.available_from IS NOT NULL OR i.available_to IS NOT NULL \
+          OR i.available_weekdays IS NOT NULL OR i.available_start_time IS NOT NULL \
+          OR i.available_end_time IS NOT NULL) AS has_window \
+         FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
+         LEFT JOIN menu_categories p ON p.id = c.parent_id \
+         WHERE i.id = $1 AND i.branch_id = $2",
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
 pub async fn find_item(pool: &PgPool, id: i64) -> Result<Option<MenuItem>, AppError> {
     let item = sqlx::query_as::<_, MenuItem>(&format!(
         "SELECT {ITEM_COLUMNS} FROM menu_items WHERE id = $1"

@@ -51,8 +51,9 @@ use crate::repositories::{cart_repository, menu_repository, options_repository, 
 use crate::services::ordering_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::counter_entry::{
-    CounterEntryItemTemplate, CounterEntryTemplate, DraftsTemplate, HeldDraft, RegisterCategory,
-    RegisterItem, RegisterLine, RegisterOptionGroup, RegisterOptionValue,
+    CounterEntryItemTemplate, CounterEntryTemplate, DraftsTemplate, HeldDraft, ItemSheetTemplate,
+    PosActionbarTemplate, RegisterCategory, RegisterItem, RegisterLine, RegisterOptionGroup,
+    RegisterOptionValue, SlipTemplate,
 };
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
@@ -378,25 +379,30 @@ async fn held_draft_views(
     Ok(views)
 }
 
-/// GET /admin/counter-entry — the register page.
-pub async fn home(
-    State(pool): State<PgPool>,
-    session: Session,
-    CurrentStaff(staff): CurrentStaff,
-    Query(query): Query<ContextQuery>,
-) -> Response {
-    if let Some(response) = gate(&pool, staff.id).await {
-        return response;
+/// The register page's data, built once for both
+/// answers: the full page (the no-JavaScript fallback
+/// and the suites' path) and the slip fragment (the
+/// HTMX answer). An early refusal rides Err as the
+/// response the full-page path would have returned.
+#[allow(clippy::result_large_err)]
+async fn build_home(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &ContextQuery,
+) -> Result<CounterEntryTemplate, Response> {
+    if let Some(response) = gate(pool, staff.id).await {
+        return Err(response);
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let staff_text = crate::session::staff_text(&session).await;
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let staff_text = crate::session::staff_text(session).await;
     let mode = if query.mode.as_deref() == Some("takeout") {
         "takeout"
     } else {
         "dine_in"
     };
     let resolved = match resolve_owner(
-        &pool,
+        pool,
         branch_id,
         staff.id,
         mode,
@@ -407,35 +413,35 @@ pub async fn home(
     {
         Ok(pair) => pair,
         Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
+            return Err(Redirect::to(&home_href(
                 mode,
                 None,
                 Some(&staff_message(&message)),
                 None,
                 None,
             ))
-            .into_response();
+            .into_response());
         }
-        Err(e) => return super::server_error("register load failed", &e),
+        Err(e) => return Err(super::server_error("register load failed", &e)),
     };
     let (owner, session, draft_id) = match resolved {
         Some((owner, session, draft_id)) => (Some(owner), session, draft_id),
         None => (None, None, None),
     };
     let lines = match &owner {
-        Some(owner) => match cart_repository::list_lines(&pool, owner).await {
+        Some(owner) => match cart_repository::list_lines(pool, owner).await {
             Ok(lines) => lines,
-            Err(e) => return super::server_error("register cart load failed", &e),
+            Err(e) => return Err(super::server_error("register cart load failed", &e)),
         },
         None => Vec::new(),
     };
-    let categories = match register_menu(&pool, branch_id).await {
+    let categories = match register_menu(pool, branch_id).await {
         Ok(categories) => categories,
-        Err(e) => return super::server_error("register menu load failed", &e),
+        Err(e) => return Err(super::server_error("register menu load failed", &e)),
     };
-    let tables = match table_repository::list_tables(&pool, branch_id).await {
+    let tables = match table_repository::list_tables(pool, branch_id).await {
         Ok(tables) => tables,
-        Err(e) => return super::server_error("register tables load failed", &e),
+        Err(e) => return Err(super::server_error("register tables load failed", &e)),
     };
     let table_options = tables
         .iter()
@@ -447,9 +453,9 @@ pub async fn home(
         })
         .collect();
     let held_drafts = if mode == "takeout" {
-        match held_draft_views(&pool, branch_id, draft_id).await {
+        match held_draft_views(pool, branch_id, draft_id).await {
             Ok(views) => views,
-            Err(e) => return super::server_error("register drafts load failed", &e),
+            Err(e) => return Err(super::server_error("register drafts load failed", &e)),
         }
     } else {
         Vec::new()
@@ -477,7 +483,25 @@ pub async fn home(
         ),
         None => format!("Order #{id} placed. It is on the orders board."),
     });
-    render(CounterEntryTemplate {
+    let branch_name = branches
+        .iter()
+        .find(|branch| branch.id == branch_id)
+        .map(|branch| branch.name.clone())
+        .unwrap_or_default();
+    let mut rate_counts: Vec<(i32, usize)> = Vec::new();
+    for line in &lines {
+        let rate = line.effective_tax_rate();
+        match rate_counts.iter_mut().find(|(r, _)| *r == rate) {
+            Some((_, count)) => *count += 1,
+            None => rate_counts.push((rate, 1)),
+        }
+    }
+    let tax_summary_text = rate_counts
+        .iter()
+        .map(|(rate, count)| format!("{count} lines at {rate}%"))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    Ok(CounterEntryTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: staff_text,
         staff_name: staff.display_name.clone(),
@@ -486,7 +510,7 @@ pub async fn home(
         branches,
         can_counter_entry: true,
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         mode: mode.to_string(),
         is_takeout: mode == "takeout",
         message: query.msg.clone(),
@@ -580,7 +604,147 @@ pub async fn home(
         draft_id,
         held_drafts,
         tax_context: tax_context.map(str::to_string),
+        branch_name,
+        tax_summary_text,
     })
+}
+
+/// GET /admin/counter-entry — the register page. An
+/// htmx request (the tax-context switch) gets the slip
+/// fragment; anything else gets the full page.
+pub async fn home(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<ContextQuery>,
+) -> Response {
+    match build_home(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                super::fragment_response(slip_html(&template, None))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => {
+            if super::is_hx(&headers) {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
+    }
+}
+
+/// The slip fragment for a built register page, with
+/// the out-of-band companions every slip swap needs:
+/// the action bar (its buttons depend on the cart),
+/// the item sheet cleared (an add closes it), and —
+/// when the action was refused — the refusal line in
+/// the flash region.
+fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
+    let slip = SlipTemplate {
+        mode: template.mode.clone(),
+        is_takeout: template.is_takeout,
+        table_id: template.table_id,
+        draft_id: template.draft_id,
+        tax_context: template.tax_context.clone(),
+        session_state: template.session_state.clone(),
+        session_frozen: template.session_frozen,
+        draft_label_text: template.draft_label_text.clone(),
+        table_label: template.table_label.clone(),
+        session_opened_text: template.session_opened_text.clone(),
+        staff_name: template.staff_name.clone(),
+        lines: template.lines.clone(),
+        cart_empty: template.cart_empty,
+        tax_rows: template.tax_rows.clone(),
+        item_count: template.item_count,
+        total_text: template.total_text.clone(),
+        billing_href: template.billing_href.clone(),
+        name_value: template.name_value.clone(),
+        phone_value: template.phone_value.clone(),
+        branch_name: template.branch_name.clone(),
+        tax_summary_text: template.tax_summary_text.clone(),
+    };
+    let actionbar = PosActionbarTemplate {
+        cart_empty: template.cart_empty,
+        session_frozen: template.session_frozen,
+        is_takeout: template.is_takeout,
+        billing_href: template.billing_href.clone(),
+        table_id: template.table_id,
+    };
+    let mut html = super::fragment(slip);
+    html.push_str(&super::fragment(actionbar));
+    html.push_str("<div id=\"item-sheet\" hx-swap-oob=\"innerHTML\"></div>");
+    if let Some(msg) = msg {
+        html.push_str(&format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"innerHTML\"><p class=\"admin-flash\">{}</p></div>",
+            escape_fragment_text(msg)
+        ));
+    }
+    html
+}
+
+/// Minimal HTML escaping for the one place a fragment
+/// answer interpolates a message string by hand (the
+/// out-of-band flash); everything else renders through
+/// Askama's own escaping.
+fn escape_fragment_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// The register mutation handlers' HX answer: rebuild
+/// the slip for the context the action worked on and
+/// swap it in, with the refusal line when the action
+/// was refused after the cart was resolved. Falls back
+/// to the full-page redirect when the slip cannot be
+/// built (the gate, a vanished table).
+#[allow(clippy::too_many_arguments)]
+async fn slip_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    mode: &str,
+    table_id: Option<i64>,
+    draft_id: Option<i64>,
+    tax_context: Option<&str>,
+    msg: Option<String>,
+    added: Option<i64>,
+    fallback_href: String,
+) -> Response {
+    let query = ContextQuery {
+        mode: Some(mode.to_string()),
+        table_id,
+        draft_id,
+        msg: None,
+        placed: None,
+        added,
+        pickup: None,
+        name: None,
+        phone: None,
+        tax_context: tax_context.map(str::to_string),
+    };
+    match build_home(pool, session, staff, &query).await {
+        Ok(template) => super::fragment_response(slip_html(&template, msg.as_deref())),
+        Err(_) => super::hx_full_redirect(Redirect::to(&fallback_href).into_response()),
+    }
+}
+
+/// A register refusal from before the cart was
+/// resolved (no table chosen, a vanished table): the
+/// full-page redirect for plain posts, an HX-Redirect
+/// for htmx posts — there is no slip to swap yet.
+fn refuse_answer(hx: bool, href: String) -> Response {
+    let response = Redirect::to(&href).into_response();
+    if hx {
+        super::hx_full_redirect(response)
+    } else {
+        response
+    }
 }
 
 /// GET /admin/counter-entry/drafts — the held-receipts
@@ -695,6 +859,7 @@ pub async fn item_page(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(item_id): Path<i64>,
     Query(query): Query<ContextQuery>,
 ) -> Response {
@@ -742,7 +907,7 @@ pub async fn item_page(
         }
         None => false,
     };
-    render(CounterEntryItemTemplate {
+    let page = CounterEntryItemTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(&session).await,
         staff_name: staff.display_name.clone(),
@@ -758,6 +923,7 @@ pub async fn item_page(
         item_id: item.id,
         name: item.name.clone(),
         price_text: display_price(item.price_yen),
+        price_yen: item.price_yen,
         description: item.description.clone().unwrap_or_default(),
         sold_out: item.effectively_sold_out(),
         unavailable,
@@ -791,6 +957,7 @@ pub async fn item_page(
                             } else {
                                 format!("-{}", display_price(-value.price_delta_yen))
                             },
+                            delta_yen: value.price_delta_yen,
                             checked: !multi && group.is_required && index == 0,
                         })
                         .collect(),
@@ -803,7 +970,54 @@ pub async fn item_page(
             home_href_d(mode, query.table_id, query.draft_id, None, None, None),
             tax_context,
         ),
-    })
+    };
+    if super::is_hx(&headers) {
+        // The sheet shows how many of this item the
+        // working slip already carries (audit §3.2).
+        let on_slip_text = match resolve_owner(
+            &pool,
+            branch_id,
+            staff.id,
+            mode,
+            query.table_id,
+            query.draft_id,
+        )
+        .await
+        {
+            Ok(Some((owner, _, _))) => cart_repository::list_lines(&pool, &owner)
+                .await
+                .ok()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .filter(|line| line.line.item_id == Some(item_id))
+                        .map(|line| line.line.quantity)
+                        .sum::<i32>()
+                })
+                .filter(|count| *count > 0)
+                .map(|count| format!("Already on this slip: \u{00d7}{count}")),
+            _ => None,
+        };
+        return super::fragment_response(super::fragment(ItemSheetTemplate {
+            text: page.text.clone(),
+            mode: page.mode.clone(),
+            table_id: page.table_id,
+            draft_id: page.draft_id,
+            item_id: page.item_id,
+            name: page.name.clone(),
+            price_text: page.price_text.clone(),
+            price_yen: page.price_yen,
+            description: page.description.clone(),
+            sold_out: page.sold_out,
+            unavailable: page.unavailable,
+            option_groups: page.option_groups.clone(),
+            message: page.message.clone(),
+            tax_context: page.tax_context.clone(),
+            back_href: page.back_href.clone(),
+            on_slip_text,
+        }));
+    }
+    render(page)
 }
 
 /// POST /admin/counter-entry/item/{id}/add — adds one
@@ -813,12 +1027,18 @@ pub async fn add(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(item_id): Path<i64>,
     body: axum::body::Bytes,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
+    // The tower session, kept under its own name: the
+    // resolve below shadows `session` with the table
+    // session in most of these handlers.
+    let tower_session = session.clone();
     // Pair-preserving parse (W5), as on the customer adds.
     let form = crate::form_pairs::FormPairs::parse(&body);
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
@@ -834,24 +1054,16 @@ pub async fn add(
         match resolve_owner(&pool, branch_id, staff.id, mode, table_id, draft_param).await {
             Ok(Some(pair)) => pair,
             Ok(None) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some("Choose a table first."),
-                    None,
-                    None,
-                ))
-                .into_response();
+                return refuse_answer(
+                    hx,
+                    home_href(mode, None, Some("Choose a table first."), None, None),
+                );
             }
             Err(AppError::Conflict(message)) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ))
-                .into_response();
+                return refuse_answer(
+                    hx,
+                    home_href(mode, None, Some(&staff_message(&message)), None, None),
+                );
             }
             Err(e) => return super::server_error("register session load failed", &e),
         };
@@ -960,20 +1172,47 @@ pub async fn add(
             if let Some(line_id) = added_line {
                 href.push_str(&format!("&added={line_id}#current-order"));
             }
+            if hx {
+                return slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    table_id,
+                    draft_id,
+                    tax_context,
+                    None,
+                    added_line,
+                    href,
+                )
+                .await;
+            }
             Redirect::to(&href).into_response()
         }
-        Err(AppError::Conflict(message)) => Redirect::to(&with_tax_context(
-            home_href_d(
-                mode,
-                table_id,
-                draft_id,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ),
-            tax_context,
-        ))
-        .into_response(),
+        Err(AppError::Conflict(message)) => {
+            let message = staff_message(&message);
+            let href = with_tax_context(
+                home_href_d(mode, table_id, draft_id, Some(&message), None, None),
+                tax_context,
+            );
+            if hx {
+                slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    table_id,
+                    draft_id,
+                    tax_context,
+                    Some(message),
+                    None,
+                    href,
+                )
+                .await
+            } else {
+                Redirect::to(&href).into_response()
+            }
+        }
         Err(e) => super::server_error("register add failed", &e),
     }
 }
@@ -1234,11 +1473,17 @@ pub async fn update_line(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<LineForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
+    // The tower session, kept under its own name: the
+    // resolve below shadows `session` with the table
+    // session in most of these handlers.
+    let tower_session = session.clone();
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
@@ -1257,45 +1502,65 @@ pub async fn update_line(
     {
         Ok(Some(pair)) => pair,
         Ok(None) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some("Choose a table first."),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some("Choose a table first."), None, None),
+            );
         }
         Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some(&staff_message(&message)), None, None),
+            );
         }
         Err(e) => return super::server_error("register session load failed", &e),
     };
     if let Some(session) = &session
         && session.status != "open"
     {
-        return Redirect::to(&home_href(
-            mode,
-            form.table_id,
-            Some(&staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE)),
-            None,
-            None,
-        ))
-        .into_response();
+        let message = staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE);
+        let href = home_href(mode, form.table_id, Some(&message), None, None);
+        if hx {
+            return slip_answer(
+                &pool,
+                &tower_session,
+                &staff,
+                mode,
+                form.table_id,
+                draft_id,
+                valid_tax_context(form.tax_context.as_deref()),
+                Some(message),
+                None,
+                href,
+            )
+            .await;
+        }
+        return Redirect::to(&href).into_response();
     }
     match cart_repository::set_quantity(&pool, &owner, form.line_id, form.quantity).await {
-        Ok(()) => Redirect::to(&with_tax_context(
-            home_href_d(mode, form.table_id, draft_id, None, None, None),
-            valid_tax_context(form.tax_context.as_deref()),
-        ))
-        .into_response(),
+        Ok(()) => {
+            let href = with_tax_context(
+                home_href_d(mode, form.table_id, draft_id, None, None, None),
+                valid_tax_context(form.tax_context.as_deref()),
+            );
+            if hx {
+                slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    valid_tax_context(form.tax_context.as_deref()),
+                    None,
+                    None,
+                    href,
+                )
+                .await
+            } else {
+                Redirect::to(&href).into_response()
+            }
+        }
         Err(e) => super::server_error("register line update failed", &e),
     }
 }
@@ -1331,11 +1596,17 @@ pub async fn line_discount(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<LineDiscountForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
+    // The tower session, kept under its own name: the
+    // resolve below shadows `session` with the table
+    // session in most of these handlers.
+    let tower_session = session.clone();
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
@@ -1354,53 +1625,72 @@ pub async fn line_discount(
     {
         Ok(Some(pair)) => pair,
         Ok(None) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some("Choose a table first."),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some("Choose a table first."), None, None),
+            );
         }
         Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some(&staff_message(&message)), None, None),
+            );
         }
         Err(e) => return super::server_error("register session load failed", &e),
     };
     if let Some(session) = &session
         && session.status != "open"
     {
-        return Redirect::to(&home_href(
-            mode,
-            form.table_id,
-            Some(&staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE)),
-            None,
-            None,
-        ))
-        .into_response();
+        let message = staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE);
+        let href = home_href(mode, form.table_id, Some(&message), None, None);
+        if hx {
+            return slip_answer(
+                &pool,
+                &tower_session,
+                &staff,
+                mode,
+                form.table_id,
+                draft_id,
+                valid_tax_context(form.tax_context.as_deref()),
+                Some(message),
+                None,
+                href,
+            )
+            .await;
+        }
+        return Redirect::to(&href).into_response();
     }
     let lines = match cart_repository::list_lines(&pool, &owner).await {
         Ok(lines) => lines,
         Err(e) => return super::server_error("register cart load failed", &e),
     };
     let Some(line) = lines.iter().find(|line| line.line.id == form.line_id) else {
-        return Redirect::to(&home_href_d(
-            mode,
-            form.table_id,
-            draft_id,
-            Some("That line is no longer in the cart."),
-            None,
-            None,
-        ))
-        .into_response();
+        {
+            let href = home_href_d(
+                mode,
+                form.table_id,
+                draft_id,
+                Some("That line is no longer in the cart."),
+                None,
+                None,
+            );
+            if hx {
+                return slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    valid_tax_context(form.tax_context.as_deref()),
+                    Some("That line is no longer in the cart.".to_string()),
+                    None,
+                    href,
+                )
+                .await;
+            }
+            return Redirect::to(&href).into_response();
+        }
     };
     let kind = form
         .discount_kind
@@ -1411,15 +1701,32 @@ pub async fn line_discount(
         None => (None, None, 0),
         Some("yen") => {
             let Some(value) = form.discount_value.filter(|value| *value > 0) else {
-                return Redirect::to(&home_href_d(
-                    mode,
-                    form.table_id,
-                    draft_id,
-                    Some("Enter a yen discount over 0."),
-                    None,
-                    None,
-                ))
-                .into_response();
+                {
+                    let href = home_href_d(
+                        mode,
+                        form.table_id,
+                        draft_id,
+                        Some("Enter a yen discount over 0."),
+                        None,
+                        None,
+                    );
+                    if hx {
+                        return slip_answer(
+                            &pool,
+                            &tower_session,
+                            &staff,
+                            mode,
+                            form.table_id,
+                            draft_id,
+                            valid_tax_context(form.tax_context.as_deref()),
+                            Some("Enter a yen discount over 0.".to_string()),
+                            None,
+                            href,
+                        )
+                        .await;
+                    }
+                    return Redirect::to(&href).into_response();
+                }
             };
             (
                 Some("yen"),
@@ -1432,15 +1739,32 @@ pub async fn line_discount(
                 .discount_value
                 .filter(|value| (1..=100).contains(value))
             else {
-                return Redirect::to(&home_href_d(
-                    mode,
-                    form.table_id,
-                    draft_id,
-                    Some("Enter a percent discount between 1 and 100."),
-                    None,
-                    None,
-                ))
-                .into_response();
+                {
+                    let href = home_href_d(
+                        mode,
+                        form.table_id,
+                        draft_id,
+                        Some("Enter a percent discount between 1 and 100."),
+                        None,
+                        None,
+                    );
+                    if hx {
+                        return slip_answer(
+                            &pool,
+                            &tower_session,
+                            &staff,
+                            mode,
+                            form.table_id,
+                            draft_id,
+                            valid_tax_context(form.tax_context.as_deref()),
+                            Some("Enter a percent discount between 1 and 100.".to_string()),
+                            None,
+                            href,
+                        )
+                        .await;
+                    }
+                    return Redirect::to(&href).into_response();
+                }
             };
             (
                 Some("percent"),
@@ -1449,15 +1773,30 @@ pub async fn line_discount(
             )
         }
         Some(_) => {
-            return Redirect::to(&home_href_d(
+            let href = home_href_d(
                 mode,
                 form.table_id,
                 draft_id,
                 Some("Unknown discount kind."),
                 None,
                 None,
-            ))
-            .into_response();
+            );
+            if hx {
+                return slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    valid_tax_context(form.tax_context.as_deref()),
+                    Some("Unknown discount kind.".to_string()),
+                    None,
+                    href,
+                )
+                .await;
+            }
+            return Redirect::to(&href).into_response();
         }
     };
     match cart_repository::set_line_discount(&pool, &owner, form.line_id, kind, value, resolved)
@@ -1478,11 +1817,27 @@ pub async fn line_discount(
                 }),
             )
             .await;
-            Redirect::to(&with_tax_context(
+            let href = with_tax_context(
                 home_href_d(mode, form.table_id, draft_id, None, None, None),
                 valid_tax_context(form.tax_context.as_deref()),
-            ))
-            .into_response()
+            );
+            if hx {
+                slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    valid_tax_context(form.tax_context.as_deref()),
+                    None,
+                    None,
+                    href,
+                )
+                .await
+            } else {
+                Redirect::to(&href).into_response()
+            }
         }
         Err(e) => super::server_error("register line discount failed", &e),
     }
@@ -1661,11 +2016,17 @@ pub async fn line_tax_kind(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<LineTaxKindForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
+    // The tower session, kept under its own name: the
+    // resolve below shadows `session` with the table
+    // session in most of these handlers.
+    let tower_session = session.clone();
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
@@ -1673,15 +2034,17 @@ pub async fn line_tax_kind(
         "dine_in"
     };
     if form.tax_kind != "eat_in" && form.tax_kind != "takeout" {
-        return Redirect::to(&home_href_d(
-            mode,
-            form.table_id,
-            form.draft_id,
-            Some("Unknown tax kind."),
-            None,
-            None,
-        ))
-        .into_response();
+        return refuse_answer(
+            hx,
+            home_href_d(
+                mode,
+                form.table_id,
+                form.draft_id,
+                Some("Unknown tax kind."),
+                None,
+                None,
+            ),
+        );
     }
     let (owner, session, draft_id) = match resolve_owner(
         &pool,
@@ -1695,38 +2058,40 @@ pub async fn line_tax_kind(
     {
         Ok(Some(pair)) => pair,
         Ok(None) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some("Choose a table first."),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some("Choose a table first."), None, None),
+            );
         }
         Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some(&staff_message(&message)), None, None),
+            );
         }
         Err(e) => return super::server_error("register session load failed", &e),
     };
     if let Some(session) = &session
         && session.status != "open"
     {
-        return Redirect::to(&home_href(
-            mode,
-            form.table_id,
-            Some(&staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE)),
-            None,
-            None,
-        ))
-        .into_response();
+        let message = staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE);
+        let href = home_href(mode, form.table_id, Some(&message), None, None);
+        if hx {
+            return slip_answer(
+                &pool,
+                &tower_session,
+                &staff,
+                mode,
+                form.table_id,
+                draft_id,
+                valid_tax_context(form.tax_context.as_deref()),
+                Some(message),
+                None,
+                href,
+            )
+            .await;
+        }
+        return Redirect::to(&href).into_response();
     }
     match cart_repository::set_line_tax_kind(&pool, &owner, form.line_id, Some(&form.tax_kind))
         .await
@@ -1741,11 +2106,27 @@ pub async fn line_tax_kind(
                 Some(&format!("line tax kind -> {}", form.tax_kind)),
             )
             .await;
-            Redirect::to(&with_tax_context(
+            let href = with_tax_context(
                 home_href_d(mode, form.table_id, draft_id, None, None, None),
                 valid_tax_context(form.tax_context.as_deref()),
-            ))
-            .into_response()
+            );
+            if hx {
+                slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    valid_tax_context(form.tax_context.as_deref()),
+                    None,
+                    None,
+                    href,
+                )
+                .await
+            } else {
+                Redirect::to(&href).into_response()
+            }
         }
         Err(e) => super::server_error("register line tax kind failed", &e),
     }
@@ -1786,11 +2167,17 @@ pub async fn custom_item(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<CustomItemForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
+    // The tower session, kept under its own name: the
+    // resolve below shadows `session` with the table
+    // session in most of these handlers.
+    let tower_session = session.clone();
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
@@ -1798,15 +2185,17 @@ pub async fn custom_item(
         "dine_in"
     };
     let refuse = |message: &str| {
-        Redirect::to(&home_href_d(
-            mode,
-            form.table_id,
-            form.draft_id,
-            Some(message),
-            None,
-            None,
-        ))
-        .into_response()
+        refuse_answer(
+            hx,
+            home_href_d(
+                mode,
+                form.table_id,
+                form.draft_id,
+                Some(message),
+                None,
+                None,
+            ),
+        )
     };
     let name = form
         .name
@@ -1838,38 +2227,40 @@ pub async fn custom_item(
     {
         Ok(Some(pair)) => pair,
         Ok(None) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some("Choose a table first."),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some("Choose a table first."), None, None),
+            );
         }
         Err(AppError::Conflict(message)) => {
-            return Redirect::to(&home_href(
-                mode,
-                None,
-                Some(&staff_message(&message)),
-                None,
-                None,
-            ))
-            .into_response();
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some(&staff_message(&message)), None, None),
+            );
         }
         Err(e) => return super::server_error("register session load failed", &e),
     };
     if let Some(session) = &session
         && session.status != "open"
     {
-        return Redirect::to(&home_href(
-            mode,
-            form.table_id,
-            Some(&staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE)),
-            None,
-            None,
-        ))
-        .into_response();
+        let message = staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE);
+        let href = home_href(mode, form.table_id, Some(&message), None, None);
+        if hx {
+            return slip_answer(
+                &pool,
+                &tower_session,
+                &staff,
+                mode,
+                form.table_id,
+                draft_id,
+                valid_tax_context(form.tax_context.as_deref()),
+                Some(message),
+                None,
+                href,
+            )
+            .await;
+        }
+        return Redirect::to(&href).into_response();
     }
     match cart_repository::insert_custom_line(
         &pool, &owner, name, price_yen, tax_rate, quantity, None,
@@ -1893,6 +2284,21 @@ pub async fn custom_item(
                 valid_tax_context(form.tax_context.as_deref()),
             );
             href.push_str(&format!("&added={line_id}#current-order"));
+            if hx {
+                return slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    form.table_id,
+                    draft_id,
+                    valid_tax_context(form.tax_context.as_deref()),
+                    None,
+                    Some(line_id),
+                    href,
+                )
+                .await;
+            }
             Redirect::to(&href).into_response()
         }
         Err(e) => super::server_error("register custom item failed", &e),
@@ -1909,11 +2315,17 @@ pub async fn delete_selected(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
+    // The tower session, kept under its own name: the
+    // resolve below shadows `session` with the table
+    // session in most of these handlers.
+    let tower_session = session.clone();
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.get("mode").map(String::as_str) == Some("takeout") {
         "takeout"
@@ -1927,38 +2339,40 @@ pub async fn delete_selected(
         match resolve_owner(&pool, branch_id, staff.id, mode, table_id, draft_param).await {
             Ok(Some(pair)) => pair,
             Ok(None) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some("Choose a table first."),
-                    None,
-                    None,
-                ))
-                .into_response();
+                return refuse_answer(
+                    hx,
+                    home_href(mode, None, Some("Choose a table first."), None, None),
+                );
             }
             Err(AppError::Conflict(message)) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ))
-                .into_response();
+                return refuse_answer(
+                    hx,
+                    home_href(mode, None, Some(&staff_message(&message)), None, None),
+                );
             }
             Err(e) => return super::server_error("register session load failed", &e),
         };
     if let Some(session) = &session
         && session.status != "open"
     {
-        return Redirect::to(&home_href(
-            mode,
-            table_id,
-            Some(&staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE)),
-            None,
-            None,
-        ))
-        .into_response();
+        let message = staff_message(CUSTOMER_SESSION_FROZEN_MESSAGE);
+        let href = home_href(mode, table_id, Some(&message), None, None);
+        if hx {
+            return slip_answer(
+                &pool,
+                &tower_session,
+                &staff,
+                mode,
+                table_id,
+                draft_id,
+                tax_context,
+                Some(message),
+                None,
+                href,
+            )
+            .await;
+        }
+        return Redirect::to(&href).into_response();
     }
     let line_ids: Vec<i64> = form
         .keys()
@@ -1966,11 +2380,29 @@ pub async fn delete_selected(
         .filter_map(|suffix| suffix.parse().ok())
         .collect();
     match cart_repository::delete_lines(&pool, &owner, &line_ids).await {
-        Ok(()) => Redirect::to(&with_tax_context(
-            home_href_d(mode, table_id, draft_id, None, None, None),
-            tax_context,
-        ))
-        .into_response(),
+        Ok(()) => {
+            let href = with_tax_context(
+                home_href_d(mode, table_id, draft_id, None, None, None),
+                tax_context,
+            );
+            if hx {
+                slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    table_id,
+                    draft_id,
+                    tax_context,
+                    None,
+                    None,
+                    href,
+                )
+                .await
+            } else {
+                Redirect::to(&href).into_response()
+            }
+        }
         Err(e) => super::server_error("register delete selected failed", &e),
     }
 }

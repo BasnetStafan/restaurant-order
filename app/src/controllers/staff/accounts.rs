@@ -227,21 +227,79 @@ fn submitted_home_branch(form_value: &Option<String>, fallback: i64) -> i64 {
 }
 
 /// GET /admin/staff — the account list.
+/// The staff list's query (HTMX build): a name/email
+/// search and the inactive-accounts toggle.
+#[derive(serde::Deserialize)]
+pub struct StaffListQuery {
+    /// Name/email search text.
+    pub q: Option<String>,
+    /// "1" shows inactive accounts too.
+    pub all: Option<String>,
+}
+
 pub async fn list(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<StaffListQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    let accounts = match staff_repository::list_staff(&pool).await {
+    match build_list(&pool, &session, &staff, &query).await {
+        Ok(template) => {
+            if super::is_hx(&headers) {
+                let crate::views::staff::accounts::StaffListTemplate {
+                    rows,
+                    show_all,
+                    all_href,
+                    ..
+                } = template;
+                super::fragment_response(super::fragment(
+                    crate::views::staff::accounts::StaffRowsTemplate {
+                        rows,
+                        show_all,
+                        all_href,
+                    },
+                ))
+            } else {
+                render(template)
+            }
+        }
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+async fn build_list(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    query: &StaffListQuery,
+) -> Result<crate::views::staff::accounts::StaffListTemplate, Response> {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let accounts = match staff_repository::list_staff(pool).await {
         Ok(rows) => rows,
-        Err(e) => return super::server_error("staff list load failed", &e),
+        Err(e) => return Err(super::server_error("staff list load failed", &e)),
     };
+    let show_all = query.all.as_deref() == Some("1");
+    let term = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+        .map(str::to_lowercase);
     let rows = accounts
         .into_iter()
+        .filter(|account| show_all || account.is_active)
+        .filter(|account| match &term {
+            Some(term) => {
+                account.display_name.to_lowercase().contains(term)
+                    || account.email.to_lowercase().contains(term)
+            }
+            None => true,
+        })
         .map(|account| StaffRow {
             is_self: account.id == staff.id,
             state_label: if account.is_active {
@@ -260,23 +318,32 @@ pub async fn list(
                 None => "Never".to_string(),
             },
             permissions_label: account.permissions_label(),
+            permissions_count: account.permissions.len(),
+            is_active: account.is_active,
             role_label: account.role_label(),
             id: account.id,
             display_name: account.display_name,
             email: account.email,
         })
         .collect();
-    render(StaffListTemplate {
+    Ok(StaffListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "staff",
         branch_id,
         branches,
         rows,
+        search_value: query.q.clone().unwrap_or_default(),
+        show_all,
+        all_href: if show_all {
+            "/admin/staff".to_string()
+        } else {
+            "/admin/staff?all=1".to_string()
+        },
     })
 }
 

@@ -46,6 +46,7 @@ pub async fn entry(
     State(pool): State<PgPool>,
     session: Session,
     current: OptionalCurrentStaff,
+    headers: axum::http::HeaderMap,
     Query(query): Query<LoginQuery>,
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> Response {
@@ -55,6 +56,7 @@ pub async fn entry(
                 State(pool),
                 session,
                 CurrentStaff(staff),
+                headers,
                 params.get("q").cloned(),
             )
             .await

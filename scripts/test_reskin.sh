@@ -50,7 +50,16 @@ IID=$(create_item $JA "$CID" "$ITEM" "RS Item EN $RUN" 500 10 kitchen)
 # RS-01/02: home is the menu, with the ops strip + actions.
 curl -s -b $JA $BASE/admin -o /tmp/t1_rs_home.html
 has /tmp/t1_rs_home.html 'home-menu-section' "RS-01 home renders menu sections"
-has /tmp/t1_rs_home.html "$ITEM" "RS-01 home lists the fixture item"
+if grep -q "$ITEM" /tmp/t1_rs_home.html; then
+  ok "RS-01 home lists the fixture item"
+else
+  # HTMX build: categories past the first load lazily, so
+  # the fixture item arrives through its category fragment
+  # endpoint instead of the initial page.
+  has /tmp/t1_rs_home.html "/admin/home-category/$CID" "RS-01 home wires the lazy category fragment"
+  curl -s -b $JA $BASE/admin/home-category/$CID -o /tmp/t1_rs_catfrag.html
+  has /tmp/t1_rs_catfrag.html "$ITEM" "RS-01 home lists the fixture item"
+fi
 has /tmp/t1_rs_home.html 'home-ops' "RS-02 home keeps the operations strip"
 has /tmp/t1_rs_home.html '/admin/items/new' "RS-02 home offers add item"
 has /tmp/t1_rs_home.html '/admin/categories' "RS-02 home offers categories"

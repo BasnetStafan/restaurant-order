@@ -54,6 +54,17 @@ pub struct OptionRegistryTemplate {
     pub rows: Vec<RegistryRow>,
     /// A refusal message (deleting an attached group).
     pub message: Option<String>,
+    /// The registry name filter text (HTMX build).
+    pub search_value: String,
+}
+
+/// The registry table fragment (HTMX build): swapped
+/// into the list page on filter changes.
+#[derive(Template)]
+#[template(path = "staff/parts/options_rows.html")]
+pub struct OptionsRowsTemplate {
+    /// The filtered registry rows.
+    pub rows: Vec<RegistryRow>,
 }
 
 /// One value row on the group editor.

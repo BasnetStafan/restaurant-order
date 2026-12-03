@@ -1,0 +1,25 @@
+<section class="admin-section" id="cash-movements" aria-label="Today's movements">
+  <h2 class="admin-form-section-title">Today's movements</h2>
+  {% if movements.is_empty() %}
+  <p class="admin-empty">No cash movements recorded today.</p>
+  {% else %}
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
+    <thead>
+      <tr><th>Time</th><th>Kind</th><th>Amount</th><th>Reason</th><th>Staff</th></tr>
+    </thead>
+    <tbody>
+      {% for row in movements %}
+      <tr>
+        <td data-label="Time">{{ row.time_text }}</td>
+        <td data-label="Kind">{{ row.kind_label }}</td>
+        <td class="num" data-label="Amount">{{ row.amount_text }}</td>
+        <td data-label="Reason">{{ row.reason_text }}</td>
+        <td data-label="Staff">{{ row.staff_name }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>

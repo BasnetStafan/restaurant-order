@@ -1,0 +1,183 @@
+  <section class="pos-slip" id="current-order" tabindex="-1" aria-label="Current order" data-tax-context="{% if let Some(ctx) = tax_context %}{{ ctx }}{% endif %}"{% if !cart_empty %} data-slip-active="{{ branch_name }}"{% endif %}>
+    <div class="pos-slip-branch"><span class="pos-branch-chip">{{ branch_name }}</span></div>
+    <div class="pos-slip-tabs" role="tablist">
+      <button type="button" class="pos-slip-tab" data-slip-tab="info" role="tab">Receipt info</button>
+      <button type="button" class="pos-slip-tab is-active" data-slip-tab="list" role="tab">Order list</button>
+    </div>
+    <div class="pos-context-row">
+      <span class="pos-context-label">Tax for new lines</span>
+      <span class="pos-segmented" role="group" aria-label="Tax context for new lines">
+        <a class="pos-seg{% if tax_context.as_deref() == Some("eat_in") %} is-active{% endif %}" href="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}&tax_context=eat_in" hx-get="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}&tax_context=eat_in" hx-target="#current-order" hx-swap="outerHTML" hx-push-url="true">Eat-in</a>
+        <a class="pos-seg{% if tax_context.as_deref() == Some("takeout") %} is-active{% endif %}" href="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}&tax_context=takeout" hx-get="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}&tax_context=takeout" hx-target="#current-order" hx-swap="outerHTML" hx-push-url="true">Takeout</a>
+      </span>
+      {% if tax_context.is_some() %}<a class="pos-context-reset" href="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}" hx-get="/admin/counter-entry?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}" hx-target="#current-order" hx-swap="outerHTML" hx-push-url="true">As registered</a>{% endif %}
+    </div>
+    <div class="pos-slip-panel" data-slip-panel="info" hidden>
+      <dl class="pos-info">
+        <div><dt>Mode</dt><dd>{% if is_takeout %}Takeout{% else %}Dine-in{% endif %}</dd></div>
+        {% if is_takeout %}
+        <div><dt>Receipt</dt><dd>{% if let Some(label) = draft_label_text %}{{ label }}{% else %}New receipt{% endif %}</dd></div>
+        {% else %}
+        <div><dt>Table</dt><dd>{% if let Some(label) = table_label %}{{ label }}{% else %}Not chosen{% endif %}</dd></div>
+        {% if let Some(state) = session_state %}<div><dt>Session</dt><dd>{{ state }}</dd></div>{% endif %}
+        {% if let Some(opened) = session_opened_text %}<div><dt>Opened</dt><dd>{{ opened }}</dd></div>{% endif %}
+        {% endif %}
+        <div><dt>In charge</dt><dd>{{ staff_name }}</dd></div>
+        <div><dt>Lines</dt><dd>{{ lines.len() }}</dd></div>
+        <div><dt>Total</dt><dd>{{ total_text }}</dd></div>
+      </dl>
+    </div>
+    <div class="pos-slip-panel" data-slip-panel="list">
+      {% if !cart_empty && !session_frozen %}
+      <div class="pos-slip-actions">
+        <button type="submit" form="register-delete-selected-form" class="pos-text-button">Delete selected</button>
+        {% if let Some(href) = billing_href %}<a class="pos-text-button" href="{{ href }}">Separate accounting</a>{% endif %}
+      </div>
+      <form method="post" action="/admin/counter-entry/delete-selected" id="register-delete-selected-form" hx-post="/admin/counter-entry/delete-selected" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button">
+        <input type="hidden" name="mode" value="{{ mode }}">
+        {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+        {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+        {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
+      </form>
+      {% endif %}
+      {% if cart_empty %}
+      <p class="admin-empty">Nothing added yet.</p>
+      {% else %}
+      <div class="pos-lines">
+        {% for line in lines %}
+        <div class="pos-line{% if line.just_added %} just-added{% endif %}">
+          <div class="pos-line-head">
+            {% if !session_frozen %}
+            <input type="checkbox" form="register-delete-selected-form" name="sel_{{ line.id }}" value="1" class="pos-line-check" aria-label="Select line">
+            {% endif %}
+            <span class="pos-line-name">{{ line.name }}{% if line.is_custom %} <span class="admin-badge">Custom</span>{% endif %}</span>
+            <span class="pos-line-time">{{ line.created_text }}</span>
+          </div>
+          {% if line.unavailable %}<p class="pos-line-sub"><span class="admin-badge">Unavailable now (sold out or inactive)</span></p>{% endif %}
+          {% if let Some(opts) = line.options_text %}<p class="pos-line-sub">{{ opts }}</p>{% endif %}
+          {% if let Some(note) = line.note %}<p class="pos-line-sub">{{ note }}</p>{% endif %}
+          {% if let Some(dtext) = line.discount_text %}<p class="pos-line-sub">{{ dtext }}</p>{% endif %}
+          <div class="pos-line-controls">
+            {% if !session_frozen %}
+            <form method="post" action="/admin/counter-entry/line" class="pos-qty-form" hx-post="/admin/counter-entry/line" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+              <input type="hidden" name="mode" value="{{ mode }}">
+              {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+              {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
+              <input type="hidden" name="line_id" value="{{ line.id }}">
+              <input type="number" name="quantity" value="{{ line.quantity }}" min="0" max="20" aria-label="Quantity">
+              <span class="pos-line-times" aria-hidden="true">×</span>
+              <button type="submit" class="secondary-button">Update</button>
+            </form>
+            <span class="pos-line-price">{{ line.line_total_text }}</span>
+            <form method="post" action="/admin/counter-entry/line" class="pos-remove-form" hx-post="/admin/counter-entry/line" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+              <input type="hidden" name="mode" value="{{ mode }}">
+              {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+              {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
+              <input type="hidden" name="line_id" value="{{ line.id }}">
+              <input type="hidden" name="quantity" value="0">
+              <button type="submit" class="pos-text-button">Remove</button>
+            </form>
+            {% else %}
+            <span class="pos-line-qty">×{{ line.quantity }}</span>
+            <span class="pos-line-price">{{ line.line_total_text }}</span>
+            {% endif %}
+          </div>
+          {% if line.quantity > 1 %}<p class="pos-line-sub">{{ line.unit_price_text }} each</p>{% endif %}
+          <div class="pos-line-taxrow">
+            {% if !session_frozen %}
+            <form method="post" action="/admin/counter-entry/line-tax-kind" class="pos-tax-form" hx-post="/admin/counter-entry/line-tax-kind" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+              <input type="hidden" name="mode" value="{{ mode }}">
+              {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+              {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
+              <input type="hidden" name="line_id" value="{{ line.id }}">
+              <span class="pos-segmented" role="group" aria-label="Eat-in or takeout">
+                <button type="submit" name="tax_kind" value="eat_in" class="pos-seg{% if line.tax_kind == "eat_in" %} is-active{% endif %}">Eat-in</button>
+                <button type="submit" name="tax_kind" value="takeout" class="pos-seg{% if line.tax_kind == "takeout" %} is-active{% endif %}">Takeout</button>
+              </span>
+            </form>
+            {% endif %}
+            <span class="pos-tax-note">{{ line.tax_note }}</span>
+          </div>
+          {% if !session_frozen %}
+          <details class="pos-line-discount">
+            <summary>Discount</summary>
+            <form method="post" action="/admin/counter-entry/line-discount" class="admin-inline-form" hx-post="/admin/counter-entry/line-discount" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+              <input type="hidden" name="mode" value="{{ mode }}">
+              {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+              {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+              {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
+              <input type="hidden" name="line_id" value="{{ line.id }}">
+              <select name="discount_kind" aria-label="Discount kind">
+                <option value="">No discount</option>
+                <option value="yen"{% if line.discount_kind == "yen" %} selected{% endif %}>¥ off</option>
+                <option value="percent"{% if line.discount_kind == "percent" %} selected{% endif %}>% off</option>
+              </select>
+              <input type="number" name="discount_value" value="{{ line.discount_value }}" min="0" aria-label="Discount value">
+              <button type="submit" class="secondary-button">Set discount</button>
+            </form>
+          </details>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% for row in tax_rows %}
+      <p class="register-tax-row">{{ row.0 }} items: {{ row.1 }} (incl. tax {{ row.2 }})</p>
+      {% endfor %}
+      <div class="pos-slip-footer">
+        <span class="pos-slip-count">{{ item_count }} items</span>
+        <span class="register-total pos-slip-total">{{ total_text }} <small>(incl. tax)</small></span>
+        {% if is_takeout %}<a class="pos-text-button" href="#bill-discount-fields">Discount</a>{% else if let Some(href) = billing_href %}<a class="pos-text-button" href="{{ href }}">Discount</a>{% endif %}
+      </div>
+      {% if !tax_summary_text.is_empty() %}<p class="pos-tax-summary">{{ tax_summary_text }}</p>{% endif %}
+      {% endif %}
+    </div>
+    {% if is_takeout %}
+    <form method="post" action="/admin/counter-entry/place" class="admin-form pos-place-form" id="register-place-form">
+      <input type="hidden" name="mode" value="takeout">
+      {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+      <label>Customer name <span class="badge-required">Required</span>
+        <input type="text" name="name" value="{{ name_value }}" maxlength="50" aria-required="true">
+      </label>
+      <label>Phone <span class="badge-required">Required</span>
+        <input type="tel" name="phone" value="{{ phone_value }}" aria-required="true">
+        <span class="admin-field-help">Ask the customer and type it as stated; it is printed on the ticket and shown on the orders board.</span>
+      </label>
+      <div id="bill-discount-fields">
+      <label>Bill discount kind
+        <select name="bill_discount_kind">
+          <option value="">No bill discount</option>
+          <option value="yen">¥ off the bill</option>
+          <option value="percent">% off the bill</option>
+        </select>
+      </label>
+      <label>Bill discount value
+        <input type="number" name="bill_discount_value" min="0">
+      </label>
+      <label>Bill discount label
+        <input type="text" name="bill_discount_label" maxlength="50" placeholder="e.g. coupon name">
+      </label>
+      </div>
+    </form>
+    {% if !cart_empty %}
+    <form method="post" action="/admin/counter-entry/hold" class="admin-inline-form pos-hold-form" id="register-hold-form">
+      {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+      <label>Hold label <input type="text" name="label" maxlength="100" placeholder="e.g. customer name"></label>
+    </form>
+    {% endif %}
+    {% else if table_id.is_some() %}
+    <form method="post" action="/admin/counter-entry/place" id="register-place-form">
+      <input type="hidden" name="mode" value="dine_in">
+      <input type="hidden" name="table_id" value="{{ table_id.unwrap() }}">
+    </form>
+    {% endif %}
+    {% if !cart_empty && !session_frozen %}
+    <form method="post" action="/admin/counter-entry/discard" id="register-discard-form">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
+      {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
+    </form>
+    {% endif %}
+  </section>
