@@ -47,12 +47,17 @@ order_by_phone() { db1 "SELECT id FROM orders WHERE kind = 'takeout' AND custome
 # not the database's UTC day: the highest number issued so
 # far today, shop-local.
 # The app hands out pickup numbers per branch as
-# count-of-today + 1 (order_repository::count_todays_takeout,
-# branch-scoped since W1) -- predict with the same scope and
-# formula over the branch this suite operates in (branch 1).
-# A max-based prediction breaks after fixture cleanup deletes
-# the day's orders: the count drops, the surviving max does not.
-today_seq_count() { db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')"; }
+# highest-issued-today + 1
+# (order_repository::max_todays_takeout_sequence,
+# branch-scoped since W1) -- predict with the same scope
+# and formula over the branch this suite operates in
+# (branch 1). Deriving from the maximum, never a count,
+# is what keeps a number from being reissued while it is
+# still live: deleting an earlier order lowers a count
+# but not the maximum. App and suite read the same
+# surviving rows, so the prediction also holds after a
+# fixture cleanup has deleted some of the day's orders.
+today_seq_max() { db1 "SELECT coalesce(max(substring(pickup_number from 3)::int), 0) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND pickup_number ~ '^T-[0-9]+$' AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')"; }
 
 echo "== setup"
 admin_login $JA
@@ -86,7 +91,7 @@ cpost $JC /takeout/checkout /takeout/cart \
   && ok "TO-05 malformed phone refused, no order" || ng "TO-05 malformed phone refused, no order"
 
 echo "== TO-06..TO-08: pickup numbers"
-BEFORE=$(today_seq_count)
+BEFORE=$(today_seq_max)
 # This checkout goes through a header-capturing POST: the
 # guest's confirmation is /takeout/done?pickup=<number>,
 # and the number must be visible on that page.
@@ -124,6 +129,37 @@ OID3=$(order_by_phone 09033334444)
 PN3=$(db1 "SELECT pickup_number FROM orders WHERE id = $OID3")
 N3=${PN3#T-}
 [ $((10#$N3)) -eq $((10#$N2 + 1)) ] && ok "TO-08 cancelled number is not reused ($PN2 -> $PN3)" || ng "TO-08 cancelled number not reused ($PN2 -> $PN3)"
+
+echo "== TO-08B: a deleted earlier order never frees a live number"
+# Place two more orders back to back, hard-delete the
+# first (the teardown/cleanup shape: the row leaves the
+# table entirely), then place a third. A count-based
+# sequence would hand the third order the second order's
+# still-live number; the maximum-based sequence must
+# step past both.
+JC3=/tmp/t1_to_jar3.txt; JC4=/tmp/t1_to_jar4.txt; JC5=/tmp/t1_to_jar5.txt
+rm -f $JC3 $JC4 $JC5
+curl -s -c $JC3 $BASE/takeout -o /dev/null
+cpost $JC3 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
+cpost $JC3 /takeout/checkout /takeout/cart \
+  --data-urlencode "name=T1 Guest5 $RUN" --data-urlencode "phone=09055556666" --data-urlencode "payment_method=pickup" >/dev/null
+OIDA=$(order_by_phone 09055556666); PNA=$(db1 "SELECT pickup_number FROM orders WHERE id = $OIDA")
+curl -s -c $JC4 $BASE/takeout -o /dev/null
+cpost $JC4 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
+cpost $JC4 /takeout/checkout /takeout/cart \
+  --data-urlencode "name=T1 Guest6 $RUN" --data-urlencode "phone=09066667777" --data-urlencode "payment_method=pickup" >/dev/null
+OIDB=$(order_by_phone 09066667777); PNB=$(db1 "SELECT pickup_number FROM orders WHERE id = $OIDB")
+db "DELETE FROM order_item_options WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $OIDA); DELETE FROM refund_items WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $OIDA); DELETE FROM print_jobs WHERE order_id = $OIDA; DELETE FROM payment_alerts WHERE payment_id IN (SELECT id FROM payments WHERE order_id = $OIDA); DELETE FROM payments WHERE order_id = $OIDA; DELETE FROM order_status_events WHERE order_id = $OIDA; DELETE FROM stock_movements WHERE order_id = $OIDA; DELETE FROM order_items WHERE order_id = $OIDA; DELETE FROM orders WHERE id = $OIDA" >/dev/null
+curl -s -c $JC5 $BASE/takeout -o /dev/null
+cpost $JC5 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
+cpost $JC5 /takeout/checkout /takeout/cart \
+  --data-urlencode "name=T1 Guest7 $RUN" --data-urlencode "phone=09077778888" --data-urlencode "payment_method=pickup" >/dev/null
+OIDC=$(order_by_phone 09077778888); PNC=$(db1 "SELECT pickup_number FROM orders WHERE id = $OIDC")
+NA=${PNA#T-}; NB=${PNB#T-}; NC=${PNC#T-}
+LIVE_DUPES=$(db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND pickup_number = '$PNC'")
+if [ $((10#$NB)) -eq $((10#$NA + 1)) ] && [ $((10#$NC)) -eq $((10#$NB + 1)) ] && [ "$LIVE_DUPES" = "1" ]; then
+  ok "TO-08B after deleting $PNA, the next number steps past live $PNB to $PNC (no reissue)"
+else ng "TO-08B deletion reissue (A $PNA B $PNB C $PNC live-with-C $LIVE_DUPES)"; fi
 
 echo "== TO-17/TO-18: the confirmation page is earned, not addressable"
 if grep -q "T1 Burger $RUN" /tmp/t1_to_done.html && amount_on_page /tmp/t1_to_done.html 800; then

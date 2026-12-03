@@ -343,12 +343,16 @@ else ng "RG-07 KOMOJU hard-refusal (cap=$CAP8 refunds=$REF8 loc=$DECODED)"; fi
 echo "== RG-03: day closing — X/Z on a shifted business date"
 YDAY=$(date -d 'yesterday' +%F)
 set_cutoff "23:59"
-PRECLOSED=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close'")
+# Closings are per-branch: every count/read below is scoped to
+# branch 1, the branch this suite's manager operates on. Other
+# suites close their own fixture branches, and an unscoped count
+# once mistook those closes for this branch being closed.
+PRECLOSED=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1")
 if [ "$PRECLOSED" = "0" ]; then
   spost $JM "/admin/register/closing/check" "/admin/register/closing" \
     --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=0" >/dev/null
-  E1=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' ORDER BY id DESC LIMIT 1")
-  F1=$(db1 "SELECT float_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+  E1=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
+  F1=$(db1 "SELECT float_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
   if [ -z "$E1" ]; then
     ng "RG-03 shifted business date accepted for an X-check (cutoff shift did not take?)"
   else
@@ -388,7 +392,7 @@ if [ "$PRECLOSED" = "0" ]; then
       || ng "RG-03 controlled refund (row=$REF3)"
     spost $JM "/admin/register/closing/check" "/admin/register/closing" \
       --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=0" >/dev/null
-    E2=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+    E2=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
     # Hand-computed delta: float +10000, in +500, out -200,
     # cash sale +1200, cash refund -400 => +11100.
     if [ "$E2" = "$((E1 + 11100))" ]; then
@@ -396,7 +400,7 @@ if [ "$PRECLOSED" = "0" ]; then
     else ng "RG-03 closing formula (E1=$E1 E2=$E2 want $((E1 + 11100)))"; fi
     spost $JM "/admin/register/closing/close" "/admin/register/closing" \
       --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" >/dev/null
-    CLOSEROW=$(db1 "SELECT counted_yen || '/' || difference_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' ORDER BY id DESC LIMIT 1")
+    CLOSEROW=$(db1 "SELECT counted_yen || '/' || difference_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
     [ "$CLOSEROW" = "$E2/0" ] \
       && ok "RG-03 the Z-close records the counted total with a zero difference" \
       || ng "RG-03 Z-close row ($CLOSEROW vs $E2/0)"
@@ -404,8 +408,8 @@ if [ "$PRECLOSED" = "0" ]; then
       --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" >/dev/null
     spost $JM "/admin/register/cash/in" "/admin/register/cash" \
       --data-urlencode "amount_yen=111" --data-urlencode "reason=RG after close $RUN" >/dev/null
-    NCLOSE=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close'")
-    NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111")
+    NCLOSE=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1")
+    NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111 AND branch_id = 1 AND reason = 'RG after close $RUN'")
     if [ "$NCLOSE" = "1" ] && [ "$NLATE" = "0" ]; then
       ok "RG-03 a second close and any movement on the closed date are both refused"
     else ng "RG-03 closed-date refusals (closes=$NCLOSE late=$NLATE)"; fi
@@ -413,7 +417,7 @@ if [ "$PRECLOSED" = "0" ]; then
 else
   spost $JM "/admin/register/cash/in" "/admin/register/cash" \
     --data-urlencode "amount_yen=111" --data-urlencode "reason=RG preclosed $RUN" >/dev/null
-  NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111")
+  NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111 AND branch_id = 1 AND reason = 'RG preclosed $RUN'")
   [ "$NLATE" = "0" ] \
     && ok "RG-03 the shifted date was already closed by an earlier run; movements on it are refused" \
     || ng "RG-03 pre-closed date refusal"
