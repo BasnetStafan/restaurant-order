@@ -33,6 +33,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use super::urlencoding_component;
 use crate::controllers::render;
@@ -92,6 +93,17 @@ fn staff_message(message: &str) -> String {
         "That item is not available (sold out or inactive).".to_string()
     } else if message == CUSTOMER_OPTION_REQUIRED_MESSAGE {
         "Choose one option in every option group.".to_string()
+    } else if let Some((name, bound, kind)) = crate::messages::parse_option_limit_message(message) {
+        // W5: the composed multi-select limit refusals,
+        // restated in staff wording with the group name.
+        match kind {
+            crate::messages::OptionLimitKind::Min => {
+                format!("Choose at least {bound} options in \u{201c}{name}\u{201d}.")
+            }
+            crate::messages::OptionLimitKind::Max => {
+                format!("Choose no more than {bound} options in \u{201c}{name}\u{201d}.")
+            }
+        }
     } else if message == CUSTOMER_QUANTITY_RANGE_MESSAGE {
         "Quantity must be between 1 and 20.".to_string()
     } else if message == CUSTOMER_CART_EMPTY_MESSAGE {
@@ -149,9 +161,11 @@ pub struct ContextQuery {
 /// reaching the session insert (a missing table was a
 /// foreign-key 500; an inactive one silently took real,
 /// printing orders).
-async fn register_table(pool: &PgPool, table_id: i64) -> Result<(), AppError> {
+async fn register_table(pool: &PgPool, branch_id: i64, table_id: i64) -> Result<(), AppError> {
     match table_repository::find_by_id(pool, table_id).await? {
-        Some(table) if table.is_active => Ok(()),
+        // A table of another branch is not this
+        // register's table (W1): it reads as missing.
+        Some(table) if table.is_active && table.branch_id == branch_id => Ok(()),
         Some(_) => Err(AppError::Conflict(
             CUSTOMER_TABLE_INACTIVE_MESSAGE.to_string(),
         )),
@@ -171,27 +185,32 @@ async fn register_table(pool: &PgPool, table_id: i64) -> Result<(), AppError> {
 /// conversion).
 async fn resolve_takeout_draft(
     pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
     requested: Option<i64>,
 ) -> Result<i64, AppError> {
     let key = takeout_key(staff_id);
     if cart_repository::count_key_lines(pool, &key).await? > 0 {
-        let draft_id = cart_repository::create_draft(pool, staff_id).await?;
+        let draft_id = cart_repository::create_draft(pool, branch_id, staff_id).await?;
         cart_repository::move_key_lines_to_draft(pool, &key, draft_id).await?;
         if requested.is_none() {
             return Ok(draft_id);
         }
     }
+    // A recalled draft must belong to the working
+    // branch (W1): a foreign draft id falls through to
+    // this branch's own latest draft.
     if let Some(draft_id) = requested
-        && cart_repository::find_draft(pool, draft_id).await?.is_some()
+        && let Some(draft) = cart_repository::find_draft(pool, draft_id).await?
+        && draft.branch_id == branch_id
     {
         cart_repository::touch_draft(pool, draft_id).await?;
         return Ok(draft_id);
     }
-    if let Some(draft) = cart_repository::latest_draft_for_staff(pool, staff_id).await? {
+    if let Some(draft) = cart_repository::latest_draft_for_staff(pool, branch_id, staff_id).await? {
         return Ok(draft.id);
     }
-    cart_repository::create_draft(pool, staff_id).await
+    cart_repository::create_draft(pool, branch_id, staff_id).await
 }
 
 /// Resolves the request's cart owner and, for dine-in,
@@ -201,6 +220,7 @@ async fn resolve_takeout_draft(
 /// ID in takeout mode.
 async fn resolve_owner(
     pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
     mode: &str,
     table_id: Option<i64>,
@@ -214,12 +234,12 @@ async fn resolve_owner(
     AppError,
 > {
     if mode == "takeout" {
-        let draft_id = resolve_takeout_draft(pool, staff_id, draft_id).await?;
+        let draft_id = resolve_takeout_draft(pool, branch_id, staff_id, draft_id).await?;
         return Ok(Some((CartOwner::Draft(draft_id), None, Some(draft_id))));
     }
     match table_id {
         Some(table_id) => {
-            register_table(pool, table_id).await?;
+            register_table(pool, branch_id, table_id).await?;
             let session = ordering_service::open_table_session(pool, table_id).await?;
             Ok(Some((
                 CartOwner::TableSession(session.id),
@@ -237,31 +257,68 @@ async fn resolve_owner(
 /// Builds the register's menu: active categories with
 /// their active items (sold-out items stay visible and
 /// marked, as on the customer's menu).
-async fn register_menu(pool: &PgPool) -> Result<Vec<RegisterCategory>, AppError> {
-    let categories = menu_repository::list_categories(pool).await?;
-    let items = menu_repository::list_active_items(pool).await?;
+async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCategory>, AppError> {
+    let categories = menu_repository::list_categories(pool, branch_id).await?;
+    let items = menu_repository::list_active_items(pool, branch_id).await?;
     let with_options: std::collections::HashSet<i64> =
         options_repository::item_ids_with_options(pool)
             .await?
             .into_iter()
             .collect();
-    let mut grouped: Vec<RegisterCategory> = Vec::new();
-    for category in categories.iter().filter(|c| c.is_active) {
-        let rows: Vec<RegisterItem> = items
+    // Hierarchy (W5): a subcategory's items ride in
+    // their own row named "Parent \u{203a} Child", in the
+    // parent's colour slot, directly under the parent's
+    // row. Out-of-window items carry the Unavailable
+    // badge and cannot be added, like the phone menu.
+    let now = crate::models::jst::jst_now();
+    let rows_for = |category: &crate::models::menu::MenuCategory,
+                    parent: Option<&crate::models::menu::MenuCategory>|
+     -> Vec<RegisterItem> {
+        items
             .iter()
             .filter(|item| item.category_id == category.id)
             .map(|item| RegisterItem {
                 id: item.id,
                 name: item.name.clone(),
                 price_text: display_price(item.price_yen),
-                sold_out: item.is_sold_out,
+                sold_out: item.effectively_sold_out(),
+                unavailable: menu_repository::availability_at(item, category, parent, now)
+                    == menu_repository::Availability::OutOfWindow,
                 has_options: with_options.contains(&item.id),
             })
-            .collect();
-        if !rows.is_empty() {
+            .collect()
+    };
+    let mut grouped: Vec<RegisterCategory> = Vec::new();
+    let mut top_rank = 0_usize;
+    for category in categories
+        .iter()
+        .filter(|c| c.is_active && c.parent_id.is_none())
+    {
+        let own = rows_for(category, None);
+        let mut child_blocks: Vec<(String, Vec<RegisterItem>)> = Vec::new();
+        for child in categories
+            .iter()
+            .filter(|c| c.is_active && c.parent_id == Some(category.id))
+        {
+            let rows = rows_for(child, Some(category));
+            if !rows.is_empty() {
+                child_blocks.push((format!("{} \u{203a} {}", category.name, child.name), rows));
+            }
+        }
+        if own.is_empty() && child_blocks.is_empty() {
+            continue;
+        }
+        let color_index = top_rank % 6;
+        top_rank += 1;
+        grouped.push(RegisterCategory {
+            name: category.name.clone(),
+            color_index,
+            items: own,
+        });
+        for (name, rows) in child_blocks {
             grouped.push(RegisterCategory {
-                name: category.name.clone(),
-                color_index: grouped.len() % 6,
+                name,
+                color_index,
                 items: rows,
             });
         }
@@ -272,8 +329,12 @@ async fn register_menu(pool: &PgPool) -> Result<Vec<RegisterCategory>, AppError>
 /// The held-draft summaries shared by the register home's
 /// strip and the drafts page: label or auto-label,
 /// creator, line count, live total and age.
-async fn held_draft_views(pool: &PgPool, current: Option<i64>) -> Result<Vec<HeldDraft>, AppError> {
-    let drafts = cart_repository::list_drafts(pool).await?;
+async fn held_draft_views(
+    pool: &PgPool,
+    branch_id: i64,
+    current: Option<i64>,
+) -> Result<Vec<HeldDraft>, AppError> {
+    let drafts = cart_repository::list_drafts(pool, branch_id).await?;
     let mut views: Vec<HeldDraft> = Vec::new();
     for draft in drafts {
         let lines = cart_repository::list_lines(pool, &CartOwner::Draft(draft.id)).await?;
@@ -310,18 +371,29 @@ async fn held_draft_views(pool: &PgPool, current: Option<i64>) -> Result<Vec<Hel
 /// GET /admin/counter-entry — the register page.
 pub async fn home(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<ContextQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let staff_text = crate::session::staff_text(&session).await;
     let mode = if query.mode.as_deref() == Some("takeout") {
         "takeout"
     } else {
         "dine_in"
     };
-    let resolved = match resolve_owner(&pool, staff.id, mode, query.table_id, query.draft_id).await
+    let resolved = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        query.table_id,
+        query.draft_id,
+    )
+    .await
     {
         Ok(pair) => pair,
         Err(AppError::Conflict(message)) => {
@@ -347,11 +419,11 @@ pub async fn home(
         },
         None => Vec::new(),
     };
-    let categories = match register_menu(&pool).await {
+    let categories = match register_menu(&pool, branch_id).await {
         Ok(categories) => categories,
         Err(e) => return super::server_error("register menu load failed", &e),
     };
-    let tables = match table_repository::list_tables(&pool).await {
+    let tables = match table_repository::list_tables(&pool, branch_id).await {
         Ok(tables) => tables,
         Err(e) => return super::server_error("register tables load failed", &e),
     };
@@ -365,7 +437,7 @@ pub async fn home(
         })
         .collect();
     let held_drafts = if mode == "takeout" {
-        match held_draft_views(&pool, draft_id).await {
+        match held_draft_views(&pool, branch_id, draft_id).await {
             Ok(views) => views,
             Err(e) => return super::server_error("register drafts load failed", &e),
         }
@@ -397,10 +469,14 @@ pub async fn home(
     });
     render(CounterEntryTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: staff_text,
         staff_name: staff.display_name.clone(),
         nav: "counter_entry",
+        branch_id,
+        branches,
         can_counter_entry: true,
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         mode: mode.to_string(),
         is_takeout: mode == "takeout",
         message: query.msg.clone(),
@@ -502,22 +578,28 @@ pub async fn home(
 /// across staff, each recallable into the register.
 pub async fn drafts(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<ContextQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let views = match held_draft_views(&pool, None).await {
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let views = match held_draft_views(&pool, branch_id, None).await {
         Ok(views) => views,
         Err(e) => return super::server_error("drafts load failed", &e),
     };
     render(DraftsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         staff_name: staff.display_name.clone(),
         nav: "counter_entry",
+        branch_id,
+        branches,
         can_counter_entry: true,
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         message: query.msg.clone(),
         drafts: views,
     })
@@ -601,6 +683,7 @@ fn with_tax_context(mut href: String, tax_context: Option<&str>) -> String {
 /// item page.
 pub async fn item_page(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(item_id): Path<i64>,
     Query(query): Query<ContextQuery>,
@@ -608,6 +691,7 @@ pub async fn item_page(
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if query.mode.as_deref() == Some("takeout") {
         "takeout"
     } else {
@@ -623,12 +707,41 @@ pub async fn item_page(
         Ok(groups) => groups,
         Err(e) => return super::server_error("register options load failed", &e),
     };
+    // W5: the register item page honours the same
+    // availability predicate as the phone menu.
+    let text = crate::session::staff_text(&session).await;
+    let category = menu_repository::find_category(&pool, item.category_id)
+        .await
+        .ok()
+        .flatten();
+    let unavailable = match &category {
+        Some(category) => {
+            let parent = match category.parent_id {
+                Some(parent_id) => menu_repository::find_category(&pool, parent_id)
+                    .await
+                    .ok()
+                    .flatten(),
+                None => None,
+            };
+            menu_repository::availability_at(
+                &item,
+                category,
+                parent.as_ref(),
+                crate::models::jst::jst_now(),
+            ) == menu_repository::Availability::OutOfWindow
+        }
+        None => false,
+    };
     render(CounterEntryItemTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         staff_name: staff.display_name.clone(),
         nav: "counter_entry",
+        branch_id,
+        branches,
         can_counter_entry: true,
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         mode: mode.to_string(),
         table_id: query.table_id,
         draft_id: query.draft_id,
@@ -636,29 +749,42 @@ pub async fn item_page(
         name: item.name.clone(),
         price_text: display_price(item.price_yen),
         description: item.description.clone().unwrap_or_default(),
-        sold_out: item.is_sold_out,
+        sold_out: item.effectively_sold_out(),
+        unavailable,
         option_groups: groups
             .iter()
-            .map(|group| RegisterOptionGroup {
-                id: group.group.id,
-                name: group.group.name.clone(),
-                values: group
-                    .values
-                    .iter()
-                    .enumerate()
-                    .map(|(index, value)| RegisterOptionValue {
-                        id: value.id,
-                        name: value.name.clone(),
-                        delta_text: if value.price_delta_yen == 0 {
-                            String::new()
-                        } else if value.price_delta_yen > 0 {
-                            format!("+{}", display_price(value.price_delta_yen))
-                        } else {
-                            format!("-{}", display_price(-value.price_delta_yen))
-                        },
-                        checked: index == 0,
-                    })
-                    .collect(),
+            .map(|group| {
+                let (min, max) = group.group.effective_bounds(group.is_required);
+                let multi = group.group.is_multi();
+                RegisterOptionGroup {
+                    id: group.group.id,
+                    name: group.group.name.clone(),
+                    multi,
+                    required: group.is_required,
+                    hint: if multi {
+                        crate::customer_text::option_bounds_hint(!text.ja, min, max)
+                    } else {
+                        String::new()
+                    },
+                    none_checked: !multi && !group.is_required,
+                    values: group
+                        .values
+                        .iter()
+                        .enumerate()
+                        .map(|(index, value)| RegisterOptionValue {
+                            id: value.id,
+                            name: value.name.clone(),
+                            delta_text: if value.price_delta_yen == 0 {
+                                String::new()
+                            } else if value.price_delta_yen > 0 {
+                                format!("+{}", display_price(value.price_delta_yen))
+                            } else {
+                                format!("-{}", display_price(-value.price_delta_yen))
+                            },
+                            checked: !multi && group.is_required && index == 0,
+                        })
+                        .collect(),
+                }
             })
             .collect(),
         message: query.msg.clone(),
@@ -675,23 +801,27 @@ pub async fn item_page(
 /// through the phone flow's own add_to_cart.
 pub async fn add(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(item_id): Path<i64>,
-    Form(form): Form<HashMap<String, String>>,
+    body: axum::body::Bytes,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let mode = if form.get("mode").map(String::as_str) == Some("takeout") {
+    // Pair-preserving parse (W5), as on the customer adds.
+    let form = crate::form_pairs::FormPairs::parse(&body);
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let mode = if form.get("mode") == Some("takeout") {
         "takeout"
     } else {
         "dine_in"
     };
     let table_id: Option<i64> = form.get("table_id").and_then(|value| value.parse().ok());
     let draft_param: Option<i64> = form.get("draft_id").and_then(|value| value.parse().ok());
-    let tax_context = valid_tax_context(form.get("tax_context").map(String::as_str));
+    let tax_context = valid_tax_context(form.get("tax_context"));
     let (owner, _session, draft_id) =
-        match resolve_owner(&pool, staff.id, mode, table_id, draft_param).await {
+        match resolve_owner(&pool, branch_id, staff.id, mode, table_id, draft_param).await {
             Ok(Some(pair)) => pair,
             Ok(None) => {
                 return Redirect::to(&home_href(
@@ -722,12 +852,8 @@ pub async fn add(
         None => 1,
         Some(value) => value.parse().unwrap_or(0),
     };
-    let chosen: Vec<i64> = form
-        .iter()
-        .filter(|(key, _)| key.starts_with("opt_"))
-        .filter_map(|(_, value)| value.parse().ok())
-        .collect();
-    let note = form.get("note").map(String::as_str);
+    let chosen: Vec<i64> = form.option_value_ids();
+    let note = form.get("note");
     // The slip's tax context: when the cashier has
     // explicitly switched the slip's context, a line
     // this add CREATES is stamped with it (below). The
@@ -868,12 +994,14 @@ pub struct PlaceForm {
 /// member.
 pub async fn place(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<PlaceForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     if form.mode == "takeout" {
         let typed_name = form.name.as_deref().unwrap_or("");
         let typed_phone = form.phone.as_deref().unwrap_or("");
@@ -900,7 +1028,8 @@ pub async fn place(
         // The working draft: an explicit draft_id recalls
         // it; without one the staff member's current draft
         // is placed.
-        let draft_id = match resolve_takeout_draft(&pool, staff.id, form.draft_id).await {
+        let draft_id = match resolve_takeout_draft(&pool, branch_id, staff.id, form.draft_id).await
+        {
             Ok(id) => id,
             Err(e) => return super::server_error("register draft load failed", &e),
         };
@@ -1013,7 +1142,7 @@ pub async fn place(
         ))
         .into_response();
     };
-    match register_table(&pool, table_id).await {
+    match register_table(&pool, branch_id, table_id).await {
         Ok(()) => {}
         Err(AppError::Conflict(message)) => {
             return Redirect::to(&home_href(
@@ -1093,42 +1222,52 @@ pub struct LineForm {
 /// requested bill.
 pub async fn update_line(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<LineForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
     } else {
         "dine_in"
     };
-    let (owner, session, draft_id) =
-        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
-            Ok(Some(pair)) => pair,
-            Ok(None) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some("Choose a table first."),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(AppError::Conflict(message)) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(e) => return super::server_error("register session load failed", &e),
-        };
+    let (owner, session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        form.table_id,
+        form.draft_id,
+    )
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some("Choose a table first."),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(AppError::Conflict(message)) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some(&staff_message(&message)),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
     if let Some(session) = &session
         && session.status != "open"
     {
@@ -1180,42 +1319,52 @@ pub struct LineDiscountForm {
 /// entered form; the audit row carries both.
 pub async fn line_discount(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<LineDiscountForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
     } else {
         "dine_in"
     };
-    let (owner, session, draft_id) =
-        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
-            Ok(Some(pair)) => pair,
-            Ok(None) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some("Choose a table first."),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(AppError::Conflict(message)) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(e) => return super::server_error("register session load failed", &e),
-        };
+    let (owner, session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        form.table_id,
+        form.draft_id,
+    )
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some("Choose a table first."),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(AppError::Conflict(message)) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some(&staff_message(&message)),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
     if let Some(session) = &session
         && session.status != "open"
     {
@@ -1344,13 +1493,15 @@ pub struct HoldForm {
 /// moves nothing; an empty draft is a no-op.
 pub async fn hold(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<HoldForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let draft_id = match resolve_takeout_draft(&pool, staff.id, form.draft_id).await {
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let draft_id = match resolve_takeout_draft(&pool, branch_id, staff.id, form.draft_id).await {
         Ok(id) => id,
         Err(e) => return super::server_error("register draft load failed", &e),
     };
@@ -1386,7 +1537,7 @@ pub async fn hold(
         label,
     )
     .await;
-    match cart_repository::create_draft(&pool, staff.id).await {
+    match cart_repository::create_draft(&pool, branch_id, staff.id).await {
         Ok(fresh) => Redirect::to(&home_href_d("takeout", None, Some(fresh), None, None, None))
             .into_response(),
         Err(e) => super::server_error("register draft create failed", &e),
@@ -1399,35 +1550,45 @@ pub async fn hold(
 /// 1.2) and the register returns to a fresh draft.
 pub async fn discard(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<PlaceForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
     } else {
         "dine_in"
     };
-    let (owner, session, draft_id) =
-        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
-            Ok(Some(pair)) => pair,
-            Ok(None) => {
-                return Redirect::to(&home_href(mode, None, None, None, None)).into_response();
-            }
-            Err(AppError::Conflict(message)) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(e) => return super::server_error("register session load failed", &e),
-        };
+    let (owner, session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        form.table_id,
+        form.draft_id,
+    )
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return Redirect::to(&home_href(mode, None, None, None, None)).into_response();
+        }
+        Err(AppError::Conflict(message)) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some(&staff_message(&message)),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
     // A frozen session's cart is shared with the
     // customer's phone (CR-23): discarding it from the
     // register would empty the cart behind a bill that
@@ -1488,12 +1649,14 @@ pub struct LineTaxKindForm {
 /// mutation (the cart is shared with the customer's phone).
 pub async fn line_tax_kind(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<LineTaxKindForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
     } else {
@@ -1510,31 +1673,39 @@ pub async fn line_tax_kind(
         ))
         .into_response();
     }
-    let (owner, session, draft_id) =
-        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
-            Ok(Some(pair)) => pair,
-            Ok(None) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some("Choose a table first."),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(AppError::Conflict(message)) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(e) => return super::server_error("register session load failed", &e),
-        };
+    let (owner, session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        form.table_id,
+        form.draft_id,
+    )
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some("Choose a table first."),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(AppError::Conflict(message)) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some(&staff_message(&message)),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
     if let Some(session) = &session
         && session.status != "open"
     {
@@ -1603,12 +1774,14 @@ pub struct CustomItemForm {
 /// afterwards, exactly like a menu line.
 pub async fn custom_item(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<CustomItemForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.mode == "takeout" {
         "takeout"
     } else {
@@ -1643,31 +1816,39 @@ pub async fn custom_item(
     if !(1..=cart_repository::MAX_LINE_QUANTITY).contains(&quantity) {
         return refuse("Quantity must be between 1 and 20.");
     }
-    let (owner, session, draft_id) =
-        match resolve_owner(&pool, staff.id, mode, form.table_id, form.draft_id).await {
-            Ok(Some(pair)) => pair,
-            Ok(None) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some("Choose a table first."),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(AppError::Conflict(message)) => {
-                return Redirect::to(&home_href(
-                    mode,
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ))
-                .into_response();
-            }
-            Err(e) => return super::server_error("register session load failed", &e),
-        };
+    let (owner, session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        form.table_id,
+        form.draft_id,
+    )
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some("Choose a table first."),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(AppError::Conflict(message)) => {
+            return Redirect::to(&home_href(
+                mode,
+                None,
+                Some(&staff_message(&message)),
+                None,
+                None,
+            ))
+            .into_response();
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
     if let Some(session) = &session
         && session.status != "open"
     {
@@ -1716,12 +1897,14 @@ pub async fn custom_item(
 /// line mutation does.
 pub async fn delete_selected(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let mode = if form.get("mode").map(String::as_str) == Some("takeout") {
         "takeout"
     } else {
@@ -1731,7 +1914,7 @@ pub async fn delete_selected(
     let draft_param: Option<i64> = form.get("draft_id").and_then(|value| value.parse().ok());
     let tax_context = valid_tax_context(form.get("tax_context").map(String::as_str));
     let (owner, session, draft_id) =
-        match resolve_owner(&pool, staff.id, mode, table_id, draft_param).await {
+        match resolve_owner(&pool, branch_id, staff.id, mode, table_id, draft_param).await {
             Ok(Some(pair)) => pair,
             Ok(None) => {
                 return Redirect::to(&home_href(

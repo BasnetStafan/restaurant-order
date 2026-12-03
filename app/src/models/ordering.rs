@@ -13,6 +13,8 @@ pub struct TableSession {
     pub id: i64,
     /// The dining table.
     pub table_id: i64,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// "open", "bill_requested" or "closed".
     pub status: String,
     /// When the sitting opened.
@@ -202,10 +204,15 @@ pub struct Order {
     pub id: i64,
     /// "dine_in" or "takeout".
     pub kind: String,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// The table session (dine-in), when any.
     pub table_session_id: Option<i64>,
     /// Lifecycle status (see the migration's CHECK list).
     pub status: String,
+    /// Staff-set urgency flag (W7): "normal" or "urgent";
+    /// the live boards sort urgent orders first.
+    pub priority: String,
     /// Snapshot total in whole yen.
     pub total_yen: i64,
     /// Daily pickup number (takeout only), e.g. T-012.
@@ -302,6 +309,8 @@ pub struct PrintJob {
     pub order_id: Option<i64>,
     /// The table session the paper belongs to (receipts).
     pub table_session_id: Option<i64>,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// "kitchen" or "counter".
     pub target: String,
     /// "kitchen", "receipt" or "reprint".
@@ -333,6 +342,8 @@ pub struct Payment {
     pub table_session_id: Option<i64>,
     /// Owning order (takeout prepay).
     pub order_id: Option<i64>,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// komoju / cash / card_external.
     pub method: String,
     /// The amount this payment covers, whole yen.
@@ -351,4 +362,218 @@ pub struct Payment {
     pub created_at: DateTime<Utc>,
     /// Last update wall time.
     pub updated_at: DateTime<Utc>,
+}
+
+/// The order status machine's advance transitions (W7,
+/// workbook KITCHEN section 1): the ONE definition the
+/// floor board, the kitchen display, the service view and
+/// every future API path validate against. Side paths
+/// (cancel, void, the capture/sweeper moves out of
+/// awaiting_payment) keep their own guarded handlers and
+/// are deliberately NOT advance transitions.
+///
+/// The next advance status from `status` for `kind`;
+/// None when no advance exists from there.
+pub fn next_status(kind: &str, status: &str) -> Option<&'static str> {
+    match (kind, status) {
+        (_, "placed") => Some("cooking"),
+        ("dine_in", "cooking") => Some("served"),
+        ("takeout", "cooking") => Some("ready"),
+        ("takeout", "ready") => Some("picked_up"),
+        _ => None,
+    }
+}
+
+/// Whether `from -> to` is a valid advance transition for
+/// `kind` under the one machine definition.
+pub fn is_valid_transition(kind: &str, from: &str, to: &str) -> bool {
+    next_status(kind, from) == Some(to)
+}
+
+/// Which work area an advance transition belongs to (W7):
+/// the kitchen starts and finishes cooking; service
+/// serves dine-in orders and hands takeout orders over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransitionArea {
+    /// placed -> cooking, takeout cooking -> ready.
+    Kitchen,
+    /// dine-in cooking -> served, takeout ready -> picked_up.
+    Service,
+}
+
+/// The area that owns the advance transition
+/// `from -> to` for `kind`; None when the move is not an
+/// advance transition at all.
+pub fn transition_area(kind: &str, from: &str, to: &str) -> Option<TransitionArea> {
+    if !is_valid_transition(kind, from, to) {
+        return None;
+    }
+    match (from, to) {
+        ("placed", "cooking") => Some(TransitionArea::Kitchen),
+        ("cooking", "ready") => Some(TransitionArea::Kitchen),
+        ("cooking", "served") => Some(TransitionArea::Service),
+        ("ready", "picked_up") => Some(TransitionArea::Service),
+        _ => None,
+    }
+}
+
+/// One recorded order status transition (W7): the
+/// append-only history every status move writes in its
+/// own transaction. `staff_id` is None for customer
+/// placements and system moves (capture, sweeper).
+#[derive(Debug, Clone, FromRow)]
+pub struct OrderStatusEvent {
+    /// Surrogate event ID.
+    pub id: i64,
+    /// The order that moved.
+    pub order_id: i64,
+    /// The order's branch (denormalised for reporting).
+    pub branch_id: i64,
+    /// The status before the move; None for the birth
+    /// event written at placement.
+    pub from_status: Option<String>,
+    /// The status after the move.
+    pub to_status: String,
+    /// The acting staff member, when a person moved it.
+    pub staff_id: Option<i64>,
+    /// When the move happened.
+    pub created_at: DateTime<Utc>,
+}
+
+/// Preparation durations derived from one order's status
+/// events (W7, workbook KITCHEN section 3). Every field
+/// is None when the events do not reach that leg — pre-W7
+/// orders have no events at all and simply show nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PrepDurations {
+    /// Birth (placed) -> cooking started, in seconds.
+    pub wait_secs: Option<i64>,
+    /// Cooking started -> ready (takeout) or served
+    /// (dine-in), in seconds.
+    pub prep_secs: Option<i64>,
+    /// Ready -> picked up (takeout), in seconds.
+    pub ready_secs: Option<i64>,
+}
+
+/// Computes the durations from an order's events (any
+/// order; they are sorted by time here). Pure: the same
+/// events always yield the same durations.
+pub fn prep_durations(events: &[OrderStatusEvent]) -> PrepDurations {
+    let mut sorted: Vec<&OrderStatusEvent> = events.iter().collect();
+    sorted.sort_by_key(|e| (e.created_at, e.id));
+    let first_at = |to: &str| {
+        sorted
+            .iter()
+            .find(|e| e.to_status == to)
+            .map(|e| e.created_at)
+    };
+    let placed = first_at("placed");
+    let cooking = first_at("cooking");
+    let done = first_at("ready").or_else(|| first_at("served"));
+    let picked_up = first_at("picked_up");
+    let span = |a: Option<DateTime<Utc>>, b: Option<DateTime<Utc>>| match (a, b) {
+        (Some(start), Some(end)) => Some((end - start).num_seconds()),
+        _ => None,
+    };
+    PrepDurations {
+        wait_secs: span(placed, cooking),
+        prep_secs: span(cooking, done),
+        ready_secs: span(first_at("ready"), picked_up),
+    }
+}
+
+#[cfg(test)]
+mod kitchen_machine_tests {
+    use super::*;
+
+    fn event(id: i64, to: &str, at_secs: i64) -> OrderStatusEvent {
+        OrderStatusEvent {
+            id,
+            order_id: 1,
+            branch_id: 1,
+            from_status: None,
+            to_status: to.to_string(),
+            staff_id: None,
+            created_at: DateTime::<Utc>::from_timestamp(1_700_000_000 + at_secs, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn machine_advance_paths() {
+        assert_eq!(next_status("dine_in", "placed"), Some("cooking"));
+        assert_eq!(next_status("takeout", "placed"), Some("cooking"));
+        assert_eq!(next_status("dine_in", "cooking"), Some("served"));
+        assert_eq!(next_status("takeout", "cooking"), Some("ready"));
+        assert_eq!(next_status("takeout", "ready"), Some("picked_up"));
+        assert_eq!(next_status("dine_in", "ready"), None);
+        assert_eq!(next_status("dine_in", "served"), None);
+        assert_eq!(next_status("takeout", "picked_up"), None);
+        assert_eq!(next_status("takeout", "awaiting_payment"), None);
+        assert_eq!(next_status("takeout", "cancelled"), None);
+    }
+
+    #[test]
+    fn machine_rejects_skips() {
+        assert!(!is_valid_transition("takeout", "placed", "served"));
+        assert!(!is_valid_transition("takeout", "placed", "picked_up"));
+        assert!(!is_valid_transition("dine_in", "placed", "ready"));
+        assert!(!is_valid_transition("dine_in", "cooking", "picked_up"));
+        assert!(is_valid_transition("takeout", "cooking", "ready"));
+    }
+
+    #[test]
+    fn areas_split_kitchen_and_service() {
+        assert_eq!(
+            transition_area("dine_in", "placed", "cooking"),
+            Some(TransitionArea::Kitchen)
+        );
+        assert_eq!(
+            transition_area("takeout", "cooking", "ready"),
+            Some(TransitionArea::Kitchen)
+        );
+        assert_eq!(
+            transition_area("dine_in", "cooking", "served"),
+            Some(TransitionArea::Service)
+        );
+        assert_eq!(
+            transition_area("takeout", "ready", "picked_up"),
+            Some(TransitionArea::Service)
+        );
+        assert_eq!(transition_area("takeout", "placed", "served"), None);
+        assert_eq!(transition_area("takeout", "cooking", "cancelled"), None);
+    }
+
+    #[test]
+    fn durations_from_events() {
+        let events = vec![
+            event(1, "placed", 0),
+            event(2, "cooking", 120),
+            event(3, "ready", 720),
+            event(4, "picked_up", 900),
+        ];
+        let d = prep_durations(&events);
+        assert_eq!(d.wait_secs, Some(120));
+        assert_eq!(d.prep_secs, Some(600));
+        assert_eq!(d.ready_secs, Some(180));
+    }
+
+    #[test]
+    fn durations_absent_without_events() {
+        let d = prep_durations(&[]);
+        assert_eq!(d, PrepDurations::default());
+        let partial = vec![event(1, "placed", 0)];
+        assert_eq!(prep_durations(&partial).prep_secs, None);
+    }
+
+    #[test]
+    fn durations_dine_in_served_leg() {
+        let events = vec![
+            event(1, "placed", 0),
+            event(2, "cooking", 60),
+            event(3, "served", 660),
+        ];
+        let d = prep_durations(&events);
+        assert_eq!(d.prep_secs, Some(600));
+        assert_eq!(d.ready_secs, None);
+    }
 }

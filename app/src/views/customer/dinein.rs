@@ -15,6 +15,10 @@ pub struct MenuGroup {
     pub name: String,
     /// Its items.
     pub items: Vec<MenuListItem>,
+    /// Its subcategory blocks (W5), each with their own
+    /// items; empty for flat categories and for the
+    /// subcategory blocks themselves.
+    pub subgroups: Vec<MenuGroup>,
 }
 
 /// One item card on the menu page.
@@ -33,6 +37,10 @@ pub struct MenuListItem {
     pub price_text: String,
     /// Sold out: shown, greyed, not orderable.
     pub sold_out: bool,
+    /// Outside its availability window (W5): shown with
+    /// the not-available badge, not orderable. The
+    /// sold-out badge wins when both apply.
+    pub unavailable: bool,
     /// Card image: the thumbnail derivative of the item's
     /// image, or the no-image asset when unset.
     pub image_src: String,
@@ -87,6 +95,20 @@ pub struct OptionGroupView {
     pub name: String,
     /// Its selectable values.
     pub values: Vec<OptionValueView>,
+    /// Multi-select group (W5): checkboxes instead of
+    /// radios.
+    pub multi: bool,
+    /// Whether a pick is required on this item (W5).
+    pub required: bool,
+    /// The required/optional legend marker (W5),
+    /// language-resolved.
+    pub marker: String,
+    /// The pick-bounds hint for a multi group (W5);
+    /// empty for single groups.
+    pub hint: String,
+    /// The "no choice" radio's state (W5): single-select
+    /// optional groups only.
+    pub none_checked: bool,
 }
 
 /// One selectable option value.
@@ -127,6 +149,9 @@ pub struct ItemTemplate {
     pub price_text: String,
     /// Sold out: the add form is not rendered.
     pub sold_out: bool,
+    /// Outside the availability window (W5): the add
+    /// form is not rendered either.
+    pub unavailable: bool,
     /// Option groups with values.
     pub option_groups: Vec<OptionGroupView>,
     /// A refusal message from the last add attempt, if any.

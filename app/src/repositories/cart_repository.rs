@@ -63,7 +63,7 @@ pub async fn list_lines_on(
          COALESCE(mi.printer_target, 'kitchen') AS printer_target, \
          cl.quantity, cl.note, cl.discount_kind, cl.discount_value, cl.discount_yen, \
          cl.tax_kind, cl.created_at, \
-         COALESCE(mi.is_sold_out, false) AS item_is_sold_out, \
+         COALESCE(mi.is_sold_out OR mi.stock_quantity = 0, false) AS item_is_sold_out, \
          COALESCE(mi.is_active, true) AS item_is_active \
          FROM cart_lines cl LEFT JOIN menu_items mi ON mi.id = cl.item_id \
          WHERE {OWNER_WHERE} ORDER BY cl.id"
@@ -411,6 +411,8 @@ pub struct RegisterDraft {
     pub staff_name: String,
     /// The draft mode ('takeout'; dine-in uses sessions).
     pub mode: String,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// Optional staff memo (e.g. the customer's name).
     pub label: Option<String>,
     /// When the draft was created.
@@ -420,14 +422,19 @@ pub struct RegisterDraft {
 }
 
 const DRAFT_COLUMNS: &str = "d.id, d.staff_id, s.display_name AS staff_name, d.mode, \
-    d.label, d.created_at, d.updated_at";
+    d.branch_id, d.label, d.created_at, d.updated_at";
 
-/// Creates an empty takeout draft for a staff member.
-pub async fn create_draft(pool: &PgPool, staff_id: i64) -> Result<i64, AppError> {
+/// Creates an empty takeout draft for a staff member
+/// in one branch (the register's working branch: a
+/// draft, its cart and the order it becomes all belong
+/// to that branch).
+pub async fn create_draft(pool: &PgPool, branch_id: i64, staff_id: i64) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO register_drafts (staff_id, mode) VALUES ($1, 'takeout') RETURNING id",
+        "INSERT INTO register_drafts (staff_id, mode, branch_id) \
+         VALUES ($1, 'takeout', $2) RETURNING id",
     )
     .bind(staff_id)
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -437,12 +444,15 @@ pub async fn create_draft(pool: &PgPool, staff_id: i64) -> Result<i64, AppError>
 /// conversion of a legacy per-staff cart).
 pub async fn create_draft_in_tx(
     conn: &mut sqlx::PgConnection,
+    branch_id: i64,
     staff_id: i64,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO register_drafts (staff_id, mode) VALUES ($1, 'takeout') RETURNING id",
+        "INSERT INTO register_drafts (staff_id, mode, branch_id) \
+         VALUES ($1, 'takeout', $2) RETURNING id",
     )
     .bind(staff_id)
+    .bind(branch_id)
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
@@ -464,14 +474,16 @@ pub async fn find_draft(pool: &PgPool, id: i64) -> Result<Option<RegisterDraft>,
 /// default working receipt), when one exists.
 pub async fn latest_draft_for_staff(
     pool: &PgPool,
+    branch_id: i64,
     staff_id: i64,
 ) -> Result<Option<RegisterDraft>, AppError> {
     let draft = sqlx::query_as::<_, RegisterDraft>(&format!(
         "SELECT {DRAFT_COLUMNS} FROM register_drafts d \
-         JOIN staff s ON s.id = d.staff_id WHERE d.staff_id = $1 \
+         JOIN staff s ON s.id = d.staff_id WHERE d.staff_id = $1 AND d.branch_id = $2 \
          ORDER BY d.updated_at DESC, d.id DESC LIMIT 1"
     ))
     .bind(staff_id)
+    .bind(branch_id)
     .fetch_optional(pool)
     .await?;
     Ok(draft)
@@ -479,11 +491,13 @@ pub async fn latest_draft_for_staff(
 
 /// Every open draft, most recently touched first — the
 /// held-receipts list (shared across staff).
-pub async fn list_drafts(pool: &PgPool) -> Result<Vec<RegisterDraft>, AppError> {
+pub async fn list_drafts(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterDraft>, AppError> {
     let drafts = sqlx::query_as::<_, RegisterDraft>(&format!(
         "SELECT {DRAFT_COLUMNS} FROM register_drafts d \
-         JOIN staff s ON s.id = d.staff_id ORDER BY d.updated_at DESC, d.id DESC"
+         JOIN staff s ON s.id = d.staff_id WHERE d.branch_id = $1 \
+         ORDER BY d.updated_at DESC, d.id DESC"
     ))
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(drafts)

@@ -1,0 +1,207 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ text.dash_title }}{% endblock %}
+{% block content %}
+<h1 class="admin-h1">{{ text.dash_title }}</h1>
+<p class="admin-today">{{ date_text }} · {{ branch_name }}</p>
+<p class="admin-note">{{ text.dash_note }}</p>
+
+{% if !alerts.is_empty() %}
+<section class="admin-section dash-alerts" aria-label="{{ text.dash_alerts_heading }}">
+  <h2 class="admin-h2">{{ text.dash_alerts_heading }}</h2>
+  <ul class="dash-alert-list">
+    {% for alert in alerts %}
+    <li><a class="dash-alert" href="{{ alert.href }}">
+      <span class="dash-alert-count">{{ alert.count_text }}</span>
+      <span class="dash-alert-label">{{ alert.label }}</span>
+      {% if !alert.meta.is_empty() %}<span class="dash-alert-meta">{{ alert.meta }}</span>{% endif %}
+    </a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="admin-cards" aria-label="{{ text.dash_title }}">
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.dash_gross }}</p>
+    <p class="admin-stat-value">{{ gross_text }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.dash_net }}</p>
+    <p class="admin-stat-value">{{ net_text }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.dash_refunds }}</p>
+    <p class="admin-stat-value">{{ refunds_text }}</p>
+    <p class="admin-stat-note">{{ refund_count }} {{ text.dash_refunds_count }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.dash_orders }}</p>
+    <p class="admin-stat-value">{{ order_count }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.dash_aov }}</p>
+    <p class="admin-stat-value">{{ aov_text }}</p>
+  </div>
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ text.dash_payments_received }}</p>
+    <p class="admin-stat-value">{{ payments_text }}</p>
+  </div>
+</section>
+
+<section class="admin-section" aria-label="{{ text.dash_status_heading }}">
+  <h2 class="admin-h2">{{ text.dash_status_heading }}</h2>
+  <div class="dash-status-grid">
+    <div class="dash-chip"><span class="dash-chip-count">{{ pending }}</span><span class="dash-chip-label">{{ text.dash_status_pending }}</span></div>
+    <div class="dash-chip"><span class="dash-chip-count">{{ preparing }}</span><span class="dash-chip-label">{{ text.dash_status_preparing }}</span></div>
+    <div class="dash-chip"><span class="dash-chip-count">{{ ready }}</span><span class="dash-chip-label">{{ text.dash_status_ready }}</span></div>
+    <div class="dash-chip"><span class="dash-chip-count">{{ completed }}</span><span class="dash-chip-label">{{ text.dash_status_completed }}</span></div>
+    <div class="dash-chip"><span class="dash-chip-count">{{ cancelled }}</span><span class="dash-chip-label">{{ text.dash_status_cancelled }}</span></div>
+    <div class="dash-chip"><span class="dash-chip-count">{{ awaiting }}</span><span class="dash-chip-label">{{ text.dash_status_awaiting }}</span></div>
+  </div>
+</section>
+
+<section class="admin-section" aria-label="{{ text.dash_methods_heading }}">
+  <h2 class="admin-h2">{{ text.dash_methods_heading }}</h2>
+  {% if method_rows.is_empty() %}
+  <p class="admin-empty">{{ text.dash_no_payments }}</p>
+  {% else %}
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead>
+      <tr><th>{{ text.dash_col_method }}</th><th class="num">{{ text.dash_col_amount }}</th><th class="num">{{ text.dash_col_payments }}</th></tr>
+    </thead>
+    <tbody>
+      {% for row in method_rows %}
+      <tr>
+        <td>{{ row.label }}</td>
+        <td class="num">{{ row.amount_text }}</td>
+        <td class="num">{{ row.count }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+<section class="admin-section" aria-label="{{ text.dash_chart_heading }}">
+  <h2 class="admin-h2">{{ text.dash_chart_heading }}</h2>
+  <svg class="dash-chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ text.dash_chart_heading }}">
+    <line x1="0" y1="{{ chart.zero_y }}" x2="{{ chart.width }}" y2="{{ chart.zero_y }}" class="dash-chart-zero"/>
+    {% for bar in chart.bars %}
+    <rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.height }}" class="dash-chart-bar{% if bar.negative %} neg{% endif %}"><title>{{ bar.title }}</title></rect>
+    <text x="{{ bar.label_x }}" y="{{ chart.label_y }}" class="dash-chart-label" text-anchor="middle">{{ bar.label }}</text>
+    {% endfor %}
+  </svg>
+  <p class="admin-note">{{ text.dash_chart_last14 }}: <strong>{{ chart_last14_text }}</strong> · {{ text.dash_chart_prev14 }}: <strong>{{ chart_prev14_text }}</strong> ({{ chart_change_text }})</p>
+  <p class="admin-note">{{ text.dash_today }}: <strong>{{ chart_today_text }}</strong> · {{ text.dash_same_weekday }}: <strong>{{ chart_last_week_text }}</strong></p>
+</section>
+
+<section class="admin-section" aria-label="{{ text.dash_occupancy_heading }}">
+  <h2 class="admin-h2">{{ text.dash_occupancy_heading }}</h2>
+  <div class="dash-status-grid">
+    <div class="dash-chip"><span class="dash-chip-count">{{ occupied_tables }} / {{ total_tables }}</span><span class="dash-chip-label">{{ text.dash_occupied }} ({{ occupancy_percent }}%)</span></div>
+    <div class="dash-chip"><span class="dash-chip-count">{{ active_sessions }}</span><span class="dash-chip-label">{{ text.dash_active_sessions }}</span></div>
+  </div>
+</section>
+
+<div class="dash-cols">
+<section class="admin-section" aria-label="{{ text.dash_popular_items }} — {{ text.dash_today }}">
+  <h2 class="admin-h2">{{ text.dash_popular_items }} — {{ text.dash_today }}</h2>
+  {% if items_today.is_empty() %}
+  <p class="admin-empty">{{ text.dash_no_sales }}</p>
+  {% else %}
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead><tr><th>{{ text.dash_col_item }}</th><th class="num">{{ text.dash_col_units }}</th><th class="num">{{ text.dash_col_revenue }}</th></tr></thead>
+    <tbody>
+      {% for row in items_today %}
+      <tr><td>{{ row.name }}</td><td class="num">{{ row.units }}</td><td class="num">{{ row.revenue_text }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+<section class="admin-section" aria-label="{{ text.dash_popular_items }} — {{ text.dash_last7 }}">
+  <h2 class="admin-h2">{{ text.dash_popular_items }} — {{ text.dash_last7 }}</h2>
+  {% if items_week.is_empty() %}
+  <p class="admin-empty">{{ text.dash_no_sales }}</p>
+  {% else %}
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead><tr><th>{{ text.dash_col_item }}</th><th class="num">{{ text.dash_col_units }}</th><th class="num">{{ text.dash_col_revenue }}</th></tr></thead>
+    <tbody>
+      {% for row in items_week %}
+      <tr><td>{{ row.name }}</td><td class="num">{{ row.units }}</td><td class="num">{{ row.revenue_text }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+</div>
+
+<div class="dash-cols">
+<section class="admin-section" aria-label="{{ text.dash_popular_categories }} — {{ text.dash_today }}">
+  <h2 class="admin-h2">{{ text.dash_popular_categories }} — {{ text.dash_today }}</h2>
+  {% if cats_today.is_empty() %}
+  <p class="admin-empty">{{ text.dash_no_sales }}</p>
+  {% else %}
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead><tr><th>{{ text.dash_col_category }}</th><th class="num">{{ text.dash_col_units }}</th><th class="num">{{ text.dash_col_revenue }}</th></tr></thead>
+    <tbody>
+      {% for row in cats_today %}
+      <tr><td>{{ row.name }}</td><td class="num">{{ row.units }}</td><td class="num">{{ row.revenue_text }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+<section class="admin-section" aria-label="{{ text.dash_popular_categories }} — {{ text.dash_last7 }}">
+  <h2 class="admin-h2">{{ text.dash_popular_categories }} — {{ text.dash_last7 }}</h2>
+  {% if cats_week.is_empty() %}
+  <p class="admin-empty">{{ text.dash_no_sales }}</p>
+  {% else %}
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead><tr><th>{{ text.dash_col_category }}</th><th class="num">{{ text.dash_col_units }}</th><th class="num">{{ text.dash_col_revenue }}</th></tr></thead>
+    <tbody>
+      {% for row in cats_week %}
+      <tr><td>{{ row.name }}</td><td class="num">{{ row.units }}</td><td class="num">{{ row.revenue_text }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+</div>
+
+<section class="admin-section" aria-label="{{ text.dash_recent_heading }}">
+  <h2 class="admin-h2">{{ text.dash_recent_heading }}</h2>
+  {% if recent_rows.is_empty() %}
+  <p class="admin-empty">{{ text.dash_no_orders }}</p>
+  {% else %}
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead>
+      <tr><th>{{ text.dash_col_time }}</th><th>{{ text.dash_col_order }}</th><th>{{ text.dash_col_place }}</th><th>{{ text.dash_col_status }}</th><th class="num">{{ text.dash_col_total }}</th></tr>
+    </thead>
+    <tbody>
+      {% for row in recent_rows %}
+      <tr>
+        <td>{{ row.time_text }}</td>
+        <td><a href="/admin/orders">#{{ row.id }}</a> · {{ row.kind_label }}</td>
+        <td>{{ row.place_text }}</td>
+        <td{% if !row.status_class.is_empty() %} class="{{ row.status_class }}"{% endif %}>{{ row.status_label }}</td>
+        <td class="num">{{ row.total_text }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

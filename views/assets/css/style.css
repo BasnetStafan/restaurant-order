@@ -1520,6 +1520,46 @@ a.primary-button {
     color: var(--muted);
 }
 
+/* W5: out-of-window cards grey out like sold-out ones,
+   and subcategory blocks nest under their parent. */
+.product-card.is-unavailable img {
+    filter: grayscale(1);
+    opacity: 0.55;
+}
+
+.product-card.is-unavailable h3 a,
+.product-card.is-unavailable .price {
+    color: var(--muted);
+}
+
+.menu-subcategory {
+    margin-top: 8px;
+}
+
+.menu-subcategory h3 {
+    font-size: 15px;
+    margin: 14px 0 8px;
+    color: var(--muted);
+}
+
+.menu-tab.menu-subtab {
+    font-size: 0.85em;
+    opacity: 0.85;
+}
+
+.option-marker {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+    margin-left: 6px;
+}
+
+.option-hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0 0 10px;
+}
+
 .tax-suffix {
     color: var(--muted);
     font-size: 0.78em;

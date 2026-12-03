@@ -19,7 +19,7 @@ use crate::pricing::display_price;
 use crate::repositories::{menu_repository, options_repository};
 use crate::services::form_ticket_service;
 use crate::services::options_admin::{
-    self, AttachForm, AttachmentOrderForm, OptionGroupForm, OptionValueForm,
+    self, AttachForm, AttachmentOrderForm, AttachmentRequiredForm, OptionGroupForm, OptionValueForm,
 };
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
@@ -104,8 +104,10 @@ fn values_summary(rows: &[(i64, String, i64)], group_id: i64) -> String {
 async fn render_registry(
     pool: &PgPool,
     staff: &StaffIdentity,
+    session: &Session,
     message: Option<String>,
 ) -> Response {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let groups = match options_repository::list_groups(pool).await {
         Ok(groups) => groups,
         Err(e) => return super::server_error("option registry load failed", &e),
@@ -125,6 +127,19 @@ async fn render_registry(
     for group in groups {
         rows.push(RegistryRow {
             updated_text: jst_text(group.updated_at),
+            rules_label: if group.is_multi() {
+                let mut label = "Multi".to_string();
+                if let (Some(min), Some(max)) = (group.min_select, group.max_select) {
+                    label.push_str(&format!(" {min}\u{2013}{max}"));
+                } else if let Some(min) = group.min_select {
+                    label.push_str(&format!(" {min}+"));
+                } else if let Some(max) = group.max_select {
+                    label.push_str(&format!(" \u{2264}{max}"));
+                }
+                label
+            } else {
+                "Single".to_string()
+            },
             values_summary: values_summary(&summaries, group.id),
             attachment_count: *counts.get(&group.id).unwrap_or(&0),
             name_en: group.name_en.clone().unwrap_or_else(|| "-".to_string()),
@@ -134,34 +149,103 @@ async fn render_registry(
     }
     render(OptionRegistryTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "options",
+        branch_id,
+        branches,
         rows,
         message,
     })
 }
 
 /// GET /admin/options — the registry list.
+/// The surface's gate (W2): these screens require the
+/// menu management permission, read fresh from the account row
+/// on every request — no grant: no page, no save. The
+/// account screens' pattern (RP-02).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_MENU,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Menu management is not permitted",
+            "Your staff account does not hold the menu management permission, \
+             which these screens require. It can be granted by an account \
+             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 pub async fn registry_list(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
 ) -> Response {
-    render_registry(&pool, &staff, None).await
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    render_registry(&pool, &staff, &session, None).await
 }
 
 /// Builds the group editor (shared by new/edit/refusals).
 #[allow(clippy::too_many_arguments)]
+/// The selection-rule field values for the group form
+/// (W5): echoed from the record or the rejected post.
+struct RulesEcho {
+    /// "single" or "multi".
+    kind: String,
+    /// Minimum picks, as text (blank = unset).
+    min_select: String,
+    /// Maximum picks, as text (blank = unset).
+    max_select: String,
+}
+
+impl RulesEcho {
+    /// From a stored group.
+    fn from_group(group: &crate::models::options::OptionGroup) -> Self {
+        Self {
+            kind: group.selection_kind.clone(),
+            min_select: group.min_select.map(|v| v.to_string()).unwrap_or_default(),
+            max_select: group.max_select.map(|v| v.to_string()).unwrap_or_default(),
+        }
+    }
+
+    /// From a submitted group form.
+    fn from_form(form: &OptionGroupForm) -> Self {
+        Self {
+            kind: if form.selection_kind.trim().is_empty() {
+                "single".to_string()
+            } else {
+                form.selection_kind.clone()
+            },
+            min_select: form.min_select.clone(),
+            max_select: form.max_select.clone(),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn group_edit_template(
     pool: &PgPool,
     staff: &StaffIdentity,
+    session: &Session,
     group_id: Option<i64>,
     name: String,
     name_en: String,
     saved: bool,
     message: Option<String>,
     errors: Vec<FieldError>,
+    rules: RulesEcho,
     form_ticket: String,
 ) -> OptionGroupEditTemplate {
     let values = match group_id {
@@ -185,12 +269,17 @@ async fn group_edit_template(
             .collect(),
         None => Vec::new(),
     };
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     OptionGroupEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "options",
+        branch_id,
+        branches,
         heading: if group_id.is_some() {
             "Edit Option Group"
         } else {
@@ -214,20 +303,33 @@ async fn group_edit_template(
         value_price_delta: String::new(),
         value_display_order: String::new(),
         form_ticket,
+        kind_single: rules.kind != "multi",
+        kind_multi: rules.kind == "multi",
+        min_select: rules.min_select,
+        max_select: rules.max_select,
     }
 }
 
 /// GET /admin/options/new — the blank group form.
-pub async fn registry_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
-    // No pool work needed for the blank form; the template
-    // builder still takes the pool for a uniform shape, so
-    // build the struct directly here.
+pub async fn registry_new_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     render(OptionGroupEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         nav: "options",
+        branch_id,
+        branches,
         heading: "New Option Group".to_string(),
         action: "/admin/options".to_string(),
         saved: false,
@@ -243,15 +345,24 @@ pub async fn registry_new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         delete_action: None,
         errors: Vec::new(),
         form_ticket: String::new(),
+        kind_single: true,
+        kind_multi: false,
+        min_select: String::new(),
+        max_select: String::new(),
     })
 }
 
 /// POST /admin/options — creates a registry group.
 pub async fn registry_create(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<OptionGroupForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let rules = RulesEcho::from_form(&form);
     match options_admin::create_group(&pool, &form, staff.id).await {
         Ok(id) => {
             super::audit(
@@ -269,12 +380,14 @@ pub async fn registry_create(
             group_edit_template(
                 &pool,
                 &staff,
+                &session,
                 None,
                 form.name,
                 form.name_en,
                 false,
                 None,
                 errors,
+                rules,
                 String::new(),
             )
             .await,
@@ -291,6 +404,9 @@ pub async fn registry_edit_page(
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     let group = match options_repository::find_group(&pool, id).await {
         Ok(Some(group)) => group,
         Ok(None) => return super::not_found(),
@@ -306,16 +422,19 @@ pub async fn registry_edit_page(
         .stale
         .is_some()
         .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+    let rules = RulesEcho::from_group(&group);
     render(
         group_edit_template(
             &pool,
             &staff,
+            &session,
             Some(id),
             group.name,
             group.name_en.unwrap_or_default(),
             query.saved.is_some(),
             message,
             Vec::new(),
+            rules,
             form_ticket,
         )
         .await,
@@ -330,6 +449,9 @@ pub async fn registry_update(
     Path(id): Path<i64>,
     Form(form): Form<OptionGroupForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
     let Some(expected) =
@@ -337,6 +459,7 @@ pub async fn registry_update(
     else {
         return stale_redirect(id);
     };
+    let rules = RulesEcho::from_form(&form);
     match options_admin::update_group(&pool, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
@@ -354,12 +477,14 @@ pub async fn registry_update(
             group_edit_template(
                 &pool,
                 &staff,
+                &session,
                 Some(id),
                 form.name,
                 form.name_en,
                 false,
                 None,
                 errors,
+                rules,
                 fresh_ticket(&pool, &session, id).await,
             )
             .await,
@@ -374,9 +499,13 @@ pub async fn registry_update(
 /// no item attaches (the service guards this).
 pub async fn registry_delete(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     match options_admin::delete_group(&pool, id).await {
         Ok(()) => {
             super::audit(
@@ -390,7 +519,9 @@ pub async fn registry_delete(
             .await;
             Redirect::to("/admin/options").into_response()
         }
-        Err(AppError::Conflict(message)) => render_registry(&pool, &staff, Some(message)).await,
+        Err(AppError::Conflict(message)) => {
+            render_registry(&pool, &staff, &session, Some(message)).await
+        }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option group delete failed", &e),
     }
@@ -404,6 +535,9 @@ pub async fn value_create(
     Path(id): Path<i64>,
     Form(form): Form<OptionValueForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     match options_admin::create_value(&pool, id, &form, staff.id).await {
         Ok(_) => {
             super::audit(
@@ -432,15 +566,18 @@ pub async fn value_create(
                         group.updated_at.timestamp_micros(),
                     )
                     .await;
+                    let rules = RulesEcho::from_group(&group);
                     let mut template = group_edit_template(
                         &pool,
                         &staff,
+                        &session,
                         Some(id),
                         group.name,
                         group.name_en.unwrap_or_default(),
                         false,
                         None,
                         errors,
+                        rules,
                         form_ticket,
                     )
                     .await;
@@ -465,6 +602,9 @@ pub async fn value_delete(
     session: Session,
     Path((id, value_id)): Path<(i64, i64)>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     match options_admin::delete_value(&pool, id, value_id).await {
         Ok(()) => {
             super::audit(
@@ -488,12 +628,14 @@ pub async fn value_delete(
                     group_edit_template(
                         &pool,
                         &staff,
+                        &session,
                         Some(id),
                         group.name.clone(),
                         group.name_en.clone().unwrap_or_default(),
                         false,
                         Some(message),
                         Vec::new(),
+                        RulesEcho::from_group(&group),
                         form_ticket_service::issue(
                             &session,
                             &group_scope(id),
@@ -518,13 +660,16 @@ pub async fn value_delete(
 async fn render_item_page(
     pool: &PgPool,
     staff: &StaffIdentity,
+    session: &Session,
     item_id: i64,
     message: Option<String>,
     errors: Vec<FieldError>,
 ) -> Response {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let item = match menu_repository::find_item(pool, item_id).await {
-        Ok(Some(item)) => item,
-        Ok(None) => return super::not_found(),
+        // An item of another branch reads as absent (W1).
+        Ok(Some(item)) if item.branch_id == branch_id => item,
+        Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("options item load failed", &e),
     };
     let attachments = match options_repository::list_attachments(pool, item_id).await {
@@ -536,12 +681,24 @@ async fn render_item_page(
     let summaries = options_repository::all_value_summaries(pool)
         .await
         .unwrap_or_default();
+    let text = crate::session::staff_text(session).await;
     let mut attached = Vec::new();
     let mut attached_ids = Vec::new();
-    for (group, order) in attachments {
+    for (group, order, required) in attachments {
         attached_ids.push(group.id);
         attached.push(AttachedView {
             values_summary: values_summary(&summaries, group.id),
+            kind_label: if group.is_multi() {
+                text.menu_kind_multi.to_string()
+            } else {
+                text.menu_kind_single.to_string()
+            },
+            required_label: if required {
+                text.menu_required.to_string()
+            } else {
+                text.menu_optional.to_string()
+            },
+            is_required: required,
             group_id: group.id,
             name: group.name,
             name_en: group.name_en.unwrap_or_else(|| "-".to_string()),
@@ -566,10 +723,14 @@ async fn render_item_page(
     };
     render(ItemOptionsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(session).await,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "items",
+        branch_id,
+        branches,
         item_id,
         item_name: item.name,
         attached,
@@ -579,22 +740,52 @@ async fn render_item_page(
     })
 }
 
+/// Refuses an item-scoped write when the item belongs
+/// to another branch (W1): the options pages and writes
+/// are item-scoped, and a cross-branch item reads as
+/// absent everywhere on the staff surface.
+#[allow(clippy::result_large_err)]
+async fn guard_item_branch(
+    pool: &PgPool,
+    session: &Session,
+    staff: &StaffIdentity,
+    item_id: i64,
+) -> Result<(), Response> {
+    let (branch_id, _b) = crate::session::branch_context(pool, session, staff).await;
+    match menu_repository::find_item(pool, item_id).await {
+        Ok(Some(item)) if item.branch_id == branch_id => Ok(()),
+        Ok(_) => Err(super::not_found()),
+        Err(e) => Err(super::server_error("options item load failed", &e)),
+    }
+}
+
 /// GET /admin/items/{id}/options — the attachment page.
 pub async fn page(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(item_id): Path<i64>,
 ) -> Response {
-    render_item_page(&pool, &staff, item_id, None, Vec::new()).await
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    render_item_page(&pool, &staff, &session, item_id, None, Vec::new()).await
 }
 
 /// POST /admin/items/{id}/options/attach.
 pub async fn attach(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(item_id): Path<i64>,
     Form(form): Form<AttachForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    if let Err(response) = guard_item_branch(&pool, &session, &staff, item_id).await {
+        return response;
+    }
     match options_admin::attach_group(&pool, item_id, &form).await {
         Ok(group_id) => {
             super::audit(
@@ -609,10 +800,10 @@ pub async fn attach(
             Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
         }
         Err(AppError::Validation(errors)) => {
-            render_item_page(&pool, &staff, item_id, None, errors).await
+            render_item_page(&pool, &staff, &session, item_id, None, errors).await
         }
         Err(AppError::Conflict(message)) => {
-            render_item_page(&pool, &staff, item_id, Some(message), Vec::new()).await
+            render_item_page(&pool, &staff, &session, item_id, Some(message), Vec::new()).await
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option attach failed", &e),
@@ -622,9 +813,16 @@ pub async fn attach(
 /// POST /admin/items/{id}/options/{gid}/detach.
 pub async fn detach(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path((item_id, group_id)): Path<(i64, i64)>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    if let Err(response) = guard_item_branch(&pool, &session, &staff, item_id).await {
+        return response;
+    }
     match options_admin::detach_group(&pool, item_id, group_id).await {
         Ok(()) => {
             super::audit(
@@ -646,10 +844,17 @@ pub async fn detach(
 /// POST /admin/items/{id}/options/{gid}/order.
 pub async fn set_order(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path((item_id, group_id)): Path<(i64, i64)>,
     Form(form): Form<AttachmentOrderForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    if let Err(response) = guard_item_branch(&pool, &session, &staff, item_id).await {
+        return response;
+    }
     match options_admin::set_attachment_order(&pool, item_id, group_id, &form).await {
         Ok(()) => {
             // Attach and detach are audited; the reorder
@@ -666,9 +871,45 @@ pub async fn set_order(
             Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
         }
         Err(AppError::Validation(errors)) => {
-            render_item_page(&pool, &staff, item_id, None, errors).await
+            render_item_page(&pool, &staff, &session, item_id, None, errors).await
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("attachment order failed", &e),
+    }
+}
+
+/// POST /admin/items/{id}/options/{gid}/required — sets
+/// the attachment's required flag (W5).
+pub async fn set_required(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path((item_id, group_id)): Path<(i64, i64)>,
+    Form(form): Form<AttachmentRequiredForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    if let Err(response) = guard_item_branch(&pool, &session, &staff, item_id).await {
+        return response;
+    }
+    match options_admin::set_attachment_required(&pool, item_id, group_id, &form).await {
+        Ok(()) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "menu_item_option.required",
+                Some("menu_item"),
+                Some(item_id),
+                Some(&format!(
+                    "group {group_id} required={}",
+                    form.is_required.is_some()
+                )),
+            )
+            .await;
+            Redirect::to(&format!("/admin/items/{item_id}/options")).into_response()
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("option required toggle failed", &e),
     }
 }

@@ -256,7 +256,7 @@ TSIZE=$(wc -c < /tmp/t1_di_tables1.html)
 if [ "$TSIZE" -lt 1048576 ] && grep -q 'name="csrf_token"' /tmp/t1_di_tables1.html && grep -q "Page 1 of" /tmp/t1_di_tables1.html; then
   ok "DI-26 tables page 1 renders under the CSRF cap, tokens injected, pager shown ($TSIZE bytes)"
 else ng "DI-26 tables page 1 (size=$TSIZE)"; fi
-POS=$(db1 "SELECT count(*) FROM dining_tables WHERE (label, id) < (SELECT label, id FROM dining_tables WHERE id = $TID)")
+POS=$(db1 "SELECT count(*) FROM dining_tables WHERE branch_id = (SELECT branch_id FROM dining_tables WHERE id = $TID) AND (label, id) < (SELECT label, id FROM dining_tables WHERE id = $TID)")
 TPAGE=$(( POS / PERPAGE + 1 ))
 curl -s -b $JA "$BASE/admin/tables?page=$TPAGE" -o /tmp/t1_di_tables_p.html
 if grep -q "Page $TPAGE of" /tmp/t1_di_tables_p.html && grep -q "/admin/tables/$TID/active" /tmp/t1_di_tables_p.html; then

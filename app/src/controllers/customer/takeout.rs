@@ -10,7 +10,6 @@
 //! prepay radio (the checkout already carries the
 //! payment_method field; `prepay_available` gates the radio).
 
-use std::collections::HashMap;
 use std::net::SocketAddr;
 
 use axum::Form;
@@ -21,7 +20,7 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use tower_sessions::Session;
 
-use super::dine_in::{LangForm, cart_bar, menu_card};
+use super::dine_in::{LangForm, cart_bar, menu_card, option_group_views};
 use super::{
     error_response_chrome, fragment, is_en, is_hx, reorder_lines, set_flash_message,
     take_flash_message, tax_summary_rows, toggle_return,
@@ -44,7 +43,6 @@ use crate::services::ordering_service;
 use crate::session::{SESSION_CART_KEY, SESSION_LANG};
 use crate::views::customer::dinein::{
     CartBadgeTemplate, CartBarTemplate, CartLineView, CartToastTemplate, MenuGroup,
-    OptionGroupView, OptionValueView,
 };
 use crate::views::customer::takeout::{
     LastOrderView, PhoneOrderView, TakeoutCartTemplate, TakeoutDoneTemplate, TakeoutItemTemplate,
@@ -92,24 +90,71 @@ async fn cart_count(pool: &PgPool, key: &str) -> i32 {
 /// language, English where registered).
 async fn menu_groups(pool: &PgPool, session: &Session) -> Result<Vec<MenuGroup>, AppError> {
     let en = is_en(session).await;
-    let categories = menu_repository::list_categories(pool).await?;
-    let items = menu_repository::list_active_items(pool).await?;
+    // The public takeout menu is the default branch's
+    // (W1, workbook D5).
+    let branch_id = crate::repositories::branch_repository::default_branch_id(pool).await?;
+    let categories = menu_repository::list_categories(pool, branch_id).await?;
+    let items = menu_repository::list_active_items(pool, branch_id).await?;
     let option_item_ids = options_repository::item_ids_with_options(pool).await?;
     let t = texts(en);
-    let groups: Vec<MenuGroup> = categories
+    // Hierarchy + availability (W5), the dine-in menu's
+    // own construction: parent sections, then one
+    // subsection per subcategory.
+    let now = crate::models::jst::jst_now();
+    let mut groups: Vec<MenuGroup> = Vec::new();
+    for category in categories
         .iter()
-        .filter(|category| category.is_active)
-        .map(|category| MenuGroup {
-            id: category.id,
-            name: display_name(&category.name, &category.name_en, en).to_string(),
-            items: items
+        .filter(|c| c.is_active && c.parent_id.is_none())
+    {
+        let own: Vec<_> = items
+            .iter()
+            .filter(|item| item.category_id == category.id)
+            .map(|item| {
+                menu_card(
+                    item,
+                    en,
+                    &t,
+                    &option_item_ids,
+                    super::dine_in::item_unavailable(item, &categories, now),
+                )
+            })
+            .collect();
+        let mut subgroups: Vec<MenuGroup> = Vec::new();
+        for child in categories
+            .iter()
+            .filter(|c| c.is_active && c.parent_id == Some(category.id))
+        {
+            let child_items: Vec<_> = items
                 .iter()
-                .filter(|item| item.category_id == category.id)
-                .map(|item| menu_card(item, en, &t, &option_item_ids))
-                .collect(),
-        })
-        .filter(|group| !group.items.is_empty())
-        .collect();
+                .filter(|item| item.category_id == child.id)
+                .map(|item| {
+                    menu_card(
+                        item,
+                        en,
+                        &t,
+                        &option_item_ids,
+                        super::dine_in::item_unavailable(item, &categories, now),
+                    )
+                })
+                .collect();
+            if !child_items.is_empty() {
+                subgroups.push(MenuGroup {
+                    id: child.id,
+                    name: display_name(&child.name, &child.name_en, en).to_string(),
+                    items: child_items,
+                    subgroups: Vec::new(),
+                });
+            }
+        }
+        if !own.is_empty() || !subgroups.is_empty() {
+            groups.push(MenuGroup {
+                id: category.id,
+                name: display_name(&category.name, &category.name_en, en).to_string(),
+                items: own,
+                subgroups,
+            });
+        }
+    }
     Ok(groups)
 }
 
@@ -206,8 +251,13 @@ async fn render_item(
     let en = is_en(session).await;
     let t = texts(en);
     let error = error.map(|message| localize_message(&message, en));
+    // The public takeout item page serves the default
+    // branch's menu only (W1).
+    let default_branch = crate::repositories::branch_repository::default_branch_id(pool)
+        .await
+        .unwrap_or(1);
     let item = match menu_repository::find_item(pool, id).await {
-        Ok(Some(item)) if item.is_active => item,
+        Ok(Some(item)) if item.is_active && item.branch_id == default_branch => item,
         Ok(_) => {
             return error_response_chrome(
                 pool,
@@ -220,47 +270,7 @@ async fn render_item(
         Err(e) => return server_error("takeout item load failed", &e, en),
     };
     let groups = match options_repository::list_for_item(pool, id, true).await {
-        Ok(groups) => groups
-            .into_iter()
-            .filter(|group| !group.values.is_empty())
-            .map(|group| OptionGroupView {
-                id: group.group.id,
-                name: display_name(&group.group.name, &group.group.name_en, en).to_string(),
-                values: group
-                    .values
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, value)| OptionValueView {
-                        id: value.id,
-                        name: display_name(&value.name, &value.name_en, en).to_string(),
-                        delta_text: if value.price_delta_yen > 0 {
-                            format!("+{}", display_price(value.price_delta_yen))
-                        } else if value.price_delta_yen < 0 {
-                            format!("-{}", display_price(-value.price_delta_yen))
-                        } else {
-                            String::new()
-                        },
-                        checked: {
-                            // The echo of a refused add keeps
-                            // the customer's choice (U8); a
-                            // group the echo does not cover
-                            // falls back to its first value.
-                            let chosen_here: Vec<i64> = group
-                                .values
-                                .iter()
-                                .map(|v| v.id)
-                                .filter(|vid| echo.as_ref().is_some_and(|e| e.chosen.contains(vid)))
-                                .collect();
-                            if chosen_here.is_empty() {
-                                idx == 0
-                            } else {
-                                chosen_here.contains(&value.id)
-                            }
-                        },
-                    })
-                    .collect(),
-            })
-            .collect(),
+        Ok(groups) => option_group_views(groups, en, echo.as_ref()),
         Err(e) => return server_error("takeout options load failed", &e, en),
     };
     let key = cart_key(session).await;
@@ -268,9 +278,32 @@ async fn render_item(
         .await
         .unwrap_or_default();
     let (count, total) = ordering_service::cart_totals(&lines);
-    let category_name = match menu_repository::find_category(pool, item.category_id).await {
-        Ok(Some(category)) => display_name(&category.name, &category.name_en, en).to_string(),
-        _ => String::new(),
+    let category = menu_repository::find_category(pool, item.category_id)
+        .await
+        .ok()
+        .flatten();
+    let category_name = match &category {
+        Some(category) => display_name(&category.name, &category.name_en, en).to_string(),
+        None => String::new(),
+    };
+    // W5: out-of-window items show the badge, no form.
+    let unavailable = match &category {
+        Some(category) => {
+            let parent = match category.parent_id {
+                Some(parent_id) => menu_repository::find_category(pool, parent_id)
+                    .await
+                    .ok()
+                    .flatten(),
+                None => None,
+            };
+            menu_repository::availability_at(
+                &item,
+                category,
+                parent.as_ref(),
+                crate::models::jst::jst_now(),
+            ) == menu_repository::Availability::OutOfWindow
+        }
+        None => false,
     };
     let tax_amount = crate::models::tax::tax_from_inclusive(
         item.price_yen,
@@ -294,7 +327,8 @@ async fn render_item(
         name: display_name(&item.name, &item.name_en, en).to_string(),
         description: display_description(&item.description, &item.description_en, en).to_string(),
         price_text: display_price(item.price_yen),
-        sold_out: item.is_sold_out,
+        sold_out: item.effectively_sold_out(),
+        unavailable,
         groups,
         error,
         quantity_value: echo.as_ref().map(|e| e.quantity).unwrap_or(1),
@@ -351,8 +385,10 @@ pub async fn add_to_cart(
     session: Session,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    Form(form): Form<HashMap<String, String>>,
+    body: axum::body::Bytes,
 ) -> Response {
+    // Pair-preserving parse (W5), as on the dine-in add.
+    let form = crate::form_pairs::FormPairs::parse(&body);
     let en = is_en(&session).await;
     let key = cart_key(&session).await;
     // A non-numeric quantity is a validation error, never a
@@ -363,12 +399,8 @@ pub async fn add_to_cart(
         None => 1,
         Some(v) => v.parse().unwrap_or(0),
     };
-    let note = form.get("note").map(String::as_str);
-    let choices: Vec<i64> = form
-        .iter()
-        .filter(|(field, _)| field.starts_with("opt_"))
-        .filter_map(|(_, value)| value.parse::<i64>().ok())
-        .collect();
+    let note = form.get("note");
+    let choices: Vec<i64> = form.option_value_ids();
     // The echo a refused add hands back to the page (U8).
     let echo = super::ItemEcho {
         quantity,
@@ -745,7 +777,16 @@ pub async fn status_lookup(
     let found_order = if throttled {
         None
     } else {
-        match order_repository::find_takeout_for_status(&pool, &pickup, &phone).await {
+        match order_repository::find_takeout_for_status(
+            &pool,
+            crate::repositories::branch_repository::default_branch_id(&pool)
+                .await
+                .unwrap_or(1),
+            &pickup,
+            &phone,
+        )
+        .await
+        {
             Ok(order) => {
                 if order.is_some() {
                     crate::auth_throttle::lookup_record_success(&phone, &ip);
@@ -776,7 +817,15 @@ pub async fn status_lookup(
     let phone_orders = if found_order.is_none() {
         Vec::new()
     } else {
-        match order_repository::list_today_by_phone(&pool, &phone).await {
+        match order_repository::list_today_by_phone(
+            &pool,
+            crate::repositories::branch_repository::default_branch_id(&pool)
+                .await
+                .unwrap_or(1),
+            &phone,
+        )
+        .await
+        {
             Ok(orders) => orders
                 .iter()
                 .filter(|o| Some(o.id) != found_order_id)

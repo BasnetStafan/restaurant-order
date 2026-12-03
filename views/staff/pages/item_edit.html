@@ -92,6 +92,50 @@
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> Active (shown on the menu)
     </label>
   </section>
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">{{ text.menu_availability_heading }}</h2>
+    <p class="admin-field-help">{{ text.menu_avail_hint }}</p>
+    <label>{{ text.menu_avail_from }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="date" name="available_from" value="{{ window.from }}">
+      {% for e in errors %}{% if e.field == "available_from" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.menu_avail_to }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="date" name="available_to" value="{{ window.to }}">
+      {% for e in errors %}{% if e.field == "available_to" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <fieldset class="option-group">
+      <legend>{{ text.menu_avail_weekdays }}</legend>
+      {% for day in window.weekdays %}
+      <label class="admin-check">
+        <input type="checkbox" name="{{ day.field }}" value="1"{% if day.checked %} checked{% endif %}> {{ day.label }}
+      </label>
+      {% endfor %}
+    </fieldset>
+    <label>{{ text.menu_avail_start }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="time" name="available_start_time" value="{{ window.start }}">
+      {% for e in errors %}{% if e.field == "available_start_time" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.menu_avail_end }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="time" name="available_end_time" value="{{ window.end }}">
+      {% for e in errors %}{% if e.field == "available_end_time" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+  </section>
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">Stock</h2>
+    <p class="admin-field-help">Stock counting is optional: leave the count untracked and the item sells until you mark it sold out. A tracked item sells out automatically at zero, and every order takes its quantity off the count.</p>
+    <label>Low-stock threshold <span class="badge-optional">Optional</span>
+      <input type="number" name="low_stock_threshold" min="0" step="1" value="{{ stock_threshold_value }}">
+      <span class="admin-field-help">Staff see a Low badge at or below this count. Blank = no warning.</span>
+      {% for e in errors %}{% if e.field == "low_stock_threshold" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    {% if item_id.is_none() %}
+    <label>Initial stock <span class="badge-optional">Optional</span>
+      <input type="number" name="initial_stock" min="0" step="1" value="{{ initial_stock_value }}">
+      <span class="admin-field-help">Start counting from this many. Blank = not tracked.</span>
+      {% for e in errors %}{% if e.field == "initial_stock" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    {% endif %}
+  </section>
   <div class="admin-form-actions">
     <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
     <button type="submit" class="primary-button">Save</button>
@@ -99,6 +143,35 @@
   </div>
 </form>
 {% if let Some(id) = item_id %}
+<section class="admin-section">
+  <h2 class="admin-h2">Stock adjustment</h2>
+  {% if let Some(message) = stock_error %}
+  <p class="form-error" role="alert">{{ message }}</p>
+  {% endif %}
+  {% if let Some(current) = stock_current_text %}
+  <p class="admin-note">Current stock: <strong>{{ current }}</strong></p>
+  {% endif %}
+  <form method="post" action="/admin/items/{{ id }}/stock" class="stock-adjust-form">
+    <input type="hidden" name="from" value="edit">
+    <label>Action
+      <select name="action">
+        <option value="add">Add</option>
+        <option value="set">Set</option>
+        <option value="subtract">Subtract</option>
+        <option value="waste">Waste</option>
+        <option value="stop">Stop tracking</option>
+      </select>
+    </label>
+    <label>Quantity
+      <input type="number" name="quantity" min="0" step="1">
+    </label>
+    <label>Reason
+      <input type="text" name="reason" placeholder="Required" required>
+    </label>
+    <button type="submit" class="secondary-button">Adjust stock</button>
+  </form>
+  <p class="admin-field-help">Adjustments apply at once and are recorded in the stock history and the audit log. Saving the form above never changes the count.</p>
+</section>
 <section class="admin-section">
   <h2 class="admin-h2">Item image</h2>
   {% if let Some(message) = image_error %}

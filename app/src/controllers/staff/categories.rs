@@ -14,6 +14,7 @@ use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::error::AppError;
+use crate::models::menu::MenuCategory;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::menu_repository;
 use crate::services::catalog_admin::{self, CategoryForm};
@@ -21,7 +22,9 @@ use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::categories::{CategoryEditTemplate, CategoryListTemplate, CategoryRow};
+use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
+use crate::views::staff::{WindowData, WindowFormView};
 
 /// Query of the edit page: the saved flag after a PRG save.
 #[derive(Deserialize)]
@@ -45,6 +48,58 @@ fn stale_redirect(id: i64) -> Response {
     Redirect::to(&format!("/admin/categories/{id}/edit?stale=1")).into_response()
 }
 
+/// Parent select options (W5): top-level categories
+/// only, the category being edited excluded, `current`
+/// marked.
+fn parent_options(
+    categories: &[MenuCategory],
+    self_id: Option<i64>,
+    current: Option<i64>,
+) -> Vec<SelectOption> {
+    categories
+        .iter()
+        .filter(|category| category.parent_id.is_none() && Some(category.id) != self_id)
+        .map(|category| SelectOption {
+            value: category.id.to_string(),
+            label: category.name.clone(),
+            selected: current == Some(category.id),
+        })
+        .collect()
+}
+
+/// The submitted parent value, for the error re-render.
+fn submitted_parent(form: &CategoryForm) -> Option<i64> {
+    form.parent_id.trim().parse::<i64>().ok()
+}
+
+/// Window form values from a rejected submission.
+fn window_data_from_form(form: &CategoryForm) -> WindowData {
+    WindowData {
+        from: form.available_from.clone(),
+        to: form.available_to.clone(),
+        start: form.available_start_time.clone(),
+        end: form.available_end_time.clone(),
+        weekdays: [
+            form.avail_wd_0.is_some(),
+            form.avail_wd_1.is_some(),
+            form.avail_wd_2.is_some(),
+            form.avail_wd_3.is_some(),
+            form.avail_wd_4.is_some(),
+            form.avail_wd_5.is_some(),
+            form.avail_wd_6.is_some(),
+        ],
+    }
+}
+
+/// Loads the branch's categories for the parent picker;
+/// on failure the picker is simply empty (the save still
+/// validates the submitted parent server-side).
+async fn load_categories(pool: &PgPool, branch_id: i64) -> Vec<MenuCategory> {
+    menu_repository::list_categories(pool, branch_id)
+        .await
+        .unwrap_or_default()
+}
+
 /// Builds the edit form view from explicit values.
 #[allow(clippy::too_many_arguments)]
 fn form_template(
@@ -59,13 +114,24 @@ fn form_template(
     errors: Vec<FieldError>,
     form_ticket: String,
     stale_message: Option<String>,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    parent_options: Vec<SelectOption>,
+    has_children: bool,
+    window_data: WindowData,
+    text: crate::staff_text::StaffText,
 ) -> CategoryEditTemplate {
+    let window = WindowFormView::new(&window_data, &text);
     CategoryEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "categories",
+        branch_id,
+        branches,
         heading: heading.to_string(),
         action,
         saved,
@@ -76,48 +142,118 @@ fn form_template(
         errors,
         form_ticket,
         stale_message,
+        parent_options,
+        has_children,
+        window,
     }
 }
 
 /// The category list.
-pub async fn list(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
-    let categories = match menu_repository::list_categories(&pool).await {
+/// The surface's gate (W2): these screens require the
+/// menu management permission, read fresh from the account row
+/// on every request — no grant: no page, no save. The
+/// account screens' pattern (RP-02).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_MENU,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Menu management is not permitted",
+            "Your staff account does not hold the menu management permission, \
+             which these screens require. It can be granted by an account \
+             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
+pub async fn list(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let categories = match menu_repository::list_categories(&pool, branch_id).await {
         Ok(categories) => categories,
         Err(e) => return super::server_error("category list load failed", &e),
     };
-    let rows = categories
+    // Hierarchy order (W5): each subcategory directly
+    // under its parent, whatever the display orders say.
+    let mut sequenced: Vec<MenuCategory> = Vec::new();
+    for parent in categories.iter().filter(|c| c.parent_id.is_none()) {
+        sequenced.push(parent.clone());
+        for child in categories.iter().filter(|c| c.parent_id == Some(parent.id)) {
+            sequenced.push(child.clone());
+        }
+    }
+    // A child whose parent is missing (cannot happen via
+    // the service) still lists, at the end.
+    for orphan in categories
+        .iter()
+        .filter(|c| c.parent_id.is_some() && !categories.iter().any(|p| Some(p.id) == c.parent_id))
+    {
+        sequenced.push(orphan.clone());
+    }
+    let rows = sequenced
         .into_iter()
-        .map(|category| CategoryRow {
-            id: category.id,
-            name: category.name,
-            name_en: category.name_en.unwrap_or_else(|| "-".to_string()),
-            display_order: category.display_order,
-            status_label: if category.is_active {
-                "Active"
-            } else {
-                "Inactive"
+        .map(|category| {
+            let scheduled = !category.window().is_unrestricted();
+            let depth = usize::from(category.parent_id.is_some());
+            CategoryRow {
+                id: category.id,
+                name: category.name,
+                name_en: category.name_en.unwrap_or_else(|| "-".to_string()),
+                display_order: category.display_order,
+                status_label: if category.is_active {
+                    "Active"
+                } else {
+                    "Inactive"
+                }
+                .to_string(),
+                state_class: if category.is_active {
+                    "status-public"
+                } else {
+                    "status-archived"
+                },
+                updated_text: jst_text(category.updated_at),
+                depth,
+                scheduled,
             }
-            .to_string(),
-            state_class: if category.is_active {
-                "status-public"
-            } else {
-                "status-archived"
-            },
-            updated_text: jst_text(category.updated_at),
         })
         .collect();
     render(CategoryListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "categories",
+        branch_id,
+        branches,
         rows,
     })
 }
 
 /// The blank create form. New categories start active.
-pub async fn new_page(CurrentStaff(staff): CurrentStaff) -> Response {
+pub async fn new_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let categories = load_categories(&pool, branch_id).await;
     render(form_template(
         &staff,
         "New Category",
@@ -130,16 +266,27 @@ pub async fn new_page(CurrentStaff(staff): CurrentStaff) -> Response {
         Vec::new(),
         String::new(),
         None,
+        branch_id,
+        branches,
+        parent_options(&categories, None, None),
+        false,
+        WindowData::default(),
+        crate::session::staff_text(&session).await,
     ))
 }
 
 /// Creates one category, then lands on its edit page.
 pub async fn create(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<CategoryForm>,
 ) -> Response {
-    match catalog_admin::create_category(&pool, &form, staff.id).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match catalog_admin::create_category(&pool, branch_id, &form, staff.id).await {
         Ok(id) => {
             super::audit(
                 &pool,
@@ -152,19 +299,28 @@ pub async fn create(
             .await;
             Redirect::to(&format!("/admin/categories/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => render(form_template(
-            &staff,
-            "New Category",
-            "/admin/categories".to_string(),
-            false,
-            form.name,
-            form.name_en,
-            form.display_order,
-            form.is_active.is_some(),
-            errors,
-            String::new(),
-            None,
-        )),
+        Err(AppError::Validation(errors)) => {
+            let categories = load_categories(&pool, branch_id).await;
+            render(form_template(
+                &staff,
+                "New Category",
+                "/admin/categories".to_string(),
+                false,
+                form.name.clone(),
+                form.name_en.clone(),
+                form.display_order.clone(),
+                form.is_active.is_some(),
+                errors,
+                String::new(),
+                None,
+                branch_id,
+                branches,
+                parent_options(&categories, None, submitted_parent(&form)),
+                false,
+                window_data_from_form(&form),
+                crate::session::staff_text(&session).await,
+            ))
+        }
         Err(e) => super::server_error("category create failed", &e),
     }
 }
@@ -177,9 +333,15 @@ pub async fn edit_page(
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let category = match menu_repository::find_category(&pool, id).await {
-        Ok(Some(category)) => category,
-        Ok(None) => return super::not_found(),
+        // A category of another branch reads as absent
+        // (W1).
+        Ok(Some(category)) if category.branch_id == branch_id => category,
+        Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("category load failed", &e),
     };
     let form_ticket = form_ticket_service::issue(
@@ -192,6 +354,9 @@ pub async fn edit_page(
         .stale
         .is_some()
         .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+    let categories = load_categories(&pool, branch_id).await;
+    let parent_id = category.parent_id;
+    let window_data = WindowData::from_window(&category.window());
     render(form_template(
         &staff,
         "Edit Category",
@@ -204,6 +369,14 @@ pub async fn edit_page(
         Vec::new(),
         form_ticket,
         stale_message,
+        branch_id,
+        branches,
+        parent_options(&categories, Some(id), parent_id),
+        menu_repository::has_children(&pool, id)
+            .await
+            .unwrap_or(false),
+        window_data,
+        crate::session::staff_text(&session).await,
     ))
 }
 
@@ -215,6 +388,9 @@ pub async fn update(
     Path(id): Path<i64>,
     Form(form): Form<CategoryForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
     let Some(expected) =
@@ -222,7 +398,10 @@ pub async fn update(
     else {
         return stale_redirect(id);
     };
-    match catalog_admin::update_category(&pool, id, &form, staff.id, Some(expected)).await {
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match catalog_admin::update_category(&pool, branch_id, id, &form, staff.id, Some(expected))
+        .await
+    {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -249,18 +428,27 @@ pub async fn update(
                 }
                 _ => String::new(),
             };
+            let categories = load_categories(&pool, branch_id).await;
             render(form_template(
                 &staff,
                 "Edit Category",
                 format!("/admin/categories/{id}"),
                 false,
-                form.name,
-                form.name_en,
-                form.display_order,
+                form.name.clone(),
+                form.name_en.clone(),
+                form.display_order.clone(),
                 form.is_active.is_some(),
                 errors,
                 form_ticket,
                 None,
+                branch_id,
+                branches,
+                parent_options(&categories, Some(id), submitted_parent(&form)),
+                menu_repository::has_children(&pool, id)
+                    .await
+                    .unwrap_or(false),
+                window_data_from_form(&form),
+                crate::session::staff_text(&session).await,
             ))
         }
         Err(AppError::Conflict(_)) => stale_redirect(id),

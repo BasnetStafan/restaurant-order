@@ -13,7 +13,7 @@
 <div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
-    <tr><th>Group</th><th>English name</th><th>Values</th><th>Display order</th><th></th></tr>
+    <tr><th>Group</th><th>English name</th><th>Values</th><th>{{ text.menu_selection_kind }}</th><th>Display order</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in attached %}
@@ -21,6 +21,15 @@
       <td><a href="/admin/options/{{ row.group_id }}/edit">{{ row.name }}</a></td>
       <td>{{ row.name_en }}</td>
       <td>{{ row.values_summary }}</td>
+      <td>
+        {{ row.kind_label }} · {{ row.required_label }}
+        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/required" class="admin-inline-form">
+          <label class="admin-check">
+            <input type="checkbox" name="is_required" value="1"{% if row.is_required %} checked{% endif %}> {{ text.menu_required_on_item }}
+          </label>
+          <button type="submit" class="secondary-button">Save</button>
+        </form>
+      </td>
       <td>
         <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/order" class="admin-inline-form">
           <input type="text" name="display_order" value="{{ row.display_order }}" inputmode="numeric" size="3" aria-label="Display order for {{ row.name }}">
@@ -63,6 +72,10 @@
       <input type="text" name="display_order" value="" inputmode="numeric">
       <span class="admin-field-help">Where the group appears among this item's groups; lower comes first.</span>
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label class="admin-check">
+      <input type="hidden" name="is_required_marker" value="1">
+      <input type="checkbox" name="is_required" value="1" checked> {{ text.menu_required_on_item }}
     </label>
     <div class="admin-form-actions">
       <button type="submit" class="primary-button">Attach</button>

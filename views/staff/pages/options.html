@@ -15,7 +15,7 @@
 <div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
-    <tr><th>Group</th><th>English name</th><th>Values</th><th>Attached to</th><th>Updated (JST)</th><th></th></tr>
+    <tr><th>Group</th><th>English name</th><th>Values</th><th>Selection</th><th>Attached to</th><th>Updated (JST)</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
@@ -23,6 +23,7 @@
       <td><a href="/admin/options/{{ row.id }}/edit">{{ row.name }}</a></td>
       <td>{{ row.name_en }}</td>
       <td>{{ row.values_summary }}</td>
+      <td>{{ row.rules_label }}</td>
       <td class="num">{{ row.attachment_count }} item(s)</td>
       <td>{{ row.updated_text }}</td>
       <td><a href="/admin/options/{{ row.id }}/edit">Edit</a></td>

@@ -22,6 +22,24 @@
       {% for e in errors %}{% if e.field == "name_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">{{ text.menu_selection_heading }}</h2>
+    <label class="admin-check">
+      <input type="radio" name="selection_kind" value="single"{% if kind_single %} checked{% endif %}> {{ text.menu_kind_single }}
+    </label>
+    <label class="admin-check">
+      <input type="radio" name="selection_kind" value="multi"{% if kind_multi %} checked{% endif %}> {{ text.menu_kind_multi }}
+    </label>
+    {% for e in errors %}{% if e.field == "selection_kind" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    <label>{{ text.menu_min_select }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="text" name="min_select" value="{{ min_select }}" inputmode="numeric">
+      {% for e in errors %}{% if e.field == "min_select" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.menu_max_select }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="text" name="max_select" value="{{ max_select }}" inputmode="numeric">
+      {% for e in errors %}{% if e.field == "max_select" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+  </section>
   <div class="admin-form-actions">
     <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
     <button type="submit" class="primary-button">Save</button>

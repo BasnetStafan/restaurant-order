@@ -20,8 +20,8 @@ use crate::models::table::DiningTable;
 use crate::repositories::cart_repository::{self, CartOwner};
 use crate::repositories::order_repository::{self, NewOrderItem};
 use crate::repositories::{
-    menu_repository, options_repository, print_job_repository, table_repository,
-    table_session_repository,
+    branch_repository, menu_repository, options_repository, print_job_repository, stock_repository,
+    table_repository, table_session_repository,
 };
 use crate::services::tables_admin::token_hash;
 
@@ -38,7 +38,15 @@ const MAX_NOTE_CHARS: usize = 200;
 /// can tell a stale QR from a deactivated table).
 pub async fn resolve_table(pool: &PgPool, raw_token: &str) -> Result<DiningTable, AppError> {
     match table_repository::find_by_token_hash(pool, &token_hash(raw_token)).await? {
-        Some(table) if table.is_active => Ok(table),
+        // A table on an inactive branch refuses exactly
+        // like an inactive table (W1): the branch is the
+        // table's, resolved from the row, never from the
+        // request.
+        Some(table)
+            if table.is_active && branch_repository::is_active(pool, table.branch_id).await? =>
+        {
+            Ok(table)
+        }
         Some(_) => Err(AppError::Conflict(
             CUSTOMER_TABLE_INACTIVE_MESSAGE.to_string(),
         )),
@@ -78,18 +86,31 @@ pub async fn add_to_cart(
     // not open (bill requested, closed, gone) refuses them
     // all the same way. Placement re-checks under its lock,
     // so a refusal here can never be raced into an order.
-    if let CartOwner::TableSession(session_id) = owner {
-        let session = table_session_repository::find_by_id(pool, *session_id).await?;
-        match session {
-            Some(session) if session.status == "open" => {}
-            _ => {
-                return Err(AppError::Conflict(
-                    CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
-                ));
+    // The cart's branch (W1): the item must belong to
+    // the same branch as the cart's owner — a session's
+    // branch, a draft's branch, or the default branch
+    // for a phone takeout cart.
+    let branch_id = match owner {
+        CartOwner::TableSession(session_id) => {
+            let session = table_session_repository::find_by_id(pool, *session_id).await?;
+            match session {
+                Some(session) if session.status == "open" => session.branch_id,
+                _ => {
+                    return Err(AppError::Conflict(
+                        CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
+                    ));
+                }
             }
         }
-    }
-    let item = orderable_item(pool, item_id).await?;
+        CartOwner::Draft(draft_id) => {
+            let draft = cart_repository::find_draft(pool, *draft_id)
+                .await?
+                .ok_or(AppError::NotFound)?;
+            draft.branch_id
+        }
+        CartOwner::Key(_) => branch_repository::default_branch_id(pool).await?,
+    };
+    let item = orderable_item(pool, branch_id, item_id).await?;
     let chosen = validate_choices(pool, &item, chosen_value_ids).await?;
     let note = note.map(str::trim).filter(|n| !n.is_empty());
     if let Some(n) = note
@@ -101,6 +122,25 @@ pub async fn add_to_cart(
     }
 
     let lines = cart_repository::list_lines(pool, owner).await?;
+    // W6 quantity gate: a tracked item's stock must
+    // cover everything this cart already holds of it
+    // plus this add — option variants are separate
+    // lines but share one physical stock. Placement
+    // re-proves it under its transaction (the decrement
+    // is the authoritative check); this keeps the
+    // refusal early and in the same wording.
+    if let Some(stock) = item.stock_quantity {
+        let held: i64 = lines
+            .iter()
+            .filter(|line| line.line.item_id == Some(item_id))
+            .map(|line| i64::from(line.line.quantity))
+            .sum();
+        if held + i64::from(quantity) > stock {
+            return Err(AppError::Conflict(
+                CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
+            ));
+        }
+    }
     let chosen_ids: BTreeSet<i64> = chosen.iter().map(|o| o.option_value_id).collect();
     for line in &lines {
         let line_ids: BTreeSet<i64> = line.options.iter().map(|o| o.option_value_id).collect();
@@ -128,49 +168,91 @@ pub async fn add_to_cart(
 }
 
 /// Loads an item and proves it can be ordered right now.
-async fn orderable_item(pool: &PgPool, item_id: i64) -> Result<MenuItem, AppError> {
-    match menu_repository::find_item(pool, item_id).await? {
-        Some(item) if item.is_active && !item.is_sold_out => Ok(item),
-        _ => Err(AppError::Conflict(
-            CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
-        )),
+async fn orderable_item(pool: &PgPool, branch_id: i64, item_id: i64) -> Result<MenuItem, AppError> {
+    // W5: orderability is the shared availability
+    // predicate (active chain + sold-out + the item's and
+    // its category's windows at JST now), so a cart add
+    // can never disagree with the menu displays.
+    let unavailable = || AppError::Conflict(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string());
+    let item = menu_repository::find_item_in_branch(pool, branch_id, item_id)
+        .await?
+        .ok_or_else(unavailable)?;
+    let category = menu_repository::find_category(pool, item.category_id)
+        .await?
+        .ok_or_else(unavailable)?;
+    let parent = match category.parent_id {
+        Some(parent_id) => menu_repository::find_category(pool, parent_id).await?,
+        None => None,
+    };
+    let now = crate::models::jst::jst_now();
+    if menu_repository::availability_at(&item, &category, parent.as_ref(), now)
+        == menu_repository::Availability::Orderable
+    {
+        Ok(item)
+    } else {
+        Err(unavailable())
     }
 }
 
-/// Proves the chosen values cover every option group of the
-/// item exactly once, and snapshots them. Option names are
-/// snapshotted as registered (Japanese): tickets print
-/// registered names by the language rule.
+/// Proves the chosen values satisfy every option group's
+/// selection rules (W5 bounds; a group without rules still
+/// demands exactly one pick, the original behaviour), and
+/// snapshots them. Option names are snapshotted as
+/// registered (Japanese): tickets print registered names
+/// by the language rule.
 async fn validate_choices(
     pool: &PgPool,
     item: &MenuItem,
     chosen_value_ids: &[i64],
 ) -> Result<Vec<LineOption>, AppError> {
     let groups = options_repository::list_for_item(pool, item.id, true).await?;
+    // Duplicate submitted values count once (W5): a
+    // multi-select form can repeat a value, and the pick
+    // count is about distinct values.
+    let submitted: BTreeSet<i64> = chosen_value_ids.iter().copied().collect();
     let mut chosen: Vec<LineOption> = Vec::new();
     for group in &groups {
         let picked: Vec<_> = group
             .values
             .iter()
-            .filter(|value| chosen_value_ids.contains(&value.id))
+            .filter(|value| submitted.contains(&value.id))
             .collect();
-        if picked.len() != 1 {
+        // W5 bounds (workbook section 2): an empty pick
+        // below the minimum keeps the original "choose one"
+        // refusal; a partial pick states the minimum, an
+        // over-pick states the maximum — each composed with
+        // the group name so every surface can localize it.
+        let (min, max) = group.group.effective_bounds(group.is_required);
+        if picked.len() < min {
+            if picked.is_empty() {
+                return Err(AppError::Conflict(
+                    CUSTOMER_OPTION_REQUIRED_MESSAGE.to_string(),
+                ));
+            }
             return Err(AppError::Conflict(
-                CUSTOMER_OPTION_REQUIRED_MESSAGE.to_string(),
+                crate::messages::customer_option_min_message(&group.group.name, min),
             ));
         }
-        let value = picked[0];
-        chosen.push(LineOption {
-            option_value_id: value.id,
-            option_name: group.group.name.clone(),
-            value_name: value.name.clone(),
-            price_delta_yen: value.price_delta_yen,
-        });
+        if let Some(max) = max
+            && picked.len() > max
+        {
+            return Err(AppError::Conflict(
+                crate::messages::customer_option_max_message(&group.group.name, max),
+            ));
+        }
+        for value in picked {
+            chosen.push(LineOption {
+                option_value_id: value.id,
+                option_name: group.group.name.clone(),
+                value_name: value.name.clone(),
+                price_delta_yen: value.price_delta_yen,
+            });
+        }
     }
     // A chosen ID that belongs to no group of this item means
     // the form was tampered with or went stale.
     let covered: BTreeSet<i64> = chosen.iter().map(|o| o.option_value_id).collect();
-    if chosen_value_ids.iter().any(|id| !covered.contains(id)) {
+    if submitted.iter().any(|id| !covered.contains(id)) {
         return Err(AppError::Conflict(
             CUSTOMER_OPTION_REQUIRED_MESSAGE.to_string(),
         ));
@@ -200,20 +282,23 @@ pub async fn place_dine_in_order(
     let owner = CartOwner::TableSession(table_session_id);
     let mut tx = pool.begin().await?;
 
-    let status: Option<String> =
-        sqlx::query_scalar("SELECT status FROM table_sessions WHERE id = $1 FOR UPDATE")
+    let status: Option<(String, i64)> =
+        sqlx::query_as("SELECT status, branch_id FROM table_sessions WHERE id = $1 FOR UPDATE")
             .bind(table_session_id)
             .fetch_optional(&mut *tx)
             .await?;
-    match status.as_deref() {
-        Some("open") => {}
+    let branch_id = match status
+        .as_ref()
+        .map(|(status, branch)| (status.as_str(), *branch))
+    {
+        Some(("open", branch_id)) => branch_id,
         Some(_) => {
             return Err(AppError::Conflict(
                 CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),
             ));
         }
         None => return Err(AppError::NotFound),
-    }
+    };
 
     let lines = cart_repository::list_lines_on(&mut tx, &owner).await?;
     if lines.is_empty() {
@@ -223,6 +308,10 @@ pub async fn place_dine_in_order(
     let mut new_items: Vec<NewOrderItem> = Vec::new();
     let mut targets: BTreeSet<String> = BTreeSet::new();
     let mut total: i64 = 0;
+    // W6: the tracked lines this placement will
+    // decrement (item, quantity, display name for the
+    // refusal), collected during the re-check below.
+    let mut stock_lines: Vec<(i64, i32, String)> = Vec::new();
     for line in &lines {
         // Re-prove orderability inside the transaction: a
         // sold-out flip between cart and placement must refuse
@@ -230,18 +319,30 @@ pub async fn place_dine_in_order(
         // Custom (ad-hoc) register lines have no master
         // row to re-prove: they were keyed in at the
         // counter and are orderable by construction.
-        let orderable: Option<bool> = match line.line.item_id {
+        // W5: the re-check is the full availability
+        // predicate (active chain + sold-out + windows),
+        // read on this transaction's connection.
+        let orderable = match line.line.item_id {
             Some(item_id) => {
-                sqlx::query_scalar(
-                    "SELECT is_active AND NOT is_sold_out FROM menu_items WHERE id = $1",
-                )
-                .bind(item_id)
-                .fetch_optional(&mut *tx)
-                .await?
+                match menu_repository::orderability_on(&mut tx, branch_id, item_id).await? {
+                    Some(row) => {
+                        let orderable = row.availability(crate::models::jst::jst_now())
+                            == menu_repository::Availability::Orderable;
+                        if orderable && row.stock_quantity.is_some() {
+                            stock_lines.push((
+                                item_id,
+                                line.line.quantity,
+                                line.line.item_name.clone(),
+                            ));
+                        }
+                        orderable
+                    }
+                    None => false,
+                }
             }
-            None => Some(true),
+            None => true,
         };
-        if orderable != Some(true) {
+        if !orderable {
             return Err(AppError::Conflict(format!(
                 "「{}」{}",
                 line.line.item_name, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE
@@ -275,14 +376,30 @@ pub async fn place_dine_in_order(
         total,
         None,
         entered_by_staff_id,
+        branch_id,
     )
     .await?;
     for item in &new_items {
         order_repository::insert_order_item(&mut tx, order_id, item).await?;
     }
+    decrement_stock_lines(
+        &mut tx,
+        branch_id,
+        order_id,
+        entered_by_staff_id,
+        &mut stock_lines,
+    )
+    .await?;
     for target in &targets {
-        print_job_repository::insert_in_tx(&mut tx, Some(order_id), None, target, "kitchen")
-            .await?;
+        print_job_repository::insert_in_tx(
+            &mut tx,
+            branch_id,
+            Some(order_id),
+            None,
+            target,
+            "kitchen",
+        )
+        .await?;
     }
     cart_repository::clear_in_tx(&mut tx, table_session_id).await?;
     tx.commit().await?;
@@ -339,6 +456,17 @@ pub async fn place_takeout_order_for_owner(
     entered_by_staff_id: Option<i64>,
     bill_discount: Option<&crate::services::billing_service::BillDiscountInput>,
 ) -> Result<(i64, String, i64), AppError> {
+    // The order's branch (W1): a draft's branch for the
+    // register, the default branch for a phone cart.
+    let branch_id = match owner {
+        CartOwner::Draft(draft_id) => {
+            cart_repository::find_draft(pool, *draft_id)
+                .await?
+                .ok_or(AppError::NotFound)?
+                .branch_id
+        }
+        _ => branch_repository::default_branch_id(pool).await?,
+    };
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(90210)")
         .execute(&mut *tx)
@@ -353,21 +481,36 @@ pub async fn place_takeout_order_for_owner(
     let mut targets: BTreeSet<String> = BTreeSet::new();
     let mut total: i64 = 0;
     let mut by_rate: std::collections::BTreeMap<i32, i64> = std::collections::BTreeMap::new();
+    // W6: the tracked lines this placement decrements
+    // (see the dine-in placement).
+    let mut stock_lines: Vec<(i64, i32, String)> = Vec::new();
     for line in &lines {
         // Custom (ad-hoc) register lines: no master row
         // to re-prove (see the dine-in placement).
-        let orderable: Option<bool> = match line.line.item_id {
+        // W5: the re-check is the full availability
+        // predicate (active chain + sold-out + windows),
+        // read on this transaction's connection.
+        let orderable = match line.line.item_id {
             Some(item_id) => {
-                sqlx::query_scalar(
-                    "SELECT is_active AND NOT is_sold_out FROM menu_items WHERE id = $1",
-                )
-                .bind(item_id)
-                .fetch_optional(&mut *tx)
-                .await?
+                match menu_repository::orderability_on(&mut tx, branch_id, item_id).await? {
+                    Some(row) => {
+                        let orderable = row.availability(crate::models::jst::jst_now())
+                            == menu_repository::Availability::Orderable;
+                        if orderable && row.stock_quantity.is_some() {
+                            stock_lines.push((
+                                item_id,
+                                line.line.quantity,
+                                line.line.item_name.clone(),
+                            ));
+                        }
+                        orderable
+                    }
+                    None => false,
+                }
             }
-            None => Some(true),
+            None => true,
         };
-        if orderable != Some(true) {
+        if !orderable {
             return Err(AppError::Conflict(format!(
                 "\u{300c}{}\u{300d}{}",
                 line.line.item_name, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE
@@ -416,7 +559,7 @@ pub async fn place_takeout_order_for_owner(
     });
     let total = total - resolved_discount;
 
-    let sequence = order_repository::count_todays_takeout(&mut tx).await? + 1;
+    let sequence = order_repository::count_todays_takeout(&mut tx, branch_id).await? + 1;
     let pickup_number = format!("T-{sequence:03}");
     let (status, payment_method) = if prepay {
         ("awaiting_payment", "komoju")
@@ -437,15 +580,31 @@ pub async fn place_takeout_order_for_owner(
         }),
         entered_by_staff_id,
         order_discount.as_ref(),
+        branch_id,
     )
     .await?;
     for item in &new_items {
         order_repository::insert_order_item(&mut tx, order_id, item).await?;
     }
+    decrement_stock_lines(
+        &mut tx,
+        branch_id,
+        order_id,
+        entered_by_staff_id,
+        &mut stock_lines,
+    )
+    .await?;
     if !prepay {
         for target in &targets {
-            print_job_repository::insert_in_tx(&mut tx, Some(order_id), None, target, "kitchen")
-                .await?;
+            print_job_repository::insert_in_tx(
+                &mut tx,
+                branch_id,
+                Some(order_id),
+                None,
+                target,
+                "kitchen",
+            )
+            .await?;
         }
     }
     cart_repository::clear_owner_in_tx(&mut tx, owner).await?;
@@ -454,4 +613,44 @@ pub async fn place_takeout_order_for_owner(
     }
     tx.commit().await?;
     Ok((order_id, pickup_number, resolved_discount))
+}
+
+/// W6: applies the placement's stock decrements inside
+/// its transaction (workbook STOCK section 3). Lines run
+/// in ascending item order — one lock order across every
+/// flow, so two placements holding different carts can
+/// never deadlock on item rows. The conditional update
+/// IS the quantity check: a line it cannot cover refuses
+/// the whole placement with the shared unavailable
+/// wording, and the caller's rollback unwinds every
+/// earlier decrement with the order itself. Each covered
+/// line writes its 'sale' movement against the order.
+async fn decrement_stock_lines(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    branch_id: i64,
+    order_id: i64,
+    staff_id: Option<i64>,
+    stock_lines: &mut [(i64, i32, String)],
+) -> Result<(), AppError> {
+    stock_lines.sort_by_key(|(item_id, _, _)| *item_id);
+    for (item_id, quantity, name) in stock_lines {
+        if !stock_repository::try_decrement(tx, *item_id, *quantity).await? {
+            return Err(AppError::Conflict(format!(
+                "\u{300c}{}\u{300d}{}",
+                name, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE
+            )));
+        }
+        stock_repository::insert_movement(
+            tx,
+            *item_id,
+            branch_id,
+            -i64::from(*quantity),
+            "sale",
+            None,
+            Some(order_id),
+            staff_id,
+        )
+        .await?;
+    }
+    Ok(())
 }

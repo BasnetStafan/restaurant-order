@@ -18,6 +18,9 @@ pub struct RegisterItem {
     pub price_text: String,
     /// Sold-out items show but cannot be added.
     pub sold_out: bool,
+    /// Outside its availability window (W5): the tile
+    /// shows the Unavailable badge and cannot be added.
+    pub unavailable: bool,
     /// Whether the item carries option groups: a tile
     /// tap on an option item opens its page, while a
     /// plain item adds instantly (the reference
@@ -112,15 +115,26 @@ pub struct HeldDraft {
 pub struct CounterEntryTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Whether the sidebar shows the register link (the
     /// layout's field; always true on this page).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// The active mode: "dine_in" or "takeout".
     pub mode: String,
     /// Whether the takeout mode is active.
@@ -192,14 +206,25 @@ pub struct CounterEntryTemplate {
 pub struct DraftsTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Whether the sidebar shows the register link.
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link.
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// A refusal or notice to show.
     pub message: Option<String>,
     /// Every open draft.
@@ -220,8 +245,9 @@ pub struct RegisterOptionValue {
     pub checked: bool,
 }
 
-/// One option group on the register item page: exactly
-/// one value is chosen, the phone flow's rule.
+/// One option group on the register item page (W5
+/// rules, the phone flow's own: single or multi select,
+/// required per attachment).
 pub struct RegisterOptionGroup {
     /// Master group ID (the radio name's suffix).
     pub id: i64,
@@ -229,6 +255,16 @@ pub struct RegisterOptionGroup {
     pub name: String,
     /// The group's active values.
     pub values: Vec<RegisterOptionValue>,
+    /// Multi-select group: checkboxes instead of radios.
+    pub multi: bool,
+    /// Whether a pick is required on this item.
+    pub required: bool,
+    /// The pick-bounds hint for a multi group (staff
+    /// wording); empty for single groups.
+    pub hint: String,
+    /// The "no choice" radio's state: single-select
+    /// optional groups only.
+    pub none_checked: bool,
 }
 
 /// The register item page
@@ -240,14 +276,25 @@ pub struct RegisterOptionGroup {
 pub struct CounterEntryItemTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Whether the sidebar shows the register link.
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// The register mode carried through ("dine_in" /
     /// "takeout").
     pub mode: String,
@@ -266,6 +313,9 @@ pub struct CounterEntryItemTemplate {
     pub description: String,
     /// Whether the item is sold out (no form is shown).
     pub sold_out: bool,
+    /// Whether the item is outside its availability
+    /// window (W5; no form is shown).
+    pub unavailable: bool,
     /// The item's option groups.
     pub option_groups: Vec<RegisterOptionGroup>,
     /// A refusal to show (e.g. the session froze between

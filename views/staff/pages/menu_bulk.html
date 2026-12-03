@@ -1,0 +1,104 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ text.menu_bulk_title }}{% endblock %}
+{% block content %}
+<p class="admin-back"><a href="/admin/items">← Back to items</a></p>
+<h1 class="admin-h1">{{ text.menu_bulk_title }}</h1>
+{% if let Some(message) = message %}
+<p class="admin-flash">{{ message }}</p>
+{% endif %}
+<form method="post" action="/admin/items/bulk/preview" class="admin-form">
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">{{ text.menu_bulk_title }}</h2>
+    <label>{{ text.menu_bulk_scope }}
+      <select name="scope">
+        {% for option in scope_options %}
+        <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+        {% endfor %}
+      </select>
+      {% for e in errors %}{% if e.field == "scope" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <fieldset class="option-group">
+      <legend>{{ text.menu_bulk_op }}</legend>
+      <label class="admin-check">
+        <input type="radio" name="op" value="activate"{% if op_value == "activate" %} checked{% endif %}> {{ text.menu_bulk_activate }}
+      </label>
+      <label class="admin-check">
+        <input type="radio" name="op" value="deactivate"{% if op_value == "deactivate" %} checked{% endif %}> {{ text.menu_bulk_deactivate }}
+      </label>
+      <label class="admin-check">
+        <input type="radio" name="op" value="price"{% if op_value == "price" %} checked{% endif %}> {{ text.menu_bulk_price }}
+      </label>
+      {% for e in errors %}{% if e.field == "op" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </fieldset>
+    <fieldset class="option-group">
+      <legend>{{ text.menu_bulk_mode }}</legend>
+      <label class="admin-check">
+        <input type="radio" name="mode" value="fixed"{% if mode_value == "fixed" %} checked{% endif %}> {{ text.menu_bulk_fixed }}
+      </label>
+      <label class="admin-check">
+        <input type="radio" name="mode" value="percent"{% if mode_value == "percent" %} checked{% endif %}> {{ text.menu_bulk_percent }}
+      </label>
+      {% for e in errors %}{% if e.field == "mode" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </fieldset>
+    <label>{{ text.menu_bulk_amount }}
+      <input type="text" name="amount" value="{{ amount_value }}" inputmode="numeric">
+      <span class="admin-field-help">For price adjustments: a signed amount, e.g. 100 or -10. Percent rounds half-up to whole yen.</span>
+      {% for e in errors %}{% if e.field == "amount" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+  </section>
+  <div class="admin-form-actions">
+    <button type="submit" class="primary-button">{{ text.menu_bulk_preview_button }}</button>
+  </div>
+</form>
+{% if let Some(preview) = preview %}
+<section class="admin-form-section">
+  <h2 class="admin-form-section-title">{{ preview.summary }}</h2>
+  <p>{{ text.menu_bulk_count_label }}: {{ preview.count }}</p>
+  {% if !preview.names.is_empty() %}
+  <ul>
+    {% for name in preview.names %}
+    <li>{{ name }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if !preview.price_changes.is_empty() %}
+  <table class="admin-table">
+    <thead>
+      <tr><th>Item</th><th>Now</th><th>After</th></tr>
+    </thead>
+    <tbody>
+      {% for change in preview.price_changes %}
+      <tr><td>{{ change.name }}</td><td class="num">{{ change.old_price }}</td><td class="num">{{ change.new_price }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if !preview.lowest_price.is_empty() %}
+  <p>Resulting prices: {{ preview.lowest_price }} \u{2013} {{ preview.highest_price }}</p>
+  {% endif %}
+  {% if preview.negative_count > 0 %}
+  <p class="form-error">{{ preview.negative_count }} item(s) would drop below ¥0. Lower the adjustment or narrow the scope.</p>
+  {% endif %}
+  {% if preview.can_apply %}
+  <form method="post" action="/admin/items/bulk/apply" class="admin-form">
+    <input type="hidden" name="scope" value="{{ preview.scope }}">
+    <input type="hidden" name="op" value="{{ preview.op }}">
+    <input type="hidden" name="mode" value="{{ preview.mode }}">
+    <input type="hidden" name="amount" value="{{ preview.amount }}">
+    <input type="hidden" name="confirm" value="1">
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">{{ text.menu_bulk_apply_button }}</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+<section class="admin-form-section">
+  <h2 class="admin-form-section-title">CSV</h2>
+  <p>
+    <a class="secondary-button" href="/admin/items/export">{{ text.menu_export_items }}</a>
+    <a class="secondary-button" href="/admin/categories/export">{{ text.menu_export_categories }}</a>
+    <a class="secondary-button" href="/admin/items/import">{{ text.menu_import_title }}</a>
+  </p>
+</section>
+{% endblock %}

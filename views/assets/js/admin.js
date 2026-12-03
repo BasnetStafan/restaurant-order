@@ -892,3 +892,25 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     });
     input.insertAdjacentElement("afterend", pad);
 })();
+// Role picker (W2): choosing a role on the staff account
+// form ticks exactly that role's permission bundle, so
+// what the admin sees ticked is what the save stores
+// (the server applies the same bundle again — this is a
+// convenience, never the enforcement). Custom ("") leaves
+// the checkboxes as they are.
+(() => {
+    const select = document.querySelector("[data-role-select]");
+    if (!select) return;
+    select.addEventListener("change", () => {
+        const option = select.options[select.selectedIndex];
+        if (!option.value) return;
+        const perms = (option.getAttribute("data-perms") || "")
+            .split(",")
+            .filter(Boolean);
+        document
+            .querySelectorAll('input[type="checkbox"][name^="perm_"]')
+            .forEach((box) => {
+                box.checked = perms.includes(box.name.slice("perm_".length));
+            });
+    });
+})();

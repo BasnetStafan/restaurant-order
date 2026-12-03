@@ -19,14 +19,24 @@
 {% if sold_out %}
 <p class="sold-out-badge">{{ t.sold_out }}</p>
 <p><a href="/menu">{{ t.back_to_menu }}</a></p>
+{% else if unavailable %}
+<p class="sold-out-badge">{{ t.unavailable_now }}</p>
+<p><a href="/menu">{{ t.back_to_menu }}</a></p>
 {% else %}
 <form method="post" action="/item/{{ item_id }}/add" class="customer-form">
   {% for group in option_groups %}
   <fieldset class="option-group">
-    <legend>{{ group.name }}</legend>
+    <legend>{{ group.name }} <span class="option-marker">{{ group.marker }}</span></legend>
+    {% if !group.hint.is_empty() %}<p class="option-hint">{{ group.hint }}</p>{% endif %}
+    {% if !group.multi && !group.required %}
+    <label class="option-value">
+      <input type="radio" name="opt_{{ group.id }}" value=""{% if group.none_checked %} checked{% endif %}>
+      {{ t.option_none }}
+    </label>
+    {% endif %}
     {% for value in group.values %}
     <label class="option-value">
-      <input type="radio" name="opt_{{ group.id }}" value="{{ value.id }}"{% if value.checked %} checked{% endif %}>
+      <input type="{% if group.multi %}checkbox{% else %}radio{% endif %}" name="opt_{{ group.id }}" value="{{ value.id }}"{% if value.checked %} checked{% endif %}>
       {{ value.name }}{% if !value.delta_text.is_empty() %} ({{ value.delta_text }}){% endif %}
     </label>
     {% endfor %}

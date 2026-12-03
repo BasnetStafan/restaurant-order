@@ -22,6 +22,18 @@ pub struct OptionGroupForm {
     pub name: String,
     /// Optional English name.
     pub name_en: String,
+    /// Selection kind (W5): "single" or "multi"; absent
+    /// (older posts) means "single".
+    #[serde(default)]
+    pub selection_kind: String,
+    /// Minimum picks for a multi group (W5), blank = the
+    /// required flag's default.
+    #[serde(default)]
+    pub min_select: String,
+    /// Maximum picks for a multi group (W5), blank =
+    /// unbounded.
+    #[serde(default)]
+    pub max_select: String,
 }
 
 /// The option-value create form.
@@ -46,6 +58,25 @@ pub struct AttachForm {
     pub group_id: String,
     /// Display order on the item, typed as text.
     pub display_order: String,
+    /// Checkbox (W5): a pick in this group is required on
+    /// the item. Present when ticked; the attach form
+    /// renders it ticked by default (the pre-W5 rule).
+    pub is_required: Option<String>,
+    /// Hidden marker the current attach form always
+    /// sends (W5): its presence means an absent
+    /// `is_required` checkbox was a deliberate uncheck.
+    /// Without it (a pre-W5 post) the attachment keeps
+    /// the historical default: required.
+    #[serde(default)]
+    pub is_required_marker: Option<String>,
+}
+
+/// The per-attachment required-flag form (W5).
+#[derive(Debug, Deserialize)]
+pub struct AttachmentRequiredForm {
+    /// Checkbox: present when the group is required on
+    /// the item.
+    pub is_required: Option<String>,
 }
 
 /// The per-attachment display-order form.
@@ -113,6 +144,86 @@ async fn require_group(pool: &PgPool, group_id: i64) -> Result<(), AppError> {
     }
 }
 
+/// Validates a group form's selection rules (W5,
+/// workbook section 2). A `single` group stores NULL
+/// limits (its bounds come from the required flag alone);
+/// a `multi` group's explicit limits must be sane:
+/// min >= 0, max >= 1, min <= max when both are set.
+fn group_rules(
+    errors: &mut Vec<FieldError>,
+    form: &OptionGroupForm,
+) -> options_repository::GroupRules {
+    let kind = match form.selection_kind.trim() {
+        "" | "single" => "single",
+        "multi" => "multi",
+        _ => {
+            errors.push(FieldError::new(
+                "selection_kind",
+                "Choose a selection type.",
+            ));
+            "single"
+        }
+    };
+    if kind == "single" {
+        return options_repository::GroupRules {
+            selection_kind: "single",
+            min_select: None,
+            max_select: None,
+        };
+    }
+    let parse_limit = |errors: &mut Vec<FieldError>,
+                       field: &'static str,
+                       label: &str,
+                       raw: &str|
+     -> Option<i32> {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return None;
+        }
+        match raw.parse::<i32>() {
+            Ok(value) => Some(value),
+            Err(_) => {
+                errors.push(FieldError::new(
+                    field,
+                    &format!("{label} must be a whole number."),
+                ));
+                None
+            }
+        }
+    };
+    let min_select = parse_limit(errors, "min_select", "Minimum picks", &form.min_select);
+    let max_select = parse_limit(errors, "max_select", "Maximum picks", &form.max_select);
+    if let Some(min) = min_select
+        && min < 0
+    {
+        errors.push(FieldError::new(
+            "min_select",
+            "Minimum picks cannot be negative.",
+        ));
+    }
+    if let Some(max) = max_select
+        && max < 1
+    {
+        errors.push(FieldError::new(
+            "max_select",
+            "Maximum picks must be at least 1.",
+        ));
+    }
+    if let (Some(min), Some(max)) = (min_select, max_select)
+        && min > max
+    {
+        errors.push(FieldError::new(
+            "min_select",
+            "Minimum picks cannot exceed maximum picks.",
+        ));
+    }
+    options_repository::GroupRules {
+        selection_kind: "multi",
+        min_select,
+        max_select,
+    }
+}
+
 // ---------------------------------------------------------------------
 // Registry groups.
 
@@ -124,6 +235,7 @@ pub async fn create_group(
 ) -> Result<i64, AppError> {
     let mut errors = Vec::new();
     let name = required_name(&mut errors, &form.name);
+    let rules = group_rules(&mut errors, form);
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
     }
@@ -131,6 +243,7 @@ pub async fn create_group(
         pool,
         &name,
         optional_name(&form.name_en).as_deref(),
+        &rules,
         staff_id,
     )
     .await
@@ -148,6 +261,7 @@ pub async fn update_group(
     require_group(pool, group_id).await?;
     let mut errors = Vec::new();
     let name = required_name(&mut errors, &form.name);
+    let rules = group_rules(&mut errors, form);
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
     }
@@ -157,6 +271,7 @@ pub async fn update_group(
         group_id,
         &name,
         optional_name(&form.name_en).as_deref(),
+        &rules,
         staff_id,
         stamp,
     )
@@ -265,8 +380,35 @@ pub async fn attach_group(pool: &PgPool, item_id: i64, form: &AttachForm) -> Res
             "That group is already attached to this item.".to_string(),
         ));
     }
-    options_repository::insert_attachment(pool, item_id, group_id, display_order).await?;
+    options_repository::insert_attachment(
+        pool,
+        item_id,
+        group_id,
+        display_order,
+        form.is_required_marker.is_none() || form.is_required.is_some(),
+    )
+    .await?;
     Ok(group_id)
+}
+
+/// Sets one attachment's required flag (W5).
+pub async fn set_attachment_required(
+    pool: &PgPool,
+    item_id: i64,
+    group_id: i64,
+    form: &AttachmentRequiredForm,
+) -> Result<(), AppError> {
+    require_item(pool, item_id).await?;
+    if !options_repository::is_attached(pool, item_id, group_id).await? {
+        return Err(AppError::NotFound);
+    }
+    options_repository::update_attachment_required(
+        pool,
+        item_id,
+        group_id,
+        form.is_required.is_some(),
+    )
+    .await
 }
 
 /// Detaches one group from one item (the registry entry

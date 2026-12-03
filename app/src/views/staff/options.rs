@@ -18,6 +18,9 @@ pub struct RegistryRow {
     pub values_summary: String,
     /// How many items the group is attached to.
     pub attachment_count: i64,
+    /// The selection-rules summary (W5): "Single" or
+    /// "Multi" with its limits when set.
+    pub rules_label: String,
     /// Last update, as JST wall-clock text.
     pub updated_text: String,
 }
@@ -28,14 +31,25 @@ pub struct RegistryRow {
 pub struct OptionRegistryTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// All registered groups, in name order.
     pub rows: Vec<RegistryRow>,
     /// A refusal message (deleting an attached group).
@@ -67,14 +81,25 @@ pub struct ValueView {
 pub struct OptionGroupEditTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Page heading: "New Option Group" or "Edit Option Group".
     pub heading: String,
     /// Form POST target.
@@ -108,6 +133,16 @@ pub struct OptionGroupEditTemplate {
     /// The one-time form ticket the group edit form
     /// carries (empty on the create form).
     pub form_ticket: String,
+    /// Selection rules (W5): the single-choice radio
+    /// starts selected.
+    pub kind_single: bool,
+    /// Selection rules (W5): the multi-choice radio
+    /// starts selected.
+    pub kind_multi: bool,
+    /// Minimum picks field value (W5), as typed.
+    pub min_select: String,
+    /// Maximum picks field value (W5), as typed.
+    pub max_select: String,
 }
 
 /// One attached group on an item's options page.
@@ -122,6 +157,13 @@ pub struct AttachedView {
     pub values_summary: String,
     /// Display order on this item.
     pub display_order: i32,
+    /// Whether a pick in this group is required on the
+    /// item (W5): the row's toggle reflects it.
+    pub is_required: bool,
+    /// The group's selection-kind label (W5), localized.
+    pub kind_label: String,
+    /// The required/optional label (W5), localized.
+    pub required_label: String,
 }
 
 /// One unattached group in the attach picker.
@@ -140,14 +182,25 @@ pub struct PickerView {
 pub struct ItemOptionsTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// The item being edited.
     pub item_id: i64,
     /// The item's registered name (page heading context).

@@ -32,3 +32,15 @@ floored at zero, enforced at admin and/or placement time).
 | OPEN-1 | Runtime dedupe: creating a second registry group with the same name (and identical values) | The DESIGN's dedupe (reference audit / roadmap) describes the one-time MIGRATION that converted per-item groups into the registry (by name + identical value set). No runtime rule for duplicate registry creates is stated anywhere, and the schema carries no unique constraint on group names. Whether create should reuse, refuse, or allow is Basnet's call — the suite does not encode it |
 | OPEN-2 | Editing a value in place | The routes offer value create + delete only (no update). Whether in-place value editing is wanted is unspecified |
 | OPEN-3 | Deleting a value that an OPEN cart line references | Design-silent. Observed behaviour (2026-11-15, suite run 1): the delete is refused at the database foreign key (cart_line_options references option_values with no cascade), the value survives, and a group deletion is blocked the same way. Whether in-use values should be deletable (clearing carts), refused with a staff-facing message, or blocked only while carts are open is Basnet's call — the suite asserts none of it |
+
+## W5 extension (2026-12-03)
+
+Modifier groups gained selection rules in W5:
+`selection_kind` (single/multi), `min_select` /
+`max_select`, and a per-attachment `is_required` flag.
+The full design (bounds table, refusal messages,
+item-page rendering) and its checks (M-04..M-07, M-12)
+live in `docs/workbooks/WORKBOOK_MENU.md` section 2.
+The defaults land exactly on this workbook's semantics:
+every pre-W5 group is single, exactly-one, required,
+and O-01..O-14 above are unchanged.

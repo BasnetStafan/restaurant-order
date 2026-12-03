@@ -27,10 +27,13 @@ use crate::error::AppError;
 
 /// The one SQL fragment implementing the business-date rule
 /// of design section 5.2 for a TIMESTAMPTZ expression.
-fn business_date_expr(ts_expr: &str) -> String {
+pub(crate) fn business_date_expr(ts_expr: &str, branch_id: i64) -> String {
+    // The cutoff is the branch's own shop-profile value
+    // (W1). The branch ID is server-resolved, never a
+    // request value, so inlining it is safe.
     format!(
         "(({ts_expr} AT TIME ZONE 'Asia/Tokyo') - \
-         (SELECT business_day_start FROM shop_profile WHERE id = 1)::interval)::date"
+         COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = {branch_id}), '00:00'::time)::interval)::date"
     )
 }
 
@@ -40,8 +43,8 @@ fn business_date_expr(ts_expr: &str) -> String {
 const CAPTURE_EXPR: &str = "CASE WHEN p.method = 'komoju' THEN p.updated_at ELSE p.created_at END";
 
 /// Today's business date under the shop's cutoff.
-pub async fn current_business_date(pool: &PgPool) -> Result<NaiveDate, AppError> {
-    let expr = business_date_expr("now()");
+pub async fn current_business_date(pool: &PgPool, branch_id: i64) -> Result<NaiveDate, AppError> {
+    let expr = business_date_expr("now()", branch_id);
     let date: NaiveDate = sqlx::query_scalar(&format!("SELECT {expr}"))
         .fetch_one(pool)
         .await?;
@@ -68,8 +71,12 @@ pub struct DayOrderTotals {
     pub counter_entered_count: i64,
 }
 
-pub async fn day_order_totals(pool: &PgPool, date: NaiveDate) -> Result<DayOrderTotals, AppError> {
-    let order_date = business_date_expr("o.created_at");
+pub async fn day_order_totals(
+    pool: &PgPool,
+    branch_id: i64,
+    date: NaiveDate,
+) -> Result<DayOrderTotals, AppError> {
+    let order_date = business_date_expr("o.created_at", branch_id);
     let totals: DayOrderTotals = sqlx::query_as(&format!(
         "SELECT COALESCE(SUM(o.total_yen), 0)::bigint AS orders_net_yen, \
                 COALESCE(SUM(o.bill_discount_yen), 0)::bigint AS bill_discounts_yen, \
@@ -80,17 +87,21 @@ pub async fn day_order_totals(pool: &PgPool, date: NaiveDate) -> Result<DayOrder
                     AS counter_entered_count, \
                 0::bigint AS item_discounts_yen \
          FROM orders o \
-         WHERE {order_date} = $1 AND o.status NOT IN ('cancelled', 'voided')"
+         WHERE {order_date} = $1 AND o.branch_id = $2 \
+           AND o.status NOT IN ('cancelled', 'voided')"
     ))
     .bind(date)
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     let item_discounts: i64 = sqlx::query_scalar(&format!(
         "SELECT COALESCE(SUM(oi.discount_yen), 0)::bigint \
          FROM order_items oi JOIN orders o ON o.id = oi.order_id \
-         WHERE {order_date} = $1 AND o.status NOT IN ('cancelled', 'voided')"
+         WHERE {order_date} = $1 AND o.branch_id = $2 \
+           AND o.status NOT IN ('cancelled', 'voided')"
     ))
     .bind(date)
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     Ok(DayOrderTotals {
@@ -113,17 +124,19 @@ pub struct MethodTotal {
 /// Captured payments grouped by method, by capture date.
 pub async fn day_payments_by_method(
     pool: &PgPool,
+    branch_id: i64,
     date: NaiveDate,
 ) -> Result<Vec<MethodTotal>, AppError> {
-    let capture_date = business_date_expr(CAPTURE_EXPR);
+    let capture_date = business_date_expr(CAPTURE_EXPR, branch_id);
     let rows: Vec<MethodTotal> = sqlx::query_as(&format!(
         "SELECT p.method, COALESCE(SUM(p.amount_yen), 0)::bigint AS amount_yen, \
                 COUNT(*)::bigint AS payment_count \
          FROM payments p \
-         WHERE p.status = 'captured' AND {capture_date} = $1 \
+         WHERE p.branch_id = $2 AND p.status = 'captured' AND {capture_date} = $1 \
          GROUP BY p.method ORDER BY p.method"
     ))
     .bind(date)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -141,14 +154,16 @@ pub struct DayRefundTotals {
 
 pub async fn day_refund_totals(
     pool: &PgPool,
+    branch_id: i64,
     date: NaiveDate,
 ) -> Result<DayRefundTotals, AppError> {
     let totals: DayRefundTotals = sqlx::query_as(
         "SELECT COALESCE(SUM(amount_yen), 0)::bigint AS refunds_yen, \
                 COUNT(*)::bigint AS refund_count \
-         FROM refunds WHERE business_date = $1",
+         FROM refunds WHERE branch_id = $2 AND business_date = $1",
     )
     .bind(date)
+    .bind(branch_id)
     .fetch_one(pool)
     .await?;
     Ok(totals)
@@ -176,24 +191,32 @@ pub struct TaxRateBase {
 /// 2.4). Session-level bill discounts are not stored per
 /// order and are not apportioned here; they still show in
 /// the day's payment totals.
-pub async fn day_tax_bases(pool: &PgPool, date: NaiveDate) -> Result<Vec<TaxRateBase>, AppError> {
-    let order_date = business_date_expr("o.created_at");
+pub async fn day_tax_bases(
+    pool: &PgPool,
+    branch_id: i64,
+    date: NaiveDate,
+) -> Result<Vec<TaxRateBase>, AppError> {
+    let order_date = business_date_expr("o.created_at", branch_id);
     // (order id, rate, post-item-discount line subtotal)
     let line_rows: Vec<(i64, i32, i64)> = sqlx::query_as(&format!(
         "SELECT o.id, oi.tax_rate, COALESCE(SUM(oi.line_total_yen), 0)::bigint \
          FROM order_items oi JOIN orders o ON o.id = oi.order_id \
-         WHERE {order_date} = $1 AND o.status NOT IN ('cancelled', 'voided') \
+         WHERE {order_date} = $1 AND o.branch_id = $2 \
+           AND o.status NOT IN ('cancelled', 'voided') \
          GROUP BY o.id, oi.tax_rate"
     ))
     .bind(date)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     let discount_rows: Vec<(i64, i64)> = sqlx::query_as(&format!(
         "SELECT o.id, o.bill_discount_yen FROM orders o \
-         WHERE {order_date} = $1 AND o.status NOT IN ('cancelled', 'voided') \
+         WHERE {order_date} = $1 AND o.branch_id = $2 \
+           AND o.status NOT IN ('cancelled', 'voided') \
            AND o.bill_discount_yen > 0"
     ))
     .bind(date)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     let discounts: BTreeMap<i64, i64> = discount_rows.into_iter().collect();
@@ -221,10 +244,11 @@ pub async fn day_tax_bases(pool: &PgPool, date: NaiveDate) -> Result<Vec<TaxRate
          FROM refund_items ri \
          JOIN refunds r ON r.id = ri.refund_id \
          JOIN order_items oi ON oi.id = ri.order_item_id \
-         WHERE r.business_date = $1 \
+         WHERE r.branch_id = $2 AND r.business_date = $1 \
          GROUP BY oi.tax_rate",
     )
     .bind(date)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     for (rate, amount) in refund_rows {
@@ -308,6 +332,7 @@ pub struct ClosingRow {
 /// All closing rows of a date, newest first.
 pub async fn closings_for_date(
     pool: &PgPool,
+    branch_id: i64,
     date: NaiveDate,
 ) -> Result<Vec<ClosingRow>, AppError> {
     let rows: Vec<ClosingRow> = sqlx::query_as(
@@ -317,9 +342,10 @@ pub async fn closings_for_date(
                 s.display_name AS staff_name, rc.created_at \
          FROM register_closings rc \
          LEFT JOIN staff s ON s.id = rc.staff_id \
-         WHERE rc.business_date = $1 ORDER BY rc.id DESC",
+         WHERE rc.branch_id = $2 AND rc.business_date = $1 ORDER BY rc.id DESC",
     )
     .bind(date)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -351,10 +377,11 @@ pub struct ItemSalesRow {
 /// sorted by net desc.
 pub async fn item_sales(
     pool: &PgPool,
+    branch_id: i64,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<ItemSalesRow>, AppError> {
-    let order_date = business_date_expr("o.created_at");
+    let order_date = business_date_expr("o.created_at", branch_id);
     let rows: Vec<ItemSalesRow> = sqlx::query_as(&format!(
         "WITH sales AS ( \
              SELECT COALESCE(oi.item_id, 0) AS item_id, oi.name AS name, \
@@ -363,7 +390,7 @@ pub async fn item_sales(
                     COALESCE(SUM(oi.discount_yen), 0)::bigint AS item_discounts_yen, \
                     COALESCE(SUM(oi.line_total_yen), 0)::bigint AS net_lines_yen \
              FROM order_items oi JOIN orders o ON o.id = oi.order_id \
-             WHERE {order_date} BETWEEN $1 AND $2 \
+             WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY COALESCE(oi.item_id, 0), oi.name \
          ), returns AS ( \
@@ -373,7 +400,7 @@ pub async fn item_sales(
              FROM refund_items ri \
              JOIN refunds r ON r.id = ri.refund_id \
              JOIN order_items oi ON oi.id = ri.order_item_id \
-             WHERE r.business_date BETWEEN $1 AND $2 \
+             WHERE r.branch_id = $3 AND r.business_date BETWEEN $1 AND $2 \
              GROUP BY COALESCE(oi.item_id, 0), oi.name \
          ) \
          SELECT COALESCE(s.item_id, r.item_id) AS item_id, \
@@ -390,6 +417,7 @@ pub async fn item_sales(
     ))
     .bind(from)
     .bind(to)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -418,10 +446,11 @@ pub struct CategorySalesRow {
 /// sorted by net desc.
 pub async fn category_sales(
     pool: &PgPool,
+    branch_id: i64,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<CategorySalesRow>, AppError> {
-    let order_date = business_date_expr("o.created_at");
+    let order_date = business_date_expr("o.created_at", branch_id);
     let rows: Vec<CategorySalesRow> = sqlx::query_as(&format!(
         "WITH sales AS ( \
              SELECT COALESCE(mc.name, 'Uncategorised') AS category_name, \
@@ -433,7 +462,7 @@ pub async fn category_sales(
              JOIN orders o ON o.id = oi.order_id \
              LEFT JOIN menu_items mi ON mi.id = oi.item_id \
              LEFT JOIN menu_categories mc ON mc.id = mi.category_id \
-             WHERE {order_date} BETWEEN $1 AND $2 \
+             WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY COALESCE(mc.name, 'Uncategorised') \
          ), returns AS ( \
@@ -445,7 +474,7 @@ pub async fn category_sales(
              JOIN order_items oi ON oi.id = ri.order_item_id \
              LEFT JOIN menu_items mi ON mi.id = oi.item_id \
              LEFT JOIN menu_categories mc ON mc.id = mi.category_id \
-             WHERE r.business_date BETWEEN $1 AND $2 \
+             WHERE r.branch_id = $3 AND r.business_date BETWEEN $1 AND $2 \
              GROUP BY COALESCE(mc.name, 'Uncategorised') \
          ) \
          SELECT COALESCE(s.category_name, r.category_name) AS category_name, \
@@ -461,6 +490,7 @@ pub async fn category_sales(
     ))
     .bind(from)
     .bind(to)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -485,10 +515,11 @@ pub struct RangeDayRow {
 /// the period appears, sales or not.
 pub async fn range_days(
     pool: &PgPool,
+    branch_id: i64,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<RangeDayRow>, AppError> {
-    let order_date = business_date_expr("o.created_at");
+    let order_date = business_date_expr("o.created_at", branch_id);
     let rows: Vec<RangeDayRow> = sqlx::query_as(&format!(
         "WITH days AS ( \
              SELECT generate_series($1::date, $2::date, '1 day'::interval)::date AS d \
@@ -496,13 +527,13 @@ pub async fn range_days(
              SELECT {order_date} AS d, COUNT(*)::bigint AS order_count, \
                     COALESCE(SUM(o.total_yen), 0)::bigint AS gross_yen \
              FROM orders o \
-             WHERE {order_date} BETWEEN $1 AND $2 \
+             WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY {order_date} \
          ), refunds AS ( \
              SELECT business_date AS d, \
                     COALESCE(SUM(amount_yen), 0)::bigint AS refunds_yen \
-             FROM refunds WHERE business_date BETWEEN $1 AND $2 \
+             FROM refunds WHERE branch_id = $3 AND business_date BETWEEN $1 AND $2 \
              GROUP BY business_date \
          ) \
          SELECT days.d AS business_date, \
@@ -517,6 +548,7 @@ pub async fn range_days(
     ))
     .bind(from)
     .bind(to)
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)

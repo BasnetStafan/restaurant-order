@@ -6,14 +6,51 @@
 //! (10 dine-in standard, 8 takeout reduced) and its printer
 //! target routes the ticket (kitchen or counter).
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use sqlx::FromRow;
+
+/// An availability window (W5, workbook section 3): the
+/// optional date range, weekday mask and time-of-day range
+/// a category or item carries. Every field None means
+/// "no restriction on that axis"; all None = always
+/// available. The mask's bit 0 is Monday, bit 6 Sunday.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AvailabilityWindow {
+    /// First date (JST) the row is available, when set.
+    pub from: Option<NaiveDate>,
+    /// Last date (JST) the row is available, when set.
+    pub to: Option<NaiveDate>,
+    /// Weekday mask (bit 0 = Monday .. bit 6 = Sunday).
+    pub weekdays: Option<i16>,
+    /// Time of day the window opens, when set.
+    pub start: Option<NaiveTime>,
+    /// Time of day the window closes (exclusive), when set.
+    pub end: Option<NaiveTime>,
+}
+
+impl AvailabilityWindow {
+    /// Whether the window restricts nothing (all fields
+    /// unset): the displays' "has a schedule" test.
+    pub fn is_unrestricted(&self) -> bool {
+        self.from.is_none()
+            && self.to.is_none()
+            && self.weekdays.is_none()
+            && self.start.is_none()
+            && self.end.is_none()
+    }
+}
 
 /// One menu category, in staff display order.
 #[derive(Debug, Clone, FromRow)]
 pub struct MenuCategory {
     /// Surrogate category ID.
     pub id: i64,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
+    /// The parent category (W5 subcategories); None is a
+    /// top-level category. Two levels maximum, enforced in
+    /// the catalog service.
+    pub parent_id: Option<i64>,
     /// Category name as registered (Japanese).
     pub name: String,
     /// Optional English name for the dine-in toggle.
@@ -22,10 +59,33 @@ pub struct MenuCategory {
     pub display_order: i32,
     /// Inactive categories and their items leave the menu.
     pub is_active: bool,
+    /// Availability window start date (W5); None = open.
+    pub available_from: Option<NaiveDate>,
+    /// Availability window end date (W5); None = open.
+    pub available_to: Option<NaiveDate>,
+    /// Availability weekday mask (W5); None = every day.
+    pub available_weekdays: Option<i16>,
+    /// Availability window start time (W5); None = open.
+    pub available_start_time: Option<NaiveTime>,
+    /// Availability window end time (W5); None = open.
+    pub available_end_time: Option<NaiveTime>,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.
     pub updated_at: DateTime<Utc>,
+}
+
+impl MenuCategory {
+    /// This category's availability window (W5).
+    pub fn window(&self) -> AvailabilityWindow {
+        AvailabilityWindow {
+            from: self.available_from,
+            to: self.available_to,
+            weekdays: self.available_weekdays,
+            start: self.available_start_time,
+            end: self.available_end_time,
+        }
+    }
 }
 
 /// One menu item.
@@ -36,6 +96,8 @@ pub struct MenuItem {
     /// The category this item belongs to.
     pub category_id: i64,
     /// Item name as registered (Japanese).
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     pub name: String,
     /// Optional English name for the dine-in toggle.
     pub name_en: Option<String>,
@@ -59,10 +121,59 @@ pub struct MenuItem {
     pub highlight: String,
     /// Sort key within the category; lower shows first.
     pub display_order: i32,
+    /// Availability window start date (W5); None = open.
+    pub available_from: Option<NaiveDate>,
+    /// Availability window end date (W5); None = open.
+    pub available_to: Option<NaiveDate>,
+    /// Availability weekday mask (W5); None = every day.
+    pub available_weekdays: Option<i16>,
+    /// Availability window start time (W5); None = open.
+    pub available_start_time: Option<NaiveTime>,
+    /// Availability window end time (W5); None = open.
+    pub available_end_time: Option<NaiveTime>,
+    /// Units on hand (W6); None = untracked, and an
+    /// untracked item never blocks and never decrements.
+    pub stock_quantity: Option<i64>,
+    /// Low-stock warning level (W6); None = no warning.
+    /// Staff-only: customers never see counts.
+    pub low_stock_threshold: Option<i64>,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.
     pub updated_at: DateTime<Utc>,
+}
+
+impl MenuItem {
+    /// Whether the item presents as sold out (W6): the
+    /// manual flag, or a tracked stock that has reached
+    /// zero. ONE display rule — every surface that badges
+    /// the flag badges an empty stock identically
+    /// (workbook STOCK section 2).
+    pub fn effectively_sold_out(&self) -> bool {
+        self.is_sold_out || self.stock_quantity == Some(0)
+    }
+
+    /// Whether a tracked item sits at or below its
+    /// low-stock threshold (W6): the staff list highlight
+    /// and the dashboard alert's test. Zero counts (an
+    /// empty shelf is low by definition here).
+    pub fn is_low_stock(&self) -> bool {
+        match (self.stock_quantity, self.low_stock_threshold) {
+            (Some(stock), Some(threshold)) => stock <= threshold,
+            _ => false,
+        }
+    }
+
+    /// This item's availability window (W5).
+    pub fn window(&self) -> AvailabilityWindow {
+        AvailabilityWindow {
+            from: self.available_from,
+            to: self.available_to,
+            weekdays: self.available_weekdays,
+            start: self.available_start_time,
+            end: self.available_end_time,
+        }
+    }
 }
 
 /// One row of the staff item list: the item's list fields plus
@@ -75,6 +186,14 @@ pub struct MenuItemListRow {
     pub category_id: i64,
     /// The category's registered name.
     pub category_name: String,
+    /// Parent category's name when the owning category is
+    /// a subcategory (W5); the list composes the two.
+    pub category_parent_name: Option<String>,
+    /// Whether the item carries any availability window
+    /// field (W5): the list's Scheduled marker.
+    pub has_window: bool,
+    /// The branch this row belongs to (W1).
+    pub branch_id: i64,
     /// Item name as registered (Japanese).
     pub name: String,
     /// Optional English name for the dine-in toggle.
@@ -91,4 +210,20 @@ pub struct MenuItemListRow {
     pub is_active: bool,
     /// Sort key within the category; lower shows first.
     pub display_order: i32,
+    /// Units on hand (W6); None = untracked.
+    pub stock_quantity: Option<i64>,
+    /// Low-stock warning level (W6); None = no warning.
+    pub low_stock_threshold: Option<i64>,
+}
+
+impl MenuItemListRow {
+    /// True when the item is tracked, has a threshold,
+    /// and sits at or below it (W6): the list's Low
+    /// badge and nothing customer-facing.
+    pub fn is_low_stock(&self) -> bool {
+        match (self.stock_quantity, self.low_stock_threshold) {
+            (Some(stock), Some(threshold)) => stock <= threshold,
+            _ => false,
+        }
+    }
 }

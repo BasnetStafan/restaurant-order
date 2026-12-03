@@ -9,12 +9,14 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::options::{OptionGroup, OptionGroupWithValues, OptionValue};
 
-const GROUP_COLUMNS: &str = "id, name, name_en, created_at, updated_at";
+const GROUP_COLUMNS: &str = "id, name, name_en, selection_kind, min_select, max_select, \
+    created_at, updated_at";
 const VALUE_COLUMNS: &str = "id, group_id, name, name_en, price_delta_yen, \
     display_order, is_active, created_at, updated_at";
 /// GROUP_COLUMNS qualified for the attachment joins (both
 /// tables carry created_at there).
-const GROUP_COLUMNS_G: &str = "g.id, g.name, g.name_en, g.created_at, g.updated_at";
+const GROUP_COLUMNS_G: &str = "g.id, g.name, g.name_en, g.selection_kind, g.min_select, \
+    g.max_select, g.created_at, g.updated_at";
 
 /// Every group attached to one item, each with its
 /// values, in attachment display order. `active_values_only`
@@ -25,8 +27,8 @@ pub async fn list_for_item(
     item_id: i64,
     active_values_only: bool,
 ) -> Result<Vec<OptionGroupWithValues>, AppError> {
-    let groups = sqlx::query_as::<_, OptionGroup>(&format!(
-        "SELECT {GROUP_COLUMNS_G} FROM option_groups g \
+    let rows = sqlx::query_as::<_, AttachedGroupRow>(&format!(
+        "SELECT {GROUP_COLUMNS_G}, a.is_required FROM option_groups g \
          JOIN item_option_attachments a ON a.group_id = g.id \
          WHERE a.item_id = $1 ORDER BY a.display_order, g.id"
     ))
@@ -34,11 +36,26 @@ pub async fn list_for_item(
     .fetch_all(pool)
     .await?;
     let mut result = Vec::new();
-    for group in groups {
-        let values = list_values(pool, group.id, active_values_only).await?;
-        result.push(OptionGroupWithValues { group, values });
+    for row in rows {
+        let values = list_values(pool, row.group.id, active_values_only).await?;
+        result.push(OptionGroupWithValues {
+            group: row.group,
+            values,
+            is_required: row.is_required,
+        });
     }
     Ok(result)
+}
+
+/// One attached group row: the group plus its attachment's
+/// required flag (W5).
+#[derive(sqlx::FromRow)]
+struct AttachedGroupRow {
+    /// The attached registry group.
+    #[sqlx(flatten)]
+    group: OptionGroup,
+    /// Whether a pick is required on this item.
+    is_required: bool,
 }
 
 /// The IDs of items that carry at least one attached
@@ -83,17 +100,35 @@ pub async fn insert_group(
     pool: &PgPool,
     name: &str,
     name_en: Option<&str>,
+    rules: &GroupRules,
     updated_by: i64,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO option_groups (name, name_en, updated_by) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO option_groups (name, name_en, selection_kind, min_select, max_select, \
+         updated_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(name)
     .bind(name_en)
+    .bind(rules.selection_kind)
+    .bind(rules.min_select)
+    .bind(rules.max_select)
     .bind(updated_by)
     .fetch_one(pool)
     .await?;
     Ok(id)
+}
+
+/// A group's selection rules (W5): the kind plus the
+/// optional min/max pick counts (multi groups only; a
+/// single group stores NULL limits — the service
+/// normalises before it reaches here).
+pub struct GroupRules {
+    /// "single" or "multi".
+    pub selection_kind: &'static str,
+    /// Minimum picks for a multi group; None = default.
+    pub min_select: Option<i32>,
+    /// Maximum picks for a multi group; None = unbounded.
+    pub max_select: Option<i32>,
 }
 
 /// Updates one registry group's names.
@@ -102,13 +137,15 @@ pub async fn update_group(
     id: i64,
     name: &str,
     name_en: Option<&str>,
+    rules: &GroupRules,
     updated_by: i64,
     expected: Option<DateTime<Utc>>,
 ) -> Result<u64, AppError> {
     // The form-ticket guard (docs/LOCKING_INVENTORY.md):
     // with `expected`, the stamp rides the WHERE.
     let rows = sqlx::query(
-        "UPDATE option_groups SET name = $1, name_en = $2, updated_by = $3 \
+        "UPDATE option_groups SET name = $1, name_en = $2, updated_by = $3, \
+         selection_kind = $6, min_select = $7, max_select = $8 \
          WHERE id = $4 AND ($5::timestamptz IS NULL OR updated_at = $5)",
     )
     .bind(name)
@@ -116,6 +153,9 @@ pub async fn update_group(
     .bind(updated_by)
     .bind(id)
     .bind(expected)
+    .bind(rules.selection_kind)
+    .bind(rules.min_select)
+    .bind(rules.max_select)
     .execute(pool)
     .await?
     .rows_affected();
@@ -251,7 +291,8 @@ pub async fn cart_reference_count(pool: &PgPool, value_id: i64) -> Result<i64, A
 // ---------------------------------------------------------------------
 // Attachments.
 
-/// One attachment row: the group plus its per-item order.
+/// One attachment row: the group plus its per-item order
+/// and required flag.
 #[derive(sqlx::FromRow)]
 struct AttachmentRow {
     /// The attached registry group.
@@ -259,16 +300,18 @@ struct AttachmentRow {
     group: OptionGroup,
     /// The group's order on this item.
     display_order: i32,
+    /// Whether a pick is required on this item (W5).
+    is_required: bool,
 }
 
 /// The groups attached to one item as (group, display
-/// order) pairs, in display order.
+/// order, required) triples, in display order.
 pub async fn list_attachments(
     pool: &PgPool,
     item_id: i64,
-) -> Result<Vec<(OptionGroup, i32)>, AppError> {
+) -> Result<Vec<(OptionGroup, i32, bool)>, AppError> {
     let rows = sqlx::query_as::<_, AttachmentRow>(&format!(
-        "SELECT {GROUP_COLUMNS_G}, a.display_order FROM option_groups g \
+        "SELECT {GROUP_COLUMNS_G}, a.display_order, a.is_required FROM option_groups g \
          JOIN item_option_attachments a ON a.group_id = g.id \
          WHERE a.item_id = $1 ORDER BY a.display_order, g.id"
     ))
@@ -277,7 +320,7 @@ pub async fn list_attachments(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|row| (row.group, row.display_order))
+        .map(|row| (row.group, row.display_order, row.is_required))
         .collect())
 }
 
@@ -287,14 +330,35 @@ pub async fn insert_attachment(
     item_id: i64,
     group_id: i64,
     display_order: i32,
+    is_required: bool,
 ) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO item_option_attachments (item_id, group_id, display_order) \
-         VALUES ($1, $2, $3)",
+        "INSERT INTO item_option_attachments (item_id, group_id, display_order, is_required) \
+         VALUES ($1, $2, $3, $4)",
     )
     .bind(item_id)
     .bind(group_id)
     .bind(display_order)
+    .bind(is_required)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Sets one attachment's required flag (W5).
+pub async fn update_attachment_required(
+    pool: &PgPool,
+    item_id: i64,
+    group_id: i64,
+    is_required: bool,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE item_option_attachments SET is_required = $1 \
+         WHERE item_id = $2 AND group_id = $3",
+    )
+    .bind(is_required)
+    .bind(item_id)
+    .bind(group_id)
     .execute(pool)
     .await?;
     Ok(())

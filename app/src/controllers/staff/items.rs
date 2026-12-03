@@ -39,6 +39,12 @@ pub struct ListQuery {
     /// not a select — it filters server-side like the
     /// category does.
     pub q: Option<String>,
+    /// Stock filter (W6): low | out | tracked |
+    /// untracked; absent shows everything.
+    pub stock: Option<String>,
+    /// A stock-adjustment refusal to banner (W6),
+    /// carried by the adjustment redirect.
+    pub error: Option<String>,
 }
 
 /// Query of the edit page: the saved flag after a PRG save.
@@ -49,6 +55,9 @@ pub struct SavedQuery {
     /// Present as "?stale=1" after a refused stale save
     /// (the form-ticket guard): the page explains.
     pub stale: Option<String>,
+    /// A stock-adjustment refusal (W6) from the edit
+    /// page's own stock form, via the redirect.
+    pub stock_error: Option<String>,
 }
 
 /// The form-ticket scope for one item's edit form
@@ -85,12 +94,21 @@ fn options(values: Vec<(String, String)>, current: &str) -> Vec<SelectOption> {
 
 /// Category select options with `current_id` marked; the
 /// blank option (filter's "all") is the caller's to add.
+/// A subcategory reads "Parent \u{203a} Child" (W5), so the
+/// hierarchy is visible in every category picker.
 fn category_options(categories: &[MenuCategory], current_id: &str) -> Vec<SelectOption> {
+    let by_id: std::collections::HashMap<i64, &MenuCategory> = categories
+        .iter()
+        .map(|category| (category.id, category))
+        .collect();
     categories
         .iter()
         .map(|category| SelectOption {
             value: category.id.to_string(),
-            label: category.name.clone(),
+            label: match category.parent_id.and_then(|pid| by_id.get(&pid)) {
+                Some(parent) => format!("{} \u{203a} {}", parent.name, category.name),
+                None => category.name.clone(),
+            },
             selected: category.id.to_string() == current_id,
         })
         .collect()
@@ -109,13 +127,21 @@ fn form_template(
     image_error: Option<String>,
     form_ticket: String,
     stale_message: Option<String>,
+    branch_id: i64,
+    branches: Vec<crate::models::branch::BranchOption>,
+    text: crate::staff_text::StaffText,
 ) -> ItemEditTemplate {
+    let window = crate::views::staff::WindowFormView::new(&form_values.window, &text);
     ItemEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "items",
+        branch_id,
+        branches,
         heading: heading.to_string(),
         action,
         saved,
@@ -160,6 +186,11 @@ fn form_template(
         image_error,
         form_ticket,
         stale_message,
+        window,
+        stock_threshold_value: form_values.stock_threshold_value,
+        initial_stock_value: form_values.initial_stock_value,
+        stock_current_text: form_values.stock_current_text,
+        stock_error: form_values.stock_error,
     }
 }
 
@@ -194,6 +225,17 @@ struct FormValues {
     item_id: Option<i64>,
     /// Attached image path, when the item has one.
     image_path: Option<String>,
+    /// Availability window form values (W5).
+    window: crate::views::staff::WindowData,
+    /// Low-stock threshold field value (W6), as typed.
+    stock_threshold_value: String,
+    /// Initial-stock field value (W6, create form).
+    initial_stock_value: String,
+    /// The current stock state on the edit page (W6):
+    /// the count, or "Not tracked"; None on create.
+    stock_current_text: Option<String>,
+    /// A stock-adjustment refusal (W6, edit page).
+    stock_error: Option<String>,
 }
 
 impl From<&ItemForm> for FormValues {
@@ -213,22 +255,69 @@ impl From<&ItemForm> for FormValues {
             is_active: form.is_active.is_some(),
             item_id: None,
             image_path: None,
+            stock_threshold_value: form.low_stock_threshold.clone(),
+            initial_stock_value: form.initial_stock.clone(),
+            stock_current_text: None,
+            stock_error: None,
+            window: crate::views::staff::WindowData {
+                from: form.available_from.clone(),
+                to: form.available_to.clone(),
+                start: form.available_start_time.clone(),
+                end: form.available_end_time.clone(),
+                weekdays: [
+                    form.avail_wd_0.is_some(),
+                    form.avail_wd_1.is_some(),
+                    form.avail_wd_2.is_some(),
+                    form.avail_wd_3.is_some(),
+                    form.avail_wd_4.is_some(),
+                    form.avail_wd_5.is_some(),
+                    form.avail_wd_6.is_some(),
+                ],
+            },
         }
     }
 }
 
 /// Loads the category list every item screen needs.
-async fn load_categories(pool: &PgPool) -> Result<Vec<MenuCategory>, AppError> {
-    menu_repository::list_categories(pool).await
+async fn load_categories(pool: &PgPool, branch_id: i64) -> Result<Vec<MenuCategory>, AppError> {
+    menu_repository::list_categories(pool, branch_id).await
 }
 
 /// The item list under the category filter.
+/// The surface's gate (W2): these screens require the
+/// menu management permission, read fresh from the account row
+/// on every request — no grant: no page, no save. The
+/// account screens' pattern (RP-02).
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_MENU,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "Menu management is not permitted",
+            "Your staff account does not hold the menu management permission, \
+             which these screens require. It can be granted by an account \
+             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 pub async fn list(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<ListQuery>,
 ) -> Response {
-    let categories = match load_categories(&pool).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let categories = match load_categories(&pool, branch_id).await {
         Ok(categories) => categories,
         Err(e) => return super::server_error("item screen category load failed", &e),
     };
@@ -239,18 +328,43 @@ pub async fn list(
         .as_deref()
         .map(str::trim)
         .filter(|term| !term.is_empty());
+    // The stock filter (W6) narrows by tracking state,
+    // server-side like the category and the search.
+    let stock_filter = match query.stock.as_deref() {
+        Some("low") => Some(menu_repository::StockFilter::Low),
+        Some("out") => Some(menu_repository::StockFilter::Out),
+        Some("tracked") => Some(menu_repository::StockFilter::Tracked),
+        Some("untracked") => Some(menu_repository::StockFilter::Untracked),
+        _ => None,
+    };
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match menu_repository::count_items_filtered(&pool, query.category, search).await {
+    let total = match menu_repository::count_items_filtered(
+        &pool,
+        branch_id,
+        query.category,
+        search,
+        stock_filter,
+    )
+    .await
+    {
         Ok(total) => total,
         Err(e) => return super::server_error("item count failed", &e),
     };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
-    let items =
-        match menu_repository::list_items_paged(&pool, query.category, search, limit, offset).await
-        {
-            Ok(items) => items,
-            Err(e) => return super::server_error("item list load failed", &e),
-        };
+    let items = match menu_repository::list_items_paged(
+        &pool,
+        branch_id,
+        query.category,
+        search,
+        stock_filter,
+        limit,
+        offset,
+    )
+    .await
+    {
+        Ok(items) => items,
+        Err(e) => return super::server_error("item list load failed", &e),
+    };
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         let mut href = "/admin/items?".to_string();
         if let Some(category) = query.category {
@@ -258,6 +372,9 @@ pub async fn list(
         }
         if let Some(term) = search {
             href.push_str(&format!("q={}&", super::urlencoding_component(term)));
+        }
+        if let Some(stock) = query.stock.as_deref().filter(|value| !value.is_empty()) {
+            href.push_str(&format!("stock={stock}&"));
         }
         href.push_str(&format!("page={page}"));
         href
@@ -281,30 +398,67 @@ pub async fn list(
         .collect();
     let rows = items
         .into_iter()
-        .map(|item| ItemRow {
-            id: item.id,
-            category_color: category_colors.get(&item.category_id).copied().unwrap_or(0),
-            category_name: item.category_name,
-            name: item.name,
-            price_text: format!("{}{}", CONFIG.yen_symbol, item.price_yen),
-            tax_rate: item.tax_rate,
-            printer_target: item.printer_target,
-            sold_out: item.is_sold_out,
-            status_label: if item.is_active { "Active" } else { "Inactive" }.to_string(),
-            state_class: if item.is_active {
-                "status-public"
-            } else {
-                "status-archived"
-            },
+        .map(|item| {
+            // Read the stock state before the row's
+            // fields move out of the item (W6).
+            let stock_tracked = item.stock_quantity.is_some();
+            let stock_text = item
+                .stock_quantity
+                .map(|quantity| quantity.to_string())
+                .unwrap_or_default();
+            let stock_low = item.is_low_stock();
+            let stock_out = item.stock_quantity == Some(0);
+            ItemRow {
+                id: item.id,
+                category_color: category_colors.get(&item.category_id).copied().unwrap_or(0),
+                category_name: match &item.category_parent_name {
+                    Some(parent) => format!("{parent} \u{203a} {}", item.category_name),
+                    None => item.category_name,
+                },
+                name: item.name,
+                price_text: format!("{}{}", CONFIG.yen_symbol, item.price_yen),
+                tax_rate: item.tax_rate,
+                printer_target: item.printer_target,
+                sold_out: item.is_sold_out,
+                status_label: if item.is_active { "Active" } else { "Inactive" }.to_string(),
+                state_class: if item.is_active {
+                    "status-public"
+                } else {
+                    "status-archived"
+                },
+                scheduled: item.has_window,
+                stock_tracked,
+                stock_text,
+                stock_low,
+                stock_out,
+            }
         })
         .collect();
+    let text = crate::session::staff_text(&session).await;
+    let low_label = text.menu_stock_badge_low.to_string();
     render(ItemListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "items",
+        branch_id,
+        branches,
         category_options: filter_options,
+        stock_filter_options: options(
+            vec![
+                (String::new(), "All stock".to_string()),
+                ("low".to_string(), "Low stock".to_string()),
+                ("out".to_string(), "Out of stock".to_string()),
+                ("tracked".to_string(), "Tracked".to_string()),
+                ("untracked".to_string(), "Untracked".to_string()),
+            ],
+            query.stock.as_deref().unwrap_or_default(),
+        ),
+        error: query.error.clone(),
+        low_label,
         search_value: search.unwrap_or_default().to_string(),
         rows,
         pager,
@@ -313,8 +467,16 @@ pub async fn list(
 
 /// The blank create form. New items start active and on sale,
 /// at the standard tax rate, routed to the kitchen.
-pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentStaff) -> Response {
-    let categories = match load_categories(&pool).await {
+pub async fn new_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let categories = match load_categories(&pool, branch_id).await {
         Ok(categories) => categories,
         Err(e) => return super::server_error("item screen category load failed", &e),
     };
@@ -336,6 +498,11 @@ pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentSt
         is_active: true,
         item_id: None,
         image_path: None,
+        window: crate::views::staff::WindowData::default(),
+        stock_threshold_value: String::new(),
+        initial_stock_value: String::new(),
+        stock_current_text: None,
+        stock_error: None,
     };
     render(form_template(
         &staff,
@@ -348,16 +515,24 @@ pub async fn new_page(State(pool): State<PgPool>, CurrentStaff(staff): CurrentSt
         None,
         String::new(),
         None,
+        branch_id,
+        branches,
+        crate::session::staff_text(&session).await,
     ))
 }
 
 /// Creates one item, then lands on its edit page.
 pub async fn create(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Form(form): Form<ItemForm>,
 ) -> Response {
-    match catalog_admin::create_item(&pool, &form, staff.id).await {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match catalog_admin::create_item(&pool, branch_id, &form, staff.id).await {
         Ok(id) => {
             super::audit(
                 &pool,
@@ -371,7 +546,7 @@ pub async fn create(
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
-            let categories = match load_categories(&pool).await {
+            let categories = match load_categories(&pool, branch_id).await {
                 Ok(categories) => categories,
                 Err(e) => return super::server_error("item screen category load failed", &e),
             };
@@ -386,6 +561,9 @@ pub async fn create(
                 None,
                 String::new(),
                 None,
+                branch_id,
+                branches,
+                crate::session::staff_text(&session).await,
             ))
         }
         Err(e) => super::server_error("item create failed", &e),
@@ -400,6 +578,9 @@ pub async fn edit_page(
     Path(id): Path<i64>,
     Query(query): Query<SavedQuery>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     let stale_message = query
         .stale
         .is_some()
@@ -412,6 +593,7 @@ pub async fn edit_page(
         query.saved.is_some(),
         stale_message,
         None,
+        query.stock_error.clone(),
     )
     .await
 }
@@ -419,6 +601,7 @@ pub async fn edit_page(
 /// Renders the edit form for one item; shared by the edit
 /// page itself and the image handlers, which re-render it
 /// with an upload refusal in place of a redirect.
+#[allow(clippy::too_many_arguments)]
 async fn render_edit(
     pool: &PgPool,
     staff: &StaffIdentity,
@@ -427,14 +610,17 @@ async fn render_edit(
     saved: bool,
     stale_message: Option<String>,
     image_error: Option<String>,
+    stock_error: Option<String>,
 ) -> Response {
-    let categories = match load_categories(pool).await {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let categories = match load_categories(pool, branch_id).await {
         Ok(categories) => categories,
         Err(e) => return super::server_error("item screen category load failed", &e),
     };
     let item = match menu_repository::find_item(pool, id).await {
-        Ok(Some(item)) => item,
-        Ok(None) => return super::not_found(),
+        // An item of another branch reads as absent (W1).
+        Ok(Some(item)) if item.branch_id == branch_id => item,
+        Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("item load failed", &e),
     };
     // A fresh form ticket for every render of the edit
@@ -442,6 +628,7 @@ async fn render_edit(
     let form_ticket =
         form_ticket_service::issue(session, &item_scope(id), item.updated_at.timestamp_micros())
             .await;
+    let window = crate::views::staff::WindowData::from_window(&item.window());
     let values = FormValues {
         category_id: item.category_id.to_string(),
         image_path: item.image_path,
@@ -457,6 +644,17 @@ async fn render_edit(
         is_sold_out: item.is_sold_out,
         is_active: item.is_active,
         item_id: Some(id),
+        window,
+        stock_threshold_value: item
+            .low_stock_threshold
+            .map(|threshold| threshold.to_string())
+            .unwrap_or_default(),
+        initial_stock_value: String::new(),
+        stock_current_text: Some(match item.stock_quantity {
+            Some(quantity) => quantity.to_string(),
+            None => "Not tracked".to_string(),
+        }),
+        stock_error,
     };
     render(form_template(
         staff,
@@ -469,6 +667,9 @@ async fn render_edit(
         image_error,
         form_ticket,
         stale_message,
+        branch_id,
+        branches,
+        crate::session::staff_text(session).await,
     ))
 }
 
@@ -484,9 +685,13 @@ pub async fn upload_image(
     Path(id): Path<i64>,
     mut multipart: Multipart,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let item = match menu_repository::find_item(&pool, id).await {
-        Ok(Some(item)) => item,
-        Ok(None) => return super::not_found(),
+        Ok(Some(item)) if item.branch_id == branch_id => item,
+        Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("image upload load failed", &e),
     };
     let mut upload: Option<(Option<String>, Vec<u8>)> = None;
@@ -517,13 +722,20 @@ pub async fn upload_image(
             false,
             None,
             Some(IMAGE_FILE_REQUIRED_MESSAGE.to_string()),
+            None,
         )
         .await;
     };
     match image_upload::store_image(original_name.as_deref(), &bytes).await {
         Ok(stored) => {
-            if let Err(e) =
-                menu_repository::update_item_image(&pool, id, Some(&stored.path), staff.id).await
+            if let Err(e) = menu_repository::update_item_image(
+                &pool,
+                branch_id,
+                id,
+                Some(&stored.path),
+                staff.id,
+            )
+            .await
             {
                 image_upload::delete_stored_image(&stored.path);
                 return super::server_error("image attach failed", &e);
@@ -543,7 +755,17 @@ pub async fn upload_image(
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(UploadError::Refused(message)) => {
-            render_edit(&pool, &staff, &session, id, false, None, Some(message)).await
+            render_edit(
+                &pool,
+                &staff,
+                &session,
+                id,
+                false,
+                None,
+                Some(message),
+                None,
+            )
+            .await
         }
         Err(UploadError::Internal) => {
             render_edit(
@@ -554,6 +776,7 @@ pub async fn upload_image(
                 false,
                 None,
                 Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
+                None,
             )
             .await
         }
@@ -564,15 +787,20 @@ pub async fn upload_image(
 /// the stored file and its derivatives.
 pub async fn remove_image(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let item = match menu_repository::find_item(&pool, id).await {
-        Ok(Some(item)) => item,
-        Ok(None) => return super::not_found(),
+        Ok(Some(item)) if item.branch_id == branch_id => item,
+        Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("image remove load failed", &e),
     };
-    if let Err(e) = menu_repository::update_item_image(&pool, id, None, staff.id).await {
+    if let Err(e) = menu_repository::update_item_image(&pool, branch_id, id, None, staff.id).await {
         return super::server_error("image remove failed", &e);
     }
     if let Some(old) = item.image_path.as_deref() {
@@ -598,6 +826,9 @@ pub async fn update(
     Path(id): Path<i64>,
     Form(form): Form<ItemForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
     // Spend the form ticket before anything else
     // (docs/LOCKING_INVENTORY.md): a submit without a
     // valid ticket was not rendered from the current
@@ -607,7 +838,8 @@ pub async fn update(
     else {
         return stale_redirect(id);
     };
-    match catalog_admin::update_item(&pool, id, &form, staff.id, Some(expected)).await {
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match catalog_admin::update_item(&pool, branch_id, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -621,7 +853,7 @@ pub async fn update(
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
         Err(AppError::Validation(errors)) => {
-            let categories = match load_categories(&pool).await {
+            let categories = match load_categories(&pool, branch_id).await {
                 Ok(categories) => categories,
                 Err(e) => return super::server_error("item screen category load failed", &e),
             };
@@ -630,6 +862,10 @@ pub async fn update(
             if let Ok(Some(item)) = menu_repository::find_item(&pool, id).await {
                 values.item_id = Some(id);
                 values.image_path = item.image_path.clone();
+                values.stock_current_text = Some(match item.stock_quantity {
+                    Some(quantity) => quantity.to_string(),
+                    None => "Not tracked".to_string(),
+                });
                 // The spent ticket is gone; the
                 // re-rendered form carries a fresh one
                 // minted from the record's current stamp.
@@ -651,6 +887,9 @@ pub async fn update(
                 None,
                 form_ticket,
                 None,
+                branch_id,
+                branches,
+                crate::session::staff_text(&session).await,
             ))
         }
         Err(AppError::Conflict(_)) => stale_redirect(id),
@@ -664,17 +903,24 @@ pub async fn update(
 /// back-office list rule).
 pub async fn toggle_sold_out(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<SoldOutForm>,
 ) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let item = match menu_repository::find_item(&pool, id).await {
-        Ok(Some(item)) => item,
-        Ok(None) => return super::not_found(),
+        Ok(Some(item)) if item.branch_id == branch_id => item,
+        Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("sold-out toggle load failed", &e),
     };
     let sold_out = form.sold_out == "true";
-    if let Err(e) = menu_repository::set_item_sold_out(&pool, id, sold_out, staff.id).await {
+    if let Err(e) =
+        menu_repository::set_item_sold_out(&pool, branch_id, id, sold_out, staff.id).await
+    {
         return super::server_error("sold-out toggle failed", &e);
     }
     super::audit(
@@ -687,4 +933,121 @@ pub async fn toggle_sold_out(
     )
     .await;
     Redirect::to(&format!("/admin/items?category={}", item.category_id)).into_response()
+}
+
+/// The stock adjustment form (W6), posted by the items
+/// list row and by the editor's stock section.
+#[derive(Deserialize)]
+pub struct StockAdjustForm {
+    /// set | add | subtract | waste | stop.
+    pub action: String,
+    /// The set level, or the units to add or remove;
+    /// blank reads as 0 (Stop ignores it).
+    #[serde(default)]
+    pub quantity: String,
+    /// The required reason: it lands in the stock
+    /// ledger's note and the audit detail.
+    #[serde(default)]
+    pub reason: String,
+    /// "edit" when the editor's stock form posted: the
+    /// redirect returns there instead of the list.
+    #[serde(default)]
+    pub from: String,
+}
+
+/// POST /admin/items/{id}/stock — one manual stock
+/// adjustment (W6, workbook STOCK section 5): the menu
+/// gate, the session branch, the ledger movement and
+/// the audit row in one service call. A refusal rides
+/// the redirect back as a banner, the orders-board
+/// pattern, so a failed adjustment is never a dead end.
+pub async fn adjust_stock(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<StockAdjustForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let from_edit = form.from == "edit";
+    let fail = |message: &str| -> Response {
+        let encoded = super::urlencoding_component(message);
+        if from_edit {
+            Redirect::to(&format!("/admin/items/{id}/edit?stock_error={encoded}")).into_response()
+        } else {
+            Redirect::to(&format!("/admin/items?error={encoded}")).into_response()
+        }
+    };
+    let action = match form.action.as_str() {
+        "set" => crate::services::stock_admin::StockAction::Set,
+        "add" => crate::services::stock_admin::StockAction::Add,
+        "subtract" => crate::services::stock_admin::StockAction::Subtract,
+        "waste" => crate::services::stock_admin::StockAction::Waste,
+        "stop" => crate::services::stock_admin::StockAction::Stop,
+        _ => return fail("Choose a stock action."),
+    };
+    let quantity = match form.quantity.trim() {
+        "" => 0,
+        raw => match raw.parse::<i64>() {
+            Ok(value) => value,
+            Err(_) => return fail("Quantity must be a whole number."),
+        },
+    };
+    match crate::services::stock_admin::adjust_stock(
+        &pool,
+        branch_id,
+        id,
+        staff.id,
+        action,
+        quantity,
+        &form.reason,
+    )
+    .await
+    {
+        Ok(adjustment) => {
+            let reason = form.reason.trim();
+            let detail = match action {
+                crate::services::stock_admin::StockAction::Set => format!(
+                    "set stock to {} — {reason}",
+                    adjustment.new_level.unwrap_or_default()
+                ),
+                crate::services::stock_admin::StockAction::Add => format!(
+                    "added {quantity} (stock now {}) — {reason}",
+                    adjustment.new_level.unwrap_or_default()
+                ),
+                crate::services::stock_admin::StockAction::Subtract => format!(
+                    "removed {quantity} (stock now {}) — {reason}",
+                    adjustment.new_level.unwrap_or_default()
+                ),
+                crate::services::stock_admin::StockAction::Waste => format!(
+                    "wasted {quantity} (stock now {}) — {reason}",
+                    adjustment.new_level.unwrap_or_default()
+                ),
+                crate::services::stock_admin::StockAction::Stop => format!(
+                    "stopped tracking (was {}) — {reason}",
+                    adjustment.previous_level.unwrap_or_default()
+                ),
+            };
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "menu_item.stock_adjust",
+                Some("menu_item"),
+                Some(id),
+                Some(&detail),
+            )
+            .await;
+            if from_edit {
+                Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
+            } else {
+                Redirect::to("/admin/items").into_response()
+            }
+        }
+        Err(AppError::Conflict(message)) => fail(&message),
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("stock adjustment failed", &e),
+    }
 }

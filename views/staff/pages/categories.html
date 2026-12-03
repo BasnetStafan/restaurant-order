@@ -17,7 +17,7 @@
   <tbody>
     {% for row in rows %}
     <tr>
-      <td><span class="cat-swatch" aria-hidden="true"></span><a href="/admin/categories/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td><span class="cat-swatch" aria-hidden="true"></span>{% if row.depth == 1 %}<span class="cat-child-mark" aria-hidden="true">\u{203a}</span> {% endif %}<a href="/admin/categories/{{ row.id }}/edit">{{ row.name }}</a>{% if row.scheduled %} <span class="admin-badge menu-scheduled-badge">{{ text.menu_scheduled_badge }}</span>{% endif %}</td>
       <td>{{ row.name_en }}</td>
       <td class="num">{{ row.display_order }}</td>
       <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>

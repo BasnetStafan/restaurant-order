@@ -63,6 +63,9 @@ pub struct TakeoutItemTemplate {
     pub price_text: String,
     /// Sold-out flag: hides the order form.
     pub sold_out: bool,
+    /// Outside the availability window (W5): hides the
+    /// order form behind the not-available badge.
+    pub unavailable: bool,
     /// Option groups with radio values.
     pub groups: Vec<crate::views::customer::dinein::OptionGroupView>,
     /// A refusal message from a failed add.

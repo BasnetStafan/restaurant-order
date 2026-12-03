@@ -1,0 +1,26 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ text.menu_import_title }}{% endblock %}
+{% block content %}
+<p class="admin-back"><a href="/admin/items/bulk">← Back to bulk operations</a></p>
+<h1 class="admin-h1">{{ text.menu_import_title }}</h1>
+<p class="admin-note">Upload a CSV file in the export format (UTF-8 or Shift_JIS). The file is validated first and nothing is written until you confirm on the preview page; a file with any error applies nothing.</p>
+{% if let Some(message) = message %}
+<p class="form-error">{{ message }}</p>
+{% endif %}
+<form method="post" action="/admin/items/import" enctype="multipart/form-data" class="admin-form" data-csrf-header>
+  <section class="admin-form-section">
+    <label>{{ text.menu_import_kind }}
+      <select name="kind">
+        <option value="items">{{ text.menu_import_kind_items }}</option>
+        <option value="categories">{{ text.menu_import_kind_categories }}</option>
+      </select>
+    </label>
+    <label>{{ text.menu_import_file }}
+      <input type="file" name="file" accept=".csv,text/csv">
+    </label>
+  </section>
+  <div class="admin-form-actions">
+    <button type="submit" class="primary-button">{{ text.menu_import_upload_button }}</button>
+  </div>
+</form>
+{% endblock %}

@@ -3,8 +3,6 @@
 //! order history. Japanese by default; the session toggle
 //! switches the UI text and item names to English.
 
-use std::collections::HashMap;
-
 use axum::Form;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -131,6 +129,7 @@ pub fn menu_card(
     en: bool,
     t: &UiText,
     option_item_ids: &[i64],
+    unavailable: bool,
 ) -> MenuListItem {
     MenuListItem {
         id: item.id,
@@ -143,7 +142,8 @@ pub fn menu_card(
         },
         description: display_description(&item.description, &item.description_en, en).to_string(),
         price_text: display_price(item.price_yen),
-        sold_out: item.is_sold_out,
+        sold_out: item.effectively_sold_out(),
+        unavailable,
         image_src: match &item.image_path {
             Some(path) => image_paths::thumb_path(path),
             None => "/assets/images/no-image.svg".to_string(),
@@ -205,6 +205,93 @@ async fn add_answer(
     body.into_response()
 }
 
+/// Builds the item pages' option-group views (W5
+/// selection rules), shared by the dine-in and takeout
+/// fronts: single groups render radios (with a pre-checked
+/// first value when required, or a "None" radio when
+/// optional), multi groups render checkboxes bounded by
+/// the group's limits with a hint line. A refused add's
+/// echo keeps the customer's picks on every kind.
+pub fn option_group_views(
+    groups: Vec<crate::models::options::OptionGroupWithValues>,
+    en: bool,
+    echo: Option<&super::ItemEcho>,
+) -> Vec<OptionGroupView> {
+    let t = texts(en);
+    groups
+        .into_iter()
+        .filter(|g| !g.values.is_empty())
+        .map(|group| {
+            let (min, max) = group.group.effective_bounds(group.is_required);
+            let multi = group.group.is_multi();
+            let chosen_here: Vec<i64> = group
+                .values
+                .iter()
+                .map(|v| v.id)
+                .filter(|id| echo.is_some_and(|e| e.chosen.contains(id)))
+                .collect();
+            OptionGroupView {
+                id: group.group.id,
+                name: display_name(&group.group.name, &group.group.name_en, en).to_string(),
+                multi,
+                required: group.is_required,
+                marker: if group.is_required {
+                    t.option_required.to_string()
+                } else {
+                    t.option_optional.to_string()
+                },
+                hint: if multi {
+                    crate::customer_text::option_bounds_hint(en, min, max)
+                } else {
+                    String::new()
+                },
+                none_checked: !multi && !group.is_required && chosen_here.is_empty(),
+                values: group
+                    .values
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, value)| OptionValueView {
+                        id: value.id,
+                        name: display_name(&value.name, &value.name_en, en).to_string(),
+                        delta_text: if value.price_delta_yen > 0 {
+                            format!("+{}", display_price(value.price_delta_yen))
+                        } else if value.price_delta_yen < 0 {
+                            format!("\u{2212}{}", display_price(-value.price_delta_yen))
+                        } else {
+                            String::new()
+                        },
+                        checked: if multi {
+                            chosen_here.contains(&value.id)
+                        } else if chosen_here.is_empty() {
+                            group.is_required && idx == 0
+                        } else {
+                            chosen_here.contains(&value.id)
+                        },
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// Whether an item is outside its availability window at
+/// JST now (W5), resolved against its category and parent
+/// category from the already-loaded category list.
+pub fn item_unavailable(
+    item: &crate::models::menu::MenuItem,
+    categories: &[crate::models::menu::MenuCategory],
+    now: chrono::DateTime<chrono::FixedOffset>,
+) -> bool {
+    let Some(category) = categories.iter().find(|c| c.id == item.category_id) else {
+        return false;
+    };
+    let parent = category
+        .parent_id
+        .and_then(|pid| categories.iter().find(|c| c.id == pid));
+    menu_repository::availability_at(item, category, parent, now)
+        == menu_repository::Availability::OutOfWindow
+}
+
 /// The menu page: active categories and items in order,
 /// sold-out items shown but not orderable.
 pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
@@ -212,11 +299,12 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
-    let categories = match menu_repository::list_categories(&pool).await {
-        Ok(categories) => categories,
-        Err(e) => return server_error("menu category load failed", &e, en),
-    };
-    let items = match menu_repository::list_active_items(&pool).await {
+    let categories =
+        match menu_repository::list_categories(&pool, ctx.table_session.branch_id).await {
+            Ok(categories) => categories,
+            Err(e) => return server_error("menu category load failed", &e, en),
+        };
+    let items = match menu_repository::list_active_items(&pool, ctx.table_session.branch_id).await {
         Ok(items) => items,
         Err(e) => return server_error("menu item load failed", &e, en),
     };
@@ -231,18 +319,62 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         Err(e) => return server_error("menu option index load failed", &e, en),
     };
 
+    // Hierarchy (W5): top-level sections carry their own
+    // items first, then one subsection per subcategory.
+    // A subcategory whose parent is inactive never
+    // appears: the parent's state hides the subtree.
+    let now = crate::models::jst::jst_now();
     let mut groups: Vec<MenuGroup> = Vec::new();
-    for category in categories.iter().filter(|c| c.is_active) {
+    for category in categories
+        .iter()
+        .filter(|c| c.is_active && c.parent_id.is_none())
+    {
         let group_items: Vec<MenuListItem> = items
             .iter()
             .filter(|i| i.category_id == category.id)
-            .map(|item| menu_card(item, en, &t, &option_item_ids))
+            .map(|item| {
+                menu_card(
+                    item,
+                    en,
+                    &t,
+                    &option_item_ids,
+                    item_unavailable(item, &categories, now),
+                )
+            })
             .collect();
-        if !group_items.is_empty() {
+        let mut subgroups: Vec<MenuGroup> = Vec::new();
+        for child in categories
+            .iter()
+            .filter(|c| c.is_active && c.parent_id == Some(category.id))
+        {
+            let child_items: Vec<MenuListItem> = items
+                .iter()
+                .filter(|i| i.category_id == child.id)
+                .map(|item| {
+                    menu_card(
+                        item,
+                        en,
+                        &t,
+                        &option_item_ids,
+                        item_unavailable(item, &categories, now),
+                    )
+                })
+                .collect();
+            if !child_items.is_empty() {
+                subgroups.push(MenuGroup {
+                    id: child.id,
+                    name: display_name(&child.name, &child.name_en, en).to_string(),
+                    items: child_items,
+                    subgroups: Vec::new(),
+                });
+            }
+        }
+        if !group_items.is_empty() || !subgroups.is_empty() {
             groups.push(MenuGroup {
                 id: category.id,
                 name: display_name(&category.name, &category.name_en, en).to_string(),
                 items: group_items,
+                subgroups,
             });
         }
     }
@@ -295,7 +427,9 @@ async fn render_item(
     echo: Option<super::ItemEcho>,
 ) -> Response {
     let item = match menu_repository::find_item(pool, item_id).await {
-        Ok(Some(item)) if item.is_active => item,
+        // An item of another branch is not on this
+        // table's menu (W1).
+        Ok(Some(item)) if item.is_active && item.branch_id == ctx.table_session.branch_id => item,
         Ok(_) => {
             return error_response_chrome(
                 pool,
@@ -316,50 +450,34 @@ async fn render_item(
         Err(e) => return server_error("cart load failed", &e, en),
     };
     let (cart_count, cart_total) = cart_totals(&lines);
-    let option_groups = groups
-        .into_iter()
-        .filter(|g| !g.values.is_empty())
-        .map(|group| OptionGroupView {
-            id: group.group.id,
-            name: display_name(&group.group.name, &group.group.name_en, en).to_string(),
-            values: group
-                .values
-                .iter()
-                .enumerate()
-                .map(|(idx, value)| OptionValueView {
-                    id: value.id,
-                    name: display_name(&value.name, &value.name_en, en).to_string(),
-                    delta_text: if value.price_delta_yen > 0 {
-                        format!("+{}", display_price(value.price_delta_yen))
-                    } else if value.price_delta_yen < 0 {
-                        format!("−{}", display_price(-value.price_delta_yen))
-                    } else {
-                        String::new()
-                    },
-                    checked: {
-                        // The echo of a refused add keeps
-                        // the customer's choice (U8); a
-                        // group the echo does not cover
-                        // falls back to its first value.
-                        let chosen_here: Vec<i64> = group
-                            .values
-                            .iter()
-                            .map(|v| v.id)
-                            .filter(|id| echo.as_ref().is_some_and(|e| e.chosen.contains(id)))
-                            .collect();
-                        if chosen_here.is_empty() {
-                            idx == 0
-                        } else {
-                            chosen_here.contains(&value.id)
-                        }
-                    },
-                })
-                .collect(),
-        })
-        .collect();
-    let category_name = match menu_repository::find_category(pool, item.category_id).await {
-        Ok(Some(category)) => display_name(&category.name, &category.name_en, en).to_string(),
-        _ => String::new(),
+    let option_groups = option_group_views(groups, en, echo.as_ref());
+    let category = menu_repository::find_category(pool, item.category_id)
+        .await
+        .ok()
+        .flatten();
+    let category_name = match &category {
+        Some(category) => display_name(&category.name, &category.name_en, en).to_string(),
+        None => String::new(),
+    };
+    // W5: an out-of-window item page shows the badge and
+    // no form, exactly like sold out.
+    let unavailable = match &category {
+        Some(category) => {
+            let parent = match category.parent_id {
+                Some(parent_id) => menu_repository::find_category(pool, parent_id)
+                    .await
+                    .ok()
+                    .flatten(),
+                None => None,
+            };
+            menu_repository::availability_at(
+                &item,
+                category,
+                parent.as_ref(),
+                crate::models::jst::jst_now(),
+            ) == menu_repository::Availability::OutOfWindow
+        }
+        None => false,
     };
     let call_active = staff_call_repository::has_open_call(pool, ctx.table_session.id)
         .await
@@ -380,7 +498,8 @@ async fn render_item(
         name: display_name(&item.name, &item.name_en, en).to_string(),
         description: display_description(&item.description, &item.description_en, en).to_string(),
         price_text: display_price(item.price_yen),
-        sold_out: item.is_sold_out,
+        sold_out: item.effectively_sold_out(),
+        unavailable,
         option_groups,
         quantity_value: echo.as_ref().map(|e| e.quantity).unwrap_or(1),
         note_value: echo.as_ref().map(|e| e.note.clone()).unwrap_or_default(),
@@ -419,8 +538,12 @@ pub async fn add_to_cart(
     session: Session,
     headers: HeaderMap,
     Path(item_id): Path<i64>,
-    Form(form): Form<HashMap<String, String>>,
+    body: axum::body::Bytes,
 ) -> Response {
+    // Pair-preserving parse (W5): multi-select option
+    // groups repeat the opt_<group_id> field, which a
+    // HashMap form would collapse.
+    let form = crate::form_pairs::FormPairs::parse(&body);
     let Some(ctx) = require_context(&pool, &session).await else {
         return no_context_response(&pool, &session).await;
     };
@@ -433,12 +556,8 @@ pub async fn add_to_cart(
         None => 1,
         Some(v) => v.parse().unwrap_or(0),
     };
-    let chosen: Vec<i64> = form
-        .iter()
-        .filter(|(key, _)| key.starts_with("opt_"))
-        .filter_map(|(_, value)| value.parse().ok())
-        .collect();
-    let note = form.get("note").map(String::as_str);
+    let chosen: Vec<i64> = form.option_value_ids();
+    let note = form.get("note");
     // The echo a refused add hands back to the page (U8).
     let echo = super::ItemEcho {
         quantity,

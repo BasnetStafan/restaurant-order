@@ -39,6 +39,20 @@ pub struct ItemRow {
     pub status_label: String,
     /// Badge modifier (the EC state classes).
     pub state_class: &'static str,
+    /// Whether the item carries an availability window
+    /// (W5): the list shows the Scheduled marker.
+    pub scheduled: bool,
+    /// Whether stock tracking is on for this item (W6).
+    pub stock_tracked: bool,
+    /// The stock count as text (W6); empty when
+    /// untracked (the template shows a dash).
+    pub stock_text: String,
+    /// At or below the low-stock threshold (W6): the
+    /// row shows the Low badge.
+    pub stock_low: bool,
+    /// Tracked and at zero (W6): the row shows the
+    /// sold-out badge beside the count.
+    pub stock_out: bool,
 }
 
 /// The item list page, with its category filter.
@@ -47,16 +61,36 @@ pub struct ItemRow {
 pub struct ItemListTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Filter options: "All categories" plus every category.
     pub category_options: Vec<SelectOption>,
+    /// Stock filter options (W6): All / Low / Out /
+    /// Tracked / Untracked.
+    pub stock_filter_options: Vec<SelectOption>,
+    /// A stock-adjustment refusal to banner (W6), from
+    /// the redirect query; None on a plain visit.
+    pub error: Option<String>,
+    /// The low-stock badge label (W6), resolved for the
+    /// staff locale.
+    pub low_label: String,
     /// The name search text to echo into the filter input
     /// (F-10); empty when not searching.
     pub search_value: String,
@@ -74,14 +108,25 @@ pub struct ItemListTemplate {
 pub struct ItemEditTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Page heading: "New Item" or "Edit Item".
     pub heading: String,
     /// Form POST target.
@@ -131,4 +176,19 @@ pub struct ItemEditTemplate {
     /// The stale-save explanation, when the edit page
     /// was reached from a refused stale save.
     pub stale_message: Option<String>,
+    /// The availability window section (W5).
+    pub window: super::WindowFormView,
+    /// Low-stock threshold field value (W6), as typed.
+    pub stock_threshold_value: String,
+    /// Initial-stock field value (W6, create form), as
+    /// typed.
+    pub initial_stock_value: String,
+    /// The current stock state on the edit page (W6):
+    /// "12" or "Not tracked"; None on the create form,
+    /// where the stock section shows the initial-stock
+    /// field instead.
+    pub stock_current_text: Option<String>,
+    /// A stock-adjustment refusal from the editor's
+    /// stock form (W6), via the redirect query.
+    pub stock_error: Option<String>,
 }

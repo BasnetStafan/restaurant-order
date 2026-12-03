@@ -30,10 +30,52 @@
       <span class="admin-field-help">Categories appear in ascending order on the menu.</span>
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    {% if has_children %}
+    <p class="admin-field-help">{{ text.menu_parent_category }}: this category has subcategories, so it stays top-level.</p>
+    {% else %}
+    <label>{{ text.menu_parent_category }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <select name="parent_id">
+        <option value="">{{ text.menu_no_parent }}</option>
+        {% for option in parent_options %}
+        <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+        {% endfor %}
+      </select>
+      {% for e in errors %}{% if e.field == "parent_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    {% endif %}
     <label class="admin-check">
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> Active (shown on the menu)
     </label>
   </section>
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">{{ text.menu_availability_heading }}</h2>
+    <p class="admin-field-help">{{ text.menu_avail_hint }}</p>
+    <label>{{ text.menu_avail_from }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="date" name="available_from" value="{{ window.from }}">
+      {% for e in errors %}{% if e.field == "available_from" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.menu_avail_to }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="date" name="available_to" value="{{ window.to }}">
+      {% for e in errors %}{% if e.field == "available_to" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <fieldset class="option-group">
+      <legend>{{ text.menu_avail_weekdays }}</legend>
+      {% for day in window.weekdays %}
+      <label class="admin-check">
+        <input type="checkbox" name="{{ day.field }}" value="1"{% if day.checked %} checked{% endif %}> {{ day.label }}
+      </label>
+      {% endfor %}
+    </fieldset>
+    <label>{{ text.menu_avail_start }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="time" name="available_start_time" value="{{ window.start }}">
+      {% for e in errors %}{% if e.field == "available_start_time" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.menu_avail_end }} <span class="badge-optional">{{ text.menu_optional }}</span>
+      <input type="time" name="available_end_time" value="{{ window.end }}">
+      {% for e in errors %}{% if e.field == "available_end_time" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+  </section>
+
   <div class="admin-form-actions">
     <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
     <button type="submit" class="primary-button">Save</button>

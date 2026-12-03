@@ -2,7 +2,14 @@
 //! helpers that render stored UTC timestamps as JST
 //! dates for display.
 
-use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, Timelike, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveTime, TimeDelta, Timelike, Utc};
+
+/// The current instant in Japan Standard Time: the "now"
+/// every JST-relative rule (availability windows, business
+/// dates) is evaluated against.
+pub fn jst_now() -> DateTime<FixedOffset> {
+    Utc::now().with_timezone(&jst())
+}
 
 /// Returns today's calendar date in Japan: the base every
 /// delivery window is computed from.
