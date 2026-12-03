@@ -134,6 +134,9 @@
     </select>
       </span>
   </label>
+  <label>Search
+    <input type="search" name="q" value="{{ q_value }}" placeholder="Pickup no., phone, order #">
+  </label>
   <button type="submit" class="secondary-button">Filter</button>
 </form>
 
@@ -152,7 +155,7 @@
       <td>{{ row.time_text }}</td>
       <td>{{ row.kind_label }}</td>
       <td>{{ row.place_label }}</td>
-      <td><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span>{% if let Some(label) = row.entered_by_label %}<br><span class="admin-badge agent">{{ label }}</span>{% endif %}</td>
+      <td><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span>{% if row.urgent %}<br><span class="admin-badge status-urgent">Urgent</span>{% endif %}{% if let Some(prep) = row.prep_text %}<br><span class="admin-badge">Prep {{ prep }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<br><span class="admin-badge agent">{{ label }}</span>{% endif %}</td>
       <td class="num">{{ row.total_text }}</td>
       <td>{% if let Some(label) = row.payment_label %}<span class="admin-badge {{ row.payment_class }}">{{ label }}</span>{% else %}-{% endif %}</td>
       <td>
@@ -179,6 +182,9 @@
           <button type="submit" class="primary-button">{{ label }}</button>
         </form>
         {% else %}-{% endif %}
+        <form method="post" action="/admin/orders/{{ row.id }}/priority" class="admin-inline-form"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+          {% if row.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button">Clear urgent</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button">Mark urgent</button>{% endif %}
+        </form>
       </td>
       <td>
         {% if row.can_cancel %}

@@ -1,0 +1,68 @@
+//! Template struct for the service view (W7): the floor
+//! staff's focused page — takeout orders ready for
+//! pickup, dine-in orders to serve, what was just
+//! served, and the open staff calls.
+
+use askama::Template;
+
+/// One order row of the service view.
+#[derive(Debug, Clone)]
+pub struct ServiceRow {
+    /// Order ID.
+    pub id: i64,
+    /// Table label or pickup number.
+    pub place_label: String,
+    /// Customer name (takeout), when recorded.
+    pub customer_name: Option<String>,
+    /// The order's lines as one summary ("2x Ramen, 1x Gyoza").
+    pub items_text: String,
+    /// How long the order has waited in its current
+    /// state, in the staff language.
+    pub age_text: String,
+    /// The staff urgency flag.
+    pub urgent: bool,
+    /// Payment label (takeout): prepaid / pay at pickup.
+    pub payment_label: Option<String>,
+    /// A pay-at-pickup order: the hand-over collects the
+    /// money, so the form carries method + tendered.
+    pub needs_pickup_payment: bool,
+    /// The proven preparation time, when the history
+    /// yields one.
+    pub prep_text: Option<String>,
+    /// When the order was placed / served, as JST text.
+    pub time_text: String,
+}
+
+/// The service view page (admin chrome; nav "service").
+#[derive(Template)]
+#[template(path = "staff/pages/service.html")]
+pub struct ServiceTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings (W3 catalogue).
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Layout: the register link's gate.
+    pub can_counter_entry: bool,
+    /// Layout: the settings links' gate.
+    pub can_settings: bool,
+    /// Layout: which gated sections show (W2).
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key for the layout's active state.
+    pub nav: &'static str,
+    /// The working branch (layout switcher).
+    pub branch_id: i64,
+    /// The active branches (layout switcher).
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// A refusal carried over a redirect, when any.
+    pub page_error: Option<String>,
+    /// Takeout orders ready for pickup, oldest first.
+    pub pickups: Vec<ServiceRow>,
+    /// Dine-in orders cooking — service marks them served.
+    pub to_serve: Vec<ServiceRow>,
+    /// The latest dine-in orders served today (max 10).
+    pub just_served: Vec<ServiceRow>,
+    /// Unresolved staff calls of the working branch.
+    pub open_calls: Vec<super::orders::OpenCallView>,
+}

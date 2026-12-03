@@ -39,6 +39,11 @@ pub struct StaffOrderRowView {
     /// Failed print jobs attached to this order (Session 3):
     /// shown as a warning badge with a reprint button.
     pub failed_jobs: Vec<i64>,
+    /// The order carries the staff urgency flag (W7).
+    pub urgent: bool,
+    /// The preparation time the status history proves
+    /// (W7), e.g. "12 min"; None while unproven.
+    pub prep_text: Option<String>,
     /// Whether advancing this order collects a pay-at-
     /// pickup payment (design section 5.4): the advance
     /// form then asks for the method and tendered amount.
@@ -52,14 +57,25 @@ pub struct StaffOrderRowView {
 pub struct StaffOrdersTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The resolved staff strings (W3): the shared layout
+    /// renders its chrome from the catalogue.
+    pub text: crate::staff_text::StaffText,
     /// The signed-in staff member's display name (layout).
     pub staff_name: String,
     /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
     pub can_counter_entry: bool,
     /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
     pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2; see NavAccess).
+    pub nav_access: super::NavAccess,
     /// Sidebar section key for the layout's active nav state.
     pub nav: &'static str,
+    /// The working branch (W1): the layout switcher's
+    /// current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the layout switcher
+    /// renders only when this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
     /// Kind filter options ("", dine_in, takeout).
     pub kind_options: Vec<SelectOption>,
     /// Status filter options.
@@ -72,6 +88,8 @@ pub struct StaffOrdersTemplate {
     pub status_value: String,
     /// The current table filter value (form echo).
     pub table_value: String,
+    /// The active free-text search (W7).
+    pub q_value: String,
     /// The filtered rows, newest first.
     pub rows: Vec<StaffOrderRowView>,
     /// A page-level error (e.g. an illegal transition).

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="{{ text.locale }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ text.kds_title }} | RESTAURANT ORDER {{ text.shell_brand_suffix }}</title>
+<link rel="icon" href="/assets/images/favicon.svg">
+<link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
+<script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
+</head>
+<body class="admin-body kds-body">
+<header class="kds-topbar">
+  <h1 class="kds-heading">{{ text.kds_title }}</h1>
+  <span class="kds-branch">{{ branch_name }}</span>
+  <span class="kds-staff">{{ staff_name }}</span>
+  <a class="kds-back" href="/admin">{{ text.kds_back }}</a>
+</header>
+{% if let Some(error) = page_error %}<p class="admin-error" role="alert">{{ error }}</p>{% endif %}
+<main class="kds-board" data-board-refresh="10">
+  <section class="kds-column" aria-label="{{ text.kds_placed }}">
+    <h2 class="kds-column-title">{{ text.kds_placed }} <span class="kds-count">{{ placed.len() }}</span></h2>
+    {% if placed.is_empty() %}<p class="kds-empty">{{ text.kds_empty }}</p>{% endif %}
+    {% for card in placed %}
+    <article class="kds-card{% if card.urgent %} kds-card-urgent{% endif %}">
+      <header class="kds-card-head">
+        <span class="kds-kind">{{ card.kind_label }}</span>
+        <strong class="kds-place">{{ card.place_label }}</strong>
+        {% if card.urgent %}<span class="kds-urgent-badge">{{ text.kds_urgent }}</span>{% endif %}
+        <span class="kds-age {{ card.age_class }}">{{ card.age_text }}</span>
+      </header>
+      {% if let Some(name) = card.customer_name %}<p class="kds-customer">{{ name }}</p>{% endif %}
+      <ul class="kds-lines">
+        {% for line in card.lines %}
+        <li><span class="kds-qty">{{ line.quantity }}×</span> <span class="kds-line-name">{{ line.name }}</span>
+          {% for opt in line.options %}<span class="kds-opt">{{ opt }}</span>{% endfor %}
+          {% if let Some(note) = line.note %}<span class="kds-note">{{ note }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="kds-actions">
+        {% if let Some(action) = card.action %}
+        <form method="post" action="/admin/orders/{{ card.id }}/advance" class="admin-inline-form">
+          <input type="hidden" name="to" value="{{ action.to }}">
+          <input type="hidden" name="ret" value="kitchen">
+          <button type="submit" class="primary-button kds-btn">{{ action.label }}</button>
+        </form>
+        {% endif %}
+        {% if card.with_service %}<span class="kds-chip">{{ text.kds_with_service }}</span>{% endif %}
+        {% if card.ready_chip %}<span class="kds-chip">{{ text.kds_ready_for_pickup }}</span>{% endif %}
+        <form method="post" action="/admin/orders/{{ card.id }}/priority" class="admin-inline-form">
+          <input type="hidden" name="ret" value="kitchen">
+          {% if card.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button kds-btn">{{ text.kds_clear_urgent }}</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button kds-btn">{{ text.kds_make_urgent }}</button>{% endif %}
+        </form>
+      </div>
+      {% if card.can_cancel %}
+      <details class="kds-reject">
+        <summary>{{ text.kds_reject }}</summary>
+        <form method="post" action="/admin/orders/{{ card.id }}/cancel">
+          <input type="hidden" name="ret" value="kitchen">
+          <label>{{ text.kds_reject_reason }} <input type="text" name="reason" required></label>
+          <button type="submit" class="secondary-button danger kds-btn">{{ text.kds_cancel_order }}</button>
+        </form>
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+  <section class="kds-column" aria-label="{{ text.kds_cooking }}">
+    <h2 class="kds-column-title">{{ text.kds_cooking }} <span class="kds-count">{{ cooking.len() }}</span></h2>
+    {% if cooking.is_empty() %}<p class="kds-empty">{{ text.kds_empty }}</p>{% endif %}
+    {% for card in cooking %}
+    <article class="kds-card{% if card.urgent %} kds-card-urgent{% endif %}">
+      <header class="kds-card-head">
+        <span class="kds-kind">{{ card.kind_label }}</span>
+        <strong class="kds-place">{{ card.place_label }}</strong>
+        {% if card.urgent %}<span class="kds-urgent-badge">{{ text.kds_urgent }}</span>{% endif %}
+        <span class="kds-age {{ card.age_class }}">{{ card.age_text }}</span>
+      </header>
+      {% if let Some(name) = card.customer_name %}<p class="kds-customer">{{ name }}</p>{% endif %}
+      <ul class="kds-lines">
+        {% for line in card.lines %}
+        <li><span class="kds-qty">{{ line.quantity }}×</span> <span class="kds-line-name">{{ line.name }}</span>
+          {% for opt in line.options %}<span class="kds-opt">{{ opt }}</span>{% endfor %}
+          {% if let Some(note) = line.note %}<span class="kds-note">{{ note }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="kds-actions">
+        {% if let Some(action) = card.action %}
+        <form method="post" action="/admin/orders/{{ card.id }}/advance" class="admin-inline-form">
+          <input type="hidden" name="to" value="{{ action.to }}">
+          <input type="hidden" name="ret" value="kitchen">
+          <button type="submit" class="primary-button kds-btn">{{ action.label }}</button>
+        </form>
+        {% endif %}
+        {% if card.with_service %}<span class="kds-chip">{{ text.kds_with_service }}</span>{% endif %}
+        {% if card.ready_chip %}<span class="kds-chip">{{ text.kds_ready_for_pickup }}</span>{% endif %}
+        <form method="post" action="/admin/orders/{{ card.id }}/priority" class="admin-inline-form">
+          <input type="hidden" name="ret" value="kitchen">
+          {% if card.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button kds-btn">{{ text.kds_clear_urgent }}</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button kds-btn">{{ text.kds_make_urgent }}</button>{% endif %}
+        </form>
+      </div>
+      {% if card.can_cancel %}
+      <details class="kds-reject">
+        <summary>{{ text.kds_reject }}</summary>
+        <form method="post" action="/admin/orders/{{ card.id }}/cancel">
+          <input type="hidden" name="ret" value="kitchen">
+          <label>{{ text.kds_reject_reason }} <input type="text" name="reason" required></label>
+          <button type="submit" class="secondary-button danger kds-btn">{{ text.kds_cancel_order }}</button>
+        </form>
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+  <section class="kds-column" aria-label="{{ text.kds_ready }}">
+    <h2 class="kds-column-title">{{ text.kds_ready }} <span class="kds-count">{{ ready.len() }}</span></h2>
+    {% if ready.is_empty() %}<p class="kds-empty">{{ text.kds_empty }}</p>{% endif %}
+    {% for card in ready %}
+    <article class="kds-card{% if card.urgent %} kds-card-urgent{% endif %}">
+      <header class="kds-card-head">
+        <span class="kds-kind">{{ card.kind_label }}</span>
+        <strong class="kds-place">{{ card.place_label }}</strong>
+        {% if card.urgent %}<span class="kds-urgent-badge">{{ text.kds_urgent }}</span>{% endif %}
+        <span class="kds-age {{ card.age_class }}">{{ card.age_text }}</span>
+      </header>
+      {% if let Some(name) = card.customer_name %}<p class="kds-customer">{{ name }}</p>{% endif %}
+      <ul class="kds-lines">
+        {% for line in card.lines %}
+        <li><span class="kds-qty">{{ line.quantity }}×</span> <span class="kds-line-name">{{ line.name }}</span>
+          {% for opt in line.options %}<span class="kds-opt">{{ opt }}</span>{% endfor %}
+          {% if let Some(note) = line.note %}<span class="kds-note">{{ note }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if let Some(prep) = card.prep_text %}<p class="kds-prep">{{ text.kds_prep }}: {{ prep }}</p>{% endif %}
+      <div class="kds-actions">
+        {% if card.ready_chip %}<span class="kds-chip">{{ text.kds_ready_for_pickup }}</span>{% endif %}
+        <form method="post" action="/admin/orders/{{ card.id }}/priority" class="admin-inline-form">
+          <input type="hidden" name="ret" value="kitchen">
+          {% if card.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button kds-btn">{{ text.kds_clear_urgent }}</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button kds-btn">{{ text.kds_make_urgent }}</button>{% endif %}
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+</main>
+</body>
+</html>

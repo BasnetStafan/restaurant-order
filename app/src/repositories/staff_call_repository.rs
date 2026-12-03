@@ -51,18 +51,32 @@ pub async fn has_open_call(pool: &PgPool, table_session_id: i64) -> Result<bool,
 }
 
 /// Every open call, oldest first (the floor screen's list).
-pub async fn list_open(pool: &PgPool) -> Result<Vec<OpenCall>, AppError> {
+pub async fn list_open(pool: &PgPool, branch_id: i64) -> Result<Vec<OpenCall>, AppError> {
     let calls = sqlx::query_as::<_, OpenCall>(
         "SELECT c.id, c.table_session_id, dt.label AS table_label, c.created_at \
          FROM staff_calls c \
          JOIN table_sessions ts ON ts.id = c.table_session_id \
          JOIN dining_tables dt ON dt.id = ts.table_id \
-         WHERE c.resolved_at IS NULL \
+         WHERE c.resolved_at IS NULL AND ts.branch_id = $1 \
          ORDER BY c.created_at, c.id",
     )
+    .bind(branch_id)
     .fetch_all(pool)
     .await?;
     Ok(calls)
+}
+
+/// The branch one open call belongs to, through its
+/// session (W1): the resolve handler's branch guard.
+pub async fn branch_of_call(pool: &PgPool, id: i64) -> Result<Option<i64>, AppError> {
+    let branch = sqlx::query_scalar::<_, i64>(
+        "SELECT ts.branch_id FROM staff_calls c \
+         JOIN table_sessions ts ON ts.id = c.table_session_id WHERE c.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(branch)
 }
 
 /// Resolves one call (the staff member is on their way).

@@ -1,0 +1,93 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ text.svc_title }} | RESTAURANT ORDER {{ text.shell_brand_suffix }}{% endblock %}
+{% block content %}
+<h1 class="admin-h1">{{ text.svc_title }}</h1>
+{% if let Some(error) = page_error %}<p class="admin-error" role="alert">{{ error }}</p>{% endif %}
+
+{% if !open_calls.is_empty() %}
+<section class="admin-panel">
+  <h2 class="admin-h2">{{ text.svc_open_calls }}</h2>
+  <ul class="admin-call-list">
+    {% for call in open_calls %}
+    <li>
+      <span>{{ call.table_label }} — {{ call.time_text }}</span>
+      <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form">
+        <input type="hidden" name="ret" value="service">
+        <button type="submit" class="secondary-button">{{ text.svc_resolve }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="admin-panel">
+  <h2 class="admin-h2">{{ text.svc_ready_for_pickup }}</h2>
+  {% if pickups.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
+    <thead><tr><th>{{ text.kds_takeout }}</th><th>{{ text.svc_prep }}</th><th>{{ text.svc_pay_at_pickup }}</th><th></th></tr></thead>
+    <tbody>
+      {% for row in pickups %}
+      <tr>
+        <td><strong>{{ row.place_label }}</strong>{% if let Some(name) = row.customer_name %} {{ name }}{% endif %}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}<br>{{ row.items_text }}<br>{{ row.age_text }}</td>
+        <td>{% if let Some(prep) = row.prep_text %}{{ prep }}{% else %}-{% endif %}</td>
+        <td>{% if let Some(label) = row.payment_label %}{{ label }}{% else %}-{% endif %}</td>
+        <td>
+          <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form">
+            <input type="hidden" name="to" value="picked_up">
+            <input type="hidden" name="ret" value="service">
+            {% if row.needs_pickup_payment %}
+            <select name="method" aria-label="{{ text.svc_pay_at_pickup }}">
+              <option value="cash">{{ text.svc_method_cash }}</option>
+              <option value="card_external">{{ text.svc_method_card }}</option>
+            </select>
+            <input type="number" name="tendered_yen" min="0" placeholder="{{ text.svc_tendered }}" aria-label="{{ text.svc_tendered }}">
+            {% endif %}
+            <button type="submit" class="primary-button">{{ text.svc_mark_picked_up }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+<section class="admin-panel">
+  <h2 class="admin-h2">{{ text.svc_to_serve }}</h2>
+  {% if to_serve.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
+    <thead><tr><th>{{ text.kds_dine_in }}</th><th></th></tr></thead>
+    <tbody>
+      {% for row in to_serve %}
+      <tr>
+        <td><strong>{{ row.place_label }}</strong>{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}<br>{{ row.items_text }}<br>{{ row.age_text }}</td>
+        <td>
+          <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form">
+            <input type="hidden" name="to" value="served">
+            <input type="hidden" name="ret" value="service">
+            <button type="submit" class="primary-button">{{ text.svc_mark_served }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+<section class="admin-panel">
+  <h2 class="admin-h2">{{ text.svc_just_served }}</h2>
+  {% if just_served.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
+  <ul class="admin-served-list">
+    {% for row in just_served %}
+    <li><strong>{{ row.place_label }}</strong> — {{ row.items_text }} ({{ row.time_text }}){% if let Some(prep) = row.prep_text %} — {{ text.svc_prep }} {{ prep }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

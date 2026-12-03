@@ -1,0 +1,87 @@
+//! Template structs for the kitchen display (W7): the
+//! full-screen board the kitchen works from — placed,
+//! cooking and ready columns of large cards, kitchen
+//! lines only.
+
+use askama::Template;
+
+/// One kitchen line on a card: the snapshot name, the
+/// quantity, the chosen options and the line note.
+#[derive(Debug, Clone)]
+pub struct KdsLine {
+    /// Snapshot item name.
+    pub name: String,
+    /// How many.
+    pub quantity: i32,
+    /// "Group: Value" option snapshots.
+    pub options: Vec<String>,
+    /// The line's free-text note, when given.
+    pub note: Option<String>,
+}
+
+/// The card's one advance action, when the kitchen owns
+/// the order's next transition.
+#[derive(Debug, Clone)]
+pub struct KdsAction {
+    /// The status the advance posts.
+    pub to: String,
+    /// The button label (catalogue-resolved).
+    pub label: String,
+}
+
+/// One order on the kitchen display.
+#[derive(Debug, Clone)]
+pub struct KdsCard {
+    /// Order ID.
+    pub id: i64,
+    /// Kind badge (catalogue: dine-in / takeout).
+    pub kind_label: String,
+    /// Table label or pickup number.
+    pub place_label: String,
+    /// Customer name (takeout), when recorded.
+    pub customer_name: Option<String>,
+    /// The staff urgency flag.
+    pub urgent: bool,
+    /// Age since placement, in the staff language.
+    pub age_text: String,
+    /// Age escalation class: "", "age-warn", "age-late".
+    pub age_class: &'static str,
+    /// The order's kitchen-target lines only.
+    pub lines: Vec<KdsLine>,
+    /// The kitchen's advance action, when it has one.
+    pub action: Option<KdsAction>,
+    /// Dine-in cooking: serving is the service area's
+    /// move, so the card shows the hand-off chip instead
+    /// of a button.
+    pub with_service: bool,
+    /// Takeout ready: waiting for the service hand-over.
+    pub ready_chip: bool,
+    /// The proven preparation time (ready cards).
+    pub prep_text: Option<String>,
+    /// The order is in a cancellable status.
+    pub can_cancel: bool,
+}
+
+/// The kitchen display page. It stands alone (no staff
+/// sidebar): a kitchen screen shows the board, the whole
+/// board, and nothing but the board.
+#[derive(Template)]
+#[template(path = "staff/pages/kitchen.html")]
+pub struct KitchenTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings (W3 catalogue).
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name.
+    pub staff_name: String,
+    /// The working branch's display name.
+    pub branch_name: String,
+    /// A refusal carried over a redirect, when any.
+    pub page_error: Option<String>,
+    /// Placed column, urgent first then oldest first.
+    pub placed: Vec<KdsCard>,
+    /// Cooking column, urgent first then oldest first.
+    pub cooking: Vec<KdsCard>,
+    /// Ready column (takeout), urgent first then oldest.
+    pub ready: Vec<KdsCard>,
+}

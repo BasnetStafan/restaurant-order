@@ -7,6 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use sqlx::PgPool;
+use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::error::AppError;
@@ -35,6 +36,9 @@ pub struct ListQuery {
     /// counts as absent: the form's "All tables").
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub table_session: Option<i64>,
+    /// Free-text search (W7): pickup number substring,
+    /// customer phone suffix, or the exact order ID.
+    pub q: Option<String>,
     /// A page error carried over a redirect.
     pub error: Option<String>,
     /// The list page (1-based; clamped by the pager).
@@ -59,6 +63,9 @@ pub struct AdvanceForm {
     pub f_status: Option<String>,
     /// The board's table filter, carried home (U7).
     pub f_table: Option<String>,
+    /// The originating live screen (W7): "kitchen" or
+    /// "service" returns there instead of the board.
+    pub ret: Option<String>,
 }
 
 /// The cancel form.
@@ -72,6 +79,9 @@ pub struct CancelForm {
     pub f_status: Option<String>,
     /// The board's table filter, carried home (U7).
     pub f_table: Option<String>,
+    /// The originating live screen (W7): "kitchen" or
+    /// "service" returns there instead of the board.
+    pub ret: Option<String>,
 }
 
 /// The board's active filters, posted back by every row
@@ -85,12 +95,28 @@ pub struct BoardReturn {
     pub f_status: Option<String>,
     /// Table session filter value ("" when unset).
     pub f_table: Option<String>,
+    /// The originating live screen (W7): "kitchen" or
+    /// "service" returns there instead of the board.
+    pub ret: Option<String>,
 }
 
 impl BoardReturn {
     /// The board URL carrying these filters (and an error
     /// when given).
     fn url(&self, error: Option<&str>) -> String {
+        // W7: actions taken from a live screen (the KDS,
+        // the service view) return to that screen, not to
+        // the board they were borrowed from.
+        if let Some(home) = match self.ret.as_deref() {
+            Some("kitchen") => Some("/admin/kitchen"),
+            Some("service") => Some("/admin/service"),
+            _ => None,
+        } {
+            return match error {
+                Some(message) => format!("{home}?error={}", urlencoding(message)),
+                None => home.to_string(),
+            };
+        }
         let mut params: Vec<String> = Vec::new();
         if let Some(value) = self.f_kind.as_deref().filter(|v| !v.is_empty()) {
             params.push(format!("kind={}", urlencoding(value)));
@@ -115,13 +141,10 @@ impl BoardReturn {
 /// The next status allowed from `status` for `kind`, with its
 /// button label; None when the order is in a final state.
 fn next_status(kind: &str, status: &str) -> Option<(String, String)> {
-    let next = match (kind, status) {
-        (_, "placed") => Some("cooking"),
-        ("dine_in", "cooking") => Some("served"),
-        ("takeout", "cooking") => Some("ready"),
-        ("takeout", "ready") => Some("picked_up"),
-        _ => None,
-    };
+    // The transition table itself is the ONE machine
+    // definition in models::ordering (W7); this wrapper
+    // only attaches the board's button labels.
+    let next = crate::models::ordering::next_status(kind, status);
     next.map(|status| {
         let label = match status {
             "cooking" => "Start cooking",
@@ -167,22 +190,76 @@ fn options(values: Vec<(&str, &str)>, current: &str) -> Vec<SelectOption> {
         .collect()
 }
 
+/// Refuses an order-scoped handler when the order
+/// belongs to another branch (W1): cross-branch orders
+/// read as absent on the staff surface.
+#[allow(clippy::result_large_err)]
+async fn guard_order(
+    pool: &PgPool,
+    http_session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    id: i64,
+) -> Result<crate::models::ordering::Order, Response> {
+    let (branch_id, _b) = crate::session::branch_context(pool, http_session, staff).await;
+    match order_repository::find(pool, id).await {
+        Ok(Some(order)) if order.branch_id == branch_id => Ok(order),
+        Ok(_) => Err(super::not_found()),
+        Err(e) => Err(super::server_error("order load failed", &e)),
+    }
+}
+
 /// The orders page.
+/// The board's gate (W2): the orders board opens to any
+/// of the orders, service and kitchen permissions — the
+/// floor and the kitchen work from the same list until
+/// W7 gives them their own screens. Read fresh from the
+/// account row on every request; voiding and refunding
+/// keep their own register_admin gate below.
+async fn board_gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_any_permission(
+        pool,
+        staff_id,
+        &[
+            crate::models::staff::PERMISSION_ORDERS,
+            crate::models::staff::PERMISSION_SERVICE,
+            crate::models::staff::PERMISSION_KITCHEN,
+        ],
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            "The orders board is not permitted",
+            "Your staff account does not hold the orders, service or kitchen \
+             permission, one of which the orders board requires. It can be \
+             granted by an account that holds the settings permission \
+             (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
 pub async fn list(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(mut query): Query<ListQuery>,
 ) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // The filter form's "All" options submit empty strings;
     // unset filters must reach the repository as None, not
     // as values that match nothing (NEW-BTN-2).
     query.kind = non_empty_filter(query.kind);
     query.status = non_empty_filter(query.status);
+    query.q = non_empty_filter(query.q);
 
     // The table filter options come from one DISTINCT query
     // (D3): a table with no orders today is not a useful
     // filter, and the full list no longer loads twice.
-    let table_pairs = match order_repository::list_today_table_options(&pool).await {
+    let table_pairs = match order_repository::list_today_table_options(&pool, branch_id).await {
         Ok(pairs) => pairs,
         Err(e) => return super::server_error("orders load failed", &e),
     };
@@ -205,9 +282,11 @@ pub async fn list(
     let per_page = crate::config::CONFIG.staff_per_page;
     let total = match order_repository::count_today(
         &pool,
+        branch_id,
         query.kind.as_deref(),
         query.status.as_deref(),
         query.table_session,
+        query.q.as_deref(),
     )
     .await
     {
@@ -217,11 +296,13 @@ pub async fn list(
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
     let rows = match order_repository::list_today_paged(
         &pool,
+        branch_id,
         query.kind.as_deref(),
         query.status.as_deref(),
         query.table_session,
         limit,
         offset,
+        query.q.as_deref(),
     )
     .await
     {
@@ -239,6 +320,13 @@ pub async fn list(
         }
         Err(e) => return super::server_error("failed print jobs load failed", &e),
     }
+    // W7: the page's status histories in one set query —
+    // the rows show the preparation durations they prove.
+    let events_by_order =
+        match order_repository::list_status_events_for_orders(&pool, &order_ids).await {
+            Ok(map) => map,
+            Err(e) => return super::server_error("order history load failed", &e),
+        };
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         orders_href(&query, page)
     });
@@ -282,13 +370,25 @@ pub async fn list(
                 _ => "",
             },
             failed_jobs,
+            urgent: row.priority == "urgent",
+            prep_text: events_by_order
+                .get(&row.id)
+                .map(|events| crate::models::ordering::prep_durations(events))
+                .and_then(|d| d.prep_secs)
+                .map(|secs| {
+                    if secs < 60 {
+                        "<1 min".to_string()
+                    } else {
+                        format!("{} min", secs / 60)
+                    }
+                }),
             needs_pickup_payment: row.kind == "takeout"
                 && row.payment_method.as_deref() == Some("pickup")
                 && row.status == "ready",
         });
     }
 
-    let failed_print_jobs = match print_job_repository::list_failed(&pool, 20).await {
+    let failed_print_jobs = match print_job_repository::list_failed(&pool, branch_id, 20).await {
         Ok(jobs) => jobs
             .into_iter()
             .map(|job| FailedPrintRow {
@@ -306,7 +406,8 @@ pub async fn list(
         Err(e) => return super::server_error("failed print jobs load failed", &e),
     };
 
-    let inflight_print_jobs = match print_job_repository::list_in_flight(&pool, 20).await {
+    let inflight_print_jobs = match print_job_repository::list_in_flight(&pool, branch_id, 20).await
+    {
         Ok(jobs) => jobs
             .into_iter()
             .map(|job| InFlightPrintRow {
@@ -359,7 +460,7 @@ pub async fn list(
         Err(e) => return super::server_error("payment alerts load failed", &e),
     };
 
-    let open_calls = match staff_call_repository::list_open(&pool).await {
+    let open_calls = match staff_call_repository::list_open(&pool, branch_id).await {
         Ok(calls) => calls
             .into_iter()
             .map(|call| OpenCallView {
@@ -373,10 +474,14 @@ pub async fn list(
 
     render(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(&session).await,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
         staff_name: staff.display_name,
         nav: "orders",
+        branch_id,
+        branches,
         kind_options: options(
             vec![
                 ("", "All kinds"),
@@ -400,6 +505,7 @@ pub async fn list(
             query.status.as_deref().unwrap_or(""),
         ),
         table_options,
+        q_value: query.q.clone().unwrap_or_default(),
         kind_value: query.kind.unwrap_or_default(),
         status_value: query.status.unwrap_or_default(),
         table_value: query
@@ -435,6 +541,9 @@ fn orders_href(query: &ListQuery, page: i64) -> String {
     if let Some(table_session) = query.table_session {
         parts.push(format!("table_session={table_session}"));
     }
+    if let Some(q) = &query.q {
+        parts.push(format!("q={}", urlencoding(q)));
+    }
     parts.push(format!("page={page}"));
     format!("/admin/orders?{}", parts.join("&"))
 }
@@ -454,19 +563,23 @@ fn urlencoding(text: &str) -> String {
 /// Advances one order along its state machine.
 pub async fn advance(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<AdvanceForm>,
 ) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
     let ret = BoardReturn {
         f_kind: form.f_kind.clone(),
         f_status: form.f_status.clone(),
         f_table: form.f_table.clone(),
+        ret: form.ret.clone(),
     };
-    let order = match order_repository::find(&pool, id).await {
-        Ok(Some(order)) => order,
-        Ok(None) => return super::not_found(),
-        Err(e) => return super::server_error("order load failed", &e),
+    let order = match guard_order(&pool, &session, &staff, id).await {
+        Ok(order) => order,
+        Err(response) => return response,
     };
     let allowed = next_status(&order.kind, &order.status).map(|(status, _)| status);
     if allowed.as_deref() != Some(form.to.as_str()) {
@@ -477,6 +590,50 @@ pub async fn advance(
             )),
             &ret,
         );
+    }
+    // W7: the transition's area gate. Holding the orders
+    // permission covers every advance (the board's
+    // traditional user); an area-only account (kitchen
+    // only, service only) may make only its own area's
+    // transitions. The machine above said the move
+    // exists; this says WHO may make it. A refusal here
+    // writes nothing — no status change, no event.
+    let area = crate::models::ordering::transition_area(&order.kind, &order.status, &form.to);
+    let area_ok = match area {
+        Some(crate::models::ordering::TransitionArea::Kitchen) => {
+            crate::services::staff_auth::has_permission(
+                &pool,
+                staff.id,
+                crate::models::staff::PERMISSION_KITCHEN,
+            )
+            .await
+        }
+        Some(crate::models::ordering::TransitionArea::Service) => {
+            crate::services::staff_auth::has_permission(
+                &pool,
+                staff.id,
+                crate::models::staff::PERMISSION_SERVICE,
+            )
+            .await
+        }
+        None => Ok(false),
+    };
+    let orders_ok = crate::services::staff_auth::has_permission(
+        &pool,
+        staff.id,
+        crate::models::staff::PERMISSION_ORDERS,
+    )
+    .await;
+    match (orders_ok, area_ok) {
+        (Ok(true), _) | (_, Ok(true)) => {}
+        (Err(e), _) | (_, Err(e)) => {
+            return super::server_error("permission check failed", &e);
+        }
+        _ => {
+            let locale = crate::session::staff_locale(&session).await;
+            let text = crate::staff_text::texts(locale);
+            return back(Some(text.msg_transition_forbidden.to_string()), &ret);
+        }
     }
     // Takeout pay-at-pickup (design section 5.4): picking
     // the order up IS the payment moment — record the
@@ -612,23 +769,27 @@ pub async fn advance(
 /// print service); here the status and audit are the record.
 pub async fn cancel(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<CancelForm>,
 ) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
     let ret = BoardReturn {
         f_kind: form.f_kind.clone(),
         f_status: form.f_status.clone(),
         f_table: form.f_table.clone(),
+        ret: form.ret.clone(),
     };
     let reason = form.reason.trim();
     if reason.is_empty() {
         return back(Some("A cancellation needs a reason.".to_string()), &ret);
     }
-    let order = match order_repository::find(&pool, id).await {
-        Ok(Some(order)) => order,
-        Ok(None) => return super::not_found(),
-        Err(e) => return super::server_error("order load failed", &e),
+    let order = match guard_order(&pool, &session, &staff, id).await {
+        Ok(order) => order,
+        Err(response) => return response,
     };
     if !can_cancel(&order.status) {
         return back(
@@ -767,11 +928,32 @@ pub async fn cancel(
             reason.to_string()
         };
         order_repository::set_cancel_reason_in_tx(&mut tx, id, &stored_reason).await?;
+        // W6: an unserved order's stock returns to the
+        // shelf inside this same transaction (workbook
+        // STOCK section 4); a served/ready order's does
+        // not — the food is made, the same boundary as
+        // the refund rules. The status read here is the
+        // pre-cancel status the conditional move above
+        // just proved, so a racing second cancel restores
+        // nothing twice.
+        if matches!(
+            order.status.as_str(),
+            "placed" | "cooking" | "awaiting_payment"
+        ) {
+            crate::repositories::stock_repository::restore_order_in_tx(
+                &mut tx,
+                order.branch_id,
+                id,
+                Some(staff.id),
+            )
+            .await?;
+        }
         // Tell the kitchen on paper too, in the same
         // transaction: a cancellation ticket job for every
         // target the order originally printed to.
         crate::services::print_service::queue_cancellation_tickets_in_tx(
             &mut tx,
+            order.branch_id,
             id,
             &ticket_targets,
         )
@@ -826,10 +1008,22 @@ pub async fn cancel(
 /// never mutated (Session 3's rule).
 pub async fn reprint(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(job_id): Path<i64>,
     Form(ret): Form<BoardReturn>,
 ) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
+    // A print job of another branch reads as absent
+    // (W1): jobs carry their branch since migration 32.
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    match crate::repositories::print_job_repository::find(&pool, job_id).await {
+        Ok(Some(job)) if job.branch_id == branch_id => {}
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("print job load failed", &e),
+    }
     match crate::services::print_service::queue_reprint(&pool, job_id).await {
         Ok(new_id) => {
             super::audit(
@@ -852,10 +1046,21 @@ pub async fn reprint(
 /// returns to the floor screen.
 pub async fn resolve_call(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(ret): Form<BoardReturn>,
 ) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
+    // A call of another branch reads as absent (W1).
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    match staff_call_repository::branch_of_call(&pool, id).await {
+        Ok(Some(branch)) if branch == branch_id => {}
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("staff call load failed", &e),
+    }
     match staff_call_repository::resolve(&pool, id).await {
         Ok(()) => {
             // The actor is part of the record (D12): who
@@ -884,6 +1089,9 @@ pub async fn resolve_payment_alert(
     Path(id): Path<i64>,
     Form(ret): Form<BoardReturn>,
 ) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
     match payment_alert_repository::resolve(&pool, id, staff.id).await {
         Ok(()) => {
             super::audit(
@@ -907,6 +1115,8 @@ pub async fn resolve_payment_alert(
 pub struct VoidForm {
     /// Why the bill is voided (required).
     pub reason: String,
+    /// The originating live screen (W7).
+    pub ret: Option<String>,
     /// The board's kind filter, carried home (U7).
     pub f_kind: Option<String>,
     /// The board's status filter, carried home (U7).
@@ -941,6 +1151,7 @@ async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
 /// refundable payment, the order stamped voided.
 pub async fn void_order(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<VoidForm>,
@@ -949,9 +1160,13 @@ pub async fn void_order(
         f_kind: form.f_kind.clone(),
         f_status: form.f_status.clone(),
         f_table: form.f_table.clone(),
+        ret: form.ret.clone(),
     };
     if let Err(message) = refund_gate(&pool, staff.id).await {
         return back(Some(message), &ret);
+    }
+    if let Err(response) = guard_order(&pool, &session, &staff, id).await {
+        return response;
     }
     match crate::services::refund_service::void_bill(
         &pool,
@@ -988,6 +1203,7 @@ pub async fn void_order(
 /// payment_id, reason, and qty_{order_item_id} fields.
 pub async fn refund_order(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
     Form(form): Form<std::collections::HashMap<String, String>>,
@@ -996,9 +1212,13 @@ pub async fn refund_order(
         f_kind: form.get("f_kind").cloned(),
         f_status: form.get("f_status").cloned(),
         f_table: form.get("f_table").cloned(),
+        ret: form.get("ret").cloned(),
     };
     if let Err(message) = refund_gate(&pool, staff.id).await {
         return back(Some(message), &ret);
+    }
+    if let Err(response) = guard_order(&pool, &session, &staff, id).await {
+        return response;
     }
     let Some(payment_id) = form
         .get("payment_id")
@@ -1045,4 +1265,66 @@ pub async fn refund_order(
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("order refund failed", &e),
     }
+}
+
+/// The priority form (W7): the staff urgency flag on one
+/// order, set from the board, the KDS or the service view.
+#[derive(Deserialize)]
+pub struct PriorityForm {
+    /// "urgent" or "normal".
+    pub priority: String,
+    /// The board's kind filter, carried home (U7).
+    pub f_kind: Option<String>,
+    /// The board's status filter, carried home (U7).
+    pub f_status: Option<String>,
+    /// The board's table filter, carried home (U7).
+    pub f_table: Option<String>,
+    /// The originating live screen (W7).
+    pub ret: Option<String>,
+}
+
+/// Sets (or clears) one order's urgency flag. Audited:
+/// who marked an order urgent is part of the record.
+pub async fn set_priority(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+    Form(form): Form<PriorityForm>,
+) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
+    let ret = BoardReturn {
+        f_kind: form.f_kind.clone(),
+        f_status: form.f_status.clone(),
+        f_table: form.f_table.clone(),
+        ret: form.ret.clone(),
+    };
+    if !matches!(form.priority.as_str(), "urgent" | "normal") {
+        return back(Some(format!("Unknown priority {}.", form.priority)), &ret);
+    }
+    let order = match guard_order(&pool, &session, &staff, id).await {
+        Ok(order) => order,
+        Err(response) => return response,
+    };
+    match order_repository::set_priority(&pool, id, &form.priority).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return back(Some(format!("Order #{id} no longer exists.")), &ret);
+        }
+        Err(e) => return super::server_error("priority update failed", &e),
+    }
+    if order.priority != form.priority {
+        super::audit(
+            &pool,
+            Some(staff.id),
+            "order.priority",
+            Some("order"),
+            Some(id),
+            Some(&format!("{} -> {}", order.priority, form.priority)),
+        )
+        .await;
+    }
+    back(None, &ret)
 }

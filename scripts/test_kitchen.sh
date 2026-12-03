@@ -1,0 +1,320 @@
+#!/bin/bash
+# Kitchen operations & KDS verification (workbook:
+# docs/workbooks/WORKBOOK_KITCHEN.md, checks K-01..K-20).
+#
+# Proves the W7 build end to end: the status history is
+# written at every transition with its actor, the KDS
+# shows kitchen lines only and ages orders, the kitchen
+# area can advance its own transitions but is refused at
+# the service hand-off, the service area (even without
+# the orders permission) serves and completes pickups,
+# invalid transitions write nothing, priority reorders
+# the floor, preparation time comes from the history,
+# and the KDS is branch-scoped.
+#
+# Throttle discipline: four staff logins, no deliberate
+# login failures. Fixture accounts use dated RUN names
+# and are deactivated at the end, never deleted.
+BASE=http://127.0.0.1:3200
+. "$(dirname "$0")/lib.sh"
+
+RUN=$(date +%Y%m%d-%H%M%S)
+JA=/tmp/t1_k_admin.txt; JK=/tmp/t1_k_kitchen.txt; JV=/tmp/t1_k_service.txt
+JW=/tmp/t1_k_svconly.txt
+FIXPW=$(printf "KiSuite%s" "Pass-2026x")
+SEED=$(( $(date +%s) % 100000 ))
+E_KIT="k-kit-$RUN@example.com"; E_SVC="k-svc-$RUN@example.com"; E_SVO="k-svo-$RUN@example.com"
+ADMIN_ID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL' ORDER BY id DESC LIMIT 1")
+
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+spost() { # jar url referrer-page [data args...]
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_k_spage.html
+  local C=$(csrf /tmp/t1_k_spage.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_k_spage.html | head -1 | sed 's/.*value="//;s/"$//')
+  local ARGS=("$@")
+  [ -n "$T" ] && ARGS+=(--data-urlencode "form_ticket=$T")
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_k_sresp.html -w '%{http_code}' -X POST "$BASE$url" "${ARGS[@]}" --data-urlencode "$CTF=$C"
+}
+cpost() { # jar url referrer-page [data args...]
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_k_cpage.html
+  local C=$(csrf /tmp/t1_k_cpage.html)
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_k_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+}
+acct_create() { # name email pw role
+  curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_k_form.html
+  local C=$(csrf /tmp/t1_k_form.html)
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+    --data-urlencode "display_name=$1" --data-urlencode "email=$2" \
+    --data-urlencode "$PWF=$3" --data-urlencode "role=$4" --data-urlencode "$CTF=$C"
+}
+acct_create_custom() { # name email pw perm-field...
+  local name=$1 email=$2 pw=$3; shift 3
+  curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_k_form.html
+  local C=$(csrf /tmp/t1_k_form.html)
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+    --data-urlencode "display_name=$name" --data-urlencode "email=$email" \
+    --data-urlencode "$PWF=$pw" "$@" --data-urlencode "$CTF=$C"
+}
+switch_branch() { spost "$1" "/admin/branch" "/admin" --data-urlencode "branch_id=$2" >/dev/null; }
+phone() { printf '090%08d' $((SEED + $1)); }
+order_by_phone() { db1 "SELECT id FROM orders WHERE kind = 'takeout' AND customer_phone = '$1' ORDER BY id DESC LIMIT 1"; }
+events_of() { db1 "SELECT count(*) FROM order_status_events WHERE order_id = $1"; }
+status_of() { db1 "SELECT status FROM orders WHERE id = $1"; }
+pickup_of() { db1 "SELECT pickup_number FROM orders WHERE id = $1"; }
+
+# Places a pay-at-pickup takeout order. Args: jar phone item...
+takeout_order() {
+  local jar=$1 ph=$2; shift 2
+  curl -s -c "$jar" $BASE/takeout -o /dev/null
+  local it
+  for it in "$@"; do
+    cpost "$jar" "/takeout/item/$it/add" "/takeout/item/$it" --data-urlencode "quantity=1" >/dev/null
+  done
+  cpost "$jar" /takeout/checkout /takeout/cart \
+    --data-urlencode "name=K Guest $RUN" --data-urlencode "phone=$ph" \
+    --data-urlencode "payment_method=pickup" >/dev/null
+  order_by_phone "$ph"
+}
+# Places a dine-in order with the kitchen item. Args: jar label
+dinein_order() {
+  local jar=$1 label=$2
+  local token=$(create_table $JA "$label")
+  curl -s -c "$jar" $BASE/t/$token -o /dev/null
+  cpost "$jar" "/item/$KITEM/add" "/item/$KITEM" --data-urlencode "quantity=1" >/dev/null
+  cpost "$jar" /order /cart >/dev/null
+  local tid=$(db1 "SELECT id FROM dining_tables WHERE label = '$label' ORDER BY id DESC LIMIT 1")
+  local sid=$(db1 "SELECT id FROM table_sessions WHERE table_id = $tid ORDER BY id DESC LIMIT 1")
+  db1 "SELECT id FROM orders WHERE table_session_id = $sid ORDER BY id DESC LIMIT 1"
+}
+
+echo "== setup: menu, accounts"
+admin_login $JA
+CAT=$(create_category $JA "K Kitchen $RUN" "K Kitchen $RUN")
+KITEM=$(create_item $JA "$CAT" "K Ramen $RUN" "K Ramen EN $RUN" 500 10 kitchen)
+CITEM=$(create_item $JA "$CAT" "K Cola $RUN" "K Cola EN $RUN" 200 10 counter)
+[ -n "$KITEM" ] && [ -n "$CITEM" ] && ok "setup items created" || ng "setup items created"
+acct_create "K Kitchen $RUN" "$E_KIT" "$FIXPW" kitchen
+acct_create "K Service $RUN" "$E_SVC" "$FIXPW" service
+acct_create_custom "K SvcOnly $RUN" "$E_SVO" "$FIXPW" --data-urlencode "perm_service=1"
+KID=$(db1 "SELECT id FROM staff WHERE email = '$E_KIT'")
+VID=$(db1 "SELECT id FROM staff WHERE email = '$E_SVC'")
+WID=$(db1 "SELECT id FROM staff WHERE email = '$E_SVO'")
+[ -n "$KID" ] && [ -n "$VID" ] && [ -n "$WID" ] && ok "setup accounts created" || ng "setup accounts created"
+staff_login $JK "$E_KIT" "$FIXPW"
+staff_login $JV "$E_SVC" "$FIXPW"
+staff_login $JW "$E_SVO" "$FIXPW"
+
+echo "== K-01/K-02: birth event, printing, KDS line filtering"
+OID1=$(takeout_order /tmp/t1_k_c1.txt "$(phone 1)" $KITEM $CITEM)
+PN1=$(pickup_of $OID1)
+EV1=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID1 AND from_status IS NULL AND to_status = 'placed' AND staff_id IS NULL")
+NJ1=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID1")
+if [ "$(status_of $OID1)" = "placed" ] && [ "$EV1" = "1" ] && [ "$NJ1" -ge 1 ]; then
+  ok "K-01 placement writes the birth event (actor: customer) and still prints"
+else ng "K-01 birth event (status $(status_of $OID1) events $EV1 jobs $NJ1)"; fi
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+if grep -q "$PN1" /tmp/t1_k_kds.html && grep -q "K Ramen $RUN" /tmp/t1_k_kds.html && ! grep -q "K Cola $RUN" /tmp/t1_k_kds.html; then
+  ok "K-02 KDS shows the placed order with its kitchen line only"
+else ng "K-02 KDS line filtering"; fi
+
+echo "== K-03: the two gates"
+C1=$(code -b $JK $BASE/admin/service); C2=$(code -b $JV $BASE/admin/kitchen)
+C3=$(code -b $JA $BASE/admin/kitchen); C4=$(code -b $JA $BASE/admin/service)
+if [ "$C1" = "403" ] && [ "$C2" = "403" ] && [ "$C3" = "200" ] && [ "$C4" = "200" ]; then
+  ok "K-03 kitchen gate refuses service staff, service gate refuses kitchen staff, full-permission staff pass both"
+else ng "K-03 gates (svc-as-kitchen $C1 kds-as-service $C2 admin $C3/$C4)"; fi
+
+echo "== K-04..K-06: area transitions and their actors"
+spost $JK "/admin/orders/$OID1/advance" "/admin/kitchen" --data-urlencode "to=cooking" --data-urlencode "ret=kitchen" >/dev/null
+EVK=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID1 AND from_status = 'placed' AND to_status = 'cooking' AND staff_id = $KID")
+[ "$(status_of $OID1)" = "cooking" ] && [ "$EVK" = "1" ] \
+  && ok "K-04 kitchen starts cooking; the event names the kitchen actor" || ng "K-04 kitchen advance (status $(status_of $OID1) event $EVK)"
+
+OID2=$(dinein_order /tmp/t1_k_c2.txt "K Table2 $RUN")
+spost $JA "/admin/orders/$OID2/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+EVB=$(events_of $OID2)
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kpage.html
+CK=$(csrf /tmp/t1_k_kpage.html)
+LOC=$(curl -s -b $JK -o /dev/null -D - -X POST "$BASE/admin/orders/$OID2/advance" \
+  --data-urlencode "to=served" --data-urlencode "ret=kitchen" --data-urlencode "$CTF=$CK" | grep -i '^location:' | tr -d '\r')
+if [ "$(status_of $OID2)" = "cooking" ] && [ "$(events_of $OID2)" = "$EVB" ] && printf '%s' "$LOC" | grep -q 'error='; then
+  ok "K-05 the kitchen area is refused at the service hand-off (no write, refusal carried home)"
+else ng "K-05 area refusal (status $(status_of $OID2) events $(events_of $OID2) loc $LOC)"; fi
+
+C5=$(code -b $JW $BASE/admin/service)
+spost $JW "/admin/orders/$OID2/advance" "/admin/service" --data-urlencode "to=served" --data-urlencode "ret=service" >/dev/null
+EVW=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID2 AND from_status = 'cooking' AND to_status = 'served' AND staff_id = $WID")
+if [ "$C5" = "200" ] && [ "$(status_of $OID2)" = "served" ] && [ "$EVW" = "1" ]; then
+  ok "K-06 a service-only account (no orders permission) serves from the service view; the event names the server"
+else ng "K-06 service-only serve (service page $C5 status $(status_of $OID2) event $EVW)"; fi
+
+echo "== K-07: pickup completion collects the money"
+spost $JK "/admin/orders/$OID1/advance" "/admin/kitchen" --data-urlencode "to=ready" --data-urlencode "ret=kitchen" >/dev/null
+EVR=$(events_of $OID1)
+spost $JV "/admin/orders/$OID1/advance" "/admin/service" --data-urlencode "to=picked_up" --data-urlencode "ret=service" >/dev/null
+NOPAY=$(status_of $OID1); EVM=$(events_of $OID1)
+spost $JV "/admin/orders/$OID1/advance" "/admin/service" --data-urlencode "to=picked_up" --data-urlencode "ret=service" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=700" >/dev/null
+PAY=$(db1 "SELECT count(*) FROM payments WHERE order_id = $OID1 AND method = 'cash' AND amount_yen = 700")
+EVP=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID1 AND from_status = 'ready' AND to_status = 'picked_up' AND staff_id = $VID")
+if [ "$NOPAY" = "ready" ] && [ "$EVM" = "$EVR" ] && [ "$(status_of $OID1)" = "picked_up" ] && [ "$PAY" = "1" ] && [ "$EVP" = "1" ]; then
+  ok "K-07 pickup without payment details is refused; with cash 700 tendered it completes and records the payment"
+else ng "K-07 pickup payment (nopay $NOPAY final $(status_of $OID1) payments $PAY)"; fi
+
+echo "== K-08: invalid transitions write nothing"
+OID3=$(takeout_order /tmp/t1_k_c3.txt "$(phone 3)" $KITEM)
+spost $JA "/admin/orders/$OID3/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
+spost $JA "/admin/orders/$OID3/advance" "/admin/orders" --data-urlencode "to=picked_up" >/dev/null
+S_A=$(status_of $OID3); E_A=$(events_of $OID3)
+spost $JA "/admin/orders/$OID3/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+spost $JA "/admin/orders/$OID3/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+if [ "$S_A" = "placed" ] && [ "$E_A" = "1" ] && [ "$(status_of $OID3)" = "cooking" ] && [ "$(events_of $OID3)" = "2" ]; then
+  ok "K-08 skipping steps and repeating a step are refused with no event; the legal step lands once"
+else ng "K-08 invalid transitions (mid $S_A/$E_A final $(status_of $OID3)/$(events_of $OID3))"; fi
+
+echo "== K-09: priority reorders the floor"
+OID4=$(takeout_order /tmp/t1_k_c4.txt "$(phone 4)" $KITEM); PN4=$(pickup_of $OID4)
+OID5=$(takeout_order /tmp/t1_k_c5.txt "$(phone 5)" $KITEM); PN5=$(pickup_of $OID5)
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+L4=$(grep -n "kds-place\">$PN4" /tmp/t1_k_kds.html | head -1 | cut -d: -f1); L5=$(grep -n "kds-place\">$PN5" /tmp/t1_k_kds.html | head -1 | cut -d: -f1)
+spost $JK "/admin/orders/$OID5/priority" "/admin/kitchen" --data-urlencode "priority=urgent" --data-urlencode "ret=kitchen" >/dev/null
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+M4=$(grep -n "kds-place\">$PN4" /tmp/t1_k_kds.html | head -1 | cut -d: -f1); M5=$(grep -n "kds-place\">$PN5" /tmp/t1_k_kds.html | head -1 | cut -d: -f1)
+curl -s -b $JA "$BASE/admin/orders?q=$PN5" -o /tmp/t1_k_board.html
+AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'order.priority' AND target_id = $OID5")
+if [ "$L4" -lt "$L5" ] && [ "$M5" -lt "$M4" ] && [ "$(db1 "SELECT priority FROM orders WHERE id = $OID5")" = "urgent" ] && [ "$AUD" -ge 1 ] && grep -q "Urgent" /tmp/t1_k_board.html; then
+  ok "K-09 marking the younger order urgent moves it first on the KDS, is audited and badged on the board"
+else ng "K-09 priority (before $L4<$L5 after $M5<$M4 audit $AUD)"; fi
+spost $JK "/admin/orders/$OID5/priority" "/admin/kitchen" --data-urlencode "priority=normal" --data-urlencode "ret=kitchen" >/dev/null
+
+echo "== K-10: the board's prep figure comes from the history"
+db "UPDATE order_status_events SET created_at = (SELECT created_at FROM order_status_events WHERE order_id = $OID1 AND to_status = 'ready') - interval '30 seconds' WHERE order_id = $OID1 AND to_status = 'cooking'" >/dev/null
+curl -s -b $JA "$BASE/admin/orders?q=$PN1" -o /tmp/t1_k_board.html
+grep -q "Prep &#60;1 min" /tmp/t1_k_board.html && PRE1=ok || PRE1=ng
+db "UPDATE order_status_events SET created_at = (SELECT created_at FROM order_status_events WHERE order_id = $OID1 AND to_status = 'ready') - interval '3 minutes' WHERE order_id = $OID1 AND to_status = 'cooking'" >/dev/null
+curl -s -b $JA "$BASE/admin/orders?q=$PN1" -o /tmp/t1_k_board.html
+grep -q "Prep 3 min" /tmp/t1_k_board.html && PRE2=ok || PRE2=ng
+[ "$PRE1" = "ok" ] && [ "$PRE2" = "ok" ] \
+  && ok "K-10 board prep follows the history: <1 min at a 30-second prep, 3 min at a 3-minute prep (fixture shifts)" \
+  || ng "K-10 board prep (fast $PRE1 backdated $PRE2)"
+
+echo "== K-11: branch isolation on the KDS"
+spost $JA "/admin/branches" "/admin/branches/new" \
+  --data-urlencode "name=K Annex $RUN" --data-urlencode "name_en=K Annex $RUN" \
+  --data-urlencode "address=1-1 Annex" --data-urlencode "phone=03-0000-0000" \
+  --data-urlencode "display_order=9" >/dev/null
+BID=$(db1 "SELECT id FROM branches WHERE name = 'K Annex $RUN'")
+switch_branch $JA $BID
+curl -s -b $JA $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+grep -q "$PN4" /tmp/t1_k_kds.html && ISO1=ng || ISO1=ok
+switch_branch $JA 1
+curl -s -b $JA $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+grep -q "$PN4" /tmp/t1_k_kds.html && ISO2=ok || ISO2=ng
+[ -n "$BID" ] && [ "$ISO1" = "ok" ] && [ "$ISO2" = "ok" ] \
+  && ok "K-11 the KDS shows the working branch's orders only" || ng "K-11 branch isolation (other $ISO1 own $ISO2)"
+
+echo "== K-12: rejection from the KDS is the cancel path"
+OID6=$(takeout_order /tmp/t1_k_c6.txt "$(phone 6)" $KITEM); PN6=$(pickup_of $OID6)
+spost $JK "/admin/orders/$OID6/cancel" "/admin/kitchen" \
+  --data-urlencode "reason=K Reject $RUN" --data-urlencode "ret=kitchen" >/dev/null
+EVC=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID6 AND from_status = 'placed' AND to_status = 'cancelled' AND staff_id = $KID")
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+if [ "$(status_of $OID6)" = "cancelled" ] && [ "$(db1 "SELECT cancel_reason FROM orders WHERE id = $OID6")" = "K Reject $RUN" ] && [ "$EVC" = "1" ] && ! grep -q "$PN6" /tmp/t1_k_kds.html; then
+  ok "K-12 kitchen rejection cancels with the reason, records the event and clears the card"
+else ng "K-12 rejection (status $(status_of $OID6) event $EVC)"; fi
+
+echo "== K-13/K-14: aging colours and the KDS prep figure"
+OID7=$(takeout_order /tmp/t1_k_c7.txt "$(phone 7)" $KITEM)
+db "UPDATE orders SET created_at = now() - interval '12 minutes' WHERE id = $OID7" >/dev/null
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+if grep -q 'age-late' /tmp/t1_k_kds.html && grep -q '12 min' /tmp/t1_k_kds.html; then
+  ok "K-13 an order placed 12 minutes ago (fixture shift) shows the late escalation and its age"
+else ng "K-13 aging escalation"; fi
+OID8=$(takeout_order /tmp/t1_k_c8.txt "$(phone 8)" $KITEM); PN8=$(pickup_of $OID8)
+spost $JK "/admin/orders/$OID8/advance" "/admin/kitchen" --data-urlencode "to=cooking" --data-urlencode "ret=kitchen" >/dev/null
+spost $JK "/admin/orders/$OID8/advance" "/admin/kitchen" --data-urlencode "to=ready" --data-urlencode "ret=kitchen" >/dev/null
+db "UPDATE order_status_events SET created_at = created_at - interval '4 minutes' WHERE order_id = $OID8 AND to_status = 'cooking'" >/dev/null
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+curl -s -b $JV $BASE/admin/service -o /tmp/t1_k_svc.html
+if grep -q 'Prep: 4 min' /tmp/t1_k_kds.html && grep -q "$PN8" /tmp/t1_k_svc.html && grep -q '4 min' /tmp/t1_k_svc.html; then
+  ok "K-14 the ready card and the service pickup both show the history-derived prep time (4 min, fixture shift)"
+else ng "K-14 prep on KDS/service"; fi
+
+echo "== K-15: the service view serves, lists and answers calls"
+OID9=$(dinein_order /tmp/t1_k_c9.txt "K Table9 $RUN")
+spost $JA "/admin/orders/$OID9/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+cpost /tmp/t1_k_c9.txt /call-staff /orders >/dev/null
+curl -s -b $JV $BASE/admin/service -o /tmp/t1_k_svc.html
+grep -q "K Table9 $RUN" /tmp/t1_k_svc.html && SVC1=ok || SVC1=ng
+spost $JV "/admin/orders/$OID9/advance" "/admin/service" --data-urlencode "to=served" --data-urlencode "ret=service" >/dev/null
+SID9=$(db1 "SELECT table_session_id FROM orders WHERE id = $OID9")
+CALLID=$(db1 "SELECT id FROM staff_calls WHERE table_session_id = $SID9 AND resolved_at IS NULL ORDER BY id DESC LIMIT 1")
+spost $JV "/admin/calls/$CALLID/resolve" "/admin/service" --data-urlencode "ret=service" >/dev/null
+curl -s -b $JV $BASE/admin/service -o /tmp/t1_k_svc.html
+if [ "$SVC1" = "ok" ] && [ "$(status_of $OID9)" = "served" ] && [ -n "$(db1 "SELECT resolved_at FROM staff_calls WHERE id = $CALLID")" ] && grep -q "K Table9 $RUN" /tmp/t1_k_svc.html; then
+  ok "K-15 service view lists the table to serve and its open call; serving and resolving both land"
+else ng "K-15 service view (list $SVC1 status $(status_of $OID9))"; fi
+
+echo "== K-16: board search"
+curl -s -b $JA "$BASE/admin/orders?q=$PN8" -o /tmp/t1_k_board.html
+grep -q "/admin/orders/$OID8/advance" /tmp/t1_k_board.html && ! grep -q "/admin/orders/$OID4/advance" /tmp/t1_k_board.html && SR1=ok || SR1=ng
+curl -s -b $JA "$BASE/admin/orders?q=$(phone 8)" -o /tmp/t1_k_board.html
+grep -q "/admin/orders/$OID8/advance" /tmp/t1_k_board.html && SR2=ok || SR2=ng
+curl -s -b $JA "$BASE/admin/orders?q=$OID8" -o /tmp/t1_k_board.html
+grep -q "/admin/orders/$OID8/advance" /tmp/t1_k_board.html && SR3=ok || SR3=ng
+[ "$SR1" = "ok" ] && [ "$SR2" = "ok" ] && [ "$SR3" = "ok" ] \
+  && ok "K-16 the board finds an order by pickup number, by phone and by exact order id" \
+  || ng "K-16 board search (pickup $SR1 phone $SR2 id $SR3)"
+
+echo "== K-17/K-18/K-20: kitchen limits and KDS exclusions"
+C6=$(code -b $JK $BASE/admin/billing)
+spost $JK "/admin/orders/$OID1/void" "/admin/kitchen" --data-urlencode "reason=K Void $RUN" --data-urlencode "ret=kitchen" >/dev/null
+if [ "$C6" = "403" ] && [ "$(status_of $OID1)" = "picked_up" ] && [ -z "$(db1 "SELECT voided_at FROM orders WHERE id = $OID1")" ]; then
+  ok "K-17 the kitchen area is refused at billing and cannot void a paid order"
+else ng "K-17 kitchen limits (billing $C6 status $(status_of $OID1))"; fi
+JC10=/tmp/t1_k_c10.txt
+curl -s -c $JC10 $BASE/takeout -o /dev/null
+cpost $JC10 "/takeout/item/$KITEM/add" "/takeout/item/$KITEM" --data-urlencode "quantity=1" >/dev/null
+cpost $JC10 /takeout/checkout /takeout/cart \
+  --data-urlencode "name=K Prepay $RUN" --data-urlencode "phone=$(phone 10)" \
+  --data-urlencode "payment_method=komoju" >/dev/null
+OID10=$(order_by_phone "$(phone 10)"); PN10=$(pickup_of $OID10)
+OID12=$(takeout_order /tmp/t1_k_c12.txt "$(phone 12)" $CITEM); PN12=$(pickup_of $OID12)
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
+if [ "$(status_of $OID10)" = "awaiting_payment" ] && ! grep -q "$PN10" /tmp/t1_k_kds.html; then
+  ok "K-18 an unpaid prepay order never reaches the kitchen"
+else ng "K-18 prepay exclusion (status $(status_of $OID10))"; fi
+curl -s -b $JA "$BASE/admin/orders?q=$PN12" -o /tmp/t1_k_board.html
+if ! grep -q "$PN12" /tmp/t1_k_kds.html && grep -q "/admin/orders/$OID12/advance" /tmp/t1_k_board.html; then
+  ok "K-20 a counter-only order is on the board but never on the KDS"
+else ng "K-20 counter-only exclusion"; fi
+
+echo "== K-19: a session void records its event"
+acct_create "K Manager $RUN" "k-mgr-$RUN@example.com" "$FIXPW" branch_manager
+MID=$(db1 "SELECT id FROM staff WHERE email = 'k-mgr-$RUN@example.com'")
+JM=/tmp/t1_k_mgr.txt
+staff_login $JM "k-mgr-$RUN@example.com" "$FIXPW"
+OID11=$(dinein_order /tmp/t1_k_c11.txt "K Table11 $RUN")
+SID11=$(db1 "SELECT table_session_id FROM orders WHERE id = $OID11")
+spost $JM "/admin/billing/$SID11/start" "/admin/billing/$SID11" >/dev/null
+spost $JM "/admin/billing/$SID11/void" "/admin/billing/$SID11" --data-urlencode "reason=K Void $RUN" >/dev/null
+EVV=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID11 AND to_status = 'voided' AND staff_id = $MID")
+if [ "$(status_of $OID11)" = "voided" ] && [ "$EVV" = "1" ]; then
+  ok "K-19 voiding a session's bill moves the order to voided with the event recorded"
+else ng "K-19 void event (status $(status_of $OID11) event $EVV)"; fi
+
+echo "== cleanup: fixture accounts deactivated"
+for E in "$E_KIT" "$E_SVC" "$E_SVO" "k-mgr-$RUN@example.com"; do
+  AID=$(db1 "SELECT id FROM staff WHERE email = '$E'")
+  curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_k_form.html
+  C=$(csrf /tmp/t1_k_form.html)
+  T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_k_form.html | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID \
+    --data-urlencode "display_name=K Fixture $RUN" --data-urlencode "email=$E" \
+    --data-urlencode "$PWF=" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+done
+
+result
+[ "$FAIL" = "0" ]
