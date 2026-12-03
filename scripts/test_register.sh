@@ -68,7 +68,9 @@ MID=$(db1 "SELECT id FROM staff WHERE email = 'rg-mgr-$RUN@example.com' ORDER BY
 # Grant order_update + register_admin through the real edit form.
 # W2 added perm_billing: the manager below pays at the billing
 # screen (RG flows POST /admin/billing/{id}/pay), and billing
-# now gates on its own billing permission.
+# now gates on its own billing permission. The manager also
+# holds orders: RG-03 advances its controlled sale on the
+# orders board, and board advance gates on that permission.
 curl -s -b $JA $BASE/admin/staff/$MID/edit -o /tmp/t1_rg_page.html
 C=$(csrf /tmp/t1_rg_page.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_page.html | head -1 | sed 's/.*value="//;s/"$//')
@@ -76,12 +78,12 @@ curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$MID \
   --data-urlencode "display_name=RG Manager $RUN" --data-urlencode "email=rg-mgr-$RUN@example.com" \
   --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_order_update=1" --data-urlencode "perm_register_admin=1" \
-  --data-urlencode "perm_billing=1" \
+  --data-urlencode "perm_billing=1" --data-urlencode "perm_orders=1" \
   --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 staff_login $JM "rg-mgr-$RUN@example.com" "ManagerPass-$RUN"
 PERMS=$(db1 "SELECT permissions FROM staff WHERE id = $MID")
-if [ -n "$RA" ] && echo "$PERMS" | grep -q "register_admin"; then
-  ok "setup fixtures ready; manager holds register_admin ($PERMS)"
+if [ -n "$RA" ] && echo "$PERMS" | grep -q "register_admin" && echo "$PERMS" | grep -q "orders"; then
+  ok "setup fixtures ready; manager holds register_admin + orders ($PERMS)"
 else ng "setup fixtures ready (perms=$PERMS)"; fi
 
 echo "== RG-01: hold, recall, discard a takeout draft"
@@ -219,6 +221,21 @@ if [ "$FROZEN0" = "1300" ] && [ "$FROZEN1" = "1170" ] \
    && echo "$DTAX" | grep -q '"base":450' && echo "$DTAX" | grep -q '"tax":33'; then
   ok "RG-04 a 10% bill discount re-freezes at 1170 with per-rate tax on the discounted bases (65 + 33)"
 else ng "RG-04 bill discount (frozen $FROZEN0 -> $FROZEN1, json $DTAX)"; fi
+# An empty discount value refuses with a human message
+# and changes nothing (never a raw framework error page).
+curl -s -b $JM "$BASE/admin/billing/$SID4" -o /tmp/t1_rg_spage.html
+C=$(csrf /tmp/t1_rg_spage.html)
+T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_spage.html | head -1 | sed 's/.*value="//;s/"$//')
+ARGS=(--data-urlencode "kind=yen" --data-urlencode "value=" --data-urlencode "label=RG empty $RUN" --data-urlencode "$CTF=$C")
+[ -n "$T" ] && ARGS+=(--data-urlencode "form_ticket=$T")
+ECODE=$(curl -s -b $JM -H 'HX-Request: true' -o /tmp/t1_rg_empty.html -w '%{http_code}' -X POST "$BASE/admin/billing/$SID4/discount" "${ARGS[@]}")
+FROZEN1B=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID4")
+DVAL=$(db1 "SELECT bill_discount_value FROM table_sessions WHERE id = $SID4")
+if [ "$ECODE" != "400" ] && ! grep -q 'Failed to deserialize' /tmp/t1_rg_empty.html \
+   && grep -q 'Enter a yen amount over 0' /tmp/t1_rg_empty.html \
+   && [ "$FROZEN1B" = "1170" ] && [ "$DVAL" = "10" ]; then
+  ok "RG-04 an empty discount value refuses in-shell; the applied discount and total do not move"
+else ng "RG-04 empty discount value (code=$ECODE frozen=$FROZEN1B value=$DVAL)"; fi
 spost $JM "/admin/billing/$SID4/pay" "/admin/billing/$SID4" \
   --data-urlencode "method=cash" --data-urlencode "tendered_yen=1170" >/dev/null
 PAID4=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM payments WHERE table_session_id = $SID4 AND status = 'captured'")

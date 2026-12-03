@@ -360,5 +360,32 @@ if [ "$PST" = "failed" ] && [ "$(captured_sum)" = "1300" ] && [ "$(session_statu
   ok "B-23 stale pending failed by the sweeper; the counter settles the full bill"
 else ng "B-23 stale pending expiry (payment $PST, captured $(captured_sum), session $(session_status))"; fi
 
+
+echo "== B-24: the billing floor tiles are the default view; the list is one toggle away"
+curl -s -b $JA $BASE/admin/billing -o /tmp/t1_b_tiles.html
+grep -q 'billing-view-toggle' /tmp/t1_b_tiles.html && ok "B-24 billing shows the view toggle" || ng "B-24 billing shows the view toggle"
+grep -q 'billing-tiles' /tmp/t1_b_tiles.html && ok "B-24 tiles are the default billing view" || ng "B-24 tiles are the default billing view"
+grep -q 'tile-bill' /tmp/t1_b_tiles.html && ok "B-24 a bill-requested tile renders" || ng "B-24 a bill-requested tile renders"
+curl -s -b $JA "$BASE/admin/billing?view=list" -o /tmp/t1_b_list.html
+grep -q 'sp-billing' /tmp/t1_b_list.html && ok "B-24 the list view still renders" || ng "B-24 the list view still renders"
+grep -q 'billing-tiles' /tmp/t1_b_list.html && ng "B-24 the list view carries no tiles" || ok "B-24 the list view carries no tiles"
+curl -s -b $JA -H "HX-Request: true" "$BASE/admin/billing?view=tiles" -o /tmp/t1_b_tiles_frag.html
+grep -q 'billing-tiles' /tmp/t1_b_tiles_frag.html && ok "B-24 the tiles fragment swaps in" || ng "B-24 the tiles fragment swaps in"
+
+echo "== B-25: the floor tile order saves and drives the tile sequence"
+IDS=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = 1 AND is_active")
+REV=$(echo "$IDS" | awk -F, '{for(i=NF;i>=1;i--) printf "%s%s", $i, (i>1?",":"")}')
+CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencode "order=$REV")
+FIRST=$(db1 "SELECT id FROM dining_tables WHERE branch_id = 1 AND is_active ORDER BY floor_order, label, id LIMIT 1")
+LASTID=$(echo "$IDS" | awk -F, '{print $NF}')
+{ [ "$CODE" = "200" ] && [ "$FIRST" = "$LASTID" ]; } \
+  && ok "B-25 a reversed tile order saves and the floor reads it back" \
+  || ng "B-25 tile reorder (code $CODE, first $FIRST want $LASTID)"
+CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencode "order=$IDS")
+[ "$CODE" = "200" ] && ok "B-25 the original order restores" || ng "B-25 restore order (code $CODE)"
+CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencode "order=999999")
+{ [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } && ok "B-25 an unknown table in the order is refused" || ng "B-25 unknown table refused (code $CODE)"
+grep -q '<html' /tmp/t1_b_tiles_frag.html && ng "B-24 the tiles fragment is a fragment" || ok "B-24 the tiles fragment is a fragment"
+
 result
 [ "$FAIL" = "0" ]

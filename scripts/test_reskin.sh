@@ -47,28 +47,31 @@ CID=$(create_category $JA "$CAT" "RS Cat EN $RUN")
 IID=$(create_item $JA "$CID" "$ITEM" "RS Item EN $RUN" 500 10 kitchen)
 [ -n "$CID" ] && [ -n "$IID" ] && ok "RS-00 fixtures created" || ng "RS-00 fixtures created"
 
-# RS-01/02: home is the menu, with the ops strip + actions.
+# RS-01/02: home is the navigation hub alone: the tile
+# grid, nothing else. The catalogue lives on the Items
+# and Categories screens; no tile renders pre-selected.
 curl -s -b $JA $BASE/admin -o /tmp/t1_rs_home.html
-has /tmp/t1_rs_home.html 'home-menu-section' "RS-01 home renders menu sections"
+hasnot /tmp/t1_rs_home.html 'home-menu-section' "RS-01 home renders no catalogue sections"
+hasnot /tmp/t1_rs_home.html 'home-menu' "RS-01 home carries no catalogue block"
+hasnot /tmp/t1_rs_home.html 'data-home-search' "RS-01 home carries no item search"
+hasnot /tmp/t1_rs_home.html 'home-op-primary' "RS-01 no tile renders pre-selected"
 if grep -q "$ITEM" /tmp/t1_rs_home.html; then
-  ok "RS-01 home lists the fixture item"
+  ng "RS-01 plain home lists no items"
 else
-  # HTMX build: categories past the first load lazily, so
-  # the fixture item arrives through its category fragment
-  # endpoint instead of the initial page.
-  has /tmp/t1_rs_home.html "/admin/home-category/$CID" "RS-01 home wires the lazy category fragment"
-  curl -s -b $JA $BASE/admin/home-category/$CID -o /tmp/t1_rs_catfrag.html
-  has /tmp/t1_rs_catfrag.html "$ITEM" "RS-01 home lists the fixture item"
+  ok "RS-01 plain home lists no items"
 fi
 has /tmp/t1_rs_home.html 'home-ops' "RS-02 home keeps the operations strip"
-has /tmp/t1_rs_home.html '/admin/items/new' "RS-02 home offers add item"
-has /tmp/t1_rs_home.html '/admin/categories' "RS-02 home offers categories"
+hasnot /tmp/t1_rs_home.html '/admin/items/new' "RS-02 home carries no catalogue actions"
 
-# RS-03: home search narrows; a miss shows the empty note.
+# RS-03: a stray q on home is ignored; the hub renders.
 curl -s -b $JA -G "$BASE/admin" --data-urlencode "q=$ITEM" -o /tmp/t1_rs_search.html
-has /tmp/t1_rs_search.html "$ITEM" "RS-03 home search finds the item"
-curl -s -b $JA -G "$BASE/admin" --data-urlencode "q=zzznomatch$RUN" -o /tmp/t1_rs_miss.html
-has /tmp/t1_rs_miss.html 'No items match your search.' "RS-03 home search miss note"
+has /tmp/t1_rs_search.html 'home-ops' "RS-03 home with a query still renders the hub"
+if grep -q "$ITEM" /tmp/t1_rs_search.html; then
+  ng "RS-03 home search lists no items"
+else
+  ok "RS-03 home search lists no items"
+fi
+hasnot /tmp/t1_rs_search.html 'No items match your search.' "RS-03 home has no search-miss note"
 
 # RS-04: the shell — top header, logout standard, groups.
 has /tmp/t1_rs_home.html 'admin-topbar' "RS-04 top header renders"
@@ -101,9 +104,10 @@ cpost $JA "/admin/categories/bulk-save" "/admin/categories" \
 CID2=$(db1 "SELECT id FROM menu_categories WHERE name = '$CAT2' ORDER BY id DESC LIMIT 1")
 [ -n "$CID2" ] && ok "RS-05 bulk save created the second category" || ng "RS-05 bulk save created the second category"
 
-# RS-06: the short name shows on the home menu + register.
-curl -s -b $JA $BASE/admin -o /tmp/t1_rs_home2.html
-has /tmp/t1_rs_home2.html "$SHORT" "RS-06 home menu heading uses the short name"
+# RS-06: the short name shows on the order-entry
+# surfaces (the customer menu uses full names by design).
+curl -s -b $JA "$BASE/admin/counter-entry?mode=dine_in" -o /tmp/t1_rs_home2.html
+has /tmp/t1_rs_home2.html "$SHORT" "RS-06 dine-in register tile uses the short name"
 curl -s -b $JA "$BASE/admin/counter-entry?mode=takeout" -o /tmp/t1_rs_reg.html
 has /tmp/t1_rs_reg.html "$SHORT" "RS-06 register category tile uses the short name"
 
@@ -118,6 +122,9 @@ cpost $JA "/admin/categories/bulk-save" "/admin/categories" \
   --data-urlencode "row_0_delete=1" >/dev/null
 [ -z "$(db1 "SELECT id FROM menu_categories WHERE id = $CID")" ] \
   && ok "RS-07 category deleted" || ng "RS-07 category deleted"
+# The system category is created by the delete flow
+# itself on a fresh database, so read its id after.
+SYSID=$(db1 "SELECT id FROM menu_categories WHERE is_system AND branch_id = 1 ORDER BY id LIMIT 1")
 [ "$(db1 "SELECT category_id FROM menu_items WHERE id = $IID")" = "$SYSID" ] \
   && ok "RS-07 item moved to the system category" || ng "RS-07 item moved to the system category"
 

@@ -1061,6 +1061,98 @@ DJ1=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'drawer'")
   && ok "TM-U16d cashier drawer-open refused (no drawer job)" \
   || ng "TM-U16d drawer by cashier (jobs $DJ0->$DJ1)"
 
+echo "== TM-N: new read surfaces (receipt preview, audit export)"
+# The receipt preview and the audit CSV export are
+# read-only, but both render money/identity data: the
+# same gate, branch and filter rules as the pages they
+# mirror are probed here.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/admin/audit/export")
+[ "$CODE" != "200" ] \
+  && ok "TM-N1 audit export without a login is refused ($CODE)" \
+  || ng "TM-N1 audit export served anonymously"
+CODE=$(curl -s -b $JA -o /tmp/t1_tm_rcpt.html -w '%{http_code}' "$BASE/admin/billing/$SID1/receipt")
+{ [ "$CODE" = "200" ] && grep -q 'receipt-sheet' /tmp/t1_tm_rcpt.html; } \
+  && ok "TM-N2a receipt preview renders for the branch's own session" \
+  || ng "TM-N2a receipt preview for own session ($CODE)"
+if [ -n "$SIDANX" ]; then
+  CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' "$BASE/admin/billing/$SIDANX/receipt")
+  [ "$CODE" = "404" ] \
+    && ok "TM-N2b receipt preview of the annex branch's session is 404" \
+    || ng "TM-N2b cross-branch receipt preview ($CODE)"
+else
+  ng "TM-N2b no annex session to probe with"
+fi
+curl -s -b $JKIT -o /tmp/t1_tm_rcpt2.html "$BASE/admin/billing/$SID1/receipt"
+grep -q 'receipt-sheet' /tmp/t1_tm_rcpt2.html \
+  && ng "TM-N3 receipt preview served without the billing permission" \
+  || ok "TM-N3 receipt preview refused without the billing permission"
+curl -s -b $JA -o /tmp/t1_tm_audit.csv -D /tmp/t1_tm_audit.hdr "$BASE/admin/audit/export?staff=999999"
+LINES=$(wc -l < /tmp/t1_tm_audit.csv)
+{ grep -qi 'text/csv' /tmp/t1_tm_audit.hdr && grep -q 'timestamp_jst' /tmp/t1_tm_audit.csv && [ "$LINES" = "1" ]; } \
+  && ok "TM-N4 audit export with a forged staff filter returns a header-only CSV" \
+  || ng "TM-N4 forged staff filter export (lines $LINES)"
+CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' "$BASE/admin/audit/export")
+[ "$CODE" = "200" ] \
+  && ok "TM-N5 audit export serves the signed-in admin" \
+  || ng "TM-N5 audit export for admin ($CODE)"
+
+echo "== TM-O: empty optional numeric fields refuse in-shell, never a raw framework page"
+CODE=$(spost $JA "/admin/billing/999999/discount" "/admin/billing" \
+  --data-urlencode "kind=yen" --data-urlencode "value=" --data-urlencode "label=TM empty")
+{ [ "$CODE" = "404" ] && ! grep -q 'Failed to deserialize' /tmp/t1_tm_sresp.html; } \
+  && ok "TM-O1 empty discount value on a missing bill is a clean 404, not a raw error page" \
+  || ng "TM-O1 empty discount value (code $CODE)"
+CODE=$(spost $JA "/admin/billing/999999/pay" "/admin/billing" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=")
+{ [ "$CODE" = "404" ] && ! grep -q 'Failed to deserialize' /tmp/t1_tm_sresp.html; } \
+  && ok "TM-O2 empty tendered amount on a missing bill is a clean 404, not a raw error page" \
+  || ng "TM-O2 empty tendered amount (code $CODE)"
+SIDO=$(db1 "SELECT id FROM table_sessions WHERE branch_id = 1 AND status IN ('open','bill_requested') ORDER BY id LIMIT 1")
+if [ -n "$SIDO" ]; then
+  BEFORE=$(db1 "SELECT COALESCE(bill_discount_value::text,'NULL') FROM table_sessions WHERE id = $SIDO")
+  CODE=$(spost $JA "/admin/billing/$SIDO/discount" "/admin/billing/$SIDO" \
+    --data-urlencode "kind=percent" --data-urlencode "value=" --data-urlencode "label=TM empty")
+  AFTER=$(db1 "SELECT COALESCE(bill_discount_value::text,'NULL') FROM table_sessions WHERE id = $SIDO")
+  { [ "$CODE" != "400" ] && ! grep -q 'Failed to deserialize' /tmp/t1_tm_sresp.html && [ "$BEFORE" = "$AFTER" ]; } \
+    && ok "TM-O3 empty discount value on a live bill refuses and changes nothing" \
+    || ng "TM-O3 empty discount on live bill (code $CODE, $BEFORE -> $AFTER)"
+else
+  ng "TM-O3 no live bill available for the empty-discount probe"
+fi
+
+echo "== TM-P: the error backstop themes framework refusals"
+CODE=$(spost $JA "/admin/billing/999999/discount" "/admin/billing" \
+  --data-urlencode "kind=yen" --data-urlencode "value=abc" --data-urlencode "label=TM malformed")
+{ { [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } && ! grep -q 'Failed to deserialize' /tmp/t1_tm_sresp.html \
+  && grep -qE 'That request could not be read|リクエストを読み取れませんでした' /tmp/t1_tm_sresp.html; } \
+  && ok "TM-P1 a malformed discount value renders the styled error page (status kept)" \
+  || ng "TM-P1 malformed discount value (code $CODE)"
+CODE=$(curl -s -o /tmp/t1_tm_csrf.html -w '%{http_code}' -X POST "$BASE/admin/billing/999999/discount" \
+  --data-urlencode "kind=yen" --data-urlencode "value=100")
+{ [ "$CODE" = "403" ] && grep -qE 'That request could not be read|リクエストを読み取れませんでした' /tmp/t1_tm_csrf.html; } \
+  && ok "TM-P2 a CSRF refusal renders the styled error page (403 kept)" \
+  || ng "TM-P2 CSRF refusal page (code $CODE)"
+CODE=$(curl -s -o /tmp/t1_tm_cust.html -w '%{http_code}' -X POST "$BASE/cart/line" \
+  --data-urlencode "line_id=1" --data-urlencode "quantity=abc")
+{ [ "$CODE" != "200" ] && ! grep -q 'Failed to deserialize' /tmp/t1_tm_cust.html \
+  && grep -qE 'リクエストを読み取れませんでした|That request could not be read' /tmp/t1_tm_cust.html; } \
+  && ok "TM-P3 a malformed customer submit renders the styled error page" \
+  || ng "TM-P3 malformed customer submit (code $CODE)"
+
+echo "== TM-Q: the tile reorder endpoint refuses foreign and partial orders"
+IDS=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = 1 AND is_active")
+CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencode "order=999999")
+{ [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } \
+  && ok "TM-Q1 an order naming an unknown table is refused" \
+  || ng "TM-Q1 unknown table order (code $CODE)"
+FIRSTID=$(echo "$IDS" | awk -F, '{print $1}')
+CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencode "order=$FIRSTID")
+{ [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } \
+  && ok "TM-Q2 a partial order (one table of many) is refused whole" \
+  || ng "TM-Q2 partial order (code $CODE)"
+NOW=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = 1 AND is_active")
+[ "$NOW" = "$IDS" ] && ok "TM-Q3 refused orders leave the floor order untouched" || ng "TM-Q3 floor order changed by a refused order"
+
 echo "== TM-G: global money invariants after all probes"
 G1=$(db1 "SELECT count(*) FROM payments WHERE amount_yen <= 0")
 G2=$(db1 "SELECT count(*) FROM (SELECT payment_id, sum(amount_yen) s FROM refunds GROUP BY payment_id) r JOIN payments p ON p.id = r.payment_id WHERE r.s > p.amount_yen")
