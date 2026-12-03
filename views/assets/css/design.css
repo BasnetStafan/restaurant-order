@@ -48,6 +48,7 @@
     font-weight: 700;
     font-size: 17px;
     margin: 2px 0 0;
+    white-space: nowrap;
 }
 
 .product-card .card-cart {
@@ -320,6 +321,18 @@
 
     .product-grid:not(.chat-result .product-grid) .product-card h3 {
         font-size: 14px;
+    }
+
+    .product-grid:not(.chat-result .product-grid) .product-card .price {
+        font-size: 15px;
+    }
+
+    .product-grid:not(.chat-result .product-grid) .product-card .tax-suffix {
+        font-size: 0.7em;
+    }
+
+    .product-grid:not(.chat-result .product-grid) .card-row {
+        gap: 8px;
     }
 }
 

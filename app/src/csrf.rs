@@ -60,8 +60,9 @@ const MAX_FORM_BYTES: usize = 64 * 1024;
 ///
 /// Pages are tens of kilobytes; a body over the cap is sent on
 /// untouched with a warning — its forms then fail their CSRF check
-/// visibly on submit, never a silent blank page. The staff
-/// surface's larger cap is [`MAX_ADMIN_HTML_BYTES`].
+/// visibly on submit, never a silent blank page. Routes whose
+/// pages legitimately outgrow it carry a raised cap in
+/// [`RAISED_CAP_ROUTES`].
 const MAX_HTML_BYTES: usize = 1024 * 1024;
 
 /// Largest HTML body the middleware will rewrite on the staff
@@ -75,6 +76,34 @@ const MAX_HTML_BYTES: usize = 1024 * 1024;
 /// served to signed-in operators, so they get twice the room;
 /// the public surface keeps the tighter [`MAX_HTML_BYTES`].
 const MAX_ADMIN_HTML_BYTES: usize = 2 * 1024 * 1024;
+
+/// Largest HTML body the middleware will rewrite on the two
+/// customer menu pages that render a branch's whole menu at
+/// once: the dine-in menu (`/menu`, reached through the
+/// `/t/{token}` entry) and the takeout menu (`/takeout`).
+///
+/// Both were measured just over the public cap — 1,092,071 and
+/// 1,182,896 bytes with the current menu — so a page sent on
+/// without tokens failed every CSRF check its forms make (the
+/// W6/W7 finding). Half as much again as the larger measure
+/// leaves headroom for menu growth while keeping the exception
+/// bounded and named; every other public page keeps
+/// [`MAX_HTML_BYTES`].
+const MAX_MENU_HTML_BYTES: usize = 1536 * 1024;
+
+/// Routes whose pages legitimately outgrow [`MAX_HTML_BYTES`],
+/// with the rewrite cap each one gets.
+///
+/// The match is by path prefix ending on a segment boundary —
+/// the pattern the EC project's middleware uses for its editor
+/// save routes — so a route that merely starts with the same
+/// letters is not swept in. Any route not listed keeps
+/// [`MAX_HTML_BYTES`].
+const RAISED_CAP_ROUTES: [(&str, usize); 3] = [
+    ("/admin", MAX_ADMIN_HTML_BYTES),
+    ("/menu", MAX_MENU_HTML_BYTES),
+    ("/takeout", MAX_MENU_HTML_BYTES),
+];
 
 /// Largest HTML body the middleware will buffer at all while
 /// deciding whether to rewrite it. Well above [`MAX_HTML_BYTES`]
@@ -109,8 +138,8 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
     };
     let token = csrf_token(&session).await;
     // The rewrite cap is settled here, from the request path,
-    // before the request is consumed below: staff pages get the
-    // larger cap (see `rewrite_cap`).
+    // before the request is consumed below: listed routes get
+    // their raised cap (see `rewrite_cap`).
     let cap = rewrite_cap(req.uri().path());
 
     // Rotation is decided by what the handler does to the session,
@@ -328,18 +357,18 @@ async fn store_fingerprint(session: &Session, fingerprint: &str) {
     let _ = session.insert(SESSION_CSRF_FINGERPRINT, fingerprint).await;
 }
 
-/// The rewrite cap for a request path.
-///
-/// Staff pages live under `/admin` — the same prefix split the
-/// router fallback uses (see [`crate::routes`]) — and get
-/// [`MAX_ADMIN_HTML_BYTES`]; every other page keeps
-/// [`MAX_HTML_BYTES`].
+/// The rewrite cap for a request path: the cap of the first
+/// [`RAISED_CAP_ROUTES`] entry whose prefix matches on a
+/// path-segment boundary, else [`MAX_HTML_BYTES`].
 fn rewrite_cap(path: &str) -> usize {
-    if path.starts_with("/admin") {
-        MAX_ADMIN_HTML_BYTES
-    } else {
-        MAX_HTML_BYTES
-    }
+    RAISED_CAP_ROUTES
+        .iter()
+        .find(|(prefix, _)| {
+            path.strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+        .map(|(_, cap)| *cap)
+        .unwrap_or(MAX_HTML_BYTES)
 }
 
 /// Writes the token into an HTML answer's forms.
@@ -545,12 +574,24 @@ mod tests {
     }
 
     #[test]
-    fn staff_paths_get_the_larger_rewrite_cap() {
+    fn listed_routes_get_their_raised_caps() {
         assert_eq!(rewrite_cap("/admin"), MAX_ADMIN_HTML_BYTES);
         assert_eq!(rewrite_cap("/admin/counter-entry"), MAX_ADMIN_HTML_BYTES);
+        assert_eq!(rewrite_cap("/menu"), MAX_MENU_HTML_BYTES);
+        assert_eq!(rewrite_cap("/takeout"), MAX_MENU_HTML_BYTES);
+        assert_eq!(rewrite_cap("/takeout/cart"), MAX_MENU_HTML_BYTES);
+    }
+
+    #[test]
+    fn unlisted_routes_keep_the_default_cap() {
         assert_eq!(rewrite_cap("/"), MAX_HTML_BYTES);
-        assert_eq!(rewrite_cap("/takeout"), MAX_HTML_BYTES);
+        assert_eq!(rewrite_cap("/cart"), MAX_HTML_BYTES);
+        assert_eq!(rewrite_cap("/orders"), MAX_HTML_BYTES);
         assert_eq!(rewrite_cap("/t/some-token"), MAX_HTML_BYTES);
+        // A prefix must end on a path-segment boundary: a route
+        // that merely starts with the same letters is not listed.
+        assert_eq!(rewrite_cap("/menux"), MAX_HTML_BYTES);
+        assert_eq!(rewrite_cap("/administrator"), MAX_HTML_BYTES);
     }
 
     fn html_response(html: &str) -> Response {
@@ -582,5 +623,23 @@ mod tests {
 
         let public = inject(html_response(&html), TOKEN, MAX_HTML_BYTES).await;
         assert_eq!(body_string(public).await, html);
+    }
+
+    /// The customer menu pages' situation, one cap down: a page
+    /// sized between the default and menu caps is rewritten
+    /// under the menu cap and passed through untouched under
+    /// the default an unlisted route gets.
+    #[tokio::test]
+    async fn page_between_default_and_menu_caps_is_rewritten_only_under_the_menu_cap() {
+        let mut html = String::from("<form method=\"post\" action=\"/x\"></form>");
+        html.push_str(&"x".repeat(MAX_HTML_BYTES));
+        assert!(html.len() > MAX_HTML_BYTES);
+        assert!(html.len() < MAX_MENU_HTML_BYTES);
+
+        let menu = inject(html_response(&html), TOKEN, rewrite_cap("/menu")).await;
+        assert!(body_string(menu).await.contains("csrf_token"));
+
+        let plain = inject(html_response(&html), TOKEN, rewrite_cap("/cart")).await;
+        assert_eq!(body_string(plain).await, html);
     }
 }

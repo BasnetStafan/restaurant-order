@@ -184,8 +184,8 @@
   {% if recent_rows.is_empty() %}
   <p class="admin-empty">{{ text.dash_no_orders }}</p>
   {% else %}
-  <div class="table-scroll" tabindex="0">
-  <table class="admin-table">
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
     <thead>
       <tr><th>{{ text.dash_col_time }}</th><th>{{ text.dash_col_order }}</th><th>{{ text.dash_col_place }}</th><th>{{ text.dash_col_status }}</th><th class="num">{{ text.dash_col_total }}</th></tr>
     </thead>
