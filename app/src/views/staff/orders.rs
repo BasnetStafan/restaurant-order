@@ -60,6 +60,10 @@ pub struct StaffOrderRowView {
 pub struct StaffOrdersTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The catalogue's no-change line for the board's
+    /// payment readouts (the board part renders inside
+    /// this page's context as well as standalone).
+    pub no_change_label: String,
     /// The resolved staff strings (W3): the shared layout
     /// renders its chrome from the catalogue.
     pub text: crate::staff_text::StaffText,
@@ -233,4 +237,7 @@ pub struct OrdersBoardTemplate {
     pub board_poll_url: String,
     /// Per-status counts of today's orders.
     pub status_chips: Vec<StatusChip>,
+    /// The catalogue's no-change line for the payment
+    /// rows' live readout.
+    pub no_change_label: String,
 }

@@ -18,6 +18,8 @@ pub fn total_pages(total: i64, per_page: i64) -> i64 {
 /// three paginate identically (Batch 5).
 #[derive(Debug, Clone)]
 pub struct Pager {
+    /// The current page (1-based, clamped into range).
+    pub current_page: i64,
     /// Total number of pages (at least 1, even when empty).
     pub total_pages: i64,
     /// The "Page x of y" label.
@@ -34,6 +36,7 @@ pub fn pager(current: i64, total: i64, per_page: i64, href_for: impl Fn(i64) -> 
     let pages = total_pages(total, per_page).max(1);
     let page = current.clamp(1, pages);
     Pager {
+        current_page: page,
         total_pages: pages,
         page_text: format!("Page {page} of {pages}"),
         prev_href: (page > 1).then(|| href_for(page - 1)),

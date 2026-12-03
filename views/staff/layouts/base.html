@@ -19,7 +19,7 @@
         <div class="admin-topbar-right">
           <div id="branch-switcher">{% include "staff/parts/branch_switcher.html" %}</div>
             <details class="admin-account">
-              <summary class="admin-user" title="{{ staff_name }}">{{ staff_name }}</summary>
+              <summary class="admin-user" title="{{ staff_name }}"><span class="admin-user-name">{{ staff_name }}</span></summary>
               <div class="admin-account-menu">
                 <a href="/admin/account/password">{{ text.side_change_password }}</a>
                 <form method="post" action="/admin/lang" class="admin-lang-form admin-account-lang" aria-label="{{ text.side_lang_label }}">

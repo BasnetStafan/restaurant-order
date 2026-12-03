@@ -144,7 +144,7 @@
             <option value="card_external">Card (external terminal)</option>
           </select>
           <input type="text" inputmode="numeric" name="tendered_yen" placeholder="Tendered (cash)" aria-label="Tendered (cash)">
-          <p class="billing-change" data-change-readout hidden aria-live="polite">Change to return: <strong data-change-amount></strong></p>
+          <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>Change to return:</span> <strong data-change-amount></strong></p>
           {% endif %}
           <button type="submit" class="primary-button">{{ label }}</button>
         </form>

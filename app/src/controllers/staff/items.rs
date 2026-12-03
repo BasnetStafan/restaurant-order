@@ -361,6 +361,7 @@ pub async fn list(
 fn item_row(
     item: crate::models::menu::MenuItemListRow,
     category_colors: &std::collections::HashMap<i64, usize>,
+    text: &crate::staff_text::StaffText,
 ) -> ItemRow {
     let stock_tracked = item.stock_quantity.is_some();
     let stock_text = item
@@ -381,7 +382,12 @@ fn item_row(
         tax_rate: item.tax_rate,
         printer_target: item.printer_target,
         sold_out: item.is_sold_out,
-        status_label: if item.is_active { "Active" } else { "Inactive" }.to_string(),
+        status_label: if item.is_active {
+            text.items_status_active
+        } else {
+            text.items_status_inactive
+        }
+        .to_string(),
         state_class: if item.is_active {
             "status-public"
         } else {
@@ -409,6 +415,7 @@ async fn build_list(
     query: &ListQuery,
 ) -> Result<ItemListTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let text = crate::session::staff_text(session).await;
     let categories = match load_categories(pool, branch_id).await {
         Ok(categories) => categories,
         Err(e) => return Err(super::server_error("item screen category load failed", &e)),
@@ -471,9 +478,14 @@ async fn build_list(
         href.push_str(&format!("page={page}"));
         href
     });
+    let mut pager = pager;
+    pager.page_text = text
+        .items_page_text
+        .replace("{}", &pager.current_page.to_string())
+        .replace("{}", &pager.total_pages.to_string());
     let mut filter_options = vec![SelectOption {
         value: String::new(),
-        label: "All categories".to_string(),
+        label: text.items_filter_all_categories.to_string(),
         selected: query.category.is_none(),
     }];
     filter_options.extend(category_options(
@@ -490,15 +502,30 @@ async fn build_list(
         .collect();
     let rows = items
         .into_iter()
-        .map(|item| item_row(item, &category_colors))
+        .map(|item| item_row(item, &category_colors, &text))
         .collect();
     // The stat strip: branch-wide counts, independent
     // of the list's filters.
+    let stock_filter_options = options(
+        vec![
+            (String::new(), text.items_filter_all_stock.to_string()),
+            ("low".to_string(), text.items_filter_low_stock.to_string()),
+            (
+                "out".to_string(),
+                text.items_filter_out_of_stock.to_string(),
+            ),
+            ("tracked".to_string(), text.items_filter_tracked.to_string()),
+            (
+                "untracked".to_string(),
+                text.items_filter_untracked.to_string(),
+            ),
+        ],
+        query.stock.as_deref().unwrap_or_default(),
+    );
     let counts = match menu_repository::menu_counts(pool, branch_id).await {
         Ok(counts) => counts,
         Err(e) => return Err(super::server_error("item stats load failed", &e)),
     };
-    let text = crate::session::staff_text(session).await;
     let low_label = text.menu_stock_badge_low.to_string();
     Ok(ItemListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
@@ -511,16 +538,7 @@ async fn build_list(
         branch_id,
         branches,
         category_options: filter_options,
-        stock_filter_options: options(
-            vec![
-                (String::new(), "All stock".to_string()),
-                ("low".to_string(), "Low stock".to_string()),
-                ("out".to_string(), "Out of stock".to_string()),
-                ("tracked".to_string(), "Tracked".to_string()),
-                ("untracked".to_string(), "Untracked".to_string()),
-            ],
-            query.stock.as_deref().unwrap_or_default(),
-        ),
+        stock_filter_options,
         error: query.error.clone(),
         low_label,
         search_value: search.unwrap_or_default().to_string(),
@@ -1290,12 +1308,12 @@ async fn row_answer(
         .enumerate()
         .map(|(rank, category)| (category.id, category.effective_color(rank)))
         .collect();
+    let text = crate::session::staff_text(session).await;
     let row = match menu_repository::find_item_list_row(pool, branch_id, id).await {
-        Ok(Some(row)) => item_row(row, &category_colors),
+        Ok(Some(row)) => item_row(row, &category_colors, &text),
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("item row load failed", &e),
     };
-    let text = crate::session::staff_text(session).await;
     let mut html = super::fragment(crate::views::staff::items::ItemRowTemplate {
         text: text.clone(),
         low_label: text.menu_stock_badge_low.to_string(),

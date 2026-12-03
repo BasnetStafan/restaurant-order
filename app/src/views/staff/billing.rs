@@ -148,6 +148,8 @@ pub struct BillingBodyTemplate {
     pub session_id: i64,
     /// Session status.
     pub state: String,
+    /// Session status as a staff-facing label.
+    pub state_label: String,
     /// Itemised lines across the session's orders.
     pub lines: Vec<String>,
     /// (rate, subtotal, tax) formatted rows.
@@ -160,6 +162,12 @@ pub struct BillingBodyTemplate {
     pub tendered_text: Option<String>,
     /// Formatted total change, when any.
     pub change_text: Option<String>,
+    /// The catalogue's no-change line, when an exact
+    /// cash payment was recorded (change of zero).
+    pub no_change_text: Option<String>,
+    /// The catalogue's no-change line for the payment
+    /// form's live readout (always carried).
+    pub no_change_label: String,
     /// Formatted captured total.
     pub paid_text: String,
     /// Formatted remaining balance.
@@ -205,12 +213,15 @@ impl BillingBodyTemplate {
         Self {
             session_id: t.session_id,
             state: t.state.clone(),
+            state_label: t.state_label.clone(),
             lines: t.lines.clone(),
             tax_rows: t.tax_rows.clone(),
             total_text: t.total_text.clone(),
             payments: t.payments.clone(),
             tendered_text: t.tendered_text.clone(),
             change_text: t.change_text.clone(),
+            no_change_text: t.no_change_text.clone(),
+            no_change_label: t.no_change_label.clone(),
             paid_text: t.paid_text.clone(),
             remaining_text: t.remaining_text.clone(),
             remaining_yen: t.remaining_yen,
@@ -296,6 +307,8 @@ pub struct BillingDetailTemplate {
     pub table_label: String,
     /// Session status.
     pub state: String,
+    /// Session status as a staff-facing label.
+    pub state_label: String,
     /// Itemised lines across the session's orders:
     /// preformatted "name ×qty — total" strings with option
     /// sub-lines joined by " / ".
@@ -314,6 +327,12 @@ pub struct BillingDetailTemplate {
     /// Formatted total change across captured payments,
     /// when any change is due back to the customer.
     pub change_text: Option<String>,
+    /// The catalogue's no-change line, when an exact
+    /// cash payment was recorded (change of zero).
+    pub no_change_text: Option<String>,
+    /// The catalogue's no-change line for the payment
+    /// form's live readout (always carried).
+    pub no_change_label: String,
     /// Formatted captured total.
     pub paid_text: String,
     /// Formatted remaining balance.

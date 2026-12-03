@@ -582,8 +582,10 @@ async fn build_list(
         },
     ];
     let board_poll_url = orders_href(&query, query.page.unwrap_or(1));
+    let no_change_label = text.billing_no_change.to_string();
     Ok(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        no_change_label,
         text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
@@ -652,6 +654,7 @@ fn board_html(template: StaffOrdersTemplate) -> String {
         table_value: template.table_value,
         board_poll_url: template.board_poll_url,
         status_chips: template.status_chips,
+        no_change_label: template.text.billing_no_change.to_string(),
     };
     super::fragment(board)
 }

@@ -10,11 +10,13 @@
   </div>
   {% if let Some(text) = change_text %}
   <p class="billing-change"><span class="billing-hero-label">Change to return</span><strong class="billing-change-amount">{{ text }}</strong></p>
+  {% else if let Some(text) = no_change_text %}
+  <p class="billing-change"><span class="billing-hero-label">Change to return</span><strong class="billing-change-amount">{{ text }}</strong></p>
   {% endif %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table kv-table">
     <tbody>
-      <tr><th>State</th><td><span class="admin-badge">{{ state }}</span>{% if session_voided %} <span class="admin-badge">Voided</span>{% endif %}{% if let Some(text) = register_text %} <span class="admin-badge">{{ text }}</span>{% endif %}</td></tr>
+      <tr><th>State</th><td><span class="admin-badge">{{ state_label }}</span>{% if let Some(text) = register_text %} <span class="admin-badge">{{ text }}</span>{% endif %}</td></tr>
       {% if let Some(text) = bill_discount_text %}
       <tr><th>Bill discount</th><td>{{ text }}</td></tr>
       {% endif %}
@@ -197,7 +199,7 @@
     <label>Tendered (cash only, yen)
       <input type="text" inputmode="numeric" name="tendered_yen">
     </label>
-    <p class="billing-change" data-change-readout hidden aria-live="polite">Change to return: <strong data-change-amount></strong></p>
+    <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>Change to return:</span> <strong data-change-amount></strong></p>
     <div class="admin-form-actions">
       <button type="submit" class="primary-button">Record payment of {{ collect_text }}</button>
     </div>

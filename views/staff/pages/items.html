@@ -1,12 +1,12 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Items{% endblock %}
+{% block title %}{{ text.nav_items }}{% endblock %}
 {% block content %}
 <div class="admin-page-head">
-  <h1 class="admin-h1">Menu Items</h1>
-  <a class="primary-button admin-new-button" href="/admin/items/new">New Item</a>
+  <h1 class="admin-h1">{{ text.items_heading }}</h1>
+  <a class="primary-button admin-new-button" href="/admin/items/new">{{ text.items_new_item }}</a>
   <a class="secondary-button admin-new-button" href="/admin/items/bulk">{{ text.menu_bulk_link }}</a>
 </div>
-<p class="admin-note">Dishes and drinks as customers see them. Sold-out items stay on the menu, marked and unorderable; inactive items disappear entirely.</p>
+<p class="admin-note">{{ text.items_intro }}</p>
 <section class="admin-cards" aria-label="{{ text.items_stat_active }}">
   <div class="admin-stat-card">
     <p class="admin-stat-label">{{ text.items_stat_active }}</p>
@@ -27,11 +27,11 @@
 </section>
 <div id="hx-flash" aria-live="polite"></div>
 <form method="get" action="/admin/items" class="admin-filters compact-filters" hx-get="/admin/items" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true" hx-trigger="submit, change delay:300ms from:select">
-  <label><span class="sr-only">Category</span>
+  <label><span class="sr-only">{{ text.items_col_category }}</span>
     <span class="admin-combobox" data-combobox>
         <span class="admin-combobox-control">
-          <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
-          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the list"><span aria-hidden="true">▾</span></button>
+          <input type="text" data-combobox-input placeholder="{{ text.items_combobox_placeholder }}" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.items_combobox_open_label }}"><span aria-hidden="true">▾</span></button>
         </span>
         <select name="category" data-combobox-select>
       {% for option in category_options %}
@@ -40,18 +40,18 @@
     </select>
       </span>
   </label>
-  <label><span class="sr-only">Name search</span>
-    <input type="text" name="q" value="{{ search_value }}" placeholder="Name, code or barcode" hx-get="/admin/items" hx-include="closest form" hx-target="#items-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms">
+  <label><span class="sr-only">{{ text.items_filter_name_label }}</span>
+    <input type="text" name="q" value="{{ search_value }}" placeholder="{{ text.items_search_placeholder }}" hx-get="/admin/items" hx-include="closest form" hx-target="#items-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms">
   </label>
-  <label><span class="sr-only">Stock</span>
+  <label><span class="sr-only">{{ text.items_col_stock }}</span>
     <select name="stock" data-styled-select>
       {% for option in stock_filter_options %}
       <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
       {% endfor %}
     </select>
   </label>
-  <button type="submit" class="secondary-button">Filter</button>
-  <button type="button" class="secondary-button" data-photos-toggle aria-pressed="false">Photos</button>
+  <button type="submit" class="secondary-button">{{ text.items_filter_button }}</button>
+  <button type="button" class="secondary-button" data-photos-toggle aria-pressed="false">{{ text.items_photos_button }}</button>
 </form>
 <div id="items-rows">
 {% include "staff/parts/items_rows.html" %}

@@ -645,6 +645,18 @@ pub struct StaffText {
     pub billing_tile_free: &'static str,
     pub billing_tile_occupied: &'static str,
     pub billing_tile_bill_requested: &'static str,
+    /// Bill detail: session state label (open).
+    pub billing_state_open: &'static str,
+    /// Bill detail: session state label (bill requested).
+    pub billing_state_bill_requested: &'static str,
+    /// Bill detail: session state label (settled).
+    pub billing_state_closed: &'static str,
+    /// Bill detail: session state label (voided).
+    pub billing_state_voided: &'static str,
+    /// Bill detail / payment forms: the exact-payment
+    /// confirmation (tendered equals the amount due, so
+    /// no change is handed back).
+    pub billing_no_change: &'static str,
     /// Billing floor: the rearrange mode's Done button.
     pub billing_rearrange_done: &'static str,
     /// Billing floor: the rearrange mode's hint line.
@@ -661,6 +673,88 @@ pub struct StaffText {
     pub items_stat_categories: &'static str,
     /// Items list: option-groups stat label.
     pub items_stat_option_groups: &'static str,
+    /// Items page: page heading.
+    pub items_heading: &'static str,
+    /// Items page: new-item button.
+    pub items_new_item: &'static str,
+    /// Items page: the intro note under the heading.
+    pub items_intro: &'static str,
+    /// Items page: category combobox input placeholder.
+    pub items_combobox_placeholder: &'static str,
+    /// Items page: category combobox toggle label.
+    pub items_combobox_open_label: &'static str,
+    /// Items page: name search input placeholder.
+    pub items_search_placeholder: &'static str,
+    /// Items page: name search field label.
+    pub items_filter_name_label: &'static str,
+    /// Items page: filter submit button.
+    pub items_filter_button: &'static str,
+    /// Items page: photos toggle button.
+    pub items_photos_button: &'static str,
+    /// Items list: photo column header.
+    pub items_col_photo: &'static str,
+    /// Items list: name column header.
+    pub items_col_name: &'static str,
+    /// Items list: category column header.
+    pub items_col_category: &'static str,
+    /// Items list: tax column header.
+    pub items_col_tax: &'static str,
+    /// Items list: printer column header.
+    pub items_col_printer: &'static str,
+    /// Items list: status column header.
+    pub items_col_status: &'static str,
+    /// Items list: stock column header.
+    pub items_col_stock: &'static str,
+    /// Items list: stock-adjust column header.
+    pub items_col_adjust_stock: &'static str,
+    /// Items list: the empty state.
+    pub items_empty: &'static str,
+    /// Items list: pager previous link.
+    pub items_pager_prev: &'static str,
+    /// Items list: pager next link.
+    pub items_pager_next: &'static str,
+    /// Items list: pager label, {} = current page, {} = page count.
+    pub items_page_text: &'static str,
+    /// Items list: active status badge.
+    pub items_status_active: &'static str,
+    /// Items list: inactive status badge.
+    pub items_status_inactive: &'static str,
+    /// Items list: mark-sold-out button.
+    pub items_mark_sold_out: &'static str,
+    /// Items list: back-on-sale button.
+    pub items_back_on_sale: &'static str,
+    /// Items list: stock action "add".
+    pub items_stock_add: &'static str,
+    /// Items list: stock action "set".
+    pub items_stock_set: &'static str,
+    /// Items list: stock action "subtract".
+    pub items_stock_subtract: &'static str,
+    /// Items list: stock action "waste".
+    pub items_stock_waste: &'static str,
+    /// Items list: stock action "stop tracking".
+    pub items_stock_stop_tracking: &'static str,
+    /// Items list: stock action select label.
+    pub items_stock_action_label: &'static str,
+    /// Items list: stock quantity field label.
+    pub items_stock_quantity_label: &'static str,
+    /// Items list: stock reason field label.
+    pub items_stock_reason_label: &'static str,
+    /// Items list: stock reason input placeholder.
+    pub items_stock_reason_placeholder: &'static str,
+    /// Items list: stock adjust submit button.
+    pub items_stock_adjust_button: &'static str,
+    /// Items page: category filter's all-entry.
+    pub items_filter_all_categories: &'static str,
+    /// Items page: stock filter's all-entry.
+    pub items_filter_all_stock: &'static str,
+    /// Items page: stock filter's low entry.
+    pub items_filter_low_stock: &'static str,
+    /// Items page: stock filter's out entry.
+    pub items_filter_out_of_stock: &'static str,
+    /// Items page: stock filter's tracked entry.
+    pub items_filter_tracked: &'static str,
+    /// Items page: stock filter's untracked entry.
+    pub items_filter_untracked: &'static str,
     /// Audit page: CSV export button.
     pub audit_export_csv: &'static str,
     /// Billing detail: receipt-preview link label.
@@ -1104,6 +1198,14 @@ pub fn texts(locale: Locale) -> StaffText {
             "Bill requested",
             "\u{304a}\u{4f1a}\u{8a08}\u{4f9d}\u{983c}",
         ),
+        billing_state_open: p("Open", "\u{5229}\u{7528}\u{4e2d}"),
+        billing_state_bill_requested: p(
+            "Bill requested",
+            "\u{304a}\u{4f1a}\u{8a08}\u{4f9d}\u{983c}",
+        ),
+        billing_state_closed: p("Settled", "\u{7cbe}\u{7b97}\u{6e08}\u{307f}"),
+        billing_state_voided: p("Voided", "\u{53d6}\u{6d88}\u{6e08}\u{307f}"),
+        billing_no_change: p("No change", "お釣りなし"),
         billing_rearrange_done: p("Done", "\u{5b8c}\u{4e86}"),
         billing_rearrange_hint: p(
             "Drag tiles to rearrange. The order is saved when you tap Done.",
@@ -1120,6 +1222,53 @@ pub fn texts(locale: Locale) -> StaffText {
             "Option groups",
             "\u{30aa}\u{30d7}\u{30b7}\u{30e7}\u{30f3}\u{30b0}\u{30eb}\u{30fc}\u{30d7}",
         ),
+        items_heading: p("Menu Items", "商品一覧"),
+        items_new_item: p("New Item", "新規商品"),
+        items_intro: p(
+            "Dishes and drinks as customers see them. Sold-out items stay on the menu, marked and unorderable; inactive items disappear entirely.",
+            "お客様に見える料理とドリンクです。売り切れの商品はメニューに表示されたまま注文できなくなります。無効な商品は完全に非表示になります。",
+        ),
+        items_combobox_placeholder: p(
+            "Type to search, or open the list",
+            "入力して検索、またはリストを開く",
+        ),
+        items_combobox_open_label: p("Open the list", "リストを開く"),
+        items_search_placeholder: p("Name, code or barcode", "商品名・コード・バーコード"),
+        items_filter_name_label: p("Name search", "商品名で検索"),
+        items_filter_button: p("Filter", "絞り込み"),
+        items_photos_button: p("Photos", "写真"),
+        items_col_photo: p("Photo", "写真"),
+        items_col_name: p("Name", "商品名"),
+        items_col_category: p("Category", "カテゴリー"),
+        items_col_tax: p("Tax", "税"),
+        items_col_printer: p("Printer", "プリンター"),
+        items_col_status: p("Status", "状態"),
+        items_col_stock: p("Stock", "在庫"),
+        items_col_adjust_stock: p("Adjust stock", "在庫調整"),
+        items_empty: p("No items found.", "商品が見つかりません。"),
+        items_pager_prev: p("Previous", "前へ"),
+        items_pager_next: p("Next", "次へ"),
+        items_page_text: p("Page {} of {}", "{}ページ目（全{}ページ）"),
+        items_status_active: p("Active", "有効"),
+        items_status_inactive: p("Inactive", "無効"),
+        items_mark_sold_out: p("Mark sold out", "売り切れにする"),
+        items_back_on_sale: p("Back on sale", "販売を再開する"),
+        items_stock_add: p("Add", "追加"),
+        items_stock_set: p("Set", "設定"),
+        items_stock_subtract: p("Subtract", "減らす"),
+        items_stock_waste: p("Waste", "廃棄"),
+        items_stock_stop_tracking: p("Stop tracking", "追跡をやめる"),
+        items_stock_action_label: p("Stock action", "在庫操作"),
+        items_stock_quantity_label: p("Quantity", "数量"),
+        items_stock_reason_label: p("Reason", "理由"),
+        items_stock_reason_placeholder: p("Reason (required)", "理由（必須）"),
+        items_stock_adjust_button: p("Adjust", "調整する"),
+        items_filter_all_categories: p("All categories", "すべてのカテゴリー"),
+        items_filter_all_stock: p("All stock", "すべての在庫"),
+        items_filter_low_stock: p("Low stock", "在庫わずか"),
+        items_filter_out_of_stock: p("Out of stock", "在庫切れ"),
+        items_filter_tracked: p("Tracked", "追跡中"),
+        items_filter_untracked: p("Untracked", "追跡なし"),
         audit_export_csv: p(
             "Export CSV",
             "CSV\u{30a8}\u{30af}\u{30b9}\u{30dd}\u{30fc}\u{30c8}",
@@ -1256,6 +1405,48 @@ mod tests {
             ja.bill_settled_today,
             ja.bill_settled_sub,
             ja.items_stat_active,
+            ja.billing_no_change,
+            ja.items_heading,
+            ja.items_new_item,
+            ja.items_intro,
+            ja.items_combobox_placeholder,
+            ja.items_combobox_open_label,
+            ja.items_search_placeholder,
+            ja.items_filter_name_label,
+            ja.items_filter_button,
+            ja.items_photos_button,
+            ja.items_col_photo,
+            ja.items_col_name,
+            ja.items_col_category,
+            ja.items_col_tax,
+            ja.items_col_printer,
+            ja.items_col_status,
+            ja.items_col_stock,
+            ja.items_col_adjust_stock,
+            ja.items_empty,
+            ja.items_pager_prev,
+            ja.items_pager_next,
+            ja.items_page_text,
+            ja.items_status_active,
+            ja.items_status_inactive,
+            ja.items_mark_sold_out,
+            ja.items_back_on_sale,
+            ja.items_stock_add,
+            ja.items_stock_set,
+            ja.items_stock_subtract,
+            ja.items_stock_waste,
+            ja.items_stock_stop_tracking,
+            ja.items_stock_action_label,
+            ja.items_stock_quantity_label,
+            ja.items_stock_reason_label,
+            ja.items_stock_reason_placeholder,
+            ja.items_stock_adjust_button,
+            ja.items_filter_all_categories,
+            ja.items_filter_all_stock,
+            ja.items_filter_low_stock,
+            ja.items_filter_out_of_stock,
+            ja.items_filter_tracked,
+            ja.items_filter_untracked,
             ja.items_stat_sold_out,
             ja.items_stat_categories,
             ja.items_stat_option_groups,

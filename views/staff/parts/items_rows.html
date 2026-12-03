@@ -2,12 +2,12 @@
 <p class="form-error" role="alert">{{ message }}</p>
 {% endif %}
 {% if rows.is_empty() %}
-<p class="admin-empty">No items found.</p>
+<p class="admin-empty">{{ text.items_empty }}</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table menu-items-table items-compact sp-stack sp-items">
   <thead>
-    <tr><th class="item-photo-cell">Photo</th><th>Name</th><th>Category</th><th>Price</th><th>Tax</th><th>Printer</th><th>Status</th><th>Sold out</th><th>Stock</th><th></th><th></th><th>Adjust stock</th></tr>
+    <tr><th class="item-photo-cell">{{ text.items_col_photo }}</th><th>{{ text.items_col_name }}</th><th>{{ text.items_col_category }}</th><th>{{ text.menu_price }}</th><th>{{ text.items_col_tax }}</th><th>{{ text.items_col_printer }}</th><th>{{ text.items_col_status }}</th><th>{{ text.items_stat_sold_out }}</th><th>{{ text.items_col_stock }}</th><th></th><th></th><th>{{ text.items_col_adjust_stock }}</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
@@ -19,8 +19,8 @@
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">
-  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true">← Previous</a>{% endif %}
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true">← {{ text.items_pager_prev }}</a>{% endif %}
   <span>{{ pager.page_text }}</span>
-  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true">Next →</a>{% endif %}
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#items-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.items_pager_next }} →</a>{% endif %}
 </nav>
 {% endif %}

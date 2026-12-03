@@ -4076,3 +4076,76 @@ a.register-tile.pos-tile { height: 100%; box-sizing: border-box; }
 .pos-list-cat[hidden] {
     display: none;
 }
+
+/* ---- Persona visual fixes (2026-12-03): corrections from
+   the persona-driven mobile visual pass. This section sits
+   last on purpose: several older media blocks set some of
+   the same properties, and these rules are the final word.
+   - Header controls meet the 44px tap floor on phones.
+   - The account name truncates with an ellipsis, never a
+     hard clip.
+   - The service pickup form wraps so its submit button is
+     a full row, never a narrow tower (JA label shattered
+     into one character per line).
+   - Info-carrying muted text uses the strong muted tone
+     (the plain muted grey measured 3.8-4.0:1, under the
+     4.5:1 reading floor); the bill-requested status darkens
+     to the same end.
+   - Category chips take dark text on the light/mid palette
+     colours (white measured 2.7-3.8:1 there); the one blue
+     that neither text colour saves gets a deeper chip
+     background instead. */
+.admin-lang-button { min-height: 44px; }
+.admin-topbar .styled-select-btn { min-height: 44px; }
+.dash-alert-meta, .dash-chip-label { color: var(--muted-strong); }
+.billing-tile.tile-bill .billing-tile-status { color: #6E5510; }
+.cat-chip.cat-c0, .cat-chip.cat-c1, .cat-chip.cat-c2,
+.cat-chip.cat-c4, .cat-chip.cat-c5, .cat-chip.cat-c8,
+.cat-chip.cat-c11 { color: #101E28; }
+.cat-chip.cat-c6 { background: #3D5BEB; }
+.admin-account summary.admin-user .admin-user-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.admin-table th.num { white-space: nowrap; }
+@media (max-width: 767px) {
+    .admin-logout-button {
+        min-width: 44px;
+        min-height: 44px;
+        justify-content: center;
+    }
+    .service-pickup-form { flex-wrap: wrap; }
+    .service-pickup-form select,
+    .service-pickup-form input { flex: 1 1 130px; min-height: 44px; }
+    .service-pickup-form button[type="submit"] { flex: 1 1 100%; }
+}
+
+/* Persona visual fixes, round 2: the orders board's inline
+   payment form is a no-wrap flex row — at phone widths the
+   JS-built tender keypad was squeezed into slivers and the
+   tendered field clipped. Wrap it: the fields share a row and
+   the keypad takes the full width below them. Account-menu
+   rows meet the 44px touch floor (a more specific rule held
+   them at 36px), the KDS back link stays on one line, and
+   quick-sheet headers do not wrap inside their scroller. */
+.admin-account-menu .admin-lang-button { min-height: 44px; }
+.admin-account-menu a { min-height: 44px; display: flex; align-items: center; }
+.kds-back { white-space: nowrap; }
+.quick-table th { white-space: nowrap; }
+@media (max-width: 767px) {
+    .counter-payment-form { flex-wrap: wrap; }
+    .counter-payment-form select[name="method"],
+    .counter-payment-form input[name="tendered_yen"] { flex: 1 1 150px; min-width: 0; }
+    .counter-payment-form .tender-numpad { flex: 1 1 100%; max-width: none; }
+}
+
+/* Persona visual fixes, round 3: inside the orders board's
+   narrow stacked value cell (~157px at 390px), the keypad's
+   wide keys (1000 / 10000) clipped their labels. Board-scoped
+   only — the bill page keypad keeps its larger type. */
+@media (max-width: 767px) {
+    #board .tender-numpad { gap: 6px; }
+    #board .tender-numpad button { min-width: 0; padding: 0 1px; font-size: 0.78rem; }
+}

@@ -787,6 +787,44 @@ async fn build_detail(
     } else {
         None
     };
+    let change_sum: i64 = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == "captured")
+        .filter_map(|p| p.change_yen)
+        .sum();
+    let change_text = if change_sum > 0 {
+        Some(display_price(change_sum))
+    } else {
+        None
+    };
+    // An exact cash payment records a change of zero:
+    // the bill then carries the catalogue's explicit
+    // no-change line instead of a blank change block.
+    let no_change_text = if change_sum == 0
+        && bill
+            .payments
+            .iter()
+            .any(|p| p.status == "captured" && p.change_yen == Some(0))
+    {
+        Some(staff_text.billing_no_change.to_string())
+    } else {
+        None
+    };
+    let no_change_label = staff_text.billing_no_change.to_string();
+    // A voided bill keeps its underlying status (open /
+    // bill_requested) with voided_at stamped; the stamp wins so
+    // the state label is the page's single voided signal.
+    let state_label = if session.voided_at.is_some() {
+        staff_text.billing_state_voided.to_string()
+    } else {
+        match session.status.as_str() {
+            "bill_requested" => staff_text.billing_state_bill_requested.to_string(),
+            "closed" => staff_text.billing_state_closed.to_string(),
+            "voided" => staff_text.billing_state_voided.to_string(),
+            _ => staff_text.billing_state_open.to_string(),
+        }
+    };
     Ok(BillingDetailTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: staff_text,
@@ -800,6 +838,7 @@ async fn build_detail(
         session_id: id,
         table_label,
         state: session.status.clone(),
+        state_label,
         lines,
         tax_rows: bill
             .tax_rows
@@ -848,16 +887,9 @@ async fn build_detail(
             0 => None,
             sum => Some(display_price(sum)),
         },
-        change_text: match bill
-            .payments
-            .iter()
-            .filter(|p| p.status == "captured")
-            .filter_map(|p| p.change_yen)
-            .sum::<i64>()
-        {
-            0 => None,
-            sum => Some(display_price(sum)),
-        },
+        change_text,
+        no_change_text,
+        no_change_label,
         remaining_text: display_price(bill.remaining),
         remaining_yen: bill.remaining,
         collect_text: display_price(collect_yen(&bill)),

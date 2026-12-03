@@ -147,26 +147,37 @@ pub async fn insert_order_with_discount(
     Ok(id)
 }
 
-/// Counts today's takeout orders (JST day) — the pickup
-/// sequence base. Call inside the placement transaction,
-/// under the advisory lock, so the number stays unique.
-pub async fn count_todays_takeout(
+/// The highest pickup sequence issued today (JST day)
+/// for the branch, or 0 when none has been issued yet —
+/// the pickup sequence base. The next number derives
+/// from this maximum, never from a count of the day's
+/// orders: a count drops when an earlier order leaves
+/// the table and would reissue a number still live on
+/// the kitchen board. Orders are never deleted by the
+/// app (cancellations and voids keep their rows, so
+/// their numbers stay in the maximum), and even an
+/// external removal of an earlier order cannot lower
+/// the maximum below a live number. Call inside the
+/// placement transaction, under the advisory lock, so
+/// the number stays unique.
+pub async fn max_todays_takeout_sequence(
     conn: &mut sqlx::PgConnection,
     branch_id: i64,
 ) -> Result<i64, AppError> {
     // The pickup sequence is per branch (W1): two
     // branches may hand out the same T-number on the
     // same day; the branch scopes the hand-off.
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM orders
+    let max: Option<i64> = sqlx::query_scalar(
+        "SELECT max(substring(pickup_number from 3)::bigint) FROM orders
           WHERE kind = 'takeout' AND branch_id = $1
+            AND pickup_number ~ '^T-[0-9]+$'
             AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo')
                                AT TIME ZONE 'Asia/Tokyo')",
     )
     .bind(branch_id)
     .fetch_one(&mut *conn)
     .await?;
-    Ok(count)
+    Ok(max.unwrap_or(0))
 }
 
 /// Finds today's takeout order by pickup number and phone

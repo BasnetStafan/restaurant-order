@@ -749,15 +749,29 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         return;
     }
     const collect = parseInt(form.dataset.collectYen || "0", 10);
+    const prefix = readout.querySelector("[data-change-prefix]");
     function update() {
         const tenderedYen = parseInt(tendered.value, 10);
         const change = tenderedYen - collect;
-        if (method.value === "cash" && !Number.isNaN(tenderedYen) && change > 0) {
-            amount.textContent = "\uFFE5" + change.toLocaleString("en-US");
-            readout.hidden = false;
-        } else {
+        if (method.value !== "cash" || Number.isNaN(tenderedYen) || change < 0) {
             readout.hidden = true;
+            return;
         }
+        if (change > 0) {
+            if (prefix) {
+                prefix.hidden = false;
+            }
+            amount.textContent = "\uFFE5" + change.toLocaleString("en-US");
+        } else {
+            // Exact payment: name it with the form's
+            // localised no-change line, so the operator
+            // is not left with a blank change field.
+            if (prefix) {
+                prefix.hidden = true;
+            }
+            amount.textContent = readout.dataset.noChangeText || "";
+        }
+        readout.hidden = false;
     }
     tendered.addEventListener("input", update);
     method.addEventListener("change", update);
@@ -1254,16 +1268,28 @@ document.addEventListener("input", (event) => {
     if (!readout || !amount) {
         return;
     }
+    const prefix = readout.querySelector("[data-change-prefix]");
     const method = form.querySelector("[name='method']");
     const collect = parseInt(form.dataset.collectYen || "0", 10);
     const tenderedYen = parseInt(tendered.value, 10);
     const change = tenderedYen - collect;
-    if ((!method || method.value === "cash") && !Number.isNaN(tenderedYen) && change > 0) {
-        amount.textContent = "\uFFE5" + change.toLocaleString("en-US");
-        readout.hidden = false;
-    } else {
+    if ((method && method.value !== "cash") || Number.isNaN(tenderedYen) || change < 0) {
         readout.hidden = true;
+        return;
     }
+    if (change > 0) {
+        if (prefix) {
+            prefix.hidden = false;
+        }
+        amount.textContent = "\uFFE5" + change.toLocaleString("en-US");
+    } else {
+        // Exact payment: the localised no-change line.
+        if (prefix) {
+            prefix.hidden = true;
+        }
+        amount.textContent = readout.dataset.noChangeText || "";
+    }
+    readout.hidden = false;
 });
 
 

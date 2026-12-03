@@ -559,7 +559,7 @@ pub async fn place_takeout_order_for_owner(
     });
     let total = total - resolved_discount;
 
-    let sequence = order_repository::count_todays_takeout(&mut tx, branch_id).await? + 1;
+    let sequence = order_repository::max_todays_takeout_sequence(&mut tx, branch_id).await? + 1;
     let pickup_number = format!("T-{sequence:03}");
     let (status, payment_method) = if prepay {
         ("awaiting_payment", "komoju")
