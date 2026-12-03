@@ -234,6 +234,7 @@ pub struct CartTemplate {
 }
 
 /// One placed round on the history page.
+#[derive(Clone)]
 pub struct RoundView {
     /// Order ID.
     pub id: i64,
@@ -289,6 +290,34 @@ pub struct OrdersTemplate {
     pub rounds: Vec<RoundView>,
     /// Formatted grand total of all rounds.
     pub grand_total_text: String,
+}
+
+/// The orders page's rounds region as a fragment (the
+/// verification build): the page's periodic refresh
+/// re-reads this region instead of reloading the page.
+/// The placed banner and the staff-call block live
+/// outside the region (the call block has its own
+/// fragment answer).
+#[derive(Template)]
+#[template(path = "customer/parts/orders_rounds.html")]
+pub struct OrdersRoundsTemplate {
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// All rounds of the sitting, oldest first.
+    pub rounds: Vec<RoundView>,
+    /// Formatted grand total of all rounds.
+    pub grand_total_text: String,
+}
+
+impl OrdersRoundsTemplate {
+    /// Builds the fragment from a built orders page.
+    pub fn from_page(page: &OrdersTemplate) -> Self {
+        Self {
+            t: page.t.clone(),
+            rounds: page.rounds.clone(),
+            grand_total_text: page.grand_total_text.clone(),
+        }
+    }
 }
 
 /// The polite refusal page (bad QR, inactive table, lost

@@ -548,42 +548,21 @@ async fn render_cart(
 /// survive); when the update empties the cart, the
 /// checkout block is cleared out of band instead.
 async fn takeout_lines_answer(pool: &PgPool, key: &str, en: bool) -> Response {
-    match build_cart(
-        pool,
-        key,
-        String::new(),
-        String::new(),
-        None,
-        en,
-        "pickup",
-    )
-    .await
-    {
+    match build_cart(pool, key, String::new(), String::new(), None, en, "pickup").await {
         Ok(template) => {
             let t = texts(en);
-            let lines = match cart_repository::list_lines(
-                pool,
-                &CartOwner::Key(key.to_string()),
-            )
-            .await
-            {
-                Ok(lines) => lines,
-                Err(_) => Vec::new(),
-            };
+            let lines = cart_repository::list_lines(pool, &CartOwner::Key(key.to_string()))
+                .await
+                .unwrap_or_default();
             let (count, total) = ordering_service::cart_totals(&lines);
             let mut body = fragment(TakeoutCartLinesTemplate::from_page(&template));
-            body.push_str(&fragment(CartBadgeTemplate {
-                count,
-                oob: true,
-            }));
+            body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
             body.push_str(&fragment(CartBarTemplate {
                 bar: super::dine_in::cart_bar(count, total, "/takeout/cart", &t),
                 oob: true,
             }));
             if !template.has_lines {
-                body.push_str(
-                    "<div id=\"takeout-checkout\" hx-swap-oob=\"innerHTML\"></div>",
-                );
+                body.push_str("<div id=\"takeout-checkout\" hx-swap-oob=\"innerHTML\"></div>");
             }
             body.into_response()
         }
@@ -614,13 +593,9 @@ pub async fn update_line(
     let Some(quantity) = form.quantity else {
         return Redirect::to("/takeout/cart").into_response();
     };
-    if let Err(e) = cart_repository::set_quantity(
-        &pool,
-        &CartOwner::Key(key.clone()),
-        form.line_id,
-        quantity,
-    )
-    .await
+    if let Err(e) =
+        cart_repository::set_quantity(&pool, &CartOwner::Key(key.clone()), form.line_id, quantity)
+            .await
     {
         return server_error("takeout cart update failed", &e, en);
     }

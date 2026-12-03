@@ -590,15 +590,14 @@ pub async fn quick_register(
                 };
                 return match build_list(&pool, &session, &staff, &query).await {
                     Ok(template) => {
-                        let mut html = super::fragment(
-                            crate::views::staff::items::ItemsRowsTemplate {
+                        let mut html =
+                            super::fragment(crate::views::staff::items::ItemsRowsTemplate {
                                 text: template.text.clone(),
                                 low_label: template.low_label.clone(),
                                 error: template.error.clone(),
                                 rows: template.rows.clone(),
                                 pager: template.pager.clone(),
-                            },
-                        );
+                            });
                         html.push_str(&format!(
                             "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
                             super::escape_html_text(template.text.cat_saved)
@@ -905,7 +904,9 @@ fn edit_form_answer(
     template: &crate::views::staff::items::ItemEditTemplate,
     flash: Option<String>,
 ) -> Response {
-    let mut html = super::fragment(crate::views::staff::items::ItemFormTemplate::from_edit(template));
+    let mut html = super::fragment(crate::views::staff::items::ItemFormTemplate::from_edit(
+        template,
+    ));
     if let Some(message) = flash {
         html.push_str(&format!(
             "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
@@ -1487,8 +1488,7 @@ pub async fn adjust_stock(
             .await;
             if from_edit {
                 if hx {
-                    stock_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string()))
-                        .await
+                    stock_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string())).await
                 } else {
                     Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
                 }

@@ -1,7 +1,7 @@
 {% extends "customer/layouts/dinein.html" %}
 {% block title %}{{ t.orders_history }}{% endblock %}
 {% block content %}
-<h1 data-page-refresh="30">{{ t.current_orders }}</h1>
+<h1 data-page-refresh="30" data-refresh-url="/orders" data-refresh-target="#orders-rounds">{{ t.current_orders }}</h1>
 {% if let Some(id) = placed_id %}
 <p class="form-notice">{{ t.order_placed_title }}（{{ t.order_number }}: {{ id }}）</p>
 {% endif %}
@@ -17,34 +17,8 @@
   </form>
   {% endif %}
 </div>
-{% if rounds.is_empty() %}
-<p>{{ t.no_orders }}</p>
-{% else %}
-{% for round in rounds %}
-<section class="order-round">
-  <h2>{{ t.order_number }}: {{ round.id }} <span class="order-status">{{ round.status_label }}</span></h2>
-  <p class="order-time">{{ round.time_text }}</p>
-  {% if !round.steps.is_empty() %}
-  <ol class="order-steps">
-    {% for step in round.steps %}
-    <li class="order-step is-{{ step.state }}"><span class="order-step-dot"></span>{{ step.label }}</li>
-    {% endfor %}
-  </ol>
-  {% endif %}
-  <ul>
-    {% for line in round.lines %}
-    <li>{{ line }}</li>
-    {% endfor %}
-  </ul>
-  <p class="order-round-total">{{ t.total }}: {{ round.total_text }}</p>
-  {% if round.reorderable %}
-  <form method="post" action="/orders/{{ round.id }}/reorder" class="reorder-form">
-    <button type="submit" class="secondary-button">{{ t.reorder }}</button>
-  </form>
-  {% endif %}
-</section>
-{% endfor %}
-<p class="cart-total">{{ t.total }}: {{ grand_total_text }}</p>
-{% endif %}
+<div id="orders-rounds">
+{% include "customer/parts/orders_rounds.html" %}
+</div>
 <p><a href="/menu">{{ t.back_to_menu }}</a></p>
 {% endblock %}

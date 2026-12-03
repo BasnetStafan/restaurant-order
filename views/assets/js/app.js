@@ -321,6 +321,10 @@ document.addEventListener("DOMContentLoaded", function () {
 // lost to a reload. The takeout status page carries
 // data-refresh-resubmit instead: its result exists only as a
 // POST response, so the refresh re-runs the lookup form.
+// Pages whose live region has a fragment answer carry
+// data-refresh-url/-target (the bill body, the orders
+// rounds): the refresh swaps that region and the page
+// itself never reloads.
 (function () {
     var interacted = false;
     document.addEventListener("input", function () {
@@ -364,6 +368,15 @@ document.addEventListener("DOMContentLoaded", function () {
                 if (form) {
                     form.requestSubmit();
                 }
+                return;
+            }
+            var refreshUrl = current.getAttribute("data-refresh-url");
+            var refreshTarget = current.getAttribute("data-refresh-target");
+            if (refreshUrl && refreshTarget && window.htmx) {
+                window.htmx.ajax("GET", refreshUrl, {
+                    target: refreshTarget,
+                    swap: "innerHTML",
+                });
                 return;
             }
             window.location.reload();

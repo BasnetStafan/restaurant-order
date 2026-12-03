@@ -158,7 +158,6 @@ async fn build_form(
     }
 }
 
-
 /// Renders the branch form page from explicit values.
 #[allow(clippy::too_many_arguments)]
 async fn render_form(
@@ -207,9 +206,8 @@ async fn render_form(
 /// out of band (a rename or an activation changes what
 /// the switcher lists).
 fn form_answer(template: &BranchEditTemplate) -> Response {
-    let mut html = super::fragment(crate::views::staff::branches::BranchFormTemplate::from_edit(
-        template,
-    ));
+    let mut html =
+        super::fragment(crate::views::staff::branches::BranchFormTemplate::from_edit(template));
     html.push_str(&super::fragment(
         crate::views::staff::branches::BranchSwitcherTemplate::from_edit(template),
     ));
@@ -218,6 +216,7 @@ fn form_answer(template: &BranchEditTemplate) -> Response {
 
 /// Builds the edit form from the branch's stored values
 /// (the edit page's build, shared with the HX answers).
+#[allow(clippy::result_large_err)]
 async fn build_edit_form(
     pool: &PgPool,
     session: &Session,

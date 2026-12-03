@@ -299,9 +299,8 @@ async fn bulk_answer(
 /// the rebuilt form region, plus an optional
 /// out-of-band flash.
 fn category_form_answer(template: &CategoryEditTemplate, flash: Option<String>) -> Response {
-    let mut html = super::fragment(crate::views::staff::categories::CategoryFormTemplate::from_edit(
-        template,
-    ));
+    let mut html =
+        super::fragment(crate::views::staff::categories::CategoryFormTemplate::from_edit(template));
     if let Some(message) = flash {
         html.push_str(&format!(
             "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
@@ -314,6 +313,7 @@ fn category_form_answer(template: &CategoryEditTemplate, flash: Option<String>) 
 /// Rebuilds the category edit form from the stored
 /// record (the edit page's build, shared with the HX
 /// answer).
+#[allow(clippy::result_large_err)]
 async fn build_category_edit(
     pool: &PgPool,
     staff: &StaffIdentity,
@@ -624,9 +624,7 @@ pub async fn update(
             .await;
             if hx {
                 return match build_category_edit(&pool, &staff, &session, id, false, None).await {
-                    Ok(template) => {
-                        category_form_answer(&template, Some("Saved.".to_string()))
-                    }
+                    Ok(template) => category_form_answer(&template, Some("Saved.".to_string())),
                     Err(response) => super::hx_full_redirect(response),
                 };
             }

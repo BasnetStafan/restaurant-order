@@ -1,7 +1,7 @@
 {% extends "customer/layouts/dinein.html" %}
 {% block title %}{{ t.bill }}{% endblock %}
 {% block content %}
-<h1 class="customer-h1" data-page-refresh="30">{{ t.bill }}</h1>
+<h1 class="customer-h1" data-page-refresh="30" data-refresh-url="/bill" data-refresh-target="#customer-bill-body">{{ t.bill }}</h1>
 <div id="customer-bill-body">
 {% include "customer/parts/bill_body.html" %}
 </div>

@@ -510,16 +510,27 @@ pub async fn closing_page(
         .as_deref()
         .and_then(|text| NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok())
         .unwrap_or(current);
-    match build_closing(&pool, &session, &staff, branch_id, branches, date, current, query.notice).await {
+    match build_closing(
+        &pool,
+        &session,
+        &staff,
+        branch_id,
+        branches,
+        date,
+        current,
+        query.notice,
+    )
+    .await
+    {
         Ok(template) => render(template),
         Err(response) => response,
     }
 }
 
-
 /// Builds the closing page for one business date (the
 /// gate and the date resolution stay with the callers).
 #[allow(clippy::result_large_err)]
+#[allow(clippy::too_many_arguments)]
 async fn build_closing(
     pool: &PgPool,
     session: &Session,
@@ -530,28 +541,28 @@ async fn build_closing(
     current: chrono::NaiveDate,
     notice: Option<String>,
 ) -> Result<RegisterClosingTemplate, Response> {
-    let summary = match register_service::daily_summary(&pool, branch_id, date).await {
+    let summary = match register_service::daily_summary(pool, branch_id, date).await {
         Ok(summary) => summary,
         Err(e) => return Err(super::server_error("register summary load failed", &e)),
     };
-    let closings = match register_repository::list_closings(&pool, branch_id, date).await {
+    let closings = match register_repository::list_closings(pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return Err(super::server_error("closing list load failed", &e)),
     };
-    let open_sessions = register_repository::count_open_sessions(&pool, branch_id)
+    let open_sessions = register_repository::count_open_sessions(pool, branch_id)
         .await
         .unwrap_or(0);
-    let open_drafts = register_repository::count_open_drafts(&pool, branch_id)
+    let open_drafts = register_repository::count_open_drafts(pool, branch_id)
         .await
         .unwrap_or(0);
-    let (asset_version, staff_name, can_counter_entry, can_settings) = layout(&staff);
+    let (asset_version, staff_name, can_counter_entry, can_settings) = layout(staff);
     Ok(RegisterClosingTemplate {
-        text: crate::session::staff_text(&session).await,
+        text: crate::session::staff_text(session).await,
         asset_version,
         staff_name,
         can_counter_entry,
         can_settings,
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
         nav: "register_closing",
         branch_id,
         branches,
@@ -684,17 +695,21 @@ async fn closing_refusal(
     )
     .await
     {
-        Ok(template) => {
-            super::fragment_response(closing_fragments(&template, Some(message), true))
-        }
+        Ok(template) => super::fragment_response(closing_fragments(&template, Some(message), true)),
         Err(response) => super::hx_full_redirect(response),
     }
 }
 
-fn closing_fragments(template: &RegisterClosingTemplate, flash: Option<String>, is_error: bool) -> String {
+fn closing_fragments(
+    template: &RegisterClosingTemplate,
+    flash: Option<String>,
+    is_error: bool,
+) -> String {
     use crate::views::staff::register::{ClosingHistoryTemplate, ClosingSummaryTemplate};
     let mut html = super::fragment(ClosingSummaryTemplate::from_page(template));
-    html.push_str(&super::fragment(ClosingHistoryTemplate::from_page(template)));
+    html.push_str(&super::fragment(ClosingHistoryTemplate::from_page(
+        template,
+    )));
     if let Some(message) = flash {
         html.push_str(&format!(
             "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
@@ -764,7 +779,10 @@ pub async fn closing_check(
                 display_price(closing.difference_yen)
             );
             if hx {
-                match build_closing(&pool, &session, &staff, branch_id, branches, date, date, None).await
+                match build_closing(
+                    &pool, &session, &staff, branch_id, branches, date, date, None,
+                )
+                .await
                 {
                     Ok(template) => {
                         return super::fragment_response(closing_fragments(

@@ -94,8 +94,20 @@ async fn bill_redirect(session: &Session, message: &str) -> Response {
 }
 
 /// GET /bill.
-pub async fn bill_page(State(pool): State<PgPool>, session: Session) -> Response {
+pub async fn bill_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let hx = super::is_hx(&headers);
     let Some(ctx) = bill_context(&pool, &session).await else {
+        if hx {
+            // A refresh poll whose binding is gone: send
+            // the browser to the full page, which renders
+            // the proper refusal, instead of swapping a
+            // whole page into the bill region.
+            return super::hx_navigate("/bill");
+        }
         return error_response_chrome(
             &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
@@ -104,6 +116,18 @@ pub async fn bill_page(State(pool): State<PgPool>, session: Session) -> Response
         )
         .await;
     };
+    if hx {
+        // The periodic refresh (the verification build):
+        // rebuild the bill body as a fragment. The
+        // one-shot flash is NOT consumed here; a full
+        // load still delivers it.
+        return match build_bill(&pool, &session, &ctx, None).await {
+            Ok(template) => {
+                super::fragment(CustomerBillBodyTemplate::from_page(&template)).into_response()
+            }
+            Err(response) => response,
+        };
+    }
     let message = take_flash_message(&session).await;
     render_bill(&pool, &session, &ctx, message).await
 }

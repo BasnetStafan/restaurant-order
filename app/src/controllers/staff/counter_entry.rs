@@ -1284,11 +1284,7 @@ async fn place_answer(
 
 /// The register context a takeout place retry rebuilds:
 /// the working draft with the typed name/phone kept.
-fn takeout_retry_query(
-    draft_id: Option<i64>,
-    typed_name: &str,
-    typed_phone: &str,
-) -> ContextQuery {
+fn takeout_retry_query(draft_id: Option<i64>, typed_name: &str, typed_phone: &str) -> ContextQuery {
     ContextQuery {
         mode: Some("takeout".to_string()),
         table_id: None,
@@ -1533,13 +1529,7 @@ pub async fn place(
     let Some(table_id) = form.table_id else {
         return refuse_answer(
             hx,
-            home_href(
-                "dine_in",
-                None,
-                Some("Choose a table first."),
-                None,
-                None,
-            ),
+            home_href("dine_in", None, Some("Choose a table first."), None, None),
         );
     };
     match register_table(&pool, branch_id, table_id).await {
@@ -1547,13 +1537,7 @@ pub async fn place(
         Err(AppError::Conflict(message)) => {
             return refuse_answer(
                 hx,
-                home_href(
-                    "dine_in",
-                    None,
-                    Some(&staff_message(&message)),
-                    None,
-                    None,
-                ),
+                home_href("dine_in", None, Some(&staff_message(&message)), None, None),
             );
         }
         Err(e) => return super::server_error("register table load failed", &e),

@@ -324,7 +324,6 @@ fn build_page(
     }
 }
 
-
 /// Renders the page.
 #[allow(clippy::too_many_arguments)]
 fn page(
@@ -673,9 +672,7 @@ pub async fn save(
         // form (CR-27), never an unguarded save.
         Err(_) => {
             if hx {
-                return printers_form_answer(
-                    &build_stale(&pool, &staff, &session, &headers).await,
-                );
+                return printers_form_answer(&build_stale(&pool, &staff, &session, &headers).await);
             }
             return stale_page(&pool, &staff, &session, &headers).await;
         }
@@ -688,9 +685,7 @@ pub async fn save(
         // after this form was rendered.
         Ok(_) => {
             if hx {
-                return printers_form_answer(
-                    &build_stale(&pool, &staff, &session, &headers).await,
-                );
+                return printers_form_answer(&build_stale(&pool, &staff, &session, &headers).await);
             }
             return stale_page(&pool, &staff, &session, &headers).await;
         }

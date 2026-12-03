@@ -210,15 +210,7 @@ async fn body_answer(
     page: i64,
 ) -> Response {
     match build_list_template(
-        pool,
-        staff,
-        session,
-        flash,
-        page_error,
-        form_label,
-        errors,
-        None,
-        page,
+        pool, staff, session, flash, page_error, form_label, errors, None, page,
     )
     .await
     {
@@ -231,6 +223,7 @@ async fn body_answer(
 
 /// Rebuilds one table's row (a fresh rename ticket
 /// included), for the per-row fragment answers.
+#[allow(clippy::result_large_err)]
 async fn row_view(
     pool: &PgPool,
     session: &Session,
@@ -274,6 +267,7 @@ async fn row_view(
 /// plus an optional out-of-band flash line and an
 /// optional one-time URL block (a regeneration mints a
 /// URL worth showing once).
+#[allow(clippy::too_many_arguments)]
 async fn row_answer(
     pool: &PgPool,
     session: &Session,
@@ -416,17 +410,7 @@ pub async fn create(
         }
         Err(AppError::Validation(errors)) => {
             if hx {
-                body_answer(
-                    &pool,
-                    &staff,
-                    &session,
-                    None,
-                    None,
-                    form.label,
-                    errors,
-                    1,
-                )
-                .await
+                body_answer(&pool, &staff, &session, None, None, form.label, errors, 1).await
             } else {
                 render_list(
                     &pool, &staff, &session, None, None, form.label, errors, None, 1,

@@ -806,10 +806,7 @@ async fn sessions_answer(pool: &PgPool, session: &Session, notice: &str) -> Resp
                 rows,
             },
         )),
-        Err(e) => super::hx_full_redirect(super::server_error(
-            "listing staff sessions failed",
-            &e,
-        )),
+        Err(e) => super::hx_full_redirect(super::server_error("listing staff sessions failed", &e)),
     }
 }
 

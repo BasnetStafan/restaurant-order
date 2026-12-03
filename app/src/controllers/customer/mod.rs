@@ -340,6 +340,20 @@ pub fn is_hx(headers: &HeaderMap) -> bool {
         == Some("true")
 }
 
+/// Answers an HX request whose page context is gone
+/// (the verification build): an `hx-redirect` header
+/// makes the client navigate in full to the page's own
+/// address, where the plain load renders the proper
+/// refusal page — instead of a whole page being
+/// swapped into a fragment region.
+pub fn hx_navigate(path: &str) -> axum::response::Response {
+    let mut response = axum::response::Response::new(axum::body::Body::empty());
+    if let Ok(value) = axum::http::HeaderValue::from_str(path) {
+        response.headers_mut().insert("hx-redirect", value);
+    }
+    response
+}
+
 /// Renders one Askama template to a string (the fragment
 /// answers for htmx swaps). Templates are compile-time
 /// checked; a render failure is logged and yields an

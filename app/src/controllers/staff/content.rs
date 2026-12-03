@@ -79,6 +79,7 @@ fn page_form_answer(template: &ContentPageEditTemplate) -> Response {
 /// Rebuilds the shop profile form from the stored
 /// profile (the settings page's build, shared with the
 /// HX save answer).
+#[allow(clippy::result_large_err)]
 async fn build_shop_template(
     pool: &PgPool,
     staff: &StaffIdentity,
@@ -113,6 +114,7 @@ async fn build_shop_template(
 
 /// Rebuilds the notice edit form from the stored notice
 /// (the edit page's build, shared with the HX answer).
+#[allow(clippy::result_large_err)]
 async fn build_notice_edit(
     pool: &PgPool,
     staff: &StaffIdentity,
@@ -157,6 +159,7 @@ async fn build_notice_edit(
 /// Rebuilds the content-page edit form from the stored
 /// page (the edit page's build, shared with the HX
 /// answer).
+#[allow(clippy::result_large_err)]
 async fn build_page_edit(
     pool: &PgPool,
     staff: &StaffIdentity,
@@ -201,7 +204,7 @@ async fn notice_rows_answer(pool: &PgPool) -> Response {
     let notices = match cms_repository::list_notices(pool).await {
         Ok(notices) => notices,
         Err(e) => {
-            return super::hx_full_redirect(super::server_error("notice list load failed", &e))
+            return super::hx_full_redirect(super::server_error("notice list load failed", &e));
         }
     };
     let rows = notices
@@ -243,7 +246,7 @@ async fn page_rows_answer(pool: &PgPool) -> Response {
             return super::hx_full_redirect(super::server_error(
                 "content page list load failed",
                 &e,
-            ))
+            ));
         }
     };
     let rows = pages
@@ -848,33 +851,33 @@ pub async fn notice_update(
         }
         Err(AppError::Validation(errors)) => {
             let template = notice_template(
-            &staff,
-            "Edit Notice",
-            format!("/admin/content/notices/{id}"),
-            false,
-            form.title,
-            form.body,
-            form.title_en,
-            form.body_en,
-            form.display_order,
-            form.is_published.is_some(),
-            Some(format!("/admin/content/notices/{id}/delete")),
-            errors,
-            match cms_repository::find_notice(&pool, id).await {
-                Ok(Some(notice)) => {
-                    form_ticket_service::issue(
-                        &session,
-                        &notice_scope(id),
-                        notice.updated_at.timestamp_micros(),
-                    )
-                    .await
-                }
-                _ => String::new(),
-            },
-            None,
-            branch_id,
-            branches,
-            crate::session::staff_text(&session).await,
+                &staff,
+                "Edit Notice",
+                format!("/admin/content/notices/{id}"),
+                false,
+                form.title,
+                form.body,
+                form.title_en,
+                form.body_en,
+                form.display_order,
+                form.is_published.is_some(),
+                Some(format!("/admin/content/notices/{id}/delete")),
+                errors,
+                match cms_repository::find_notice(&pool, id).await {
+                    Ok(Some(notice)) => {
+                        form_ticket_service::issue(
+                            &session,
+                            &notice_scope(id),
+                            notice.updated_at.timestamp_micros(),
+                        )
+                        .await
+                    }
+                    _ => String::new(),
+                },
+                None,
+                branch_id,
+                branches,
+                crate::session::staff_text(&session).await,
             );
             if hx {
                 notice_form_answer(&template)
@@ -1197,33 +1200,33 @@ pub async fn page_update(
         }
         Err(AppError::Validation(errors)) => {
             let template = page_template(
-            &staff,
-            "Edit Page",
-            format!("/admin/content/pages/{id}"),
-            false,
-            form.slug,
-            form.title,
-            form.title_en,
-            form.body,
-            form.body_en,
-            form.is_published.is_some(),
-            Some(format!("/admin/content/pages/{id}/delete")),
-            errors,
-            match cms_repository::find_page(&pool, id).await {
-                Ok(Some(page)) => {
-                    form_ticket_service::issue(
-                        &session,
-                        &page_scope(id),
-                        page.updated_at.timestamp_micros(),
-                    )
-                    .await
-                }
-                _ => String::new(),
-            },
-            None,
-            branch_id,
-            branches,
-            crate::session::staff_text(&session).await,
+                &staff,
+                "Edit Page",
+                format!("/admin/content/pages/{id}"),
+                false,
+                form.slug,
+                form.title,
+                form.title_en,
+                form.body,
+                form.body_en,
+                form.is_published.is_some(),
+                Some(format!("/admin/content/pages/{id}/delete")),
+                errors,
+                match cms_repository::find_page(&pool, id).await {
+                    Ok(Some(page)) => {
+                        form_ticket_service::issue(
+                            &session,
+                            &page_scope(id),
+                            page.updated_at.timestamp_micros(),
+                        )
+                        .await
+                    }
+                    _ => String::new(),
+                },
+                None,
+                branch_id,
+                branches,
+                crate::session::staff_text(&session).await,
             );
             if hx {
                 page_form_answer(&template)

@@ -33,8 +33,8 @@ use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN
 use crate::views::customer::dinein::{
     CallStaffBlockTemplate, CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView,
     CartLinesTemplate, CartTemplate, CartToastTemplate, ItemTemplate, MenuGroup, MenuListItem,
-    MenuTemplate, OptionGroupView, OptionValueView, OrdersTemplate, RecentOrderView, RoundStep,
-    RoundView,
+    MenuTemplate, OptionGroupView, OptionValueView, OrdersRoundsTemplate, OrdersTemplate,
+    RecentOrderView, RoundStep, RoundView,
 };
 use crate::views::jst_text;
 
@@ -712,16 +712,10 @@ async fn cart_lines_answer(
         Ok(template) => {
             let t = texts(en);
             let (count, _) = (template.cart_count, ());
-            let lines = match cart_lines(pool, ctx).await {
-                Ok(lines) => lines,
-                Err(_) => Vec::new(),
-            };
+            let lines = cart_lines(pool, ctx).await.unwrap_or_default();
             let (_, total) = cart_totals(&lines);
             let mut body = fragment(CartLinesTemplate::from_page(&template));
-            body.push_str(&fragment(CartBadgeTemplate {
-                count,
-                oob: true,
-            }));
+            body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
             body.push_str(&fragment(CartBarTemplate {
                 bar: cart_bar(count, total, "/cart", &t),
                 oob: true,
@@ -836,9 +830,13 @@ pub struct OrdersQuery {
 pub async fn orders_page(
     State(pool): State<PgPool>,
     session: Session,
+    headers: axum::http::HeaderMap,
     Query(query): Query<OrdersQuery>,
 ) -> Response {
     let Some(ctx) = require_context(&pool, &session).await else {
+        if is_hx(&headers) {
+            return super::hx_navigate("/orders");
+        }
         return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
@@ -917,7 +915,7 @@ pub async fn orders_page(
     let call_active = staff_call_repository::has_open_call(&pool, ctx.table_session.id)
         .await
         .unwrap_or(false);
-    render(OrdersTemplate {
+    let template = OrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
@@ -935,7 +933,11 @@ pub async fn orders_page(
         }),
         rounds,
         grand_total_text: display_price(grand_total),
-    })
+    };
+    if is_hx(&headers) {
+        return fragment(OrdersRoundsTemplate::from_page(&template)).into_response();
+    }
+    render(template)
 }
 
 /// A plain 500 for customer-surface failures: details to the

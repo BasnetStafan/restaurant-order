@@ -609,9 +609,8 @@ pub async fn registry_delete(
 /// The HX answer for the value actions: the rebuilt
 /// values region, plus an optional out-of-band flash.
 fn values_answer(template: &OptionGroupEditTemplate, flash: Option<(String, bool)>) -> Response {
-    let mut html = super::fragment(
-        crate::views::staff::options::OptionValuesTemplate::from_edit(template),
-    );
+    let mut html =
+        super::fragment(crate::views::staff::options::OptionValuesTemplate::from_edit(template));
     if let Some((message, is_error)) = flash {
         html.push_str(&format!(
             "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
@@ -630,9 +629,9 @@ fn values_answer(template: &OptionGroupEditTemplate, flash: Option<(String, bool
 /// region (carrying the fresh form ticket), plus an
 /// optional out-of-band flash.
 fn form_answer(template: &OptionGroupEditTemplate, flash: Option<String>) -> Response {
-    let mut html = super::fragment(
-        crate::views::staff::options::OptionFormTemplate::from_edit(template),
-    );
+    let mut html = super::fragment(crate::views::staff::options::OptionFormTemplate::from_edit(
+        template,
+    ));
     if let Some(message) = flash {
         html.push_str(&format!(
             "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
@@ -650,7 +649,10 @@ async fn rebuild_group_template(
     session: &Session,
     id: i64,
 ) -> Option<OptionGroupEditTemplate> {
-    let group = options_repository::find_group(pool, id).await.ok().flatten()?;
+    let group = options_repository::find_group(pool, id)
+        .await
+        .ok()
+        .flatten()?;
     let form_ticket = fresh_ticket(pool, session, id).await;
     let rules = RulesEcho::from_group(&group);
     Some(
