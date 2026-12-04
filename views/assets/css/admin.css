@@ -2109,6 +2109,68 @@ a.register-tile:hover {
     background: var(--pos-accent-tint);
 }
 
+/* Bill discount, compact: lives inside the counter payment
+   card (and the open-state Actions card) instead of a full
+   section of its own. One tinted block, one wrapping row of
+   controls at the payment card's scale, subordinate to the
+   Record payment button. */
+.bill-discount-form {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--tint);
+    padding: 10px 12px 12px;
+    margin: 0 0 16px;
+}
+.bill-discount-head {
+    margin: 0 0 8px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--ink);
+}
+.bill-discount-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.bill-discount-row .styled-select {
+    flex: 1 1 150px;
+    max-width: 220px;
+}
+.bill-discount-row input[type="number"] {
+    flex: 0 1 104px;
+    min-width: 0;
+}
+.bill-discount-row input[type="text"] {
+    flex: 1 1 130px;
+    min-width: 0;
+}
+.bill-discount-row input[type="number"],
+.bill-discount-row input[type="text"] {
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    box-sizing: border-box;
+}
+.bill-discount-row input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.bill-discount-save {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 8px 14px;
+}
+.bill-discount-note {
+    margin: 8px 0 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
 /* ============================================================
    Full AirREGI register (2026-12-02, Basnet's photo of the
    reference order-entry screen): the counter register is
@@ -3969,7 +4031,12 @@ a.register-tile.pos-tile { height: 100%; box-sizing: border-box; }
     vertical-align: middle;
 }
 
-.styled-select > select.styled-select-native {
+/* The native select inside the widget wrapper is the
+   hidden value carrier, always: keyed on the wrapper, not
+   the JS-added class alone, because an htmx swap settle can
+   drop the class from the submitted form's select and leave
+   the native control visible next to the widget. */
+.styled-select > select {
     position: absolute;
     width: 1px;
     height: 1px;

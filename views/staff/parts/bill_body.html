@@ -49,6 +49,9 @@
   {% if let Some(note) = pending_text %}
   <p class="admin-note">{{ note }}</p>
   {% endif %}
+  {% if can_discount %}
+  {% include "staff/parts/bill_discount_form.html" %}
+  {% endif %}
   <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <label>Method
       <select name="method" data-styled-select>
@@ -92,16 +95,6 @@
   {% endif %}
 </section>
 
-{% if can_discount %}
-<section class="admin-section" aria-label="Bill discount">
-  <h2 class="admin-h2">Bill discount</h2>
-  <p class="admin-note">A discount on an open session applies when the bill is frozen. On a frozen bill with no payments yet, saving re-freezes the bill with the discount; after any payment, unlock the bill first.</p>
-  <form method="post" action="/admin/billing/{{ session_id }}/discount" class="admin-form" hx-post="/admin/billing/{{ session_id }}/discount" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <label>Kind
-      <select name="kind" data-styled-select>
-        <option value="">No discount</option>
-        <option value="yen"{% if discount_kind == "yen" %} selected{% endif %}
-
 <section class="admin-section" aria-label="Payments">
   <h2 class="admin-h2">Payments</h2>
   {% if payments.is_empty() %}
@@ -119,23 +112,6 @@
   </div>
   {% endif %}
 </section>
-
->¥ off the bill</option>
-        <option value="percent"{% if discount_kind == "percent" %} selected{% endif %}>% off the bill</option>
-      </select>
-    </label>
-    <label>Value (yen or percent)
-      <input type="number" name="value" value="{{ discount_value }}" min="0">
-    </label>
-    <label>Label (printed on the receipt)
-      <input type="text" name="label" value="{{ discount_label }}" maxlength="50">
-    </label>
-    <div class="admin-form-actions">
-      <button type="submit" class="primary-button">Save discount</button>
-    </div>
-  </form>
-</section>
-{% endif %}
 
 <section class="admin-section" aria-label="Refunds">
   <h2 class="admin-h2">Refunds</h2>
@@ -210,6 +186,9 @@
 {% if state == "open" %}
 <section class="admin-section" aria-label="Actions">
   <h2 class="admin-h2">Actions</h2>
+  {% if can_discount %}
+  {% include "staff/parts/bill_discount_form.html" %}
+  {% endif %}
   <form method="post" action="/admin/billing/{{ session_id }}/start" hx-post="/admin/billing/{{ session_id }}/start" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="primary-button">Start billing (freeze ordering)</button>
   </form>

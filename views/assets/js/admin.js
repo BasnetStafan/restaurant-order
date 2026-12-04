@@ -959,43 +959,59 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
 // readout and the submit path are untouched. Presentation
 // only; with no JS the plain input remains.
 (() => {
-    const form = document.querySelector(".counter-payment-form");
-    if (!form) {
-        return;
-    }
-    const input = form.querySelector("input[name='tendered_yen']");
-    if (!input || input.type === "hidden") {
-        return;
-    }
-    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del", "C", "1000", "10000"];
-    const pad = document.createElement("div");
-    pad.className = "tender-numpad";
-    pad.setAttribute("aria-label", "Tendered amount keypad");
-    const apply = (next) => {
-        input.value = next;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-    keys.forEach((key) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = key === "del" ? "\u232B" : key;
-        button.addEventListener("click", () => {
-            const digits = (input.value || "").replace(/[^0-9]/g, "");
-            if (key === "C") {
-                apply("");
-            } else if (key === "del") {
-                apply(digits.slice(0, -1));
-            } else if (key === "1000" || key === "10000") {
-                apply(key);
-            } else {
-                const next = (digits + key).replace(/^0+(?=\d)/, "").slice(0, 9);
-                apply(next);
-            }
-            input.focus({ preventScroll: true });
+    const buildPad = (form) => {
+        if (!form || form.querySelector(".tender-numpad")) {
+            return;
+        }
+        const input = form.querySelector("input[name='tendered_yen']");
+        if (!input || input.type === "hidden") {
+            return;
+        }
+        const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del", "C", "1000", "10000"];
+        const pad = document.createElement("div");
+        pad.className = "tender-numpad";
+        pad.setAttribute("aria-label", "Tendered amount keypad");
+        const apply = (next) => {
+            input.value = next;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        keys.forEach((key) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = key === "del" ? "\u232B" : key;
+            button.addEventListener("click", () => {
+                const digits = (input.value || "").replace(/[^0-9]/g, "");
+                if (key === "C") {
+                    apply("");
+                } else if (key === "del") {
+                    apply(digits.slice(0, -1));
+                } else if (key === "1000" || key === "10000") {
+                    apply(key);
+                } else {
+                    const next = (digits + key).replace(/^0+(?=\d)/, "").slice(0, 9);
+                    apply(next);
+                }
+                input.focus({ preventScroll: true });
+            });
+            pad.appendChild(button);
         });
-        pad.appendChild(button);
+        input.insertAdjacentElement("afterend", pad);
+    };
+    buildPad(document.querySelector(".counter-payment-form"));
+    // The bill page swaps its payment form in and out of
+    // #bill-body (discount saves, payments, unlock): rebuild
+    // the pad on the swapped-in form, or the cashier loses
+    // the keypad after the first swap.
+    document.body.addEventListener("htmx:afterSwap", (event) => {
+        const target = event.target;
+        if (!target || !target.closest) {
+            return;
+        }
+        const body = target.id === "bill-body" ? target : target.closest("#bill-body");
+        if (body) {
+            buildPad(body.querySelector(".counter-payment-form"));
+        }
     });
-    input.insertAdjacentElement("afterend", pad);
 })();
 // Role picker (W2): choosing a role on the staff account
 // form ticks exactly that role's permission bundle, so

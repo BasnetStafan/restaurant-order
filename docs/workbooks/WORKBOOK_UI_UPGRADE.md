@@ -696,3 +696,68 @@ test_i18n 11/0. The pre-work database backup was restored
 at close-out so the seeded floor state is exactly as the
 work found it; cleanup ran and the showcase verified at
 8 categories / 43 items / 18 tables.
+
+## Item 24 — Bill discount inside the counter payment card; two live defects fixed (owner direction 2026-12-04)
+
+The standalone Bill discount section is gone. The discount
+form (same endpoint, same kind/value/label fields, same
+hx contract into #bill-body) now renders compactly — one
+tinted block, one wrapping row — at the top of the Counter
+payment card, above Method/Tendered, via the shared partial
+views/staff/parts/bill_discount_form.html. In the open
+state, where no payment card exists, the same block sits in
+the Actions card above Start billing, so a discount can
+still be set before the freeze. The card head shows the
+active discount (kind, value, resulting amount, reusing the
+summary string); blank kind still clears. The Payments
+section, previously spliced inside the old form's select
+markup, is now a clean standalone section in the same
+position (Items → Payments → Refunds). In the
+bill_requested sub-states with no counter collection due
+(rest payable by phone, or nothing due), the service
+refuses every discount save anyway (a payment made or
+pending), so no working path loses its form.
+
+Two defects the owner hit on the live card, both rooted in
+the fragment-swap lifecycle, fixed in the same pass:
+
+- Double dropdown on the discount Kind field. Proven from
+  the live DOM: on a fresh load the styled select hides
+  its native control correctly, but after the discount
+  form's own htmx swap the swapped-in select ends up
+  enhanced (wrapper and button built) yet without the
+  styled-select-native class the hiding rule keyed on —
+  the class is added by the enhancer and then dropped
+  during the swap settle, on the submitted form's select
+  only (the Method select in the same fragment keeps it).
+  The native select then renders visibly above the widget.
+  Fix: the hiding rule in admin.css now keys on the
+  wrapper (.styled-select > select), the component's
+  structural invariant, not the JS-added class.
+- Keypad invisible after a discount save. The tender
+  numpad is built by a one-shot script at page load; a
+  #bill-body swap replaces the payment form and the pad
+  was never rebuilt, so the cashier lost the keypad after
+  the first swap of the page. Fix: the builder in
+  admin.js is now a function, still called once at load,
+  and re-called for the payment form inside #bill-body
+  after each swap of that fragment (bill page only).
+
+Verification (real browser, Playwright, 38/38 checks):
+section order and placement at 1440/768/390 in EN and JA
+with no horizontal scroll; the full discount cycle from
+inside the card — 10% off (¥1,300 → ¥1,170), empty-value
+refusal in the flash with totals unmoved, clear back to
+¥1,300, ¥100 off (→ ¥1,200) with the receipt label
+persisting, 10% again — all fragment swaps, zero full-page
+navigations; the native kind select computed hidden
+(absolute, opacity 0) on fresh load and after every swap;
+the keypad present and visible between Tendered and
+Record on fresh load and after every swap; keypad
+payments recorded at the discounted totals in EN
+(¥1,170 captured, payment on the page and in the
+database) and in JA on an open-state session (discount
+set in the Actions card, ¥720 after the freeze, ¥720
+captured). Suites: test_billing 42/0, test_tamper 101/0.
+Cleanup ran; showcase verified at 8 categories /
+43 items / 18 tables.
