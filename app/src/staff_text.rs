@@ -657,6 +657,22 @@ pub struct StaffText {
     /// confirmation (tendered equals the amount due, so
     /// no change is handed back).
     pub billing_no_change: &'static str,
+    /// Bill detail / payment forms: the change block's
+    /// label (the amount handed back to the customer).
+    pub billing_change: &'static str,
+    /// Orders board tab: every order on the board.
+    pub board_tab_all: &'static str,
+    /// Orders board tab: orders still being worked (not
+    /// served, picked up, cancelled or voided).
+    pub board_tab_inflight: &'static str,
+    /// Orders board tab: orders carrying a failed print
+    /// job (the row's print-failed badge derivation).
+    pub board_tab_print: &'static str,
+    /// Orders board: the line shown when the active tab
+    /// holds none of the rendered orders.
+    pub board_tab_empty: &'static str,
+    /// Orders board: the tab bar's accessible name.
+    pub board_tabs_label: &'static str,
     /// Billing floor: the rearrange mode's Done button.
     pub billing_rearrange_done: &'static str,
     /// Billing floor: the rearrange mode's hint line.
@@ -737,6 +753,10 @@ pub struct StaffText {
     pub items_stock_action_label: &'static str,
     /// Items list: stock quantity field label.
     pub items_stock_quantity_label: &'static str,
+    /// Register slip: quantity stepper decrease button label.
+    pub register_qty_decrease_label: &'static str,
+    /// Register slip: quantity stepper increase button label.
+    pub register_qty_increase_label: &'static str,
     /// Items list: stock reason field label.
     pub items_stock_reason_label: &'static str,
     /// Items list: stock reason input placeholder.
@@ -1206,6 +1226,15 @@ pub fn texts(locale: Locale) -> StaffText {
         billing_state_closed: p("Settled", "\u{7cbe}\u{7b97}\u{6e08}\u{307f}"),
         billing_state_voided: p("Voided", "\u{53d6}\u{6d88}\u{6e08}\u{307f}"),
         billing_no_change: p("No change", "お釣りなし"),
+        billing_change: p("Change to return", "お釣り"),
+        board_tab_all: p("All", "すべて"),
+        board_tab_inflight: p("In flight", "進行中"),
+        board_tab_print: p("Printing problems", "印刷の問題"),
+        board_tab_empty: p(
+            "No orders in this view.",
+            "この表示に該当する注文はありません",
+        ),
+        board_tabs_label: p("Order views", "注文の表示"),
         billing_rearrange_done: p("Done", "\u{5b8c}\u{4e86}"),
         billing_rearrange_hint: p(
             "Drag tiles to rearrange. The order is saved when you tap Done.",
@@ -1260,6 +1289,8 @@ pub fn texts(locale: Locale) -> StaffText {
         items_stock_stop_tracking: p("Stop tracking", "追跡をやめる"),
         items_stock_action_label: p("Stock action", "在庫操作"),
         items_stock_quantity_label: p("Quantity", "数量"),
+        register_qty_decrease_label: p("Decrease quantity", "数量を減らす"),
+        register_qty_increase_label: p("Increase quantity", "数量を増やす"),
         items_stock_reason_label: p("Reason", "理由"),
         items_stock_reason_placeholder: p("Reason (required)", "理由（必須）"),
         items_stock_adjust_button: p("Adjust", "調整する"),
@@ -1406,6 +1437,12 @@ mod tests {
             ja.bill_settled_sub,
             ja.items_stat_active,
             ja.billing_no_change,
+            ja.billing_change,
+            ja.board_tab_all,
+            ja.board_tab_inflight,
+            ja.board_tab_print,
+            ja.board_tab_empty,
+            ja.board_tabs_label,
             ja.items_heading,
             ja.items_new_item,
             ja.items_intro,
@@ -1438,6 +1475,8 @@ mod tests {
             ja.items_stock_stop_tracking,
             ja.items_stock_action_label,
             ja.items_stock_quantity_label,
+            ja.register_qty_decrease_label,
+            ja.register_qty_increase_label,
             ja.items_stock_reason_label,
             ja.items_stock_reason_placeholder,
             ja.items_stock_adjust_button,

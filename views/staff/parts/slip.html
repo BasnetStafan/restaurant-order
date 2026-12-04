@@ -65,7 +65,9 @@
               {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
               {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
               <input type="hidden" name="line_id" value="{{ line.id }}">
+              <button type="submit" class="qty-step-btn" data-qty-step="-1" aria-label="{{ text.register_qty_decrease_label }}">−</button>
               <input type="number" name="quantity" value="{{ line.quantity }}" min="0" max="20" aria-label="Quantity">
+              <button type="submit" class="qty-step-btn" data-qty-step="1" aria-label="{{ text.register_qty_increase_label }}"{% if line.quantity >= 20 %} disabled{% endif %}>+</button>
               <span class="pos-line-times" aria-hidden="true">×</span>
               <button type="submit" class="secondary-button">Update</button>
             </form>

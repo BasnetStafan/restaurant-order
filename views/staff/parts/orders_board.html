@@ -9,6 +9,12 @@
     {% endfor %}
 </div>
 
+<div class="board-tabs" role="tablist" aria-label="{{ text.board_tabs_label }}">
+  <button type="button" data-board-tab-button="all" class="is-active" role="tab" aria-selected="true">{{ text.board_tab_all }} ({{ tab_all_count }})</button>
+  <button type="button" data-board-tab-button="inflight" role="tab" aria-selected="false">{{ text.board_tab_inflight }} ({{ tab_inflight_count }})</button>
+  <button type="button" data-board-tab-button="print" role="tab" aria-selected="false">{{ text.board_tab_print }} ({{ tab_print_count }})</button>
+</div>
+
 {% if !payment_alerts.is_empty() %}
 <details class="alert-banner">
   <summary>⚠ {{ alerts_summary }}</summary>
@@ -30,7 +36,7 @@
 {% endif %}
 
 {% if !failed_print_jobs.is_empty() %}
-<section class="admin-section">
+<section class="admin-section" data-board-section="print">
   <h2 class="admin-h2">Printing problems</h2>
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
@@ -58,7 +64,7 @@
 {% endif %}
 
 {% if !inflight_print_jobs.is_empty() %}
-<section class="admin-section">
+<section class="admin-section" data-board-section="inflight">
   <h2 class="admin-h2">In-flight print jobs</h2>
   <p class="admin-note">Paper queued or claimed but not yet confirmed printed. A job that stays here is stuck — check the printer for that station.</p>
   <div class="table-scroll sp-scroll" tabindex="0">
@@ -110,31 +116,34 @@
 <p class="admin-empty">No orders match.</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
-<table class="admin-table sp-stack">
+<table class="admin-table sp-stack board-table">
   <thead>
     <tr><th>Order</th><th>Time (JST)</th><th>Kind</th><th>Place</th><th>Status</th><th>Total</th><th>Payment</th><th>Print</th><th>Advance</th><th>Cancel</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
-    <tr>
+    <tr data-board-row{% if row.in_flight %} data-board-inflight{% endif %}{% if !row.failed_jobs.is_empty() %} data-board-print-failed{% endif %}>
       <td data-label="Order">#{{ row.id }}</td>
       <td data-label="Time (JST)">{{ row.time_text }}</td>
       <td data-label="Kind">{{ row.kind_label }}</td>
       <td data-label="Place">{{ row.place_label }}</td>
-      <td data-label="Status"><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span>{% if row.urgent %}<br><span class="admin-badge status-urgent">Urgent</span>{% endif %}{% if let Some(prep) = row.prep_text %}<br><span class="admin-badge">Prep {{ prep }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<br><span class="admin-badge agent">{{ label }}</span>{% endif %}</td>
+      <td data-label="Status"><span class="board-badges"><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span>{% if row.urgent %}<span class="admin-badge status-urgent">Urgent</span>{% endif %}{% if let Some(prep) = row.prep_text %}<span class="admin-badge">Prep {{ prep }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<span class="admin-badge agent">{{ label }}</span>{% endif %}</span></td>
       <td class="num" data-label="Total">{{ row.total_text }}</td>
       <td data-label="Payment">{% if let Some(label) = row.payment_label %}<span class="admin-badge {{ row.payment_class }}">{{ label }}</span>{% else %}-{% endif %}</td>
       <td data-label="Print">
         {% if row.failed_jobs.is_empty() %}-{% else %}
+        <span class="board-print">
         <span class="admin-badge">print failed</span>
         {% for job_id in row.failed_jobs %}
         <form method="post" action="/admin/print-jobs/{{ job_id }}/reprint" class="admin-inline-form" hx-post="/admin/print-jobs/{{ job_id }}/reprint" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
-          <button type="submit" class="secondary-button">Reprint #{{ job_id }}</button>
+          <button type="submit" class="secondary-button board-mini">Reprint #{{ job_id }}</button>
         </form>
         {% endfor %}
+        </span>
         {% endif %}
       </td>
       <td data-label="Advance">
+        <div class="board-actions">
         {% if let Some((to, label)) = row.next %}
         <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form{% if row.needs_pickup_payment %} counter-payment-form{% endif %}"{% if row.needs_pickup_payment %} data-collect-yen="{{ row.total_yen }}"{% endif %} hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
           <input type="hidden" name="to" value="{{ to }}">
@@ -150,15 +159,19 @@
         </form>
         {% else %}-{% endif %}
         <form method="post" action="/admin/orders/{{ row.id }}/priority" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/priority" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
-          {% if row.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button">Clear urgent</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button">Mark urgent</button>{% endif %}
+          {% if row.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button board-ghost">Clear urgent</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button board-ghost">Mark urgent</button>{% endif %}
         </form>
+        </div>
       </td>
       <td data-label="Cancel">
         {% if row.can_cancel %}
-        <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" onsubmit="return confirm('Cancel this order?')" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
-          <input type="text" name="reason" placeholder="Reason">
-          <button type="submit" class="secondary-button danger">Cancel</button>
-        </form>
+        <details class="board-cancel">
+          <summary class="board-ghost">Cancel</summary>
+          <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" onsubmit="return confirm('Cancel this order?')" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+            <input type="text" name="reason" placeholder="Reason">
+            <button type="submit" class="secondary-button danger">Cancel</button>
+          </form>
+        </details>
         {% else %}-{% endif %}
       </td>
     </tr>
@@ -166,6 +179,7 @@
   </tbody>
 </table>
 </div>
+<p class="admin-empty board-tab-empty" data-board-tab-empty>{{ text.board_tab_empty }}</p>
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">

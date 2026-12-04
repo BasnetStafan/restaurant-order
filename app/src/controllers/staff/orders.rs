@@ -392,8 +392,23 @@ async fn build_list(
             needs_pickup_payment: row.kind == "takeout"
                 && row.payment_method.as_deref() == Some("pickup")
                 && row.status == "ready",
+            in_flight: !matches!(
+                row.status.as_str(),
+                "served" | "picked_up" | "cancelled" | "voided"
+            ),
         });
     }
+
+    // Board tab counts over the rendered rows: All, the
+    // In flight membership (the row's own derivation) and
+    // the Printing problems membership (the row's failed
+    // print jobs — the same signal as its badge).
+    let tab_all_count = views.len();
+    let tab_inflight_count = views.iter().filter(|view| view.in_flight).count();
+    let tab_print_count = views
+        .iter()
+        .filter(|view| !view.failed_jobs.is_empty())
+        .count();
 
     let failed_print_jobs = match print_job_repository::list_failed(pool, branch_id, 20).await {
         Ok(jobs) => jobs
@@ -583,9 +598,11 @@ async fn build_list(
     ];
     let board_poll_url = orders_href(&query, query.page.unwrap_or(1));
     let no_change_label = text.billing_no_change.to_string();
+    let change_label = text.billing_change.to_string();
     Ok(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         no_change_label,
+        change_label,
         text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
@@ -625,6 +642,9 @@ async fn build_list(
             .map(|id| id.to_string())
             .unwrap_or_default(),
         rows: views,
+        tab_all_count,
+        tab_inflight_count,
+        tab_print_count,
         page_error: query.error,
         alerts_summary,
         board_poll_url,
@@ -654,7 +674,12 @@ fn board_html(template: StaffOrdersTemplate) -> String {
         table_value: template.table_value,
         board_poll_url: template.board_poll_url,
         status_chips: template.status_chips,
+        tab_all_count: template.tab_all_count,
+        tab_inflight_count: template.tab_inflight_count,
+        tab_print_count: template.tab_print_count,
         no_change_label: template.text.billing_no_change.to_string(),
+        change_label: template.text.billing_change.to_string(),
+        text: template.text,
     };
     super::fragment(board)
 }

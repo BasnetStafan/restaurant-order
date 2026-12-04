@@ -14,7 +14,7 @@
 {% endif %}
 <div id="hx-flash" aria-live="polite"></div>
 {% if !is_takeout %}
-<form method="get" action="/admin/counter-entry" class="admin-form register-table-form">
+<form method="get" action="/admin/counter-entry" class="admin-form register-table-form" data-autosubmit>
   <input type="hidden" name="mode" value="dine_in">
   <label>Table
     <span class="admin-combobox" data-combobox>

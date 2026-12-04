@@ -168,6 +168,9 @@ pub struct BillingBodyTemplate {
     /// The catalogue's no-change line for the payment
     /// form's live readout (always carried).
     pub no_change_label: String,
+    /// The catalogue's change label for the change
+    /// block and the payment form's live readout.
+    pub change_label: String,
     /// Formatted captured total.
     pub paid_text: String,
     /// Formatted remaining balance.
@@ -222,6 +225,7 @@ impl BillingBodyTemplate {
             change_text: t.change_text.clone(),
             no_change_text: t.no_change_text.clone(),
             no_change_label: t.no_change_label.clone(),
+            change_label: t.change_label.clone(),
             paid_text: t.paid_text.clone(),
             remaining_text: t.remaining_text.clone(),
             remaining_yen: t.remaining_yen,
@@ -333,6 +337,9 @@ pub struct BillingDetailTemplate {
     /// The catalogue's no-change line for the payment
     /// form's live readout (always carried).
     pub no_change_label: String,
+    /// The catalogue's change label for the change
+    /// block and the payment form's live readout.
+    pub change_label: String,
     /// Formatted captured total.
     pub paid_text: String,
     /// Formatted remaining balance.

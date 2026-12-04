@@ -51,6 +51,11 @@ pub struct StaffOrderRowView {
     /// pickup payment (design section 5.4): the advance
     /// form then asks for the method and tendered amount.
     pub needs_pickup_payment: bool,
+    /// Whether the order is still being worked (not
+    /// served, picked up, cancelled or voided): the
+    /// board's In flight tab membership, derived from
+    /// the same status the row displays.
+    pub in_flight: bool,
 }
 
 /// The staff orders page: today's orders with kind / status /
@@ -64,6 +69,9 @@ pub struct StaffOrdersTemplate {
     /// payment readouts (the board part renders inside
     /// this page's context as well as standalone).
     pub no_change_label: String,
+    /// The catalogue's change label for the board's
+    /// payment readouts.
+    pub change_label: String,
     /// The resolved staff strings (W3): the shared layout
     /// renders its chrome from the catalogue.
     pub text: crate::staff_text::StaffText,
@@ -99,6 +107,13 @@ pub struct StaffOrdersTemplate {
     pub q_value: String,
     /// The filtered rows, newest first.
     pub rows: Vec<StaffOrderRowView>,
+    /// Board tab counts over this page's rendered rows
+    /// (all / in flight / printing problems).
+    pub tab_all_count: usize,
+    /// Board tab count: rows still being worked.
+    pub tab_inflight_count: usize,
+    /// Board tab count: rows carrying a failed print job.
+    pub tab_print_count: usize,
     /// A page-level error (e.g. an illegal transition).
     pub page_error: Option<String>,
     /// The payment-alert banner's summary line
@@ -225,6 +240,13 @@ pub struct OrdersBoardTemplate {
     pub open_calls: Vec<OpenCallView>,
     /// The order rows of this page.
     pub rows: Vec<StaffOrderRowView>,
+    /// Board tab counts over this page's rendered rows
+    /// (all / in flight / printing problems).
+    pub tab_all_count: usize,
+    /// Board tab count: rows still being worked.
+    pub tab_inflight_count: usize,
+    /// Board tab count: rows carrying a failed print job.
+    pub tab_print_count: usize,
     /// The pager for the filtered list.
     pub pager: crate::pagination::Pager,
     /// The kind filter value the row forms carry home.
@@ -240,4 +262,10 @@ pub struct OrdersBoardTemplate {
     /// The catalogue's no-change line for the payment
     /// rows' live readout.
     pub no_change_label: String,
+    /// The catalogue's change label for the payment
+    /// rows' live readout.
+    pub change_label: String,
+    /// The resolved staff catalogue (the board's tab
+    /// labels render from it).
+    pub text: crate::staff_text::StaffText,
 }

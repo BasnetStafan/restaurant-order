@@ -86,6 +86,31 @@ document.querySelectorAll(".qty-stepper").forEach(function (stepper) {
   });
 });
 
+// Register slip quantity steppers: the -/+ buttons
+// flank the line's quantity input inside its update
+// form. A tap adjusts the input and lets the button's
+// own submit run, so the line posts through the same
+// update the Update button uses and the whole slip
+// re-renders from the server (line amount, totals, tax
+// rows) in one swap. The bounds mirror the server's
+// own: 0 removes the line, and the shared cap is 20
+// (the + button renders disabled at the cap).
+document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest(".pos-qty-form [data-qty-step]") : null;
+    if (!button) {
+        return;
+    }
+    const form = button.closest(".pos-qty-form");
+    const input = form ? form.querySelector("input[name='quantity']") : null;
+    if (!input) {
+        return;
+    }
+    const step = parseInt(button.getAttribute("data-qty-step"), 10) || 0;
+    const current = parseInt(input.value, 10);
+    const base = isNaN(current) ? (parseInt(input.defaultValue, 10) || 0) : current;
+    input.value = String(Math.min(20, Math.max(0, base + step)));
+});
+
 document.addEventListener("submit", (event) => {
     const form = event.target;
     const confirmations = [
@@ -673,6 +698,26 @@ window.addEventListener("pageshow", (event) => {
     });
 })();
 
+// Forms marked data-autosubmit send themselves when a
+// select inside them changes. The register's table
+// picker is the one user: choosing a table binds the
+// register to it at once (the same GET the Open register
+// button submits), so the picker's choice always reaches
+// the menu's Add forms. Without this script the button
+// remains and the flow is unchanged. The combobox's
+// picks arrive here as the select's change event, like
+// a native pick.
+document.addEventListener("change", (event) => {
+    const select = event.target;
+    if (!select || select.tagName !== "SELECT") {
+        return;
+    }
+    const form = select.closest("form[data-autosubmit]");
+    if (form) {
+        form.requestSubmit();
+    }
+});
+
 
 
 
@@ -1224,6 +1269,67 @@ document.addEventListener("click", (event) => {
 document.body.addEventListener("htmx:afterSwap", (event) => {
     if (event.target && event.target.querySelector && event.target.querySelector(".kds-columns")) {
         applyKdsTab();
+    }
+});
+
+// Orders board tabs: the same client-held pattern as
+// the KDS tabs above. The active tab is view state,
+// kept here and re-applied after every board swap
+// (action posts and the 30s poll alike), so working
+// the Printing problems tab never bounces the board
+// back to All. Filtering runs over the rendered rows:
+// each row carries data-board-inflight /
+// data-board-print-failed markers derived server-side
+// from the same status and failed-print signals the
+// row itself displays. The two print-job sections
+// follow the tab they belong to; All shows everything.
+let boardActiveTab = "all";
+function applyBoardTab() {
+    const board = document.getElementById("board");
+    if (!board) {
+        return;
+    }
+    document.querySelectorAll(".board-tabs [data-board-tab-button]").forEach((other) => {
+        const active = other.getAttribute("data-board-tab-button") === boardActiveTab;
+        other.classList.toggle("is-active", active);
+        other.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    let visible = 0;
+    board.querySelectorAll("[data-board-row]").forEach((row) => {
+        const show = boardActiveTab === "all"
+            || (boardActiveTab === "inflight" && row.hasAttribute("data-board-inflight"))
+            || (boardActiveTab === "print" && row.hasAttribute("data-board-print-failed"));
+        row.classList.toggle("board-row-off", !show);
+        if (show) {
+            visible += 1;
+        }
+    });
+    const printSection = board.querySelector("[data-board-section='print']");
+    if (printSection) {
+        printSection.style.display = boardActiveTab === "inflight" ? "none" : "";
+    }
+    const inflightSection = board.querySelector("[data-board-section='inflight']");
+    if (inflightSection) {
+        inflightSection.style.display = boardActiveTab === "print" ? "none" : "";
+    }
+    const empty = board.querySelector("[data-board-tab-empty]");
+    if (empty) {
+        empty.classList.toggle("is-shown", visible === 0);
+    }
+}
+document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest("[data-board-tab-button]") : null;
+    if (!button) {
+        return;
+    }
+    boardActiveTab = button.getAttribute("data-board-tab-button");
+    applyBoardTab();
+});
+document.body.addEventListener("htmx:afterSwap", (event) => {
+    const target = event.target;
+    if (target && (target.id === "board"
+        || (target.querySelector && target.querySelector(".board-tabs")))) {
+        applyBoardTab();
     }
 });
 

@@ -2,7 +2,7 @@
 # Register programme surfaces (AirREGI functional programme,
 # migrations 24-29): hold/recall drafts, register cash,
 # day closing, discounts on a live bill, refunds ledger,
-# per-line tax toggle, custom items. Checks RG-01..RG-07.
+# per-line tax toggle, custom items. Checks RG-01..RG-08.
 # Expected figures are hand-computed from the fixture prices
 # below, never echoed from the app. The closing section runs
 # against a shifted business date (the shop's changeover
@@ -263,6 +263,43 @@ ODISC=$(db1 "SELECT discount_yen FROM order_items WHERE order_id = $OID4 ORDER B
 if [ "$LDISC" = "100" ] && [ "$TOT4" = "700" ] && [ "$ODISC" = "100" ]; then
   ok "RG-04 a 100-yen line discount prices the placed order at 700 and snapshots onto the order line"
 else ng "RG-04 line discount (line=$LDISC total=$TOT4 order=$ODISC)"; fi
+
+echo "== RG-08: slip quantity steppers"
+create_table $JA "RGST-$RUN" >/dev/null
+TIDST=$(db1 "SELECT id FROM dining_tables WHERE label = 'RGST-$RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TIDST" -o /dev/null
+SIDST=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TIDST ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/item/$RB/add" "/admin/counter-entry/item/$RB?mode=dine_in&table_id=$TIDST" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TIDST" --data-urlencode "quantity=1" >/dev/null
+LINEST=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SIDST AND item_id = $RB ORDER BY id DESC LIMIT 1")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TIDST" -o /tmp/t1_rg_step1.html
+if grep -q 'data-qty-step="-1"' /tmp/t1_rg_step1.html && grep -q 'data-qty-step="1"' /tmp/t1_rg_step1.html \
+   && grep -q 'aria-label="Decrease quantity"' /tmp/t1_rg_step1.html && grep -q 'aria-label="Increase quantity"' /tmp/t1_rg_step1.html; then
+  ok "RG-08 the slip line renders - and + steppers with catalogue labels"
+else ng "RG-08 stepper markup on the slip"; fi
+# A stepper tap posts exactly this: the line endpoint with the
+# quantity the stepper set, answered by the slip fragment.
+C=$(csrf /tmp/t1_rg_step1.html)
+curl -s -b $JM -H 'HX-Request: true' -X POST "$BASE/admin/counter-entry/line" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TIDST" \
+  --data-urlencode "line_id=$LINEST" --data-urlencode "quantity=2" \
+  --data-urlencode "$CTF=$C" -o /tmp/t1_rg_step2.html
+Q8=$(db1 "SELECT quantity FROM cart_lines WHERE id = $LINEST")
+if [ "$Q8" = "2" ] && grep -q '8% items: ￥1,000 (incl. tax ￥74)' /tmp/t1_rg_step2.html; then
+  ok "RG-08 a stepper-shaped + update lands quantity 2 and the fragment re-totals (1,000, tax 74)"
+else ng "RG-08 stepper + update (qty=$Q8)"; fi
+curl -s -b $JM -H 'HX-Request: true' -X POST "$BASE/admin/counter-entry/line" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TIDST" \
+  --data-urlencode "line_id=$LINEST" --data-urlencode "quantity=1" \
+  --data-urlencode "$CTF=$C" -o /dev/null
+curl -s -b $JM -H 'HX-Request: true' -X POST "$BASE/admin/counter-entry/line" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TIDST" \
+  --data-urlencode "line_id=$LINEST" --data-urlencode "quantity=0" \
+  --data-urlencode "$CTF=$C" -o /tmp/t1_rg_step3.html
+N8=$(db1 "SELECT count(*) FROM cart_lines WHERE id = $LINEST")
+[ "$N8" = "0" ] \
+  && ok "RG-08 a stepper-shaped - at quantity 1 (posts 0) removes the line" \
+  || ng "RG-08 stepper - at 1 removes the line (rows=$N8)"
 
 echo "== RG-07: refunds ledger — gate, item returns, caps"
 TOK7=$(create_table $JA "RG7-$RUN")

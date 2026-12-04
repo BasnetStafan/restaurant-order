@@ -812,6 +812,7 @@ async fn build_detail(
         None
     };
     let no_change_label = staff_text.billing_no_change.to_string();
+    let change_label = staff_text.billing_change.to_string();
     // A voided bill keeps its underlying status (open /
     // bill_requested) with voided_at stamped; the stamp wins so
     // the state label is the page's single voided signal.
@@ -890,6 +891,7 @@ async fn build_detail(
         change_text,
         no_change_text,
         no_change_label,
+        change_label,
         remaining_text: display_price(bill.remaining),
         remaining_yen: bill.remaining,
         collect_text: display_price(collect_yen(&bill)),

@@ -1,0 +1,44 @@
+/*
+ * Theme 5 — Marigold & Maroon
+ * Mood: Festive Nepali character — dhaka weave, rhododendron (laliguras) depth,
+ *       and marigold garlands at Dashain/Tihar; the richest, deepest theme of the set.
+ * Contrast: --on-primary (#FFF7E8 warm cream) on --primary (#7F1D2D deep maroon)
+ *           reaches ~9:1, well above the ~4.5:1 requirement.
+ * Distinctness: --danger is a brighter, hotter true red and --chip-cancelled is a
+ *           desaturated grey-rose, so neither reads as the wine-maroon brand primary.
+ */
+
+:root {
+  --primary: #7F1D2D;
+  --primary-hover: #8C2438;
+  --primary-dark: #5C1220;
+  --on-primary: #FFF7E8;
+  --primary-tint: #F8E1DC;
+  --primary-tint-ink: #6B1424;
+  --bg: #FBF6EF;
+  --surface: #FFFBF5;
+  --ink: #2A1A1E;
+  --muted: #7A5F66;
+  --border: #E7D5CC;
+  --gold: #E8A317;
+
+  --chip-placed-bg: #F0E7DB;
+  --chip-placed-ink: #66503C;
+  --chip-cooking-bg: #F6D27A;
+  --chip-cooking-ink: #5F3B00;
+  --chip-ready-bg: #D9EAD3;
+  --chip-ready-ink: #245C2E;
+  --chip-served-bg: #E8E0D8;
+  --chip-served-ink: #5E554E;
+  --chip-cancelled-bg: #E6D8D8;
+  --chip-cancelled-ink: #6E5A5E;
+
+  --urgent-bg: #E63E12;
+  --urgent-ink: #FFFFFF;
+  --danger: #DC2626;
+  --danger-tint: #FDE3E0;
+  --danger-ink: #9B1C1C;
+  --success: #1E7A34;
+  --success-tint: #DDEEDD;
+  --success-ink: #14532D;
+}

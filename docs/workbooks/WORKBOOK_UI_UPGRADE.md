@@ -422,3 +422,277 @@ earlier run, so RG-03 passed through its pre-closed
 branch (movements on a closed date are refused); the
 full X/Z formula branch runs again on the next fresh
 shifted date.
+
+## Item 19 — Orders board: quiet rows and view tabs (owner direction 2026-12-04)
+
+The floor board read as noise: every row carried three
+full-weight control columns (a stacked print block, a
+stacked advance block, an always-open cancel form), and
+the print-job sections stacked above the orders whether
+or not they were the operator's current concern.
+
+Row changes (presentation only — every form, field and
+endpoint is the one that was already there):
+
+- One primary action per row (the state advance). The
+  urgent toggle becomes a quiet text-weight button on
+  the same baseline.
+- The print cell compacts to the failed chip plus small
+  reprint buttons in one wrapping line; the job number
+  stays on the button.
+- Cancel becomes a small text-weight summary that
+  expands in place to the reason field and the confirm
+  button. The expansion is a <details>, so the board's
+  existing poll guard (no swap while a details is open
+  or a field holds focus) protects a half-typed reason
+  across poll ticks — proven in the browser over a full
+  30-second tick.
+- Status badges flow inline instead of stacking on
+  <br>s; desktop row padding tightens. A row carrying a
+  failed print measured 327px tall before and 116px
+  after at desktop width; the same card measured 837px
+  before and 427px after at phone width. Phone tap
+  targets stay at or above 44px (tabs 48px+, primary
+  48px, the quiet actions 48px).
+
+Tabs (the kitchen display's pattern, in the board's
+accent): All / In flight / Printing problems, as one
+slim row above the orders, each carrying its count.
+The active tab is client-held state, re-applied after
+every board swap exactly as the kitchen display's
+column tabs are, so a poll never bounces the operator
+back to All. Filtering runs over the rendered rows:
+
+- In flight membership is the row's own status:
+  anything not served, picked up, cancelled or voided
+  (a pay-at-pickup order waiting on its payment is in
+  flight; its row view carries the derivation).
+- Printing problems membership is the row's failed
+  print jobs — the identical signal behind the row's
+  print-failed chip, no second definition. When those
+  jobs clear, the order leaves the tab.
+- Counts are computed server-side over the rendered
+  page's rows on every render, so they agree with the
+  markers the filter uses; DI-27B pins that agreement.
+- The failed-jobs and in-flight-jobs sections follow
+  the tab they belong to (Printing problems keeps the
+  failed-jobs detail; In flight keeps the queued-jobs
+  detail; All shows both). Payment alerts and staff
+  calls always show. Tab labels come from the staff
+  catalogue in both languages.
+
+Known edges, accepted: the tabs filter the rendered
+page, so with more than a page of orders the counts
+describe the page on screen (the pager still walks the
+full filtered list); the pay-at-pickup rows keep their
+taller profile because the tender keypad lives in the
+advance form — that component is untouched.
+
+Verification: browser proof on the live board (tab
+filtering and counts, tab state surviving a poll tick,
+advance / urgent / reprint / cancel-with-reason all
+swapping in place with zero full-page navigations, the
+typed cancel reason surviving a poll). Suites:
+test_dine_in 57/0 (DI-27B new), test_kitchen 22/0,
+test_billing 42/0, test_tamper 101/0. One proof-check
+failure during verification was the fixture's own
+assumption, not the board: an order staged as
+print-clean had genuinely gained a failed job by proof
+time (its chip showed on the board), so it correctly
+belonged to the Printing problems tab.
+
+
+## Item 20 — Customer surface: Tailwind-aligned visual language (owner direction 2026-12-04)
+
+The customer pages (dine-in QR menu, takeout, item detail,
+cart, checkout, order status, bill) were restyled to the
+Tailwind design system's visual language — in the project's
+own hand-rolled CSS. No framework, no utility classes, no
+build step. The whole restyle is one layer appended to
+views/assets/css/design.css (the customer-only stylesheet),
+scoped to .customer-body, which only the customer layouts
+carry; the staff surface is untouched, and no template,
+form, field or endpoint changed. The three customer layouts
+gained an Inter / Noto Sans JP webfont link (display=swap;
+the stack falls back cleanly when the font is unreachable).
+
+Token values adopted (on .customer-body): slate neutrals —
+page #F8FAFC, surface #FFFFFF, ink #0F172A, muted #64748B,
+muted-strong #475569, border #E2E8F0, tint #F1F5F9; accent
+stays the house sky blue #0B8BD4 (hover #0A74B4, dark
+#075E8F, tint #E0F2FE); danger #DC2626 on #FEF2F2 / #FECACA;
+disabled #CBD5E1. Radius steps 6/8/12/16px + pills (buttons
+8px, cards 12–16px). Shadows are the soft layered slate set
+(sm/md/lg). Spacing normalised to the 4px scale in the
+restyled components; type on the 14/16/18/20/24 steps with
+semibold emphasis and -0.01em heading tracking; font stack
+Inter first, Noto Sans JP for Japanese.
+
+Components: menu cards (16px radius, soft shadow, ink price,
+accent round-add), pill category tabs (active filled
+accent, 44px touch height), item detail (option rows as
+selectable cards — the chosen row takes the accent border,
+tint and inset ring via :has(input:checked); steppers as
+rounded-lg squares with accent glyphs), form fields
+(rounded-lg, #CBD5E1 border, accent focus ring), buttons
+(primary filled accent; secondary white with slate border;
+danger and call-staff keep their own colours), status
+badges as soft-tint pills, and the cart bar as a floating
+dark pill (slate-900, pill radius, shadow-lg, accent badge
+and pill call-to-action; the [hidden] state still hides it).
+
+One defect fixed on the way: the phone menu grid overflowed
+the viewport by 23px in English (a card's content minimum
+held its 1fr track at 190px in a 350px grid). The layer sets
+min-width: 0 on the card; the after-pass scroll check is
+clean at every width.
+
+Verification: real-browser before/after pass
+(tools/qa/customer_tw_shots.py; shots in tools/qa/tw-shots/
+{before,after}/, 36 per set: menu, item, cart, orders, bill,
+takeout menu/item/cart/done at 390 + 768, EN + JA). The
+after pass is 77/77 checks: full flow in both languages —
+options item at quantity 2 → add (returns to menu) → cart →
+place order → status; takeout add → cart → checkout at
+pickup → pickup number issued — plus a scrollWidth check on
+every page (all ≤ 1px). Suites: test_dine_in 57/0,
+test_takeout 37/0, test_billing 42/0, test_tamper 101/0.
+Cleanup ran after the battery; showcase verified at
+8 categories / 43 items / 18 tables.
+## Item 21 — Bill page: counter payment directly below Summary (owner direction 2026-12-04)
+
+On the staff bill detail page, the Counter payment block
+(Method, Tendered field, the JS-built numeric keypad, Record
+payment) now sits directly below the Summary section instead
+of at the foot of the page. The whole bill_requested branch
+content moved with it — the close-session variant when
+nothing is due, the paid-by-phone note, and the Unlock form,
+which stays grouped with the payment block exactly as before.
+Section order change only: the block lives in the same
+#bill-body fragment as every other section, so no swap
+boundary moved; every region id, form field and hx contract
+is unchanged, and the moved markup is byte-identical. The
+state chain at the foot keeps the open and closed branches;
+its else branch is now guarded to non-bill_requested states
+so the rendered output for every state is the same as before,
+minus the new order. The orders board's cash capture is a
+different template (it only shares the payment form class and
+the keypad script) and is untouched. One pre-existing quirk
+was left exactly as found: the Payments list section sits
+inside the discount form's select markup (present at HEAD,
+renders by browser leniency) — flagged here, not repaired,
+as it is outside this change's scope.
+
+Verification: real browser (tools/qa/bill_keypad_reorder_
+proof.py) — DOM section order Summary > Counter payment >
+Items > Bill discount > Refunds in EN and JA; screenshots at
+390/768/1440 in both languages (/tmp/bill-reorder-shots/). A
+real cash payment was recorded from the keypad in its new
+position: collect ¥960, the 1000 key tendered ¥1,000, the
+change readout showed ¥40, and the payment landed captured
+(¥960 / tendered ¥1,000 / change ¥40) with the session
+closed — all as fragment swaps, zero full-page navigations;
+Unlock on a second bill swapped back to open the same way.
+Suites: test_billing 42/0, test_tamper 101/0. Cleanup ran;
+showcase verified at 8 categories / 43 items / 18 tables.
+
+## Item 22 — Admin surface: Tailwind-aligned visual language (owner direction 2026-12-04)
+
+The staff surface adopts the same Tailwind visual language
+as the customer theme (Item 20), in the project's own CSS:
+one layer appended to admin.css, everything hanging off
+tokens redefined on .admin-body — slate neutrals (page
+#F8FAFC, borders #E2E8F0, ink #0F172A, muted #64748B), the
+house sky blue #0B8BD4 as accent, radius steps 6/8/12/16 +
+pills, soft layered slate shadows, the 4px spacing rhythm,
+type on 14/16/18/20/24 with semibold emphasis and -0.01em
+heading tracking, Inter first with Noto Sans JP (font links
+added to the staff layout and the standalone KDS layout;
+display=swap, correct with fonts blocked). Component rules
+restyle the topbar, Home operations strip, tables (calmer
+headers, softer separators — no padding changes), sections
+and cards, form fields (slate border, accent focus ring),
+buttons (primary filled accent; secondary white on a slate
+border), the styled select, badges as soft pills, dashboard
+stat chips and alerts, the register slip and KDS cards
+(colour, radius, shadow and type only — no geometry).
+
+Preservation, verified in a real browser before/after
+(tools/qa/admin_tw_shots.py; 48 shots per set in
+/tmp/admin-tw-shots/{before,after}/ — home, orders board,
+register, billing list + bill detail, KDS, service, items,
+dashboard, shop settings at 1440/1024/768/390, EN + JA
+subset; programmatic scrollWidth check on every page: zero
+violations in both sets): the orders board keeps its quiet
+rows (a print-failed row measured 95-139px), its tabs with
+counts and the inline cancel expansion; Directive #3 shell
+behaviour, KDS tabs and polling, register steppers and slip
+layout, styled dropdowns, compact filter rows and the stat
+strip are all unmoved, because the layer changes no layout
+geometry on those surfaces. Click proof under the layer
+(tools/qa/admin_tw_proof.py, 11/11): board advance, urgent,
+reprint and cancel-with-reason all complete as fragment
+swaps with zero full-page navigations; register table
+binding via the combobox, an item add, and a stepper tap
+(quantity 1 → 2, slip total ¥320 → ¥640). Suites at
+baselines: test_dine_in 57/0 (see note), test_kitchen 22/0,
+test_billing 42/0, test_register 23/0, test_counter_entry
+25/0, test_dashboard 52/0, test_tamper 101/0, test_i18n
+11/0. Note: the battery's first dine_in run failed DI-26
+twice (55/57) on the freshly cleaned 18-table database —
+the documented data-volume sensitivity of the tables pager
+check; with suite fixture tables present the identical code
+passed 57/0 on re-run.
+
+## Item 23 — Whole site: Marigold & Maroon theme (owner decision 2026-12-04)
+
+Both Tailwind-language layers (customer in design.css, admin
+in admin.css) are recoloured to the Marigold & Maroon theme,
+superseding #0B8BD4 as the primary everywhere on the site.
+Token source: docs/themes/theme-marigold.css (copied from
+the rated theme pack). Only colour values changed; the
+Tailwind token structure (radius, shadow, spacing and type
+scales) is exactly as built in Items 20 and 22, with shadow
+tints warmed to the new ink. Landed values: primary maroon
+#7F1D2D (hover #8C2438, dark #5C1220), on-primary cream
+#FFF7E8, marigold gold #E8A317 as the secondary accent (the
+promo badge and the gold token slots), page background
+#FBF6EF, surface #FFFBF5, ink #2A1A1E, muted #7A5F66,
+muted-strong #5F4750, borders #E7D5CC / #D8BBAE, primary
+tint #F8E1DC. Deliberately untouched: the 12-colour category
+palette (data colours, not brand accent) and the terracotta
+call-staff button (already in the warm family).
+
+The two tunings from the theme rating are applied. Urgent:
+the theme's orange-red was deepened to #D2360B — white text
+on it measures 4.91:1 (the original #E63E12 measured
+4.15:1) — and the urgent family (board/KDS urgent badges,
+the urgent KDS card frame) reads visibly louder than, and
+hue-distinct from, the maroon primary. Danger separation:
+danger stays the theme's bright red #DC2626 (4.68:1 on the
+surface), a hotter pure red than the wine maroon, so
+print-failed, cancelled and void signals never blend into
+the brand colour. Contrast after the swap (computed, then
+confirmed on rendered pages): cream on maroon 9.32:1, body
+ink on the page background 15.44:1, muted 5.57:1,
+muted-strong 8.14:1, state-badge ink on tint 10.75:1. Gold
+is a decorative/large-element accent only, never body text.
+
+Verification: rendered spot checks on live pages (board
+active tab and primary buttons render maroon with cream
+text at 9.32:1; an urgent badge toggled on renders #D2360B
+at 4.91:1); customer pass re-run (tools/qa/customer_tw_
+shots.py marigold — 77/77 checks, 36 shots in tools/qa/
+tw-shots/marigold/); admin sweep re-run (tools/qa/admin_tw_
+shots.py marigold — 50 shots in /tmp/admin-tw-shots/
+marigold/, scrollWidth clean on every page); board and
+register click proof re-run (tools/qa/admin_tw_proof.py —
+all actions swap-only; the print-failed row measured 111px
+on a searched page, and the Printing problems tab counts
+it). Suites at baselines: test_dine_in 57/0, test_takeout
+37/0, test_billing 42/0, test_kitchen 22/0, test_register
+23/0, test_counter_entry 25/0, test_tamper 101/0,
+test_i18n 11/0. The pre-work database backup was restored
+at close-out so the seeded floor state is exactly as the
+work found it; cleanup ran and the showcase verified at
+8 categories / 43 items / 18 tables.

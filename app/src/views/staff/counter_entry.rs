@@ -259,6 +259,8 @@ pub struct SlipTemplate {
     pub branch_name: String,
     /// The one-line rate summary for the footer.
     pub tax_summary_text: String,
+    /// The resolved staff strings (stepper labels).
+    pub text: crate::staff_text::StaffText,
 }
 
 /// The register action bar fragment (HTMX build): the

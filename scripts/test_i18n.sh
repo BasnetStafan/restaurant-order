@@ -1,6 +1,6 @@
 #!/bin/bash
 # Admin i18n framework verification (workbook:
-# docs/workbooks/WORKBOOK_I18N.md, checks I18N-01..I18N-11).
+# docs/workbooks/WORKBOOK_I18N.md, checks I18N-01..I18N-12).
 #
 # Proves the W3 machinery end to end: the catalogue-driven
 # shell, the EN/JA switcher, session persistence, the
@@ -172,6 +172,48 @@ if [ -x /tmp/pw-venv/bin/python ]; then
 else
   ng "I18N-11 screenshot pass (playwright venv missing)"
 fi
+
+echo "== I18N-12 the bill change label follows the staff language =="
+# Stage a settled bill with change (the billing suite's
+# pattern): a fresh table, a customer order and bill
+# request, then staff start + a cash overpay. Read back
+# in Japanese, the change block's label must be the
+# catalogue's word — never the English string (shift
+# simulation defect D-02 regression pin).
+JT=/tmp/t1_i18n_cust.txt
+TOKEN_I=$(create_table $J "I18N Bill Table")
+curl -s -c $JT -o /dev/null $BASE/t/$TOKEN_I
+TID_I=$(db1 "SELECT id FROM dining_tables WHERE label = 'I18N Bill Table' ORDER BY id DESC LIMIT 1")
+SID_I=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID_I ORDER BY id DESC LIMIT 1")
+ITEM_I=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 AND NOT is_sold_out ORDER BY id LIMIT 1")
+curl -s -b $JT $BASE/item/$ITEM_I -o /tmp/t1_i18n_item.html
+CI=$(csrf /tmp/t1_i18n_item.html)
+curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/item/$ITEM_I/add \
+  --data-urlencode "quantity=1" --data-urlencode "$CTF=$CI"
+curl -s -b $JT $BASE/cart -o /tmp/t1_i18n_cart.html
+CI=$(csrf /tmp/t1_i18n_cart.html)
+curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/order --data-urlencode "$CTF=$CI"
+curl -s -b $JT $BASE/bill -o /tmp/t1_i18n_bill.html
+CI=$(csrf /tmp/t1_i18n_bill.html)
+curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/bill/request --data-urlencode "$CTF=$CI"
+bill_post() { # path [data args...]
+  curl -s -b "$J" "$BASE/admin/billing/$SID_I" -o /tmp/t1_i18n_bpage.html
+  local C=$(csrf /tmp/t1_i18n_bpage.html)
+  curl -s -b "$J" -c "$J" -o /dev/null -X POST "$BASE/admin/billing/$SID_I$1" \
+    "${@:2}" --data-urlencode "$CTF=$C"
+}
+bill_post /start
+bill_post /pay --data-urlencode "method=cash" --data-urlencode "tendered_yen=10000"
+CHANGE_I=$(db1 "SELECT change_yen FROM payments WHERE table_session_id = $SID_I AND method = 'cash' ORDER BY id DESC LIMIT 1")
+lang_post $J ja /admin >/dev/null
+admin_get $J /admin/billing/$SID_I /tmp/t1_i18n_billpage.html
+if [ -n "$CHANGE_I" ] && [ "$CHANGE_I" != "0" ] && has 'お釣り' /tmp/t1_i18n_billpage.html \
+   && ! grep -q 'Change to return' /tmp/t1_i18n_billpage.html; then
+  ok "I18N-12 bill change label is the catalogue string in JA"
+else
+  ng "I18N-12 bill change label in JA (change=$CHANGE_I)"
+fi
+lang_post $J en /admin >/dev/null
 
 # Restore the bootstrap account's pre-suite preference.
 if [ -z "$ORIG_LANG" ]; then

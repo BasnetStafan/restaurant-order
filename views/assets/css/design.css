@@ -705,3 +705,577 @@
 }
 
 
+
+
+/* ============================================================
+   Customer theme — Tailwind-aligned visual language
+   ------------------------------------------------------------
+   The customer surface adopts the visual language of the
+   Tailwind design system — slate neutrals, a 4px spacing
+   scale, the 6/8/12/16 radius steps, soft layered shadows
+   and the 14–24px type steps — expressed in this project's
+   own token layer; no framework, no utility classes. The
+   accent is the Marigold & Maroon primary (#7F1D2D). Everything is
+   scoped to .customer-body, which only the customer layouts
+   carry, so the staff surface is untouched. This layer sits
+   last in the last customer stylesheet, so the customer
+   rules above and in style.css give way to it.
+   ============================================================ */
+
+.customer-body {
+    --paper: #FBF6EF;
+    --surface: #FFFBF5;
+    --ink: #2A1A1E;
+    --ink-soft: #5F4750;
+    --muted: #7A5F66;
+    --muted-strong: #5F4750;
+    --line: #E7D5CC;
+    --tint: #F7EBE3;
+    --tint-strong: #F1E0D2;
+    --accent: #7F1D2D;
+    --accent-hover: #8C2438;
+    --accent-dark: #5C1220;
+    --accent-tint: #F8E1DC;
+    --amber: #E8A317;
+    --gold: #E8A317;
+    --on-primary: #FFF7E8;
+    --urgent-bg: #D2360B;
+    --urgent-ink: #FFFFFF;
+    --danger: #DC2626;
+    --danger-bg: #FDE3E0;
+    --danger-line: #F3C1BA;
+    --disabled: #D8C4BC;
+    --shadow-sm: 0 1px 3px 0 rgb(42 26 30 / 0.07), 0 1px 2px -1px rgb(42 26 30 / 0.07);
+    --shadow-md: 0 4px 6px -1px rgb(42 26 30 / 0.08), 0 2px 4px -2px rgb(42 26 30 / 0.08);
+    --shadow-lg: 0 10px 15px -3px rgb(42 26 30 / 0.10), 0 4px 6px -4px rgb(42 26 30 / 0.10);
+    --r-sm: 6px;
+    --r-md: 8px;
+    --r-lg: 12px;
+    --r-xl: 16px;
+    --focus-ring: 0 0 0 3px rgb(127 29 45 / 0.35);
+    font-family: "Inter", "Noto Sans JP", -apple-system, BlinkMacSystemFont,
+        "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic",
+        Meiryo, sans-serif;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Type: Tailwind steps, semibold emphasis, tight tracking. */
+.customer-body main > h1,
+.customer-body .customer-h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 4px 0 16px;
+}
+
+.customer-body .customer-h2 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 20px 0 12px;
+}
+
+.customer-body .hero h1 {
+    font-size: 24px;
+    letter-spacing: -0.01em;
+}
+
+.customer-body .hero {
+    border-radius: var(--r-xl);
+}
+
+/* Header: translucent white over a hairline, soft shadow. */
+.customer-body .site-header {
+    background-color: rgb(255 255 255 / 0.92);
+    border-bottom: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .customer-table {
+    background-color: var(--accent);
+    color: var(--surface);
+    font-weight: 600;
+    padding: 6px 12px;
+}
+
+.customer-body .customer-shop {
+    letter-spacing: 0.01em;
+}
+
+.customer-body .nav-link {
+    color: var(--muted-strong);
+    font-weight: 500;
+}
+
+.customer-body .nav-link:hover {
+    background-color: var(--tint);
+    color: var(--ink);
+}
+
+.customer-body .lang-toggle {
+    background-color: var(--tint);
+}
+
+.customer-body .lang-button.lang-active {
+    color: var(--accent-dark);
+}
+
+/* Menu search: a rounded-lg field on a soft border. */
+.customer-body .menu-search-input {
+    border: 1px solid #D8BBAE;
+    border-radius: var(--r-lg);
+    padding: 12px 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .menu-search-input:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+    outline: none;
+}
+
+/* Category tabs: pill chips, the active one filled accent. */
+.customer-body .menu-tabs {
+    background-color: rgb(251 246 239 / 0.94);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 2px;
+}
+
+.customer-body .menu-tab {
+    border-radius: var(--r-pill);
+    border-color: var(--line);
+    padding: 10px 16px;
+    min-height: 44px;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.customer-body .menu-tab.is-active {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: var(--surface);
+}
+
+/* Sections and cards. */
+.customer-body .menu-category {
+    margin-top: 32px;
+}
+
+.customer-body .menu-category > h2 {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    border-left: none;
+    padding-left: 0;
+    margin: 0 0 12px;
+}
+
+.customer-body .menu-subcategory h3 {
+    color: var(--muted-strong);
+    font-weight: 600;
+}
+
+.customer-body .product-grid {
+    gap: 16px;
+}
+
+/* min-width: 0 lets the 1fr tracks shrink to the column:
+   without it a card's content minimum pushed the phone
+   grid 23px past the viewport (the pre-restyle overflow). */
+.customer-body .product-card {
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow 0.18s ease;
+}
+
+.customer-body .product-card:hover {
+    box-shadow: var(--shadow-md);
+}
+
+.customer-body .product-card h3 {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.45;
+}
+
+.customer-body .product-card .price {
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.customer-body .round-add {
+    background-color: var(--accent);
+    box-shadow: var(--shadow-sm);
+    transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.customer-body .round-add:hover {
+    background-color: var(--accent-hover);
+}
+
+.customer-body .round-add:active {
+    transform: scale(0.94);
+}
+
+/* Badges: soft-tint pills. */
+.customer-body .badge {
+    border-radius: var(--r-pill);
+    padding: 3px 9px;
+    font-weight: 600;
+}
+
+.customer-body .badge.promo {
+    background-color: #FAEBC8;
+    color: #6B4A00;
+}
+
+.customer-body .badge.state {
+    background-color: var(--accent-tint);
+    color: var(--accent-dark);
+}
+
+.customer-body .sold-out-badge,
+.customer-body .menu-item .sold-out {
+    border-radius: var(--r-pill);
+    padding: 3px 9px;
+    font-weight: 600;
+}
+
+.customer-body .recent-chip {
+    background-color: var(--surface);
+    border-color: var(--line);
+    border-radius: var(--r-pill);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+}
+
+/* Item detail. */
+.customer-body .item-image img {
+    border-radius: var(--r-xl);
+    border-color: var(--line);
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .detail-price {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+}
+
+.customer-body .option-group {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px;
+    margin: 16px 0;
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .option-group legend {
+    font-weight: 600;
+}
+
+.customer-body .option-value {
+    border-color: var(--line);
+    border-radius: var(--r-md);
+    padding: 12px 16px;
+    margin-bottom: 8px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.customer-body .option-value:hover {
+    border-color: #B08D7A;
+}
+
+.customer-body .option-value:has(input:checked) {
+    border-color: var(--accent);
+    background-color: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    font-weight: 600;
+}
+
+/* Quantity steppers: rounded-lg squares, accent glyphs. */
+.customer-body .qty-step-btn {
+    border: 1px solid #D8BBAE;
+    border-radius: var(--r-md);
+    background-color: var(--surface);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.customer-body .qty-step-btn:hover {
+    border-color: var(--accent);
+}
+
+.customer-body .qty-step-btn:active {
+    background-color: var(--accent-tint);
+}
+
+.customer-body .qty-input {
+    height: 44px;
+    box-sizing: border-box;
+    border: 1px solid #D8BBAE;
+    border-radius: var(--r-md);
+    font-weight: 600;
+}
+
+.customer-body .qty-input:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+    outline: none;
+}
+
+/* Forms: rounded-lg fields, slate border, accent ring. */
+.customer-body .customer-form input[type="text"],
+.customer-body .customer-form input[type="tel"],
+.customer-body .customer-form input[type="number"],
+.customer-body .customer-form input[type="email"],
+.customer-body .customer-form select,
+.customer-body .customer-form textarea {
+    border: 1px solid #D8BBAE;
+    border-radius: var(--r-md);
+    padding: 12px;
+    margin-top: 8px;
+}
+
+.customer-body .customer-form input:focus,
+.customer-body .customer-form select:focus,
+.customer-body .customer-form textarea:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+    outline: none;
+}
+
+.customer-body .cart-line-form select,
+.customer-body .inline-form select {
+    border: 1px solid #D8BBAE;
+    border-radius: var(--r-md);
+    padding: 10px 12px;
+    min-height: 44px;
+}
+
+.customer-body .cart-line-form select:focus,
+.customer-body .inline-form select:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+    outline: none;
+}
+
+/* Buttons: filled accent primary; white slate-bordered
+   secondary; danger and call-staff keep their own colours
+   against the secondary override. */
+.customer-body .primary-button {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: var(--surface);
+    border-radius: var(--r-md);
+    font-size: 16px;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.customer-body .primary-button:hover {
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--surface);
+}
+
+.customer-body .primary-button:active {
+    transform: translateY(1px);
+}
+
+.customer-body .primary-button:visited {
+    color: var(--surface);
+}
+
+.customer-body .primary-button:disabled {
+    background-color: var(--disabled);
+    border-color: var(--disabled);
+    color: var(--surface);
+    box-shadow: none;
+    transform: none;
+}
+
+.customer-body .secondary-button {
+    background-color: var(--surface);
+    border-color: #D8BBAE;
+    color: #5F4750;
+    border-radius: var(--r-md);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.customer-body .secondary-button:hover {
+    background-color: var(--tint);
+    border-color: #B08D7A;
+    color: var(--ink);
+}
+
+.customer-body .secondary-button.danger {
+    color: var(--danger);
+    border-color: var(--danger-line);
+}
+
+.customer-body .secondary-button.danger:hover {
+    background-color: var(--danger-bg);
+    color: var(--danger);
+}
+
+.customer-body .secondary-button.call-staff-button {
+    background-color: #B3543F;
+    border-color: #B3543F;
+    color: var(--surface);
+}
+
+.customer-body .secondary-button.call-staff-button:hover {
+    background-color: #9C4633;
+    border-color: #9C4633;
+    color: var(--surface);
+}
+
+/* Cart: soft-shadow cards and the floating pill bar. */
+.customer-body .cart-line {
+    border-color: var(--line);
+    border-radius: var(--r-xl);
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .cart-total {
+    font-size: 20px;
+}
+
+.customer-body .empty-state {
+    border-color: #D8BBAE;
+    border-radius: var(--r-xl);
+}
+
+.customer-body .cart-bar {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    display: block;
+    padding: 0;
+    background-color: transparent;
+    border-top: none;
+    box-shadow: none;
+}
+
+.customer-body .cart-bar[hidden] {
+    display: none;
+}
+
+.customer-body .cart-bar-inner {
+    background-color: var(--ink);
+    color: var(--surface);
+    border-radius: var(--r-pill);
+    box-shadow: var(--shadow-lg);
+    padding: 8px 8px 8px 20px;
+    max-width: 560px;
+}
+
+.customer-body .cart-bar-total {
+    color: var(--surface);
+    font-size: 17px;
+}
+
+.customer-body .cart-bar .cart-badge {
+    background-color: var(--accent);
+    color: var(--surface);
+}
+
+.customer-body .cart-bar-button {
+    border-radius: var(--r-pill);
+}
+
+/* Orders, status and bill: the same card language. */
+.customer-body .order-round {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .order-status {
+    font-weight: 600;
+}
+
+.customer-body .bill-order {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .bill-summary {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+}
+
+.customer-body .status-result {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+}
+
+.customer-body .pickup-number {
+    border-color: var(--line);
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .last-order-card {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.customer-body .register-pay-state {
+    border-radius: var(--r-lg);
+}
+
+.customer-body .bill-done {
+    border-radius: var(--r-lg);
+}
+
+/* Chrome: footer hairline, toast shadow, quiet panels. */
+.customer-body .site-footer {
+    border-top: 1px solid var(--line);
+}
+
+.customer-body .footer-nav-list a {
+    font-weight: 600;
+}
+
+.customer-body .toast {
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-lg);
+}
+
+.customer-body .info-page {
+    border-color: var(--line);
+}
+
+.customer-body .shop-notice {
+    border-radius: var(--r-md);
+}
+
+/* Marigold & Maroon adoption (whole-site theme decision):
+   filled-accent controls take the theme's cream on-primary. */
+.customer-body .primary-button {
+    color: var(--on-primary);
+}
+.customer-body .primary-button:hover,
+.customer-body .primary-button:visited {
+    color: var(--on-primary);
+}

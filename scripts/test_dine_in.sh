@@ -279,6 +279,18 @@ if grep -q 'htmx:beforeRequest' /tmp/t1_di_adminjs.txt && grep -q 'data-poll' /t
   ok "DI-27 the poll defers while hidden or while the operator is editing the board"
 else ng "DI-27 poll defer conditions"; fi
 
+echo "== DI-27B: the board's view tabs (counts over the rendered rows)"
+curl -s -b $JA "$BASE/admin/orders" -o /tmp/t1_di_board_tabs.html
+ALLN=$(grep -o 'data-board-row' /tmp/t1_di_board_tabs.html | wc -l)
+PRTN=$(grep -o 'data-board-print-failed' /tmp/t1_di_board_tabs.html | wc -l)
+INFL=$(grep -o 'data-board-inflight' /tmp/t1_di_board_tabs.html | wc -l)
+TABALL=$(grep -o 'data-board-tab-button="all"[^<]*' /tmp/t1_di_board_tabs.html | grep -o '([0-9]*)' | tr -d '()')
+TABPRT=$(grep -o 'data-board-tab-button="print"[^<]*' /tmp/t1_di_board_tabs.html | grep -o '([0-9]*)' | tr -d '()')
+TABINF=$(grep -o 'data-board-tab-button="inflight"[^<]*' /tmp/t1_di_board_tabs.html | grep -o '([0-9]*)' | tr -d '()')
+if [ "$TABALL" = "$ALLN" ] && [ "$TABPRT" = "$PRTN" ] && [ "$TABINF" = "$INFL" ]; then
+  ok "DI-27B board tabs render with counts matching the rendered rows (all=$TABALL inflight=$TABINF print=$TABPRT)"
+else ng "DI-27B board tab counts (tab all=$TABALL rows=$ALLN tab inflight=$TABINF markers=$INFL tab print=$TABPRT markers=$PRTN)"; fi
+
 echo "== DI-28..DI-32: batch 3a customer fixes (C-05, C-10, C-11, C-07)"
 # A fresh table and phone for these checks: DI-25's
 # deactivation rotated the setup table's token (RP-06), so

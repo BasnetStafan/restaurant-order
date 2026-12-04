@@ -1,6 +1,6 @@
 #!/bin/bash
 # Counter order entry (workbook: docs/WORKBOOK_COUNTER_ENTRY.md,
-# checks CE-01..CE-13 and CE-15; CE-14 is the Playwright browser drive).
+# checks CE-01..CE-13, CE-15..CE-17; CE-14 is the Playwright browser drive).
 # The register is a staff skin over the phone flow's own
 # pipeline: every expected value below is computed from the
 # fixture menu prices by hand, never echoed from the app.
@@ -331,5 +331,38 @@ QTY7=$(db1 "SELECT quantity FROM order_items WHERE order_id = $OID7 AND item_id 
 if [ "$ITEMS7" = "1" ] && [ "$QTY7" = "3" ]; then
   ok "CE-16 placement contains exactly the edited lines"
 else ng "CE-16 placement lines (items=$ITEMS7 qty=$QTY7)"; fi
+
+
+echo "== CE-17: the table picker binds on selection; the add carries the table"
+# The dine-in picker is a combobox over a native select. The
+# register binds a table only when the picker form submits, so
+# the form submits itself on selection (data-autosubmit, hooked
+# in admin.js); until then no tile form carries a table_id, and
+# an add posted in that shape is refused naming the table.
+curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in" -o /tmp/t1_ce_picker.html
+curl -s "$BASE/assets/js/admin.js" -o /tmp/t1_ce_adminjs.js
+PICK_FORM=$(grep -c 'data-autosubmit' /tmp/t1_ce_picker.html)
+STRAY=$(grep -o 'name="table_id" value="[0-9]*"' /tmp/t1_ce_picker.html | wc -l)
+HOOK=$(grep -c 'data-autosubmit' /tmp/t1_ce_adminjs.js)
+if [ "$PICK_FORM" -ge 1 ] && [ "$STRAY" = "0" ] && [ "$HOOK" -ge 1 ]; then
+  ok "CE-17 unbound page: the picker form auto-submits on selection, no tile form carries a table yet, admin.js carries the hook"
+else ng "CE-17 picker wiring (form=$PICK_FORM stray=$STRAY hook=$HOOK)"; fi
+C=$(csrf /tmp/t1_ce_picker.html)
+curl -s -b $JK -c $JK -L "$BASE/admin/counter-entry/item/$IA/add" \
+  --data-urlencode "mode=dine_in" --data-urlencode "quantity=1" --data-urlencode "$CTF=$C" \
+  -o /tmp/t1_ce_notable.html
+if grep -q "Choose a table first" /tmp/t1_ce_notable.html; then
+  ok "CE-17 an add posted with no table is refused, naming the table"
+else ng "CE-17 no-table add refusal"; fi
+create_table $JA "CE17-$RUN" >/dev/null
+TID8=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE17-$RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID8" -o /tmp/t1_ce_bound.html
+SID8=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID8 ORDER BY id DESC LIMIT 1")
+spost $JK "/admin/counter-entry/item/$IA/add" "/admin/counter-entry/item/$IA?mode=dine_in&table_id=$TID8" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID8" --data-urlencode "quantity=1" >/dev/null
+NL8=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID8 AND item_id = $IA")
+if grep -q "name=\"table_id\" value=\"$TID8\"" /tmp/t1_ce_bound.html && [ "$NL8" = "1" ]; then
+  ok "CE-17 the bound page carries the table in its tile forms and the add lands on that session"
+else ng "CE-17 bound add (lines=$NL8)"; fi
 
 result

@@ -670,6 +670,7 @@ fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
         phone_value: template.phone_value.clone(),
         branch_name: template.branch_name.clone(),
         tax_summary_text: template.tax_summary_text.clone(),
+        text: template.text.clone(),
     };
     let actionbar = PosActionbarTemplate {
         cart_empty: template.cart_empty,

@@ -2270,6 +2270,22 @@ a.register-tile:hover {
     border: 1px solid var(--pos-line-strong);
     border-radius: 8px;
 }
+.pos-qty-form .qty-step-btn {
+    min-width: 44px;
+    min-height: 44px;
+    font: inherit;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--pos-accent-dark);
+    background: var(--surface);
+    border: 1px solid var(--pos-line-strong);
+    border-radius: 8px;
+    cursor: pointer;
+}
+.pos-qty-form .qty-step-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
 .pos-line-times {
     color: var(--muted-strong);
     font-weight: 700;
@@ -2334,6 +2350,15 @@ a.register-tile:hover {
 }
 .pos-line-discount form {
     margin-top: 8px;
+    flex-wrap: wrap;
+}
+.pos-line-discount form select {
+    flex: 1 1 128px;
+    min-width: 0;
+}
+.pos-line-discount form input[type="number"] {
+    flex: 1 1 88px;
+    min-width: 0;
 }
 .pos-slip-footer {
     display: flex;
@@ -4148,4 +4173,340 @@ a.register-tile.pos-tile { height: 100%; box-sizing: border-box; }
 @media (max-width: 767px) {
     #board .tender-numpad { gap: 6px; }
     #board .tender-numpad button { min-width: 0; padding: 0 1px; font-size: 0.78rem; }
+}
+
+/* ---- Orders board: view tabs + quiet rows ----
+   The board's tabs mirror the kitchen display's tab
+   pattern (client-held active tab, counts riding the
+   buttons) in the staff accent. Each row keeps one
+   primary action at full weight; the rest of the row's
+   controls go quiet so the board scans at a glance. */
+.board-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 2px 0 14px;
+}
+.board-tabs button {
+    min-height: 40px;
+    padding: 6px 16px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--pos-line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    cursor: pointer;
+}
+.board-tabs button.is-active {
+    background: var(--pos-accent);
+    border-color: var(--pos-accent);
+    color: #fff;
+}
+.board-table tr.board-row-off { display: none; }
+.board-tab-empty { display: none; }
+.board-tab-empty.is-shown { display: block; }
+.board-badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+}
+.board-print {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+.board-print .admin-inline-form,
+.board-actions .admin-inline-form { background: transparent; }
+.board-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    align-items: flex-start;
+}
+.board-actions .admin-inline-form { flex: 0 0 auto; }
+.admin-body .board-mini {
+    min-height: 32px;
+    padding: 2px 10px;
+    font-size: 0.85rem;
+}
+.admin-body .board-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--pos-accent-dark);
+    font-weight: 600;
+    min-height: 36px;
+    padding: 4px 10px;
+}
+.admin-body .board-ghost:hover { background: var(--accent-tint); }
+summary.board-ghost {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    cursor: pointer;
+    list-style: none;
+}
+summary.board-ghost::-webkit-details-marker { display: none; }
+.board-cancel .admin-inline-form { margin-top: 8px; }
+@media (min-width: 561px) {
+    .admin-table.board-table td {
+        padding-top: 7px;
+        padding-bottom: 7px;
+    }
+}
+@media (max-width: 560px) {
+    .board-tabs button { flex: 1 1 0; min-height: 48px; }
+    .admin-body .board-ghost { min-height: 48px; }
+    .admin-body .board-mini { min-height: 44px; }
+    .board-cancel .admin-inline-form { width: 100%; }
+    .board-cancel .admin-inline-form input[name="reason"] { flex: 1 1 auto; min-width: 0; }
+}
+/* ============================================================
+   Admin theme — Tailwind-aligned visual language
+   ------------------------------------------------------------
+   The staff surface adopts the same visual language as the
+   customer theme: slate neutrals, a 4px spacing rhythm, the
+   6/8/12/16 radius steps, soft layered shadows and the 14–24px
+   type steps — expressed in this project's own token layer;
+   no framework, no utility classes. The accent is the Marigold & Maroon primary
+   (#7F1D2D). Everything hangs off the tokens
+   redefined on .admin-body below, so components that already
+   read the shared variables follow automatically; the rules
+   after the token block only restyle components that carry
+   hardcoded values. Geometry set by earlier builds (board
+   row rhythm, tab bars, slip layout, tap-target floors) is
+   deliberately not touched: colour, radius, shadow and type
+   only.
+   ============================================================ */
+
+.admin-body {
+    --paper: #FBF6EF;
+    --surface: #FFFBF5;
+    --ink: #2A1A1E;
+    --muted: #7A5F66;
+    --muted-strong: #5F4750;
+    --line: #E7D5CC;
+    --line-strong: #D8BBAE;
+    --tint: #F7EBE3;
+    --tint-strong: #F1E0D2;
+    --accent: #7F1D2D;
+    --accent-dark: #5C1220;
+    --accent-tint: #F8E1DC;
+    --pos-accent: #7F1D2D;
+    --pos-accent-dark: #5C1220;
+    --pos-accent-tint: #F8E1DC;
+    --pos-bg: #FBF6EF;
+    --pos-line: #E7D5CC;
+    --pos-line-strong: #D8BBAE;
+    --danger: #DC2626;
+    --danger-bg: #FDE3E0;
+    --danger-line: #F3C1BA;
+    --disabled: #D8C4BC;
+    --shadow-sm: 0 1px 3px 0 rgb(42 26 30 / 0.07), 0 1px 2px -1px rgb(42 26 30 / 0.07);
+    --shadow-md: 0 4px 6px -1px rgb(42 26 30 / 0.08), 0 2px 4px -2px rgb(42 26 30 / 0.08);
+    --shadow-lg: 0 10px 15px -3px rgb(42 26 30 / 0.10), 0 4px 6px -4px rgb(42 26 30 / 0.10);
+    --r-sm: 6px;
+    --r-md: 8px;
+    --r-lg: 12px;
+    --r-xl: 16px;
+    --focus-ring: 0 0 0 3px rgb(127 29 45 / 0.35);
+    font-family: "Inter", "Noto Sans JP", -apple-system, BlinkMacSystemFont,
+        "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic",
+        Meiryo, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Type: Tailwind steps, semibold emphasis, tight tracking. */
+.admin-body .admin-h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+.admin-body .admin-h2 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+.admin-body .admin-h3 {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+/* Topbar: hairline over a soft shadow. */
+.admin-body .admin-topbar {
+    box-shadow: var(--shadow-sm);
+}
+.admin-body .admin-account-menu {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-lg);
+}
+
+/* Sections/cards: 12px radius, slate hairline, soft shadow. */
+.admin-body .admin-section {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+}
+.admin-body .quick-register {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+/* Tables: calmer headers, softer separators. No padding
+   changes — row rhythm belongs to earlier builds. */
+.admin-body .admin-table th {
+    background: var(--tint);
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+.admin-body .admin-table td,
+.admin-body .admin-table th {
+    border-color: var(--line);
+}
+
+/* Buttons: 8px radius, semibold, primary filled accent,
+   secondary white on a slate border. */
+.admin-body .primary-button {
+    border-radius: var(--r-md);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+}
+.admin-body .primary-button:disabled {
+    background-color: var(--disabled);
+    border-color: var(--disabled);
+    box-shadow: none;
+}
+.admin-body .secondary-button {
+    background: var(--surface);
+    border-radius: var(--r-md);
+    font-weight: 600;
+}
+.admin-body .secondary-button:hover {
+    background: var(--tint);
+}
+
+/* Form fields: slate border, 8px radius, accent focus ring. */
+.admin-body .admin-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.admin-body .admin-form select,
+.admin-body .admin-form textarea,
+.admin-body .admin-inline-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    border-color: var(--line-strong);
+    border-radius: var(--r-md);
+}
+.admin-body .admin-form input:focus,
+.admin-body .admin-form select:focus,
+.admin-body .admin-form textarea:focus,
+.admin-body .admin-inline-form input:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+    outline: none;
+}
+
+/* Styled select follows the same field language. */
+.admin-body .styled-select-btn {
+    border-color: var(--line-strong);
+    border-radius: var(--r-md);
+    background: var(--surface);
+}
+.admin-body .styled-select-panel {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-lg);
+}
+
+/* Badges/chips: soft pills, semibold. Modifier colours are
+   semantic and stay with their own rules. */
+.admin-body .admin-badge {
+    border-radius: var(--r-pill);
+    font-weight: 600;
+}
+
+/* Home operations strip. */
+.admin-body .home-op {
+    border-color: var(--line);
+    border-radius: var(--r-md);
+}
+
+/* Dashboard: stat chips and alerts as soft cards. */
+.admin-body .dash-chip {
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+}
+.admin-body .dash-alert {
+    border-radius: var(--r-lg);
+}
+
+/* Register slip: card language, geometry untouched. */
+.admin-body .pos-slip {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-md);
+}
+.admin-body .register-total {
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+/* KDS cards: card language, board geometry untouched. */
+.admin-body .kds-card {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+}
+.admin-body .kds-column {
+    border-color: var(--line);
+    border-radius: var(--r-lg);
+}
+
+/* Billing hero numerals share the type language. */
+.admin-body .billing-hero-amount {
+    letter-spacing: -0.01em;
+}
+
+/* Marigold & Maroon adoption (whole-site theme decision):
+   cream on-primary for filled-accent controls; the urgent
+   family moves to a deepened orange-red — measured >= 4.5:1
+   against its white text and visibly louder than the maroon
+   primary — while danger stays the theme's bright red
+   (#DC2626), distinct from the brand maroon on the board
+   and billing signals. */
+.admin-body {
+    --on-primary: #FFF7E8;
+    --gold: #E8A317;
+    --urgent-bg: #D2360B;
+    --urgent-ink: #FFFFFF;
+}
+.admin-body .primary-button {
+    color: var(--on-primary);
+}
+.admin-body .board-tabs button.is-active {
+    color: var(--on-primary);
+}
+.admin-body .pos-slip-tab.is-active {
+    color: var(--on-primary);
+}
+.admin-body .pos-seg.is-active {
+    color: var(--on-primary);
+}
+.admin-body .admin-badge.status-urgent {
+    background: var(--urgent-bg);
+    color: var(--urgent-ink);
+}
+.admin-body .kds-urgent-badge {
+    background: var(--urgent-bg);
+    color: var(--urgent-ink);
+}
+.admin-body .kds-card-urgent {
+    border-color: var(--urgent-bg);
+    box-shadow: 0 0 0 2px #FBD9C8;
+}
+.admin-body .kds-kind {
+    background: var(--tint-strong);
 }

@@ -9,9 +9,9 @@
     <a class="bill-price-jump" href="#bill-pay">Go to payment ↓</a>
   </div>
   {% if let Some(text) = change_text %}
-  <p class="billing-change"><span class="billing-hero-label">Change to return</span><strong class="billing-change-amount">{{ text }}</strong></p>
+  <p class="billing-change"><span class="billing-hero-label">{{ change_label }}</span><strong class="billing-change-amount">{{ text }}</strong></p>
   {% else if let Some(text) = no_change_text %}
-  <p class="billing-change"><span class="billing-hero-label">Change to return</span><strong class="billing-change-amount">{{ text }}</strong></p>
+  <p class="billing-change"><span class="billing-hero-label">{{ change_label }}</span><strong class="billing-change-amount">{{ text }}</strong></p>
   {% endif %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table kv-table">
@@ -30,6 +30,49 @@
   </table>
   </div>
 </section>
+
+{% if state == "bill_requested" %}
+{% if remaining_yen == 0 %}
+<section class="admin-section" aria-label="Close session">
+  <h2 class="admin-h2">Close session</h2>
+  <p class="admin-note">Nothing is due on this bill. Close the session explicitly — no payment is recorded.</p>
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <input type="hidden" name="method" value="cash">
+    <input type="hidden" name="tendered_yen" value="0">
+    <button type="submit" class="primary-button">Close session (nothing to pay)</button>
+  </form>
+</section>
+{% endif %}
+{% if collect_yen > 0 %}
+<section class="admin-section" id="bill-pay" aria-label="Counter payment">
+  <h2 class="admin-h2">Counter payment</h2>
+  {% if let Some(note) = pending_text %}
+  <p class="admin-note">{{ note }}</p>
+  {% endif %}
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <label>Method
+      <select name="method" data-styled-select>
+        <option value="cash">Cash</option>
+        <option value="card_external">Card (external terminal)</option>
+      </select>
+    </label>
+    <label>Tendered (cash only, yen)
+      <input type="text" inputmode="numeric" name="tendered_yen">
+    </label>
+    <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>{{ change_label }}:</span> <strong data-change-amount></strong></p>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">Record payment of {{ collect_text }}</button>
+    </div>
+  </form>
+{% endif %}
+{% if remaining_yen > 0 && collect_yen == 0 %}
+<p class="admin-note">The rest of this bill is being paid by phone; there is nothing for the counter to collect right now.</p>
+{% endif %}
+  <form method="post" action="/admin/billing/{{ session_id }}/unlock" hx-post="/admin/billing/{{ session_id }}/unlock" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <button type="submit" class="secondary-button">Unlock (back to ordering)</button>
+  </form>
+</section>
+{% endif %}
 
 <section class="admin-section" aria-label="Items">
   <h2 class="admin-h2">Items</h2>
@@ -171,48 +214,7 @@
     <button type="submit" class="primary-button">Start billing (freeze ordering)</button>
   </form>
 </section>
-{% else if state == "bill_requested" %}
-{% if remaining_yen == 0 %}
-<section class="admin-section" aria-label="Close session">
-  <h2 class="admin-h2">Close session</h2>
-  <p class="admin-note">Nothing is due on this bill. Close the session explicitly — no payment is recorded.</p>
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <input type="hidden" name="method" value="cash">
-    <input type="hidden" name="tendered_yen" value="0">
-    <button type="submit" class="primary-button">Close session (nothing to pay)</button>
-  </form>
-</section>
-{% endif %}
-{% if collect_yen > 0 %}
-<section class="admin-section" id="bill-pay" aria-label="Counter payment">
-  <h2 class="admin-h2">Counter payment</h2>
-  {% if let Some(note) = pending_text %}
-  <p class="admin-note">{{ note }}</p>
-  {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <label>Method
-      <select name="method" data-styled-select>
-        <option value="cash">Cash</option>
-        <option value="card_external">Card (external terminal)</option>
-      </select>
-    </label>
-    <label>Tendered (cash only, yen)
-      <input type="text" inputmode="numeric" name="tendered_yen">
-    </label>
-    <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>Change to return:</span> <strong data-change-amount></strong></p>
-    <div class="admin-form-actions">
-      <button type="submit" class="primary-button">Record payment of {{ collect_text }}</button>
-    </div>
-  </form>
-{% endif %}
-{% if remaining_yen > 0 && collect_yen == 0 %}
-<p class="admin-note">The rest of this bill is being paid by phone; there is nothing for the counter to collect right now.</p>
-{% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/unlock" hx-post="/admin/billing/{{ session_id }}/unlock" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <button type="submit" class="secondary-button">Unlock (back to ordering)</button>
-  </form>
-</section>
-{% else %}
+{% else if state != "bill_requested" %}
 <section class="admin-section" aria-label="Actions">
   <p class="admin-note">Session closed.</p>
   {% if let Some(job_id) = receipt_job_id %}

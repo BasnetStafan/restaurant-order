@@ -4,7 +4,7 @@ Design and expected results for the platform programme's W3
 workstream, written before the build (Basnet's workbook-first
 rule). The full admin sweep is W11; this workbook covers only
 the machinery and the shell pilot. Suite: `scripts/test_i18n.sh`
-(checks I18N-01..I18N-11 below).
+(checks I18N-01..I18N-12 below).
 
 ## 1. Current state (AUDIT §7, verified on the tree)
 
@@ -208,6 +208,7 @@ vocabulary (no branding, no copied sentences):
   horizontal overflow), filed under
   `~/workspace/restaurant-platform-programme/w3-i18n/`.
 
+- **I18N-12** Bill change label: a settled bill with change, read back under a Japanese staff UI, labels the change block with the catalogue's word and never the English string (regression pin for the shift-simulation defect D-02).
 ## 8. Non-goals / boundaries
 
 - No route, gate, or money-path change; the only new route
