@@ -1,5 +1,5 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}{{ text.svc_title }} | RESTAURANT ORDER {{ text.shell_brand_suffix }}{% endblock %}
+{% block title %}{{ text.svc_title }} | TIMuRu {{ text.shell_brand_suffix }}{% endblock %}
 {% block content %}
 <h1 class="admin-h1">{{ text.svc_title }}</h1>
 <div id="service-board" class="service-board" hx-get="/admin/service" hx-trigger="every 30s" data-poll hx-target="#service-board" hx-swap="innerHTML">

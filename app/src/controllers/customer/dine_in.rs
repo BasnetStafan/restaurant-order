@@ -254,6 +254,7 @@ pub fn option_group_views(
                     .map(|(idx, value)| OptionValueView {
                         id: value.id,
                         name: display_name(&value.name, &value.name_en, en).to_string(),
+                        delta_yen: value.price_delta_yen,
                         delta_text: if value.price_delta_yen > 0 {
                             format!("+{}", display_price(value.price_delta_yen))
                         } else if value.price_delta_yen < 0 {
@@ -505,6 +506,11 @@ async fn render_item(
         item.tax_rate,
         crate::models::tax::TaxRounding::configured(),
     );
+    let highlight_label = match item.highlight.as_str() {
+        "popular" => texts(en).popular.to_string(),
+        "recommended" => texts(en).recommended.to_string(),
+        _ => String::new(),
+    };
     render(ItemTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
@@ -526,6 +532,8 @@ async fn render_item(
             Some(path) => image_paths::medium_path(path),
             None => "/assets/images/no-image.svg".to_string(),
         },
+        highlight_label,
+        price_yen: item.price_yen,
         tax_note: tax_note(item.tax_rate, &texts(en)),
         tax_amount_text: display_price(tax_amount),
         category_id: item.category_id,

@@ -7,23 +7,15 @@
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/design.css?v={{ asset_version }}">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="/assets/js/htmx.min.js" defer></script>
 <script src="/assets/js/app.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/menu.js?v={{ asset_version }}" defer></script>
 </head>
-<body class="customer-body">
+<body class="customer-body has-bottom-nav">
 <a class="skip-link" href="#main-content">{% if en %}Skip to content{% else %}メインコンテンツへ移動{% endif %}</a>
 <header class="site-header customer-header">
   <div class="site-header-inner">
-    <div class="customer-shop">{{ t.takeout_title }}</div>
-    <nav class="site-nav customer-nav">
-      <a class="nav-link" href="/takeout">{{ t.menu_title }}</a>
-      <a class="nav-link" href="/takeout/cart">{{ t.cart }} <span class="cart-badge" id="cart-count"{% if cart_count == 0 %} hidden{% endif %}>{{ cart_count }}</span></a>
-      <a class="nav-link" href="/takeout/status">{{ t.status_title }}</a>
-    </nav>
+    <a class="customer-brand" href="/takeout">{{ chrome.shop_name }}</a>
     <div class="lang-toggle">
       <form method="post" action="/takeout/lang">
         <input type="hidden" name="lang" value="ja">
@@ -55,5 +47,17 @@
     {% endif %}
   </div>
 </footer>
+
+<div class="item-modal-backdrop" data-item-modal hidden>
+  <div class="item-modal" role="dialog" aria-modal="true" aria-label="{{ t.modal_label }}">
+    <button type="button" class="item-modal-close" data-modal-close aria-label="{{ t.close_label }}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/></svg></button>
+    <div class="item-modal-body" data-modal-body></div>
+  </div>
+</div>
+<nav class="bottom-nav" aria-label="{% if en %}Main navigation{% else %}メインナビゲーション{% endif %}">
+  <a class="bottom-nav-link" data-nav-match="/takeout/item" data-nav-exact="/takeout" href="/takeout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>{{ t.menu_title }}</span></a>
+  <a class="bottom-nav-link" data-nav-match="/takeout/cart" href="/takeout/cart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg><span>{{ t.cart }}</span><span class="cart-badge" id="cart-count"{% if cart_count == 0 %} hidden{% endif %}>{{ cart_count }}</span></a>
+  <a class="bottom-nav-link" data-nav-match="/takeout/status" href="/takeout/status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span>{{ t.status_title }}</span></a>
+</nav>
 </body>
 </html>

@@ -1053,6 +1053,29 @@ pub async fn bulk_set_item_prices(
     Ok(changed)
 }
 
+/// The landing hero's photo: the stored image path of the
+/// branch's recommended item, falling back to a popular
+/// item, then to any active item with a photo. None when
+/// the branch has no item photo at all - the landing then
+/// keeps its designed medallion visual. A lookup failure
+/// also degrades to None: the hero must never take the
+/// landing page down.
+pub async fn hero_image_path(pool: &PgPool, branch_id: i64) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT image_path FROM menu_items \
+         WHERE branch_id = $1 AND is_active \
+         AND image_path IS NOT NULL AND image_path <> '' \
+         ORDER BY CASE highlight WHEN 'recommended' THEN 0 \
+         WHEN 'popular' THEN 1 ELSE 2 END, display_order, id \
+         LIMIT 1",
+    )
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AvailabilityWindow, window_allows};

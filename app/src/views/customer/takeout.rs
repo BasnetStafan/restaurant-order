@@ -61,6 +61,9 @@ pub struct TakeoutItemTemplate {
     pub description: String,
     /// Formatted unit price.
     pub price_text: String,
+    /// The item's base price in yen, for the modal's
+    /// live price.
+    pub price_yen: i64,
     /// Sold-out flag: hides the order form.
     pub sold_out: bool,
     /// Outside the availability window (W5): hides the
@@ -77,6 +80,9 @@ pub struct TakeoutItemTemplate {
     /// Detail image: the medium derivative, or the
     /// no-image asset when unset.
     pub image_src: String,
+    /// Highlight chip label (popular / recommended);
+    /// empty when the item carries no highlight flag.
+    pub highlight_label: String,
     /// Tax-class note beside the price.
     pub tax_note: String,
     /// The tax included in the price, formatted.

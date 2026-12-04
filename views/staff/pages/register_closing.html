@@ -36,11 +36,13 @@
   <p class="admin-note">Count by denomination, or enter a single total instead — denominations win when both are filled. Expected {{ expected_text }}; the difference is counted minus expected.</p>
   <form method="post" action="/admin/register/closing/check" class="admin-form" id="closing-form" data-expected-yen="{{ expected_yen }}">
     <input type="hidden" name="business_date" value="{{ business_date }}">
+    <div class="denom-grid">
     {% for row in denominations %}
     <label>{{ row.label }} count
       <input type="text" name="count_{{ row.denom }}" inputmode="numeric" autocomplete="off">
     </label>
     {% endfor %}
+    </div>
     <label>Counted total (single-total alternative)
       <input type="text" name="counted_total" inputmode="numeric" autocomplete="off">
     </label>

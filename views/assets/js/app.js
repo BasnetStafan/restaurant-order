@@ -399,3 +399,31 @@ document.addEventListener("DOMContentLoaded", function () {
         arm();
     });
 })();
+
+// Bottom navigation (customer shell): the active entry is
+// derived from the path — data-nav-exact matches the whole
+// path, data-nav-match lists space-separated prefixes (the
+// item detail pages belong to the menu entry). Without JS
+// the bar simply shows no active entry; every link works
+// either way.
+(function () {
+    "use strict";
+    var path = window.location.pathname;
+    document.querySelectorAll(".bottom-nav-link").forEach(function (link) {
+        var active = false;
+        var exact = link.getAttribute("data-nav-exact");
+        if (exact && path === exact) {
+            active = true;
+        }
+        var prefixes = (link.getAttribute("data-nav-match") || "").split(" ");
+        prefixes.forEach(function (prefix) {
+            if (prefix && (path === prefix || path.indexOf(prefix + "/") === 0)) {
+                active = true;
+            }
+        });
+        if (active) {
+            link.classList.add("is-active");
+            link.setAttribute("aria-current", "page");
+        }
+    });
+})();

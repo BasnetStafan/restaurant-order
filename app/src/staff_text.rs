@@ -89,6 +89,10 @@ pub struct StaffText {
     pub shell_nav_search_placeholder: &'static str,
     /// Nav search box aria-label.
     pub shell_nav_search_label: &'static str,
+    /// Top bar orders search placeholder.
+    pub shell_global_search_placeholder: &'static str,
+    /// Top bar orders search aria-label.
+    pub shell_global_search_label: &'static str,
     /// The sidebar nav's aria-label.
     pub shell_nav_label: &'static str,
     /// Nav search: nothing matched.
@@ -830,6 +834,8 @@ pub fn texts(locale: Locale) -> StaffText {
         shell_close_menu: p("Close menu", "メニューを閉じる"),
         shell_open_menu: p("Open menu", "メニューを開く"),
         shell_nav_search_placeholder: p("Search the menu", "メニューを検索"),
+        shell_global_search_placeholder: p("Search orders", "注文を検索"),
+        shell_global_search_label: p("Search orders", "注文を検索"),
         shell_nav_search_label: p("Search the admin menu", "管理メニューを検索"),
         shell_nav_label: p("Admin menu", "管理メニュー"),
         shell_nav_no_match: p("No matching menu entries", "一致するメニューがありません"),

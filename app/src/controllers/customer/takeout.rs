@@ -316,6 +316,11 @@ async fn render_item(
         None => "/assets/images/no-image.svg".to_string(),
     };
     let category_id = item.category_id;
+    let highlight_label = match item.highlight.as_str() {
+        "popular" => t.popular.to_string(),
+        "recommended" => t.recommended.to_string(),
+        _ => String::new(),
+    };
     let tax_note = tax_note(item.tax_rate, &t);
     let bar = cart_bar(count, total, "/takeout/cart", &t);
     render(TakeoutItemTemplate {
@@ -328,6 +333,7 @@ async fn render_item(
         name: display_name(&item.name, &item.name_en, en).to_string(),
         description: display_description(&item.description, &item.description_en, en).to_string(),
         price_text: display_price(item.price_yen),
+        price_yen: item.price_yen,
         sold_out: item.effectively_sold_out(),
         unavailable,
         groups,
@@ -335,6 +341,7 @@ async fn render_item(
         quantity_value: echo.as_ref().map(|e| e.quantity).unwrap_or(1),
         note_value: echo.as_ref().map(|e| e.note.clone()).unwrap_or_default(),
         image_src,
+        highlight_label,
         tax_note,
         tax_amount_text: display_price(tax_amount),
         category_id,

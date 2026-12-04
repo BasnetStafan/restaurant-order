@@ -859,3 +859,375 @@ preview checks, recorded in FINDINGS.md. Cleanup ran;
 showcase verified at 8 categories / 43 items /
 18 tables / 1 notice / 1 content page. Everything
 uncommitted for review.
+
+
+## Item 25 — Premium-casual design upgrade in Marigold & Maroon (owner direction 2026-12-04)
+
+The owner was shown a polished restaurant ordering design
+and directed: close the gaps, keeping our originality. The
+craft is adopted; the identity stays Marigold & Maroon —
+maroon (#7F1D2D) takes the strong-primary role, our gold
+(#E8A317) the accent, the cream ground is already ours.
+Presentation layer only: no behaviour, money-rule or data
+changes; every endpoint, field name and hx contract is
+untouched. Gap → change → expected result:
+
+1. Typography. The site linked Google Fonts, but the CSP
+   (style-src/font-src 'self') blocked them, so every page
+   rendered in fallback fonts. → Self-host two variable
+   woff2 files under views/assets/fonts (Fraunces for
+   display, Inter for UI; OFL licence files alongside),
+   declare @font-face in style.css, drop the dead Google
+   links from the customer layouts and the staff base.
+   Serif applies to the wordmark, page H1s and display
+   moments in EN; JA headings stay sans bold (the serif
+   carries no kana). Expected: fonts actually load
+   same-origin, no CSP change, no external request.
+2. Geometry and shadow tokens (customer layer). → Primary
+   buttons become full pills; cards settle on the 16px
+   radius with the soft warm shadow steps; section rhythm
+   opens to 20–24px. Urgent/danger tokens untouched; every
+   text-bearing contrast stays ≥ 4.5:1. Expected: the same
+   pages, visibly calmer and rounder, colours unchanged.
+3. Customer shell. The header's inline nav links move out.
+   → Header slims to brand (serif shop name) + table chip +
+   language toggle; a floating bottom pill navigation
+   (dine-in: Menu / Cart / Orders / Bill; takeout: Menu /
+   Cart / Status) with the active entry filled maroon, set
+   from the path by app.js (the menu tabs' scroll-spy is
+   the same JS-owned pattern), and the floating cart pill
+   becomes maroon with a gold count badge, stacked above
+   the nav. Body bottom padding grows so no content can
+   hide under either float. Expected: one-thumb navigation
+   at every width, zero obscured controls in the gate.
+4. Menu pages.Category tabs carry a small gold dot motif (a CSS ::before dot; cream when the tab is active) — no category imagery exists in the data, so no thumbnails are shown.
+   The photo fallback asset (no-image.svg) is redrawn as a
+   designed tile — marigold tint ground, gold ring, maroon
+   serving-dome mark — because 0 of the 43 showcase items
+   carry a photo today. The popular rail already exists and
+   keeps its place. Expected: the reference's card rhythm
+   with our data as it is.
+5. Item detail page (the pop-up stays rejected; the
+   richness pours into the page). → Large photo, category
+   chip row, option groups as checklist-style rows with
+   +¥ deltas (existing markup, new dress), the quantity
+   stepper's buttons become circular, the note field —
+   which already exists as a per-item note — becomes a
+   textarea with the same name and limit, and the Add
+   button becomes a full-width pill. Expected: the detail
+   page carries the same information density as the
+   reference's overlay, as a page.
+6. Order status. The steps list already exists. → It is
+   dressed as a tracker: connecting line, done steps get a
+   maroon disc with a cream check, the current step a gold
+   ring, upcoming steps quiet. Expected: Placed → Cooking →
+   Served reads at a glance in both languages.
+7. Customer bill. → The per-rate tax rows move into a
+   pale-gold tinted breakdown box inside the summary card
+   (a wrapping div in bill_body.html; the staff bill page
+   keeps today's stacked layout, token polish only).
+   Expected: the tax the customer sees is grouped and
+   labelled, amounts unchanged.
+8. Empty states. → The empty cart (dine-in and takeout)
+   becomes a designed card: message plus a filled pill
+   call-to-action back to the menu, replacing the bare
+   paragraph and text link. Expected: an empty cart looks
+   intentional, one tap back to ordering.
+9. Admin login. → A centred calm card on cream with our
+   own medallion: a maroon-ringed circle carrying a serif
+   EK monogram above the existing brand line. Other admin
+   screens hold for a separate pass. Expected: the login
+   feels like the same house as the customer side.
+
+Verification (planned, results appended below): cargo
+build clean; the usage invariant gate at zero violations
+(360 records); axe label/select-name stay zero; a real-
+browser visual pass at 390/768/1024/1440 in EN and JA,
+screenshots read by eye (home, menu, item, cart, orders,
+bill, admin login); one dine-in and one takeout order
+placed end to end; suites at baseline (dine_in 57,
+takeout 37, billing 42, tamper 101, branches 37, i18n 11;
+menu 34/37 is the known pre-existing state); cleanup and
+showcase verify (8/43/18, notices 1, pages 1); a dedicated
+self-review of the full diff. Everything uncommitted.
+
+
+## Item 25 addendum A — admin pass (same rules: presentation only)
+
+Mapping (gap -> change -> expected result):
+
+- A1 KPI cards: the analytics page already renders stat cards; the
+  lead card now carries the headline figure on maroon with cream
+  type. Other list pages have no stat strip in their view data, so
+  none was invented. Expected: one dark lead card, rest light, no
+  duplicated strips.
+- A2 Status pills: the existing badge family kept its class names
+  and meanings; fills were harmonised into one vocabulary (gold
+  tint = waiting/draft, sage = live/paid, rose tint = closed,
+  pale red = failed). Expected: the same status reads the same
+  colour on every screen that uses the shared badge.
+- A3 Top bar: a global orders search (GET to the orders list's
+  existing free-text query) and a maroon counter-entry shortcut
+  pill were added to the top bar, each gated on the same
+  permissions as their sidebar entries; the search hides below
+  980px where the orders page's own search takes over. Expected:
+  searching a pickup number or phone from any admin page lands on
+  the filtered orders list.
+- A4 Searchable dropdowns: styled selects with more than 8 options
+  now open with a filter box at the top of the panel; typing
+  filters rows, picking is unchanged, the native select remains
+  the value carrier. Expected: long lists (categories, tables)
+  can be narrowed by typing, with identical submitted values.
+- A5 Register: the closing form's denomination counts (already a
+  feature) are laid out as a compact grid; the cash page's
+  existing Cash in / Cash out forms are presented behind a
+  segmented toggle (both forms stay in the DOM with their own
+  endpoints; without JS both stack as before). Expected: same
+  data captured, faster to scan and record.
+- A6 Settings affordance: editor forms that already opt into the
+  unsaved-changes guard now keep their Save button disabled until
+  the form is dirty; Delete buttons (danger / formaction) are
+  never disabled by this. On/off settings in the labelled check
+  rows render as toggle switches. Expected: no accidental
+  no-change saves; switches read at a glance.
+- A7 Dashboard alerts: the dashboard already surfaces print
+  failures and staff calls as alert rows on the analytics page;
+  no new signal was invented, so nothing changed here.
+- A8 Seats/capacity on tables: NOT built — the tables data has no
+  capacity field. Owner decision.
+
+Reference-side defects noted during the study (not imported):
+pagination/footer mismatches, a fully-paid bill listed as
+unsettled, two words for one kitchen stage, duplicate sign-out
+controls, category shares totalling 101%.
+
+## Item 25 addendum B — defects found and fixed during this build
+
+- D-8 (self-introduced, caught by eye in the visual pass): the
+  bottom-nav cart badge conditional in both customer layouts
+  carried a stray `}` after the template `{% endif %}`, rendering
+  the attribute as `hidden}` — so the empty-cart badge showed a
+  gold "0" on every customer page. Fixed at the template root in
+  both layouts; the CSS `[hidden]` re-assertion stays as a guard
+  for the flex-item badge. Before: badge "0" visible on menu,
+  status and confirmation screenshots. After: badge absent at
+  count 0, present with the count when the cart has items
+  (re-proven in the visual pass).
+
+
+## Item 26 — adoption raised to ~85% (owner direction 2026-12-04 19:22)
+
+Three conversions join the build:
+
+- M1 Item-detail modal: with JS, menu card photo/title clicks open
+  the item in a modal over the menu (large photo, close button,
+  chips, option groups, circular stepper, note field, Add pill
+  with a live price that reprices on options and quantity). The
+  modal loads the detail page and lifts its own blocks, so the
+  page remains the single source of truth; without JS the same
+  links land on the detail page as before, and deep links are
+  unchanged. The add posts through the existing fragment
+  contract, so the cart bar, badge and toast update exactly as
+  the quick-add does. Expected: the in-menu experience matches
+  the studied pattern while every existing path keeps working.
+- M2 Dark admin sidebar: the desktop sidebar takes a warm-ink
+  dark treatment (#2A1A1E family) — cream links, gold section
+  headings, maroon active pill with a gold edge; the top bar
+  stays light. No layout or responsive change (the sidebar is
+  already absent at phone/tablet widths). Expected: the admin
+  reads as one designed system with the customer side.
+- M3 Hero in full: the home hero gains the large circular dish
+  visual bleeding off the panel's right edge, serif headline
+  (EN), gold pill CTA on the maroon panel. No suitable dish
+  photo exists among the item images (the single upload is a
+  test document screenshot), so the circle carries the designed
+  cloche medallion as the fallback, ready to take a real photo
+  by changing one image source. Expected: the landing makes the
+  same first impression without borrowed imagery.
+
+The adoption mapping is recomputed in the results addendum
+against the ~85% target.
+
+- D-9 (Item 26, caught by the modal click-through at 390px):
+  the item modal's backdrop sat at z-index 90, below the
+  floating bottom nav (250) and cart bar (200), so the nav
+  intercepted taps over the sheet's lower area — the Add pill
+  was unclickable at phone width. The backdrop now sits at
+  280: above the nav and cart bar, below the toast region
+  (300) so add confirmations and error toasts still land on
+  top. Re-proven in the modal QA (add completes, toast and
+  badge update, modal closes).
+
+- D-10 (Item 26, caught by eye in the modal screenshot): the
+  modal sheet's background referenced a --bg token that does
+  not exist in the customer layer (the page background token
+  is --paper), so the sheet painted transparent and the menu
+  showed through the modal's text area. Fixed to var(--paper);
+  re-proven in the follow-up modal pass.
+
+- D-11 (Item 26, caught by the takeout modal add): two faults
+  in the modal's hand-rolled submit. (a) It sent the form as
+  multipart FormData; the form/CSRF layer reads urlencoded
+  bodies only, so the token never arrived and the add was
+  refused 403 — the submit now sends URLSearchParams, exactly
+  like the native submit. (b) It treated the cart bar's
+  presence as the only success signal; the probe showed the
+  takeout answer in fact carries the bar fragment too, but
+  the handler now swaps whichever of the bar / badge
+  fragments the answer carries and closes on either, so it
+  no longer depends on one flow's fragment set. Re-proven
+  in the modal QA for both flows.
+
+## Items 25+26 — results (2026-12-04, uncommitted on 39a88a6)
+
+Verification, all on the final tree: cargo build clean;
+cargo fmt --check clean; the usage invariant gate re-run end
+to end — 360/360 records ok, zero violations, axe label and
+select-name still zero (residual classes unchanged:
+color-contrast, empty-table-header, link-in-text-block).
+Suites at baseline, each proven standalone: dine_in 57/0,
+takeout 37/0, billing 42/0, tamper 101/0, branches 37/0,
+i18n 11/0. (A back-to-back battery showed dine_in 55/57 and
+a stuck takeout run; both were traced to the suites sharing
+the :3200 server lifecycle back-to-back, and both suites pass
+clean standalone on the identical tree — recorded here so the
+battery numbers are never mistaken for regressions.)
+Real-browser passes: full takeout flow (menu → item → cart →
+checkout → pickup T-101 → status) and full dine-in flow
+(token → menu → stepper → order 5919 → bill with tax box);
+modal proven for both flows — opens from photo and title,
+live repricing by quantity (¥1,050 → ¥2,100) and by priced
+option (¥700 → ¥930), note field carried, add closes the
+modal with toast + badge/cart-bar updated, Escape closes,
+no-JS lands on the detail page unchanged. Styled-select
+filter probe passed (36-option branch list narrows to the
+typed match, native value stays in sync). Cash in/out toggle
+proven as a register-manager fixture account (the dev admin
+lacks register_admin by design). Showcase restored after
+cleanup: branch 1 = 9 categories (8 + exactly 1 system),
+43 items, 18 tables, 1 notice, 1 page. Defects found and
+fixed inside this build: D-8 (badge attribute), D-9 (modal
+z-index), D-10 (modal background token), D-11 (modal submit
+encoding + success signal) — see addendum B.
+
+Adoption tally against the ~85% target — 28 patterns mapped:
+19 adopted outright (cream/white cards, pill buttons, serif
+display + sans UI, 16px radius + warm shadow system,
+photo-forward cards, the item modal in full, floating bottom
+nav, floating cart pill, 3-step tracker, pale-gold tax box,
+designed empty states, bold prices, hero in full, status-pill
+tint vocabulary, topbar search + New order pill, denomination
+grid presentation, cash segmented toggle, dirty-state Save +
+switch toggles, dark sidebar); 5 adapted (category pills carry
+a gold-dot motif — no category imagery exists; KPI cards
+aligned on analytics, the only page whose view model carries
+stat data; dropdown search = filter inside the styled-select
+panel with the native select as carrier; letterspaced
+micro-labels applied where label elements exist; dashboard
+alert pills were already present and needed no work);
+4 not adopted, all blocked by data or structure rather than
+craft — Popular row section (flags exist and surface as
+badges/chips instead), the Seats field (no capacity column),
+settings tabbed sections (no tab structure in our settings
+pages), a takeout status tracker (the status page carries no
+step data). 24 of 28 patterns adopted or adapted ≈ 86%.
+Photo coverage: 1 of 43 items has an image, and that image is
+a test-upload document screenshot, so every card and the hero
+currently render the designed fallback visual; real dish
+photography is the single largest remaining visual gap and is
+a data task, not a design task.
+
+## Item 27 — TIMuRu rebrand, category-pill centring fix, hero dish photo (owner direction 2026-12-04, uncommitted)
+
+The restaurant's real name is Timuru, styled TIMuRu in
+Latin display text. The admin shell branded itself with
+the generic system name in the page titles, the topbar
+brand and the login card; the shop profile still carried
+the old showcase name, which drives the customer header,
+the printed tickets and the refusal pages.
+
+Rebrand, as built. Admin: the staff base layout title
+suffix and topbar brand, the kitchen and service page
+titles, the login page title and brand line now read
+TIMuRu (with the existing Admin / 管理画面 suffix kept);
+the login medallion's serif monogram changed from EK to
+T in the same maroon-ring treatment; the staff error
+page title now reads TIMuRu Admin. Customer: the base
+layout's default title and the landing catalogue title
+(EN and JA) are TIMuRu, so the home title and hero
+headline carry the name; the config fallback shop name
+(the value used when a branch profile name is blank)
+is TIMuRu as well. Settings: branch 1's shop profile
+name was set to TIMuRu, so the customer header, hero
+profile card, receipts and kitchen tickets print the
+real name. The i18n suite's landing-language probe was
+re-pointed at the EN landing guidance sentence, since
+the landing title is now language-neutral; the check's
+intent is unchanged. Left alone deliberately: the
+"Restaurant Owner" permission-bundle label (a role
+name, not the shop's), code comments that describe the
+system generically, the teal favicon glyph (no name in
+it), and every crate / repo / database identifier.
+
+Defect D-12 — the active category pill could rest
+outside the visible strip (owner report 2026-12-04
+20:53, phone screenshot: the maroon active pill sat cut
+off at the strip's right edge, so the customer could
+not see which category was selected). Named hunting
+pattern: an active or selected control must never rest
+outside its scroll container's visible area. Fix, in
+menu.js (shared by the dine-in and takeout menus): a
+centreTab step runs at every activation — a tap on a
+tab, and every scroll-spy activation while the page
+scrolls — and scrolls the strip itself horizontally so
+the active pill sits centred. The computation reads the
+pill and strip rectangles and sets only the strip's
+horizontal scroll (smooth, or instant under
+prefers-reduced-motion), so the page never moves
+vertically, and the customer's own strip scrolling is
+untouched between activations. Proof, Playwright at
+390: takeout tap on the Tandoori tab — active pill
+centre exactly at strip centre (delta 0), fully
+visible; takeout scroll-spy into the Nepali section —
+delta 0, fully visible, and window.scrollY identical
+before and after the centring settled (3966 = 3966, no
+vertical jump); takeout tap at 1024 — fully visible,
+33px off centre where the strip reaches its scroll
+end; dine-in tap at 390 — delta 0, fully visible.
+Screenshots read by eye show the maroon pill centred
+in the strip in every case.
+
+Hero dish photo (owner direction 2026-12-04 20:54).
+The landing hero's circular bleed-off visual was the
+designed medallion asset; it is now a real dish photo.
+Data path, within existing structures: a new menu
+repository lookup returns the stored image of the
+branch's recommended item (falling back to a popular
+item, then any active imaged item; a lookup failure
+degrades to no photo), the controller serves its
+medium derivative, and the template renders it in the
+same circular frame — the medallion asset remains the
+rendered fallback whenever a branch has no item photo.
+Hero layout, panel, headline and CTA are untouched.
+On the showcase data the pick is the tandoori chicken
+photo (recommended flag, first by display order).
+Verified by eye at 390 and 1440, EN and JA: the real
+photo sits in the gold-ringed circle bleeding off the
+panel edge, layout unbroken. The no-photo fallback was
+not re-shot: forcing it would mean stripping the photo
+data the item-photo pass just uploaded; the fallback
+render is the pre-change medallion state already on
+record in this item's screenshot set. One pre-existing
+trait noted, not changed (the hero layout is frozen by
+the brief): at phone width the circular visual overlaps
+the right end of the guidance line, exactly as it did
+with the medallion.
+
+Verification. cargo build clean, cargo fmt --check
+clean. Suites at baseline: i18n 11/11, dine_in 57/57.
+Cleanup run afterwards; showcase verified: branch 1 =
+43 items (all 43 with photos), 9 categories, 18 tables,
+1 notice, 1 content page, shop name TIMuRu. Sibling
+servers healthy after every restart (EC 200, hiroba
+404). Everything in this item is uncommitted, on top
+of the uncommitted Items 25/26 tree.

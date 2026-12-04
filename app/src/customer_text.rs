@@ -111,6 +111,8 @@ pub struct UiText {
     pub tax_approx: &'static str,
     /// Toast close button label (U18).
     pub close_label: &'static str,
+    /// Item detail modal accessible name.
+    pub modal_label: &'static str,
     /// Menu empty state (U11).
     pub menu_empty: &'static str,
     /// Bill page with no orders yet (U11).
@@ -260,9 +262,10 @@ pub fn texts(en: bool) -> UiText {
             notice_title: "Notice",
             tax_approx: "approx. ",
             close_label: "Close",
+            modal_label: "Item details",
             menu_empty: "No menu items are available right now.",
             bill_empty: "No orders yet. When you place an order it will appear here.",
-            landing_title: "Restaurant Ordering",
+            landing_title: "TIMuRu",
             landing_guidance: "To order in the restaurant, please scan the QR code at your table.",
             landing_takeout_cta: "Order takeout here",
             reorder_skipped: "Some items are not available right now.",
@@ -358,9 +361,10 @@ pub fn texts(en: bool) -> UiText {
             notice_title: "ご案内",
             tax_approx: "約",
             close_label: "閉じる",
+            modal_label: "商品詳細",
             menu_empty: "ただいま表示できるメニューがありません。",
             bill_empty: "まだ注文がありません。注文するとここに表示されます。",
-            landing_title: "レストラン注文システム",
+            landing_title: "TIMuRu",
             landing_guidance: "店内でのご注文は、お席のQRコードからお願いします。",
             landing_takeout_cta: "テイクアウトのご注文はこちら",
             reorder_skipped: "一部は現在ご注文いただけませんでした。",

@@ -5,8 +5,10 @@
 <p class="form-notice">{{ frozen_message }}</p>
 {% endif %}
 {% if lines.is_empty() %}
-<p class="empty-state">{{ t.cart_empty }}</p>
-<p><a href="/menu">{{ t.back_to_menu }}</a></p>
+<div class="empty-state empty-card">
+  <p class="empty-card-message">{{ t.cart_empty }}</p>
+  <p><a class="primary-button" href="/menu">{{ t.back_to_menu }}</a></p>
+</div>
 {% else %}
 <ul class="cart-lines">
   {% for line in lines %}

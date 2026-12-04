@@ -92,6 +92,27 @@
     tabs.querySelectorAll(".menu-tab").forEach(function (link) {
       links[(link.getAttribute("href") || "").slice(1)] = link;
     });
+    // Keep the active tab visible: whenever a tab becomes
+    // active (a tap, or the scroll-spy following the page),
+    // centre it in the strip by scrolling the strip itself
+    // horizontally - the page is never scrolled by this,
+    // and the customer's own strip scrolling is left alone
+    // between activations.
+    var reduceMotion = window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false;
+    function centreTab(link) {
+      var stripRect = tabs.getBoundingClientRect();
+      var linkRect = link.getBoundingClientRect();
+      var target =
+        tabs.scrollLeft +
+        (linkRect.left - stripRect.left) -
+        (tabs.clientWidth - linkRect.width) / 2;
+      tabs.scrollTo({
+        left: Math.max(0, target),
+        behavior: reduceMotion ? "auto" : "smooth",
+      });
+    }
     var observer = new IntersectionObserver(
       function (entries) {
         entries.forEach(function (entry) {
@@ -104,11 +125,17 @@
           var link = links[entry.target.id];
           if (link) {
             link.classList.add("is-active");
+            centreTab(link);
           }
         });
       },
       { rootMargin: "-30% 0px -60% 0px" }
     );
+    tabs.querySelectorAll(".menu-tab").forEach(function (link) {
+      link.addEventListener("click", function () {
+        centreTab(link);
+      });
+    });
     document
       .querySelectorAll("[data-menu-section]")
       .forEach(function (section) {
@@ -138,3 +165,179 @@ document.addEventListener("click", function (event) {
     var base = isNaN(current) ? (parseInt(input.defaultValue, 10) || 0) : current;
     input.value = String(Math.min(20, Math.max(0, base + step)));
 });
+
+// Item detail modal (Item 26): with JS, a menu card's photo
+// or title opens the item in a modal over the menu instead of
+// navigating. The detail page stays the single source of
+// truth — the modal fetches the page and lifts its detail
+// blocks (photo, price, chips, options, stepper, note, add
+// form) — so deep links and the no-JS path are untouched.
+// The add posts with the htmx fragment contract, and the
+// returned cart bar / badge / toast fragments are swapped in
+// exactly as the card quick-add's response updates them.
+(function () {
+    "use strict";
+    var backdrop = document.querySelector("[data-item-modal]");
+    if (!backdrop) {
+        return;
+    }
+    var modalBody = backdrop.querySelector("[data-modal-body]");
+    var closeBtn = backdrop.querySelector("[data-modal-close]");
+    var lastTrigger = null;
+
+    function openModal() {
+        backdrop.hidden = false;
+        document.body.classList.add("modal-open");
+        if (closeBtn) {
+            closeBtn.focus();
+        }
+    }
+
+    function closeModal() {
+        backdrop.hidden = true;
+        document.body.classList.remove("modal-open");
+        modalBody.innerHTML = "";
+        if (lastTrigger && lastTrigger.focus) {
+            lastTrigger.focus();
+        }
+        lastTrigger = null;
+    }
+
+    function swapFragment(doc, id) {
+        var fresh = doc.getElementById(id);
+        var current = document.getElementById(id);
+        if (fresh && current) {
+            current.replaceWith(document.importNode(fresh, true));
+        }
+    }
+
+    function wireForm(form) {
+        var base = parseInt(form.getAttribute("data-base-price-yen") || "0", 10) || 0;
+        var qtyInput = form.querySelector(".qty-input");
+        var submit = form.querySelector(".add-to-cart-button");
+        var label = submit ? submit.textContent.trim() : "";
+        function reprice() {
+            if (!submit) {
+                return;
+            }
+            var deltas = 0;
+            form.querySelectorAll("input[data-delta-yen]:checked").forEach(function (input) {
+                deltas += parseInt(input.getAttribute("data-delta-yen") || "0", 10) || 0;
+            });
+            var qty = qtyInput ? parseInt(qtyInput.value, 10) || 1 : 1;
+            var total = (base + deltas) * qty;
+            submit.textContent = total > 0
+                ? label + " · ¥" + total.toLocaleString("ja-JP")
+                : label;
+        }
+        form.addEventListener("change", reprice);
+        if (qtyInput) {
+            qtyInput.addEventListener("input", reprice);
+        }
+        form.querySelectorAll(".qty-step-btn").forEach(function (button) {
+            button.addEventListener("click", function () {
+                if (!qtyInput) {
+                    return;
+                }
+                var step = parseInt(button.getAttribute("data-step") || "0", 10) || 0;
+                var next = (parseInt(qtyInput.value, 10) || 1) + step;
+                qtyInput.value = String(Math.min(20, Math.max(1, next)));
+                reprice();
+            });
+        });
+        reprice();
+        form.addEventListener("submit", function (event) {
+            event.preventDefault();
+            if (submit) {
+                submit.disabled = true;
+            }
+            fetch(form.action, {
+                method: "POST",
+                // Urlencoded, exactly like the native submit: the form layer does not read multipart.
+                body: new URLSearchParams(new FormData(form)),
+                headers: { "HX-Request": "true" },
+                credentials: "same-origin"
+            }).then(function (response) {
+                return response.text().then(function (html) {
+                    var doc = new DOMParser().parseFromString(html, "text/html");
+                    swapFragment(doc, "toast-region");
+                    // Either fragment in the answer — the cart
+                    // bar or the badge — means the add went
+                    // through; swap whichever came back.
+                    var added = false;
+                    if (doc.getElementById("cart-bar")) {
+                        swapFragment(doc, "cart-bar");
+                        added = true;
+                    }
+                    if (doc.getElementById("cart-count")) {
+                        swapFragment(doc, "cart-count");
+                        added = true;
+                    }
+                    if (added) {
+                        closeModal();
+                    } else if (submit) {
+                        submit.disabled = false;
+                    }
+                });
+            }).catch(function () {
+                form.submit();
+            });
+        });
+    }
+
+    function fillModal(doc) {
+        modalBody.innerHTML = "";
+        var content = document.createElement("div");
+        content.className = "item-modal-content";
+        var figure = doc.querySelector("figure.item-image");
+        if (figure) {
+            modalBody.appendChild(document.importNode(figure, true));
+        }
+        ["h1", ".detail-price", ".tax-lines", ".item-chips", ".item-desc", ".form-error", ".sold-out-badge"].forEach(function (selector) {
+            var node = doc.querySelector(selector);
+            if (node) {
+                content.appendChild(document.importNode(node, true));
+            }
+        });
+        var form = doc.querySelector("form.customer-form");
+        if (form) {
+            var imported = document.importNode(form, true);
+            content.appendChild(imported);
+            wireForm(imported);
+        }
+        modalBody.appendChild(content);
+    }
+
+    document.addEventListener("click", function (event) {
+        var link = event.target.closest ? event.target.closest(".product-card .card-photo, .product-card h3 a") : null;
+        if (!link) {
+            return;
+        }
+        event.preventDefault();
+        lastTrigger = link;
+        modalBody.innerHTML = "<div class=\"item-modal-loading\" aria-hidden=\"true\"></div>";
+        openModal();
+        fetch(link.href, { credentials: "same-origin" })
+            .then(function (response) { return response.text(); })
+            .then(function (html) {
+                fillModal(new DOMParser().parseFromString(html, "text/html"));
+            })
+            .catch(function () {
+                window.location = link.href;
+            });
+    });
+
+    if (closeBtn) {
+        closeBtn.addEventListener("click", closeModal);
+    }
+    backdrop.addEventListener("click", function (event) {
+        if (event.target === backdrop) {
+            closeModal();
+        }
+    });
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && !backdrop.hidden) {
+            closeModal();
+        }
+    });
+})();

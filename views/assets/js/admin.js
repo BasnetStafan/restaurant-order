@@ -242,11 +242,20 @@ window.addEventListener("pageshow", (event) => {
         if (form.querySelector("fieldset[data-readonly]")) return;
         form.dataset.unsavedGuardReady = "1";
         const note = form.querySelector("[data-unsaved-note]");
+        const saveButtons = Array.from(
+            form.querySelectorAll("button[type=submit], input[type=submit]")
+        ).filter((b) => !b.classList.contains("danger") && !b.hasAttribute("formaction"));
+        saveButtons.forEach((b) => {
+            b.disabled = true;
+        });
         let dirty = false;
         let submitting = false;
         const mark = () => {
             dirty = true;
             if (note) note.hidden = false;
+            saveButtons.forEach((b) => {
+                b.disabled = false;
+            });
         };
         const markUnlessSearch = (event) => {
             if (event.target.closest("[data-combobox-input], [data-tag-search]")) {
@@ -1833,6 +1842,23 @@ document.addEventListener("change", (event) => {
 
         function buildOptions() {
             panel.innerHTML = "";
+            if (select.options.length > 8) {
+                const filterWrap = document.createElement("span");
+                filterWrap.className = "styled-select-filter";
+                const filter = document.createElement("input");
+                filter.type = "text";
+                filter.className = "styled-select-filter-input";
+                filter.setAttribute("aria-label", "Filter options");
+                filter.setAttribute("autocomplete", "off");
+                filter.addEventListener("input", () => {
+                    const q = filter.value.trim().toLowerCase();
+                    panel.querySelectorAll(".styled-select-option").forEach((row) => {
+                        row.style.display = !q || row.textContent.toLowerCase().includes(q) ? "" : "none";
+                    });
+                });
+                filterWrap.appendChild(filter);
+                panel.appendChild(filterWrap);
+            }
             Array.from(select.options).forEach((opt, index) => {
                 const row = document.createElement("span");
                 row.className = "styled-select-option";
@@ -1850,13 +1876,18 @@ document.addEventListener("change", (event) => {
             });
         }
 
+        function optionRows() {
+            return Array.from(panel.querySelectorAll(".styled-select-option"));
+        }
+
         function setActive(index, focus) {
             activeIndex = index;
-            Array.from(panel.children).forEach((row, i) => {
+            const rows = optionRows();
+            rows.forEach((row, i) => {
                 row.classList.toggle("is-active", i === index);
             });
-            if (focus && panel.children[index]) {
-                panel.children[index].focus();
+            if (focus && rows[index]) {
+                rows[index].focus();
             }
         }
 
@@ -1930,7 +1961,11 @@ document.addEventListener("change", (event) => {
             }
         });
         panel.addEventListener("keydown", (event) => {
-            const count = panel.children.length;
+            if (event.target.classList && event.target.classList.contains("styled-select-filter-input")
+                && !["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key)) {
+                return;
+            }
+            const count = select.options.length;
             if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setActive(Math.min(activeIndex + 1, count - 1), true);
@@ -1957,6 +1992,9 @@ document.addEventListener("change", (event) => {
             }
         });
         panel.addEventListener("mousedown", (event) => {
+            if (event.target.closest(".styled-select-filter")) {
+                return;
+            }
             event.preventDefault();
         });
         document.addEventListener("pointerdown", (event) => {
@@ -2060,3 +2098,36 @@ document.body.addEventListener("htmx:afterRequest", (event) => {
         billDiscountInFlight = false;
     }
 });
+
+
+// Cash in / out segmented toggle on the register cash page.
+// Presentation only: both movement forms stay in the DOM
+// with their own endpoints and fields; the toggle switches
+// which section is on show. Without JS the toggle stays
+// hidden and both sections simply stack, as before.
+(() => {
+    const toggle = document.querySelector("[data-cash-toggle]");
+    if (!toggle) {
+        return;
+    }
+    const panels = Array.from(document.querySelectorAll("[data-cash-panel]"));
+    if (panels.length < 2) {
+        return;
+    }
+    const buttons = Array.from(toggle.querySelectorAll("[data-cash-show]"));
+    const show = (name) => {
+        panels.forEach((panel) => {
+            panel.hidden = panel.dataset.cashPanel !== name;
+        });
+        buttons.forEach((button) => {
+            const active = button.dataset.cashShow === name;
+            button.setAttribute("aria-pressed", active ? "true" : "false");
+            button.classList.toggle("is-active", active);
+        });
+    };
+    buttons.forEach((button) => {
+        button.addEventListener("click", () => show(button.dataset.cashShow));
+    });
+    toggle.hidden = false;
+    show("in");
+})();

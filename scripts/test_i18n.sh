@@ -128,10 +128,10 @@ C=$(csrf /tmp/t1_i18n_land.html)
 curl -s -b $JC -c $JC -o /dev/null -X POST $BASE/takeout/lang \
   --data-urlencode "lang=en" --data-urlencode "$CTF=$C"
 curl -s -b $JC $BASE/ -o /tmp/t1_i18n_land.html
-CUST_EN=0; has 'Restaurant Ordering' /tmp/t1_i18n_land.html && CUST_EN=1
+CUST_EN=0; has 'scan the QR code at your table' /tmp/t1_i18n_land.html && CUST_EN=1
 lang_post $JC ja /admin >/dev/null
 curl -s -b $JC $BASE/ -o /tmp/t1_i18n_land.html
-CUST_STILL_EN=0; has 'Restaurant Ordering' /tmp/t1_i18n_land.html && CUST_STILL_EN=1
+CUST_STILL_EN=0; has 'scan the QR code at your table' /tmp/t1_i18n_land.html && CUST_STILL_EN=1
 admin_get $JC /admin /tmp/t1_i18n_home.html
 STAFF_JA=0; has 'lang="ja"' /tmp/t1_i18n_home.html && STAFF_JA=1
 if [ $CUST_EN = 1 ] && [ $CUST_STILL_EN = 1 ] && [ $STAFF_JA = 1 ]; then

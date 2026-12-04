@@ -122,6 +122,9 @@ pub struct OptionValueView {
     pub name: String,
     /// Price-delta text, e.g. "+￥100"; empty for no delta.
     pub delta_text: String,
+    /// The same delta as a signed yen amount, for the
+    /// modal's live price.
+    pub delta_yen: i64,
     /// Whether this value is pre-selected (the first).
     pub checked: bool,
 }
@@ -150,6 +153,9 @@ pub struct ItemTemplate {
     pub description: String,
     /// Formatted price.
     pub price_text: String,
+    /// The item's base price in yen, for the modal's
+    /// live price.
+    pub price_yen: i64,
     /// Sold out: the add form is not rendered.
     pub sold_out: bool,
     /// Outside the availability window (W5): the add
@@ -166,6 +172,9 @@ pub struct ItemTemplate {
     /// Detail image: the medium derivative, or the
     /// no-image asset when unset.
     pub image_src: String,
+    /// Highlight chip label (popular / recommended);
+    /// empty when the item carries no highlight flag.
+    pub highlight_label: String,
     /// Tax-class note beside the price.
     pub tax_note: String,
     /// The tax included in the price, formatted (the

@@ -1279,3 +1279,641 @@
 .customer-body .primary-button:visited {
     color: var(--on-primary);
 }
+
+
+/* ============================================================
+   Item 25 — premium-casual upgrade: pill geometry, soft warm
+   shadows, the floating bottom navigation, photo-forward
+   cards, the order tracker and the tax-breakdown box,
+   expressed in the Marigold & Maroon tokens above. Scoped
+   to .customer-body like the rest of this layer.
+   ============================================================ */
+
+.customer-body {
+    --shadow-card: 0 1px 2px rgb(42 26 30 / 0.05),
+        0 10px 30px -14px rgb(42 26 30 / 0.22);
+    --shadow-float: 0 12px 32px -8px rgb(42 26 30 / 0.30),
+        0 2px 8px rgb(42 26 30 / 0.10);
+}
+
+/* Display type: the self-hosted serif carries the brand,
+   the page titles and the hero in English. Japanese
+   headings stay in the sans — the serif has no kana. */
+html[lang="en"] .customer-body .customer-brand,
+html[lang="en"] .customer-body main > h1,
+html[lang="en"] .customer-body .customer-h1,
+html[lang="en"] .customer-body .hero h1 {
+    font-family: var(--font-display);
+    letter-spacing: 0;
+}
+
+html[lang="en"] .customer-body .hero h1 {
+    font-size: 30px;
+    line-height: 1.25;
+}
+
+/* Header: brand, table chip, language toggle — the
+   navigation moved to the floating bar below. */
+.customer-body .customer-brand {
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--ink);
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.customer-body .customer-table {
+    border-radius: var(--r-pill);
+    white-space: nowrap;
+}
+
+/* The toast clears the slim one-row header at every width. */
+.customer-body .toast-region {
+    top: 70px;
+}
+
+/* Floating bottom navigation: one thumb, every width.
+   The active entry is filled maroon; app.js sets it from
+   the path (the links work with or without JS). */
+.customer-body.has-bottom-nav {
+    padding-bottom: 96px;
+}
+
+.customer-body .bottom-nav {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 250;
+    display: flex;
+    gap: 2px;
+    width: min(560px, calc(100vw - 20px));
+    box-sizing: border-box;
+    background-color: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    box-shadow: var(--shadow-float);
+    padding: 6px;
+}
+
+.customer-body .bottom-nav-link {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-height: 52px;
+    padding: 5px 2px;
+    border-radius: var(--r-pill);
+    color: var(--muted-strong);
+    text-decoration: none;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    position: relative;
+}
+
+.customer-body .bottom-nav-link svg {
+    width: 22px;
+    height: 22px;
+}
+
+.customer-body .bottom-nav-link.is-active {
+    background-color: var(--accent);
+    color: var(--on-primary);
+}
+
+.customer-body .bottom-nav-link .cart-badge {
+    position: absolute;
+    top: 1px;
+    right: calc(50% - 25px);
+    background-color: var(--gold);
+    color: #5C1220;
+    margin-left: 0;
+}
+
+/* Buttons: full pills. */
+.customer-body .primary-button {
+    border-radius: var(--r-pill);
+    padding-left: 22px;
+    padding-right: 22px;
+}
+
+.customer-body .secondary-button {
+    border-radius: var(--r-pill);
+    padding-left: 20px;
+    padding-right: 20px;
+}
+
+/* Cards: the 16px radius with the soft warm shadow. */
+.customer-body .product-card,
+.customer-body .cart-line,
+.customer-body .order-round,
+.customer-body .bill-order,
+.customer-body .bill-summary,
+.customer-body .status-result,
+.customer-body .pickup-number,
+.customer-body .last-order-card {
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-card);
+}
+
+.customer-body .product-card:hover {
+    box-shadow: var(--shadow-md);
+}
+
+/* Hero: a maroon panel with a gold call to action. */
+.customer-body .hero {
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+    color: var(--on-primary);
+    border-radius: 20px;
+    padding: 30px 24px;
+    box-shadow: var(--shadow-card);
+}
+
+.customer-body .hero p {
+    color: #F3D9CF;
+}
+
+.customer-body .hero .primary-button {
+    background-color: var(--gold);
+    border-color: var(--gold);
+    color: #2A1A1E;
+}
+
+.customer-body .hero .primary-button:hover {
+    background-color: #F2B93B;
+    border-color: #F2B93B;
+    color: #2A1A1E;
+}
+
+.customer-body .shop-profile {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-card);
+    padding: 20px;
+    margin-top: 20px;
+}
+
+/* Menu: search pill, dotted category tabs, section counts. */
+.customer-body .menu-search-input {
+    border-radius: var(--r-pill);
+    padding-left: 20px;
+}
+
+.customer-body .menu-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.customer-body .menu-tab::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--gold);
+    flex: none;
+}
+
+.customer-body .menu-tab.is-active::before {
+    background-color: var(--on-primary);
+}
+
+.customer-body .cat-count {
+    color: var(--muted);
+    font-size: 0.72em;
+    font-weight: 600;
+}
+
+/* Item cards: title and price first, the circular add at
+   the title row's right, then the 4:3 photo with the
+   highlight chip overlapping its top-left corner. */
+.customer-body .card-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.customer-body .card-head h3 {
+    flex: 1;
+    margin: 0;
+    min-width: 0;
+}
+
+.customer-body .card-head .round-add,
+.customer-body .card-head .card-add-form {
+    flex: none;
+}
+
+.customer-body .card-price-block {
+    margin-top: 2px;
+}
+
+.customer-body .product-card .card-photo {
+    display: block;
+    position: relative;
+    margin-top: 10px;
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    background-color: var(--tint);
+}
+
+.customer-body .product-card .card-photo img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    display: block;
+}
+
+.customer-body .card-photo-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 2;
+    box-shadow: var(--shadow-sm);
+}
+
+/* Item detail: big photo, chips, circular steppers, the
+   full-width Add pill. */
+.customer-body .item-image img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 20px;
+}
+
+.customer-body .item-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 4px;
+}
+
+.customer-body .info-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 4px 12px;
+    border-radius: var(--r-pill);
+    background-color: var(--tint);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.customer-body .info-chip.is-highlight {
+    background-color: #FAEBC8;
+    border-color: #EBD9AE;
+    color: #6B4A00;
+}
+
+.customer-body .option-value {
+    border-radius: var(--r-lg);
+}
+
+.customer-body .qty-step-btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    flex: none;
+}
+
+.customer-body .customer-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.customer-body .add-to-cart-button {
+    width: 100%;
+    min-height: 52px;
+    font-size: 17px;
+    margin-top: 8px;
+}
+
+/* Cart bar: maroon pill floating above the bottom nav,
+   gold count badge, cream action. */
+.customer-body .cart-bar {
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+.customer-body .cart-bar-inner {
+    background-color: var(--accent);
+}
+
+.customer-body .cart-bar .cart-badge {
+    background-color: var(--gold);
+    color: #5C1220;
+}
+
+.customer-body .cart-bar .cart-bar-button {
+    background-color: var(--surface);
+    border-color: var(--surface);
+    color: var(--accent-dark);
+}
+
+.customer-body .cart-bar .cart-bar-button:hover {
+    background-color: var(--tint);
+    border-color: var(--tint);
+    color: var(--accent-dark);
+}
+
+/* Order tracker: done steps are maroon discs with a cream
+   check, the current step carries a gold ring, and a
+   hairline joins the steps. */
+.customer-body .order-steps {
+    gap: 0;
+    margin: 14px 0 6px;
+}
+
+.customer-body .order-step {
+    position: relative;
+    font-size: 12.5px;
+}
+
+.customer-body .order-step::before {
+    content: "";
+    position: absolute;
+    top: 13px;
+    left: calc(-50% + 16px);
+    right: calc(50% + 16px);
+    height: 2px;
+    background-color: var(--line);
+}
+
+.customer-body .order-step:first-child::before {
+    display: none;
+}
+
+.customer-body .order-step.is-done::before,
+.customer-body .order-step.is-current::before {
+    background-color: var(--accent);
+}
+
+.customer-body .order-step-dot {
+    width: 26px;
+    height: 26px;
+    margin-bottom: 6px;
+    position: relative;
+    z-index: 1;
+}
+
+.customer-body .order-step.is-done .order-step-dot {
+    background-color: var(--accent);
+    border-color: var(--accent);
+}
+
+.customer-body .order-step.is-done .order-step-dot::after {
+    content: "\2713";
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--on-primary);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.customer-body .order-step.is-current .order-step-dot {
+    background-color: var(--surface);
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px #FAEBC8;
+}
+
+.customer-body .order-step.is-current {
+    color: var(--ink);
+    font-weight: 700;
+}
+
+/* Tax breakdown: a pale-gold box on the bill and the cart. */
+.customer-body .tax-breakdown,
+.customer-body .cart-tax-summary {
+    background-color: #F7EBD3;
+    border: 1px solid #EBD9AE;
+    border-radius: var(--r-lg);
+    padding: 10px 14px;
+}
+
+.customer-body .tax-breakdown {
+    margin: 0 0 10px;
+}
+
+.customer-body .tax-breakdown p {
+    margin: 3px 0;
+}
+
+/* Empty states: solid designed cards. */
+.customer-body .empty-state {
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    background-color: var(--surface);
+    box-shadow: var(--shadow-card);
+}
+
+.customer-body .empty-card-message {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0 0 14px;
+}
+
+/* Item 25 fixes from the first visual pass: the cart
+   badge is a flex item in the bottom nav, which blockifies
+   it and defeats its [hidden] state — re-assert the hide.
+   And a sold-out card's add button must read disabled, not
+   maroon: the layer's round-add fill outranks the base
+   :disabled rule, so the disabled state is restated here. */
+.customer-body .bottom-nav-link .cart-badge[hidden] {
+    display: none;
+}
+
+.customer-body .round-add:disabled {
+    background-color: var(--disabled);
+    color: var(--surface);
+    box-shadow: none;
+}
+
+/* ============================================================
+   Item 26 — item detail modal + full hero.
+   The modal lifts the detail page's own blocks, so the
+   detail styles above apply inside it unchanged; this layer
+   is the shell, the photo bleed and the hero's circular
+   dish visual.
+   ============================================================ */
+
+body.modal-open {
+    overflow: hidden;
+}
+
+.customer-body .item-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 280;
+    background: rgba(42, 26, 30, 0.52);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.customer-body .item-modal-backdrop[hidden] {
+    display: none;
+}
+
+.customer-body .item-modal {
+    position: relative;
+    background: var(--paper);
+    width: 100%;
+    max-width: 580px;
+    max-height: 92dvh;
+    overflow-y: auto;
+    border-radius: 24px 24px 0 0;
+    box-shadow: var(--shadow-float);
+}
+
+@media (min-width: 720px) {
+    .customer-body .item-modal-backdrop {
+        align-items: center;
+        padding: 24px;
+    }
+
+    .customer-body .item-modal {
+        border-radius: 24px;
+    }
+}
+
+.customer-body .item-modal-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 2;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+}
+
+.customer-body .item-modal-body .item-image {
+    margin: 0;
+}
+
+.customer-body .item-modal-body .item-image img {
+    border-radius: 0;
+    aspect-ratio: 16 / 10;
+}
+
+.customer-body .item-modal-content {
+    padding: 6px 22px 26px;
+}
+
+.customer-body .item-modal-content h1 {
+    font-size: 1.45rem;
+    margin: 10px 0 6px;
+}
+
+.customer-body .item-modal-loading {
+    width: 44px;
+    height: 44px;
+    margin: 64px auto;
+    border-radius: 50%;
+    border: 4px solid var(--tint);
+    border-top-color: var(--accent);
+    animation: item-modal-spin 0.8s linear infinite;
+}
+
+@keyframes item-modal-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .customer-body .item-modal-loading {
+        animation: none;
+    }
+}
+
+/* Hero in full: the circular dish visual bleeds off the
+   panel's right edge; the copy column keeps clear of it. */
+.customer-body .hero {
+    position: relative;
+    overflow: visible;
+}
+
+.customer-body .hero-photo {
+    position: absolute;
+    right: -48px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;
+    border: 6px solid #E8A317;
+    overflow: hidden;
+    box-shadow: var(--shadow-float);
+    background: var(--tint);
+    pointer-events: none;
+}
+
+.customer-body .hero-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+@media (min-width: 1024px) {
+    .customer-body .hero {
+        padding-right: 272px;
+    }
+}
+
+@media (min-width: 720px) and (max-width: 1023px) {
+    .customer-body .hero {
+        padding-right: 180px;
+    }
+
+    .customer-body .hero-photo {
+        width: 190px;
+        height: 190px;
+        right: -12px;
+    }
+}
+
+@media (max-width: 719px) {
+    .customer-body .hero-photo {
+        width: 128px;
+        height: 128px;
+        right: 12px;
+        top: -28px;
+        transform: none;
+        border-width: 4px;
+    }
+}
+
+/* The hero photo deliberately bleeds past the panel's right edge.
+   Clip that bleed at the page edge so it can never widen the
+   document: at 1024px wide the 280px photo at right:-48px pushed
+   the document 28px sideways and gave the home page a horizontal
+   scroll. The bleed inside the page is unchanged. */
+main:has(> .hero) {
+    overflow-x: clip;
+}

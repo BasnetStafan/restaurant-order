@@ -53,7 +53,7 @@
 {% endif %}
 {% for group in groups %}
 <section class="menu-category" id="cat-{{ group.id }}" data-menu-section>
-  <h2>{{ group.name }}</h2>
+  <h2>{{ group.name }} <span class="cat-count">{{ group.items.len() }}</span></h2>
   <div class="product-grid">
     {% for item in group.items %}
     {% include "customer/parts/menu_card.html" %}
@@ -61,7 +61,7 @@
   </div>
   {% for sub in group.subgroups %}
   <section class="menu-subcategory" id="cat-{{ sub.id }}" data-menu-section>
-    <h3>{{ sub.name }}</h3>
+    <h3>{{ sub.name }} <span class="cat-count">{{ sub.items.len() }}</span></h3>
     <div class="product-grid">
     {% for item in sub.items %}
     {% include "customer/parts/menu_card.html" %}

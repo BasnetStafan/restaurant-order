@@ -26,7 +26,11 @@
     <button type="submit" class="secondary-button">Open drawer</button>
   </form>
 </section>
-<section class="admin-section" aria-label="Cash in">
+<div class="cash-toggle" data-cash-toggle hidden role="group" aria-label="Cash movement type">
+  <button type="button" data-cash-show="in" aria-pressed="true">Cash in</button>
+  <button type="button" data-cash-show="out" aria-pressed="false">Cash out</button>
+</div>
+<section class="admin-section" aria-label="Cash in" data-cash-panel="in">
   <h2 class="admin-form-section-title">Cash in</h2>
   <form method="post" action="/admin/register/cash/in" class="admin-form" hx-post="/admin/register/cash/in" hx-target="#cash-movements" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <label>Amount (yen)
@@ -40,7 +44,7 @@
     </div>
   </form>
 </section>
-<section class="admin-section" aria-label="Cash out">
+<section class="admin-section" aria-label="Cash out" data-cash-panel="out">
   <h2 class="admin-form-section-title">Cash out</h2>
   <form method="post" action="/admin/register/cash/out" class="admin-form" hx-post="/admin/register/cash/out" hx-target="#cash-movements" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <label>Amount (yen)

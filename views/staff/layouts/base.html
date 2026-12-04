@@ -3,11 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{{ text.shell_brand_suffix }}{% endblock %} | RESTAURANT ORDER {{ text.shell_brand_suffix }}</title>
+<title>{% block title %}{{ text.shell_brand_suffix }}{% endblock %} | TIMuRu {{ text.shell_brand_suffix }}</title>
 <link rel="icon" href="/assets/images/favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
 <script src="/assets/js/htmx.min.js?v={{ asset_version }}" defer></script>
@@ -18,8 +15,17 @@
 <div class="admin-shell">
     <header class="admin-topbar">
         <button type="button" class="admin-burger" data-nav-toggle aria-expanded="true" aria-label="{{ text.shell_close_menu }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
-        <a class="admin-brand" href="/admin">RESTAURANT ORDER<span>{{ text.shell_brand_suffix }}</span></a>
+        <a class="admin-brand" href="/admin">TIMuRu<span>{{ text.shell_brand_suffix }}</span></a>
         <div class="admin-topbar-right">
+          {% if nav_access.orders %}
+          <form method="get" action="/admin/orders" class="admin-global-search" role="search">
+            <input type="search" name="q" placeholder="{{ text.shell_global_search_placeholder }}" aria-label="{{ text.shell_global_search_label }}">
+            <button type="submit" class="admin-global-search-btn" aria-label="{{ text.shell_global_search_label }}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>
+          </form>
+          {% endif %}
+          {% if can_counter_entry %}
+          <a class="admin-new-order" href="/admin/counter-entry"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>{{ text.nav_counter_entry }}</a>
+          {% endif %}
           <div id="branch-switcher">{% include "staff/parts/branch_switcher.html" %}</div>
             <details class="admin-account">
               <summary class="admin-user" title="{{ staff_name }}"><span class="admin-user-name">{{ staff_name }}</span></summary>

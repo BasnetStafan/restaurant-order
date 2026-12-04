@@ -26,9 +26,13 @@
 {% endfor %}
 
 <section class="bill-summary">
+  {% if !tax_rows.is_empty() %}
+  <div class="tax-breakdown">
   {% for (rate, subtotal, tax) in tax_rows %}
   <p>{{ rate }} {{ t.tax_target }}: {{ subtotal }}{% if en %} ({{ t.tax_included }} {{ tax }}){% else %}（{{ t.tax_included }} {{ tax }}）{% endif %}</p>
   {% endfor %}
+  </div>
+  {% endif %}
   {% if let Some(subtotal) = subtotal_text %}
   <p>{{ t.subtotal }}: {{ subtotal }}</p>
   {% endif %}

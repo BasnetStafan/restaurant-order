@@ -1,3 +1,25 @@
+/* Self-hosted variable fonts: same-origin files, so the
+   Content-Security-Policy (font-src 'self') admits them.
+   (The previous Google Fonts stylesheet links were blocked
+   by that policy and never loaded.) Fraunces is OFL —
+   views/assets/fonts/Fraunces-OFL.txt; Inter —
+   views/assets/fonts/Inter-LICENSE.txt. */
+@font-face {
+    font-family: "Fraunces";
+    src: url("/assets/fonts/fraunces-var.woff2") format("woff2");
+    font-weight: 400 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Inter";
+    src: url("/assets/fonts/inter-var.woff2") format("woff2");
+    font-weight: 400 900;
+    font-style: normal;
+    font-display: swap;
+}
+
 /* Agentic Store base styles.
    Theme tokens follow the top page spec: warm stone paper, soft ink,
    one deep teal accent. Changing the theme means changing these variables. */
@@ -27,6 +49,8 @@
     --r-pill: 999px;
     --focus-ring: 0 0 0 3px rgba(232, 161, 58, 0.35);
     --wrap: 1200px;
+    --font-display: "Fraunces", "Hiragino Mincho ProN", "Yu Mincho",
+        "Noto Serif JP", serif;
 }
 
 /* Every image stays inside its container; components layer

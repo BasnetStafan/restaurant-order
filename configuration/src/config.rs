@@ -451,7 +451,7 @@ fn default_public_base_url() -> String {
 }
 
 fn default_shop_name() -> String {
-    "レストラン".to_string()
+    "TIMuRu".to_string()
 }
 
 /// Localhost: the dev default reaches a capture listener, and

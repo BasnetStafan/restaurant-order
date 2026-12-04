@@ -1,14 +1,6 @@
 <article class="product-card{% if item.sold_out %} is-soldout{% else if item.unavailable %} is-unavailable{% endif %}" data-menu-card data-name="{{ item.search_name }}">
-  <a class="card-photo" href="/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
-  {% if !item.highlight_label.is_empty() %}
-  <div class="badges"><span class="badge promo">{{ item.highlight_label }}</span></div>
-  {% endif %}
-  <h3><a href="/item/{{ item.id }}">{{ item.name }}</a></h3>
-  <div class="card-row">
-    <div class="card-price-block">
-      <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-      {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
-    </div>
+  <div class="card-head">
+    <h3><a href="/item/{{ item.id }}">{{ item.name }}</a></h3>
     {% if item.sold_out %}
     <button type="button" class="round-add" disabled aria-label="{{ t.sold_out }}">+</button>
     {% else if item.unavailable %}
@@ -22,4 +14,9 @@
     </form>
     {% endif %}
   </div>
+  <div class="card-price-block">
+    <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
+    {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
+  </div>
+  <a class="card-photo" href="/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if !item.highlight_label.is_empty() %}<span class="badge promo card-photo-badge">{{ item.highlight_label }}</span>{% endif %}{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
 </article>

@@ -16,4 +16,7 @@ pub struct HomeTemplate {
     pub t: crate::customer_text::UiText,
     /// Footer/profile data (shop profile + page links).
     pub chrome: crate::views::customer::CustomerChrome,
+    /// Hero photo URL (a highlighted item's dish photo);
+    /// None keeps the designed medallion visual.
+    pub hero_image: Option<String>,
 }

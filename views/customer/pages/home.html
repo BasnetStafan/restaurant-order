@@ -6,6 +6,7 @@
     <h1>{{ t.landing_title }}</h1>
     <p>{{ t.landing_guidance }}</p>
     <p><a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a></p>
+    <div class="hero-photo" aria-hidden="true"><img src="{% if let Some(src) = hero_image %}{{ src }}{% else %}/assets/images/no-image.svg{% endif %}" alt=""></div>
   </section>
   <section class="shop-profile">
     <h2>{{ chrome.shop_name }}</h2>

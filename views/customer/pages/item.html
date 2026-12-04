@@ -12,6 +12,10 @@
 </figure>
 <p class="detail-price">{{ price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
 <p class="tax-lines">{% if !tax_note.is_empty() %}{{ tax_note }} ・ {% endif %}{{ t.tax_included }} {{ t.tax_approx }}{{ tax_amount_text }}</p>
+<div class="item-chips">
+  <a class="info-chip" href="/menu#cat-{{ category_id }}">{{ category_name }}</a>
+  {% if !highlight_label.is_empty() %}<span class="info-chip is-highlight">{{ highlight_label }}</span>{% endif %}
+</div>
 {% if !description.is_empty() %}<p class="item-desc">{{ description }}</p>{% endif %}
 {% if let Some(message) = error %}
 <p class="form-error">{{ message }}</p>
@@ -23,7 +27,7 @@
 <p class="sold-out-badge">{{ t.unavailable_now }}</p>
 <p><a href="/menu">{{ t.back_to_menu }}</a></p>
 {% else %}
-<form method="post" action="/item/{{ item_id }}/add" class="customer-form">
+<form method="post" action="/item/{{ item_id }}/add" class="customer-form" data-base-price-yen="{{ price_yen }}">
   {% for group in option_groups %}
   <fieldset class="option-group">
     <legend>{{ group.name }} <span class="option-marker">{{ group.marker }}</span></legend>
@@ -36,7 +40,7 @@
     {% endif %}
     {% for value in group.values %}
     <label class="option-value">
-      <input type="{% if group.multi %}checkbox{% else %}radio{% endif %}" name="opt_{{ group.id }}" value="{{ value.id }}"{% if value.checked %} checked{% endif %}>
+      <input type="{% if group.multi %}checkbox{% else %}radio{% endif %}" name="opt_{{ group.id }}" value="{{ value.id }}" data-delta-yen="{{ value.delta_yen }}"{% if value.checked %} checked{% endif %}>
       {{ value.name }}{% if !value.delta_text.is_empty() %} ({{ value.delta_text }}){% endif %}
     </label>
     {% endfor %}
@@ -51,9 +55,9 @@
     </div>
   </div>
   <label>{{ t.note_label }}
-    <input type="text" name="note" maxlength="200" value="{{ note_value }}">
+    <textarea name="note" maxlength="200" rows="2">{{ note_value }}</textarea>
   </label>
-  <button type="submit" class="primary-button">{{ t.add_to_cart }}</button>
+  <button type="submit" class="primary-button add-to-cart-button">{{ t.add_to_cart }}</button>
 </form>
 <p><a href="/menu">{{ t.back_to_menu }}</a></p>
 {% endif %}

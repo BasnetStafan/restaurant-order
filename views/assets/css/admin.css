@@ -4565,9 +4565,10 @@ summary.board-ghost::-webkit-details-marker { display: none; }
 .admin-body .board-tabs button.is-active {
     color: var(--on-primary);
 }
-.admin-body .pos-slip-tab.is-active {
-    color: var(--on-primary);
-}
+/* The slip tab's active state is a dark label over a maroon
+   underline, not a maroon fill, so the cream on-primary colour
+   must not be applied to it (it rendered the active tab label
+   invisible, cream on cream). */
 .admin-body .pos-seg.is-active {
     color: var(--on-primary);
 }
@@ -4591,4 +4592,387 @@ summary.board-ghost::-webkit-details-marker { display: none; }
    typed input used mid-service; give it the 44px touch floor. */
 .admin-body .board-cancel input[name="reason"] {
     min-height: 44px;
+}
+
+/* Item 25 — login: a centred calm card with our own
+   medallion (maroon ring, serif monogram) so the staff
+   door feels like the same house as the customer side. */
+.admin-body .admin-bare .admin-card {
+    border-radius: 20px;
+    box-shadow: 0 1px 2px rgb(42 26 30 / 0.05),
+        0 16px 40px -18px rgb(42 26 30 / 0.28);
+    padding: 34px 30px;
+    text-align: center;
+}
+
+.admin-login-medallion {
+    width: 76px;
+    height: 76px;
+    margin: 2px auto 12px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    background-color: var(--surface);
+    color: var(--accent);
+    font-family: var(--font-display);
+    font-size: 29px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 0 0 4px var(--surface), inset 0 0 0 6px #EBD9AE;
+}
+
+.admin-body .admin-login-form {
+    text-align: left;
+}
+
+.admin-body .admin-login-form .primary-button {
+    width: 100%;
+    min-height: 48px;
+    border-radius: var(--r-pill);
+    font-size: 16px;
+    margin-top: 6px;
+}
+
+.admin-body .admin-lang-login {
+    justify-content: center;
+    margin-top: 16px;
+}
+
+/* ============================================================
+   Item 25 admin pass — top bar actions, KPI lead card, status
+   pill tints in one vocabulary, denomination grid, on/off
+   switches, styled-select filter, cash in/out toggle.
+   Presentation only: no markup contract or endpoint changes.
+   ============================================================ */
+
+/* Top bar: orders search + the counter-entry shortcut pill. */
+.admin-global-search {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.admin-global-search input[type="search"] {
+    min-height: 40px;
+    width: 200px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 6px 14px;
+    font: inherit;
+    font-size: 0.88rem;
+    color: var(--text);
+}
+
+.admin-global-search-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--accent-dark);
+    cursor: pointer;
+    flex: none;
+}
+
+.admin-new-order {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 6px 16px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #FFF7E8;
+    font-weight: 700;
+    font-size: 0.88rem;
+    text-decoration: none;
+    white-space: nowrap;
+    flex: none;
+}
+
+.admin-new-order:hover {
+    background: var(--accent-dark);
+    color: #FFF7E8;
+}
+
+@media (max-width: 980px) {
+    .admin-global-search {
+        display: none;
+    }
+}
+
+/* KPI cards: the lead card carries the headline figure on
+   maroon, the rest stay light. */
+.admin-cards .admin-stat-card:first-child {
+    background: linear-gradient(150deg, #8C2438, var(--accent) 55%, var(--accent-dark));
+    border-color: var(--accent-dark);
+}
+
+.admin-cards .admin-stat-card:first-child .admin-stat-label {
+    color: #F3D9A4;
+}
+
+.admin-cards .admin-stat-card:first-child .admin-stat-value {
+    color: #FFF7E8;
+}
+
+.admin-cards .admin-stat-card:first-child .admin-stat-note {
+    color: #F8E1DC;
+}
+
+/* Status pills: one tint vocabulary across the badge family.
+   Meanings and class names are unchanged; only the fills are
+   harmonised — dark for attention states, gold tint for
+   waiting/draft, sage for live/paid, rose tint for closed. */
+.admin-body .admin-badge.job-pending,
+.admin-body .admin-badge.status-draft,
+.admin-body .admin-badge.pay-awaiting {
+    background: #FAEBC8;
+    border-color: #EBD9AE;
+    color: var(--text);
+}
+
+.admin-body .admin-badge.status-public,
+.admin-body .admin-badge.status-delivered,
+.admin-body .admin-badge.notice-visible,
+.admin-body .admin-badge.job-claimed,
+.admin-body .admin-badge.pay-paid {
+    background: #E7EFE0;
+    border-color: #C4D4B2;
+    color: #3E5A1E;
+}
+
+.admin-body .admin-badge.status-archived,
+.admin-body .admin-badge.status-cancelled,
+.admin-body .admin-badge.notice-hidden,
+.admin-body .admin-badge.pay-refunded {
+    background: var(--accent-tint);
+    border-color: var(--line);
+    color: var(--accent-dark);
+}
+
+.admin-body .admin-badge.pay-failed {
+    background: #FDECEA;
+    border-color: #F0B8B0;
+    color: #B3261E;
+}
+
+/* Day-closing denomination counts as a compact grid. */
+.denom-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 18px;
+    margin-bottom: 14px;
+}
+
+.denom-grid label {
+    margin-bottom: 0;
+}
+
+.denom-grid input {
+    text-align: right;
+}
+
+@media (max-width: 560px) {
+    .denom-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* On/off settings read as switches. Scoped to the labelled
+   check rows the editor forms use; table bulk checkboxes
+   keep the native box. */
+.admin-check > input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid #C4A08E;
+    background: #E4CDBF;
+    position: relative;
+    cursor: pointer;
+    vertical-align: -5px;
+    margin: 0 8px 0 0;
+    flex: none;
+    transition: background 0.15s ease;
+}
+
+.admin-check > input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(42, 26, 30, 0.35);
+    transition: left 0.15s ease;
+}
+
+.admin-check > input[type="checkbox"]:checked {
+    background: var(--accent);
+    border-color: var(--accent-dark);
+}
+
+.admin-check > input[type="checkbox"]:checked::after {
+    left: 18px;
+}
+
+.admin-check > input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.admin-check > input[type="checkbox"]:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* Long styled selects get a filter box at the top of the
+   panel; picking behaviour is unchanged. */
+.styled-select-filter {
+    display: block;
+    padding: 6px;
+    border-bottom: 1px solid var(--line);
+}
+
+.styled-select-filter-input {
+    width: 100%;
+    min-height: 36px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 0.9rem;
+    background: var(--surface);
+    color: var(--text);
+    box-sizing: border-box;
+}
+
+/* Register cash: segmented in/out toggle. */
+.cash-toggle {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--accent-tint);
+    margin: 4px 0 12px;
+}
+
+.cash-toggle[hidden] {
+    display: none;
+}
+
+.cash-toggle button {
+    min-height: 38px;
+    padding: 6px 20px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--accent-dark);
+    font: inherit;
+    font-weight: 700;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.cash-toggle button.is-active {
+    background: var(--accent);
+    color: #FFF7E8;
+}
+
+[data-cash-panel][hidden] {
+    display: none;
+}
+
+/* ============================================================
+   Item 26 — dark sidebar in warm ink.
+   The desktop sidebar takes the #2A1A1E family: cream links,
+   gold section headings, the maroon active pill with a gold
+   edge. The top bar stays light. Colours only — the layout,
+   collapse behaviour and the small-width shell (where the
+   sidebar is absent by design) are untouched.
+   ============================================================ */
+.admin-sidebar {
+    background: linear-gradient(180deg, #2A1A1E 0%, #211317 100%);
+    color: #E9DCD2;
+    border-right: 1px solid #3A242B;
+}
+
+.admin-nav-heading {
+    color: #C9A24B;
+}
+
+.admin-nav a {
+    color: #E9DCD2;
+}
+
+.admin-nav a:hover {
+    background: rgba(255, 247, 232, 0.08);
+    color: #FFF7E8;
+}
+
+.admin-nav a.active {
+    background: var(--accent);
+    color: #FFF7E8;
+    box-shadow: inset 3px 0 0 #E8A317;
+}
+
+.admin-nav-search-input {
+    background: #3A242B;
+    border-color: #4A2E36;
+    color: #FFF7E8;
+}
+
+.admin-nav-search-input::placeholder {
+    color: #C4A9B0;
+}
+
+.admin-nav-search-input:focus {
+    border-color: #E8A317;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(232, 163, 23, 0.25);
+}
+
+.admin-nav-empty {
+    color: #C4A9B0;
+}
+
+.admin-side-foot {
+    border-top-color: #3A242B;
+}
+
+.admin-side-foot .admin-lang-button {
+    background: transparent;
+    border-color: #4A2E36;
+    color: #E9DCD2;
+}
+
+.admin-side-foot .admin-lang-button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFF7E8;
+}
+
+.admin-icons-toggle {
+    background: transparent;
+    border-color: #4A2E36;
+    color: #E9DCD2;
+}
+
+.admin-icons-toggle:hover {
+    background: rgba(255, 247, 232, 0.08);
+    color: #FFF7E8;
+}
+
+.admin-storelink {
+    color: #D9B98A;
 }
