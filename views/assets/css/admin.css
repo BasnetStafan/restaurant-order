@@ -2114,6 +2114,25 @@ a.register-tile:hover {
    section of its own. One tinted block, one wrapping row of
    controls at the payment card's scale, subordinate to the
    Record payment button. */
+/* Bill detail: one stacked column at every width
+   (Basnet, 2026-12-04) - summary strip, payment card,
+   items, payments, refunds and actions in a single
+   centred column with a readable max-width; the admin
+   shell is untouched. */
+.bill-detail-stack {
+    max-width: 880px;
+    margin-inline: auto;
+}
+/* Screen-reader-only header text must not escape its
+   scroll container: an absolutely positioned .sr-only
+   span anchors to the nearest positioned ancestor, so
+   the header cell itself becomes that anchor (usage
+   audit 2026-12-04: unanchored, the span's static
+   position sat past the viewport inside the scrolling
+   bulk tables and widened the whole document). */
+th:has(> .sr-only) {
+    position: relative;
+}
 .bill-discount-form {
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -2159,16 +2178,6 @@ a.register-tile:hover {
 .bill-discount-row input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
-}
-.bill-discount-save {
-    flex: 0 0 auto;
-    min-height: 44px;
-    padding: 8px 14px;
-}
-.bill-discount-note {
-    margin: 8px 0 0;
-    font-size: 0.8rem;
-    color: var(--muted);
 }
 
 /* ============================================================
@@ -4303,7 +4312,7 @@ a.register-tile.pos-tile { height: 100%; box-sizing: border-box; }
     border-color: transparent;
     color: var(--pos-accent-dark);
     font-weight: 600;
-    min-height: 36px;
+    min-height: 44px;
     padding: 4px 10px;
 }
 .admin-body .board-ghost:hover { background: var(--accent-tint); }
@@ -4576,4 +4585,10 @@ summary.board-ghost::-webkit-details-marker { display: none; }
 }
 .admin-body .kds-kind {
     background: var(--tint-strong);
+}
+
+/* Usage audit 2026-12-04: the board's cancel-reason field is a
+   typed input used mid-service; give it the 44px touch floor. */
+.admin-body .board-cancel input[name="reason"] {
+    min-height: 44px;
 }

@@ -12,8 +12,8 @@ use sqlx::PgPool;
 use tower_sessions::Session;
 
 use super::{
-    TableContext, error_response_chrome, fragment, is_en, is_hx, reorder_lines, set_flash_message,
-    table_context, take_flash_message, tax_summary_rows, toggle_return,
+    TableContext, error_response_chrome, fragment, fragment_response, is_en, is_hx, reorder_lines,
+    set_flash_message, table_context, take_flash_message, tax_summary_rows, toggle_return,
 };
 use crate::controllers::render;
 use crate::customer_text::{
@@ -203,7 +203,7 @@ async fn add_answer(
         bar: cart_bar(count, total, "/cart", &t),
         oob: true,
     }));
-    body.into_response()
+    fragment_response(body)
 }
 
 /// Builds the item pages' option-group views (W5
@@ -720,7 +720,7 @@ async fn cart_lines_answer(
                 bar: cart_bar(count, total, "/cart", &t),
                 oob: true,
             }));
-            body.into_response()
+            fragment_response(body)
         }
         Err(response) => response,
     }
@@ -935,7 +935,7 @@ pub async fn orders_page(
         grand_total_text: display_price(grand_total),
     };
     if is_hx(&headers) {
-        return fragment(OrdersRoundsTemplate::from_page(&template)).into_response();
+        return fragment_response(fragment(OrdersRoundsTemplate::from_page(&template)));
     }
     render(template)
 }
@@ -1033,7 +1033,7 @@ pub async fn call_staff(
                     close_label: t.close_label.to_string(),
                     message: t.call_staff_waiting.to_string(),
                 }));
-                body.into_response()
+                fragment_response(body)
             } else {
                 Redirect::to("/menu").into_response()
             }

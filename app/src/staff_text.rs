@@ -645,6 +645,28 @@ pub struct StaffText {
     pub billing_tile_free: &'static str,
     pub billing_tile_occupied: &'static str,
     pub billing_tile_bill_requested: &'static str,
+    /// Bill detail: discount block heading.
+    pub bill_discount_head: &'static str,
+    /// Bill detail: discount kind option - none.
+    pub bill_discount_none: &'static str,
+    /// Bill detail: discount kind option - yen off.
+    pub bill_discount_yen_off: &'static str,
+    /// Bill detail: discount kind option - percent off.
+    pub bill_discount_percent_off: &'static str,
+    /// Bill detail: discount kind label (sr-only).
+    pub bill_discount_kind_label: &'static str,
+    /// Bill detail: discount value label (sr-only).
+    pub bill_discount_value_label: &'static str,
+    /// Bill detail: discount value placeholder.
+    pub bill_discount_value_placeholder: &'static str,
+    /// Bill detail: discount receipt-label label (sr-only).
+    pub bill_discount_label_label: &'static str,
+    /// Bill detail: discount receipt-label placeholder.
+    pub bill_discount_label_placeholder: &'static str,
+    /// Bill detail: applied summary, yen ({} = amount off).
+    pub bill_discount_applied_yen: &'static str,
+    /// Bill detail: applied summary, percent ({} = rate).
+    pub bill_discount_applied_percent: &'static str,
     /// Bill detail: session state label (open).
     pub billing_state_open: &'static str,
     /// Bill detail: session state label (bill requested).
@@ -1217,6 +1239,32 @@ pub fn texts(locale: Locale) -> StaffText {
         billing_tile_bill_requested: p(
             "Bill requested",
             "\u{304a}\u{4f1a}\u{8a08}\u{4f9d}\u{983c}",
+        ),
+        bill_discount_head: p("Bill discount", "\u{4f1a}\u{8a08}\u{5272}\u{5f15}"),
+        bill_discount_none: p("No discount", "\u{5272}\u{5f15}\u{306a}\u{3057}"),
+        bill_discount_yen_off: p("\u{00a5} off", "\u{5186}\u{5f15}\u{304d}"),
+        bill_discount_percent_off: p("% off", "%\u{5f15}\u{304d}"),
+        bill_discount_kind_label: p("Discount kind", "\u{5272}\u{5f15}\u{306e}\u{7a2e}\u{985e}"),
+        bill_discount_value_label: p(
+            "Value (yen or percent)",
+            "\u{5024}\u{5f15}\u{304d}\u{984d}\u{ff08}\u{5186}\u{307e}\u{305f}\u{306f}%\u{ff09}",
+        ),
+        bill_discount_value_placeholder: p("Value", "\u{91d1}\u{984d} / %"),
+        bill_discount_label_label: p(
+            "Label (printed on the receipt)",
+            "\u{30ec}\u{30b7}\u{30fc}\u{30c8}\u{306b}\u{5370}\u{5b57}\u{3059}\u{308b}\u{8868}\u{8a18}",
+        ),
+        bill_discount_label_placeholder: p(
+            "Receipt label",
+            "\u{30ec}\u{30b7}\u{30fc}\u{30c8}\u{8868}\u{8a18}",
+        ),
+        bill_discount_applied_yen: p(
+            "Discount applied: {} off",
+            "\u{5272}\u{5f15}\u{9069}\u{7528}\u{ff1a}{}\u{5f15}\u{304d}",
+        ),
+        bill_discount_applied_percent: p(
+            "Discount applied: {}% off",
+            "\u{5272}\u{5f15}\u{9069}\u{7528}\u{ff1a}{}%\u{5f15}\u{304d}",
         ),
         billing_state_open: p("Open", "\u{5229}\u{7528}\u{4e2d}"),
         billing_state_bill_requested: p(

@@ -40,7 +40,7 @@
   <h2 class="admin-h2">Printing problems</h2>
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
-    <thead><tr><th>Job</th><th>Target</th><th>Kind</th><th>Order</th><th>Attempts</th><th>Last error</th><th></th></tr></thead>
+    <thead><tr><th>Job</th><th>Target</th><th>Kind</th><th>Order</th><th>Attempts</th><th>Last error</th><th><span class="sr-only">Reprint</span></th></tr></thead>
     <tbody>
       {% for job in failed_print_jobs %}
       <tr>
@@ -93,7 +93,7 @@
   <h2 class="admin-h2">Staff calls</h2>
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
-    <thead><tr><th>Table</th><th>Called at</th><th></th></tr></thead>
+    <thead><tr><th>Table</th><th>Called at</th><th><span class="sr-only">Action</span></th></tr></thead>
     <tbody>
       {% for call in open_calls %}
       <tr>

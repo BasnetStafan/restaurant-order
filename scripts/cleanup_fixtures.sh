@@ -47,4 +47,8 @@ UNION ALL
 SELECT 'tables (branch 1): ' || count(*)
   FROM dining_tables WHERE branch_id = 1
 UNION ALL
-SELECT 'tables anywhere: ' || count(*) FROM dining_tables"
+SELECT 'tables anywhere: ' || count(*) FROM dining_tables
+UNION ALL
+SELECT 'notices kept: ' || count(*) FROM notices
+UNION ALL
+SELECT 'content pages kept: ' || count(*) FROM content_pages"

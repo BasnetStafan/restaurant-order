@@ -656,16 +656,33 @@ pub async fn ensure_system_category(
     {
         return Ok(id);
     }
-    let id: i64 = sqlx::query_scalar(
+    // The partial unique index
+    // menu_categories_one_system_per_branch makes the
+    // one-per-branch rule structural: when a concurrent
+    // transaction wins the insert race, this insert is a
+    // no-op and the winner's row is re-read instead of a
+    // duplicate being created (usage audit, 2026-12-04).
+    if let Some(id) = sqlx::query_scalar::<_, i64>(
         "INSERT INTO menu_categories (branch_id, name, name_en, display_order, is_active, \
          is_system, updated_by) VALUES ($1, '未設定', 'Uncategorised', 999999, true, true, $2) \
-         RETURNING id",
+         ON CONFLICT (branch_id) WHERE is_system DO NOTHING RETURNING id",
     )
     .bind(branch_id)
     .bind(updated_by)
-    .fetch_one(&mut *conn)
-    .await?;
-    Ok(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    {
+        return Ok(id);
+    }
+    sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM menu_categories WHERE branch_id = $1 AND is_system ORDER BY id LIMIT 1",
+    )
+    .bind(branch_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| {
+        AppError::Conflict("system category insert conflicted but no row exists".to_string())
+    })
 }
 
 /// What a category deletion moved (reskin build).

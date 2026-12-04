@@ -6,7 +6,7 @@
         <form method="post" action="/admin/tables/{{ row.id }}/rename" class="admin-inline-form" hx-post="/admin/tables/{{ row.id }}/rename" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
           <input type="hidden" name="form_ticket" value="{{ row.form_ticket }}">
           <input type="hidden" name="page" value="{{ current_page }}">
-          <input type="text" name="label" value="{{ row.rename_value }}">
+          <input type="text" name="label" value="{{ row.rename_value }}" aria-label="Table label">
           <button type="submit" class="secondary-button">Rename</button>
         </form>
       </td>

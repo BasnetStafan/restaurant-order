@@ -117,3 +117,24 @@
   }
 })();
 
+// Cart line steppers (usage build 2026-12-04): the - / + buttons
+// are submit buttons; adjust the line's quantity input on click
+// (clamped to the cart contract 0..20, where 0 removes the line)
+// and let the form's own submit re-total the cart, exactly like
+// the register slip's steppers. Without JS the number input plus
+// the Update button still work.
+document.addEventListener("click", function (event) {
+    var button = event.target.closest ? event.target.closest(".cart-line-form [data-qty-step]") : null;
+    if (!button || button.disabled) {
+        return;
+    }
+    var form = button.closest(".cart-line-form");
+    var input = form ? form.querySelector("input[name='quantity']") : null;
+    if (!input) {
+        return;
+    }
+    var step = parseInt(button.getAttribute("data-qty-step"), 10) || 0;
+    var current = parseInt(input.value, 10);
+    var base = isNaN(current) ? (parseInt(input.defaultValue, 10) || 0) : current;
+    input.value = String(Math.min(20, Math.max(0, base + step)));
+});

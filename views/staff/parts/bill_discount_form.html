@@ -1,17 +1,15 @@
-<form method="post" action="/admin/billing/{{ session_id }}/discount" class="bill-discount-form" hx-post="/admin/billing/{{ session_id }}/discount" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-  <p class="bill-discount-head">{% if let Some(text) = bill_discount_text %}{{ text }}{% else %}Bill discount{% endif %}</p>
+<form method="post" action="/admin/billing/{{ session_id }}/discount" class="bill-discount-form" data-has-discount="{% if bill_discount_text.is_some() %}1{% else %}0{% endif %}" hx-post="/admin/billing/{{ session_id }}/discount" hx-target="#bill-body" hx-swap="innerHTML">
+  <p class="bill-discount-head">{% if let Some(summary) = bill_discount_text %}{{ summary }}{% else %}{{ text.bill_discount_head }}{% endif %}</p>
   <div class="bill-discount-row">
-    <label class="sr-only" for="bill-discount-kind">Kind</label>
+    <label class="sr-only" for="bill-discount-kind">{{ text.bill_discount_kind_label }}</label>
     <select id="bill-discount-kind" name="kind" data-styled-select>
-      <option value="">No discount</option>
-      <option value="yen"{% if discount_kind == "yen" %} selected{% endif %}>¥ off the bill</option>
-      <option value="percent"{% if discount_kind == "percent" %} selected{% endif %}>% off the bill</option>
+      <option value="">{{ text.bill_discount_none }}</option>
+      <option value="yen"{% if discount_kind == "yen" %} selected{% endif %}>{{ text.bill_discount_yen_off }}</option>
+      <option value="percent"{% if discount_kind == "percent" %} selected{% endif %}>{{ text.bill_discount_percent_off }}</option>
     </select>
-    <label class="sr-only" for="bill-discount-value">Value (yen or percent)</label>
-    <input id="bill-discount-value" type="number" name="value" value="{{ discount_value }}" min="0" placeholder="Value">
-    <label class="sr-only" for="bill-discount-label">Label (printed on the receipt)</label>
-    <input id="bill-discount-label" type="text" name="label" value="{{ discount_label }}" maxlength="50" placeholder="Receipt label (optional)">
-    <button type="submit" class="secondary-button bill-discount-save">Save discount</button>
+    <label class="sr-only" for="bill-discount-value">{{ text.bill_discount_value_label }}</label>
+    <input id="bill-discount-value" type="number" name="value" value="{{ discount_value }}" min="0" placeholder="{{ text.bill_discount_value_placeholder }}">
+    <label class="sr-only" for="bill-discount-label">{{ text.bill_discount_label_label }}</label>
+    <input id="bill-discount-label" type="text" name="label" value="{{ discount_label }}" maxlength="50" placeholder="{{ text.bill_discount_label_placeholder }}">
   </div>
-  <p class="bill-discount-note">Applies when the bill is frozen; on a frozen bill with no payments yet, saving re-freezes it. After a payment, unlock the bill first.</p>
 </form>

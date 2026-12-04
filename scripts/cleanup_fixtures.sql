@@ -13,7 +13,14 @@
 --   * the dining tables Table-1 .. Table-18 (branch 1);
 --   * the system categories (is_system): the app itself
 --     requires one per branch (the uncategorised
---     bucket), so they stay for that reason only.
+--     bucket), so they stay for that reason only;
+--   * the showcase notice ('今月のおすすめ') and the
+--     showcase content page (slug 'about'): every other
+--     notice and content page is suite residue (the
+--     'LK %' test families above all) and is removed.
+--     (Added 2026-12-04, usage audit: these families
+--     were previously never touched and accumulated
+--     across batteries.)
 -- Everything else in menu_items / menu_categories /
 -- dining_tables is removed, whatever its name looks
 -- like, together with the fixture dependents built on
@@ -24,8 +31,8 @@
 -- option groups left attached to nothing.
 --
 -- Never touched: staff accounts, branches, shop
--- profile, content pages and notices, printer
--- settings, register closings and cash movements.
+-- profile, printer settings, register closings and
+-- cash movements.
 --
 -- Safety rails: the transaction aborts unless the
 -- allowlist matches exactly 43 items, 8 menu
@@ -161,6 +168,20 @@ CREATE TEMP TABLE doomed_drafts ON COMMIT DROP AS
   WHERE draft_id IS NOT NULL
     AND item_id IN (SELECT id FROM doomed_items);
 
+CREATE TEMP TABLE keep_notice_titles (title text PRIMARY KEY) ON COMMIT DROP;
+INSERT INTO keep_notice_titles (title) VALUES ('今月のおすすめ');
+
+CREATE TEMP TABLE keep_page_slugs (slug text PRIMARY KEY) ON COMMIT DROP;
+INSERT INTO keep_page_slugs (slug) VALUES ('about');
+
+CREATE TEMP TABLE doomed_notices ON COMMIT DROP AS
+  SELECT id FROM notices
+  WHERE title NOT IN (SELECT title FROM keep_notice_titles);
+
+CREATE TEMP TABLE doomed_pages ON COMMIT DROP AS
+  SELECT id FROM content_pages
+  WHERE slug NOT IN (SELECT slug FROM keep_page_slugs);
+
 -- ===== Safety rails =====
 
 DO $$
@@ -185,6 +206,18 @@ BEGIN
       (SELECT count(*) FROM dining_tables
        WHERE id NOT IN (SELECT id FROM doomed_tables));
   END IF;
+  IF (SELECT count(*) FROM notices
+      WHERE id NOT IN (SELECT id FROM doomed_notices)) <> 1 THEN
+    RAISE EXCEPTION 'cleanup aborted: allowlist keeps % notices, expected 1',
+      (SELECT count(*) FROM notices
+       WHERE id NOT IN (SELECT id FROM doomed_notices));
+  END IF;
+  IF (SELECT count(*) FROM content_pages
+      WHERE id NOT IN (SELECT id FROM doomed_pages)) <> 1 THEN
+    RAISE EXCEPTION 'cleanup aborted: allowlist keeps % content pages, expected 1',
+      (SELECT count(*) FROM content_pages
+       WHERE id NOT IN (SELECT id FROM doomed_pages));
+  END IF;
 END $$;
 
 -- What this run removes (the wrapper prints the same
@@ -194,7 +227,9 @@ UNION ALL SELECT 'to remove: categories', count(*) FROM doomed_categories
 UNION ALL SELECT 'to remove: tables', count(*) FROM doomed_tables
 UNION ALL SELECT 'to remove: sessions', count(*) FROM doomed_sessions
 UNION ALL SELECT 'to remove: orders', count(*) FROM doomed_orders
-UNION ALL SELECT 'to remove: payments', count(*) FROM doomed_payments;
+UNION ALL SELECT 'to remove: payments', count(*) FROM doomed_payments
+UNION ALL SELECT 'to remove: notices', count(*) FROM doomed_notices
+UNION ALL SELECT 'to remove: content pages', count(*) FROM doomed_pages;
 
 -- ===== Removal, in foreign-key order =====
 
@@ -284,5 +319,10 @@ WHERE id IN (SELECT id FROM doomed_categories);
 DELETE FROM menu_categories WHERE id IN (SELECT id FROM doomed_categories);
 
 DELETE FROM dining_tables WHERE id IN (SELECT id FROM doomed_tables);
+
+-- Notices and content pages have no dependents.
+DELETE FROM notices WHERE id IN (SELECT id FROM doomed_notices);
+
+DELETE FROM content_pages WHERE id IN (SELECT id FROM doomed_pages);
 
 COMMIT;

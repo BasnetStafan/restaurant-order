@@ -1,6 +1,7 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}Billing #{{ session_id }}{% endblock %}
 {% block content %}
+<div class="bill-detail-stack">
 <p class="admin-back"><a href="/admin/billing">← Back to billing list</a></p>
 <h1 class="admin-h1">Billing — Table {{ table_label }} (session #{{ session_id }})</h1>
 {% if let Some(message) = page_error %}
@@ -13,5 +14,6 @@
 <p><a class="secondary-button" href="/admin/billing/{{ session_id }}/receipt">{{ text.receipt_link }}</a></p>
 <div id="bill-body">
 {% include "staff/parts/bill_body.html" %}
+</div>
 </div>
 {% endblock %}

@@ -7,7 +7,7 @@ pub mod info;
 pub mod takeout;
 
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use sqlx::PgPool;
 use tower_sessions::Session;
 
@@ -366,6 +366,18 @@ pub fn fragment<T: askama::Template>(view: T) -> String {
             String::new()
         }
     }
+}
+
+/// Wraps a rendered fragment as an HTML response. The
+/// content type is load-bearing: the CSRF middleware only
+/// injects form tokens into text/html answers, so a
+/// fragment returned as a bare String (text/plain) reaches
+/// the browser with tokenless forms, and every follow-up
+/// submit from the swapped region fails with 403 (usage
+/// audit 2026-12-04: a second cart quantity change, and
+/// checkout after any quantity change, both died this way).
+pub fn fragment_response(html: String) -> Response {
+    axum::response::Html(html).into_response()
 }
 
 /// The per-tax-class summary rows of a cart: (rate label,

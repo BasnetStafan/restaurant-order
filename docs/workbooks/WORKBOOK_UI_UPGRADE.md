@@ -761,3 +761,101 @@ set in the Actions card, ¥720 after the freeze, ¥720
 captured). Suites: test_billing 42/0, test_tamper 101/0.
 Cleanup ran; showcase verified at 8 categories /
 43 items / 18 tables.
+
+
+## Functional usage audit + cart steppers + discount auto-apply + stacked bill page (2026-12-04)
+
+A full functional USAGE audit (operate the app like a
+person; census of 66 pages / ~740 controls in
+~/workspace/restaurant-platform-programme/usage-audit-2026-12-04/)
+ran on the Playwright + Chromium rig, admin persona,
+tablet-led, EN + JA. Headline result: the invariant
+sweep (tools/qa/usage_invariants.py, reusable as the
+standing gate after any UI build) covers 360
+page x width x language records - zero doubled styled
+selects, zero duplicate ids, zero zero-size controls.
+Axe after fixes: label / select-name /
+aria-required-children all zero (were 912 / 240 / 4
+nodes); the rechecked pages (dashboard, categories,
+categories/new, tables, items, orders, KDS at 390/768)
+report zero violations.
+
+Critical defect found and fixed: customer cart
+fragments (dine-in + takeout) were returned as bare
+Strings (text/plain), so the CSRF middleware never
+injected form tokens into the swapped HTML - any
+SECOND quantity change, and checkout after any change,
+died with 403. All nine customer fragment answers now
+go through a fragment_response() helper (text/html),
+mirroring the staff side. Proven in the browser:
+takeout + then - then - to the empty-cart state,
+dine-in order placed after stepper taps.
+
+Also fixed: branch-switcher aria-label; bulk-category
+and items/table-row label gaps; category swatch radio
+labels; KDS tabs as a pressed-button group; board
+sr-only table headers; board touch targets to 44px;
+.badge-optional contrast. One regression the audit's
+own fixes introduced (sr-only table-header spans
+escaping their scroll container and widening the
+document at 768) was caught by the invariant re-run
+and fixed by anchoring the cells
+(th:has(> .sr-only) { position: relative }).
+
+System-category guard (owner item): migration 44 adds
+a partial unique index (one is_system category per
+branch) and ensure_system_category inserts with
+ON CONFLICT DO NOTHING, re-reading the winner -
+proven at the DB level and through the app path
+(0 -> 1 -> 1 across two create/delete cycles).
+cleanup_fixtures now also covers notices and content
+pages (allowlist style, exactly-1-kept safety rails);
+its first full run is the proof.
+
+Cart steppers (owner item): both customer carts
+(dine-in + takeout) replace the quantity dropdown with
+- / + steppers on the register-slip pattern (44px,
+catalogue aria-labels, server re-totals per tap, the
+existing contract kept exactly: 0 removes the line,
+cap 20, Update button remains the no-JS path).
+
+Bill discount auto-apply (owner items): the Save
+button is gone; edits auto-apply after a 1.8s debounce
+(admin.js, delegated so it survives the #bill-body
+swap). A chosen kind with an empty value never submits
+(no unprompted flash, totals unmoved); blank kind
+clears, and only when a discount is applied; in-flight
+submits disable the block's fields. Wording is
+catalogue-driven EN + JA ("Discount applied: {} off" /
+"{}% off" - "off", never "off the bill"); both note
+paragraphs were later removed at the owner's word,
+with the orphaned CSS and catalogue entries cleaned
+up. One real bug was caught by the proof itself: the
+in-flight flag never cleared because htmx dispatches
+afterRequest on the swap target, not the form - the
+handler now matches via detail.elt.
+
+Bill page stacked layout (owner item): the bill
+detail page renders as one centred stacked column
+(.bill-detail-stack, max-width 880px) at every width -
+summary strip, payment card, items, payments, refunds,
+actions - inside the unchanged admin shell.
+
+Verification (real browser, Playwright): the discount
+matrix at 1024 EN (debounce holds at 1s, lands by
+~2.6s, rapid typing never fires mid-typing, guard,
+percent re-apply, label persistence, blank-kind
+clear, re-apply) and at 390 EN + JA; a keypad payment
+at the auto-applied total captured exactly (session
+closed, remaining 0); stacked-layout measurements at
+390/768/1024/1440 EN + JA (column centred, gaps equal,
+zero horizontal scroll) with payments completed at
+1440 and 390; screenshots in the audit folder.
+Suites: billing 42/0, tamper 101/0, takeout 37/0,
+dine_in 57/0, branches 37/0. test_menu is 34/3 -
+proven identical on the base tree (stash test), a
+pre-existing failure in the bulk-preview / CSV-import
+preview checks, recorded in FINDINGS.md. Cleanup ran;
+showcase verified at 8 categories / 43 items /
+18 tables / 1 notice / 1 content page. Everything
+uncommitted for review.

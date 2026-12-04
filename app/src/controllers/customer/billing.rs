@@ -122,9 +122,9 @@ pub async fn bill_page(
         // one-shot flash is NOT consumed here; a full
         // load still delivers it.
         return match build_bill(&pool, &session, &ctx, None).await {
-            Ok(template) => {
-                super::fragment(CustomerBillBodyTemplate::from_page(&template)).into_response()
-            }
+            Ok(template) => super::fragment_response(super::fragment(
+                CustomerBillBodyTemplate::from_page(&template),
+            )),
             Err(response) => response,
         };
     }
@@ -346,9 +346,9 @@ async fn bill_body_answer(
     message: Option<String>,
 ) -> Response {
     match build_bill(pool, session, ctx, message).await {
-        Ok(template) => {
-            super::fragment(CustomerBillBodyTemplate::from_page(&template)).into_response()
-        }
+        Ok(template) => super::fragment_response(super::fragment(
+            CustomerBillBodyTemplate::from_page(&template),
+        )),
         Err(_) => Redirect::to("/bill").into_response(),
     }
 }

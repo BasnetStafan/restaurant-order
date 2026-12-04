@@ -144,6 +144,8 @@ pub struct BillingRowsTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/bill_body.html")]
 pub struct BillingBodyTemplate {
+    /// The resolved staff strings (the discount block).
+    pub text: crate::staff_text::StaffText,
     /// Table session ID.
     pub session_id: i64,
     /// Session status.
@@ -214,6 +216,7 @@ impl BillingBodyTemplate {
     /// detail page.
     pub fn from_detail(t: &BillingDetailTemplate) -> Self {
         Self {
+            text: t.text.clone(),
             session_id: t.session_id,
             state: t.state.clone(),
             state_label: t.state_label.clone(),

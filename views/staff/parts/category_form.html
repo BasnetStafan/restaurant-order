@@ -37,7 +37,7 @@
       <legend>{{ text.cat_colour }}</legend>
       <label class="cat-swatch-option"><input type="radio" name="color_index" value=""{% if color_index.is_empty() %} checked{% endif %}> {{ text.cat_auto_colour }}</label>
       {% for swatch in palette %}
-      <label class="cat-swatch-option"><input type="radio" name="color_index" value="{{ swatch.index }}"{% if color_index == swatch.value %} checked{% endif %}> <span class="cat-swatch" style="background: {{ swatch.hex }}"></span></label>
+      <label class="cat-swatch-option"><input type="radio" name="color_index" value="{{ swatch.index }}" aria-label="{{ text.cat_colour }} {{ swatch.index + 1 }}"{% if color_index == swatch.value %} checked{% endif %}> <span class="cat-swatch" style="background: {{ swatch.hex }}"></span></label>
       {% endfor %}
       {% for e in errors %}{% if e.field == "color_index" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </fieldset>

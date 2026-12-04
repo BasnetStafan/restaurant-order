@@ -1268,10 +1268,9 @@ function applyKdsTab() {
     }
     columns.setAttribute("data-kds-tab", kdsActiveTab);
     document.querySelectorAll(".kds-tabs [data-kds-tab-button]").forEach((other) => {
-        other.classList.toggle(
-            "is-active",
-            other.getAttribute("data-kds-tab-button") === kdsActiveTab
-        );
+        const on = other.getAttribute("data-kds-tab-button") === kdsActiveTab;
+        other.classList.toggle("is-active", on);
+        other.setAttribute("aria-pressed", on ? "true" : "false");
     });
 }
 document.addEventListener("click", (event) => {
@@ -1838,7 +1837,6 @@ document.addEventListener("change", (event) => {
                 const row = document.createElement("span");
                 row.className = "styled-select-option";
                 row.setAttribute("role", "option");
-                row.id = "";
                 row.setAttribute("aria-selected", index === select.selectedIndex ? "true" : "false");
                 row.tabIndex = -1;
                 row.textContent = opt.textContent;
@@ -1995,3 +1993,70 @@ document.addEventListener("change", (event) => {
         enhanceAll(event.target);
     });
 })();
+
+// Bill discount auto-apply (2026-12-04): the discount
+// block has no Save button - edits debounce for 1.8s
+// after the last keystroke or kind change, then submit
+// through the form's own hx contract into #bill-body.
+// Guards: a chosen kind with an EMPTY value never
+// submits (no unprompted error flash, totals unmoved);
+// clearing stays the blank-kind submit and fires only
+// when a discount is actually applied; while a submit
+// is in flight the block's fields disable and further
+// fires drop. Delegated listeners, so the wiring
+// survives the #bill-body fragment swap.
+let billDiscountTimer = null;
+let billDiscountInFlight = false;
+
+function billDiscountSubmittable(form) {
+    const kind = form.querySelector('[name="kind"]');
+    const value = form.querySelector('[name="value"]');
+    if (!kind || !value) return false;
+    if (kind.value !== "") return value.value.trim() !== "";
+    return form.dataset.hasDiscount === "1";
+}
+
+function scheduleBillDiscount(form) {
+    window.clearTimeout(billDiscountTimer);
+    billDiscountTimer = window.setTimeout(() => {
+        if (!form.isConnected || billDiscountInFlight) return;
+        if (billDiscountSubmittable(form)) form.requestSubmit();
+    }, 1800);
+}
+
+document.addEventListener("input", (event) => {
+    const form = event.target.closest
+        ? event.target.closest(".bill-discount-form")
+        : null;
+    if (form) scheduleBillDiscount(form);
+});
+document.addEventListener("change", (event) => {
+    const form = event.target.closest
+        ? event.target.closest(".bill-discount-form")
+        : null;
+    if (form) scheduleBillDiscount(form);
+});
+document.body.addEventListener("htmx:beforeRequest", (event) => {
+    const form = event.target.closest
+        ? event.target.closest(".bill-discount-form")
+        : null;
+    if (form) {
+        billDiscountInFlight = true;
+        form.querySelectorAll("input, select, button").forEach((el) => {
+            el.disabled = true;
+        });
+    }
+});
+document.body.addEventListener("htmx:afterRequest", (event) => {
+    // htmx dispatches afterRequest on the SWAP TARGET
+    // (#bill-body), not the issuing form, so match via
+    // detail.elt (the form) or a form inside the target.
+    const elt = event.detail && event.detail.elt;
+    if (
+        (elt && elt.closest && elt.closest(".bill-discount-form")) ||
+        (event.target.querySelector &&
+            event.target.querySelector(".bill-discount-form"))
+    ) {
+        billDiscountInFlight = false;
+    }
+});

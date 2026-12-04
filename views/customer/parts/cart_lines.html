@@ -21,13 +21,11 @@
     {% if !frozen %}
     <form method="post" action="/cart/line" class="cart-line-form" hx-post="/cart/line" hx-target="#cart-lines" hx-swap="innerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="line_id" value="{{ line.line_id }}">
-      <label>{{ t.quantity }}
-        <select name="quantity">
-          {% for q in 0..21 %}
-          <option value="{{ q }}"{% if q == line.quantity %} selected{% endif %}>{% if q == 0 %}{{ t.remove }}{% else %}{{ q }}{% endif %}</option>
-          {% endfor %}
-        </select>
-      </label>
+      <div class="qty-stepper">
+        <button type="submit" class="qty-step-btn" data-qty-step="-1" aria-label="{{ t.decrease_quantity }}">−</button>
+        <input class="qty-input" type="number" name="quantity" value="{{ line.quantity }}" min="0" max="20" inputmode="numeric" aria-label="{{ t.quantity }}">
+        <button type="submit" class="qty-step-btn" data-qty-step="1" aria-label="{{ t.increase_quantity }}"{% if line.quantity >= 20 %} disabled{% endif %}>+</button>
+      </div>
       <button type="submit" class="secondary-button">{{ t.update }}</button>
     </form>
     {% else %}

@@ -22,8 +22,8 @@ use tower_sessions::Session;
 
 use super::dine_in::{LangForm, cart_bar, menu_card, option_group_views};
 use super::{
-    error_response_chrome, fragment, is_en, is_hx, reorder_lines, set_flash_message,
-    take_flash_message, tax_summary_rows, toggle_return,
+    error_response_chrome, fragment, fragment_response, is_en, is_hx, reorder_lines,
+    set_flash_message, take_flash_message, tax_summary_rows, toggle_return,
 };
 use crate::controllers::render;
 use crate::customer_text::{
@@ -376,7 +376,7 @@ async fn add_answer(
         bar: cart_bar(count, total, "/takeout/cart", &t),
         oob: true,
     }));
-    body.into_response()
+    fragment_response(body)
 }
 
 /// POST /takeout/item/{id}/add (form fields: quantity, note,
@@ -564,7 +564,7 @@ async fn takeout_lines_answer(pool: &PgPool, key: &str, en: bool) -> Response {
             if !template.has_lines {
                 body.push_str("<div id=\"takeout-checkout\" hx-swap-oob=\"innerHTML\"></div>");
             }
-            body.into_response()
+            fragment_response(body)
         }
         Err(response) => response,
     }
@@ -926,7 +926,7 @@ pub async fn status_lookup(
         pickup_value: pickup,
     };
     if is_hx(&headers) {
-        fragment(StatusResultTemplate::from_page(&template)).into_response()
+        fragment_response(fragment(StatusResultTemplate::from_page(&template)))
     } else {
         render(template)
     }

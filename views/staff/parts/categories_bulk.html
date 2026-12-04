@@ -9,7 +9,7 @@
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table cat-bulk-table sp-stack">
     <thead>
-      <tr><th>{{ text.cat_colour }}</th><th>Name</th><th>English name</th><th>{{ text.cat_short_name }}</th><th>{{ text.cat_code }}</th><th>Order</th><th>{{ text.cat_visible }}</th><th>{{ text.cat_delete }}</th><th></th></tr>
+      <tr><th>{{ text.cat_colour }}</th><th>Name</th><th>English name</th><th>{{ text.cat_short_name }}</th><th>{{ text.cat_code }}</th><th>Order</th><th>{{ text.cat_visible }}</th><th>{{ text.cat_delete }}</th><th><span class="sr-only">{{ text.cat_full_edit }}</span></th></tr>
     </thead>
     <tbody>
       {% for row in rows %}
@@ -31,18 +31,18 @@
           {% if row.depth == 1 %}<span class="cat-child-mark" aria-hidden="true">&#8250;</span> {% endif %}
           {% if row.is_system %}
           <input type="hidden" name="row_{{ row.index }}_id" value="{{ row.id }}">
-          <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}" readonly>
+          <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}" readonly aria-label="Name">
           {% else %}
           {% if row.id > 0 %}<input type="hidden" name="row_{{ row.index }}_id" value="{{ row.id }}">{% endif %}
-          <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}">
+          <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}" aria-label="Name">
           {% endif %}
           {% if row.scheduled %} <span class="admin-badge menu-scheduled-badge">{{ text.menu_scheduled_badge }}</span>{% endif %}
         </td>
-        <td data-label="English name"><input type="text" name="row_{{ row.index }}_name_en" value="{{ row.name_en }}"{% if row.is_system %} readonly{% endif %}></td>
-        <td data-label="{{ text.cat_short_name }}"><input type="text" name="row_{{ row.index }}_short_name" value="{{ row.short_name }}"{% if row.is_system %} readonly{% endif %}></td>
-        <td data-label="{{ text.cat_code }}"><input type="text" name="row_{{ row.index }}_code" value="{{ row.code }}"{% if row.is_system %} readonly{% endif %}></td>
-        <td class="num" data-label="Order"><input type="text" name="row_{{ row.index }}_order" value="{{ row.display_order }}" inputmode="numeric"{% if row.is_system %} readonly{% endif %}>{% if !row.is_system %} <button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="Move up">↑</button> <button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="Move down">↓</button>{% endif %}</td>
-        <td data-label="{{ text.cat_visible }}"><input type="checkbox" name="row_{{ row.index }}_active" value="1"{% if row.is_active %} checked{% endif %}{% if row.is_system %} disabled{% endif %}>{% if row.is_system %}<input type="hidden" name="row_{{ row.index }}_active" value="1">{% endif %}</td>
+        <td data-label="English name"><input type="text" name="row_{{ row.index }}_name_en" value="{{ row.name_en }}" aria-label="English name"{% if row.is_system %} readonly{% endif %}></td>
+        <td data-label="{{ text.cat_short_name }}"><input type="text" name="row_{{ row.index }}_short_name" value="{{ row.short_name }}" aria-label="{{ text.cat_short_name }}"{% if row.is_system %} readonly{% endif %}></td>
+        <td data-label="{{ text.cat_code }}"><input type="text" name="row_{{ row.index }}_code" value="{{ row.code }}" aria-label="{{ text.cat_code }}"{% if row.is_system %} readonly{% endif %}></td>
+        <td class="num" data-label="Order"><input type="text" name="row_{{ row.index }}_order" value="{{ row.display_order }}" inputmode="numeric" aria-label="Order"{% if row.is_system %} readonly{% endif %}>{% if !row.is_system %} <button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="Move up">↑</button> <button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="Move down">↓</button>{% endif %}</td>
+        <td data-label="{{ text.cat_visible }}"><input type="checkbox" name="row_{{ row.index }}_active" value="1" aria-label="{{ text.cat_visible }}"{% if row.is_active %} checked{% endif %}{% if row.is_system %} disabled{% endif %}>{% if row.is_system %}<input type="hidden" name="row_{{ row.index }}_active" value="1">{% endif %}</td>
         <td data-label="{{ text.cat_delete }}">{% if row.id > 0 && !row.is_system %}<input type="checkbox" name="row_{{ row.index }}_delete" value="1" aria-label="{{ text.cat_delete }}" hidden><button type="button" class="secondary-button danger" data-cat-delete>{{ text.cat_delete }}</button>{% endif %}</td>
         <td data-label="">{% if row.id > 0 %}<a href="/admin/categories/{{ row.id }}/edit">{{ text.cat_full_edit }}</a>{% endif %}</td>
       </tr>

@@ -778,12 +778,15 @@ async fn build_detail(
     let can_discount = staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE)
         && matches!(session.status.as_str(), "open" | "bill_requested");
     let bill_discount_text = if bill.discount_total > 0 {
-        Some(format!(
-            "Bill discount: {} {} -> {}",
-            bill.bill_discount_kind.clone().unwrap_or_default(),
-            bill.bill_discount_value.unwrap_or_default(),
-            display_price(bill.discount_total)
-        ))
+        Some(match bill.bill_discount_kind.as_deref() {
+            Some("percent") => staff_text.bill_discount_applied_percent.replace(
+                "{}",
+                &bill.bill_discount_value.unwrap_or_default().to_string(),
+            ),
+            _ => staff_text
+                .bill_discount_applied_yen
+                .replace("{}", &display_price(bill.discount_total)),
+        })
     } else {
         None
     };
