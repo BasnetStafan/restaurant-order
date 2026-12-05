@@ -7,7 +7,7 @@
 <form method="post" action="/admin/categories/bulk-save" class="cat-bulk-form" hx-post="/admin/categories/bulk-save" hx-target="#categories-bulk" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
   <input type="hidden" name="row_count" value="{{ rows.len() }}" data-cat-count>
   <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table cat-bulk-table sp-stack">
+  <table class="admin-table cat-bulk-table sp-stack sp-wide">
     <thead>
       <tr><th>{{ text.cat_colour }}</th><th>Name</th><th>English name</th><th>{{ text.cat_short_name }}</th><th>{{ text.cat_code }}</th><th>Order</th><th>{{ text.cat_visible }}</th><th>{{ text.cat_delete }}</th><th><span class="sr-only">{{ text.cat_full_edit }}</span></th></tr>
     </thead>

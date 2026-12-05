@@ -1,0 +1,58 @@
+# TIMuRu — Restaurant Order System
+
+Rust/Axum restaurant management + QR ordering platform (dine-in table QR, takeout,
+kitchen KDS, register/billing, RBAC, bilingual EN+JA). Brand name: **TIMuRu**.
+
+## Layout
+- Workspace crates: `server`, `app`, `configuration`. Askama templates under
+  `views/` (customer/, staff/), assets in `views/assets/`.
+- PostgreSQL via sqlx; DB `restaurant_order` in docker container `agentic-db`
+  (app user `restaurant`, privileged role `agentic`). Migrations are embedded at
+  compile time — after adding one, `touch app/src/lib.rs` before `cargo run`.
+- App serves 127.0.0.1:3200 only. Sibling dev apps share this machine:
+  EC store :3000, hiroba :3100 — never disturb them.
+
+## Commands
+- Build/check: `. ~/.cargo/env` first, then `scripts/check.sh`.
+- Restart the app ONLY via `scripts/lib.sh` `restart_app` (port-scoped kill on
+  3200). Never broad `pkill` patterns — they kill the sibling apps.
+- Test suites: `scripts/test_*.sh` (dine_in 57, takeout 37, billing 42,
+  kitchen 22, register 23, dashboard 52, rbac 136, tamper 101, branches 37,
+  i18n 11, reskin 45, stock 31, menu 34/37 with 3 known pre-existing failures).
+  Run suites standalone, not back-to-back. After any test battery run
+  `scripts/cleanup_fixtures.sh` and verify the showcase data (branch 1:
+  43 items, 9 categories, 18 tables, shop name TIMuRu).
+- Login throttles are in-memory and shared from 127.0.0.1 (5 fails / 15 min per
+  email+IP). Never hand-probe login endpoints around suite runs; log in once
+  and reuse the session (`scripts/lib.sh` helpers take a cookie-jar path).
+
+## Non-negotiable rules
+- **Review before commit**: implement and verify, present the changes, commit
+  ONLY after the owner's approval. Never push unless told.
+- **No silent money-rule changes.** Money is BIGINT yen end-to-end (i64);
+  tax display shows the tax inside a tax-included price and its class.
+- Before ANY database-touching rebuild/reset: full `pg_dump` of
+  `restaurant_order` to `~/backups/restaurant-order/` (outside the repo),
+  proven by a scratch restore.
+- No deleting existing functionality without approval.
+- Workbook first for new features: expected results in
+  `docs/workbooks/WORKBOOK_*.md` before building; record outcomes there.
+- UI work is not done until verified in a real browser at 390/768/1440 in EN
+  and JA (Playwright rig: `~/tools/vp-venv`, `LD_LIBRARY_PATH=~/tools/chromelibs`).
+  After any code change, do a self-review pass over the final diff before
+  presenting it.
+- Design language: Marigold & Maroon (tokens in `docs/themes/theme-marigold.css`);
+  improve within it, never replace it unasked. No sidebar at <=1180px on admin
+  (Home tiles are the navigation); desktop keeps the sidebar.
+- Long admin selects pair with a search input (combobox pattern). Every submit
+  button disables in flight. Per-table dine-in links are hash-only tokens —
+  never weaken that.
+- No comments, file names, or copy may attribute or mention external reference
+  sources. Spec/design docs may be English; all user-facing UI is EN+JA via the
+  text catalogues (no hard-coded strings).
+
+## Pointers
+- `docs/RESTAURANT_ORDER_SPEC.md`, `docs/SYSTEM_ARCHITECTURE.md`,
+  `docs/RESTAURANT_FEATURE_MATRIX.md` — product truth.
+- Programme workspace (audits, plans, reports): `~/workspace/restaurant-platform-programme/`
+  on the agent VM; workbooks in-repo under `docs/workbooks/`.

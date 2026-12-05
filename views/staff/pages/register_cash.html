@@ -14,7 +14,7 @@
 <section class="admin-section" aria-label="Float">
   <h2 class="admin-form-section-title">Opening float</h2>
   {% if !float_set %}<p class="admin-note">No float has been set for today yet — the expected amount above starts from zero until one is.</p>{% endif %}
-  <form method="post" action="/admin/register/cash/float" class="admin-form" hx-post="/admin/register/cash/float" hx-target="#cash-movements" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/register/cash/float" class="admin-form" hx-post="/admin/register/cash/float" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <label>Float amount (yen)
       <input type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
     </label>
@@ -22,7 +22,7 @@
       <button type="submit" class="primary-button"{% if is_closed %} disabled{% endif %}>Set float</button>
     </div>
   </form>
-  <form method="post" action="/admin/register/cash/drawer" hx-post="/admin/register/cash/drawer" hx-target="#cash-movements" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/register/cash/drawer" hx-post="/admin/register/cash/drawer" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="secondary-button">Open drawer</button>
   </form>
 </section>
@@ -32,7 +32,7 @@
 </div>
 <section class="admin-section" aria-label="Cash in" data-cash-panel="in">
   <h2 class="admin-form-section-title">Cash in</h2>
-  <form method="post" action="/admin/register/cash/in" class="admin-form" hx-post="/admin/register/cash/in" hx-target="#cash-movements" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/register/cash/in" class="admin-form" hx-post="/admin/register/cash/in" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <label>Amount (yen)
       <input type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
     </label>
@@ -46,7 +46,7 @@
 </section>
 <section class="admin-section" aria-label="Cash out" data-cash-panel="out">
   <h2 class="admin-form-section-title">Cash out</h2>
-  <form method="post" action="/admin/register/cash/out" class="admin-form" hx-post="/admin/register/cash/out" hx-target="#cash-movements" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/register/cash/out" class="admin-form" hx-post="/admin/register/cash/out" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <label>Amount (yen)
       <input type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
     </label>

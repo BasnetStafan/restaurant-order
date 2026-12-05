@@ -11,14 +11,14 @@
         </form>
       </td>
       <td>
-        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form" onsubmit="return confirm('Regenerate the token for {{ row.label }}? Every printed QR for this table stops working.')" hx-post="/admin/tables/{{ row.id }}/regenerate" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form" hx-confirm="Regenerate the token for {{ row.label }}? Every printed QR for this table stops working." hx-post="/admin/tables/{{ row.id }}/regenerate" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
           <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">Regenerate token</button>
         </form>
       </td>
       <td>
         {% if row.is_active %}
-        <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form" onsubmit="return confirm('Deactivate {{ row.label }}? Its QR code stops working and the table cannot take orders until it is reactivated.')" hx-post="/admin/tables/{{ row.id }}/active" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+        <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form" hx-confirm="Deactivate {{ row.label }}? Its QR code stops working and the table cannot take orders until it is reactivated." hx-post="/admin/tables/{{ row.id }}/active" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
           <input type="hidden" name="active" value="false">
           <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">Deactivate</button>

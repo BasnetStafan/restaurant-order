@@ -4,8 +4,8 @@
 {% if attached.is_empty() %}
 <p class="admin-empty">No option groups attached to this item yet.</p>
 {% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table sp-stack">
   <thead>
     <tr><th>Group</th><th>English name</th><th>Values</th><th>{{ text.menu_selection_kind }}</th><th>Display order</th><th></th></tr>
   </thead>
@@ -31,7 +31,7 @@
         </form>
       </td>
       <td>
-        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" class="admin-inline-form" onsubmit="return confirm('Detach this group from the item? The group stays in the registry.')" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" class="admin-inline-form" hx-confirm="Detach this group from the item? The group stays in the registry." hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
           <button type="submit" class="secondary-button danger">Detach</button>
         </form>
       </td>

@@ -707,6 +707,12 @@ pub struct StaffText {
     pub billing_rearrange_failed: &'static str,
     /// Billing list: settled card sub-line, {} = settled bill count.
     pub bill_settled_sub: &'static str,
+    /// Billing: settled-today sub line for exactly one
+    /// bill (singular form of bill_settled_sub).
+    pub bill_settled_sub_one: &'static str,
+    /// Billing list: a bill-requested session's wait,
+    /// wrapping the shared age text ("waiting 1 h 05").
+    pub billing_waiting: &'static str,
     /// Items list: active-items stat label.
     pub items_stat_active: &'static str,
     /// Items list: sold-out stat label.
@@ -1238,6 +1244,11 @@ pub fn texts(locale: Locale) -> StaffText {
             "{} bills settled",
             "{}\u{4ef6}\u{7cbe}\u{7b97}\u{6e08}\u{307f}",
         ),
+        bill_settled_sub_one: p(
+            "{} bill settled",
+            "{}\u{4ef6}\u{7cbe}\u{7b97}\u{6e08}\u{307f}",
+        ),
+        billing_waiting: p("waiting {}", "{}\u{5f85}\u{3061}"),
         billing_view_tiles: p("Tiles", "\u{30bf}\u{30a4}\u{30eb}"),
         billing_view_list: p("List", "\u{30ea}\u{30b9}\u{30c8}"),
         billing_tile_free: p("Free", "\u{7a7a}\u{5e2d}"),
@@ -1489,6 +1500,8 @@ mod tests {
             ja.bill_unsettled_sub,
             ja.bill_settled_today,
             ja.bill_settled_sub,
+            ja.bill_settled_sub_one,
+            ja.billing_waiting,
             ja.items_stat_active,
             ja.billing_no_change,
             ja.billing_change,

@@ -1,0 +1,160 @@
+# Staff pages — Counter entry (S-08 … S-10)
+
+Part of the [page specification](README.md). Product rules:
+spec §5.4, §7.6, §8.2, §8.3.
+
+The register uses the **same ordering pipeline as the
+phone**: the same carts, availability, stock, placement
+transaction and tickets. Permission for all three pages:
+`order_update`.
+
+---
+
+## S-08 Counter entry — `/admin/counter-entry?mode=dine_in|takeout`
+
+Template `counter_entry.html` + `parts/slip.html` +
+`parts/pos_actionbar.html` + `parts/held_strip.html`.
+
+**Purpose.** A cashier keys in an order for a guest who
+orders in person or by phone.
+
+```
+1440
+┌────────┬─────────────────────────────────────────────┬──────────────────────────┐
+│sidebar │ ‹ Home  Order entry  [Dine-in|Takeout]       │ Slip  [Order list|Info]  │
+│        │ Table [ 🔍 Table 5        ▾] [Open register] │ Table 5 · In charge Sato │
+│        │ Session: open                                │ ☐ Butter chicken  Medium │
+│        │ [Tile|List]  [ 🔍 Search ]                   │    ¥1,250  [–] 2 [+]     │
+│        │ Curries · Naan · Drinks · …                  │    Discount ▸ Eat-in|Takeout
+│        │ ┌──────┐┌──────┐┌──────┐┌──────┐             │ ☐ Beer          ¥660 ×1  │
+│        │ │Butter││Keema ││Dal   ││Sold  │             │ ─────────────────────── │
+│        │ │¥1,200││¥1,100││¥950  ││out   │             │ 10%  ¥3,160 (tax ¥287)   │
+│        │ └──────┘└──────┘└──────┘└──────┘             │ Total          ¥3,160    │
+│        │ [+ Custom item]                              │ [Delete selected]        │
+│        │                                              │ [Delete slip] [Place order]│
+│        │   (takeout: [Hold] [Pay at pickup] [Pay now ▸]) │                          │
+└────────┴─────────────────────────────────────────────┴──────────────────────────┘
+390: product grid on top; the slip is a bottom sheet with the total and the
+primary button always visible ("2 lines · ¥3,160 ▲").
+```
+
+### Modes
+
+| Mode | Setup | The cart is | Place order does |
+|---|---|---|---|
+| Dine-in | Choose a table (combobox) → **Open register** | The table session's shared cart (the same one the guests' phones use) | Places a round on the table session → tickets print → "Order #{id} placed." The slip clears and stays on the table |
+| Takeout | Starts at once with a new draft receipt | A register draft | Asks for the name and phone, then **Pay at pickup** (placed unpaid) or **Pay now** (tender panel → payment and placement in one step, receipt prints) (DV-19) → "Takeout order #{id} placed — pickup number T-0nn." A new empty draft starts |
+
+### Product area
+
+| Element | Rule |
+|---|---|
+| Tile / List toggle | Tiles (default, colour per category) or a compact list. Remembered per device 🔵 (today it resets to Tile on every load) |
+| Search | Filters by name, code or barcode as you type (a barcode scanner typing into this box works) |
+| Category chips | Short name, or the name if none is set |
+| Item tile | Name, price. Sold out or inactive: greyed, "Unavailable now". Out of window: greyed |
+| Tap an item | No options → adds 1. Has options → the item sheet (S-09) |
+| + Custom item | Name (required, ≤ 50), price incl. tax (≥ 0), tax class (Standard / Reduced-eligible) → adds a custom line |
+
+### Slip (right panel / bottom sheet)
+
+| Element | Rule |
+|---|---|
+| Header | Table label or draft label · "In charge: {staff}" · tabs **Order list** / **Receipt info** |
+| Line | Checkbox (for Delete selected) · name, options, note · unit price · stepper (1–20) · line total |
+| Line discount | Yen or % with **Set discount** / **No discount**; the line shows "−¥{n}" (spec §8.2) |
+| Line mode | **Eat-in / Takeout** toggle per line; the rate shown follows spec §5.4. New lines take the default for the mode: a table → Eat-in, takeout → Takeout (DV-2). The "As registered" choice is removed |
+| Bill discount (takeout) | Yen off / % off + label · **No bill discount** (spec §8.3) |
+| Totals | Tax per rate after discounts · Total |
+| Receipt info tab | Mode, table/session or draft, opened time, staff in charge, line count |
+
+### Actions
+
+| Action | Result | Refusal |
+|---|---|---|
+| – / + / Remove | Line updated (partial update) | — |
+| Delete selected | Removes the ticked lines (confirm) | Nothing ticked |
+| Delete slip | Discards the whole cart or draft (confirm) | — |
+| Hold (takeout) | Saves the draft with an optional label → a new empty draft | **Empty draft: refused** (DV-10) |
+| Place order (dine-in) | See Modes | Bill frozen: "Ordering is closed while the bill is frozen. Unlock the bill on the Billing screen to enter more orders."; unavailable item; out of stock |
+| Pay at pickup (takeout) | Name (≤ 50) and phone (10–11 digits) required → placed unpaid | Validation errors keep the typed values |
+| Pay now (takeout) 🔵 | Same fields → tender panel: Cash (tendered, change; quick keys add) or Card → **Record payment & place**: the placement and the full payment in one transaction; tickets, receipt and (cash) drawer kick | Tendered below the total; an unavailable item (no order and no payment) |
+| Billing link (dine-in) | → S-12 for this table's session | — |
+
+**Held strip.** On takeout, a strip lists held receipts
+(label, lines, age) with **Recall**; the current one is
+highlighted. "Receipts ({n})" links to S-10.
+
+**Acceptance**
+
+| ID | Check |
+|---|---|
+| S08-A1 | An item added for Table 5 appears in the cart on a guest phone at Table 5 |
+| S08-A2 | With the Table 5 bill frozen, Place order is refused with the frozen message |
+| S08-A3 | A reduced item on a table line is 10%; toggled to Takeout, 8% (SA-2-05) |
+| S08-A4 | A custom item with class Reduced on a takeout draft is 8% (SA-2-07) |
+| S08-A5 | Hold on an empty draft is refused (SA-10-01) |
+| S08-A6 | The order is stamped with the staff member and shows "Staff entry" on S-05 |
+| S08-A7 | A Cashier without `order_update` gets the forbidden page |
+| S08-A8 | Pay now with cash ¥3,000 on ¥2,500 records one payment, shows change ¥500 and prints the receipt (SA-19-01) |
+| S08-A9 | Pay now when an item sold out in between records no order and no payment (SA-19-03) |
+
+**Deviations**
+
+| ID | Today |
+|---|---|
+| PD-8 | The takeout button says "Proceed to payment", but it places the order unpaid and returns to the register. Replaced by the Pay at pickup / Pay now pair (DV-19) |
+| PD-9 | Every label on the page is hard-coded English (DV-16) |
+| PD-10 | The tax control offers "As registered" and custom items take a bare 8/10 rate (DV-2) |
+| PD-11 | Held receipts has no Delete action; staff must recall a draft and use Delete slip |
+
+---
+
+## S-09 Counter item sheet — `/admin/counter-entry/item/{id}`
+
+Template `parts/item_sheet.html` (sheet) or
+`counter_entry_item.html` (full page fallback).
+
+Same fields and rules as the customer item page **C-06**
+(option groups, quantity 1–20, note ≤ 200), plus:
+
+| Element | Rule |
+|---|---|
+| Labels | "Required" / "Optional" on each group |
+| Already on slip | "{n} already on the slip" when the same item is in the cart |
+| Add | Adds to the current slip and closes the sheet; the slip updates |
+| Unavailable | Greyed with "Unavailable now (sold out or inactive)"; no Add |
+
+| ID | Check |
+|---|---|
+| S09-A1 | Required groups are enforced exactly as on C-06 |
+| S09-A2 | Adding the same item with the same options twice merges the lines |
+
+---
+
+## S-10 Held receipts — `/admin/counter-entry/drafts`
+
+Template `drafts.html`.
+
+```
+┌──────────────── 1440 ───────────────────────────────┐
+│ Held receipts                                        │
+│ Receipt      Lines  Total    Created by  Age         │
+│ Window seat    3   ¥2,860   Sato        12 min [Recall] [Delete] │
+│ Phone order    1   ¥1,200   Ito          3 min [Recall] [Delete] │
+└──────────────────────────────────────────────────────┘
+390: one card per receipt.
+```
+
+| Action | Result |
+|---|---|
+| Recall | Opens S-08 in takeout mode on that draft. Any `order_update` holder may recall any draft |
+| Delete 🔵 | Discards the draft (confirm). Today a draft can only be discarded after recalling it (PD-11) |
+
+Empty: "No held receipts." Drafts older than the business
+date and empty drafts are removed at rollover (DV-6).
+
+| ID | Check |
+|---|---|
+| S10-A1 | A draft held by Sato can be recalled by Ito |
+| S10-A2 | No empty drafts are listed (DV-10) |

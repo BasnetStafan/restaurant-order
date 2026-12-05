@@ -478,11 +478,14 @@ async fn build_list(
         href.push_str(&format!("page={page}"));
         href
     });
+    // Two placeholders, filled in order: replacen(.., 1)
+    // fills only the first remaining one (replace would
+    // put the current page into both slots).
     let mut pager = pager;
     pager.page_text = text
         .items_page_text
-        .replace("{}", &pager.current_page.to_string())
-        .replace("{}", &pager.total_pages.to_string());
+        .replacen("{}", &pager.current_page.to_string(), 1)
+        .replacen("{}", &pager.total_pages.to_string(), 1);
     let mut filter_options = vec![SelectOption {
         value: String::new(),
         label: text.items_filter_all_categories.to_string(),

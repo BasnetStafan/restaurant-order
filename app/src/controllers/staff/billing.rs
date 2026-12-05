@@ -210,6 +210,7 @@ async fn build_list(
             format!("/admin/billing?page={page}&view=list")
         }
     });
+    let text = crate::session::staff_text(session).await;
     let mut rows: Vec<BillingRow> = Vec::new();
     for session in sessions {
         let bill = match billing_service::compute_bill(pool, session.id).await {
@@ -220,7 +221,15 @@ async fn build_list(
         rows.push(BillingRow {
             session_id: session.id,
             table_label,
-            state: session.status.clone(),
+            // The catalogue state words the bill page uses,
+            // never the raw status code.
+            state: match session.status.as_str() {
+                "bill_requested" => text.billing_state_bill_requested,
+                "closed" => text.billing_state_closed,
+                "voided" => text.billing_state_voided,
+                _ => text.billing_state_open,
+            }
+            .to_string(),
             state_class: match session.status.as_str() {
                 "bill_requested" => "pay-awaiting",
                 "closed" => "pay-muted",
@@ -235,15 +244,11 @@ async fn build_list(
                 String::new()
             },
             bill_requested: session.status == "bill_requested",
+            // The shared age format (KDS / service), behind
+            // the catalogue's waiting wording.
             elapsed_text: if session.status == "bill_requested" {
-                let minutes = (chrono::Utc::now() - session.updated_at)
-                    .num_minutes()
-                    .max(0);
-                Some(if minutes >= 60 {
-                    format!("waiting {} h {:02}", minutes / 60, minutes % 60)
-                } else {
-                    format!("waiting {minutes} min")
-                })
+                let (age, _) = crate::views::staff::age_badge(&text, session.updated_at);
+                Some(text.billing_waiting.replace("{}", &age))
             } else {
                 None
             },
@@ -256,7 +261,6 @@ async fn build_list(
     // the money cards show an em dash rather than an
     // approximated figure.
     const SUMMARY_CAP: i64 = 500;
-    let text = crate::session::staff_text(session).await;
     let open_count = match table_session_repository::count_billable(pool, branch_id, false).await {
         Ok(count) => count,
         Err(e) => return Err(super::server_error("billing summary count failed", &e)),
@@ -307,9 +311,12 @@ async fn build_list(
     let sum_unsettled_sub = text
         .bill_unsettled_sub
         .replace("{}", &requested_count.to_string());
-    let sum_settled_sub = text
-        .bill_settled_sub
-        .replace("{}", &settled_count.to_string());
+    let sum_settled_sub = if settled_count == 1 {
+        text.bill_settled_sub_one
+    } else {
+        text.bill_settled_sub
+    }
+    .replace("{}", &settled_count.to_string());
     let tiles = if view_tiles {
         build_tiles(pool, branch_id, &text).await?
     } else {
@@ -380,14 +387,8 @@ async fn build_tiles(
                     Ok(bill) => bill,
                     Err(e) => return Err(super::server_error("billing tile bill failed", &e)),
                 };
-                let minutes = (chrono::Utc::now() - session.opened_at)
-                    .num_minutes()
-                    .max(0);
-                let elapsed_text = if minutes >= 60 {
-                    format!("{} h {:02}", minutes / 60, minutes % 60)
-                } else {
-                    format!("{minutes} min")
-                };
+                // The shared age format (KDS / service).
+                let (elapsed_text, _) = crate::views::staff::age_badge(text, session.opened_at);
                 let bill_requested = session.status == "bill_requested";
                 tiles.push(BillingTile {
                     table_id: table.id,

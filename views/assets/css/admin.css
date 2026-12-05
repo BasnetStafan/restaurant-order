@@ -3636,51 +3636,6 @@ form.htmx-request button[type="submit"] { opacity: 0.62; }
         font-size: 1.3rem;
         color: var(--muted-strong);
     }
-    /* Item cards: name and price lead, category and
-       status pair up, stock keeps its label, the two
-       inline forms get their own rows. The photo cell,
-       the printer target and the duplicate sold-out
-       state cell fold away (the edit page and the
-       toggle button carry them). */
-    #items-rows .sp-items td.item-photo-cell { display: none; }
-    .sp-stack.sp-items td { padding: 0; min-width: 0; }
-    .sp-stack.sp-items td::before { display: none; }
-    .sp-stack.sp-items td:nth-child(9)::before {
-        display: inline;
-        margin: 0 4px 0 0;
-        font-size: 0.7rem;
-    }
-    .sp-stack.sp-items td:nth-child(2) {
-        grid-column: 1;
-        grid-row: 1;
-        font-weight: 700;
-        font-size: 1.02rem;
-    }
-    .sp-stack.sp-items td:nth-child(4) {
-        grid-column: 2;
-        grid-row: 1;
-        text-align: right;
-        font-weight: 800;
-        font-size: 1.05rem;
-    }
-    .sp-stack.sp-items td:nth-child(3) { grid-column: 1; grid-row: 2; }
-    .sp-stack.sp-items td:nth-child(7) { grid-column: 2; grid-row: 2; text-align: right; }
-    .sp-stack.sp-items td:nth-child(9) { grid-column: 1; grid-row: 3; }
-    .sp-stack.sp-items td:nth-child(5) { grid-column: 2; grid-row: 3; text-align: right; }
-    .sp-stack.sp-items td:nth-child(6),
-    .sp-stack.sp-items td:nth-child(8) { display: none; }
-    .sp-stack.sp-items td:nth-child(10) { grid-column: 1; grid-row: 4; align-self: center; }
-    .sp-stack.sp-items td:nth-child(11) { grid-column: 2; grid-row: 4; text-align: right; }
-    .sp-stack.sp-items .stock-adjust-form {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-    }
-    .sp-stack.sp-items .stock-adjust-form select { order: 1; }
-    .sp-stack.sp-items .stock-adjust-form input[type="number"] { order: 2; width: 64px; }
-    .sp-stack.sp-items .stock-adjust-form button { order: 3; white-space: nowrap; }
-    .sp-stack.sp-items .stock-adjust-form input[type="text"] { order: 4; flex: 1 1 100%; min-width: 0; }
-    .sp-stack.sp-items td:nth-child(11) button { white-space: nowrap; }
 
 }
 
@@ -4975,4 +4930,173 @@ summary.board-ghost::-webkit-details-marker { display: none; }
 
 .admin-storelink {
     color: #D9B98A;
+}
+
+
+/* ============================================================
+   Admin usage hunt (2026-12-05): wide-table card mode at
+   tablet width, phone card mode for the content/option
+   tables, one-time URL wrapping, billing tile contrast,
+   topbar brand fit, kv label band.
+   ============================================================ */
+
+/* ---- U-12: the one-time table URL wraps (64 hex chars) ---- */
+.table-url { overflow-wrap: anywhere; word-break: break-all; }
+
+/* ---- U-13 (D-A1): wide tables stack into cards up to 1024.
+   Opt-in (.sp-wide) for the tables whose columns cannot fit
+   a tablet: the orders board, menu items, the category
+   sheet, dining tables and notices. Every other .sp-stack
+   table keeps its phone-only stacking. ---- */
+@media (max-width: 1024px) {
+    .table-scroll:has(> .sp-wide) { overflow-x: visible; }
+    .sp-wide { min-width: 0; width: 100%; }
+    .sp-wide thead { display: none; }
+    .sp-wide,
+    .sp-wide tbody,
+    .sp-wide tr,
+    .sp-wide td { display: block; }
+    .sp-wide tr {
+        background: var(--surface);
+        border: 1px solid var(--pos-line);
+        border-radius: 12px;
+        margin-bottom: 10px;
+        padding: 10px 14px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 16px;
+    }
+    .sp-wide td:first-child,
+    .sp-wide td:last-child,
+    .sp-wide td[colspan] { grid-column: 1 / -1; }
+    .sp-wide td {
+        border: none;
+        padding: 3px 0;
+        text-align: left;
+        min-width: 0;
+    }
+    .sp-wide td.num { text-align: left; }
+    .sp-wide td:first-child { font-weight: 700; font-size: 1.02rem; }
+    .sp-wide td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.74rem;
+        font-weight: 600;
+        color: var(--muted-strong);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 2px;
+    }
+    .sp-wide td .admin-inline-form { flex-wrap: wrap; }
+    /* The category sheet's cells are inputs, not
+       label/value pairs: a plain stack, as on phones. */
+    .cat-bulk-table.sp-wide tr { display: block; }
+    /* Dining tables: the rename field and its button take
+       the card's full width, so no button sits on top of
+       another (Rename was under Regenerate at 390). */
+    .sp-tables td:nth-child(4) { grid-column: 1 / -1; }
+    .sp-tables td:nth-child(4) input[type="text"] { flex: 1 1 160px; min-width: 0; }
+    /* Notices: the title leads the card in full; the body
+       preview takes the next full row. */
+    .sp-notices td:nth-child(2) { grid-column: 1 / -1; }
+
+    /* Item cards: name and price lead, category and
+       status pair up, stock keeps its label, the two
+       inline forms get their own rows. The photo cell,
+       the printer target and the duplicate sold-out
+       state cell fold away (the edit page and the
+       toggle button carry them). */
+    #items-rows .sp-items td.item-photo-cell { display: none; }
+    .sp-stack.sp-items td { padding: 0; min-width: 0; }
+    .sp-stack.sp-items td::before { display: none; }
+    .sp-stack.sp-items td:nth-child(9)::before {
+        display: inline;
+        margin: 0 4px 0 0;
+        font-size: 0.7rem;
+    }
+    .sp-stack.sp-items td:nth-child(2) {
+        grid-column: 1;
+        grid-row: 1;
+        font-weight: 700;
+        font-size: 1.02rem;
+    }
+    .sp-stack.sp-items td:nth-child(4) {
+        grid-column: 2;
+        grid-row: 1;
+        text-align: right;
+        font-weight: 800;
+        font-size: 1.05rem;
+    }
+    .sp-stack.sp-items td:nth-child(3) { grid-column: 1; grid-row: 2; }
+    .sp-stack.sp-items td:nth-child(7) { grid-column: 2; grid-row: 2; text-align: right; }
+    .sp-stack.sp-items td:nth-child(9) { grid-column: 1; grid-row: 3; }
+    .sp-stack.sp-items td:nth-child(5) { grid-column: 2; grid-row: 3; text-align: right; }
+    .sp-stack.sp-items td:nth-child(6),
+    .sp-stack.sp-items td:nth-child(8) { display: none; }
+    .sp-stack.sp-items td:nth-child(10) { grid-column: 1; grid-row: 4; align-self: center; }
+    .sp-stack.sp-items td:nth-child(11) { grid-column: 2; grid-row: 4; text-align: right; }
+    .sp-stack.sp-items .stock-adjust-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .sp-stack.sp-items .stock-adjust-form select { order: 1; }
+    .sp-stack.sp-items .stock-adjust-form input[type="number"] { order: 2; width: 64px; }
+    .sp-stack.sp-items .stock-adjust-form button { order: 3; white-space: nowrap; }
+    .sp-stack.sp-items .stock-adjust-form input[type="text"] { order: 4; flex: 1 1 100%; min-width: 0; }
+    .sp-stack.sp-items td:nth-child(11) button { white-space: nowrap; }
+}
+
+/* ---- U-14 (D-A2): inline forms inside a phone card wrap
+   instead of pushing their button past the card edge. ---- */
+@media (max-width: 560px) {
+    .sp-stack td .admin-inline-form { flex-wrap: wrap; }
+    .sp-stack td .admin-inline-form input[type="number"] { min-width: 0; }
+}
+
+/* ---- U-15 (D-A3): a free billing tile recedes by its fill,
+   not by fading its text (opacity took the status to
+   4.26:1). ---- */
+.billing-tile.tile-free {
+    opacity: 1;
+    background: transparent;
+}
+.billing-tile.tile-free .billing-tile-label { color: var(--muted-strong); }
+
+/* ---- U-16 (D-A4): the TIMuRu wordmark never shrinks; the
+   Counter Entry pill compacts instead, and at the narrowest
+   phones it keeps only its icon (the label stays as its
+   accessible name). ---- */
+.admin-topbar .admin-brand { flex: 0 0 auto; overflow: visible; }
+@media (max-width: 420px) {
+    .admin-topbar .admin-new-order { padding: 6px 11px; font-size: 0.8rem; gap: 4px; }
+    /* The account menu keeps its chevron; its name stays the
+       accessible name instead of showing as a clipped "M". */
+    .admin-topbar .admin-user-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+}
+@media (max-width: 360px) {
+    .admin-topbar .admin-new-order { padding: 6px 12px; }
+    .admin-topbar .admin-new-order-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+}
+
+/* ---- U-18 (D-A6): key/value labels read as labels, without
+   a tinted band that stops halfway across the row. ---- */
+.admin-body .kv-table th {
+    background: transparent;
+    color: var(--muted-strong);
+    font-weight: 600;
 }

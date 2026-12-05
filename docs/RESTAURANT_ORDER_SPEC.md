@@ -1,312 +1,923 @@
-# Restaurant Order System - Spec
+# TIMuRu — Product Specification
 
-Decided 2026-11-14 by Basnet. Stack: the same as agentic-commerce -
-Rust / Axum workspace (server / app / configuration), Askama +
-htmx + vanilla JS, PostgreSQL via sqlx, server-rendered Japanese
-UI, integer yen everywhere. Basnet builds on sagar, guided
-step by step; nothing is committed before his review.
+| | |
+|---|---|
+| **Product** | TIMuRu — restaurant QR ordering, kitchen and register platform |
+| **Document status** | Normative: the source of truth for product behaviour |
+| **Revision** | 2.0 · 2026-12-05 |
+| **Baseline** | Code at `6123489`, migrations 0001–0044, feature workbooks |
+| **Owner** | Restaurant owner (approves every money, tax and permission rule) |
 
-## What it is
+---
 
-A single-restaurant order system. Customers order from their own
-phones - no app install, no account:
+## Contents
 
-- **Dine-in**: scan the QR code on the table, order to that table,
-  add more rounds, ask for the bill, pay at the end.
-- **Takeout**: order from the phone, get an order number, pick up
-  at the counter. The customer chooses how to pay: at pickup, or
-  prepaid online (KOMOJU hosted page - both systems, decided
-  2026-11-14).
-- **Dine-in payment**: the bill is paid at the table, by phone
-  (KOMOJU hosted page), without going to the counter - decided
-  2026-11-14. Counter payment with staff stays as the fallback
-  for cash and for anyone who prefers it.
+1. [About this document](#1-about-this-document)
+2. [Product overview](#2-product-overview)
+3. [Core principles](#3-core-principles)
+4. [Daily operating workflow](#4-daily-operating-workflow)
+5. [Customer ordering](#5-customer-ordering)
+6. [Order lifecycle and state machines](#6-order-lifecycle-and-state-machines)
+7. [Staff and admin flows](#7-staff-and-admin-flows)
+8. [Money and tax rules](#8-money-and-tax-rules)
+9. [Printing](#9-printing)
+10. [Payment model](#10-payment-model)
+11. [Branches](#11-branches)
+12. [Security](#12-security)
+13. [Data model reference](#13-data-model-reference)
+14. [Acceptance criteria](#14-acceptance-criteria)
+15. [Known deviations](#15-known-deviations)
+16. [Out of scope](#16-out-of-scope)
+17. [Decision log](#17-decision-log)
 
-- **Printer setup page (added 2026-11-21)**: printer channel,
-  TCP host/port, CloudPRNT MAC and format per station, plus
-  the CloudPRNT credentials, are editable on /admin/printers
-  instead of only in config.toml. Storage follows the
-  shop_profile pattern (single-row printer_settings table):
-  a value saved on the page wins, anything unset falls back
-  to the config file, so a fresh install behaves exactly as
-  before. The print worker and CloudPRNT handlers resolve
-  the effective settings at job/poll time — a save routes
-  the next job with no restart. Access is the `settings`
-  staff permission (the catalogue's second key; the shop
-  profile pages themselves remain login-gated as before).
-  The CloudPRNT credential is write-only on the form:
-  never rendered back, never logged.
+---
 
-- **Counter order entry (decided 2026-11-20, reversing the
-  2026-11-15 phone-only rule)**: a customer who orders verbally
-  has their order entered by staff on the register screen
-  (/admin/counter-entry), for dine-in tables and takeout alike.
-  Entry is gated by the `order_update` staff permission —
-  granted per staff member on the account form, default deny,
-  checked server-side on every request so a revocation lands
-  on the very next request. Staff entry is a skin over the
-  phone pipeline, not a fork: dine-in entries work on the
-  table session's shared cart and join a live session (the
-  bill freeze refuses staff adds and placements exactly as it
-  refuses the phone's), takeout entries take the customer's
-  stated name + phone and are placed unpaid for the existing
-  pay-at-pickup path. Counter-entered orders carry the
-  entering staff member (`orders.entered_by_staff_id`) and a
-  "Staff entry" label on the orders board. The phone remains
-  the primary ordering path; the register is order ENTRY
-  only, not a cashier/POS session system.
+## 1. About this document
 
-## Language rule (decided 2026-11-14)
+### 1.1 Purpose
 
-- Customer surface (ordering pages, phone bill/receipt view):
-  Japanese by default. The dine-in front carries a language
-  toggle (Japanese / English) - Japanese is the default, the
-  choice is kept per phone session and applies to the UI text
-  and to menu item English names/descriptions where registered
-  (menu_items carries optional name_en / description_en from
-  Session 1). The takeout front was Japanese only at first;
-  the toggle was extended to it on 2026-11-14 (Basnet's call):
-  both fronts share the one session language key, and every
-  takeout page renders through the same bilingual text set.
-- Staff surface (admin, floor screen, billing screen): English.
-- Kitchen tickets: labels in English, menu item names exactly as
-  registered (they may be Japanese).
-- Printed receipts are a customer document: Japanese, with the
-  tax breakdown the invoice system requires.
-This reverses the EC store's all-Japanese UI rule for this
-project only.
+This document defines **how TIMuRu must behave**. Design,
+build and testing all start from it.
 
-The server runs on a PC inside the restaurant LAN. That is a hard
-requirement, not a preference: kitchen printers live on the LAN,
-and neither a customer phone browser nor a cloud server can print
-to them. (The Sakura VPS pattern from the EC store does not apply
-here.)
+### 1.2 Authority
 
-## Customer flow - dine-in
+| Rank | Source | Role |
+|---|---|---|
+| 1 | **This specification** | What the product must do |
+| 2 | `docs/pages/` | Page specifications: what every screen shows and does |
+| 3 | `docs/workbooks/WORKBOOK_*.md` | Detailed expected results and test IDs per feature |
+| 4 | `docs/SYSTEM_ARCHITECTURE.md` | Technical shape |
+| 5 | Code | The implementation, held against ranks 1–4 |
 
-1. QR per table carries a signed, unguessable table token. Scan
-   opens (or joins) that table's open session.
-2. Menu by category, photos, sold-out items greyed out, options
-   (size, toppings, spiciness), quantity, free-text note
-   (allergies). A Japanese / English toggle sits in the menu
-   header; Japanese is shown first.
-3. Everyone at the table shares one bill and sees all rounds.
-4. Place order (multiple-click proof, as everywhere) -> the
-   kitchen ticket prints. Additional rounds any time.
-5. Buttons: call staff, request the bill. Status on the phone:
-   cooking -> served.
-6. Requesting the bill freezes the total: no new rounds can be
-   added (staff can unlock). The phone shows the itemised bill
-   with the tax breakdown.
-7. Pay at the table by phone: KOMOJU hosted page (card, PayPay
-   and the other hosted methods). The result is never trusted
-   from the redirect - the server re-fetches the session and the
-   webhook confirms capture, the EC store's rules unchanged.
-8. Split payment is supported by design: each captured phone
-   payment is recorded against the table session, the phone and
-   the floor screen show the remaining balance, and the session
-   closes only when captured payments cover the bill.
+> **Rule.** Where the build disagrees with this
+> specification, the build is wrong. Each known case is
+> listed in [§15 Known deviations](#15-known-deviations).
+> It is either fixed or formally overruled by the owner.
 
-## Customer flow - takeout
+### 1.3 Change process
 
-1. Phone opens the takeout menu (QR in the window / link), builds
-   an order, leaves a name.
-2. The customer picks one of the two payment systems:
-   - **Pay at pickup**: order prints in the kitchen immediately,
-     payment is recorded at the counter on pickup.
-   - **Prepay online**: KOMOJU hosted page first; the order is
-     placed (and prints) only after the payment is captured -
-     a failed or abandoned prepay never reaches the kitchen.
-3. Order prints in the kitchen with a pickup number; the phone
-   shows the number and status (preparing -> ready).
+1. Change this specification first.
+2. If the change affects money, tax or permissions,
+   record the owner's approval in [§17](#17-decision-log).
+3. Write the expected results in the feature workbook.
+4. Build, verify, and present the change for review
+   before committing.
 
-## Kitchen print (the load-bearing piece)
+### 1.4 Conventions
 
-- Placing an order commits in ONE database transaction that also
-  inserts its `print_jobs` rows. No order can exist without a
-  print job.
-- A supervised background worker (Session 3) claims jobs, renders
-  ESC/POS, sends them to the printer over TCP 9100, marks them
-  printed. Failure: retry with backoff, then a red alert on the
-  staff floor screen. A printer outage never blocks ordering.
-- Routing by menu category: food -> kitchen printer, drinks ->
-  counter printer. One printer can serve both in the minimum
-  setup.
-- Ticket content: table number (large), time, order id, items and
-  quantities, options, allergy notes highlighted, takeout pickup
-  number where applicable. A reprint is a new job stamped as a
-  reprint, so a duplicate is never read as a new order.
-- Print layer design: a `Printer` trait with two implementations -
-  a preview/file printer for development, and the ESC/POS network
-  printer. Everything is provable before any hardware is bought.
-- Printer config (host, port, role) lands as typed fields in
-  config.toml with Session 3.
+| Term | Meaning |
+|---|---|
+| **must** | Required behaviour, covered by a test |
+| **should** | The default; a departure needs a recorded reason |
+| **Future** | Not built; needs the owner's approval first |
+| **DV-n** | A known gap between the build and this spec (§15) |
+| **Business date** | The trading day, set by the branch cutoff (§4.1) |
 
-## Billing and receipt
+---
 
-- Dine-in bills are paid at the table by phone (above); the staff
-  billing screen is the fallback and totals the table session
-  (all rounds) for counter payment. It also shows phone payments
-  already captured against the session and the remaining balance.
-- Tax: dine-in 10%, takeout food 8% (reduced rate). The receipt
-  shows the per-rate breakdown of totals and tax, the shop name,
-  address and invoice-system registration number. Rounding follows
-  the typed `tax_rounding` config, once per tax class per bill -
-  the EC store's rule.
-- Counter payment is recorded (cash with change, or card/QR
-  settled on an external terminal). Phone payments arrive via
-  KOMOJU. No card data ever touches this server either way.
-- On full payment: a receipt print job is created for the counter
-  printer (the customer picks the paper receipt up, or staff
-  bring it to the table), the cash drawer kicks (counter cash
-  only), and the table session closes.
+## 2. Product overview
 
-## Data model (first cut)
+### 2.1 What TIMuRu is
 
-- `dining_tables` (label, token hash), `table_sessions`
-  (opened_at, closed_at, status)
-- `menu_categories`, `menu_items` (price yen, tax rate, printer
-  target, sold-out flag, photo), `item_options`, `item_option_values` (Session 2)
-- `orders` (kind: dine_in / takeout, table_session or pickup
-  number, status), `order_items` (name / price / tax snapshots -
-  the EC store's order-line pattern)
-- `print_jobs` (order, target printer, kind: kitchen / receipt /
-  reprint, status, attempts)
-- `payments` (order/session, method, amounts, change; KOMOJU
-  rows also carry the session/payment ids and status, and a
-  session may have several - split payments)
-- `staff` (Session 1), `staff_audit_logs` (append-only; already
-  named in the db.rs grant classes)
-- Every mutable table: `updated_at` via the shared trigger from
-  the foundation migration; staff-edited tables also `updated_by`.
+TIMuRu runs a restaurant's ordering, kitchen and register
+from **one server inside the shop**, for one or more
+branches. Guests order from their own phones: they install
+nothing and need no account. Staff run the kitchen, floor,
+register and back office from a browser.
 
-## Order status
+### 2.2 Users
 
-placed -> cooking -> served -> billed -> paid -> closed.
-Takeout: placed -> cooking -> ready -> picked_up (paid per the
-open decision). Cancel is a staff action with a reason, audited;
-a cancel after printing prints a cancellation ticket.
+| User | Device | Main tasks |
+|---|---|---|
+| Dine-in guest | Own phone | Scan the table QR, order in rounds with the table, request the bill, pay |
+| Takeout guest | Own phone | Order, follow the pickup number, pay at pickup |
+| Walk-in / phone guest | — | Order taken by a cashier (Counter entry) |
+| Kitchen staff | KDS screen + printer | Start cooking, mark takeout ready |
+| Service staff | Phone / tablet | Serve, hand over takeout, answer staff calls |
+| Cashier | Register terminal | Counter entry, bills, discounts, payments, receipts |
+| Manager / owner | Any | Menu, tables, staff, branches, printers, cash, closing, reports |
 
-## Sessions plan
+### 2.3 Surfaces
 
-- **Session 0 - foundation (DONE 2026-11-14)**: workspace and
-  infra brought in from agentic-commerce (see
-  BRING_IN_INVENTORY.md), landing page, healthz, live boot proven.
-- **Session 1 - staff auth + admin foundation (DONE
-  2026-11-14)**: session store, CSRF and logging layers adapted
-  from the EC store (staff identity instead of the member/admin
-  pair), staff login with throttle, bootstrap staff from the
-  STAFF_EMAIL/STAFF_PASSWORD pair, append-only audit log, and
-  the English staff screens: dashboard, menu categories, menu
-  items (with the sold-out quick toggle), dining tables (QR
-  token shown exactly once; only its SHA-256 hash is stored).
-  Config trimmed in the same session (886 -> 471 lines; the
-  KOMOJU fields return as typed fields in Session 5 with the
-  machinery). Item options move to Session 2, with the menu
-  display they belong to. Verified: full check gate passed
-  (36 tests), live flow 19/19 (login incl. CSRF 403 and the
-  failed-login redirect, category/item/table CRUD, one-time
-  token display, logout), audit rows and updated_by proven in
-  the database. First commit made 2026-11-14 at Basnet's approval.
-- **Session 2 - dine-in ordering (DONE 2026-11-14)**: tables +
-  QR tokens (`/t/{token}` binds the phone session to the
-  table's one live session), menu display with the JA/EN
-  toggle, shared table cart, option groups with staff CRUD,
-  order placement (one transaction: session-row lock, per-line
-  availability re-check, name/price/tax snapshots on
-  `order_items`, one `print_jobs` row per distinct printer
-  target, cart cleared), order history per table session,
-  staff floor list with status advance and cancel-with-reason.
-  A `bill_requested` session already refuses adds and
-  placements (the freeze Session 5 builds on). Verified:
-  check.sh ALL CHECKS PASSED (36 tests), live flow 28/28
-  (incl. two phones sharing one table session, option delta
-  snapshotted into the unit price, illegal-transition
-  refusal, sold-out guard), DB proof of snapshots / pending
-  jobs / audit rows.
-- **Session 3 - printing (DONE 2026-11-14)**: typed printer
-  config (kitchen/counter hosts, port 9100, shop name), ESC/POS
-  renderer (Shift_JIS + kanji mode, cut, drawer-kick bytes
-  ready for Session 5), a supervised worker in the server
-  (one job at a time, 5s/10s connect/write timeouts, retries
-  at 10/20/40/80/120s, failed after 8 attempts), staff
-  visibility on the orders page (failed-job alert + per-order
-  badge) and reprints as NEW jobs stamped 【再印刷】. A cancel
-  queues a fresh kitchen job that renders as a キャンセル
-  ticket. The routing decision is snapshotted onto
-  `order_items.printer_target` so reprints follow the original
-  routing. Verified WITHOUT hardware against a local TCP
-  capture listener: gate green; backlog + new orders printed
-  with the correct per-target item split, decoded Shift_JIS
-  content checked (items, options, cut bytes), reprint stamp
-  proven, printer-down attempts recorded with the connect
-  error, the failed flip at the ceiling, the staff alert, and
-  recovery by reprint. Real-hardware proof waits for the
-  physical printer (Basnet's purchase call).
-- **Session 4 - takeout (DONE 2026-11-14)**: `/takeout` flow
-  (phone-session cart keyed separately from
-  table carts), checkout with name + phone (stored as
-  digits), daily pickup numbers `T-001`… assigned under an
-  advisory lock inside the placement transaction,
-  pay-at-pickup orders printing in the placement transaction,
-  the staff lifecycle cooking → ready → picked_up, and the
-  status page (pickup number + phone, today-scoped). The
-  checkout carries the payment_method field; Session 5's
-  prepay radio appears when KOMOJU is configured. Verified:
-  gate green, live 16/16 (validation refusals, T-001/T-002
-  sequence, tickets printed with the テイクアウト header,
-  status lookup incl. wrong-phone refusal, staff advances).
-- **Session 5 - billing + payments (DONE 2026-11-14)**: bill
-  request and freeze (staff unlock alongside), the itemised
-  bill page with the per-rate tax breakdown (the tax model
-  applied once per class per bill), phone payment via KOMOJU
-  hosted sessions with split payments, the return-page
-  re-check (the redirect is never trusted), the webhook
-  receiver on the Webhook surface (HMAC over the raw body,
-  event-id dedupe ledger, a transient failure forgets the
-  ledger row so KOMOJU's redelivery can apply), amount
-  integrity on every capture sighting (a mismatch fails the
-  payment loudly and closes nothing), counter fallback (cash
-  with tendered/change, external card) on the staff billing
-  screens, session close exactly at full coverage with the
-  receipt job in the same transaction (drawer kick only when
-  cash was paid), takeout prepay (awaiting_payment: no print,
-  hidden from the default kitchen queue; capture flips it to
-  placed and queues the tickets), and the prepay sweeper
-  (30-minute abandonment, 5-minute cadence). KOMOJU keys were
-  copied from the EC project's dev .env (test mode).
-  Verified: gate green; counter billing live (freeze/unlock,
-  cash ¥2,000 tendered on ¥1,600, ¥400 change, receipt decoded
-  with the tax breakdown and drawer-kick bytes); KOMOJU live
-  against the real test-mode API — real hosted sessions
-  created for dine-in split payments (¥500 + ¥800 on ¥1,300)
-  and a takeout prepay (¥600), the unpaid return re-check
-  correctly refusing to capture from the real session state,
-  bad-signature webhook 400, signed crafted
-  payment.captured webhooks (real webhook secret) applying
-  captures idempotently, the amount-mismatch refusal, the
-  session closing with a correct receipt, and the sweeper
-  cancelling an aged abandoned prepay order. NOT proven: a
-  human completing the card entry on KOMOJU's hosted page
-  (needs a browser at the page; the capture-application path
-  it triggers is the same webhook/re-check code proven here),
-  and real webhook DELIVERY from KOMOJU (the dev box has no
-  public inbound URL; delivery mechanics are KOMOJU's side,
-  and the receiver + signature path are proven locally).
-- **Session 6 - hardening + in-store deploy**: printer-offline
-  drills, backup of the shop PC, LAN deploy guide, real-hardware
-  test.
+| Surface | Entry | Language |
+|---|---|---|
+| Dine-in ordering | `/t/{token}` (table QR) | Japanese default, English toggle |
+| Takeout ordering | `/takeout` | Japanese default, English toggle |
+| Shop information | `/`, `/info/{slug}` | Japanese default, English toggle |
+| Staff admin | `/admin` | English or Japanese, per account |
+| Kitchen display | `/admin/kitchen` | English or Japanese, per account |
+| Printer polling | `/cloudprnt` | — |
 
-## Open decisions (Basnet's calls)
+### 2.4 The core loop
 
-1. Config trim: DONE in Session 1 (see the session entry
-   above). The KOMOJU fields were removed with the rest; they
-   return as typed fields in Session 5 when the KOMOJU
-   machinery is brought in.
+```
+ Order placed ──► Snapshot + print jobs + stock reserved   (one transaction)
+      │
+      ▼
+ Kitchen / floor work the status machine
+      │
+      ▼
+ Payment settles the bill ──► receipt printed
+      │
+      ▼
+ Day reconciled at the register close
+```
 
-Resolved 2026-11-14: printer is the Epson TM-m30III-H (native
-ESC/POS; cheaper options keep being watched - see HARDWARE.md).
-Takeout offers BOTH payment systems (pay at
-pickup and KOMOJU prepay); dine-in bills are paid at the table by
-phone, counter payment as fallback; staff surface in English,
-customer surface in Japanese.
+### 2.5 Deployment constraint
+
+The server runs on a PC in the shop's LAN and listens on
+port 3200. This is a hard requirement: kitchen printers
+are reachable only inside the LAN, and phones cannot print.
+A CloudPRNT printer may poll the server over HTTPS, but
+the server always stays the shop's own.
+
+---
+
+## 3. Core principles
+
+These invariants apply to every feature. A design that
+breaks one of them is rejected.
+
+### 3.1 Money
+
+| ID | Rule |
+|---|---|
+| M1 | All money is **integer yen** (`BIGINT` / `i64`) from end to end. There are no floats and no decimal yen. |
+| M2 | Every price is **tax-inclusive** (税込). Tax is extracted once per tax class per bill, cart or day, rounding down (floor). Rounding per line is forbidden. |
+| M3 | Order lines are **snapshots**: name, unit price, options, tax rate, tax kind, discount and printer target are copied at placement. Later menu edits never change a placed order. |
+| M4 | Every movement of money or stock has an **append-only** record. A mistake is corrected with an opposite entry, never by an edit or a delete. |
+| M5 | **Reports reconcile.** For any branch and business date, the issued receipts, the Day report and the register closing show the same totals and the same tax per rate. |
+| M6 | Once a bill is requested, its **total is frozen**. Only an explicit staff action (unlock, discount, void, refund) can change it. |
+| M7 | **All payments are taken in the shop by staff** (cash or an external card/QR terminal) and recorded in TIMuRu. Guests never pay through TIMuRu, and no card or wallet data ever reaches the server. |
+
+### 3.2 Orders and printing
+
+| ID | Rule |
+|---|---|
+| O1 | Placing an order is **one transaction**. It locks the session (dine-in) or takes an advisory lock (takeout), re-checks availability, decrements stock, writes the snapshot lines and one print job per printer, and clears the cart. If any part fails, the whole order fails. |
+| O2 | Printing is **data, not a side effect**. A request never prints directly, and a printer outage never blocks ordering. |
+| O3 | A reprint is a new job stamped 【再印刷】. A cancellation after printing queues a キャンセル ticket. |
+| O4 | Every status change goes through the **single status machine** (§6.2) and writes a status event in the same transaction. |
+
+### 3.3 Access and identity
+
+| ID | Rule |
+|---|---|
+| A1 | Guests never need an account. |
+| A2 | Table links carry a random token and **only its SHA-256 hash is stored**. The raw link is shown once. These links must never be made guessable. |
+| A3 | Staff permissions **deny by default** and are checked on the server on **every request**. A revocation takes effect on the next request. A role is a preset that fills the permissions; it is never a second check. |
+| A4 | The working branch is resolved on the server. A branch id sent by the client is never trusted. Money rows take their branch from the row that owns them, inside SQL. |
+| A5 | Every staff change is written to the append-only audit log. |
+| A6 | Every form is protected by CSRF and double-submit guards. Every submit button disables itself while its request is in flight. |
+
+### 3.4 Language and content
+
+| ID | Rule |
+|---|---|
+| L1 | Every user-facing string is in both English and Japanese, held in the text catalogues. Hard-coded UI text is a defect. |
+| L2 | Printed customer documents (receipts, refund slips) are in Japanese. Kitchen tickets show menu names exactly as registered. |
+| L3 | Copy, code comments and file names must not name outside products or reference sources. |
+
+---
+
+## 4. Daily operating workflow
+
+### 4.1 Business date
+
+Each branch sets a **business-day start** (for example
+04:00) on its shop profile. Every "today" in the product
+means the business date:
+
+- KDS
+- dashboard and reports
+- pickup numbers
+- cash and closing
+
+> An order placed at 01:30, with a 04:00 cutoff, belongs to
+> the previous business date.
+
+### 4.2 The day at a glance
+
+| Phase | Who | Steps |
+|---|---|---|
+| **Open** | Manager | 1. Sign in. 2. Set the opening float (Register › Cash). 3. Check the printers panel for failed jobs. 4. Mark sold-out items and check stock. |
+| **Service** | Everyone | Guests order (§5). The kitchen and floor work orders (§7.3–7.5). Cashiers take counter orders, bills and payments (§7.6–7.7). Cash in and out is recorded with a reason. |
+| **Close** | Manager | 1. Settle open bills. 2. Run an X-check (repeatable). 3. Count the drawer. 4. Run the Z-close (once). 5. Print the closing report. |
+
+### 4.3 Closing in detail
+
+1. **Open sessions.** The closing screen lists every
+   unsettled table session with its balance. The Z-close
+   needs explicit confirmation while any are open.
+2. **X-check (repeatable).** The screen calculates the
+   expected drawer:
+
+   ```
+   expected = float + cash sales + cash in − cash out − cash refunds
+   ```
+
+   Staff enter the counted amount, either as a total or by
+   denomination. The difference is recorded.
+3. **Z-close (once per branch and business date).** It
+   freezes the day's figures and prints the closing report.
+   From then on, the date refuses every payment, refund and
+   cash movement.
+4. **Rollover.** Unresolved staff calls and abandoned carts
+   expire at the change of business date.
+
+---
+
+## 5. Customer ordering
+
+### 5.1 Common behaviour
+
+**Menu.**
+- Categories, with at most two levels.
+- Photos and highlight badges (人気 / おすすめ).
+- Tax-inclusive prices.
+- Option groups.
+
+**Options.**
+
+| Property | Values |
+|---|---|
+| Selection | `single` or `multi`, with optional minimum and maximum picks |
+| Requirement | Required or optional, set per item |
+| Price delta | Positive or negative; a line's unit price never falls below ¥0 |
+
+**Availability**, evaluated in one place, in this order:
+
+| Order | State | Guest sees |
+|---|---|---|
+| 1 | Inactive (item, category or parent) | Item hidden |
+| 2 | Sold out (manual flag, or tracked stock = 0) | Greyed, "Sold out" |
+| 3 | Outside its window (dates, weekdays, hours; JST; overnight allowed) | Schedule badge; cannot be ordered |
+| 4 | Orderable | Normal |
+
+> Guests never see stock counts. Adding to the cart
+> re-checks availability and stock, and placement checks
+> them again inside the transaction. If any line fails,
+> the whole order is refused with a message naming the
+> item.
+
+**Other features.**
+- Line notes for allergies. They are highlighted on the
+  ticket.
+- JA/EN toggle. The choice is kept per phone and shared by
+  dine-in and takeout. English names show where they are
+  registered.
+- History and reorder. Reorder skips deleted items and
+  custom register lines, and re-checks every line.
+
+### 5.2 Dine-in
+
+| Step | Guest action | System behaviour |
+|---|---|---|
+| 1 | Scan the table QR | The token hash finds the table and the phone joins its single live session (or opens one). Inactive tables and branches refuse. |
+| 2 | Build the order | Every phone at the table edits one **shared cart**. |
+| 3 | Place the order | The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. |
+| 4 | Follow status | Placed (注文済) → Cooking (調理中) → Served (提供済) |
+| 5 | Call staff | A staff call appears on the service view and the board until a staff member resolves it. |
+| 6 | Request the bill | The session freezes (M6). New orders are refused from phones **and** the register. The itemised bill shows tax per rate. |
+| 7 | Pay | **At the register.** The guest taps "Pay at register"; the intent and the balance at that moment are shown to staff. Staff take the payment (§7.7). |
+| 8 | Session closes | When recorded payments equal the frozen total, the session closes, the receipt queues, and a drawer kick queues if cash was paid. |
+
+**Split payment.** Staff may record several payments
+against one bill (for example part cash, part card, or one
+payment per guest). The bill shows the remaining balance
+after each one, and no payment may exceed it.
+
+### 5.3 Takeout
+
+| Step | Behaviour |
+|---|---|
+| 1 | The guest opens the **branch's** takeout page (DV-5), builds a cart, and gives a name and phone number (stored as digits only). |
+| 2 | **Pay at pickup.** The order is placed and prints at once. Staff take the payment at hand-over (§7.5). There is no online prepayment. |
+| 3 | **Pickup number** `T-001`, `T-002`, … per branch per business date, assigned inside the placement transaction. |
+| 4 | **Status page**, opened with the pickup number and the phone number: Preparing → Ready (受取可) → Picked up (受取済). A wrong phone number is refused. |
+
+### 5.4 Consumption tax
+
+The tax rate follows **where the food is consumed**, not a
+fixed number on the item.
+
+| Item tax class | Eaten in | Taken out |
+|---|---|---|
+| Standard (alcohol, non-food) | 10% | 10% |
+| Reduced-eligible (food, non-alcoholic drink) | **10%** | **8%** |
+
+- An item registers its **tax class**, not a bare rate.
+- The effective rate is set when the order is placed and
+  saved on the order line:
+
+| Order source | Effective rate is set by |
+|---|---|
+| Dine-in phone order | Always eat-in |
+| Takeout order | Always takeout |
+| Register line | The cashier's eat-in / takeout choice for that line |
+
+- **The tax-inclusive menu price is the same for eat-in
+  and takeout** (decided 2026-12-05). Only the tax
+  contained in it changes: ¥1,100 eaten in contains ¥100
+  tax; taken out, ¥81.
+
+> ⚠ The current build differs. See **DV-2**.
+
+---
+
+## 6. Order lifecycle and state machines
+
+### 6.1 Table session
+
+```
+            scan QR / staff opens          request bill (guest or staff)
+ (none) ─────────────────────────► open ───────────────────────────► bill_requested
+                                    ▲                                       │
+                                    └──────────── staff unlock ─────────────┤
+                                                                            │ payments = frozen total
+                                                                            ▼
+                                                                         closed
+```
+
+| Rule | Detail |
+|---|---|
+| Freeze | In `bill_requested`, no cart changes or placements are accepted from any source. |
+| Unlock | Needs `register_admin`. Allowed only while no payment exists. Clears the frozen total. |
+| Bill discount | Allowed only while no payment exists. Re-freezes the total. |
+| Void | Stamps the session voided, voids its orders, and refunds its payments (§8.5). |
+
+### 6.2 Order status machine
+
+```
+ dine-in   placed ──► cooking ──► served
+ takeout   placed ──► cooking ──► ready ──► picked_up
+ any       ──cancel──► cancelled          ──void──► voided
+```
+
+| Transition | Area | Permission |
+|---|---|---|
+| placed → cooking | Kitchen | `kitchen` or `orders` |
+| takeout cooking → ready | Kitchen | `kitchen` or `orders` |
+| dine-in cooking → served | Service | `service` or `orders` |
+| takeout ready → picked_up (with payment if due) | Service | `service` or `orders` |
+| Cancel from placed / cooking (reason required) | Board, KDS | `orders`, `kitchen` or `service` |
+| Remove a served / ready order from an unpaid bill (comp) | Billing | **`register_admin`** (DV-3) |
+| Cancel an order that has a recorded payment | — | **Refused**: use a refund or void |
+| Void the whole bill | Billing | `register_admin` |
+
+**Status vocabulary.** There are two fixed sets: one for
+staff screens and one for customer pages. Each status has
+exactly one word per audience and language, used on every
+page of that audience (DV-7; decided 2026-12-05).
+
+| Status | Staff EN | Staff JA | Customer EN | Customer JA |
+|---|---|---|---|---|
+| `placed` | Placed | 注文済 | Received | 注文受付 |
+| `cooking` | Cooking | 調理中 | Cooking | 調理中 |
+| `ready` | Ready | 受取可 | Ready for pickup | できあがりました |
+| `served` | Served | 提供済 | Served | 提供済み |
+| `picked_up` | Picked up | 受取済 | Picked up | 受取済み |
+| `cancelled` | Cancelled | 取消 | Cancelled | キャンセル |
+| `voided` | Voided | 無効 | Cancelled | キャンセル |
+
+`awaiting_payment` belonged to online prepayment. New
+orders never enter it. Existing historical rows keep
+displaying as 支払待ち / Awaiting payment.
+
+**Priority.** Staff can flag an order `urgent`. The flag is
+audited. The KDS and the service view sort urgent orders
+first, then oldest first.
+
+### 6.3 Stock (tracked items only)
+
+| Event | Stock effect |
+|---|---|
+| Placement | Decrement inside the transaction, refused if short. Stock never goes negative. |
+| Cancel / void from placed or cooking | Restore, once per order |
+| Cancel / void after served or ready | No restore (the food was made) |
+| Item return (refund) | Never restore |
+| Manual adjust / waste | Reason required; written to the stock ledger |
+
+Items with no tracked count (NULL) are never blocked by
+stock and never decremented. Items under their low-stock
+threshold are highlighted in the item list and on the
+dashboard.
+
+---
+
+## 7. Staff and admin flows
+
+### 7.1 Sign-in, permissions and roles
+
+**Sign-in.** `/admin` shows the login form when signed out
+and Home when signed in. Each request passes these checks
+in order:
+
+1. IP allowlist
+2. Session
+3. CSRF
+4. Permission
+
+**Permission keys.**
+
+| Key | Grants |
+|---|---|
+| `order_update` | Counter entry, item and bill discounts |
+| `billing` | Billing floor, bill detail, start bill, record payment, receipts |
+| `orders` | Orders board and its working actions |
+| `kitchen` | Kitchen display |
+| `service` | Service view |
+| `menu` | Categories, items, options, stock, CSV |
+| `tables` | Tables and QR sheet |
+| `content` | Shop profile, notices, pages |
+| `reports` | Dashboard figures, reports, audit |
+| `register_admin` | Cash, closing, unlock, void, refund, comp |
+| `settings` | Staff accounts, branches, printers |
+
+**Roles.** A role is a preset bundle of keys.
+
+| Role | Keys | Branch access |
+|---|---|---|
+| Super Administrator | All | All branches |
+| Restaurant Owner | All | All branches |
+| Administrator | All except `settings` | Home + assigned branches (DV-4) |
+| Branch Manager | All except `settings` | Home branch only |
+| Cashier | `order_update`, `billing` | Home branch (DV-4) |
+| Kitchen Staff | `kitchen` | Home branch (DV-4) |
+| Service Staff | `service`, `orders` | Home branch (DV-4) |
+| Custom | Chosen by hand | Home branch (DV-4) |
+
+**Guards.**
+- The system refuses any change that would leave no active
+  account, or no active `settings` holder.
+- No one can deactivate their own account.
+- Role changes are audited.
+- Every staff member can change their own password and
+  choose EN or JA.
+
+**Navigation.**
+
+| Screen width | Layout |
+|---|---|
+| Up to 1180px | No sidebar; the **Home tiles** are the navigation |
+| Desktop | A dark sidebar |
+
+Staff see only the links their permissions allow. Hiding
+a link is never the security check: the server refuses the
+request anyway.
+
+### 7.2 Screen map
+
+| Screen | Path | Key |
+|---|---|---|
+| Home / dashboard | `/admin`, `/admin/dashboard` | any / `reports` |
+| Orders board | `/admin/orders` | `orders`, `kitchen`, `service` |
+| Kitchen display | `/admin/kitchen` | `kitchen` |
+| Service view | `/admin/service` | `service` |
+| Counter entry | `/admin/counter-entry` | `order_update` |
+| Billing | `/admin/billing` | `billing` |
+| Register cash / closing | `/admin/register/*` | `register_admin` |
+| Menu (categories, items, options, bulk, CSV) | `/admin/categories`, `/admin/items`, `/admin/options` | `menu` |
+| Tables and QR | `/admin/tables` | `tables` |
+| Content | `/admin/content/*` | `content` |
+| Reports | `/admin/reports/*` | `reports` |
+| Audit | `/admin/audit` | `reports` |
+| Staff accounts | `/admin/staff` | `settings` |
+| Branches | `/admin/branches` | `settings` |
+| Printers | `/admin/printers` | `settings` |
+
+### 7.3 Orders board
+
+- **Scope:** today's orders for the working branch.
+- **Filters:**
+  - status
+  - kind
+  - table/session (search box)
+  - free search: pickup number, end of phone number, or
+    order id
+- **Tab counts:** cover the whole filtered set, not only
+  the visible page (DV-8).
+- **Row actions:**
+  - advance
+  - cancel (reason required)
+  - urgent flag
+  - reprint
+  - resolve staff call
+  - void and refund (shown to `register_admin` only)
+- **Printing problems:** shows unresolved failed jobs from
+  any day, today's first. A job leaves the list after a
+  successful reprint, or when staff dismiss it with a
+  reason (DV-9).
+
+### 7.4 Kitchen display (KDS)
+
+| Aspect | Behaviour |
+|---|---|
+| Layout | Full screen, three columns: **Placed / Cooking / Ready**, refreshed every 10 s |
+| Content | Kitchen lines only. Orders with only counter lines never appear. |
+| Age | Normal under 5 min, amber at 5 min, red at 10 min |
+| Sort | Urgent first, then oldest first |
+| Actions | Start cooking · Mark ready (takeout) · Urgent · Reject (placed/cooking, reason required) |
+
+### 7.5 Service view
+
+| Section | Content and action |
+|---|---|
+| Ready for pickup | Takeout orders that are ready. Hand over, taking payment if due. |
+| To serve | Dine-in orders cooking. Mark served. |
+| Just served | The last 10 dine-in orders served today, with prep time |
+| Open calls | Staff calls. Resolve. |
+
+### 7.6 Counter entry (register)
+
+The register uses **the same ordering pipeline as the
+phone**; there is no separate one.
+
+| Mode | Behaviour |
+|---|---|
+| Dine-in | Pick a table. Lines go into the table's shared cart and live session. A frozen bill refuses new lines. |
+| Takeout | A draft receipt. It can be **held** and **recalled** by any cashier. Hold refuses an empty draft (DV-10). Placing it records the name and phone, and the cashier chooses per order: **Pay at pickup** (placed unpaid; paid at hand-over) or **Pay now** (cash or card taken at the register; the payment is recorded in the same transaction as the placement, the receipt prints, and the drawer opens for cash) (DV-19). |
+
+**Line tools.**
+- Quantity
+- Delete selected lines
+- Line discount (yen or %)
+- Eat-in / takeout per line (§5.4)
+- **Custom items**: name, tax-inclusive price and tax
+  class. Custom lines never merge and cannot be reordered.
+
+**Tendered amount.** The ¥1,000, ¥5,000 and ¥10,000 quick
+keys **add** to the amount tendered. "Exact" sets the
+amount due. "Clear" resets it (DV-11).
+
+**Audit.** Counter orders store the staff member who
+entered them and show a "Staff entry" label.
+
+### 7.7 Billing
+
+**Floor.**
+- One tile per table, in a floor order that staff arrange
+  with a long press. The order is shared by every device.
+- Tables sort naturally: Table-2 comes before Table-10
+  (DV-12).
+- Tables only. A takeout order is paid at hand-over on
+  the service view or the board (§7.3, §7.5), and voided
+  or refunded from the board.
+
+**Tile states.**
+
+| State | Meaning |
+|---|---|
+| Open | Ordering in progress |
+| Bill requested | The guest asked for the bill |
+| Bill started | Staff froze the bill (DV-13) |
+| Paying at register | The guest chose counter payment |
+| Balance | Amount still to pay |
+
+**Bill detail.** Shows:
+- the lines
+- item discounts
+- the bill discount
+- tax per rate
+- payments already recorded
+- the remaining balance
+
+**Actions.**
+
+| Action | Permission | Rule |
+|---|---|---|
+| Start bill | `billing` | Same freeze as a guest request, labelled as started by staff |
+| Bill discount | `order_update` | Yen or %, with an optional label; only before any payment exists |
+| Record payment | `billing` | Cash (tendered and change) or external card (record only); repeat until covered |
+| Receipt view / reprint | `billing` | — |
+| Unlock, void, return, comp | `register_admin` | Reason required; see §8.5 |
+
+When payments cover the bill exactly, the session closes
+and the receipt prints, plus a drawer kick if cash was
+paid.
+
+### 7.8 Register cash and closing
+
+| Screen | Functions |
+|---|---|
+| Cash | Set float · Cash in / out (reason required) · Open drawer (audited) · Live expected drawer |
+| Closing | Sales by payment method · Tax per rate (after discounts, net of refunds) · Order counts (dine-in / takeout / counter) · Open sessions · X-check · Z-close · Print |
+
+A Z-closed date is read-only.
+
+### 7.9 Menu management
+
+| Area | Functions |
+|---|---|
+| Categories | Create, edit, bulk save (order, active, colour), CSV export. A subcategory's parent must be a top-level category. **Delete** moves the items to the branch's "Uncategorised" category (which cannot be deleted) and lifts subcategories to top level. |
+| Items | Search by name, code or barcode; filter by category; paginated. Create, quick register, edit, image upload and remove, sold-out toggle, stock adjust, availability window, option attachments. Items are deactivated, never deleted. |
+| Options | Global registry: groups (single or multi, minimum and maximum picks) and values (JA/EN, signed price delta, active) |
+| Bulk / CSV | Bulk edit. CSV import runs upload → validate → preview → confirm; a batch applies at most once, to the branch it was uploaded in. CSV export. |
+
+Every long selection list has a search box.
+
+### 7.10 Tables and QR
+
+| Function | Rule |
+|---|---|
+| Create | The QR link is shown once |
+| Rename | — |
+| Regenerate token | The old QR stops working immediately; the new link is shown once |
+| Activate / deactivate | Inactive tables refuse new sessions |
+| Delete | **Not offered**: tables are never deleted |
+| QR sheet | Table label, plus the branch name when there is more than one branch |
+
+### 7.11 Content
+
+- **Shop profile, per branch:** name, phone, address,
+  hours, invoice registration number (T + 13 digits) and
+  business-day start.
+- **Notices** and **information pages** (JA/EN, publish
+  flag). They are shared by all branches.
+
+### 7.12 Dashboard and reports
+
+| Screen | Content |
+|---|---|
+| Dashboard | Today's sales and order counts, status counts, open sessions, failed print jobs, open calls, low stock, recent audit entries |
+| Reports | Day, items, categories, date range. Every figure is after discounts and net of refunds, and must match receipts and the closing (M5, DV-1). |
+| Audit | Paged log and CSV export |
+
+### 7.13 Settings
+
+| Area | Functions |
+|---|---|
+| Staff accounts | Paginated list (DV-14). Create and edit: role or custom keys, home branch, allowed branches, language. Activate, deactivate, active sessions, revoke. |
+| Branches | Create, edit, activate, deactivate. At least one branch must stay active. A new branch gets its own "Uncategorised" category, shop profile and printer settings. |
+| Printers | Per station (kitchen, counter): channel (TCP or CloudPRNT), host and port or MAC, format. Values saved here override `config.toml`; empty fields fall back to it. A change applies to the next job, with no restart. The CloudPRNT credential is write-only. |
+
+---
+
+## 8. Money and tax rules
+
+### 8.1 Bill calculation
+
+```
+line gross      = max(0, unit price + Σ option deltas) × quantity
+line net        = line gross − item discount
+group subtotal  S_r = Σ line net at rate r
+bill discount   D   → distributed into D_r (§8.3)
+taxable base    B_r = S_r − D_r
+tax             T_r = floor(B_r × r ÷ (100 + r))
+bill total          = Σ B_r
+```
+
+### 8.2 Item discount
+
+- Yen or percent, set at entry.
+- Stored both as entered and as the resolved yen amount.
+- Never more than the line's gross.
+
+### 8.3 Bill discount
+
+| Kind | Distribution across tax rates |
+|---|---|
+| Percent | Each rate group is rounded down on its own: `D_r = floor(S_r × p ÷ 100)`, with p at most 100 |
+| Fixed yen | Capped at the bill subtotal and apportioned by **largest remainder**. Leftover yen go to the largest fractions; on a tie, the higher rate wins. |
+
+> **Persistence.** When a bill freezes, each order's share
+> of the bill discount (per rate) **must** be saved,
+> using the same largest-remainder rule. Reports, closing
+> and tax totals read these saved shares (DV-1).
+
+### 8.4 Payments
+
+| Method | Rule |
+|---|---|
+| Cash | Tendered ≥ amount due; change = tendered − due |
+| External card / QR terminal | Recorded only. No card or wallet data ever reaches the server. |
+
+A bill closes when **recorded payments − refunds = frozen
+total**. A payment can never exceed the remaining balance.
+
+### 8.5 Refunds, voids and comps
+
+All require `register_admin` and a reason.
+
+| Action | Rule |
+|---|---|
+| **Return** | Returning q of a line's Q units refunds `floor(line amount × q ÷ Q)`. Returning all the remaining units refunds the exact remainder. The refund is taken from one chosen payment, up to what remains refundable on it. Stock is never restored. |
+| **Void** | Every refundable payment is refunded in full. The bill and its orders become `voided`; stock follows §6.3. |
+| **Comp** | Removes a served or ready order from an **unpaid** bill (DV-3). |
+| **Card refund** | The money goes back on the external terminal; TIMuRu records the refund row (record-only). |
+
+- A refund slip prints at the counter.
+- A cash refund counts against the drawer on its own
+  business date.
+- A Z-closed date accepts no refunds.
+
+### 8.6 Receipt contents (Japanese)
+
+| Section | Content |
+|---|---|
+| Header | Branch shop name, address, phone, invoice registration number |
+| Body | Date, lines, with ※ marking 8% lines and a footnote (※は軽減税率対象です) |
+| Totals | Discounts, total, and per rate the taxable amount and the tax it contains (内消費税) |
+| Payment | Payment methods, amount tendered, change |
+
+---
+
+## 9. Printing
+
+| Aspect | Behaviour |
+|---|---|
+| Stations | `kitchen` and `counter`. Each line's station is copied from its item at placement. One printer may serve both. |
+| Channels | **TCP**: the server pushes ESC/POS (Shift_JIS, cut, drawer kick) to port 9100. **CloudPRNT**: the printer polls the server and takes only its own branch's jobs. |
+| Worker | One job at a time per station. Connect timeout 5 s, write timeout 10 s. Retries after 10, 20, 40, 80 and 120 s. A job fails after 8 attempts and is shown to staff. |
+| Kitchen ticket | Table label (large) or テイクアウト + pickup number + name; time; order id; lines; options; highlighted notes; 【再印刷】 / キャンセル marks |
+| Other jobs | Receipt, refund slip, drawer kick, closing report |
+
+---
+
+## 10. Payment model
+
+TIMuRu has **no online payment provider**. Every payment
+is taken in the shop by staff and recorded in TIMuRu.
+
+| Order type | When it is paid | Where it is recorded |
+|---|---|---|
+| Dine-in | After the bill is requested or started | Billing (§7.7) |
+| Takeout (phone) | At hand-over | Service view or orders board, on the move to picked up (§7.5) |
+| Takeout (counter) | At hand-over, or at the register when the order is placed ("Pay now") | Hand-over as above; or counter entry (§7.6) |
+
+| Method | How |
+|---|---|
+| Cash | Staff enter the amount tendered; change is shown and the drawer opens |
+| Card, e-money, QR | Taken on a separate payment terminal; staff record the method and amount in TIMuRu |
+
+**History.** Online payment (KOMOJU) was removed on
+2026-12-05. Payments, refunds and alerts recorded before
+then stay readable in reports, bill history and the audit
+log. No new online payments, webhook events or payment
+alerts are created. Removing the code is tracked as DV-18.
+
+---
+
+## 11. Branches
+
+| Topic | Rule |
+|---|---|
+| Ownership | Every master and transactional row belongs to a branch. Dine-in rows take their branch from table → session → order → payment. |
+| Working branch | The branch selected in the session, if active and allowed for the staff member; otherwise their home branch; otherwise the default branch |
+| Per branch | Menu, tables, printers, shop profile, pickup numbers, business-day start, cash, closing, reports, takeout page |
+| Shared | Notices, information pages, option registry, audit log |
+| Isolation | A request for another branch's record returns 404. |
+
+---
+
+## 12. Security
+
+| Area | Controls |
+|---|---|
+| Staff | IP allowlist · Argon2 password hashes · login throttle (5 failures per 15 min per email and IP) · cookies limited to `/admin` · CSRF · permission check on every request · session revoke |
+| Guests | Phone session cookie · CSRF · table links stored as hashes only · takeout status needs the phone number |
+| Secrets | From the environment only. The CloudPRNT credential is never displayed or logged. |
+| Uploads | Images only; resized copies are generated |
+
+---
+
+## 13. Data model reference
+
+| Entity | Table(s) | Key fields and rules |
+|---|---|---|
+| Branch | `branches` | Branch 1 "Main" is created at setup. One shop profile and one printer settings row per branch. |
+| Category | `menu_categories` | JA/EN name, short name, code, colour, parent (max 2 levels), availability window, active, system flag |
+| Item | `menu_items` | Tax-incl. price, tax class, printer station, sold out, highlight, image, JA/EN, window, code, barcode, cost price (staff only, never used in money calculations), stock and low-stock threshold (empty = not tracked) |
+| Options | `option_groups`, `option_values`, `item_option_attachments` | Global registry; per-item order and required flag |
+| Table / session | `dining_tables`, `table_sessions` | Floor order; session states as in §6.1 |
+| Cart | `cart_lines` | Owned by exactly one of: table session, takeout phone, register draft |
+| Register draft | `register_drafts` | Held takeout receipts |
+| Order | `orders`, `order_items`, `order_item_options` | Kind dine-in / takeout; lines are snapshots, totals net of item discounts |
+| Status history | `order_status_events` | Append-only, with the acting staff member |
+| Print job | `print_jobs` | Kinds: kitchen, receipt, reprint, refund, drawer, report. States: pending, claimed, printed, failed |
+| Payment | `payments` | New payments: cash or external card, recorded as captured. KOMOJU rows and the pending / failed / cancelled states exist only in history (§10) |
+| Payment alert | `payment_alerts` | Historical only; no new alerts are created |
+| Refund | `refunds`, `refund_items` | Void or return; append-only; dated to the business date |
+| Cash | `cash_movements` | Float (latest wins), in, out |
+| Closing | `register_closings` | Check (repeatable) or close (one per branch and date) |
+| Stock ledger | `stock_movements` | Sale, adjust, waste, restore |
+| Staff | `staff`, `staff_audit_logs` | Permissions, role, home branch, language |
+| Content | `notices`, `content_pages` | JA/EN, publish flag |
+
+---
+
+## 14. Acceptance criteria
+
+A feature is **done** only when all of the following hold.
+
+| # | Criterion |
+|---|---|
+| 1 | Expected results are written in the workbook before the build and recorded after it. |
+| 2 | `scripts/check.sh` passes: template lint, fmt, clippy, tests, docs. |
+| 3 | The live suite for the area passes (table below). |
+| 4 | UI is checked in a real browser at 390, 768 and 1440px, in English and Japanese. |
+| 5 | Money changes include a reconciliation proof. Receipts, Day report and closing must agree for a test day that includes item and bill discounts, a split cash + card payment, a return, a void and a comp. |
+| 6 | Every deviation fix adds a test to its area's suite. |
+
+| Area | Suite | Checks |
+|---|---|---|
+| Dine-in | `test_dine_in.sh` | 57 |
+| Takeout | `test_takeout.sh` | 37 |
+| Billing | `test_billing.sh` | 42 |
+| Kitchen | `test_kitchen.sh` | 22 |
+| Register | `test_register.sh` | 23 |
+| Dashboard | `test_dashboard.sh` | 52 |
+| Permissions | `test_rbac.sh` | 136 |
+| Tampering | `test_tamper.sh` | 101 |
+| Branches | `test_branches.sh` | 37 |
+| Languages | `test_i18n.sh` | 11 |
+| Visual | `test_reskin.sh` | 45 |
+| Stock | `test_stock.sh` | 31 |
+| Menu | `test_menu.sh` | 34 of 37 (3 known failures) |
+
+---
+
+## 15. Known deviations
+
+These are places where the current build does not match
+this specification. The correct behaviour is already
+written in the sections referenced.
+
+> **Approved 2026-12-05.** The owner approved every rule in
+> this specification (§17). Items marked 💴 change money,
+> tax or permission behaviour: each fix is still presented
+> for review before commit, with the reconciliation proof
+> in §14.
+
+### 15.1 High priority
+
+| ID | Area | Specification | Current build |
+|---|---|---|---|
+| DV-1 💴 | Reports | Bill discounts on table bills are saved per order and appear in reports, closing and tax (§8.3) | They are missing. Example: a ¥1,190 bill with 10% off collected ¥1,071, but the report shows ¥1,190 and tax ¥88, while the receipt says ¥79 |
+| DV-2 💴 | Tax | Items have a tax class; dine-in is always 10% (§5.4) | Items store a fixed 8 or 10, so food eaten in can be taxed at 8%. Register dine-in lines can print "Takeout". |
+| DV-3 💴 | Orders | Removing a served or ready order from a bill needs `register_admin` (§6.2) | Any board user can cancel served and ready orders |
+| DV-18 💴 | Payments | No online payment (§10). Dine-in is paid at the register, takeout at pickup | KOMOJU is still built in: pay-by-phone, takeout prepay, the `awaiting_payment` flow and 30-minute sweeper, the webhook at `/webhooks/komoju`, payment alerts, and KOMOJU settings. Removing the code (and its tests) is a separate change, reviewed before commit. Past records stay readable. |
+
+### 15.2 Medium priority
+
+| ID | Area | Specification | Current build |
+|---|---|---|---|
+| DV-4 💴 | Permissions | Only Owner and Super Administrator switch freely between branches (§7.1) | Every role except Branch Manager can switch to any branch. Administrator and Branch Manager are identical. |
+| DV-5 | Takeout | Each branch has its own takeout page (§5.3) | Takeout always uses the default branch |
+| DV-6 | Day end | The Z-close lists open sessions and asks for confirmation; calls expire at the change of business date (§4.3) | Sessions stay open for 35+ hours; old calls never expire |
+| DV-16 | Language | No hard-coded text (L1) | Some English remains in Japanese mode (buttons, messages, status codes) |
+
+### 15.3 Low priority
+
+| ID | Area | Specification | Current build |
+|---|---|---|---|
+| DV-7 | Wording | Two fixed status sets, staff and customer (§6.2) | Staff screens mix "Pending / Preparing" (board, dashboard) with "Placed / Cooking" (KDS); customer pages show "—" for a voided order |
+| DV-8 | Board | Tab counts cover all results | Counts cover only the current page |
+| DV-9 | Printing | Failed jobs are resolved by reprint or dismissal | The panel lists every old failure with no way to clear it |
+| DV-10 | Register | Hold refuses an empty draft | Empty held receipts pile up |
+| DV-11 | Register | Quick-cash keys add to the tendered amount | They replace it |
+| DV-12 | Billing | Natural table order | Table-10 sorts before Table-2 |
+| DV-13 | Billing | "Bill started" for staff-started bills | Shows "Bill requested" |
+| DV-14 | Staff | Paginated staff list | No pagination |
+| DV-19 💴 | Register | Counter takeout offers Pay now or Pay at pickup per order (§7.6) | Always placed unpaid; the button wrongly says "Proceed to payment" |
+| DV-17 | Source hygiene | No outside product names (L3) | Found in about 25 code files; migrations cannot be edited |
+
+**Also tracked (not a spec gap).** A dependency security
+audit flags the `cookie` and `url` crates. They need a
+separate upgrade.
+
+---
+
+## 16. Out of scope
+
+| Item | Status |
+|---|---|
+| Delivery | Out of scope |
+| Customer accounts, loyalty, email campaigns | Out of scope |
+| Native app | Out of scope; the browser is the app |
+| Ingredient / recipe stock | Future, needs approval (only item counts today) |
+| Fixed-price size variants | Future; sizes are option values with a price delta |
+| Cloud-hosted server | Out of scope (printers are on the shop LAN) |
+| Online payment (pay by phone, takeout prepay) | Removed 2026-12-05. All payments are taken in the shop (§10) |
+
+---
+
+## 17. Decision log
+
+| Date | Decision | Status |
+|---|---|---|
+| 2026-12-05 | Counter takeout: the cashier chooses Pay now or Pay at pickup per order (DV-19) | Approved by owner |
+| 2026-12-05 | Status wording: two fixed sets, staff and customer (§6.2) | Approved by owner |
+| 2026-12-05 | Workbook questions answered: same tax-inclusive price for eat-in and takeout (WQ-1); 8% items → reduced, 10% → standard (WQ-2); Z-closed days not recalculated (WQ-3); takeout link `/takeout/b/{code}` (WQ-4); open bills with orders never auto-closed (WQ-5) | Approved by owner |
+| 2026-12-05 | **KOMOJU dropped.** No online payment: dine-in pays at the register, takeout pays at pickup. Code removal tracked as DV-18; DV-15 (KOMOJU refunds) withdrawn | Approved by owner |
+| 2026-12-05 | Specification rewritten as the normative source of truth. All rules approved, including DV-1 (bill discounts in reports), DV-2 (tax class; dine-in always 10%), DV-3 (comps need `register_admin`), DV-4 (branch access by role), quick-cash keys add (DV-11) and day-end expiry (DV-6) | Approved by owner |
+| 2026-12-03 | Product and category registration fields; system "Uncategorised" category; category delete moves items | Built |
+| 2026-12-02 | Register: per-line eat-in / takeout, custom items | Built |
+| 2026-11 | Branches; 11-key permissions with roles; staff language EN/JA; subcategories; option rules; availability windows; CSV import; item stock; KDS, service view, status history, priority | Built |
+| 2026-11 | Held drafts; item and bill discounts; refunds and voids; cash ledger; X-check / Z-close; business-day start | Built |
+| 2026-11-21 | Printer settings page (database overrides config, no restart needed, write-only credential) | Built |
+| 2026-11-20 | Counter order entry allowed, behind `order_update` (reverses the phone-only rule) | Built |
+| 2026-11-14 | Server in the shop LAN; takeout pay at pickup or prepay; dine-in phone payment with counter fallback (online parts superseded 2026-12-05); split payments; bill freeze; guests JA-first with EN; Epson TM-m30III-H printer; favourites removed; tax rounded down once per class | Built |
+
+Detailed build history is kept in git and in the feature
+workbooks.

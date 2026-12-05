@@ -1,0 +1,208 @@
+# Customer pages — Takeout (C-10 … C-14)
+
+Part of the [page specification](README.md). Product rules:
+spec §5.1, §5.3, §5.4.
+
+**Shared takeout chrome** (layout `customer/layouts/takeout.html`)
+
+| Part | Content |
+|---|---|
+| Header | Shop name · "Takeout" (テイクアウト) · JA/EN toggle |
+| Tabs | Menu (メニュー) · Cart (カート) · Order status (注文状況) |
+| Cart bar | Sticky at the bottom while the cart has lines, as on dine-in |
+| Footer | Shop phone, address, hours, info links |
+| Branch | The takeout branch: the default branch via `/takeout`, or the branch named by `/takeout/b/{code}` 🔵 (DV-5). It is kept in the phone session for every takeout page |
+
+The **takeout tax rate** applies to every line: reduced
+items at 8%, standard items at 10% (spec §5.4).
+
+---
+
+## C-10 Takeout menu — `/takeout` · `/takeout/b/{code}` 🔵
+
+Template `takeout_menu.html`.
+
+```
+┌──────────── 390 ────────────┐
+│ TIMuRu  Takeout   [JA|EN]   │
+│ Menu  Cart  Order status    │
+│ ┌ Your last order ────────┐ │ ← only if this phone ordered before
+│ │ Pickup No. T-014 ¥2,300 │ │
+│ │ [ Order again ]         │ │
+│ └─────────────────────────┘ │
+│ [ 🔍 Search the menu     ]  │
+│ Curries · Naan · Drinks ▸   │
+│ ── Curries ───────────────  │
+│ ┌──────┐ Butter chicken     │
+│ │ img  │ ¥1,200 ※           │ ← ※ = reduced rate (8%) when taken out
+│ └──────┘        [ + Add ]   │
+│▓ 2 items · ¥2,400 View cart ▓│
+└─────────────────────────────┘
+```
+
+| Block | Rule |
+|---|---|
+| Notices | As on dine-in |
+| Your last order | This phone's most recent takeout order today: its pickup number, total, and **Order again** |
+| Search, chips, sections, cards | Same rules as C-05 (sold out, out of window, Choose options) |
+| No "Call staff" | Takeout has no table |
+
+| Action | Result | Refusal |
+|---|---|---|
+| + Add | Adds 1 to the phone's takeout cart | Unavailable: toast naming the item |
+| Order again | Re-adds the last order's lines (re-checked) → C-12 | Skipped lines noted |
+
+**States.** Empty menu: "The menu is being prepared."
+Inactive branch code 🔵: a "Takeout is not available at
+this shop right now" page with a link to C-01.
+
+**Acceptance**
+
+| ID | Check |
+|---|---|
+| C10-A1 | `/takeout/b/{code}` shows only that branch's menu (SA-5-01) |
+| C10-A2 | `/takeout` shows the default branch (SA-5-03) |
+| C10-A3 | The takeout cart is separate from any table cart on the same phone |
+
+---
+
+## C-11 Takeout item — `/takeout/item/{id}`
+
+Template `takeout_item.html`. Same as **C-06**: the same
+fields, limits, errors and price rules. The only
+difference is that the price note uses the takeout rate.
+
+| ID | Check |
+|---|---|
+| C11-A1 | All C-06 checks pass on the takeout item page |
+
+---
+
+## C-12 Takeout cart & checkout — `/takeout/cart`
+
+Template `takeout_cart.html` + `parts/takeout_cart_lines.html`.
+
+```
+┌──────────── 390 ────────────┐
+│ Cart                        │
+│ Butter chicken              │
+│  Medium                     │
+│  Unit price ¥1,250 [–] 2 [+] ¥2,500
+│ ─────────────────────────── │
+│ 8% items ¥2,500 (tax ¥185)  │
+│ Total              ¥2,500   │
+│ ── Checkout ─────────────── │
+│ Name        [____________]  │
+│ Phone number[____________]  │
+│ Payment: at pickup          │
+│ (cash or card at the counter)│
+│ [      Place order       ]  │
+└─────────────────────────────┘
+```
+
+**Fields**
+
+| Field | Type | Rule | Error |
+|---|---|---|---|
+| Name | Text, ≤ 50 | Required, trimmed | "Please enter your name." |
+| Phone number | Tel | 10 or 11 digits after removing hyphens and spaces; stored as digits | "Please enter a valid phone number (e.g. 090-1234-5678)." |
+
+**Payment.** There is no choice: the page states that
+payment is made at pickup, by cash or card at the counter.
+The payment-method radio is removed (DV-18).
+
+**Actions**
+
+| Action | Result | Refusal |
+|---|---|---|
+| – / + | As C-07 | — |
+| Place order | Placement transaction: pickup number assigned, tickets print → C-13 | Validation errors (the typed values are kept); unavailable or out-of-stock item (the whole order is refused, naming the item); empty cart |
+
+**States.** Empty cart: "Your cart is empty." + View the
+menu. The checkout block is hidden.
+
+**Acceptance**
+
+| ID | Check |
+|---|---|
+| C12-A1 | Phone `090-1234-5678` is stored as `09012345678`; `12345` is refused |
+| C12-A2 | Double-tapping Place order creates one order and one pickup number |
+| C12-A3 | No payment-method control is rendered; a crafted `payment_method=komoju` never creates an `awaiting_payment` order (SA-18-04) |
+| C12-A4 | Tax rows show 8% for reduced items and 10% for standard items |
+
+---
+
+## C-13 Takeout done — `/takeout/done`
+
+Template `takeout_done.html`.
+
+```
+┌──────────── 390 ────────────┐
+│ Order received              │
+│ ┌─────────────────────────┐ │
+│ │   Pickup No.            │ │
+│ │      T-015              │ │ ← very large
+│ └─────────────────────────┘ │
+│ We'll call this number when │
+│ your order is ready. Please │
+│ give the number at pickup.  │
+│ Butter chicken ×2   ¥2,500  │
+│ Total               ¥2,500  │
+│ Pay at the counter on pickup│
+│ You can check progress on   │
+│ the Order status page.      │
+└─────────────────────────────┘
+```
+
+| Rule | Detail |
+|---|---|
+| Content | The order this phone just placed: pickup number, lines, total, and a pay-at-pickup reminder |
+| Reload | Shows the same order (it is kept in the phone session) |
+| No order in session | Redirect to C-10 |
+
+| ID | Check |
+|---|---|
+| C13-A1 | The pickup number matches the ticket and the board |
+| C13-A2 | The link goes to C-14 with the pickup number prefilled |
+
+---
+
+## C-14 Takeout status — `/takeout/status`
+
+Template `takeout_status.html` + `parts/status_result.html`.
+Refreshes every 30 s after a successful lookup.
+
+```
+┌──────────── 390 ────────────┐
+│ Order status                │
+│ Pickup No.  [ T-015      ]  │
+│ Phone number[ 090…       ]  │
+│ [      Check status      ]  │
+│ ─────────────────────────── │
+│ Pickup No. T-015            │
+│ Status   Ready for pickup   │
+│ Total    ¥2,500             │
+│ [ Order again ]             │
+│ Today's orders (same phone) │
+│  T-009  Picked up  ¥1,100   │
+└─────────────────────────────┘
+```
+
+**Fields.** Pickup number (text, required). Phone number
+(tel, same rule as C-12).
+
+**Status words** (customer set, spec §6.2): Received
+(注文受付) · Cooking (調理中) · Ready for pickup
+(できあがりました) · Picked up (受取済み) · Cancelled
+(キャンセル).
+
+| Action | Result | Refusal |
+|---|---|---|
+| Check status | Shows the order, and today's other orders for the phone | A wrong phone number or an unknown number gives the same message: "No order found. Please check your pickup number and phone number." Nothing reveals whether the number exists |
+| Order again | Re-adds the lines → C-12 | Skipped lines noted |
+
+| ID | Check |
+|---|---|
+| C14-A1 | The right number with the wrong phone gives the not-found message |
+| C14-A2 | Ready appears within 30 s of staff marking it ready |
+| C14-A3 | Lookups are limited to the takeout branch and the current business date (SA-5-04) |

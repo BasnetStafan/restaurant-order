@@ -1,8 +1,8 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">No content pages yet.</p>
 {% else %}
-<div class="table-scroll" tabindex="0">
-<table class="admin-table">
+<div class="table-scroll sp-scroll" tabindex="0">
+<table class="admin-table sp-stack">
   <thead>
     <tr><th>Title</th><th>Customer address</th><th>Status</th><th>Updated (JST)</th><th></th><th></th></tr>
   </thead>
@@ -15,7 +15,7 @@
       <td>{{ row.updated_text }}</td>
       <td><a href="/admin/content/pages/{{ row.id }}/edit">Edit</a></td>
       <td>
-        <form method="post" action="/admin/content/pages/{{ row.id }}/delete" class="admin-inline-form" hx-post="/admin/content/pages/{{ row.id }}/delete" hx-target="#pages-list" hx-swap="innerHTML" onsubmit="return confirm('Delete this page?')">
+        <form method="post" action="/admin/content/pages/{{ row.id }}/delete" class="admin-inline-form" hx-post="/admin/content/pages/{{ row.id }}/delete" hx-target="#pages-list" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" hx-confirm="Delete this page?">
           <button type="submit" class="secondary-button danger">Delete</button>
         </form>
       </td>

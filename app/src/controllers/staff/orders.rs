@@ -191,6 +191,25 @@ fn options(values: Vec<(&str, &str)>, current: &str) -> Vec<SelectOption> {
         .collect()
 }
 
+/// The display label for an order status: the same
+/// catalogue words the board's status chips use, so one
+/// state reads one way across the chips, the row pills and
+/// the Status filter. Unknown codes fall back to the code.
+fn status_label(text: &crate::staff_text::StaffText, status: &str) -> String {
+    match status {
+        "placed" => text.dash_status_pending,
+        "cooking" => text.dash_status_preparing,
+        "ready" => text.dash_status_ready,
+        "served" => text.dash_status_served,
+        "picked_up" => text.dash_status_picked_up,
+        "awaiting_payment" => text.dash_status_awaiting,
+        "cancelled" => text.dash_status_cancelled,
+        "voided" => text.billing_state_voided,
+        other => return other.to_string(),
+    }
+    .to_string()
+}
+
 /// Refuses an order-scoped handler when the order
 /// belongs to another branch (W1): cross-branch orders
 /// read as absent on the staff surface.
@@ -336,6 +355,7 @@ async fn build_list(
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         orders_href(&query, page)
     });
+    let text = crate::session::staff_text(session).await;
     let mut views: Vec<StaffOrderRowView> = Vec::new();
     for row in rows {
         let failed_jobs = failed_by_order.get(&row.id).cloned().unwrap_or_default();
@@ -357,6 +377,7 @@ async fn build_list(
                 .or(row.table_label)
                 .unwrap_or_else(|| "-".to_string()),
             status: row.status.clone(),
+            status_label: status_label(&text, &row.status),
             status_class: match row.status.as_str() {
                 "cancelled" => "status-cancelled",
                 "served" | "picked_up" => "status-delivered",
@@ -382,13 +403,7 @@ async fn build_list(
                 .get(&row.id)
                 .map(|events| crate::models::ordering::prep_durations(events))
                 .and_then(|d| d.prep_secs)
-                .map(|secs| {
-                    if secs < 60 {
-                        "<1 min".to_string()
-                    } else {
-                        format!("{} min", secs / 60)
-                    }
-                }),
+                .map(|secs| crate::views::staff::duration_badge(&text, secs)),
             needs_pickup_payment: row.kind == "takeout"
                 && row.payment_method.as_deref() == Some("pickup")
                 && row.status == "ready",
@@ -565,7 +580,6 @@ async fn build_list(
         Ok(counts) => counts,
         Err(e) => return Err(super::server_error("board counts load failed", &e)),
     };
-    let text = crate::session::staff_text(session).await;
     let status_chips = vec![
         crate::views::staff::orders::StatusChip {
             label: text.board_active.to_string(),
@@ -599,6 +613,31 @@ async fn build_list(
     let board_poll_url = orders_href(&query, query.page.unwrap_or(1));
     let no_change_label = text.billing_no_change.to_string();
     let change_label = text.billing_change.to_string();
+    let status_options = {
+        let mut status_options = options(
+            vec![("", "All statuses")],
+            query.status.as_deref().unwrap_or(""),
+        );
+        status_options.extend(
+            [
+                "placed",
+                "cooking",
+                "served",
+                "ready",
+                "picked_up",
+                "awaiting_payment",
+                "cancelled",
+                "voided",
+            ]
+            .into_iter()
+            .map(|code| SelectOption {
+                value: code.to_string(),
+                label: status_label(&text, code),
+                selected: query.status.as_deref() == Some(code),
+            }),
+        );
+        status_options
+    };
     Ok(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         no_change_label,
@@ -619,20 +658,7 @@ async fn build_list(
             ],
             query.kind.as_deref().unwrap_or(""),
         ),
-        status_options: options(
-            vec![
-                ("", "All statuses"),
-                ("placed", "placed"),
-                ("cooking", "cooking"),
-                ("served", "served"),
-                ("ready", "ready"),
-                ("picked_up", "picked_up"),
-                ("awaiting_payment", "awaiting_payment"),
-                ("cancelled", "cancelled"),
-                ("voided", "voided"),
-            ],
-            query.status.as_deref().unwrap_or(""),
-        ),
+        status_options,
         table_options,
         q_value: query.q.clone().unwrap_or_default(),
         kind_value: query.kind.unwrap_or_default(),

@@ -163,8 +163,16 @@ else
 fi
 
 echo "== I18N-11 phone-width layout, both locales (screenshots) =="
-if [ -x /tmp/pw-venv/bin/python ]; then
-  if LD_LIBRARY_PATH=/tmp/pw-libs/usr/lib/x86_64-linux-gnu /tmp/pw-venv/bin/python "$(dirname "$0")/i18n_shots.py" > /tmp/t1_i18n_shots.log 2>&1; then
+# The documented rig (~/tools/vp-venv + ~/tools/chromelibs)
+# survives a reboot; the older /tmp copies are a fallback.
+PW_PY=""; PW_LIBS=""
+if [ -x "$HOME/tools/vp-venv/bin/python" ]; then
+  PW_PY="$HOME/tools/vp-venv/bin/python"; PW_LIBS="$HOME/tools/chromelibs/usr/lib/x86_64-linux-gnu"
+elif [ -x /tmp/pw-venv/bin/python ]; then
+  PW_PY=/tmp/pw-venv/bin/python; PW_LIBS=/tmp/pw-libs/usr/lib/x86_64-linux-gnu
+fi
+if [ -n "$PW_PY" ]; then
+  if LD_LIBRARY_PATH="$PW_LIBS" "$PW_PY" "$(dirname "$0")/i18n_shots.py" > /tmp/t1_i18n_shots.log 2>&1; then
     ok "I18N-11 no horizontal overflow at 390px (EN/JA home, JA items)"
   else
     ng "I18N-11 screenshot pass (see /tmp/t1_i18n_shots.log)"

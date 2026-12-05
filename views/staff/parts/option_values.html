@@ -3,8 +3,8 @@
   {% if values.is_empty() %}
   <p class="admin-empty">No values yet. A group with no values is not offered to customers.</p>
   {% else %}
-  <div class="table-scroll" tabindex="0">
-  <table class="admin-table">
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack">
     <thead>
       <tr><th>Value</th><th>English name</th><th>Price change</th><th>Order</th><th>Status</th><th></th></tr>
     </thead>
@@ -17,7 +17,7 @@
         <td class="num">{{ value.display_order }}</td>
         <td>{{ value.status_label }}</td>
         <td>
-          <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" class="admin-inline-form" onsubmit="return confirm('Delete this value?')" hx-post="/admin/options/{{ gid }}/values/{{ value.id }}/delete" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+          <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" class="admin-inline-form" hx-confirm="Delete this value?" hx-post="/admin/options/{{ gid }}/values/{{ value.id }}/delete" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
             <button type="submit" class="secondary-button danger">Delete</button>
           </form>
         </td>

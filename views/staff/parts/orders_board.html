@@ -116,7 +116,7 @@
 <p class="admin-empty">No orders match.</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
-<table class="admin-table sp-stack board-table">
+<table class="admin-table sp-stack board-table sp-wide">
   <thead>
     <tr><th>Order</th><th>Time (JST)</th><th>Kind</th><th>Place</th><th>Status</th><th>Total</th><th>Payment</th><th>Print</th><th>Advance</th><th>Cancel</th></tr>
   </thead>
@@ -127,7 +127,7 @@
       <td data-label="Time (JST)">{{ row.time_text }}</td>
       <td data-label="Kind">{{ row.kind_label }}</td>
       <td data-label="Place">{{ row.place_label }}</td>
-      <td data-label="Status"><span class="board-badges"><span class="admin-badge {{ row.status_class }}">{{ row.status }}</span>{% if row.urgent %}<span class="admin-badge status-urgent">Urgent</span>{% endif %}{% if let Some(prep) = row.prep_text %}<span class="admin-badge">Prep {{ prep }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<span class="admin-badge agent">{{ label }}</span>{% endif %}</span></td>
+      <td data-label="Status"><span class="board-badges"><span class="admin-badge {{ row.status_class }}">{{ row.status_label }}</span>{% if row.urgent %}<span class="admin-badge status-urgent">Urgent</span>{% endif %}{% if let Some(prep) = row.prep_text %}<span class="admin-badge">Prep {{ prep }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<span class="admin-badge agent">{{ label }}</span>{% endif %}</span></td>
       <td class="num" data-label="Total">{{ row.total_text }}</td>
       <td data-label="Payment">{% if let Some(label) = row.payment_label %}<span class="admin-badge {{ row.payment_class }}">{{ label }}</span>{% else %}-{% endif %}</td>
       <td data-label="Print">
@@ -167,7 +167,7 @@
         {% if row.can_cancel %}
         <details class="board-cancel">
           <summary class="board-ghost">Cancel</summary>
-          <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" onsubmit="return confirm('Cancel this order?')" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+          <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" hx-confirm="Cancel this order?" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
             <input type="text" name="reason" placeholder="Reason">
             <button type="submit" class="secondary-button danger">Cancel</button>
           </form>

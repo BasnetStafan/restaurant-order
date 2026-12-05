@@ -18,6 +18,9 @@ pub struct StaffOrderRowView {
     pub place_label: String,
     /// Current status.
     pub status: String,
+    /// The status as the board's chips name it (EN+JA
+    /// catalogue), never the raw code.
+    pub status_label: String,
     /// Badge modifier (the EC state classes).
     pub status_class: &'static str,
     /// Formatted total.

@@ -6,7 +6,7 @@
   {% if !branch_name.is_empty() %}<p class="qr-branch">{{ branch_name }}</p>{% endif %}
   <p class="qr-code">{{ qr_svg|safe }}</p>
   <p>Scan with a phone to open this table's ordering page.</p>
-  <p><code>{{ url }}</code></p>
+  <p><code class="table-url">{{ url }}</code></p>
   <p class="no-print">
     <button type="button" class="primary-button" data-print-page>Print this sheet</button>
     <a href="/admin/tables">Back to tables</a>

@@ -1,0 +1,244 @@
+# Staff pages — Menu management (S-16 … S-24)
+
+Part of the [page specification](README.md). Product rules:
+spec §5.1, §5.4, §6.3, §7.9. Permission for every page:
+`menu`. Everything is scoped to the **working branch**,
+except the option registry, which is global.
+
+Common form rules:
+- Each form has a form ticket. Saving a stale copy (someone
+  else saved since you opened it) is refused and nothing is
+  overwritten: "This record was changed after you opened
+  this form, so your save was refused and nothing was
+  overwritten. The page now shows the current values …"
+- Leaving with changes shows "Unsaved changes".
+- Errors appear beside their fields.
+
+---
+
+## S-16 Categories — `/admin/categories`
+
+Template `categories.html` + `parts/categories_bulk.html`.
+
+```
+1440
+┌────────┬──────────────────────────────────────────────────────────────────┐
+│sidebar │ Categories                                     [+ New category]  │
+│        │ Order Name        English    Short  Code  Colour  Visible        │
+│        │ [1 ]  カレー       Curries    [カレ] [C1]  ● ▾     ☑  Full edit │ Delete │
+│        │ [2 ]   └ 野菜     Veg        …                    ☑  Full edit │ Delete │
+│        │ [3 ]  ドリンク     Drinks     …              ⏱    ☑  Full edit │ Delete │
+│        │ [99]  未設定       Uncategorised (system)        ☑  —            │
+│        │ [+ Add row]                                     [Save all]       │
+│        │ Deleting a category moves its items to "Uncategorised".          │
+└────────┴──────────────────────────────────────────────────────────────────┘
+390: one card per category with the same inline fields.
+```
+
+| Element | Rule |
+|---|---|
+| Rows | Top-level categories with their subcategories indented below. ⏱ marks a category with an availability window |
+| Inline fields | Order, Japanese name, English name, short name, code, colour (12-colour palette or Auto), visible |
+| System row | "Uncategorised": its name and order are editable; there is no Delete |
+| Add row | Adds a blank row; it is created on Save all |
+| Save all | Saves every row in one transaction; any invalid row → nothing saved and the errors are listed by row |
+| Delete | Confirm → items move to Uncategorised and subcategories become top level; audited |
+| Full edit | → S-17 |
+| Export | CSV export (link on S-23) |
+
+| ID | Check |
+|---|---|
+| S16-A1 | Deleting a category with 3 items moves them to Uncategorised; no item is deleted |
+| S16-A2 | The system category has no Delete; a crafted delete is refused |
+| S16-A3 | A Save all with one blank Japanese name saves nothing and names the row |
+
+---
+
+## S-17 Category edit — `/admin/categories/new`, `/admin/categories/{id}/edit`
+
+Template `category_edit.html` + `parts/category_form.html`.
+
+| Section | Field | Rule |
+|---|---|---|
+| Basics | Japanese name | Required, ≤ 100 |
+| | English name | Optional |
+| | Short name | Optional; shown on the register and the home menu instead of the name |
+| | Code | Optional |
+| | Parent | None, or a **top-level** category (combobox). A category that has children cannot get a parent |
+| Display | Display order | Integer |
+| | Colour | Palette swatch or Auto |
+| | Active | Checkbox; inactive hides the category and its items from customers |
+| Availability | From / To date · Weekdays · Start / End time | All optional. Start later than End means an overnight window. Hint: "Leave blank to always show" |
+
+| ID | Check |
+|---|---|
+| S17-A1 | Choosing a subcategory as the parent is refused |
+| S17-A2 | Window Fri–Sat 22:00–02:00 shows on Saturday at 01:00 |
+
+---
+
+## S-18 Items — `/admin/items`
+
+Template `items.html` + `parts/items_rows.html` +
+`parts/item_row.html`.
+
+```
+1440
+┌────────┬──────────────────────────────────────────────────────────────────────┐
+│sidebar │ Items     43 active · 9 categories · 2 sold out · 6 option groups    │
+│        │ [+ New item] [Bulk & CSV] [Photos]                                   │
+│        │ [ 🔍 name / code / barcode ] [Category 🔍▾] [Stock: all ▾] [Filter]  │
+│        │ Photo Name         Category Price  Tax  Printer Stock  Status        │
+│        │ [img] Butter ch.   Curries  ¥1,200 ※8% Kitchen  12 ▾   On sale [Mark sold out] │
+│        │ [img] Keema        Curries  ¥1,100 ※8% Kitchen  0  ⚠   Sold out [Back on sale] │
+│        │ Stock ▾ → (•)Add ( )Subtract ( )Set ( )Waste ( )Stop tracking  Qty [ ] Reason [ ] [Adjust]
+│        │ ‹ Prev  1/3  Next ›                                                  │
+│        │ Quick register                                                       │
+│        │ Name [____] Category [▾] Price [____] Tax class [▾]  (× 5 rows) [Register] │
+└────────┴──────────────────────────────────────────────────────────────────────┘
+390: one card per item (photo, name, price, status toggle; stock collapsed).
+```
+
+| Element | Rule |
+|---|---|
+| Stats | Active items · categories · sold out · option groups |
+| Filters | Search (name, English name, code, barcode) · category (combobox) · stock (all / tracked / untracked / low / out) · paginated, with the filters kept |
+| Row | Photo · name (+ ⏱ when scheduled) · category · price · tax class (after DV-2: "Reduced" / "Standard") · printer station · stock (number, ⚠ when low, "—" when not tracked) · status |
+| Sold-out toggle | **Mark sold out** / **Back on sale**; instant; audited |
+| Stock adjust | Add / Subtract / Set / Waste (quantity ≥ 0, reason required) / Stop tracking. Writes a stock movement (spec §6.3) |
+| Quick register | Several rows of name, category, price and tax class → creates active items with defaults (kitchen station, no image) |
+
+| ID | Check |
+|---|---|
+| S18-A1 | Searching a barcode finds its item |
+| S18-A2 | Waste 2 without a reason is refused; with a reason, stock −2 and a `waste` movement |
+| S18-A3 | Set to 0 shows the item as sold out on the customer menu |
+| S18-A4 | Stop tracking clears the count; the item no longer blocks orders |
+
+---
+
+## S-19 Item edit — `/admin/items/new`, `/admin/items/{id}/edit`
+
+Template `item_edit.html` + `parts/item_form.html` +
+`parts/item_image_block.html` + `parts/item_stock_block.html`.
+
+| Section | Field | Rule |
+|---|---|---|
+| Basics | Japanese name | Required |
+| | English name | Optional |
+| | Category | Required (combobox), from the working branch |
+| | Japanese / English description | Optional |
+| | Code, barcode | Optional; searchable |
+| Price and printing | Price (yen, tax included) | Integer ≥ 0 |
+| | **Tax class** | Standard (10%) or Reduced-eligible (8% takeout / 10% eat-in) (DV-2; replaces "Tax rate") |
+| | Printer station | Kitchen or Counter |
+| | Cost price | Optional, ≥ 0; staff-only, never used in money totals |
+| Display | Display order · Highlight (none / Popular / Recommended) · Active · Sold out | |
+| Stock | Initial stock (empty = not tracked) · Low-stock threshold | On create; on edit, stock moves only through the adjust block |
+| Availability | Same as S-17 | |
+| Image | Upload (PNG, JPEG, WebP or GIF, ≤ 20 MB) → resized copies; Remove | |
+| Options | Link to S-20 | |
+
+| ID | Check |
+|---|---|
+| S19-A1 | A 25 MB image is refused with a size message; a PNG is accepted and shows its thumbnail |
+| S19-A2 | Changing the price does not change any placed order (M3) |
+| S19-A3 | An item cannot be moved to another branch's category |
+
+---
+
+## S-20 Item options — `/admin/items/{id}/options`
+
+Template `item_options.html` + `parts/item_options_body.html`.
+
+| Element | Rule |
+|---|---|
+| Attached groups | Group, English name, selection (Single / Multi, min–max), values, display order, **Required on this item**, **Detach** |
+| Attach | Pick a registered group (combobox) → Attach. A group already attached is refused |
+| Save order | Saves the display order |
+
+| ID | Check |
+|---|---|
+| S20-A1 | Marking a group optional on this item gives customers a "None" choice |
+| S20-A2 | Attaching the same group twice is refused |
+
+---
+
+## S-21 Option registry — `/admin/options`
+
+Template `options.html` + `parts/options_rows.html`. The
+registry is global (shared by every branch).
+
+Columns: Group · English name · Selection · Values ·
+Attached to (item count) · Updated (JST) · Edit. A search
+box filters the list; **+ New option group**. Empty: "No
+option groups match."
+
+---
+
+## S-22 Option edit — `/admin/options/new`, `/admin/options/{id}/edit`
+
+Template `option_edit.html` + `parts/option_form.html` +
+`parts/option_values.html`.
+
+| Section | Field | Rule |
+|---|---|---|
+| Group | Japanese name (required) · English name | |
+| Selection | Single or Multi; min and max picks (Multi) | 0 ≤ min ≤ max; max ≤ number of values |
+| Values | Japanese name (required) · English name · price change (signed yen) · display order · active | Add value / Delete value |
+| Delete group | | Refused while attached: "This group is attached to {n} item(s). Detach it from every item before deleting it." |
+
+| ID | Check |
+|---|---|
+| S22-A1 | A −¥100 value on a ¥80 item gives a ¥0 line, never negative |
+| S22-A2 | Deleting an attached group is refused with the count |
+
+---
+
+## S-23 Bulk edit and CSV — `/admin/items/bulk`
+
+Template `menu_bulk.html` + `parts/bulk_workspace.html` +
+`parts/bulk_preview.html`.
+
+| Step | Rule |
+|---|---|
+| 1. Choose | Scope (all items, or one category) · operation (change price / activate / deactivate) · price mode (fixed yen or percent) · amount (signed; percent −99 … 1000) |
+| 2. Preview | A table of each item: Now → After, with the count. Percent rounds half-up to whole yen; a price never goes below ¥0 |
+| 3. Apply | Confirm → all items in one transaction; audited with the count |
+| CSV | Export categories · Export items · Import (→ S-24) |
+
+| ID | Check |
+|---|---|
+| S23-A1 | +10% on ¥1,155 previews ¥1,271 (half-up) |
+| S23-A2 | Apply changes exactly the previewed items, even if an item was added in between |
+
+---
+
+## S-24 CSV import — `/admin/items/import`, `/admin/items/import/{id}`
+
+Template `menu_import.html` + `menu_import_preview.html` +
+`parts/import_preview_body.html`.
+
+| Step | Rule |
+|---|---|
+| 1. Upload | Kind (categories or items) + a CSV file (UTF-8; a header row in the export's format) |
+| 2. Validate | Every row is checked; the batch is stored |
+| 3. Preview | Counts of new / updated rows; an error table (line, error). Any error → Apply is disabled |
+| 4. Apply | Once only (a second apply is refused); only in the branch the batch was uploaded in |
+
+Items CSV columns include `tax_class` (DV-2). A file with
+the old `tax_rate` column is accepted: 8 → reduced,
+10 → standard (SA-2-10).
+
+| ID | Check |
+|---|---|
+| S24-A1 | A file with one bad price shows the line number and cannot be applied |
+| S24-A2 | Applying the same batch twice is refused |
+| S24-A3 | Exporting and re-importing the items without changes creates no new items and changes no values |
+
+**Deviations (area)**
+
+| ID | Today |
+|---|---|
+| PD-19 | Section titles and field labels in the item, category and option forms, and the options pages, are hard-coded English (DV-16) |
+| PD-20 | The item form and quick register still offer a "Tax rate" (8/10) instead of a tax class (DV-2) |

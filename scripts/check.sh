@@ -8,6 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+echo "== template / catalogue lint =="
+python3 scripts/lint_templates.py
+
 echo "== cargo fmt --check =="
 cargo fmt --check
 

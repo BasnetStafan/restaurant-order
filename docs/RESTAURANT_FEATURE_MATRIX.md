@@ -1,52 +1,147 @@
-# Restaurant feature matrix
+# TIMuRu — Feature Matrix
 
-Written 2026-11-14 with docs/AGENTIC_COMMERCE_REFERENCE_AUDIT.md.
-One row per feature: what the EC reference has, what the
-restaurant has today (verified against the tree and the
-live database), and the target. Basnet's mapping:
-Products->MenuItems, Variants->Sizes/menu variants,
-Options->Modifiers/add-ons, Inventory->Ingredient/stock,
-Cart->Order cart, Checkout->Delivery/pickup/dine-in,
-Customers->Ordering customers, Admin users->Restaurant
-admins/staff, Store settings->Restaurant/branch settings.
+| | |
+|---|---|
+| **Document status** | The state of every feature against `RESTAURANT_ORDER_SPEC.md` rev 2.0 |
+| **Revision** | 2.0 · 2026-12-05 |
+| **Baseline** | Code at `6123489` plus the uncommitted U-1…U-18 admin fixes |
 
-States: BUILT = live and proven; PARTIAL = built with a
-named gap; ABSENT = not present; FUTURE = roadmap,
-approval-gated; OUT = deliberately excluded (fixed point).
+**State key**
 
-| Feature | EC reference | Restaurant today | Target |
+| State | Meaning |
+|---|---|
+| ✅ **Built** | Live and covered by a suite |
+| 🟡 **Gap** | Built, but differs from the spec; see the DV id |
+| 🔴 **Removing** | Still in the code, but no longer in the spec |
+| 🔵 **Planned** | In the spec, not built yet; scheduled in `WORKBOOK_SPEC_ALIGNMENT.md` |
+| ⚪ **Future** | Not in scope until the owner approves it |
+| ⛔ **Out** | Deliberately excluded |
+
+---
+
+## 1. Customer ordering
+
+| Feature | State | Spec | Notes |
 |---|---|---|---|
-| Catalogue master data | Products + categories, full CRUD, CSV, archive-not-delete | MenuItems + MenuCategories CRUD in EC page grammar (Phase A), deactivate-not-delete | BUILT; CSV import/export is roadmap R2 |
-| Item images | Gallery (multi-image) + derivatives | Single image per item + thumb/medium derivatives, EC upload flow | BUILT (single image is the menu's need) |
-| Variants (sizes as units) | Axes -> options -> combinations with own stock/price/SKU | ABSENT — sizes are modifier values with +delta | FUTURE (EC combination model) only if absolute-price variants are ever needed |
-| Options / modifiers | ABSENT in EC (no add-on concept) | Per-item single-select groups, price deltas, snapshots (Session 2) | BUILT — master registry at /admin/options (migration 00012) with per-item attach; line price floored at ¥0 |
-| Searchable selectors | data-combobox in admin | data-combobox live: option attach picker, items category filter, item-edit category, orders table/session filter | Wider wiring follows the admin combobox rule as lists grow |
-| Inventory (sellable stock) | Per-variant quantity + append-only ledger, placement decrement | OUT — manual sold-out flag per item | Stands (audit C2) |
-| Ingredient stock | No EC counterpart (EC stocks sellables, not inputs) | ABSENT | FUTURE domain: Ingredient + Recipe + StockMovement, approval-gated |
-| Order cart | Account cart (persists, merges guest cart at login) + session cart | Shared table cart (dine-in, per table session) + phone-key cart (takeout) | BUILT — the shared table cart has no EC counterpart and is the dine-in centre |
-| Checkout — dine-in | EC checkout is shipping-shaped (address, slot, carrier) | Bill request -> freeze -> phone pay (KOMOJU) / register intent / counter | BUILT (Session 5 + Phase 7) |
-| Checkout — pickup | (EC has no pickup) | Takeout: name+phone, pay-at-pickup or KOMOJU prepay, daily pickup numbers | BUILT (Session 4/5) |
-| Checkout — delivery | EC shipping fees/slots/carriers | ABSENT | FUTURE, money-rules decision first |
-| Payments (online) | KOMOJU + Stripe gateway trait, webhooks, refunds | KOMOJU only (adapted Session 5): hosted page, webhook ledger, idempotent capture, split payments per table session | BUILT; Stripe OUT (no restaurant role); KOMOJU refunds are dashboard-manual in EC too |
-| Payments (counter) | COD method | Cash (change + drawer kick) / external card terminal, recorded by staff | BUILT |
-| Discounts / coupons | Fixed-yen coupons, usage caps, member grants | ABSENT | FUTURE, propose-only (audit §10 fixes the safe math shape) |
-| Pricing promotions | Sale price + window; discount % as label | Item highlight badges only （人気/おすすめ) | Stands; sale pricing FUTURE with coupons decision |
-| Tax | Classes + dated rates, per-class breakdown rows persisted | Bare 8/10 rate per item, EC tax math, per-class breakdown shown (not persisted as rows) | Stands (audit C6); classes are a data change away if law/rates change |
-| Orders (kitchen) | Shipping lifecycle received->shipped->delivered | placed->cooking->served / ready->picked_up, floor board, cancel with reason | BUILT |
-| Order printing | Packing slips / label CSV (paper as documents) | ESC/POS kitchen + counter tickets, receipts, supervised worker, reprint/cancel tickets | BUILT — no EC counterpart; restaurant-born, Session 3 |
-| Table management | No EC counterpart | Tables create/rename/token (hash stored, URL shown once)/activate-deactivate (NO delete), staff calls | BUILT — restaurant-born |
-| Ordering customers | Member accounts (registration, TOTP, addresses, mypage) | OUT — phone sessions; takeout identity = name + phone | Stands (audit C1) |
-| Favourites / history / reorder | On the member account | History + reorder on the phone session. **Favourites REMOVED 2026-11-14 at Basnet's direction** - no use case in restaurant ordering | BUILT (adapted); favourites REMOVED |
-| Reviews / ratings | Product reviews + rating aggregate | ABSENT | FUTURE candidate R3 (account-free dish feedback) |
-| Admin users | admins + role (owner/staff) + area permissions + TOTP option | Staff registration BUILT: /admin/staff register/edit/activate/deactivate with self + last-active guards; single role by design | Roles/permissions R1-R4 FUTURE (roadmap-gated) |
-| Admin audit trail | admin_audit_logs + member-side logs | staff_audit_logs append-only, dashboard shows latest 10 | BUILT; paged audit page is R1 |
-| Store settings | shop_settings DB row (name/contact/SEO/maintenance/invoice no.) | HYBRID BUILT: customer-visible profile in DB (shop_profile, /admin/settings/profile); infra stays config.toml; the receipt/ticket shop name reads the DB profile first, config as fallback | As documented in the reference audit §14 |
-| Restaurant/branch settings | Single-store settings | shop_profile (Phase B: name, phone, address, hours) | BUILT (Phase B); Branch FUTURE (second server, not a row) |
-| CMS notices | notices (window + visible flag) on home | BUILT: DB notices with full CRUD at /admin/content/notices (JA/EN, publish flag); the config one-liner survives only as a fallback when no notice is published | — |
-| CMS pages | content_pages (markdown/HTML, revisions, system pages) | BUILT: plain-text pages at /info/{slug} with full CRUD at /admin/content/pages (JA/EN, publish flag) | No markdown/HTML by design (audit C6) |
-| CMS home composition | home_sections / home_slots | OUT — the menu is the home | Stands |
-| Email | Transactional queue VERIFIED; campaigns built but disabled by default | ABSENT entirely | OUT (campaigns); emailed prepay receipt is a standing proposal |
-| AI agent ordering | Agent chat + approvals + API catalog/cart/checkout | ABSENT | Standing proposal only (bring-in inventory) |
-| Testing | cargo tests + 49 live shell suites + provider stubs | cargo gate per phase + one-off live proof scripts | Roadmap T1: committed suite library (audit §16) |
-| Dashboard | Sales/orders stat cards, attention cards, 7-day chart, ops status | Counts + recent audit + today line (Phase A) | R1: restaurant stat set (today's orders/sales, open sessions, failed jobs, open calls) |
-| Admin list pagination | Standard paging everywhere | BUILT (Stage 3 Batch 5): orders, billing and menu items paginate at the configured page size with filter-preserving links | — |
+| Table QR entry (hash-only tokens) | ✅ Built | §5.2 | One live session per table; inactive table or branch refuses |
+| Shared table cart, rounds | ✅ Built | §5.2 | Every phone at the table sees every round |
+| Menu: categories, 2-level subcategories | ✅ Built | §5.1 | |
+| Photos, highlight badges | ✅ Built | §5.1 | One image per item with thumbnail and medium copies |
+| Option groups (single/multi, min/max, required) | ✅ Built | §5.1 | Line price floored at ¥0 |
+| Availability windows (dates, weekdays, hours) | ✅ Built | §5.1 | Evaluated in one place, JST |
+| Sold out (manual or stock 0) | ✅ Built | §5.1 | |
+| Allergy / line notes | ✅ Built | §5.1 | Highlighted on tickets |
+| JA/EN toggle | ✅ Built | §5.1 | Shared across dine-in and takeout |
+| Order history and reorder | ✅ Built | §5.1 | Skips deleted items and custom lines |
+| Call staff | ✅ Built | §5.2 | |
+| Request bill → frozen itemised bill | ✅ Built | §5.2 | Tax per rate shown |
+| Pay at register (intent shown to staff) | ✅ Built | §5.2 | The only dine-in payment path |
+| Pay by phone (KOMOJU), split by phone | 🔴 Removing | §10 | DV-18 |
+| Takeout: cart, name + phone, pickup number | ✅ Built | §5.3 | `T-001…` per branch per business date |
+| Takeout: pay at pickup | ✅ Built | §5.3 | |
+| Takeout: online prepay + sweeper | 🔴 Removing | §10 | DV-18 |
+| Takeout status page (number + phone) | ✅ Built | §5.3 | |
+| Takeout entry per branch | 🔵 Planned | §5.3 | DV-5; today always the default branch |
+| Tax by consumption mode (dine-in 10%) | 🟡 Gap | §5.4 | DV-2; items store a fixed rate, so dine-in food is taxed at 8% |
+| Shop info pages and notices | ✅ Built | §7.11 | |
+| Favourites | ⛔ Out | — | Removed 2026-11-14 |
+| Customer accounts, loyalty | ⛔ Out | §16 | |
+| Delivery | ⛔ Out | §16 | |
+| Dish feedback / reviews | ⚪ Future | — | |
+
+## 2. Kitchen and floor
+
+| Feature | State | Spec | Notes |
+|---|---|---|---|
+| Single status machine + status history | ✅ Built | §6.2 | `order_status_events` |
+| Orders board (filters, search, pagination) | ✅ Built | §7.3 | |
+| Board tab counts over all results | 🟡 Gap | §7.3 | DV-8 |
+| Kitchen display (3 columns, ageing, urgent) | ✅ Built | §7.4 | |
+| Service view (pickup, serve, calls) | ✅ Built | §7.5 | |
+| Urgent priority | ✅ Built | §6.2 | |
+| Cancel with reason (placed, cooking) | ✅ Built | §6.2 | |
+| Cancel of served/ready restricted to comps | 🟡 Gap | §6.2 | DV-3; today any board user can cancel them |
+| One status vocabulary | 🟡 Gap | §6.2 | DV-7 |
+| Payment-alerts panel | 🔴 Removing | §10 | DV-18 |
+| Staff calls expire at day end | 🔵 Planned | §4.3 | DV-6 |
+
+## 3. Register and billing
+
+| Feature | State | Spec | Notes |
+|---|---|---|---|
+| Counter entry: dine-in into the table session | ✅ Built | §7.6 | Same pipeline as phone orders |
+| Counter entry: takeout drafts, hold and recall | ✅ Built | §7.6 | |
+| Hold refuses an empty draft | 🟡 Gap | §7.6 | DV-10 |
+| Line discount, per-line eat-in/takeout, custom items | ✅ Built | §7.6 | The eat-in default changes with DV-2 |
+| Quick-cash keys add to tendered | 🟡 Gap | §7.6 | DV-11 |
+| Counter takeout: Pay now or Pay at pickup | 🔵 Planned | §7.6 | DV-19; today always unpaid |
+| Billing floor with arrangeable tiles | ✅ Built | §7.7 | |
+| Natural table sort | 🟡 Gap | §7.7 | DV-12 |
+| "Bill started" label for staff starts | 🟡 Gap | §7.7 | DV-13 |
+| Bill discount (yen / %, label) | ✅ Built | §8.3 | |
+| Counter payments: cash, external card; split | ✅ Built | §8.4 | |
+| Unlock, void, item return | ✅ Built | §8.5 | `register_admin` |
+| Comp (remove from unpaid bill) | 🔵 Planned | §8.5 | DV-3 |
+| Receipt with tax per rate and ※ marks | ✅ Built | §8.6 | |
+| Cash ledger: float, in, out, drawer | ✅ Built | §7.8 | |
+| X-check / Z-close, business-day cutoff | ✅ Built | §4.3 | |
+| Z-close confirms open sessions | 🔵 Planned | §4.3 | DV-6 |
+
+## 4. Money and reporting
+
+| Feature | State | Spec | Notes |
+|---|---|---|---|
+| Integer yen, tax-inclusive, floor once per class | ✅ Built | §3.1 | |
+| Snapshot order lines | ✅ Built | §3.1 | |
+| Bill freeze | ✅ Built | §6.1 | |
+| Bill discount split across rates (receipt) | ✅ Built | §8.3 | |
+| Table-bill discounts in reports and closing | 🟡 Gap | §8.3 | DV-1; missing today |
+| Reports reconcile with receipts (M5) | 🟡 Gap | §3.1 | Proven by the new reconciliation suite after DV-1/DV-2 |
+| Dashboard | ✅ Built | §7.12 | |
+| Day, items, categories, date-range reports | ✅ Built | §7.12 | |
+| Audit log with CSV export | ✅ Built | §7.12 | |
+| Online refunds | ⛔ Out | §10 | No online payments |
+
+## 5. Menu and stock
+
+| Feature | State | Spec | Notes |
+|---|---|---|---|
+| Categories: short name, code, colour, system "Uncategorised" | ✅ Built | §7.9 | Delete moves items |
+| Items: code, barcode, cost price, image | ✅ Built | §7.9 | Deactivated, never deleted |
+| Item tax class | 🔵 Planned | §5.4 | DV-2 |
+| Option registry | ✅ Built | §7.9 | |
+| Bulk edit, CSV import (preview/confirm) and export | ✅ Built | §7.9 | |
+| Item stock with ledger, low-stock alert | ✅ Built | §6.3 | |
+| Ingredient / recipe stock | ⚪ Future | §16 | |
+| Size variants with their own price | ⚪ Future | §16 | Sizes are option values today |
+
+## 6. Tables, content, settings
+
+| Feature | State | Spec | Notes |
+|---|---|---|---|
+| Tables: create, rename, regenerate, activate; never deleted | ✅ Built | §7.10 | |
+| QR sheet (branch name when several branches) | ✅ Built | §7.10 | |
+| Shop profile per branch (invoice number, day start) | ✅ Built | §7.11 | |
+| Notices, info pages | ✅ Built | §7.11 | |
+| Printer settings page (TCP / CloudPRNT) | ✅ Built | §7.13 | |
+| Branches: CRUD, switching | ✅ Built | §11 | |
+| Branch access by role | 🟡 Gap | §7.1 | DV-4 |
+| Staff accounts, 11 keys, 7 roles, guards | ✅ Built | §7.1 | |
+| Staff list pagination | 🟡 Gap | §7.13 | DV-14 |
+| Own password change, session revoke | ✅ Built | §7.1 | |
+| Staff UI in EN and JA | 🟡 Gap | §3.4 | DV-16; some English remains in JA mode |
+
+## 7. Platform
+
+| Feature | State | Spec | Notes |
+|---|---|---|---|
+| LAN server, one binary + PostgreSQL | ✅ Built | §2.5 | |
+| Print worker, retries, reprint and cancel tickets | ✅ Built | §9 | |
+| CloudPRNT polling | ✅ Built | §9 | |
+| CSRF, double-submit guard, IP allowlist, login throttle | ✅ Built | §12 | |
+| Template lint gate | ✅ Built | §14 | Uncommitted (usage hunt) |
+| Reconciliation suite | 🔵 Planned | §14 | `test_reconcile.sh` |
+| Source hygiene (no outside names) | 🟡 Gap | §3.4 | DV-17 |
+| Dependency audit clean | 🟡 Gap | — | `cookie` and `url` advisories |
+| Operations runbook (install, backup, outage drills) | 🔵 Planned | — | Not yet written |
+| Cloud-hosted server | ⛔ Out | §16 | |

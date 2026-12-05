@@ -111,21 +111,14 @@ document.addEventListener("click", (event) => {
     input.value = String(Math.min(20, Math.max(0, base + step)));
 });
 
-document.addEventListener("submit", (event) => {
-    const form = event.target;
-    const confirmations = [
-        [".admin-logout-form", "Log out?"],
-    ];
-    for (const [selector, message] of confirmations) {
-        if (form.matches(selector) && !window.confirm(message)) {
-            event.preventDefault();
-            return;
-        }
+// The confirmation a form needs before it submits, or null
+// when it needs none. One definition serves both submit
+// paths below, so a plain post and an htmx post of the same
+// form ask the same question.
+const submitConfirmation = (form) => {
+    if (form.matches(".admin-logout-form")) {
+        return "Log out?";
     }
-    // A counter payment records real money: confirm before
-    // recording, naming the method chosen in the form and
-    // the amount the counter will actually record (the
-    // bill minus what a phone payment already covers).
     // Changing a menu price affects every future order:
     // confirm when the price actually changes, naming both
     // prices (orders already placed keep theirs).
@@ -133,11 +126,7 @@ document.addEventListener("submit", (event) => {
         const price = form.querySelector("[name=price_yen]");
         const original = form.dataset.originalPrice || "";
         if (price && original !== "" && price.value.trim() !== original) {
-            const message = `Change the price from \uFFE5${original} to \uFFE5${price.value.trim()}? Orders already placed keep their price.`;
-            if (!window.confirm(message)) {
-                event.preventDefault();
-                return;
-            }
+            return `Change the price from \uFFE5${original} to \uFFE5${price.value.trim()}? Orders already placed keep their price.`;
         }
     }
     // Deactivating a staff account locks a person out:
@@ -146,24 +135,64 @@ document.addEventListener("submit", (event) => {
     if (form.matches(".staff-status-form")) {
         const box = form.querySelector("[name=is_active]");
         if (form.dataset.wasActive === "true" && box && !box.checked) {
-            if (!window.confirm("Deactivate this staff account? They will no longer be able to sign in.")) {
-                event.preventDefault();
-                return;
-            }
+            return "Deactivate this staff account? They will no longer be able to sign in.";
         }
     }
+    // A counter payment records real money: confirm before
+    // recording, naming the method chosen in the form and
+    // the amount the counter will actually record (the
+    // bill minus what a phone payment already covers).
     if (form.matches(".counter-payment-form")) {
         const methodField = form.querySelector("[name=method]");
         const method = methodField && methodField.value === "card_external"
             ? "card (external terminal)"
             : "cash";
-        const amount = form.dataset.amount || "";
-        if (!window.confirm(`Record a ${method} payment of ${amount}?`)) {
-            event.preventDefault();
-            return;
-        }
+        return `Record a ${method} payment of ${form.dataset.amount || ""}?`;
+    }
+    return null;
+};
+
+// A form htmx submits: htmx's own handler on the form has
+// already sent the request by the time a document-level
+// submit listener runs, so a confirmation there could not
+// stop it. Such forms are asked through htmx:confirm below.
+const htmxOwnsForm = (form) =>
+    !!window.htmx && (form.hasAttribute("hx-post") || form.hasAttribute("hx-get"));
+
+document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form || form.tagName !== "FORM" || htmxOwnsForm(form)) {
+        return;
+    }
+    const message = submitConfirmation(form);
+    if (message && !window.confirm(message)) {
+        event.preventDefault();
     }
 });
+
+// htmx asks before it sends: declining cancels the request
+// outright (nothing is recorded); accepting sends it once.
+document.addEventListener("htmx:confirm", (event) => {
+    const elt = event.detail ? event.detail.elt : null;
+    if (!elt || elt.tagName !== "FORM") {
+        return;
+    }
+    const message = submitConfirmation(elt);
+    if (!message) {
+        return;
+    }
+    event.preventDefault();
+    if (window.confirm(message)) {
+        event.detail.issueRequest(true);
+    }
+});
+
+// A form's submit buttons, including buttons that live
+// outside it and point at it with form="..." (the register
+// action bar's Place order / Hold / Delete slip): the
+// form's own elements collection lists both kinds.
+const formSubmitters = (form) =>
+    Array.from(form.elements).filter((el) => el.type === "submit");
 
 // Multiple-click proofing for form posts, the same rule
 // app.js applies on the storefront: the first submit marks
@@ -192,7 +221,7 @@ document.addEventListener("submit", (event) => {
     }
     form.dataset.submitting = "1";
     setTimeout(() => {
-        form.querySelectorAll("button[type=submit], input[type=submit]").forEach((b) => {
+        formSubmitters(form).forEach((b) => {
             if (!b.disabled) {
                 b.dataset.guardDisabled = "1";
                 b.disabled = true;
@@ -1081,9 +1110,11 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
 // Category registration screen (reskin build): the add-row
 // button clones the last editable category row, clears it,
 // and renumbers its fields so the one-save POST picks the
-// new row up as a create.
-(() => {
-    const button = document.querySelector("[data-cat-add]");
+// new row up as a create. Delegated: Save all swaps the
+// whole sheet (button included), so the handler finds its
+// form at click time instead of holding the first button.
+document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest("[data-cat-add]") : null;
     if (!button) {
         return;
     }
@@ -1092,42 +1123,40 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     if (!form || !countInput) {
         return;
     }
-    button.addEventListener("click", () => {
-        const rows = form.querySelectorAll(".cat-row:not(.cat-row-system)");
-        if (rows.length === 0) {
-            return;
-        }
-        const source = rows[rows.length - 1];
-        const clone = source.cloneNode(true);
-        const next = parseInt(countInput.value, 10) || rows.length;
-        clone.classList.remove("cat-row-child");
-        clone.querySelectorAll("[name]").forEach((field) => {
-            field.name = field.name.replace(/row_\d+_/, "row_" + next + "_");
-            if (field.type === "checkbox") {
-                field.checked = false;
-            } else if (field.tagName === "SELECT") {
-                field.selectedIndex = 0;
-            } else {
-                field.value = "";
-            }
-        });
-        clone.querySelectorAll("input[type=hidden]").forEach((field) => field.remove());
-        const badge = clone.querySelector(".menu-scheduled-badge");
-        if (badge) {
-            badge.remove();
-        }
-        const cells = clone.querySelectorAll("td");
-        if (cells.length > 0) {
-            cells[cells.length - 1].innerHTML = "";
-        }
-        source.parentNode.appendChild(clone);
-        countInput.value = String(next + 1);
-        const nameField = clone.querySelector("input[type=text]");
-        if (nameField) {
-            nameField.focus();
+    const rows = form.querySelectorAll(".cat-row:not(.cat-row-system)");
+    if (rows.length === 0) {
+        return;
+    }
+    const source = rows[rows.length - 1];
+    const clone = source.cloneNode(true);
+    const next = parseInt(countInput.value, 10) || rows.length;
+    clone.classList.remove("cat-row-child");
+    clone.querySelectorAll("[name]").forEach((field) => {
+        field.name = field.name.replace(/row_\d+_/, "row_" + next + "_");
+        if (field.type === "checkbox") {
+            field.checked = false;
+        } else if (field.tagName === "SELECT") {
+            field.selectedIndex = 0;
+        } else {
+            field.value = "";
         }
     });
-})();
+    clone.querySelectorAll("input[type=hidden]").forEach((field) => field.remove());
+    const badge = clone.querySelector(".menu-scheduled-badge");
+    if (badge) {
+        badge.remove();
+    }
+    const cells = clone.querySelectorAll("td");
+    if (cells.length > 0) {
+        cells[cells.length - 1].innerHTML = "";
+    }
+    source.parentNode.appendChild(clone);
+    countInput.value = String(next + 1);
+    const nameField = clone.querySelector("input[type=text]");
+    if (nameField) {
+        nameField.focus();
+    }
+});
 
 // ------------------------------------------------------------------
 // HTMX build (2026-12-03): the staff surface's fragment wiring.
@@ -1186,7 +1215,10 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         if (!form || !form.hasAttribute("hx-disabled-elt")) {
             return;
         }
-        const buttons = form.querySelectorAll('button[type="submit"], input[type="submit"]');
+        // form.elements includes submit buttons that sit
+        // outside the form (form="..."), such as the
+        // register's Place order in the action bar.
+        const buttons = formSubmitters(form);
         buttons.forEach((button) => {
             button.disabled = true;
         });
@@ -1436,7 +1468,10 @@ document.addEventListener("click", (event) => {
         const other = parseInt(move.dataset.catMove, 10) < 0
             ? row.previousElementSibling
             : row.nextElementSibling;
-        if (!row || !other) {
+        // The system bucket (未設定) is pinned last: a move
+        // never swaps with it, so the last real row's down
+        // and the first row's up are no-ops.
+        if (!row || !other || other.classList.contains("cat-row-system")) {
             return;
         }
         const mine = row.querySelector('input[name$="_order"]');

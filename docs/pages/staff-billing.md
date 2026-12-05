@@ -1,0 +1,182 @@
+# Staff pages — Billing (S-11 … S-13)
+
+Part of the [page specification](README.md). Product rules:
+spec §5.2, §6.1, §7.7, §8.
+
+Billing covers **dine-in table sessions** only. Takeout is
+paid at hand-over (S-05, S-07) and voided or refunded from
+the board.
+
+---
+
+## S-11 Billing floor — `/admin/billing`
+
+Template `billing.html` + `parts/billing_tiles.html` /
+`parts/billing_rows.html`. Permission: `billing`.
+
+```
+1440 (Tiles view)
+┌────────┬──────────────────────────────────────────────────────────────┐
+│sidebar │ Billing                                       [Tiles | List] │
+│        │ Open balance ¥18,400 · Remaining across 4 open sessions      │
+│        │ Unsettled bills: 1 bill requested · Settled today: 12 bills  │
+│        │ ┌──────────┐┌──────────┐┌──────────┐┌──────────┐┌──────────┐ │
+│        │ │ Table 1  ││ Table 2  ││ Table 3  ││ Table 4  ││ Table 5  │ │
+│        │ │ Free     ││ Occupied ││ BILL     ││ Free     ││ Paying at│ │
+│        │ │          ││ ¥3,160   ││ REQUESTED││          ││ register │ │
+│        │ │          ││ 42 min   ││ ¥5,400   ││          ││ ¥2,700   │ │
+│        │ └──────────┘└──────────┘└──────────┘└──────────┘└──────────┘ │
+│        │ Long-press a tile to rearrange the floor                     │
+└────────┴──────────────────────────────────────────────────────────────┘
+390: tiles 2 per row; 768: 4 per row. The List view is a table of open sessions.
+```
+
+**Summary line**
+
+| Figure | Meaning |
+|---|---|
+| Open balance (未精算残高) | Σ remaining across open sessions |
+| Unsettled bills (未精算の伝票) | Count with Bill requested / Bill started |
+| Settled today (本日精算済み) | Sessions closed this business date |
+
+**Tile states** (colour plus text, never colour alone)
+
+| State | EN / JA | Shows |
+|---|---|---|
+| Free | Free / 空席 | Label only |
+| Occupied | Occupied / 利用中 | Running total, time since opened |
+| Bill requested | Bill requested / お会計依頼 | Frozen total, waiting time |
+| Bill started 🔵 | Bill started / 会計開始 | As above, for a staff start (DV-13) |
+| Paying at register 🔵 | Paying at register / レジ支払い | Remaining balance (the guest pressed "Pay at the register"). Today this shows only in the List view and on S-12, in English (PD-14) |
+
+Tiles follow the branch's floor order. Without a stored
+order, tables sort naturally: Table 2 before Table 10
+(DV-12).
+
+**Actions**
+
+| Action | Result |
+|---|---|
+| Tap a tile with a session | → S-12 |
+| Tap a free tile | Nothing (no session) |
+| Long-press → drag → Done | Saves the floor order for the branch, shared by every device ("Floor order saved" / failure message) |
+| Tiles / List | Switches the view (List: Table, Session, State, Total, Paid, Remaining, with a "Show settled (closed today)" toggle and pagination) |
+
+**Acceptance**
+
+| ID | Check |
+|---|---|
+| S11-A1 | A guest pressing "Request the bill" turns the tile to Bill requested within 30 s |
+| S11-A2 | A rearrangement on one tablet appears on another after a refresh |
+| S11-A3 | A staff-started bill shows "Bill started" (SA-13-01) |
+| S11-A4 | Table 10 sorts after Table 2 in the List view (SA-12-01) |
+
+---
+
+## S-12 Bill detail — `/admin/billing/{session_id}`
+
+Template `billing_detail.html` + `parts/bill_body.html` +
+`parts/bill_discount_form.html`. Permission: `billing`
+(each action has its own key, below). A session from
+another branch → 404.
+
+```
+1440
+┌────────┬─────────────────────────────────────────────┬────────────────────────────┐
+│sidebar │ Table 5 · session #812 · Bill requested     │ Counter payment             │
+│        │ Items                                        │ Remaining        ¥2,700     │
+│        │ 18:40 Butter chicken ×2 Medium      ¥2,500   │ (•) Cash  ( ) Card          │
+│        │ 18:52 Beer ×1                         ¥660   │ Tendered [ 3,000 ] [1000][5000][10000][Exact][C]
+│        │       Line discount              −¥100       │ Change            ¥300      │
+│        │ ─────────────────────────────────────────── │ [ Record payment ]          │
+│        │ Bill discount  Lunch 10%         −¥306       │                             │
+│        │ 10%  ¥2,754 (tax ¥250)                       │ Bill discount               │
+│        │ Total                            ¥2,754      │ ( ) None (•) % off ( ) ¥ off│
+│        │ Payments                                     │ [ 10 ] Label [ Lunch ]      │
+│        │ 19:10 Cash ¥1,000  captured                  │ [ Set discount ]            │
+│        │ Refunds  — none                              │                             │
+│        │ Actions: [Unlock] [Void bill…] [Item return…] [Remove order…] [Receipt] │
+└────────┴─────────────────────────────────────────────┴────────────────────────────┘
+390: one column: summary → Go to payment ↓ → items → payment → discount → actions.
+```
+
+**Content**
+
+| Block | Rule |
+|---|---|
+| Header | Table label, session id, state (Open / Bill requested / Bill started / Closed / Voided) |
+| Items | Every live order's lines with time, options, note, line discount; cancelled orders excluded |
+| Summary | Bill discount (label, value) · tax per rate after discounts · total (frozen when frozen) · paid · remaining |
+| Payments | Time, method (Cash / Card), amount, status |
+| Refunds | Kind (void / return), amount, reason, time |
+
+**Actions**
+
+| Action | Key | When | Result | Refusal |
+|---|---|---|---|---|
+| Start billing (freeze ordering) | billing | `open` with orders | Freezes the bill; state Bill started | — |
+| Bill discount | order_update | Frozen and no payment yet | Re-freezes with the discount; discount shares saved (spec §8.3) | A payment exists: "Unlock first" |
+| Record payment | billing | Frozen, remaining > 0 | Cash: tendered ≥ amount and change shown; quick keys **add** (DV-11). Card: the amount is recorded. A payment equal to the remaining balance closes the session and prints the receipt (+ drawer kick for cash) | Amount > remaining; tendered < amount |
+| Close session (nothing to pay) | billing | Total ¥0 | Closes the session | — |
+| Unlock (back to ordering) | register_admin | Frozen and no payment | Back to `open`; the freeze and discount shares are cleared | A payment exists |
+| Remove order from bill (comp) 🔵 | register_admin | A served or ready order, no payment | Reason required; order → cancelled; re-freeze (DV-3) | A payment exists |
+| Item return | register_admin | A closed or part-paid bill with a refundable payment | Pick the payment, lines and quantities, and a reason → refund row, refund slip prints (spec §8.5) | Over the refundable amount; closed date |
+| Void bill | register_admin | Any non-voided bill | Reason required; confirm; refunds every payment in full, voids the session and orders | Closed date |
+| Reprint receipt | billing | Closed | A new receipt job stamped 【再印刷】 | — |
+| Receipt | billing | Any | → S-13 | — |
+
+**Acceptance**
+
+| ID | Check |
+|---|---|
+| S12-A1 | Split: ¥1,300 bill, cash ¥500 then card ¥800 → closed with one receipt (SA-18-07) |
+| S12-A2 | Cash tendered ¥3,000 on ¥2,754 shows change ¥246 |
+| S12-A3 | Changing the discount after a payment is refused |
+| S12-A4 | A Cashier sees no Unlock, Void, Return or Remove buttons, and crafted posts → 403 |
+| S12-A5 | Quick keys ¥1,000 ×2 then ¥5,000 → tendered ¥7,000 (SA-11-01) |
+| S12-A6 | The summary equals the receipt and the customer bill (C-09) to the yen |
+
+**Deviations**
+
+| ID | Today |
+|---|---|
+| PD-12 | Section headings, buttons and column labels on the bill body are hard-coded English (DV-16) |
+| PD-13 | The online-payment "pending" note is still rendered (DV-18) |
+| PD-14 | The tiles do not show the Paying-at-register state; the List view and S-12 show it in hard-coded English |
+
+---
+
+## S-13 Receipt — `/admin/billing/{session_id}/receipt`
+
+Template `bill_receipt.html`. Permission: `billing`.
+
+```
+┌──── 80mm preview ────┐
+│      TIMuRu Main     │
+│  Tokyo …  03-xxxx    │
+│  登録番号 T1234567890123│
+│  2026/12/05 19:12    │
+│  Table 5             │
+│ ───────────────────  │
+│ バターチキン ×2 ¥2,500│
+│ ビール ×1        ¥660 │
+│ 割引 Lunch 10%  −¥306 │
+│ ───────────────────  │
+│ 合計          ¥2,754 │
+│ 10%対象 ¥2,754 内税¥250│
+│ 現金          ¥3,000 │
+│ お釣り          ¥246 │
+└──────────────────────┘
+[80mm] [A4]  [Print]  ← Back
+```
+
+| Rule | Detail |
+|---|---|
+| Content | As spec §8.6, in Japanese: the branch shop name, address, phone, invoice number, date and time, table, lines with ※ on 8% lines, discounts, total, tax per rate, payments, tendered and change |
+| Formats | 80mm (default) or A4, for the browser's print dialog. The thermal printer copy is printed by the print job, not by this page |
+| Unpaid | Shows "Remaining ¥{n}" instead of change |
+
+| ID | Check |
+|---|---|
+| S13-A1 | The preview equals the decoded thermal receipt job |
+| S13-A2 | An empty invoice number omits the line rather than showing a blank |
