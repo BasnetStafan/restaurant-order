@@ -409,18 +409,14 @@ pub async fn place_dine_in_order(
 /// Places a takeout order from a phone-session cart
 /// (Session 4). The pickup number is today's sequence,
 /// assigned under an advisory lock so two phones checking
-/// out at the same moment never share a number.
-///
-/// `prepay` is Session 5's KOMOJU path: the order is created
-/// awaiting_payment and does NOT print — the payment flow
-/// flips it to placed and queues the tickets on capture.
-/// Pay-at-pickup orders print in this transaction.
+/// out at the same moment never share a number. The order
+/// is paid at pickup and its tickets are queued in this
+/// transaction.
 pub async fn place_takeout_order(
     pool: &PgPool,
     cart_key: &str,
     customer_name: &str,
     customer_phone: &str,
-    prepay: bool,
     entered_by_staff_id: Option<i64>,
 ) -> Result<(i64, String), AppError> {
     let (order_id, pickup, _discount_yen) = place_takeout_order_for_owner(
@@ -428,7 +424,6 @@ pub async fn place_takeout_order(
         &CartOwner::Key(cart_key.to_string()),
         customer_name,
         customer_phone,
-        prepay,
         entered_by_staff_id,
         None,
     )
@@ -452,7 +447,6 @@ pub async fn place_takeout_order_for_owner(
     owner: &CartOwner,
     customer_name: &str,
     customer_phone: &str,
-    prepay: bool,
     entered_by_staff_id: Option<i64>,
     bill_discount: Option<&crate::services::billing_service::BillDiscountInput>,
 ) -> Result<(i64, String, i64), AppError> {
@@ -561,22 +555,17 @@ pub async fn place_takeout_order_for_owner(
 
     let sequence = order_repository::max_todays_takeout_sequence(&mut tx, branch_id).await? + 1;
     let pickup_number = format!("T-{sequence:03}");
-    let (status, payment_method) = if prepay {
-        ("awaiting_payment", "komoju")
-    } else {
-        ("placed", "pickup")
-    };
     let order_id = order_repository::insert_order_with_discount(
         &mut tx,
         "takeout",
         None,
-        status,
+        "placed",
         total,
         Some(&order_repository::TakeoutPlacement {
             pickup_number: pickup_number.clone(),
             customer_name: customer_name.to_string(),
             customer_phone: customer_phone.to_string(),
-            payment_method: payment_method.to_string(),
+            payment_method: "pickup".to_string(),
         }),
         entered_by_staff_id,
         order_discount.as_ref(),
@@ -594,18 +583,16 @@ pub async fn place_takeout_order_for_owner(
         &mut stock_lines,
     )
     .await?;
-    if !prepay {
-        for target in &targets {
-            print_job_repository::insert_in_tx(
-                &mut tx,
-                branch_id,
-                Some(order_id),
-                None,
-                target,
-                "kitchen",
-            )
-            .await?;
-        }
+    for target in &targets {
+        print_job_repository::insert_in_tx(
+            &mut tx,
+            branch_id,
+            Some(order_id),
+            None,
+            target,
+            "kitchen",
+        )
+        .await?;
     }
     cart_repository::clear_owner_in_tx(&mut tx, owner).await?;
     if let CartOwner::Draft(draft_id) = owner {

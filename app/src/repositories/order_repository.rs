@@ -423,8 +423,6 @@ pub struct TodayStatusCounts {
     pub completed: i64,
     /// Orders cancelled or voided.
     pub cancelled: i64,
-    /// Takeout orders awaiting payment.
-    pub awaiting_payment: i64,
 }
 
 /// Counts today's orders by status group for one branch.
@@ -440,8 +438,7 @@ pub async fn count_today_by_status(
                 COUNT(*) FILTER (WHERE o.status = 'cooking')::bigint AS preparing, \
                 COUNT(*) FILTER (WHERE o.status = 'ready')::bigint AS ready, \
                 COUNT(*) FILTER (WHERE o.status IN ('served', 'picked_up'))::bigint AS completed, \
-                COUNT(*) FILTER (WHERE o.status IN ('cancelled', 'voided'))::bigint AS cancelled, \
-                COUNT(*) FILTER (WHERE o.status = 'awaiting_payment')::bigint AS awaiting_payment \
+                COUNT(*) FILTER (WHERE o.status IN ('cancelled', 'voided'))::bigint AS cancelled \
          FROM orders o \
          WHERE o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
                                AT TIME ZONE 'Asia/Tokyo' \
@@ -681,8 +678,6 @@ pub async fn record_status_event_in_tx(
     Ok(())
 }
 
-/// The same status write inside the caller's transaction,
-/// for writers that must move companion rows atomically
 /// The session's bill total inside a transaction: the sum
 /// of its non-cancelled orders (the live figure; callers
 /// prefer the session's frozen total when one is set).
@@ -700,9 +695,9 @@ pub async fn total_for_session_in_tx(
     Ok(total)
 }
 
-/// (staff cancel also fails the order's pending payments).
 /// The same conditional write inside the caller's
-/// transaction (M9); returns whether the row moved.
+/// transaction (M9), for writers that must move companion
+/// rows atomically; returns whether the row moved.
 pub async fn set_status_in_tx(
     conn: &mut sqlx::PgConnection,
     id: i64,

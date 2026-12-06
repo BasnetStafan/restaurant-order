@@ -75,12 +75,6 @@ pub struct UiText {
     pub request_bill: &'static str,
     /// The freeze explanation under the request button.
     pub bill_freeze_note: &'static str,
-    /// Pay amount label.
-    pub pay_amount: &'static str,
-    /// The phone-payment button.
-    pub pay_by_phone: &'static str,
-    /// The split-payment explanation.
-    pub split_note: &'static str,
     /// The pay-at-the-counter explanation (no KOMOJU).
     pub counter_note: &'static str,
     /// The completion message on a closed bill.
@@ -155,8 +149,6 @@ pub struct UiText {
     pub payment_method: &'static str,
     /// Pay-at-pickup radio label.
     pub pay_at_counter_option: &'static str,
-    /// Online prepay radio label.
-    pub prepay_option: &'static str,
     /// Per-unit price label on cart lines.
     pub unit_price: &'static str,
     /// Pickup-number label.
@@ -175,12 +167,6 @@ pub struct UiText {
     pub last_order_title: &'static str,
     /// Empty-cart link back to the menu.
     pub view_menu: &'static str,
-    /// Prepay page title.
-    pub pay_title: &'static str,
-    /// Prepay page explanation.
-    pub pay_note: &'static str,
-    /// Prepay start button.
-    pub pay_button: &'static str,
     /// Item page 404 body.
     pub item_not_found: &'static str,
     /// Item page sold-out notice.
@@ -244,9 +230,6 @@ pub fn texts(en: bool) -> UiText {
             remaining: "Remaining",
             request_bill: "Request the bill",
             bill_freeze_note: "Once you request the bill, no more items can be added. Our staff can reopen it if you need anything else.",
-            pay_amount: "Amount to pay now (JPY)",
-            pay_by_phone: "Pay by phone",
-            split_note: "You can pay part now and the rest later, or at the counter.",
             counter_note: "Please pay at the counter.",
             bill_complete: "Thank you — your bill is fully paid.",
             search_placeholder: "Search the menu",
@@ -284,7 +267,6 @@ pub fn texts(en: bool) -> UiText {
             phone_label: "Phone number",
             payment_method: "Payment method",
             pay_at_counter_option: "Pay at the counter (cash or card)",
-            prepay_option: "Pay online now (card, etc.)",
             unit_price: "Unit price",
             pickup_number: "Pickup No.",
             done_note: "When your order is ready, we'll call this number. Please give the number when you pick up your order.",
@@ -294,9 +276,6 @@ pub fn texts(en: bool) -> UiText {
             todays_orders: "Today's orders (same phone number)",
             last_order_title: "Your last order",
             view_menu: "View the menu",
-            pay_title: "Pay online",
-            pay_note: "Once your payment is complete, your order goes to the kitchen. Please pay on the payment page.",
-            pay_button: "Go to the payment page",
             item_not_found: "The item could not be found.",
             sold_out_note: "Sold out - this item can't be ordered right now.",
             server_error_text: "Something went wrong. Please try again in a moment.",
@@ -343,9 +322,6 @@ pub fn texts(en: bool) -> UiText {
             remaining: "残額",
             request_bill: "お会計をお願いする",
             bill_freeze_note: "お会計をお願いすると、新しいご注文はできなくなります。追加のご注文がある場合はスタッフにお声がけください。",
-            pay_amount: "今回お支払いいただく金額（円）",
-            pay_by_phone: "スマホで支払う",
-            split_note: "一部の金額だけ先に支払い、残りを後から（またはレジで）支払うこともできます。",
             counter_note: "レジにてお支払いください。",
             bill_complete: "お会計が完了しました。ありがとうございました。",
             search_placeholder: "メニュー名で検索",
@@ -383,7 +359,6 @@ pub fn texts(en: bool) -> UiText {
             phone_label: "電話番号",
             payment_method: "お支払い方法",
             pay_at_counter_option: "店頭でお支払い（現金・カード）",
-            prepay_option: "オンライン事前決済（カードなど）",
             unit_price: "単価",
             pickup_number: "受付番号",
             done_note: "出来上がりましたら、この番号でお呼びします。お受け取りの際に番号をお伝えください。",
@@ -393,9 +368,6 @@ pub fn texts(en: bool) -> UiText {
             todays_orders: "本日のご注文（同じ電話番号）",
             last_order_title: "前回の注文",
             view_menu: "メニューを見る",
-            pay_title: "オンライン事前決済",
-            pay_note: "お支払いが完了すると、ご注文がキッチンに伝わります。決済ページでお支払いください。",
-            pay_button: "決済ページへ進む",
             item_not_found: "商品が見つかりません。",
             sold_out_note: "売り切れのため、現在ご注文いただけません。",
             server_error_text: "エラーが発生しました。しばらくしてからお試しください。",
@@ -497,7 +469,6 @@ pub fn localize_message(message: &str, en: bool) -> String {
         CUSTOMER_OPTION_REQUIRED_MESSAGE => "Please choose an option.",
         CUSTOMER_QUANTITY_RANGE_MESSAGE => "Quantity must be between 1 and 20.",
         CUSTOMER_NOTE_TOO_LONG_MESSAGE => "Please keep the note within 200 characters.",
-        CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE => "Please choose a payment method.",
         CUSTOMER_STATUS_THROTTLED_MESSAGE => {
             "Too many lookup attempts. Please wait a while and try again."
         }
@@ -518,9 +489,6 @@ pub fn localize_message(message: &str, en: bool) -> String {
         }
         CUSTOMER_SESSION_FROZEN_MESSAGE => {
             "The bill is being processed, so new orders can't be added."
-        }
-        crate::messages::CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE => {
-            "Your payment hasn't been completed yet."
         }
         _ => "",
     };

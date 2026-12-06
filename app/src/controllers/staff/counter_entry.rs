@@ -12,7 +12,7 @@
 //! `place_dine_in_order`; a takeout entry works on a
 //! register draft receipt (AirREGI hold/recall, design
 //! section 1.2 — CartOwner::Draft) and places with
-//! `place_takeout_order_for_owner` at prepay=false.
+//! `place_takeout_order_for_owner`.
 //! Pricing, tax, sold-out and bill-freeze rules are
 //! therefore the phone flow's by construction, including
 //! the freeze: a session whose bill was requested refuses
@@ -1438,7 +1438,6 @@ pub async fn place(
             &owner,
             &name,
             &phone,
-            false,
             Some(staff.id),
             bill_discount.as_ref(),
         )

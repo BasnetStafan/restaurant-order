@@ -122,15 +122,8 @@ pub struct TakeoutCartTemplate {
     pub name_value: String,
     /// Phone field echo after a refused checkout.
     pub phone_value: String,
-    /// The payment method radio to pre-select: the one the
-    /// customer actually chose (U3 — an error re-render must
-    /// not silently reset a prepay choice to pay-at-pickup).
-    pub payment_method: String,
     /// A checkout refusal message.
     pub error: Option<String>,
-    /// Whether the KOMOJU prepay choice is offered
-    /// (Session 5 turns this on when keys are configured).
-    pub prepay_available: bool,
 }
 
 /// The takeout confirmation page.
@@ -184,31 +177,6 @@ pub struct TakeoutStatusTemplate {
     /// Today's other orders under the same phone number
     /// (the returning regular's history).
     pub phone_orders: Vec<PhoneOrderView>,
-}
-
-/// The takeout prepay page (Session 5): the amount and the
-/// start button for the KOMOJU hosted payment.
-#[derive(Template)]
-#[template(path = "customer/pages/takeout_pay.html")]
-pub struct TakeoutPayTemplate {
-    /// Fingerprint query value for first-party CSS/JS URLs.
-    pub asset_version: String,
-    /// Whether English is the active language.
-    pub en: bool,
-    /// Resolved UI strings.
-    pub t: UiText,
-    /// Cart line count for the header.
-    pub cart_count: i64,
-    /// Footer data (shop profile + page links).
-    pub chrome: CustomerChrome,
-    /// Order ID (form target).
-    pub order_id: i64,
-    /// The pickup number the order will carry.
-    pub pickup_number: String,
-    /// Formatted total.
-    pub total_text: String,
-    /// A notice (e.g. payment not completed yet).
-    pub error: Option<String>,
 }
 
 /// The previous-order rail on the takeout menu: the last

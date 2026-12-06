@@ -77,10 +77,6 @@ pub struct BillTemplate {
     pub paid_text: String,
     /// Formatted remaining balance.
     pub remaining_text: String,
-    /// Remaining balance in yen (pay form default).
-    pub remaining_yen: i64,
-    /// Whether KOMOJU payments are configured.
-    pub komoju_available: bool,
     /// A refusal/notice message.
     pub message: Option<String>,
     /// Whether the customer has chosen to pay at the
@@ -116,10 +112,6 @@ pub struct CustomerBillBodyTemplate {
     pub paid_text: String,
     /// Formatted remaining balance.
     pub remaining_text: String,
-    /// Remaining balance in yen (pay form default).
-    pub remaining_yen: i64,
-    /// Whether KOMOJU payments are configured.
-    pub komoju_available: bool,
     /// A refusal/notice message.
     pub message: Option<String>,
     /// Whether paying at the register was chosen.
@@ -141,8 +133,6 @@ impl CustomerBillBodyTemplate {
             payments: page.payments.clone(),
             paid_text: page.paid_text.clone(),
             remaining_text: page.remaining_text.clone(),
-            remaining_yen: page.remaining_yen,
-            komoju_available: page.komoju_available,
             message: page.message.clone(),
             register_intent: page.register_intent,
         }

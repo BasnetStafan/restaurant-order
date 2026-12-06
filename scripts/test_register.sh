@@ -12,7 +12,6 @@ BASE=http://127.0.0.1:3200
 . "$(dirname "$0")/lib.sh"
 
 RUN=$(date +%Y%m%d-%H%M%S)
-STUB=http://127.0.0.1:18098
 JA=/tmp/t1_rg_admin.txt
 JM=/tmp/t1_rg_manager.txt
 JC=/tmp/t1_rg_customer.txt
@@ -30,11 +29,8 @@ restore_cutoff() {
     --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }
 cleanup() {
-  [ -n "$STUB_PID" ] && kill $STUB_PID 2>/dev/null
   restore_cutoff >/dev/null 2>&1
-  restart_app >/dev/null 2>&1
 }
-STUB_PID=""
 trap cleanup EXIT
 
 spost() { # jar url referrer-page [data args...]
@@ -343,12 +339,10 @@ if [ "$RCOUNT" = "2" ] && [ "$RSUM" = "1200" ]; then
   ok "RG-07 re-returning a fully returned line is refused; the second line completes the 1200"
 else ng "RG-07 cumulative cap (count=$RCOUNT sum=$RSUM)"; fi
 
-echo "== RG-07b: a captured KOMOJU payment is hard-refused"
-python3 "$ROOT/scripts/komoju_stub.py" > /tmp/t1_rg_stub.log 2>&1 &
-STUB_PID=$!
-sleep 1
-write_stub_config
-restart_app "CONFIG_PATH=/tmp/t1_config_stub.toml" >/dev/null 2>&1
+echo "== RG-07b: a historical online payment is hard-refused"
+# Online payment was removed (DV-18); a captured one can
+# only exist as history, so the fixture is written to the
+# database the way the old flow left it: paid, closed.
 TOK8=$(create_table $JA "RG8-$RUN")
 JC8=/tmp/t1_rg_c8.txt
 curl -s -c $JC8 -o /dev/null $BASE/t/$TOK8
@@ -356,26 +350,21 @@ SID8=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.t
 cpost $JC8 "/item/$RA/add" "/item/$RA" --data-urlencode "quantity=1" >/dev/null
 cpost $JC8 /order /cart >/dev/null
 cpost $JC8 /bill/request /bill >/dev/null
-cpost $JC8 /bill/pay /bill >/dev/null
-PAYROW8=$(db1 "SELECT id FROM payments WHERE table_session_id = $SID8 AND status = 'pending' ORDER BY id DESC LIMIT 1")
-KSES=$(db1 "SELECT komoju_session_id FROM payments WHERE id = $PAYROW8")
-KPAY=$(curl -s "$STUB/api/v1/sessions/$KSES" | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment"]["id"])' 2>/dev/null)
-curl -s -X POST $STUB/__capture/$KPAY >/dev/null
-curl -s -b $JC8 -o /dev/null "$BASE/bill/return?payment=$PAYROW8"
+TOT8=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID8")
+PAYROW8=$(db1 "INSERT INTO payments (table_session_id, method, amount_yen, status, branch_id) SELECT $SID8, 'komoju', $TOT8, 'captured', branch_id FROM table_sessions WHERE id = $SID8 RETURNING id")
+db1 "UPDATE table_sessions SET status = 'closed', closed_at = now() WHERE id = $SID8" >/dev/null
 CAP8=$(db1 "SELECT status FROM payments WHERE id = $PAYROW8")
 OI8=$(db1 "SELECT id FROM order_items WHERE order_id = (SELECT id FROM orders WHERE table_session_id = $SID8 ORDER BY id DESC LIMIT 1) ORDER BY id LIMIT 1")
 curl -s -b $JM $BASE/admin/billing/$SID8 -o /tmp/t1_rg_kpage.html
 C=$(csrf /tmp/t1_rg_kpage.html)
 LOC=$(curl -s -b $JM -o /dev/null -D - -X POST $BASE/admin/billing/$SID8/refund \
-  --data-urlencode "payment_id=$PAYROW8" --data-urlencode "reason=RG komoju $RUN" \
+  --data-urlencode "payment_id=$PAYROW8" --data-urlencode "reason=RG online $RUN" \
   --data-urlencode "qty_$OI8=1" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r')
 REF8=$(db1 "SELECT count(*) FROM refunds WHERE payment_id = $PAYROW8")
 DECODED=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$LOC")
-kill $STUB_PID 2>/dev/null; STUB_PID=""
-restart_app >/dev/null 2>&1
 if [ "$CAP8" = "captured" ] && [ "$REF8" = "0" ] && echo "$DECODED" | grep -q "KOMOJU dashboard"; then
-  ok "RG-07 a captured KOMOJU payment refuses the in-app refund with the dashboard message, no ledger row"
-else ng "RG-07 KOMOJU hard-refusal (cap=$CAP8 refunds=$REF8 loc=$DECODED)"; fi
+  ok "RG-07 a historical online payment refuses the in-app refund with the provider message, no ledger row"
+else ng "RG-07 online-payment hard-refusal (cap=$CAP8 refunds=$REF8 loc=$DECODED)"; fi
 
 echo "== RG-03: day closing — X/Z on a shifted business date"
 YDAY=$(date -d 'yesterday' +%F)

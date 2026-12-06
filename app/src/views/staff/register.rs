@@ -184,8 +184,10 @@ pub struct RegisterClosingTemplate {
     pub cash_refunds_text: String,
     /// Card sales (reported only).
     pub card_sales_text: String,
-    /// KOMOJU sales (reported only).
-    pub komoju_sales_text: String,
+    /// Online-payment sales, shown only for a date that has
+    /// them (payments taken before online payment was
+    /// removed); reported only, never drawer money.
+    pub komoju_sales_text: Option<String>,
     /// Gross sales.
     pub gross_text: String,
     /// Refunds, all methods.
@@ -232,8 +234,10 @@ pub struct ClosingSummaryTemplate {
     pub cash_refunds_text: String,
     /// Card sales (reported only).
     pub card_sales_text: String,
-    /// KOMOJU sales (reported only).
-    pub komoju_sales_text: String,
+    /// Online-payment sales, shown only for a date that has
+    /// them (payments taken before online payment was
+    /// removed); reported only, never drawer money.
+    pub komoju_sales_text: Option<String>,
     /// Gross sales.
     pub gross_text: String,
     /// Refunds, all methods.

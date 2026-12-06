@@ -39,9 +39,6 @@ pub struct StaffOrderRowView {
     /// KOMOJU order, "Pay at pickup" for a pickup order;
     /// None for dine-in rows, which carry no badge.
     pub payment_label: Option<String>,
-    /// Badge modifier for the payment label (the settled
-    /// state wears the public/delivered tint).
-    pub payment_class: &'static str,
     /// Failed print jobs attached to this order (Session 3):
     /// shown as a warning badge with a reprint button.
     pub failed_jobs: Vec<i64>,
@@ -119,10 +116,6 @@ pub struct StaffOrdersTemplate {
     pub tab_print_count: usize,
     /// A page-level error (e.g. an illegal transition).
     pub page_error: Option<String>,
-    /// The payment-alert banner's summary line
-    /// ("N payments need checking — the newest has
-    /// waited …"); empty when there are no alerts.
-    pub alerts_summary: String,
     /// The board poll URL: this view's filters and
     /// page, re-requested by the fragment poll.
     pub board_poll_url: String,
@@ -130,9 +123,6 @@ pub struct StaffOrdersTemplate {
     /// the kind/table/search filters but not the status
     /// filter.
     pub status_chips: Vec<StatusChip>,
-    /// Open payment alerts (M7): captures that could not be
-    /// applied, awaiting a staff check + provider refund.
-    pub payment_alerts: Vec<PaymentAlertRow>,
     /// Failed print jobs across all orders (Session 3): the
     /// floor's printing alert.
     pub failed_print_jobs: Vec<FailedPrintRow>,
@@ -144,26 +134,6 @@ pub struct StaffOrdersTemplate {
     pub open_calls: Vec<OpenCallView>,
     /// The list pager (Batch 5).
     pub pager: crate::pagination::Pager,
-}
-
-/// One open payment alert on the floor screen (M7).
-pub struct PaymentAlertRow {
-    /// Alert ID (the resolve form target).
-    pub id: i64,
-    /// The payment concerned, as text (row ID + method +
-    /// amount).
-    pub payment_text: String,
-    /// Human-readable problem label.
-    pub reason_text: String,
-    /// The alert detail recorded with the refusal.
-    pub detail: String,
-    /// When the alert was raised, as JST text.
-    pub time_text: String,
-    /// The problem in floor language (HTMX build,
-    /// audit §3.4): what may have happened, in one line.
-    pub headline: String,
-    /// What to do about it, in floor language.
-    pub guidance: String,
 }
 
 /// One open staff call on the floor screen.
@@ -231,10 +201,6 @@ pub struct StatusChip {
 pub struct OrdersBoardTemplate {
     /// A refusal carried into the board.
     pub page_error: Option<String>,
-    /// Open payment alerts (operator language).
-    pub payment_alerts: Vec<PaymentAlertRow>,
-    /// The alert banner's summary line.
-    pub alerts_summary: String,
     /// Print jobs that failed.
     pub failed_print_jobs: Vec<FailedPrintRow>,
     /// Print jobs queued or claimed.

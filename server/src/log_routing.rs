@@ -114,7 +114,6 @@ fn parse_surface(value: &str) -> Option<Surface> {
     match value {
         "customer" => Some(Surface::Customer),
         "staff" => Some(Surface::Staff),
-        "webhook" => Some(Surface::Webhook),
         "printer" => Some(Surface::Printer),
         _ => None,
     }

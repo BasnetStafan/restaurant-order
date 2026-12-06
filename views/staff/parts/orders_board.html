@@ -15,26 +15,6 @@
   <button type="button" data-board-tab-button="print" role="tab" aria-selected="false">{{ text.board_tab_print }} ({{ tab_print_count }})</button>
 </div>
 
-{% if !payment_alerts.is_empty() %}
-<details class="alert-banner">
-  <summary>⚠ {{ alerts_summary }}</summary>
-  {% for alert in payment_alerts %}
-  <div class="alert-row">
-    <p><strong>{{ alert.headline }}</strong></p>
-    <p>{{ alert.guidance }}</p>
-    <p class="alert-ref">{{ alert.reason_text }} · Payment {{ alert.payment_text }} · since {{ alert.time_text }}<br>{{ alert.detail }}</p>
-    <details class="alert-resolve">
-      <summary class="secondary-button">Mark resolved</summary>
-      <p>Only mark this resolved once you have checked the payment in the KOMOJU dashboard and refunded it there if the money was taken. This cannot be undone from here.</p>
-      <form method="post" action="/admin/orders/payment-alerts/{{ alert.id }}/resolve" class="admin-inline-form" hx-post="/admin/orders/payment-alerts/{{ alert.id }}/resolve" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
-        <button type="submit" class="secondary-button danger">Yes — checked in KOMOJU, refunded there if taken</button>
-      </form>
-    </details>
-  </div>
-  {% endfor %}
-</details>
-{% endif %}
-
 {% if !failed_print_jobs.is_empty() %}
 <section class="admin-section" data-board-section="print">
   <h2 class="admin-h2">Printing problems</h2>
@@ -129,7 +109,7 @@
       <td data-label="Place">{{ row.place_label }}</td>
       <td data-label="Status"><span class="board-badges"><span class="admin-badge {{ row.status_class }}">{{ row.status_label }}</span>{% if row.urgent %}<span class="admin-badge status-urgent">Urgent</span>{% endif %}{% if let Some(prep) = row.prep_text %}<span class="admin-badge">Prep {{ prep }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<span class="admin-badge agent">{{ label }}</span>{% endif %}</span></td>
       <td class="num" data-label="Total">{{ row.total_text }}</td>
-      <td data-label="Payment">{% if let Some(label) = row.payment_label %}<span class="admin-badge {{ row.payment_class }}">{{ label }}</span>{% else %}-{% endif %}</td>
+      <td data-label="Payment">{% if let Some(label) = row.payment_label %}<span class="admin-badge">{{ label }}</span>{% else %}-{% endif %}</td>
       <td data-label="Print">
         {% if row.failed_jobs.is_empty() %}-{% else %}
         <span class="board-print">

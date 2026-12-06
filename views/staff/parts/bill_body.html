@@ -46,9 +46,6 @@
 {% if collect_yen > 0 %}
 <section class="admin-section" id="bill-pay" aria-label="Counter payment">
   <h2 class="admin-h2">Counter payment</h2>
-  {% if let Some(note) = pending_text %}
-  <p class="admin-note">{{ note }}</p>
-  {% endif %}
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
@@ -169,7 +166,7 @@
     </div>
   </form>
   <h3 class="admin-h3">Void this bill</h3>
-  <p class="admin-note">Voiding refunds every refundable payment in full and marks the bill voided. KOMOJU payments are never refunded here — they are handled in the KOMOJU dashboard.</p>
+  <p class="admin-note">Voiding refunds every refundable payment in full and marks the bill voided.</p>
   <form method="post" action="/admin/billing/{{ session_id }}/void" class="admin-form" onsubmit="return confirm('Void this bill?')">
     <label>Reason <span class="badge-required">Required</span>
       <input type="text" name="reason" maxlength="200" aria-required="true">

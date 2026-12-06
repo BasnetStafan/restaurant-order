@@ -620,8 +620,6 @@ pub struct StaffText {
     pub svc_resolve: &'static str,
     /// Service view: empty-section note (W7).
     pub svc_empty: &'static str,
-    /// Service view: prepaid label (W7).
-    pub svc_prepaid: &'static str,
     /// Service view: pay-at-pickup label (W7).
     pub svc_pay_at_pickup: &'static str,
     /// Service view: cash option (W7).
@@ -1216,7 +1214,6 @@ pub fn texts(locale: Locale) -> StaffText {
         svc_open_calls: p("Open calls", "呼び出し"),
         svc_resolve: p("Resolve", "対応済みにする"),
         svc_empty: p("Nothing waiting", "待ち注文はありません"),
-        svc_prepaid: p("Prepaid", "支払い済み"),
         svc_pay_at_pickup: p("Pay at pickup", "受け渡し時払い"),
         svc_method_cash: p("Cash", "現金"),
         svc_method_card: p("Card", "カード"),

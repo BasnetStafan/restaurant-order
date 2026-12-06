@@ -22,7 +22,6 @@ pub mod escpos;
 pub mod form_pairs;
 pub mod hmac_util;
 pub mod image_paths;
-pub mod komoju;
 pub mod logging;
 pub mod messages;
 pub mod models;

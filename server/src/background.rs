@@ -84,8 +84,10 @@ pub(crate) fn start_log_retention(
     })
 }
 
-/// The app's own log file names (init_tracing in main.rs
-/// writes exactly these four). Retention is scoped to
+/// The app's own log file names: the three init_tracing in
+/// main.rs writes, plus `webhook_app.log`, which is no
+/// longer written but whose dated files still age out
+/// here. Retention is scoped to
 /// them and their daily-rotated siblings
 /// (`<name>.YYYY-MM-DD`): the pass used to delete ANY
 /// file in the log directory older than the window,

@@ -6,9 +6,8 @@
 //! phone session's toggle says so (one session key, shared
 //! with dine-in, so a choice on either front covers both).
 //!
-//! Payment choice: pay at pickup. Session 5 adds the KOMOJU
-//! prepay radio (the checkout already carries the
-//! payment_method field; `prepay_available` gates the radio).
+//! Payment: always at pickup, taken by staff at hand-over
+//! (spec M7).
 
 use std::net::SocketAddr;
 
@@ -32,7 +31,6 @@ use crate::customer_text::{
 use crate::error::AppError;
 use crate::messages::{
     CUSTOMER_ITEM_UNAVAILABLE_MESSAGE, CUSTOMER_NAME_REQUIRED_MESSAGE,
-    CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE, CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE,
     CUSTOMER_PHONE_INVALID_MESSAGE, CUSTOMER_STATUS_NOT_FOUND_MESSAGE,
     CUSTOMER_STATUS_THROTTLED_MESSAGE,
 };
@@ -49,12 +47,6 @@ use crate::views::customer::takeout::{
     TakeoutCartTemplate, TakeoutDoneTemplate, TakeoutItemTemplate, TakeoutMenuTemplate,
     TakeoutStatusTemplate,
 };
-
-/// Whether the KOMOJU prepay choice is offered. Session 5
-/// turns this on when the KOMOJU keys are configured.
-pub fn prepay_available() -> bool {
-    crate::config::CONFIG.komoju_configured()
-}
 
 /// A generic 500 page (customer-facing, session language).
 fn server_error(context: &str, error: &AppError, en: bool) -> Response {
@@ -456,16 +448,7 @@ pub async fn add_to_cart(
 pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
     let en = is_en(&session).await;
     let key = cart_key(&session).await;
-    render_cart(
-        &pool,
-        &key,
-        String::new(),
-        String::new(),
-        None,
-        en,
-        "pickup",
-    )
-    .await
+    render_cart(&pool, &key, String::new(), String::new(), None, en).await
 }
 
 /// Builds the cart page (shared by the page and checkout
@@ -478,7 +461,6 @@ async fn build_cart(
     phone_value: String,
     error: Option<String>,
     en: bool,
-    payment_method: &str,
 ) -> Result<TakeoutCartTemplate, Response> {
     let error = error.map(|message| localize_message(&message, en));
     let lines = match cart_repository::list_lines(pool, &CartOwner::Key(key.to_string())).await {
@@ -514,15 +496,12 @@ async fn build_cart(
         total_text: display_price(total),
         tax_rows: tax_summary_rows(&lines),
         name_value,
-        payment_method: payment_method.to_string(),
         phone_value,
         error,
-        prepay_available: prepay_available(),
     })
 }
 
 /// Renders the cart page.
-#[allow(clippy::too_many_arguments)]
 async fn render_cart(
     pool: &PgPool,
     key: &str,
@@ -530,19 +509,8 @@ async fn render_cart(
     phone_value: String,
     error: Option<String>,
     en: bool,
-    payment_method: &str,
 ) -> Response {
-    match build_cart(
-        pool,
-        key,
-        name_value,
-        phone_value,
-        error,
-        en,
-        payment_method,
-    )
-    .await
-    {
+    match build_cart(pool, key, name_value, phone_value, error, en).await {
         Ok(template) => render(template),
         Err(response) => response,
     }
@@ -555,7 +523,7 @@ async fn render_cart(
 /// survive); when the update empties the cart, the
 /// checkout block is cleared out of band instead.
 async fn takeout_lines_answer(pool: &PgPool, key: &str, en: bool) -> Response {
-    match build_cart(pool, key, String::new(), String::new(), None, en, "pickup").await {
+    match build_cart(pool, key, String::new(), String::new(), None, en).await {
         Ok(template) => {
             let t = texts(en);
             let lines = cart_repository::list_lines(pool, &CartOwner::Key(key.to_string()))
@@ -619,14 +587,10 @@ pub struct CheckoutForm {
     /// Customer name.
     pub name: String,
     /// Customer phone (hyphens allowed; stored as digits).
+    /// Any other posted field (an old page's payment choice
+    /// included) is ignored: takeout is always paid at
+    /// pickup.
     pub phone: String,
-    /// pickup (Session 4) / komoju (Session 5).
-    #[serde(default = "default_payment")]
-    pub payment_method: String,
-}
-
-fn default_payment() -> String {
-    "pickup".to_string()
 }
 
 /// Normalises a phone number to digits; None when the shape
@@ -657,7 +621,6 @@ pub async fn checkout(
             form.phone.clone(),
             Some(CUSTOMER_NAME_REQUIRED_MESSAGE.to_string()),
             en,
-            &form.payment_method,
         )
         .await;
     }
@@ -669,54 +632,22 @@ pub async fn checkout(
             form.phone.clone(),
             Some(CUSTOMER_PHONE_INVALID_MESSAGE.to_string()),
             en,
-            &form.payment_method,
         )
         .await;
     };
-    // An unknown payment method is a validation error, not
-    // a silent pay-at-pickup: the customer must get the
-    // payment flow they actually chose.
-    let prepay = match form.payment_method.as_str() {
-        "pickup" => false,
-        "komoju" if prepay_available() => true,
-        _ => {
-            return render_cart(
-                &pool,
-                &key,
-                name,
-                form.phone.clone(),
-                Some(CUSTOMER_PAYMENT_METHOD_INVALID_MESSAGE.to_string()),
-                en,
-                "pickup",
-            )
-            .await;
-        }
-    };
-    match ordering_service::place_takeout_order(&pool, &key, &name, &phone, prepay, None).await {
+    match ordering_service::place_takeout_order(&pool, &key, &name, &phone, None).await {
         Ok((order_id, pickup_number)) => {
             // Remember the order as this phone's own: the
-            // prepay pages check ownership by it, and the
-            // menu shows it as the previous-order rail.
+            // confirmation and the reorder check ownership by
+            // it, and the menu shows it as the previous-order
+            // rail.
             let _ = session
                 .insert(crate::session::SESSION_TAKEOUT_ORDER_ID, order_id)
                 .await;
-            if prepay {
-                Redirect::to(&format!("/takeout/pay/{order_id}")).into_response()
-            } else {
-                Redirect::to(&format!("/takeout/done?pickup={pickup_number}")).into_response()
-            }
+            Redirect::to(&format!("/takeout/done?pickup={pickup_number}")).into_response()
         }
         Err(AppError::Conflict(message)) => {
-            render_cart(
-                &pool,
-                &key,
-                name,
-                form.phone.clone(),
-                Some(message),
-                en,
-                &form.payment_method,
-            )
-            .await
+            render_cart(&pool, &key, name, form.phone.clone(), Some(message), en).await
         }
         Err(e) => server_error("takeout placement failed", &e, en),
     }
@@ -732,8 +663,7 @@ pub struct DoneQuery {
 /// GET /takeout/done — the confirmation. The page is
 /// earned, not addressable (RP-04): it renders only for
 /// the order THIS phone just placed — the order ID the
-/// checkout stored in the phone session, the same
-/// ownership the pay pages check — and only when the
+/// checkout stored in the phone session — and only when the
 /// pickup number in the query is that order's own.
 /// Anything else (an invented number, another phone's
 /// number, a stale bookmark) redirects to the takeout
@@ -936,170 +866,6 @@ pub async fn status_lookup(
         fragment_response(fragment(StatusResultTemplate::from_page(&template)))
     } else {
         render(template)
-    }
-}
-
-// ---------------------------------------------------------------------
-// Takeout prepay (Session 5): the order exists in
-// awaiting_payment; paying flips it to placed (billing
-// service, on a verified capture) and only then does it
-// print. The phone must own the order — the checkout stored
-// its ID in the phone session.
-
-use crate::repositories::payment_repository;
-use crate::services::billing_service::{self, CaptureOutcome};
-use crate::session::SESSION_TAKEOUT_ORDER_ID;
-use crate::views::customer::takeout::TakeoutPayTemplate;
-
-/// Loads the phone's own awaiting-payment order.
-async fn own_prepay_order(
-    pool: &PgPool,
-    session: &Session,
-    order_id: i64,
-) -> Option<crate::models::ordering::Order> {
-    let stored = session
-        .get::<i64>(SESSION_TAKEOUT_ORDER_ID)
-        .await
-        .ok()
-        .flatten()?;
-    if stored != order_id {
-        return None;
-    }
-    let order = order_repository::find(pool, order_id)
-        .await
-        .ok()
-        .flatten()?;
-    if order.kind == "takeout" && order.status == "awaiting_payment" {
-        Some(order)
-    } else {
-        None
-    }
-}
-
-/// GET /takeout/pay/{order_id} — the prepay start page.
-/// Its notice arrives by the one-shot session flash
-/// (C-14), set by the pay handlers below in the session
-/// language - never by a ?error= query string.
-pub async fn pay_page(
-    State(pool): State<PgPool>,
-    session: Session,
-    Path(order_id): Path<i64>,
-) -> Response {
-    let en = is_en(&session).await;
-    let key = cart_key(&session).await;
-    let count = cart_count(&pool, &key).await;
-    match own_prepay_order(&pool, &session, order_id).await {
-        Some(order) => render(TakeoutPayTemplate {
-            asset_version: crate::asset_fingerprint().to_string(),
-            en,
-            t: texts(en),
-            cart_count: i64::from(count),
-            chrome: super::customer_chrome(&pool, en).await,
-            order_id,
-            pickup_number: order.pickup_number.unwrap_or_default(),
-            total_text: display_price(order.total_yen),
-            error: take_flash_message(&session).await,
-        }),
-        None => Redirect::to("/takeout").into_response(),
-    }
-}
-
-/// POST /takeout/pay/{order_id} — starts the KOMOJU payment.
-pub async fn pay_start(
-    State(pool): State<PgPool>,
-    session: Session,
-    Path(order_id): Path<i64>,
-) -> Response {
-    let en = is_en(&session).await;
-    let Some(order) = own_prepay_order(&pool, &session, order_id).await else {
-        return Redirect::to("/takeout").into_response();
-    };
-    match billing_service::start_komoju_payment(
-        &pool,
-        None,
-        Some(order_id),
-        order.total_yen,
-        &format!("/takeout/pay/{order_id}/return"),
-        &format!("/takeout/pay/{order_id}"),
-    )
-    .await
-    {
-        Ok(session_url) => Redirect::to(&session_url).into_response(),
-        Err(AppError::Conflict(message)) => {
-            // The refusal rides the session flash (C-14),
-            // localised here like the confirmation page's
-            // own flash, so it renders once, in the
-            // session language, and only when the app
-            // itself generated it.
-            set_flash_message(&session, localize_message(&message, en)).await;
-            Redirect::to(&format!("/takeout/pay/{order_id}")).into_response()
-        }
-        Err(e) => server_error("takeout payment start failed", &e, en),
-    }
-}
-
-/// The prepay return query.
-#[derive(Deserialize)]
-pub struct PayReturnQuery {
-    /// Our payment ID.
-    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
-    pub payment: Option<i64>,
-}
-
-/// GET /takeout/pay/{order_id}/return — the re-check: never
-/// trust the redirect; fetch the session server-side.
-pub async fn pay_return(
-    State(pool): State<PgPool>,
-    session: Session,
-    Path(order_id): Path<i64>,
-    Query(query): Query<PayReturnQuery>,
-) -> Response {
-    let Some(order) = own_prepay_order(&pool, &session, order_id).await else {
-        // The order may have just flipped to placed by this
-        // very return (or the webhook): then it is done.
-        let stored = session
-            .get::<i64>(SESSION_TAKEOUT_ORDER_ID)
-            .await
-            .ok()
-            .flatten();
-        if stored == Some(order_id)
-            && let Ok(Some(order)) = order_repository::find(&pool, order_id).await
-            && order.status != "awaiting_payment"
-        {
-            return Redirect::to(&format!(
-                "/takeout/done?pickup={}",
-                order.pickup_number.unwrap_or_default()
-            ))
-            .into_response();
-        }
-        return Redirect::to("/takeout").into_response();
-    };
-    let en = is_en(&session).await;
-    let Some(payment_id) = query.payment else {
-        return Redirect::to(&format!("/takeout/pay/{order_id}")).into_response();
-    };
-    match payment_repository::find(&pool, payment_id).await {
-        Ok(Some(payment)) if payment.order_id == Some(order_id) => {}
-        Ok(_) => return Redirect::to(&format!("/takeout/pay/{order_id}")).into_response(),
-        Err(e) => return server_error("payment load failed", &e, en),
-    }
-    match billing_service::recheck_payment(&pool, payment_id).await {
-        Ok(CaptureOutcome::Captured) | Ok(CaptureOutcome::AlreadyCaptured) => {
-            Redirect::to(&format!(
-                "/takeout/done?pickup={}",
-                order.pickup_number.unwrap_or_default()
-            ))
-            .into_response()
-        }
-        Ok(CaptureOutcome::NotCaptured) => {
-            set_flash_message(
-                &session,
-                localize_message(CUSTOMER_PAYMENT_INCOMPLETE_MESSAGE, en),
-            )
-            .await;
-            Redirect::to(&format!("/takeout/pay/{order_id}")).into_response()
-        }
-        Err(e) => server_error("takeout payment re-check failed", &e, en),
     }
 }
 

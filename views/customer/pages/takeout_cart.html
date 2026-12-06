@@ -15,19 +15,7 @@
   <label>{{ t.phone_label }}
     <input type="tel" name="phone" value="{{ phone_value }}" placeholder="090-1234-5678">
   </label>
-  <fieldset class="option-group">
-    <legend>{{ t.payment_method }}</legend>
-    <label class="option-value">
-      <input type="radio" name="payment_method" value="pickup"{% if payment_method == "pickup" %} checked{% endif %}>
-      {{ t.pay_at_counter_option }}
-    </label>
-    {% if prepay_available %}
-    <label class="option-value">
-      <input type="radio" name="payment_method" value="komoju"{% if payment_method == "komoju" %} checked{% endif %}>
-      {{ t.prepay_option }}
-    </label>
-    {% endif %}
-  </fieldset>
+  <p class="bill-note">{{ t.payment_method }}: {{ t.pay_at_counter_option }}</p>
   <button type="submit" class="primary-button">{{ t.checkout_button }}</button>
 </form>
 </div>

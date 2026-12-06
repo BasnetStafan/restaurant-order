@@ -561,7 +561,6 @@ pub async fn analytics(
         ready: counts.ready,
         completed: counts.completed,
         cancelled: counts.cancelled,
-        awaiting: counts.awaiting_payment,
         method_rows,
         chart: build_chart(last_days),
         chart_last14_text: display_price(last_total),

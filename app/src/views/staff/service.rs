@@ -21,7 +21,7 @@ pub struct ServiceRow {
     pub age_text: String,
     /// The staff urgency flag.
     pub urgent: bool,
-    /// Payment label (takeout): prepaid / pay at pickup.
+    /// Payment label (takeout): pay at pickup.
     pub payment_label: Option<String>,
     /// A pay-at-pickup order: the hand-over collects the
     /// money, so the form carries method + tendered.

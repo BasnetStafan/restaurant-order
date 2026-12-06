@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::session::SESSION_STAFF_ID;
 
 // Privacy rules, enforced here, in the middleware every page,
-// admin and webhook request passes:
+// admin and printer request passes:
 //   - Path only, never the full URL: query strings can carry tokens
 //     or search terms.
 //   - Never headers (they carry credentials) and never bodies (they
@@ -48,12 +48,8 @@ pub enum Surface {
     Customer,
     /// The `/admin` back office.
     Staff,
-    /// The provider webhook receiver: no session stack, so its
-    /// lines read as guest with no fingerprint.
-    Webhook,
-    /// The CloudPRNT printer receiver: no session stack, like
-    /// the webhook surface, so its lines read as guest with no
-    /// fingerprint.
+    /// The CloudPRNT printer receiver: no session stack, so
+    /// its lines read as guest with no fingerprint.
     Printer,
 }
 
@@ -63,7 +59,6 @@ impl Surface {
         match self {
             Surface::Customer => "customer",
             Surface::Staff => "staff",
-            Surface::Webhook => "webhook",
             Surface::Printer => "printer",
         }
     }
@@ -125,7 +120,7 @@ pub async fn request_log(State(surface): State<Surface>, req: Request, next: Nex
                     .flatten()
                     .map(|id| id.to_string())
                     .unwrap_or_else(|| "-".to_string()),
-                Surface::Customer | Surface::Webhook | Surface::Printer => "-".to_string(),
+                Surface::Customer | Surface::Printer => "-".to_string(),
             };
             let fp = session
                 .id()
@@ -156,7 +151,7 @@ pub async fn request_log(State(surface): State<Surface>, req: Request, next: Nex
             latency_ms = started.elapsed().as_millis(),
             "request completed"
         ),
-        Surface::Customer | Surface::Webhook | Surface::Printer => tracing::info!(
+        Surface::Customer | Surface::Printer => tracing::info!(
             request_id = %request_id,
             surface = %surface.as_log_value(),
             user = %user,

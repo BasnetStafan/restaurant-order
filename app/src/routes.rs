@@ -9,10 +9,8 @@
 //! its page stack, and the staff IP guard wraps the staff
 //! stack outermost: a refused source never touches a session.
 //!
-//! Session 5 adds the webhook sibling (no session, no CSRF —
-//! it authenticates by HMAC signature). The CloudPRNT build
-//! adds the printer sibling the same way (no session, no
-//! CSRF — it authenticates by HTTP Basic).
+//! The CloudPRNT build adds the printer sibling (no session,
+//! no CSRF — it authenticates by HTTP Basic).
 
 use std::path::PathBuf;
 
@@ -81,9 +79,9 @@ async fn top_not_found(uri: axum::http::Uri) -> axum::response::Response {
 /// rewrites those into the surface's styled, bilingual
 /// error page with the status preserved, so a person
 /// never meets raw framework text. Handler-rendered
-/// pages (HTML) and the machine surfaces (webhooks,
-/// printer protocol — separate routers, never layered
-/// with this) pass through untouched.
+/// pages (HTML) and the machine surface (the printer
+/// protocol — a separate router, never layered with
+/// this) pass through untouched.
 async fn error_backstop(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -183,8 +181,6 @@ pub fn create_router(
         .route("/bill", get(billing::bill_page))
         .route("/bill/request", post(billing::request_bill))
         .route("/bill/pay-at-register", post(billing::pay_at_register))
-        .route("/bill/pay", post(billing::pay))
-        .route("/bill/return", get(billing::pay_return))
         .route("/takeout", get(takeout::menu))
         .route("/takeout/lang", post(takeout::set_lang))
         .route("/takeout/item/{id}", get(takeout::item_page))
@@ -197,12 +193,7 @@ pub fn create_router(
             "/takeout/status",
             get(takeout::status_page).post(takeout::status_lookup),
         )
-        .route(
-            "/takeout/pay/{id}",
-            get(takeout::pay_page).post(takeout::pay_start),
-        )
-        .route("/takeout/reorder/{id}", post(takeout::reorder))
-        .route("/takeout/pay/{id}/return", get(takeout::pay_return));
+        .route("/takeout/reorder/{id}", post(takeout::reorder));
     let customer = page_stack(
         customer_routes
             .layer(axum::middleware::from_fn_with_state(
@@ -405,10 +396,6 @@ pub fn create_router(
             post(staff::orders::refund_order),
         )
         .route(
-            "/admin/orders/payment-alerts/{id}/resolve",
-            post(staff::orders::resolve_payment_alert),
-        )
-        .route(
             "/admin/print-jobs/{id}/reprint",
             post(staff::orders::reprint),
         )
@@ -552,21 +539,6 @@ pub fn create_router(
         staff_ip_guard::require_allowed_ip,
     ));
 
-    // Webhook surface: KOMOJU deliveries. No session, no
-    // CSRF — the handler verifies the HMAC signature over the
-    // raw body; request logging under the Webhook surface.
-    let webhook: Router = Router::new()
-        .route(
-            "/webhooks/komoju",
-            post(crate::controllers::webhook::komoju)
-                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
-        )
-        .with_state(pool.clone())
-        .layer(axum::middleware::from_fn_with_state(
-            Surface::Webhook,
-            logging::request_log,
-        ));
-
     // Printer surface: CloudPRNT delivery. No session, no
     // CSRF — the handlers verify HTTP Basic credentials
     // (the protocol's own authentication); request logging
@@ -590,7 +562,6 @@ pub fn create_router(
         .merge(assets)
         .merge(customer)
         .merge(staff_router)
-        .merge(webhook)
         .merge(cloudprnt)
         .fallback(top_not_found)
 }
@@ -623,11 +594,9 @@ async fn healthz(State(pool): State<PgPool>) -> StatusCode {
 
 /// Baseline security headers on every page response.
 ///
-/// The CSP keeps content first-party, with ONE deliberate
-/// exception: `form-action` also names the payment
-/// provider's origin (see `content_security_policy`).
-/// Inline scripts and styles stay allowed because the
-/// templates use inline confirm handlers and style
+/// The CSP keeps content first-party (see
+/// `CONTENT_SECURITY_POLICY`). Inline scripts and styles
+/// stay allowed because the templates use inline confirm handlers and style
 /// attributes - all first-party and Askama-escaped - while
 /// `frame-ancestors 'none'` (and the legacy X-Frame-Options)
 /// deny framing outright. No HSTS here: TLS is terminated
@@ -638,8 +607,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
     let headers = response.headers_mut();
     headers.insert(
         axum::http::HeaderName::from_static("content-security-policy"),
-        HeaderValue::from_str(&content_security_policy())
-            .unwrap_or_else(|_| HeaderValue::from_static("default-src 'self'")),
+        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
     );
     headers.insert(
         axum::http::HeaderName::from_static("x-content-type-options"),
@@ -670,66 +638,9 @@ async fn default_cache_control(request: Request, next: Next) -> Response {
     response
 }
 
-/// The Content-Security-Policy for page responses.
-///
-/// `form-action` carries the payment provider's origin
-/// next to 'self': starting a KOMOJU payment is a form
-/// POST to our own origin that answers 303 to the
-/// provider's hosted page, and browsers enforce form-action
-/// across that redirect. With 'self' alone the POST lands
-/// and the session exists server-side, but the browser
-/// refuses the navigation and silently strands the
-/// customer on the pay page (Stage 3 browser proof, NEW-4:
-/// Chrome's console names the form-action directive). The
-/// origin is derived from the configured provider base
-/// URL, so the rule covers komoju.com in production and
-/// the dev stub alike.
-fn content_security_policy() -> String {
-    let provider = origin_of(&crate::config::CONFIG.komoju_api_base_url())
-        .map(|origin| format!(" {origin}"))
-        .unwrap_or_default();
-    format!(
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; \
-         style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
-         font-src 'self'; connect-src 'self'; object-src 'none'; \
-         base-uri 'self'; form-action 'self'{provider}; frame-ancestors 'none'"
-    )
-}
-
-/// The origin (scheme://host[:port]) of a base URL, with
-/// any path stripped; None when the value has no authority.
-fn origin_of(base_url: &str) -> Option<String> {
-    let base = base_url.trim().trim_end_matches('/');
-    let authority_start = base.find("://")? + 3;
-    let end = base[authority_start..]
-        .find('/')
-        .map(|offset| authority_start + offset)
-        .unwrap_or(base.len());
-    if end == authority_start {
-        return None;
-    }
-    Some(base[..end].to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::origin_of;
-
-    #[test]
-    fn origin_strips_paths_and_keeps_ports() {
-        assert_eq!(
-            origin_of("https://komoju.com"),
-            Some("https://komoju.com".to_string())
-        );
-        assert_eq!(
-            origin_of("https://komoju.com/api/v1/"),
-            Some("https://komoju.com".to_string())
-        );
-        assert_eq!(
-            origin_of("http://127.0.0.1:18098"),
-            Some("http://127.0.0.1:18098".to_string())
-        );
-        assert_eq!(origin_of("komoju.com"), None);
-        assert_eq!(origin_of("https://"), None);
-    }
-}
+/// The Content-Security-Policy for page responses: every
+/// source, including form targets, is our own origin.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; \
+     style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+     font-src 'self'; connect-src 'self'; object-src 'none'; \
+     base-uri 'self'; form-action 'self'; frame-ancestors 'none'";

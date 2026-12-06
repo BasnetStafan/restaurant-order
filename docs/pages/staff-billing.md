@@ -129,7 +129,7 @@ another branch → 404.
 
 | ID | Check |
 |---|---|
-| S12-A1 | Split: ¥1,300 bill, cash ¥500 then card ¥800 → closed with one receipt (SA-18-07) |
+| S12-A1 | Split: ¥1,300 bill, cash ¥500 then card ¥800 → closed with one receipt (SA-18-07; needs DV-20) |
 | S12-A2 | Cash tendered ¥3,000 on ¥2,754 shows change ¥246 |
 | S12-A3 | Changing the discount after a payment is refused |
 | S12-A4 | A Cashier sees no Unlock, Void, Return or Remove buttons, and crafted posts → 403 |

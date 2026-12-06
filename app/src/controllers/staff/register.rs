@@ -578,7 +578,8 @@ async fn build_closing(
         cash_out_text: display_price(summary.cash_out_yen),
         cash_refunds_text: display_price(summary.cash_refunds_yen),
         card_sales_text: display_price(summary.card_sales_yen),
-        komoju_sales_text: display_price(summary.komoju_sales_yen),
+        komoju_sales_text: (summary.komoju_sales_yen != 0)
+            .then(|| display_price(summary.komoju_sales_yen)),
         gross_text: display_price(summary.gross_sales_yen),
         refunds_text: display_price(summary.refunds_yen),
         net_text: display_price(summary.net_sales_yen),

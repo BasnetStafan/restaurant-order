@@ -900,7 +900,6 @@ async fn build_detail(
         remaining_yen: bill.remaining,
         collect_text: display_price(collect_yen(&bill)),
         collect_yen: collect_yen(&bill),
-        pending_text: pending_note(&bill),
         register_text,
         page_error: query.error.clone(),
         page_notice: query.notice.clone(),
@@ -1250,36 +1249,10 @@ pub async fn unlock(
     }
 }
 
-/// What the counter would record right now (M3): the
-/// remaining balance minus what live phone payments
-/// already cover. Never negative.
+/// What the counter would record right now: the
+/// remaining balance, never negative.
 fn collect_yen(bill: &billing_service::Bill) -> i64 {
-    let pending: i64 = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == "pending")
-        .map(|p| p.amount_yen)
-        .sum();
-    (bill.remaining - pending).max(0)
-}
-
-/// The in-flight phone payment note for the detail page,
-/// when one exists.
-fn pending_note(bill: &billing_service::Bill) -> Option<String> {
-    let pending: i64 = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == "pending")
-        .map(|p| p.amount_yen)
-        .sum();
-    if pending > 0 {
-        Some(format!(
-            "{} is being paid by phone — the counter records only the uncovered part.",
-            display_price(pending)
-        ))
-    } else {
-        None
-    }
+    bill.remaining.max(0)
 }
 
 /// The bill discount form (design sections 3.2/3.5).

@@ -296,24 +296,9 @@ pub struct Config {
     /// (environment variable CLOUDPRNT_PASSWORD).
     #[serde(skip)]
     pub cloudprnt_credential: Option<String>,
-    /// KOMOJU secret key (Session 5, payments). A secret: it
-    /// comes from the KOMOJU_SECRET_KEY environment variable
-    /// at load, never from config.toml.
-    #[serde(skip)]
-    pub komoju_secret_key: Option<String>,
-    /// KOMOJU public key (KOMOJU_PUBLIC_KEY).
-    #[serde(skip)]
-    pub komoju_public_key: Option<String>,
-    /// KOMOJU webhook signing secret (KOMOJU_WEBHOOK_SECRET).
-    #[serde(skip)]
-    pub komoju_webhook_secret: Option<String>,
-    /// KOMOJU API base URL override (tests / staging); the
-    /// production default applies when absent.
-    #[serde(default)]
-    pub komoju_api_base_url: Option<String>,
-    /// The public base URL of this app (no trailing slash),
-    /// used to build payment return URLs. In the shop this is
-    /// the LAN address phones reach; in dev, localhost.
+    /// The public base URL of this app (no trailing slash):
+    /// the address customers' phones reach. In the shop this
+    /// is the LAN address; in dev, localhost.
     #[serde(default = "default_public_base_url")]
     pub public_base_url: String,
     /// Port the HTTP server listens on.
@@ -538,27 +523,8 @@ impl Config {
         parse_ttl(&self.customer_session_ttl).expect("customer_session_ttl validated at load")
     }
 
-    /// The expired-session cleanup interval as a
-    /// duration, parsed from `session_cleanup_interval`.
-    /// Same load-time validation guarantee as the
-    /// session lifetimes.
     /// The TCP endpoint for a print target ("kitchen" or
     /// "counter"): (host, port) from the printer fields.
-    /// Whether the KOMOJU keys for hosted payments are all
-    /// present (Session 5). Absent keys disable the prepay
-    /// choice and the payment endpoints answer 404-ish
-    /// refusals rather than half-working flows.
-    pub fn komoju_configured(&self) -> bool {
-        self.komoju_secret_key.is_some() && self.komoju_webhook_secret.is_some()
-    }
-
-    /// The KOMOJU API base URL (no trailing slash).
-    pub fn komoju_api_base_url(&self) -> String {
-        self.komoju_api_base_url
-            .clone()
-            .unwrap_or_else(|| "https://komoju.com".to_string())
-    }
-
     pub fn printer_endpoint(&self, target: &str) -> (String, u16) {
         let (host, port) = if target == "counter" {
             (self.counter_printer_host.clone(), self.counter_printer_port)
@@ -611,6 +577,10 @@ impl Config {
         self.cloudprnt_username.is_some() && self.cloudprnt_credential.is_some()
     }
 
+    /// The expired-session cleanup interval as a
+    /// duration, parsed from `session_cleanup_interval`.
+    /// Same load-time validation guarantee as the
+    /// session lifetimes.
     pub fn session_cleanup_interval_duration(&self) -> std::time::Duration {
         parse_ttl(&self.session_cleanup_interval)
             .expect("session_cleanup_interval validated at load")
@@ -812,9 +782,6 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     });
 
     let mut config = config;
-    config.komoju_secret_key = non_empty_env("KOMOJU_SECRET_KEY");
-    config.komoju_public_key = non_empty_env("KOMOJU_PUBLIC_KEY");
-    config.komoju_webhook_secret = non_empty_env("KOMOJU_WEBHOOK_SECRET");
     config.cloudprnt_username = non_empty_env("CLOUDPRNT_USERNAME");
     config.cloudprnt_credential = non_empty_env("CLOUDPRNT_PASSWORD");
     config.validate();
@@ -875,8 +842,8 @@ fn production_problems(
     if is_loopback_base_url(public_base_url) {
         problems.push(format!(
             "public_base_url is loopback ({public_base_url}) while environment \
-             is \"production\"; payment return URLs would point at the server \
-             itself"
+             is \"production\"; addresses given to customers' phones would \
+             point at the server itself"
         ));
     }
     problems

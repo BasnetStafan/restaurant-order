@@ -14,9 +14,8 @@
 #   SB (300): S-05 gate at 2 -> checkout -> 0; S-07 set 4,
 #             dine-in 2, staff cancel -> back to 4; S-09 set
 #             stays 4, dine-in 1, bill void -> back to 4.
-#   SC (400): S-06 race at 1 -> 0; S-10 set 2, takeout 1,
-#             sweeper cancel -> back to 2; S-14 set 0 for
-#             the sold-out display parity checks.
+#   SC (400): S-06 race at 1 -> 0; S-14 set 0 for the
+#             sold-out display parity checks.
 #   SD (200): untracked; S-11 adjustments walk it
 #             NULL -> 10 -> 15 -> 11 -> 9 -> NULL; S-14
 #             manual-flag parity.
@@ -245,18 +244,6 @@ if [ "$(stock_of $SE)" = "1" ] && [ "$(restore_count $OID9B)" = "0" ] \
   ok "S-09 voiding a bill whose order was served does NOT restore"
 else ng "S-09 void served (stock=$(stock_of $SE) restores=$(restore_count $OID9B))"; fi
 
-echo "== S-10: the prepay sweeper restores an abandoned order"
-set_stock $SC 2
-curl -s -c $JT -o /dev/null $BASE/takeout
-cpost $JT "/takeout/item/$SC/add" "/takeout/item/$SC" --data-urlencode "quantity=1" >/dev/null
-OID10=$(takeout_checkout $JT 09011110010)
-db "UPDATE orders SET status = 'awaiting_payment', created_at = now() - interval '31 minutes' WHERE id = $OID10" >/dev/null
-[ "$(stock_of $SC)" = "1" ] && ok "setup SC at 1, order aged as an abandoned prepay" || ng "setup S-10 (stock=$(stock_of $SC))"
-restart_app >/dev/null 2>&1
-if [ "$(db1 "SELECT status FROM orders WHERE id = $OID10")" = "cancelled" ] \
-   && [ "$(stock_of $SC)" = "2" ] && [ "$(restore_count $OID10)" = "1" ]; then
-  ok "S-10 the startup sweeper cancels the stale prepay and restores its unit"
-else ng "S-10 sweeper (status=$(db1 "SELECT status FROM orders WHERE id = $OID10") stock=$(stock_of $SC))"; fi
 admin_login $JA
 staff_login $JM "st-mgr-$RUN@example.com" "ManagerPass-$RUN"
 

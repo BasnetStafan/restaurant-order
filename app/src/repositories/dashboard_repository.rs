@@ -37,8 +37,6 @@ pub struct StatusCounts {
     pub completed: i64,
     /// `cancelled` + `voided`.
     pub cancelled: i64,
-    /// `awaiting_payment` (unpaid takeout).
-    pub awaiting_payment: i64,
 }
 
 /// Status counts for one business date, branch-scoped.
@@ -53,8 +51,7 @@ pub async fn status_counts(
                 COUNT(*) FILTER (WHERE o.status = 'cooking')::bigint AS preparing, \
                 COUNT(*) FILTER (WHERE o.status = 'ready')::bigint AS ready, \
                 COUNT(*) FILTER (WHERE o.status IN ('served', 'picked_up'))::bigint AS completed, \
-                COUNT(*) FILTER (WHERE o.status IN ('cancelled', 'voided'))::bigint AS cancelled, \
-                COUNT(*) FILTER (WHERE o.status = 'awaiting_payment')::bigint AS awaiting_payment \
+                COUNT(*) FILTER (WHERE o.status IN ('cancelled', 'voided'))::bigint AS cancelled \
          FROM orders o \
          WHERE {order_date} = $1 AND o.branch_id = $2"
     ))

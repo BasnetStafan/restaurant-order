@@ -357,8 +357,6 @@ pub struct AnalyticsTemplate {
     pub completed: i64,
     /// Status chips (D3).
     pub cancelled: i64,
-    /// Status chips (D3).
-    pub awaiting: i64,
     /// Payment-method rows (amounts from daily_summary,
     /// counts from the reports repository).
     pub method_rows: Vec<DashMethodRow>,

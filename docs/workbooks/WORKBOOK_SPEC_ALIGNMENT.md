@@ -6,7 +6,7 @@
 | **Scope** | Every open deviation in spec §15: DV-1…DV-14, DV-16…DV-19 (DV-15 withdrawn), plus the page-level gaps in `docs/pages/README.md` §7.1 |
 | **Opened** | 2026-12-05 |
 | **Baseline** | HEAD `6123489` plus the uncommitted U-1…U-18 admin fixes |
-| **Status** | Expected results written; **not started**. Owner questions WQ-1…WQ-5 answered 2026-12-05 (all as recommended) |
+| **Status** | Phase 1 built 2026-12-06, awaiting owner review. Detailed design (詳細設計) written for Phases 2, 3 and 4 (§5.3, §6.3, §7.3), awaiting owner review: decisions DQ-3-1 and DQ-4-1. Owner questions WQ-1…WQ-5 answered 2026-12-05 (all as recommended) |
 
 ---
 
@@ -18,7 +18,7 @@
 4. [Phase 1 — DV-18 Remove online payment](#4-phase-1--dv-18-remove-online-payment)
 5. [Phase 2 — DV-2 Tax class](#5-phase-2--dv-2-tax-class)
 6. [Phase 3 — DV-1 Bill discounts in reports](#6-phase-3--dv-1-bill-discounts-in-reports)
-7. [Phase 4 — DV-3 Comps, DV-19 Pay now](#7-phase-4--dv-3-comps)
+7. [Phase 4 — DV-3 Comps, DV-19 Pay now, DV-20 Split](#7-phase-4--dv-3-comps)
 8. [Phase 5 — DV-4, DV-5 Branch access and takeout](#8-phase-5--dv-4-dv-5-branch-access-and-takeout)
 9. [Phase 6 — DV-6 Day end](#9-phase-6--dv-6-day-end)
 10. [Phase 7 — Low-priority fixes](#10-phase-7--low-priority-fixes)
@@ -115,7 +115,7 @@ now the decision.
 | SA-18-04 | takeout | `GET /takeout/pay/1` and `/takeout/pay/1/return` → 404; a crafted `payment_method=komoju` post places a normal pay-at-pickup order (or 400), never `awaiting_payment` |
 | SA-18-05 | tamper | `POST /webhooks/komoju` with any body → 404; no `webhook_events` row written |
 | SA-18-06 | takeout | Pay-at-pickup hand-over still records the cash or card payment on the move to picked up (service view and board) |
-| SA-18-07 | billing | Split payment at the counter: ¥1,300 bill, cash ¥500 then card ¥800 → session closes, one receipt, drawer kick queued (cash was paid) |
+| SA-18-07 | billing | Split payment at the counter: ¥1,300 bill, cash ¥500 then card ¥800 → session closes, one receipt, drawer kick queued (cash was paid). **Expected failure until DV-20 (Phase 4)**: the counter has no amount field |
 | SA-18-08 | billing | A payment above the remaining balance is refused |
 | SA-18-09 | billing | Unlock is refused once any payment exists, and allowed before |
 | SA-18-10 | dashboard | The board has no payment-alerts panel; the dashboard has no alert count |
@@ -159,6 +159,114 @@ now the decision.
 | SA-2-11 | tamper | A posted `tax_rate` or out-of-range `tax_class` on any item or cart form is refused or ignored; the server always computes the rate |
 | SA-2-12 | reconcile | RC day (§11) reconciles with mixed modes |
 
+### 5.3 Detailed design (詳細設計)
+
+Written 2026-12-06 from the current code, for owner review
+before any Phase 2 code. Prices never move; only the tax
+contained in a price changes.
+
+**Current state (verified in code and data)**
+
+| Where | Today |
+|---|---|
+| `menu_items.tax_rate` | 8 or 10, NOT NULL. Branch 1: 41 at 8, 2 at 10 |
+| `cart_lines.tax_kind` | `eat_in` / `takeout` / NULL. Only the register's toggle writes it; every phone line is NULL |
+| `cart_lines.custom_tax_rate` | 8 or 10, register custom lines only |
+| Rate rule | `CartLineWithOptions::effective_tax_rate()`: 8 becomes 10 only when `tax_kind = 'eat_in'`. A NULL kind keeps the registered rate, so **every phone dine-in line of a reduced item is taxed at 8%** (56 historical dine-in lines are at 8%) |
+| Register slip label | `counter_entry.rs` maps a NULL kind with rate 8 to "takeout", so an eat-in table line prints "Takeout" |
+| `order_items.tax_rate` | The effective rate, already snapshotted. Reports, closing, receipts and refunds all read this column, so they need no change |
+| `models/tax.rs` | `TaxClass`, `ClassRate`, `TaxBreakdown`, `TaxRate` exist but no table backs them and no code uses them. Left alone (not part of this change) |
+
+**Migration `…045_tax_class.sql`** (additive; no column is dropped)
+
+```sql
+ALTER TABLE menu_items ADD COLUMN tax_class TEXT;
+UPDATE menu_items SET tax_class = CASE tax_rate WHEN 8 THEN 'reduced' ELSE 'standard' END;
+ALTER TABLE menu_items ALTER COLUMN tax_class SET NOT NULL,
+  ADD CONSTRAINT menu_items_tax_class_check CHECK (tax_class IN ('standard','reduced'));
+ALTER TABLE cart_lines ADD COLUMN custom_tax_class TEXT
+  CHECK (custom_tax_class IN ('standard','reduced'));
+UPDATE cart_lines SET custom_tax_class = CASE custom_tax_rate WHEN 8 THEN 'reduced' ELSE 'standard' END
+ WHERE custom_tax_rate IS NOT NULL;
+```
+
+`menu_items.tax_rate` and `cart_lines.custom_tax_rate` stay
+NOT NULL / nullable as today and are **written alongside**
+the class (reduced → 8, standard → 10) until a later
+reviewed migration drops them. Nothing reads them after
+this phase.
+
+**One rule, one place**
+
+```rust
+// models/tax.rs
+pub fn effective_rate(class: &str, mode: &str) -> i32 {
+    match (class, mode) {
+        ("reduced", "takeout") => 8,
+        _ => 10, // standard always; reduced eaten in
+    }
+}
+```
+
+The cart query resolves the mode in SQL, so no caller can
+forget it:
+
+| Column read by `cart_repository::list_lines` | Value |
+|---|---|
+| `tax_class` | `COALESCE(mi.tax_class, cl.custom_tax_class, 'standard')` |
+| `mode` | `COALESCE(cl.tax_kind, CASE WHEN cl.table_session_id IS NOT NULL THEN 'eat_in' ELSE 'takeout' END)` |
+
+A table session's cart (the phone **and** the register on
+a table) defaults to eat-in. A phone takeout cart
+(`cart_key`) and a register draft (`draft_id`) default to
+takeout. The register toggle still overrides per line.
+`effective_tax_rate()` becomes
+`effective_rate(&tax_class, &mode)`, and its seven
+callers are unchanged.
+
+**Placement** (`ordering_service`, both paths): write
+`order_items.tax_kind = mode` on every line, so it is never
+NULL again, and `tax_rate = effective_rate(...)` as now.
+
+**Screens and files that change**
+
+| Place | Change |
+|---|---|
+| Item form (`item_form.html`) | The rate select becomes a class select: "Standard (10%)" / "Reduced-eligible (8% takeout, 10% eat-in)" (EN+JA catalogue keys) |
+| Items list pill, quick-add row | Show the class ("Reduced" / "Standard"), not a rate |
+| Register custom item | Same class select. The server validates against the two codes; anything else is refused |
+| Register slip label | Shows `mode`, so the wrong "Takeout" goes away |
+| Customer item pages | `tax_note(effective_rate(class, page mode))`: dine-in shows 10%, takeout shows 8% for the same curry |
+| CSV (`menu_bulk.rs`, column 9) | Export writes `standard` / `reduced`. Import accepts `standard`, `reduced`, `8`, `10` |
+| Receipts, reports, closing, refunds | No change (they read `order_items.tax_rate`) |
+
+**Worked example** (WQ-1, ¥1,100 reduced curry,
+floor rounding): eaten in, the tax is 1,100 × 10 / 110 =
+¥100 and the net is ¥1,000; taken out, 1,100 × 8 / 108 =
+81.48, so ¥81 and a net of ¥1,019. A dine-in bill with the
+curry plus a ¥660 beer has one 10% group of ¥1,760 with
+¥160 tax, and no ※ line (SA-2-08).
+
+**Deploy and rollback**
+
+1. Z-close the day, check there are no open sessions, then
+   `pg_dump` (proven by restore).
+2. Deploy. Check SA-2-01 in SQL before opening.
+3. Rollback: the previous binary refuses to start on a
+   database that has a migration it does not know (sqlx
+   checks the applied list). So rollback means restoring
+   the step-1 dump, which loses nothing if it happens
+   before opening. After opening, the fix is a forward fix,
+   never a restore.
+
+**Risks**
+
+| Risk | Control |
+|---|---|
+| Existing suites assert 8% on dine-in lines | Each changed assertion is listed in §12 with its old and new value. None may change a total, only a tax figure |
+| A phone dine-in cart open at deploy | Its displayed tax moves to 10% and its price is unchanged. Nothing has been placed, so M3 holds |
+| Net revenue per dine-in reduced item drops (¥1,019 → ¥1,000 on ¥1,100) | Accepted in WQ-1 |
+
 ---
 
 ## 6. Phase 3 — DV-1 Bill discounts in reports
@@ -195,6 +303,111 @@ and per rate is **saved**, not recalculated:
 | SA-1-08 | reconcile | Takeout order with a bill discount: shares written at placement; reconciles |
 | SA-1-09 | billing | A void after a discounted bill: report net drops by the paid amount; shares remain for the voided orders but are excluded with them |
 | SA-1-10 | (manual) | A Z-closed date's closing report prints exactly as before deploy |
+
+### 6.3 Detailed design (詳細設計)
+
+**Current state (verified)**
+
+| Where | Today |
+|---|---|
+| Session discount | `table_sessions.bill_discount_kind/value/yen/label`. `frozen_total_yen` and `frozen_tax_json` hold the receipt's figures |
+| Takeout discount | `orders.bill_discount_*`; `orders.total_yen` is already net |
+| Dine-in orders | `orders.total_yen` is gross and `bill_discount_yen` is 0, so reports and the closing never see the session discount (DV-1) |
+| Split per rate | `billing_service::distribute_bill_discount` (percent: floor per rate; yen: largest remainder, ties → higher rate) |
+| Readers of `orders.total_yen` | `report_repository` (×2), `register_repository`, `dashboard_repository`, `order_repository::total_for_session_in_tx`, the billing list filter, and order-list display |
+
+**Proposed change to §6.1 (owner decision DQ-3-1).**
+§6.1 says a dine-in order's `total_yen` becomes net of its
+share. Tracing the readers shows this is risky:
+
+- `total_for_session_in_tx` feeds the live bill total, and
+  the bill subtracts the session discount on top of it, so
+  it would be discounted twice.
+- Rolling back to the previous binary would also discount
+  twice.
+
+**Recommended instead:** leave `orders.total_yen` as it is
+and make readers compute the net per rate from the lines
+and the shares:
+
+`net_r = Σ order_items.line_total_yen (rate r) − Σ order_discount_shares.discount_yen (rate r)`
+
+This works the same for dine-in and takeout. Takeout
+shares are written at placement, so takeout readers also
+move to the shares. `orders.total_yen` stays a display
+figure.
+
+**Table** (new migration)
+
+```sql
+CREATE TABLE order_discount_shares (
+  order_id     BIGINT  NOT NULL REFERENCES orders(id),
+  tax_rate     INTEGER NOT NULL CHECK (tax_rate IN (8, 10)),
+  discount_yen BIGINT  NOT NULL CHECK (discount_yen > 0),
+  PRIMARY KEY (order_id, tax_rate)
+);
+```
+
+**Split algorithm** (pure function
+`discount_shares::split`, unit-tested):
+
+1. `distribute_bill_discount` gives `D_r` per rate, exactly
+   as on the receipt. It is unchanged.
+2. For each rate, split `D_r` across the session's live
+   orders in proportion to `S_{o,r}` (each order's line
+   total at that rate). Each order gets
+   `floor(D_r × S_{o,r} / S_r)`. The leftover yen go one at
+   a time to the largest remainders, ties going to the
+   **lower order id**.
+3. Σ over orders = `D_r` exactly. Σ over rates = the
+   receipt's discount.
+
+**Worked examples**
+
+| Case | Input | Shares |
+|---|---|---|
+| SA-1-01 | 8% orders ¥690 + ¥500, 10% off | D₈ = floor(1,190 × 10 / 100) = 119. Shares 119 × 690 / 1,190 = **69**, 119 × 500 / 1,190 = **50** (sum 119). Base 1,071, tax floor(1,071 × 8 / 108) = **¥79**, which matches the receipt |
+| SA-1-02 | ¥500 off. Order A: 8% ¥1,000 + 10% ¥600. Order B: 8% ¥400 | D₈ = 500 × 1,400 / 2,000 = 350, D₁₀ = 150. A₈ = 350 × 1,000 / 1,400 = **250**, B₈ = **100**, A₁₀ = **150** (sum 500) |
+| SA-1-03 | ¥100 off, one rate, orders ¥333 / ¥333 / ¥334 | Floors 33 / 33 / 33 = 99, leftover 1. Remainders 300 / 300 / 400 (per 1,000): the ¥334 order gets it → **33 / 33 / 34** |
+
+**Transaction order** (every writer, one transaction):
+
+1. `SELECT … FROM table_sessions WHERE id = $1 FOR UPDATE`.
+2. Load the live orders' lines (not cancelled or voided).
+3. Compute `D_r` and the shares.
+4. `DELETE FROM order_discount_shares WHERE order_id = ANY(session's orders)`.
+5. `INSERT` the new shares (zero shares are not written).
+6. `UPDATE orders SET bill_discount_yen = <order's share sum>`
+   (an informational copy).
+7. Write `frozen_total_yen` / `frozen_tax_json` as today.
+8. Commit.
+
+The writers are `request_bill`,
+`set_session_bill_discount`, the staff bill start, the
+Phase 4 comp and takeout placement. `unlock_bill` runs
+steps 1, 4 and 6 (resetting to 0).
+
+**Readers** (the same SQL shape everywhere): the Day /
+range / category reports, the closing (its own re-split in
+`register_service` is removed) and the dashboard.
+
+- Net is `net_r` above.
+- Tax is the **sum of the receipts' `T_r`**:
+  - dine-in: from `frozen_tax_json` of the session's
+    closing freeze;
+  - takeout: computed once per order from `net_r` with the
+    configured rounding, which is the receipt's own rule.
+
+**History and rollback**
+
+- Z-closed dates are not touched (WQ-3).
+- For the other dates, a one-off script writes shares for
+  closed sessions that have a discount. It prints a dry run
+  first, and its output goes in §12.
+- Rollback: the new table is ignored by the previous
+  binary, which returns to the DV-1 figures. No row is
+  corrupted. Because sqlx refuses unknown migrations, the
+  actual rollback is again a dump restore before opening.
 
 ---
 
@@ -239,6 +452,90 @@ and per rate is **saved**, not recalculated:
 | SA-19-05 | register | Pay at pickup still places the order unpaid (today's behaviour) |
 | SA-19-06 | reconcile | A Pay-now order and a Pay-at-pickup order on the RC day reconcile (cash in the drawer formula) |
 | SA-19-07 | tamper | Posting Pay now with an amount different from the total → refused; the amount is always the server's total |
+
+### 7.2 DV-20 Counter split payment
+
+| Topic | Decision |
+|---|---|
+| Form | The counter payment panel (S-12) gains **Amount**, defaulting to the remaining balance. Cash shows the change against the amount, not the bill |
+| Rule | 1 ≤ amount ≤ remaining. Cash: tendered ≥ amount. Each part is one captured `payments` row |
+| Close | The session closes, with its receipt, in the transaction where captured payments reach the frozen total; a drawer kick is queued when any part was cash |
+| Unlock | Refused once any payment exists (SA-18-09) |
+| Permission | `billing`, as today |
+
+| ID | Suite | Expected |
+|---|---|---|
+| SA-20-01 | billing | = SA-18-07: ¥1,300 bill, cash ¥500 (tendered ¥1,000, change ¥500), then card ¥800 → closed once, one receipt, drawer kick on the cash part (DQ-4-1) |
+| SA-20-02 | billing | After a ¥500 part, the bill shows ¥800 remaining and stays `bill_requested`; no receipt yet |
+| SA-20-03 | tamper | Amounts 0, −1, 801 (over the remaining), `abc` and an overflow → refused, nothing recorded |
+| SA-20-04 | billing | Unlock after a ¥500 part → refused |
+| SA-20-05 | reconcile | The RC day's split bill reconciles: cash part in the drawer formula, card part in card sales |
+
+### 7.3 Detailed design (詳細設計): DV-19 and DV-20
+
+**DV-19 Pay now: current state.** `counter_entry::place` →
+`ordering_service::place_takeout_order_for_owner` already
+runs one transaction: stock, order, lines, kitchen print
+jobs and commit. The pickup payment
+(`orders.rs`, "Mark picked up") inserts a captured row with
+`payment_repository::insert_captured_counter_for_order` in
+its own transaction. **It queues no receipt and no drawer
+kick today.**
+
+**DV-19 change**
+
+| Step (inside the existing placement transaction) | Detail |
+|---|---|
+| 1 | New parameter `tender: Option<CounterTender { method, tendered_yen }>`. `None` = Pay at pickup, unchanged |
+| 2 | After the lines are inserted, the server's own `total` is the amount; the form never sends one (SA-19-07) |
+| 3 | Cash: `tendered ≥ total`, otherwise roll back and keep the slip with a catalogue error. Card: tendered ignored, change 0 |
+| 4 | `insert_captured_counter_for_order(tx, order_id, method, total, tendered, change)` |
+| 5 | Print jobs in the same transaction: kitchen tickets (as today), `receipt` for the order, and `drawer` when cash |
+| 6 | Commit. Any error before this (sold out, stock, short cash) leaves **no order and no payment** (SA-19-03) |
+
+Follow-ons:
+
+- **Receipt.** `render_receipt_job` today renders a
+  session. A receipt job with `order_id` set and no session
+  needs an order-level renderer, built from the same
+  lines/tax rows as the takeout bill. This is new code.
+- **Hand-over.** "Mark picked up" checks for a captured
+  payment on the order. If one exists it moves to
+  `picked_up` with no payment step, and the
+  `needs_pickup_payment` flag becomes false (SA-19-04).
+- **Permission.** `order_update`, the same as placing.
+
+**DV-20 split payment: current state.**
+`record_counter_payment` locks the session, computes
+`uncovered = frozen total − captured`, records exactly
+that, and closes the session. There is no amount field.
+
+**DV-20 change**
+
+| Step (one transaction, session row `FOR UPDATE`) | Detail |
+|---|---|
+| 1 | Form gains `amount_yen`, pre-filled with the remaining balance. An empty value means the remaining balance |
+| 2 | Recompute `remaining = total − captured` under the lock. Refuse `amount < 1` or `amount > remaining` ("The balance changed: ¥X remains"), so concurrent cashiers cannot over-collect |
+| 3 | Cash: `tendered ≥ amount`; change = tendered − amount |
+| 4 | Insert one captured row for `amount` |
+| 5 | If `captured + amount = total`: close the session and queue the receipt (today's code). Otherwise the session stays `bill_requested` and `CounterOutcome.session_closed = false` (the field already exists) |
+| 6 | Queue a `drawer` job for every cash part (the drawer must open to take the cash) |
+
+**DQ-4-1 (owner).** Decide the drawer rule. Recommended:
+the drawer opens on **each** cash part, not only once at
+close. SA-20-01 is worded with that rule.
+
+**Unaffected.** Unlock is already refused once any payment
+exists. A discount change after the first part is refused
+by the existing "payment has been made" guard.
+
+**Worked example (SA-20-01).**
+
+1. Bill ¥1,300.
+2. Cash part: amount ¥500, tendered ¥1,000. Change ¥500,
+   drawer opens, remaining ¥800, still `bill_requested`.
+3. Card part: amount ¥800. Remaining ¥0, so the session
+   closes and one receipt is queued showing both payments.
 
 ## 8. Phase 5 — DV-4, DV-5 Branch access and takeout
 
@@ -380,10 +677,10 @@ Filled in as each phase completes.
 | Phase | Date | Baseline suites | Result | Suite counts after | Commit | Notes |
 |---|---|---|---|---|---|---|
 | Owner questions WQ-1…WQ-5 | 2026-12-05 | — | All recommendations accepted | — | — | Same price for eat-in and takeout (WQ-1) |
-| 1 — DV-18 | | | | | | |
+| 1 — DV-18 | 2026-12-06 | Gate green except `cargo audit` (cookie, url advisories, pre-existing). Backup `restaurant_order-20261205-224404.sql`, proven | All SA-18 checks pass except SA-18-07 (expected, DV-20). Browser: 45 shots, 390/768/1440 × EN/JA, no horizontal scroll | billing 33 (1 expected fail), takeout 32, tamper 98, register 27, kitchen 22, dashboard 53, stock 29; unchanged: dine_in 57, rbac 136, i18n 11 | — (awaiting review) | Found DV-20 (no counter split) and DV-21 (QR holds a relative link). Retired QA probes moved to `~/backups/restaurant-order/retired-komoju-qa/` |
 | 2 — DV-2 | | | | | | |
 | 3 — DV-1 | | | | | | |
-| 4 — DV-3, DV-19 | | | | | | |
+| 4 — DV-3, DV-19, DV-20 | | | | | | |
 | 5 — DV-4, DV-5 | | | | | | |
 | 6 — DV-6 | | | | | | |
 | 7 — Low priority | | | | | | |

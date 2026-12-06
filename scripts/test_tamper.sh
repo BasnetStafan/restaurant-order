@@ -12,16 +12,12 @@
 # TM-V value matrix (bounds/format/hostile text on the main
 # flows' inputs), TM-X stored-XSS render checks.
 #
-# Like test_billing.sh, this suite owns the app lifecycle:
-# KOMOJU is the local stub at the HTTP boundary throughout,
-# and the normal configuration is restored on exit. Logins:
-# one per role, sessions reused (the login throttle is
-# in-memory and shared from 127.0.0.1).
+# Logins: one per role, sessions reused (the login throttle
+# is in-memory and shared from 127.0.0.1).
 BASE=http://127.0.0.1:3200
 . "$(dirname "$0")/lib.sh"
 
 RUN=$(date +%Y%m%d-%H%M%S)
-STUB=http://127.0.0.1:18098
 JA=/tmp/t1_tm_admin.txt
 JCASH=/tmp/t1_tm_cashier.txt
 JKIT=/tmp/t1_tm_kitchen.txt
@@ -33,17 +29,6 @@ FIXPW="TmSuitePass-2026x"
 E_CASH="tm-cashier-$RUN@example.com"
 E_KIT="tm-kitchen-$RUN@example.com"
 E_MENU="tm-menu-$RUN@example.com"
-
-fuser -k 18098/tcp 2>/dev/null; sleep 1
-python3 "$ROOT/scripts/komoju_stub.py" > /tmp/t1_tm_stub.log 2>&1 &
-STUB_PID=$!
-cleanup() {
-  kill $STUB_PID 2>/dev/null
-  restart_app >/dev/null 2>&1
-}
-trap cleanup EXIT
-write_stub_config
-restart_app "CONFIG_PATH=/tmp/t1_config_stub.toml" || { echo "app did not restart against the stub"; exit 1; }
 
 spost() { # jar url referrer-page [data args...] -> http code; body in /tmp/t1_tm_sresp.html
   local jar=$1 url=$2 ref=$3; shift 3
@@ -221,42 +206,40 @@ NP3=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SID1 AND stat
 [ "$NP3" = "1" ] && ok "TM-A04 cleanup: exact tender captures exactly one payment" \
   || ng "TM-A04 cleanup exact tender (captured rows $NP3)"
 
-# A06: phone (KOMOJU) pay amount tampering on a fresh session.
+# A06: the removed phone-pay endpoint (DV-18) answers 404
+# whatever amount is posted, and creates no payment.
 TOK4=$(create_table $JA "TM-T4-$RUN"); C3=/tmp/t1_tm_cust3.txt
 curl -s -c $C3 -o /dev/null $BASE/t/$TOK4
 SID3=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'TM-T4-$RUN' ORDER BY s.id DESC LIMIT 1")
 cust_add $C3 $IA 1 >/dev/null
 cpost $C3 /order /cart >/dev/null
 cpost $C3 /bill/request /bill >/dev/null
-for AMT in -100 0 801; do
-  cpost $C3 /bill/pay /bill --data-urlencode "amount_yen=$AMT" >/dev/null
+CODES=""
+for AMT in -100 0 801 ""; do
+  CODES="$CODES$(cpost $C3 /bill/pay /bill --data-urlencode "amount_yen=$AMT")/"
 done
-BADPAY=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SID3 AND (amount_yen <= 0 OR amount_yen > 800)")
-PEND=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SID3 AND status = 'pending'")
-{ [ "$BADPAY" = "0" ] && [ "$PEND" = "0" ]; } \
-  && ok "TM-A06 phone pay amounts -100/0/801 start no payment" \
-  || ng "TM-A06 phone pay amounts (bad rows $BADPAY, pending $PEND)"
-cpost $C3 /bill/pay /bill >/dev/null
-PAY3=$(db1 "SELECT id FROM payments WHERE table_session_id = $SID3 AND status = 'pending' ORDER BY id DESC LIMIT 1")
-KSES=$(db1 "SELECT komoju_session_id FROM payments WHERE id = $PAY3")
-KPID=$(curl -s "$STUB/api/v1/sessions/$KSES" | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment"]["id"])' 2>/dev/null)
-curl -s -X POST $STUB/__capture/$KPID >/dev/null
-curl -s -b $C3 -o /dev/null "$BASE/bill/return?payment=$PAY3"
-CAP3=$(db1 "SELECT amount_yen FROM payments WHERE id = $PAY3 AND status = 'captured'")
-[ "$CAP3" = "800" ] && ok "TM-A06 cleanup: full phone pay captures 800" || ng "TM-A06 cleanup capture ($CAP3)"
+NPAY3=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SID3")
+{ [ "$CODES" = "404/404/404/404/" ] && [ "$NPAY3" = "0" ]; } \
+  && ok "TM-A06 /bill/pay with -100/0/801/blank answers 404 and creates no payment" \
+  || ng "TM-A06 removed phone pay (codes $CODES, payments $NPAY3)"
+# History fixture: a captured online payment as it was
+# recorded before DV-18, closing the bill. Only the
+# database can create one now.
+PAY3=$(db1 "INSERT INTO payments (table_session_id, method, amount_yen, status, branch_id) SELECT $SID3, 'komoju', 800, 'captured', branch_id FROM table_sessions WHERE id = $SID3 RETURNING id" | head -1)
+db1 "UPDATE table_sessions SET status = 'closed', closed_at = now() WHERE id = $SID3" >/dev/null
 
 # A07: refund tampering. Refunds run on a dedicated
 # CASH-paid session (the refund path is the counter
-# cash/card path); the KOMOJU capture from A06 gets its
-# own probe: refunding it here is refused by design
-# (provider refunds are a later workstream).
+# cash/card path); the historical online payment above
+# gets its own probe: refunding it here is refused by
+# design (it was refunded with the provider).
 OI3=$(db1 "SELECT oi.id FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.table_session_id = $SID3 AND oi.item_id = $IA ORDER BY oi.id DESC LIMIT 1")
 CODE=$(spost $JMGR "/admin/billing/$SID3/refund" "/admin/billing/$SID3" \
   --data-urlencode "payment_id=$PAY3" --data-urlencode "reason=TM komoju refund $RUN" \
   --data-urlencode "qty_$OI3=1")
 RSUM=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM refunds WHERE payment_id = $PAY3")
 { not500 $CODE && [ "$RSUM" = "0" ]; } \
-  && ok "TM-A07a refund of a KOMOJU capture refused on the counter refund path (no ledger row)" \
+  && ok "TM-A07a refund of a historical online payment refused on the counter refund path (no ledger row)" \
   || ng "TM-A07a komoju refund (code $CODE, refund sum $RSUM)"
 TOKR=$(create_table $JA "TM-TR-$RUN"); CR=/tmp/t1_tm_custr.txt
 curl -s -c $CR -o /dev/null $BASE/t/$TOKR
@@ -318,29 +301,32 @@ SM1=$(db1 "SELECT count(*) FROM stock_movements WHERE item_id = $IST")
   && ok "TM-A09 stock over-subtract/negative/zero/overflow/empty-reason all refused (stock 3, movements $SM0)" \
   || ng "TM-A09 stock bounds (stock $STNOW, movements $SM0->$SM1)"
 
-# A10: takeout KOMOJU amount forgery — a client-posted
-# amount on pay start is ignored; the payment is the total.
+# A10: the removed takeout pay start (DV-18) answers 404,
+# whatever amount is posted; the order stays pay at pickup
+# with no payment row.
 curl -s -c $TK -o /dev/null $BASE/takeout
 cpost $TK "/takeout/item/$IA/add" "/takeout/item/$IA" --data-urlencode "quantity=1" >/dev/null
 cpost $TK /takeout/checkout /takeout/cart \
   --data-urlencode "name=TM Take $RUN" --data-urlencode "phone=09033334444" \
   --data-urlencode "payment_method=komoju" >/dev/null
 OIDT=$(db1 "SELECT id FROM orders WHERE customer_phone = '09033334444' ORDER BY id DESC LIMIT 1")
-CODE=$(cpost $TK "/takeout/pay/$OIDT" "/takeout/pay/$OIDT" --data-urlencode "amount_yen=1" --data-urlencode "amount=1")
-TPAY=$(db1 "SELECT amount_yen FROM payments WHERE order_id = $OIDT ORDER BY id DESC LIMIT 1")
-{ not500 $CODE && [ "$TPAY" = "800" ]; } \
-  && ok "TM-A10 takeout pay start ignores posted amount (payment is the 800 total)" \
-  || ng "TM-A10 takeout pay amount forgery (code $CODE, payment $TPAY)"
+CODE=$(cpost $TK "/takeout/pay/$OIDT" /takeout --data-urlencode "amount_yen=1" --data-urlencode "amount=1")
+TPAY=$(db1 "SELECT count(*) FROM payments WHERE order_id = $OIDT")
+TST=$(db1 "SELECT status || '/' || payment_method FROM orders WHERE id = $OIDT")
+{ [ "$CODE" = "404" ] && [ "$TPAY" = "0" ] && [ "$TST" = "placed/pickup" ]; } \
+  && ok "TM-A10 takeout pay start answers 404; the order is placed, pay at pickup, no payment row" \
+  || ng "TM-A10 removed takeout pay (code $CODE, payments $TPAY, order $TST)"
 
-# A11: forged KOMOJU webhook (bad signature) changes nothing.
-PAYJ=$(mktemp /tmp/t1_tm_wh.XXXXXX.json)
-printf '{"id":"evt-tm-forged-%s","type":"payment.captured","data":{"id":"pay_forged","amount":1}}' "$RUN" > $PAYJ
-CODE=$(python3 "$ROOT/scripts/komoju_webhook.py" "evt-tm-forged-$RUN" $PAYJ bad)
-EV=$(db1 "SELECT count(*) FROM webhook_events WHERE event_id = 'evt-tm-forged-$RUN'")
-{ [ "$CODE" = "400" ] && [ "$EV" = "0" ]; } \
-  && ok "TM-A11 forged-signature webhook rejected (400, no event row)" \
-  || ng "TM-A11 forged webhook (code $CODE, event rows $EV)"
-rm -f $PAYJ
+# A11 (SA-18-05): the removed webhook answers 404 for any
+# body, signed or not, and records no event.
+EV0=$(db1 "SELECT count(*) FROM webhook_events")
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/webhooks/komoju" \
+  -H 'Content-Type: application/json' -H 'X-Komoju-Signature: 00' \
+  --data "{\"id\":\"evt-tm-forged-$RUN\",\"type\":\"payment.captured\",\"data\":{\"id\":\"pay_forged\",\"amount\":1}}")
+EV1=$(db1 "SELECT count(*) FROM webhook_events")
+{ [ "$CODE" = "404" ] && [ "$EV1" = "$EV0" ]; } \
+  && ok "TM-A11 POST /webhooks/komoju answers 404 and writes no event row" \
+  || ng "TM-A11 removed webhook (code $CODE, events $EV0->$EV1)"
 
 echo "== TM-I: identity / IDOR tampering"
 # I01: item update aimed at the annex branch's item while
@@ -973,53 +959,6 @@ PJ=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OIDN")
   && ok "TM-X06 newline item name orders and queues print jobs ($PJ)" \
   || ng "TM-X06 newline name print path (jobs $PJ)"
 
-
-echo "== TM-A12: split-payment tampering after a part capture"
-# Fresh 800 session: capture a legitimate 500 part, then fire
-# hostile parts at the 300 remaining. Invariant: nothing
-# collectable beyond the remaining balance may ever be created
-# (refuse and clamp-to-remaining are both acceptable; a pending
-# above the remaining, a non-positive row, or a second live
-# pending are not).
-TOKSP=$(create_table $JA "TM-T8-$RUN"); CSP=/tmp/t1_tm_custsp.txt
-curl -s -c $CSP -o /dev/null $BASE/t/$TOKSP
-SIDSP=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'TM-T8-$RUN' ORDER BY s.id DESC LIMIT 1")
-cust_add $CSP $IA 1 >/dev/null
-cpost $CSP /order /cart >/dev/null
-cpost $CSP /bill/request /bill >/dev/null
-cpost $CSP /bill/pay /bill --data-urlencode "amount_yen=500" >/dev/null
-PAYSP=$(db1 "SELECT id FROM payments WHERE table_session_id = $SIDSP AND status = 'pending' ORDER BY id DESC LIMIT 1")
-KSESSP=$(db1 "SELECT komoju_session_id FROM payments WHERE id = $PAYSP")
-KPIDSP=$(curl -s "$STUB/api/v1/sessions/$KSESSP" | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment"]["id"])' 2>/dev/null)
-curl -s -X POST $STUB/__capture/$KPIDSP >/dev/null
-curl -s -b $CSP -o /dev/null "$BASE/bill/return?payment=$PAYSP"
-CAPSP=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM payments WHERE table_session_id = $SIDSP AND status = 'captured'")
-for AMT in 301 800 abc -50 9999999999999999999; do
-  cpost $CSP /bill/pay /bill --data-urlencode "amount_yen=$AMT" >/dev/null
-done
-OVERSP=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SIDSP AND id > $PAYSP AND amount_yen > 300")
-NONPOS=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SIDSP AND amount_yen <= 0")
-PENDSP=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SIDSP AND id > $PAYSP AND status = 'pending'")
-PENDSUM=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM payments WHERE table_session_id = $SIDSP AND id > $PAYSP AND status = 'pending'")
-{ [ "$CAPSP" = "500" ] && [ "$OVERSP" = "0" ] && [ "$NONPOS" = "0" ] && [ "$PENDSP" -le 1 ] && [ "$PENDSUM" -le 300 ]; } \
-  && ok "TM-A12 split parts 301/800/abc/-50/overflow over the 300 remaining create nothing collectable beyond it (pending $PENDSP summing $PENDSUM)" \
-  || ng "TM-A12 split over-remaining (captured $CAPSP, over $OVERSP, nonpos $NONPOS, pending $PENDSP/$PENDSUM)"
-# Settle whatever legitimate remainder exists (a clamped pending
-# is reused; otherwise start the exact 300) and close at 800.
-PAYSP2=$(db1 "SELECT id FROM payments WHERE table_session_id = $SIDSP AND status = 'pending' ORDER BY id DESC LIMIT 1")
-if [ -z "$PAYSP2" ]; then
-  cpost $CSP /bill/pay /bill --data-urlencode "amount_yen=300" >/dev/null
-  PAYSP2=$(db1 "SELECT id FROM payments WHERE table_session_id = $SIDSP AND status = 'pending' ORDER BY id DESC LIMIT 1")
-fi
-KSESSP2=$(db1 "SELECT komoju_session_id FROM payments WHERE id = $PAYSP2")
-KPIDSP2=$(curl -s "$STUB/api/v1/sessions/$KSESSP2" | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment"]["id"])' 2>/dev/null)
-curl -s -X POST $STUB/__capture/$KPIDSP2 >/dev/null
-curl -s -b $CSP -o /dev/null "$BASE/bill/return?payment=$PAYSP2"
-STSP=$(db1 "SELECT status FROM table_sessions WHERE id = $SIDSP")
-SUMSP=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM payments WHERE table_session_id = $SIDSP AND status = 'captured'")
-{ [ "$STSP" = "closed" ] && [ "$SUMSP" = "800" ]; } \
-  && ok "TM-A12 cleanup: split completes at exactly 800 and closes once" \
-  || ng "TM-A12 cleanup split completion (session $STSP, captured sum $SUMSP)"
 
 echo "== TM-U16: print side channels (forged ids, cross-branch)"
 PJ0=$(db1 "SELECT count(*) FROM print_jobs")

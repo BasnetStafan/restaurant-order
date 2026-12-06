@@ -1,32 +1,13 @@
 #!/bin/bash
 # Takeout round trip (workbook: docs/WORKBOOK_TAKEOUT.md,
-# checks TO-01..TO-16). Expected failure against the
-# current code: TO-04 (U3 payment-method reset) — recorded
-# in RESTAURANT_TEST_RESULTS.md; never weaken the suite to
-# hide it.
-#
-# This suite owns the app lifecycle (the EC test_payments
-# pattern): it starts the KOMOJU stub, restarts the app
-# against it so the prepay born-state is hermetic, and
-# restarts the app with the normal configuration on exit.
+# checks TO-01..TO-24; docs/workbooks/WORKBOOK_SPEC_ALIGNMENT.md
+# Phase 1, SA-18-03/04/06). Takeout is always paid at
+# pickup (spec M7); there is no online prepayment.
 BASE=http://127.0.0.1:3200
 . "$(dirname "$0")/lib.sh"
 
 RUN=$(date +%Y%m%d-%H%M%S)
-STUB=http://127.0.0.1:18098
 JA=/tmp/t1_to_admin.txt; JC=/tmp/t1_to_cust.txt; JC2=/tmp/t1_to_cust2.txt
-
-fuser -k 18098/tcp 2>/dev/null; sleep 1
-python3 "$ROOT/scripts/komoju_stub.py" > /tmp/t1_stub_to.log 2>&1 &
-STUB_PID=$!
-cleanup() {
-  kill $STUB_PID 2>/dev/null
-  restart_app >/dev/null 2>&1
-}
-trap cleanup EXIT
-write_stub_config
-restart_app "CONFIG_PATH=/tmp/t1_config_stub.toml" || { echo "app did not restart against the stub"; exit 1; }
-curl -s $STUB/__sessions | grep -q '"count": 0' && ok "setup stub provider up" || ng "setup stub provider up"
 
 spost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
@@ -78,13 +59,10 @@ cpost $JC /takeout/checkout /takeout/cart \
 if grep -q '09011112222' /tmp/t1_to_cresp.html && [ "$(db1 "SELECT count(*) FROM orders WHERE customer_phone = '09011112222' AND id > $ORDWM")" = "0" ]; then
   ok "TO-03 empty name refused, typed phone kept, no order"
 else ng "TO-03 empty name refused, typed phone kept, no order"; fi
-cpost $JC /takeout/checkout /takeout/cart \
-  --data-urlencode "name=" --data-urlencode "phone=09011112222" --data-urlencode "payment_method=komoju" >/dev/null
-if grep -o '<input[^>]*value="komoju"[^>]*>' /tmp/t1_to_cresp.html | grep -q 'checked'; then
-  ok "TO-04 chosen prepay method survives a validation error"
-else
-  ng "TO-04 chosen prepay method survives a validation error [U3]"
-fi
+if ! grep -q 'name="payment_method"' /tmp/t1_to_cart.html && ! grep -q 'name="payment_method"' /tmp/t1_to_cresp.html \
+   && grep -q 'name="phone"' /tmp/t1_to_cart.html; then
+  ok "SA-18-03 checkout offers no payment choice (cart page and error re-render)"
+else ng "SA-18-03 checkout offers no payment choice"; fi
 cpost $JC /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest $RUN" --data-urlencode "phone=123" --data-urlencode "payment_method=pickup" >/dev/null
 [ "$(db1 "SELECT count(*) FROM orders WHERE customer_name = 'T1 Guest $RUN'")" = "0" ] \
@@ -237,45 +215,31 @@ if grep -q '確認の試行が続いています' /tmp/t1_to_cresp.html; then
   ok "TO-15 repeated failures throttle even the correct pair"
 else ng "TO-15 repeated failures throttle even the correct pair"; fi
 
-echo "== TO-16: prepay born state (stub provider)"
+echo "== SA-18-04: a crafted prepay post places a normal pay-at-pickup order"
 curl -s -c $JC2 $BASE/takeout -o /dev/null
 cpost $JC2 "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
 cpost $JC2 /takeout/checkout /takeout/cart \
-  --data-urlencode "name=T1 Guest5 $RUN" --data-urlencode "phone=09055556666" --data-urlencode "payment_method=komoju" >/dev/null
-OID5=$(order_by_phone 09055556666)
-OST5=$(db1 "SELECT status FROM orders WHERE id = $OID5")
+  --data-urlencode "name=T1 Guest5 $RUN" --data-urlencode "phone=09055550000" --data-urlencode "payment_method=komoju" >/dev/null
+OID5=$(order_by_phone 09055550000)
+OST5=$(db1 "SELECT status || '/' || payment_method FROM orders WHERE id = $OID5")
 NJ5=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID5")
-[ "$OST5" = "awaiting_payment" ] && [ "$NJ5" = "0" ] \
-  && ok "TO-16 prepay order waits with no print jobs" || ng "TO-16 prepay born state (status $OST5 jobs $NJ5)"
-curl -s -b $JA "$BASE/admin/orders" -o /tmp/t1_to_board.html
-grep -q "orders/$OID5/" /tmp/t1_to_board.html && ng "TO-16 prepay order hidden from the floor list" || ok "TO-16 prepay order hidden from the floor list"
-spost $JA "/admin/orders/$OID5/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
-[ "$(db1 "SELECT status FROM orders WHERE id = $OID5")" = "awaiting_payment" ] \
-  && ok "TO-16 staff cannot advance a prepay order" || ng "TO-16 staff cannot advance a prepay order"
-
+NP5=$(db1 "SELECT count(*) FROM payments WHERE order_id = $OID5")
+if [ "$OST5" = "placed/pickup" ] && [ "$NJ5" -ge 1 ] && [ "$NP5" = "0" ]; then
+  ok "SA-18-04 payment_method=komoju is ignored: placed, pay at pickup, printing, no payment row"
+else ng "SA-18-04 crafted prepay (order $OST5, jobs $NJ5, payments $NP5)"; fi
+C1=$(curl -s -b $JC2 -o /dev/null -w '%{http_code}' "$BASE/takeout/pay/$OID5")
+C2=$(curl -s -b $JC2 -o /dev/null -w '%{http_code}' "$BASE/takeout/pay/$OID5/return?payment=1")
+[ "$C1" = "404" ] && [ "$C2" = "404" ] \
+  && ok "SA-18-04 /takeout/pay/{id} and its return answer 404" || ng "SA-18-04 pay pages gone (got $C1/$C2)"
 
 echo "== TO-22: crafted ?error= text never renders (C-14/S3-06)"
-# Only app-generated messages may render: the item and pay
-# pages take theirs from the one-shot session flash now, so a
-# crafted query string lands nowhere on either page. The pay
-# check runs while OID5 is still awaiting_payment.
+# Only app-generated messages may render: the item page
+# takes its message from the one-shot session flash, so a
+# crafted query string lands nowhere on it.
 curl -s -b $JC "$BASE/takeout/item/$K1?error=PWNEDB3A" -o /tmp/t1_to_item_err.html
 grep -q "PWNEDB3A" /tmp/t1_to_item_err.html && ng "TO-22 item page reflects ?error=" || ok "TO-22 item page ignores ?error="
-curl -s -b $JC2 "$BASE/takeout/pay/$OID5?error=PWNEDB3A" -o /tmp/t1_to_pay_err.html
-grep -q "PWNEDB3A" /tmp/t1_to_pay_err.html && ng "TO-22 pay page reflects ?error=" || ok "TO-22 pay page ignores ?error="
 
 echo "== TO-19: the board shows takeout payment state (RP-08)"
-# The payment row is born at pay-start (the checkout
-# alone creates none): start it, capture at the stub,
-# then land the return.
-cpost $JC2 "/takeout/pay/$OID5" "/takeout/pay/$OID5" >/dev/null
-PAY5=$(db1 "SELECT id FROM payments WHERE order_id = $OID5 AND status = 'pending' ORDER BY id DESC LIMIT 1")
-KSES5=$(db1 "SELECT komoju_session_id FROM payments WHERE id = $PAY5")
-KPAY5=$(curl -s "$STUB/api/v1/sessions/$KSES5" | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment"]["id"])')
-curl -s -X POST $STUB/__capture/$KPAY5 >/dev/null
-curl -s -b $JC2 -o /dev/null "$BASE/takeout/pay/$OID5/return?payment=$PAY5"
-[ "$(db1 "SELECT status FROM orders WHERE id = $OID5")" = "placed" ] \
-  && ok "TO-19 the prepay order is placed after capture" || ng "TO-19 prepay capture lands placed"
 row_has() { # file order_id text — a row is keyed by its
   # first cell (#id): a final order carries no action
   # form, so the form URL cannot key the row.
@@ -292,11 +256,7 @@ for row in html.split("<tr>"):
 sys.exit(1)
 ' "$1" "$2" "$3"
 }
-curl -s -b $JA "$BASE/admin/orders?kind=takeout&status=placed" -o /tmp/t1_to_board19a.html
 curl -s -b $JA "$BASE/admin/orders?kind=takeout&status=picked_up" -o /tmp/t1_to_board19b.html
-if row_has /tmp/t1_to_board19a.html $OID5 "Prepaid"; then
-  ok "TO-19 the prepaid takeout row carries the Prepaid badge"
-else ng "TO-19 prepaid badge"; fi
 if row_has /tmp/t1_to_board19b.html $OID1 "Pay at pickup"; then
   ok "TO-19 the pickup takeout row carries the Pay at pickup badge"
 else ng "TO-19 pay-at-pickup badge"; fi

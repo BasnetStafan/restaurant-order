@@ -135,7 +135,6 @@ async fn build_view(
                 age_text,
                 urgent: row.priority == "urgent",
                 payment_label: match row.payment_method.as_deref() {
-                    Some("komoju") => Some(text.svc_prepaid.to_string()),
                     Some("pickup") => Some(text.svc_pay_at_pickup.to_string()),
                     _ => None,
                 },

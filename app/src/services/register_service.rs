@@ -713,7 +713,9 @@ fn render_report<T: crate::escpos::TicketBuilder>(
         .line(&report_row("純売上", closing.net_sales_yen))
         .bold(false);
     ticket.line(&report_row("カード売上", closing.card_sales_yen));
-    ticket.line(&report_row("オンライン決済売上", closing.komoju_sales_yen));
+    if closing.komoju_sales_yen != 0 {
+        ticket.line(&report_row("オンライン決済売上", closing.komoju_sales_yen));
+    }
     ticket.rule();
     for row in &summary.tax_rows {
         ticket.line(&report_row(

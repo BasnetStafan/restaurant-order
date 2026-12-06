@@ -83,19 +83,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // The prepay sweeper (Session 5): abandons stale
-    // awaiting-payment takeout orders.
-    let sweeper_task = supervise("prepay sweeper", shutdown_rx.clone(), {
-        let pool = pool.clone();
-        let rx = shutdown_rx.clone();
-        move || {
-            Some(tokio::spawn(app::services::billing_service::run_sweeper(
-                pool.clone(),
-                rx.clone(),
-            )))
-        }
-    });
-
     let app = routes::create_router(pool, staff_session_layer, customer_session_layer);
     let addr: SocketAddr = format!("{}:{}", CONFIG.bind_host, CONFIG.port).parse()?;
 
@@ -114,7 +101,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     drain_background("log retention", Some(retention_task)).await;
     drain_background("expired session cleanup", Some(session_task)).await;
     drain_background("print worker", Some(print_task)).await;
-    drain_background("prepay sweeper", Some(sweeper_task)).await;
     Ok(())
 }
 
@@ -156,9 +142,9 @@ fn validate_environment() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Sets up tracing with one daily rolling file per surface.
 ///
-/// The customer, staff, webhook and printer surfaces each
-/// write to their own file (`customer_app.log`,
-/// `staff_app.log`, `webhook_app.log`, `printer_app.log`),
+/// The customer, staff and printer surfaces each write to
+/// their own file (`customer_app.log`, `staff_app.log`,
+/// `printer_app.log`),
 /// routed by [`log_routing`]; the console carries every
 /// surface.
 /// Returns the writer guards; dropping them stops file logging.
@@ -171,8 +157,6 @@ fn init_tracing()
         tracing_appender::non_blocking(daily(&log_dir, "customer_app.log"));
     let (staff_writer, staff_guard) =
         tracing_appender::non_blocking(daily(&log_dir, "staff_app.log"));
-    let (webhook_writer, webhook_guard) =
-        tracing_appender::non_blocking(daily(&log_dir, "webhook_app.log"));
     let (printer_writer, printer_guard) =
         tracing_appender::non_blocking(daily(&log_dir, "printer_app.log"));
 
@@ -193,11 +177,6 @@ fn init_tracing()
                     app::logging::Surface::Staff,
                 ))
                 .boxed(),
-            build_base_layer(webhook_writer, false)
-                .with_filter(log_routing::SurfaceFilter::new(
-                    app::logging::Surface::Webhook,
-                ))
-                .boxed(),
             build_base_layer(printer_writer, false)
                 .with_filter(log_routing::SurfaceFilter::new(
                     app::logging::Surface::Printer,
@@ -209,12 +188,7 @@ fn init_tracing()
         .with(env_filter)
         .init();
 
-    Ok(vec![
-        customer_guard,
-        staff_guard,
-        webhook_guard,
-        printer_guard,
-    ])
+    Ok(vec![customer_guard, staff_guard, printer_guard])
 }
 
 /// Resolves the configured log directory against the workspace root when relative.

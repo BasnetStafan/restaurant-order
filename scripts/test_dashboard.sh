@@ -117,7 +117,13 @@ has $D 'dash-chip-count">1</span><span class="dash-chip-label">Preparing' "DASH-
 has $D 'dash-chip-count">1</span><span class="dash-chip-label">Ready' "DASH-03 ready 1"
 has $D 'dash-chip-count">2</span><span class="dash-chip-label">Completed' "DASH-03 completed 2"
 has $D 'dash-chip-count">1</span><span class="dash-chip-label">Cancelled' "DASH-03 cancelled 1"
-has $D 'dash-chip-count">1</span><span class="dash-chip-label">Awaiting payment' "DASH-03 awaiting payment 1"
+if ! grep -q 'dash-chip-label">Awaiting payment' $D; then
+  ok "SA-18-10 the dashboard has no awaiting-payment chip (an old awaiting order is in the fixture)"
+else ng "SA-18-10 the dashboard still shows an awaiting-payment chip"; fi
+curl -s -b $JA $BASE/admin/orders -o /tmp/t_dash_board.html
+if ! grep -q 'alert-banner\|payment-alerts' /tmp/t_dash_board.html; then
+  ok "SA-18-10 the orders board has no payment-alerts panel"
+else ng "SA-18-10 the orders board still carries a payment-alerts panel"; fi
 
 echo "== DASH-04: payment methods"
 DN=/tmp/t_dash_norm.html

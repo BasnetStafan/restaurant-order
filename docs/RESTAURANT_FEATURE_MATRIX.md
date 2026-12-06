@@ -36,10 +36,10 @@
 | Call staff | ✅ Built | §5.2 | |
 | Request bill → frozen itemised bill | ✅ Built | §5.2 | Tax per rate shown |
 | Pay at register (intent shown to staff) | ✅ Built | §5.2 | The only dine-in payment path |
-| Pay by phone (KOMOJU), split by phone | 🔴 Removing | §10 | DV-18 |
+| Pay by phone (KOMOJU), split by phone | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Takeout: cart, name + phone, pickup number | ✅ Built | §5.3 | `T-001…` per branch per business date |
 | Takeout: pay at pickup | ✅ Built | §5.3 | |
-| Takeout: online prepay + sweeper | 🔴 Removing | §10 | DV-18 |
+| Takeout: online prepay + sweeper | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Takeout status page (number + phone) | ✅ Built | §5.3 | |
 | Takeout entry per branch | 🔵 Planned | §5.3 | DV-5; today always the default branch |
 | Tax by consumption mode (dine-in 10%) | 🟡 Gap | §5.4 | DV-2; items store a fixed rate, so dine-in food is taxed at 8% |
@@ -62,7 +62,7 @@
 | Cancel with reason (placed, cooking) | ✅ Built | §6.2 | |
 | Cancel of served/ready restricted to comps | 🟡 Gap | §6.2 | DV-3; today any board user can cancel them |
 | One status vocabulary | 🟡 Gap | §6.2 | DV-7 |
-| Payment-alerts panel | 🔴 Removing | §10 | DV-18 |
+| Payment-alerts panel | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Staff calls expire at day end | 🔵 Planned | §4.3 | DV-6 |
 
 ## 3. Register and billing
@@ -79,7 +79,8 @@
 | Natural table sort | 🟡 Gap | §7.7 | DV-12 |
 | "Bill started" label for staff starts | 🟡 Gap | §7.7 | DV-13 |
 | Bill discount (yen / %, label) | ✅ Built | §8.3 | |
-| Counter payments: cash, external card; split | ✅ Built | §8.4 | |
+| Counter payments: cash, external card | ✅ Built | §8.4 | |
+| Counter split payment (several parts per bill) | 🟡 Gap | §5.2 | DV-20; the counter always records the whole remaining |
 | Unlock, void, item return | ✅ Built | §8.5 | `register_admin` |
 | Comp (remove from unpaid bill) | 🔵 Planned | §8.5 | DV-3 |
 | Receipt with tax per rate and ※ marks | ✅ Built | §8.6 | |
@@ -120,6 +121,7 @@
 | Feature | State | Spec | Notes |
 |---|---|---|---|
 | Tables: create, rename, regenerate, activate; never deleted | ✅ Built | §7.10 | |
+| Table QR opens the menu from a phone camera | 🟡 Gap | §5.2 | DV-21; the QR holds a relative link |
 | QR sheet (branch name when several branches) | ✅ Built | §7.10 | |
 | Shop profile per branch (invoice number, day start) | ✅ Built | §7.11 | |
 | Notices, info pages | ✅ Built | §7.11 | |

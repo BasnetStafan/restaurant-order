@@ -44,7 +44,7 @@ pub const SESSION_TABLE_TOKEN_HASH: &str = "table_token_hash";
 /// key, created on first use in Session 4.
 pub const SESSION_CART_KEY: &str = "cart_key";
 
-/// The phone's own latest takeout order (prepay ownership).
+/// The phone's own latest takeout order (its status page).
 pub const SESSION_TAKEOUT_ORDER_ID: &str = "takeout_order_id";
 /// Session key (staff session) for the admin-UI language
 /// choice ("en" / "ja", platform programme W3). Distinct

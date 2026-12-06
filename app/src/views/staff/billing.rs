@@ -183,8 +183,6 @@ pub struct BillingBodyTemplate {
     pub collect_text: String,
     /// The same, in yen.
     pub collect_yen: i64,
-    /// Phone-payment-in-flight note, when any.
-    pub pending_text: Option<String>,
     /// The pay-at-the-register intent line, when set.
     pub register_text: Option<String>,
     /// The session's newest receipt job, when one exists.
@@ -234,7 +232,6 @@ impl BillingBodyTemplate {
             remaining_yen: t.remaining_yen,
             collect_text: t.collect_text.clone(),
             collect_yen: t.collect_yen,
-            pending_text: t.pending_text.clone(),
             register_text: t.register_text.clone(),
             receipt_job_id: t.receipt_job_id,
             can_refund: t.can_refund,
@@ -350,14 +347,10 @@ pub struct BillingDetailTemplate {
     /// Remaining balance in yen (cash form hint).
     pub remaining_yen: i64,
     /// What the counter would record right now: the
-    /// remaining balance minus what live phone payments
-    /// already cover (M3), formatted.
+    /// remaining balance, formatted.
     pub collect_text: String,
     /// The same, in yen (form guards).
     pub collect_yen: i64,
-    /// A note naming the amount being paid by phone, when
-    /// a phone payment is in flight.
-    pub pending_text: Option<String>,
     /// The pay-at-the-register intent line ("Paying at
     /// register - ..."), when the customer chose it.
     pub register_text: Option<String>,

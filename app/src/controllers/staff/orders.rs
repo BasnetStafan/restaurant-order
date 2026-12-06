@@ -13,15 +13,15 @@ use crate::controllers::render;
 use crate::error::AppError;
 use crate::pricing::display_price;
 use crate::repositories::{
-    order_repository, payment_alert_repository, payment_repository, print_job_repository,
-    staff_call_repository, table_session_repository,
+    order_repository, payment_repository, print_job_repository, staff_call_repository,
+    table_session_repository,
 };
 use crate::session::CurrentStaff;
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
 use crate::views::staff::orders::{
-    FailedPrintRow, InFlightPrintRow, OpenCallView, OrdersBoardTemplate, PaymentAlertRow,
-    StaffOrderRowView, StaffOrdersTemplate,
+    FailedPrintRow, InFlightPrintRow, OpenCallView, OrdersBoardTemplate, StaffOrderRowView,
+    StaffOrdersTemplate,
 };
 
 /// Query of the orders page: the filters.
@@ -161,8 +161,7 @@ fn next_status(kind: &str, status: &str) -> Option<(String, String)> {
 /// Whether an order may still be cancelled. Served and
 /// ready orders join the list (design section 2.2): the
 /// cancel handler additionally proves the owner has no
-/// captured payment and no started KOMOJU payment before
-/// it lets one of those through.
+/// captured payment before it lets one of those through.
 fn can_cancel(status: &str) -> bool {
     matches!(
         status,
@@ -389,13 +388,8 @@ async fn build_list(
             next: next_status(&row.kind, &row.status),
             can_cancel: can_cancel(&row.status),
             payment_label: match (row.kind.as_str(), row.payment_method.as_deref()) {
-                ("takeout", Some("komoju")) => Some("Prepaid".to_string()),
                 ("takeout", Some("pickup")) => Some("Pay at pickup".to_string()),
                 _ => None,
-            },
-            payment_class: match row.payment_method.as_deref() {
-                Some("komoju") => "status-public",
-                _ => "",
             },
             failed_jobs,
             urgent: row.priority == "urgent",
@@ -463,96 +457,6 @@ async fn build_list(
         Err(e) => return Err(super::server_error("in-flight print jobs load failed", &e)),
     };
 
-    let payment_alerts = match payment_alert_repository::list_open(pool, 20).await {
-        Ok(alerts) => {
-            let mut rows = Vec::new();
-            for alert in alerts {
-                let payment = payment_repository::find(pool, alert.payment_id)
-                    .await
-                    .ok()
-                    .flatten();
-                let payment_text = match &payment {
-                    Some(payment) => format!(
-                        "#{} · {} · {}",
-                        payment.id,
-                        payment.method,
-                        display_price(payment.amount_yen)
-                    ),
-                    None => format!("#{}", alert.payment_id),
-                };
-                let amount_text = payment
-                    .as_ref()
-                    .map(|payment| display_price(payment.amount_yen))
-                    .unwrap_or_else(|| "A card payment".to_string());
-                // Floor language (audit §3.4): what may
-                // have happened and what to do, with the
-                // provider's own words kept as the small
-                // print (the detail field).
-                let (reason_text, headline, guidance) = match alert.reason.as_str() {
-                    "amount_mismatch" => (
-                        "Amount mismatch",
-                        format!(
-                            "{amount_text} was captured, but it does not match the bill it was reported for."
-                        ),
-                        "No money was taken here. The provider may be holding the customer's money — check the payment in the KOMOJU dashboard and refund it there if it was taken.",
-                    ),
-                    "binding_mismatch" => (
-                        "Capture reported for a different payment",
-                        format!(
-                            "A capture for {amount_text} arrived naming a different payment than the one it belongs to."
-                        ),
-                        "No money was taken here. Check the payment in the KOMOJU dashboard; if the money was taken there, refund it there.",
-                    ),
-                    "capture_after_cancel" => (
-                        "Capture after cancellation",
-                        format!("{amount_text} was captured after its order had been cancelled."),
-                        "No money was taken here, and the order stays cancelled. If the provider took the money, refund it in the KOMOJU dashboard.",
-                    ),
-                    "capture_on_failed_payment" => (
-                        "Capture on a failed payment",
-                        format!(
-                            "A capture for {amount_text} arrived on a payment that had already failed."
-                        ),
-                        "No money was taken here. Check the payment in the KOMOJU dashboard; if the money was taken there, refund it there.",
-                    ),
-                    other => (
-                        other,
-                        format!("A payment problem was reported for {amount_text}."),
-                        "No money was taken here. Check the payment in the KOMOJU dashboard before resolving.",
-                    ),
-                };
-                rows.push(PaymentAlertRow {
-                    id: alert.id,
-                    payment_text,
-                    reason_text: reason_text.to_string(),
-                    detail: alert.detail,
-                    time_text: jst_text(alert.created_at),
-                    headline,
-                    guidance: guidance.to_string(),
-                });
-            }
-            rows
-        }
-        Err(e) => return Err(super::server_error("payment alerts load failed", &e)),
-    };
-    let alerts_summary = if payment_alerts.is_empty() {
-        String::new()
-    } else {
-        // The banner counts the open problems and ages
-        // the newest one (list_open is oldest first).
-        let newest_age = payment_alerts
-            .last()
-            .map(|row| row.time_text.clone())
-            .unwrap_or_default();
-        format!(
-            "{} payment{} need{} checking — newest raised {}",
-            payment_alerts.len(),
-            if payment_alerts.len() == 1 { "" } else { "s" },
-            if payment_alerts.len() == 1 { "s" } else { "" },
-            newest_age
-        )
-    };
-
     let open_calls = match staff_call_repository::list_open(pool, branch_id).await {
         Ok(calls) => calls
             .into_iter()
@@ -602,10 +506,6 @@ async fn build_list(
             count: counts.completed,
         },
         crate::views::staff::orders::StatusChip {
-            label: text.dash_status_awaiting.to_string(),
-            count: counts.awaiting_payment,
-        },
-        crate::views::staff::orders::StatusChip {
             label: text.dash_status_cancelled.to_string(),
             count: counts.cancelled,
         },
@@ -625,7 +525,6 @@ async fn build_list(
                 "served",
                 "ready",
                 "picked_up",
-                "awaiting_payment",
                 "cancelled",
                 "voided",
             ]
@@ -672,11 +571,9 @@ async fn build_list(
         tab_inflight_count,
         tab_print_count,
         page_error: query.error,
-        alerts_summary,
         board_poll_url,
         status_chips,
         pager,
-        payment_alerts,
         failed_print_jobs,
         inflight_print_jobs,
         open_calls,
@@ -688,8 +585,6 @@ async fn build_list(
 fn board_html(template: StaffOrdersTemplate) -> String {
     let board = OrdersBoardTemplate {
         page_error: template.page_error,
-        payment_alerts: template.payment_alerts,
-        alerts_summary: template.alerts_summary,
         failed_print_jobs: template.failed_print_jobs,
         inflight_print_jobs: template.inflight_print_jobs,
         open_calls: template.open_calls,
@@ -1137,18 +1032,6 @@ pub async fn cancel(
             &ret,
         ).await;
     }
-    if matches!(order.status.as_str(), "served" | "ready")
-        && owner_payments
-            .iter()
-            .any(|p| p.status == "pending" && p.method == "komoju" && p.komoju_session_id.is_some())
-    {
-        return back(&pool, &session, &staff, hx,
-            Some(format!(
-                "Order #{id} has a KOMOJU payment already presented to the customer;                  it cannot be cancelled while that payment may still be in progress.                  Let it expire, or settle the bill first."
-            )),
-            &ret,
-        ).await;
-    }
     // The cancellation ticket's destinations, read from
     // the order's job history before the transaction (the
     // history never changes, so the read is safe here).
@@ -1156,12 +1039,6 @@ pub async fn cancel(
         Ok(jobs) => crate::services::print_service::cancellation_targets(&jobs),
         Err(e) => return super::server_error("cancellation ticket load failed", &e),
     };
-    // The order and its live payments die in ONE transaction
-    // (M1): a pending prepay payment must not outlive its
-    // order, or a capture landing later would take money for
-    // an order that will never be fulfilled. The prepay
-    // sweeper performs the same pairing when IT cancels.
-    //
     // S3-09: the M6 frozen-bill check happens INSIDE this
     // transaction, under the session row's lock. It used to
     // be read before the transaction began, so a bill
@@ -1179,17 +1056,13 @@ pub async fn cancel(
     }
     let cancelled = async {
         let mut tx = pool.begin().await?;
-        // Payments before the order row: the same lock
-        // order the capture path takes, so a racing capture
-        // and cancel serialise instead of deadlocking.
-        payment_repository::fail_pending_for_order_in_tx(&mut tx, id).await?;
         // M6, checked in-transaction (S3-09): an order on a
         // frozen bill is not cancellable — the customer has
         // already been shown the total, and the freeze
         // promises it cannot move. Staff unlock the bill
         // first (which clears the freeze), then cancel. A
         // closed bill is final for the same reason. The
-        // refusal rolls everything back, payments included.
+        // refusal rolls everything back.
         if let Some(session_id) = order.table_session_id
             && let Some(session) =
                 table_session_repository::find_by_id_in_tx(&mut tx, session_id).await?
@@ -1415,38 +1288,6 @@ pub async fn resolve_call(
             back(&pool, &session, &staff, hx, None, &ret).await
         }
         Err(e) => super::server_error("staff call resolve failed", &e),
-    }
-}
-
-/// Resolves one payment alert (M7): staff have checked the
-/// payment with the provider (and refunded there if the
-/// money was taken); the resolution is audited.
-pub async fn resolve_payment_alert(
-    State(pool): State<PgPool>,
-    session: Session,
-    CurrentStaff(staff): CurrentStaff,
-    headers: axum::http::HeaderMap,
-    Path(id): Path<i64>,
-    Form(ret): Form<BoardReturn>,
-) -> Response {
-    if let Some(response) = board_gate(&pool, staff.id).await {
-        return response;
-    }
-    let hx = super::is_hx(&headers);
-    match payment_alert_repository::resolve(&pool, id, staff.id).await {
-        Ok(()) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "payment_alert.resolve",
-                Some("payment_alert"),
-                Some(id),
-                None,
-            )
-            .await;
-            back(&pool, &session, &staff, hx, None, &ret).await
-        }
-        Err(e) => super::server_error("payment alert resolve failed", &e),
     }
 }
 

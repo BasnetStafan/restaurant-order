@@ -856,7 +856,9 @@ written in the sections referenced.
 | DV-1 💴 | Reports | Bill discounts on table bills are saved per order and appear in reports, closing and tax (§8.3) | They are missing. Example: a ¥1,190 bill with 10% off collected ¥1,071, but the report shows ¥1,190 and tax ¥88, while the receipt says ¥79 |
 | DV-2 💴 | Tax | Items have a tax class; dine-in is always 10% (§5.4) | Items store a fixed 8 or 10, so food eaten in can be taxed at 8%. Register dine-in lines can print "Takeout". |
 | DV-3 💴 | Orders | Removing a served or ready order from a bill needs `register_admin` (§6.2) | Any board user can cancel served and ready orders |
-| DV-18 💴 | Payments | No online payment (§10). Dine-in is paid at the register, takeout at pickup | KOMOJU is still built in: pay-by-phone, takeout prepay, the `awaiting_payment` flow and 30-minute sweeper, the webhook at `/webhooks/komoju`, payment alerts, and KOMOJU settings. Removing the code (and its tests) is a separate change, reviewed before commit. Past records stay readable. |
+| DV-18 💴 | Payments | No online payment (§10). Dine-in is paid at the register, takeout at pickup | **Removed 2026-12-06, awaiting owner review** (workbook Phase 1): pay-by-phone, takeout prepay, the sweeper, the webhook, payment alerts and the KOMOJU settings are gone. Past records still display. |
+| DV-20 💴 | Payments | Staff may record several payments against one bill, each up to the remaining balance (§5.2 "Split payment") | The counter pay form has no amount field: it always records the whole remaining balance. Until DV-18 a bill could be split only through a partial phone payment |
+| DV-21 | Tables | Scanning the table QR opens the table's menu (§5.2 step 1) | The QR code and the printed link hold only `/t/{token}`, without the shop's address, so a phone camera cannot open it. The configured `public_base_url` must prefix it |
 
 ### 15.2 Medium priority
 
@@ -906,6 +908,7 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-06 | Counter split payment tracked as DV-20 and built in Phase 4 with DV-19; until then a bill is paid in one counter payment | Approved by owner |
 | 2026-12-05 | Counter takeout: the cashier chooses Pay now or Pay at pickup per order (DV-19) | Approved by owner |
 | 2026-12-05 | Status wording: two fixed sets, staff and customer (§6.2) | Approved by owner |
 | 2026-12-05 | Workbook questions answered: same tax-inclusive price for eat-in and takeout (WQ-1); 8% items → reduced, 10% → standard (WQ-2); Z-closed days not recalculated (WQ-3); takeout link `/takeout/b/{code}` (WQ-4); open bills with orders never auto-closed (WQ-5) | Approved by owner |

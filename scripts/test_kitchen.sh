@@ -278,14 +278,14 @@ JC10=/tmp/t1_k_c10.txt
 curl -s -c $JC10 $BASE/takeout -o /dev/null
 cpost $JC10 "/takeout/item/$KITEM/add" "/takeout/item/$KITEM" --data-urlencode "quantity=1" >/dev/null
 cpost $JC10 /takeout/checkout /takeout/cart \
-  --data-urlencode "name=K Prepay $RUN" --data-urlencode "phone=$(phone 10)" \
+  --data-urlencode "name=K Crafted $RUN" --data-urlencode "phone=$(phone 10)" \
   --data-urlencode "payment_method=komoju" >/dev/null
 OID10=$(order_by_phone "$(phone 10)"); PN10=$(pickup_of $OID10)
 OID12=$(takeout_order /tmp/t1_k_c12.txt "$(phone 12)" $CITEM); PN12=$(pickup_of $OID12)
 curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-if [ "$(status_of $OID10)" = "awaiting_payment" ] && ! grep -q "$PN10" /tmp/t1_k_kds.html; then
-  ok "K-18 an unpaid prepay order never reaches the kitchen"
-else ng "K-18 prepay exclusion (status $(status_of $OID10))"; fi
+if [ "$(status_of $OID10)" = "placed" ] && grep -q "$PN10" /tmp/t1_k_kds.html; then
+  ok "K-18 a crafted prepay checkout is an ordinary placed order on the kitchen display (DV-18)"
+else ng "K-18 crafted prepay checkout reaches the kitchen (status $(status_of $OID10))"; fi
 curl -s -b $JA "$BASE/admin/orders?q=$PN12" -o /tmp/t1_k_board.html
 if ! grep -q "$PN12" /tmp/t1_k_kds.html && grep -q "/admin/orders/$OID12/advance" /tmp/t1_k_board.html; then
   ok "K-20 a counter-only order is on the board but never on the KDS"

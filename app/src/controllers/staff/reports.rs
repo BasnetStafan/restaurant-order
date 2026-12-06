@@ -289,15 +289,18 @@ async fn build_day(
     // frozen values (design 5.5/6.2); the detail stays live.
     let close_row = closings.iter().find(|row| row.kind == "close");
     let (gross_yen, refunds_yen, method_rows) = match close_row {
-        Some(close) => (
-            close.gross_sales_yen,
-            close.refunds_yen,
-            vec![
+        Some(close) => (close.gross_sales_yen, close.refunds_yen, {
+            let mut rows = vec![
                 MethodRow::from_closing("Cash", close.cash_sales_yen),
                 MethodRow::from_closing("Card (external)", close.card_sales_yen),
-                MethodRow::from_closing("KOMOJU", close.komoju_sales_yen),
-            ],
-        ),
+            ];
+            // Online payment was removed (DV-18); its row
+            // stays only for a date that has such sales.
+            if close.komoju_sales_yen != 0 {
+                rows.push(MethodRow::from_closing("KOMOJU", close.komoju_sales_yen));
+            }
+            rows
+        }),
         None => (
             orders.orders_net_yen,
             refunds.refunds_yen,

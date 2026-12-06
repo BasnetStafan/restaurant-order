@@ -1,8 +1,6 @@
-//! HMAC-SHA-256 helpers, shared by the two features that sign
-//! or verify with a server secret: verification codes (hashed
-//! at rest, keyed by the code secret) and the KOMOJU webhook
-//! (the signature over the raw body, keyed by the webhook
-//! secret). One implementation, so the two can never drift.
+//! HMAC-SHA-256 and hex helpers: one implementation for every
+//! feature that signs with a server secret or stores a digest
+//! as hex (staff session fingerprints, table tokens).
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -23,36 +21,9 @@ pub fn hmac_sha256_hex(key: &[u8], parts: &[&[u8]]) -> String {
     hex_encode(&hmac_sha256(key, parts))
 }
 
-/// Verifies a hex HMAC-SHA-256 signature over `data`.
-///
-/// The expected value is hex-decoded and checked with the MAC's
-/// own verifier, which compares in constant time: a forged or
-/// re-encoded body fails here, never partially. Malformed hex
-/// is simply not a signature.
-pub fn verify_hmac_sha256_hex(key: &[u8], data: &[u8], expected_hex: &str) -> bool {
-    let Ok(expected) = hex_decode(expected_hex) else {
-        return false;
-    };
-    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
-    mac.update(data);
-    mac.verify_slice(&expected).is_ok()
-}
-
 /// Encodes bytes as lowercase hex.
 pub fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Decodes lowercase or uppercase hex; `Err` on any non-hex
-/// character or odd length.
-fn hex_decode(text: &str) -> Result<Vec<u8>, ()> {
-    if !text.len().is_multiple_of(2) {
-        return Err(());
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(|_| ()))
-        .collect()
 }
 
 #[cfg(test)]
@@ -71,19 +42,8 @@ mod tests {
     }
 
     #[test]
-    fn verify_accepts_only_the_exact_bytes() {
-        let key = b"webhook-secret";
-        let body = br#"{"id":"evt_1","type":"payment.captured"}"#;
-        let signature = hmac_sha256_hex(key, &[body]);
-        assert!(verify_hmac_sha256_hex(key, body, &signature));
-        // The same JSON re-encoded with different spacing is a
-        // different byte string and must fail (TC-06's core).
-        let reencoded = br#"{ "id": "evt_1", "type": "payment.captured" }"#;
-        assert!(!verify_hmac_sha256_hex(key, reencoded, &signature));
-        // A wrong key and malformed hex both fail closed.
-        assert!(!verify_hmac_sha256_hex(b"other", body, &signature));
-        assert!(!verify_hmac_sha256_hex(key, body, "not-hex"));
-        assert!(!verify_hmac_sha256_hex(key, body, ""));
+    fn hex_is_lowercase_and_padded() {
+        assert_eq!(hex_encode(&[0x00, 0x0f, 0xab]), "000fab");
     }
 
     #[test]

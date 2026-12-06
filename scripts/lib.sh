@@ -73,21 +73,9 @@ staff_login() { # jar email password
 # (the bracket keeps the pattern from matching this script's
 # own command line), wait for the port to drain, relaunch
 # detached via run.sh, wait for health. Extra arguments are
-# VAR=value environment overrides for the new process (the
-# billing/takeout suites point KOMOJU at the stub this way;
-# run.sh layers .env over the environment for the keys it
-# defines, and KOMOJU_API_BASE_URL is not one of them).
-# Writes /tmp/t1_config_stub.toml: the project's own
-# config.toml plus the one-line provider override pointing
-# KOMOJU at the local stub. The base URL is a config.toml
-# field (configuration crate; CONFIG_PATH selects the
-# file) — it is NOT read from the process environment, so
-# exporting KOMOJU_API_BASE_URL does nothing (proven
-# 2026-11-15: pay_starts went to the real komoju.com test
-# mode). The project config.toml itself is never touched.
-write_stub_config() {
-  sed '1i komoju_api_base_url = "http://127.0.0.1:18098"' "$ROOT/config.toml" > /tmp/t1_config_stub.toml
-}
+# VAR=value environment overrides for the new process (for
+# example CONFIG_PATH=... to run against another config
+# file).
 
 restart_app() { # [VAR=value ...] extra env for the app
   # Starts the app WITHOUT run.sh, deliberately: run.sh
