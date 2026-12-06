@@ -206,7 +206,7 @@ pub const ITEMS_HEADER: [&str; 19] = [
     "description",
     "description_en",
     "price_yen",
-    "tax_rate",
+    "tax_class",
     "printer_target",
     "highlight",
     "is_sold_out",
@@ -301,7 +301,7 @@ pub fn items_csv(items: &[MenuItem], categories: &[MenuCategory]) -> String {
                 item.description.clone().unwrap_or_default(),
                 item.description_en.clone().unwrap_or_default(),
                 item.price_yen.to_string(),
-                item.tax_rate.to_string(),
+                item.tax_class.clone(),
                 item.printer_target.clone(),
                 item.highlight.clone(),
                 bool_text(item.is_sold_out).to_string(),
@@ -379,8 +379,8 @@ pub struct ItemRowData {
     pub description_en: Option<String>,
     /// Tax-inclusive price.
     pub price_yen: i64,
-    /// Tax class: 8 or 10.
-    pub tax_rate: i32,
+    /// Tax class: 'standard' or 'reduced'.
+    pub tax_class: &'static str,
     /// Print routing: "kitchen" or "counter".
     pub printer_target: String,
     /// Sold-out flag.
@@ -424,12 +424,28 @@ pub fn decode_csv(bytes: &[u8]) -> String {
     }
 }
 
+/// The column the items header named `tax_rate` before
+/// items registered a tax class (DV-2): a file exported
+/// before then still imports, its 8 / 10 read as classes.
+const ITEMS_LEGACY_TAX_COLUMN: (usize, &str) = (8, "tax_rate");
+
 /// Parses CSV text into records, checking the header
 /// exactly (order and spelling). Blank lines are skipped;
 /// line numbers count file lines (header = 1).
 fn parse_records(
     text: &str,
     header: &[&str],
+    report: &mut ImportReport,
+) -> Vec<(usize, Vec<String>)> {
+    parse_records_with_legacy(text, header, None, report)
+}
+
+/// [`parse_records`], also accepting the header with one
+/// legacy column name in place of the current one.
+fn parse_records_with_legacy(
+    text: &str,
+    header: &[&str],
+    legacy: Option<(usize, &str)>,
     report: &mut ImportReport,
 ) -> Vec<(usize, Vec<String>)> {
     let mut reader = csv::ReaderBuilder::new()
@@ -440,7 +456,12 @@ fn parse_records(
     match headers {
         Some(found) => {
             let found: Vec<&str> = found.iter().collect();
-            if found != header {
+            let legacy_match = legacy.is_some_and(|(index, name)| {
+                let mut expected = header.to_vec();
+                expected[index] = name;
+                found == expected
+            });
+            if found != header && !legacy_match {
                 report.errors.push(ImportLineError {
                     line: 1,
                     message: format!("Header must be exactly: {}", header.join(",")),
@@ -635,7 +656,12 @@ pub async fn validate_items(
     text: &str,
 ) -> Result<(ImportReport, Vec<ItemRowData>), AppError> {
     let mut report = ImportReport::default();
-    let records = parse_records(text, &ITEMS_HEADER, &mut report);
+    let records = parse_records_with_legacy(
+        text,
+        &ITEMS_HEADER,
+        Some(ITEMS_LEGACY_TAX_COLUMN),
+        &mut report,
+    );
     let categories = menu_repository::list_categories(pool, branch_id).await?;
     let mut seen_ids = std::collections::HashSet::new();
     let mut rows = Vec::new();
@@ -692,15 +718,15 @@ pub async fn validate_items(
                 0
             }
         };
-        let tax_rate = match get(8) {
-            "8" => 8,
-            "10" => 10,
-            _ => {
+        let tax_class = match crate::models::tax::parse_class(get(8)) {
+            Some(class) => class,
+            None => {
                 report.errors.push(ImportLineError {
                     line: *line,
-                    message: "tax_rate must be 8 or 10.".to_string(),
+                    message: "tax_class must be standard or reduced (or the old 8 / 10)."
+                        .to_string(),
                 });
-                10
+                crate::models::tax::CLASS_STANDARD
             }
         };
         let printer_target = match get(9) {
@@ -734,7 +760,7 @@ pub async fn validate_items(
             description: optional_text(get(5)),
             description_en: optional_text(get(6)),
             price_yen,
-            tax_rate,
+            tax_class,
             printer_target,
             is_sold_out: parse_bool(&mut report, *line, "is_sold_out", get(11)),
             is_active: parse_bool(&mut report, *line, "is_active", get(12)),
@@ -915,7 +941,7 @@ pub async fn apply_items(
             description: row.description.as_deref(),
             description_en: row.description_en.as_deref(),
             price_yen: row.price_yen,
-            tax_rate: row.tax_rate,
+            tax_class: row.tax_class,
             printer_target: if row.printer_target == "counter" {
                 "counter"
             } else {

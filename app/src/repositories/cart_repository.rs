@@ -59,10 +59,13 @@ pub async fn list_lines_on(
         "SELECT cl.id, cl.item_id, \
          COALESCE(mi.name, cl.custom_name) AS item_name, mi.name_en AS item_name_en, \
          COALESCE(mi.price_yen, cl.custom_price_yen, 0) AS item_price_yen, \
-         COALESCE(mi.tax_rate, cl.custom_tax_rate, 10) AS tax_rate, \
+         COALESCE(mi.tax_class, cl.custom_tax_class, 'standard') AS tax_class, \
          COALESCE(mi.printer_target, 'kitchen') AS printer_target, \
          cl.quantity, cl.note, cl.discount_kind, cl.discount_value, cl.discount_yen, \
-         cl.tax_kind, cl.created_at, \
+         cl.tax_kind, \
+         COALESCE(cl.tax_kind, CASE WHEN cl.table_session_id IS NOT NULL \
+                                    THEN 'eat_in' ELSE 'takeout' END) AS mode, \
+         cl.created_at, \
          COALESCE(mi.is_sold_out OR mi.stock_quantity = 0, false) AS item_is_sold_out, \
          COALESCE(mi.is_active, true) AS item_is_active \
          FROM cart_lines cl LEFT JOIN menu_items mi ON mi.id = cl.item_id \
@@ -273,7 +276,7 @@ pub async fn set_line_discount(
 
 /// Inserts one custom (ad-hoc) register line: no menu item
 /// stands behind it -- the name, tax-inclusive price and tax
-/// rate keyed in at the counter ride on the line itself and
+/// class keyed in at the counter ride on the line itself and
 /// are snapshotted at placement like any menu item's.
 /// Custom lines never merge: each insert is its own line.
 /// Returns the new line's ID.
@@ -282,15 +285,16 @@ pub async fn insert_custom_line(
     owner: &CartOwner,
     name: &str,
     price_yen: i64,
-    tax_rate: i32,
+    tax_class: &str,
     quantity: i32,
     tax_kind: Option<&str>,
 ) -> Result<i64, AppError> {
     let (ts, key, draft) = owner.binds();
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO cart_lines (table_session_id, cart_key, draft_id, item_id, \
-         quantity, tax_kind, custom_name, custom_price_yen, custom_tax_rate) \
-         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8) RETURNING id",
+         quantity, tax_kind, custom_name, custom_price_yen, custom_tax_class, \
+         custom_tax_rate) \
+         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9) RETURNING id",
     )
     .bind(ts)
     .bind(key)
@@ -299,7 +303,8 @@ pub async fn insert_custom_line(
     .bind(tax_kind)
     .bind(name)
     .bind(price_yen)
-    .bind(tax_rate)
+    .bind(tax_class)
+    .bind(crate::models::tax::legacy_rate(tax_class))
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -308,7 +313,7 @@ pub async fn insert_custom_line(
 /// Sets (or clears) one cart line's eat-in / takeout tax
 /// toggle. The owner predicate matches every other line
 /// mutation. Only the register calls this; phone carts keep
-/// NULL and the item's registered rate.
+/// NULL, which reads as the cart's default mode.
 pub async fn set_line_tax_kind(
     pool: &PgPool,
     owner: &CartOwner,

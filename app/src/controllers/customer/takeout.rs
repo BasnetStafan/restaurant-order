@@ -107,6 +107,7 @@ async fn menu_groups(pool: &PgPool, session: &Session) -> Result<Vec<MenuGroup>,
                     item,
                     en,
                     &t,
+                    crate::models::tax::MODE_TAKEOUT,
                     &option_item_ids,
                     super::dine_in::item_unavailable(item, &categories, now),
                 )
@@ -125,6 +126,7 @@ async fn menu_groups(pool: &PgPool, session: &Session) -> Result<Vec<MenuGroup>,
                         item,
                         en,
                         &t,
+                        crate::models::tax::MODE_TAKEOUT,
                         &option_item_ids,
                         super::dine_in::item_unavailable(item, &categories, now),
                     )
@@ -298,9 +300,10 @@ async fn render_item(
         }
         None => false,
     };
+    let rate = item.effective_rate(crate::models::tax::MODE_TAKEOUT);
     let tax_amount = crate::models::tax::tax_from_inclusive(
         item.price_yen,
-        item.tax_rate,
+        rate,
         crate::models::tax::TaxRounding::configured(),
     );
     let image_src = match &item.image_path {
@@ -313,7 +316,7 @@ async fn render_item(
         "recommended" => t.recommended.to_string(),
         _ => String::new(),
     };
-    let tax_note = tax_note(item.tax_rate, &t);
+    let tax_note = tax_note(rate, &t);
     let bar = cart_bar(count, total, "/takeout/cart", &t);
     render(TakeoutItemTemplate {
         asset_version: crate::asset_fingerprint().to_string(),

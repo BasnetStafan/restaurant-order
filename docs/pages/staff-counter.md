@@ -105,7 +105,7 @@ highlighted. "Receipts ({n})" links to S-10.
 |---|---|
 | PD-8 | The takeout button says "Proceed to payment", but it places the order unpaid and returns to the register. Replaced by the Pay at pickup / Pay now pair (DV-19) |
 | PD-9 | Every label on the page is hard-coded English (DV-16) |
-| PD-10 | The tax control offers "As registered" and custom items take a bare 8/10 rate (DV-2) |
+| PD-10 | The tax control offers "As registered" and custom items take a bare 8/10 rate (DV-2). **Fixed 2026-12-06 with DV-2, awaiting review**: the reset reads "Order default" (注文の既定) and custom items take a tax class |
 | PD-11 | Held receipts has no Delete action; staff must recall a draft and use Delete slip |
 
 ---

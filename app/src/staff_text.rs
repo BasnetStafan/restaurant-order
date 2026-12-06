@@ -205,7 +205,21 @@ pub struct StaffText {
     /// Items: quick-register heading (reskin build).
     pub menu_item_name: &'static str,
     pub menu_price: &'static str,
-    pub menu_tax_rate: &'static str,
+    /// Items: the tax-class field label and column heading
+    /// (spec section 5.4).
+    pub tax_class_label: &'static str,
+    /// Tax class option: standard.
+    pub tax_class_standard: &'static str,
+    /// Tax class option: reduced-eligible.
+    pub tax_class_reduced: &'static str,
+    /// Tax class, short form for list pills: standard.
+    pub tax_class_standard_short: &'static str,
+    /// Tax class, short form for list pills: reduced.
+    pub tax_class_reduced_short: &'static str,
+    /// Register slip: clears the new-line tax choice back to
+    /// the order's default (eat-in at a table, takeout at the
+    /// counter).
+    pub pos_tax_context_default: &'static str,
     pub item_quick_title: &'static str,
     /// Items: quick-register submit (reskin build).
     pub item_quick_submit: &'static str,
@@ -909,7 +923,15 @@ pub fn texts(locale: Locale) -> StaffText {
         cat_full_edit: p("Full edit", "詳細編集"),
         menu_item_name: p("Item name", "\u{5546}\u{54c1}\u{540d}"),
         menu_price: p("Price", "\u{4fa1}\u{683c}"),
-        menu_tax_rate: p("Tax rate", "\u{7a0e}\u{7387}"),
+        tax_class_label: p("Tax class", "税区分"),
+        tax_class_standard: p("Standard (10%)", "標準税率（10%）"),
+        tax_class_reduced: p(
+            "Reduced-eligible (8% takeout, 10% eat-in)",
+            "軽減税率対象（持ち帰り8%・店内10%）",
+        ),
+        tax_class_standard_short: p("Standard", "標準"),
+        tax_class_reduced_short: p("Reduced", "軽減"),
+        pos_tax_context_default: p("Order default", "注文の既定"),
         item_quick_title: p("Quick register", "かんたん登録"),
         item_quick_submit: p("Register items", "登録する"),
         item_code: p("Product code", "商品コード"),
@@ -1520,6 +1542,12 @@ mod tests {
             ja.items_col_name,
             ja.items_col_category,
             ja.items_col_tax,
+            ja.tax_class_label,
+            ja.tax_class_standard,
+            ja.tax_class_reduced,
+            ja.tax_class_standard_short,
+            ja.tax_class_reduced_short,
+            ja.pos_tax_context_default,
             ja.items_col_printer,
             ja.items_col_status,
             ja.items_col_stock,

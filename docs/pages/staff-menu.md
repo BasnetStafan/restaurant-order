@@ -241,4 +241,4 @@ the old `tax_rate` column is accepted: 8 → reduced,
 | ID | Today |
 |---|---|
 | PD-19 | Section titles and field labels in the item, category and option forms, and the options pages, are hard-coded English (DV-16) |
-| PD-20 | The item form and quick register still offer a "Tax rate" (8/10) instead of a tax class (DV-2) |
+| PD-20 | The item form and quick register still offer a "Tax rate" (8/10) instead of a tax class (DV-2). **Fixed 2026-12-06 with DV-2, awaiting review** |

@@ -346,5 +346,36 @@ if grep -q 'href="/"' /tmp/t1_di_refusal.html && grep -q 'href="/takeout"' /tmp/
   ok "DI-32 refusal page names the shop and offers exits"
 else ng "DI-32 refusal exits (shop=$SHOP)"; fi
 
+echo "== SA-2-02 / SA-2-04: dine-in phone orders are taxed eat-in"
+# A reduced-eligible curry (¥1,100) and a standard beer
+# (¥660): eaten in, both are 10%. Prices never move.
+ICUR=$(create_item $JA "$CAT" "T1 Curry $RUN" "T1 Curry EN $RUN" 1100 reduced kitchen)
+IBEER=$(create_item $JA "$CAT" "T1 Beer $RUN" "T1 Beer EN $RUN" 660 standard counter)
+JT=/tmp/t1_di_tax.txt
+spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=T1TAX-$RUN" >/dev/null
+curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_tables_tax.html
+TOKENT=$(grep -o '/t/[A-Za-z0-9_-]*' /tmp/t1_di_tables_tax.html | head -1 | cut -d/ -f3)
+rm -f $JT; curl -s -c $JT -o /dev/null $BASE/t/$TOKENT
+curl -s -b $JT $BASE/item/$ICUR -o /tmp/t1_di_curry.html
+grep -q '税込・標準税率10%' /tmp/t1_di_curry.html && grep -q '￥100' /tmp/t1_di_curry.html \
+  && ok "SA-2-02 the dine-in item page shows the curry at 10% (tax ¥100)" \
+  || ng "SA-2-02 dine-in item page tax note"
+cpost $JT "/item/$ICUR/add" "/item/$ICUR" --data-urlencode "quantity=1" >/dev/null
+cpost $JT "/item/$IBEER/add" "/item/$IBEER" --data-urlencode "quantity=1" >/dev/null
+cpost $JT /order /cart >/dev/null
+SIDT=$(db1 "SELECT ts.id FROM table_sessions ts JOIN dining_tables dt ON dt.id = ts.table_id WHERE dt.label = 'T1TAX-$RUN' ORDER BY ts.id DESC LIMIT 1")
+OIDT=$(db1 "SELECT id FROM orders WHERE table_session_id = $SIDT ORDER BY id DESC LIMIT 1")
+CUR=$(db1 "SELECT tax_rate || '/' || tax_kind || '/' || line_total_yen FROM order_items WHERE order_id = $OIDT AND item_id = $ICUR")
+BEER=$(db1 "SELECT tax_rate || '/' || tax_kind || '/' || line_total_yen FROM order_items WHERE order_id = $OIDT AND item_id = $IBEER")
+[ "$CUR" = "10/eat_in/1100" ] \
+  && ok "SA-2-02 the curry line is snapshotted at 10%, eat_in, ¥1,100" || ng "SA-2-02 curry line ($CUR)"
+[ "$BEER" = "10/eat_in/660" ] \
+  && ok "SA-2-04 the standard beer is 10% eaten in" || ng "SA-2-04 beer line ($BEER)"
+curl -s -b $JT $BASE/bill -o /tmp/t1_di_bill_tax.html
+grep -q '10% 対象: ￥1,760（内消費税 ￥160）' /tmp/t1_di_bill_tax.html \
+  && ! grep -q '8% 対象' /tmp/t1_di_bill_tax.html \
+  && ok "SA-2-02 the bill has one 10% group of ¥1,760 with ¥160 tax and no 8% group" \
+  || ng "SA-2-02 bill tax rows"
+
 result
 [ "$FAIL" = "0" ]

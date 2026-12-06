@@ -45,10 +45,10 @@ pub struct NewOrderItem {
     pub discount_value: Option<i64>,
     /// Item discount resolved to yen for this line.
     pub discount_yen: i64,
-    /// The register's per-line eat-in / takeout tax toggle
-    /// at placement ('eat_in' / 'takeout'); None for phone
-    /// orders. `tax_rate` above is the EFFECTIVE rate the
-    /// toggle produced.
+    /// Where the line is consumed ('eat_in' / 'takeout'),
+    /// written on every line placed since DV-2; older rows
+    /// may be NULL. `tax_rate` above is the EFFECTIVE rate
+    /// the item's class gives in this mode.
     pub tax_kind: Option<String>,
 }
 

@@ -226,7 +226,9 @@ if [ "$NAFTER" = "$NBEFORE" ] && grep -q "Enter the customer" /tmp/t1_ce_noname.
 else ng "CE-09 takeout validation (orders $NBEFORE -> $NAFTER)"; fi
 spost $JK "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout" --data-urlencode "mode=takeout" >/dev/null
 
-echo "== CE-10: hand-computed basket (500@8% + 5100@10%)"
+echo "== CE-10: hand-computed basket (500 reduced + 5100 standard, at a table)"
+# DV-2: at a table both lines are eaten in, so one 10% class:
+# 5600, tax floor(5600*10/110) = 509.
 TOKEN4=$(create_table $JA "CE4-$RUN")
 TID4=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE4-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID4" -o /dev/null
@@ -236,9 +238,9 @@ spost $JK "/admin/counter-entry/item/$IA/add" "/admin/counter-entry/item/$IA?mod
 spost $JK "/admin/counter-entry/item/$IB/add" "/admin/counter-entry/item/$IB?mode=dine_in&table_id=$TID4" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID4" --data-urlencode "quantity=1" >/dev/null
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID4" -o /tmp/t1_ce_basket.html
-if grep -q "￥37" /tmp/t1_ce_basket.html && grep -q "￥463" /tmp/t1_ce_basket.html && grep -q "￥5,600" /tmp/t1_ce_basket.html; then
-  ok "CE-10 register tax rows show hand-computed 8%:37 / 10%:463, total 5,600"
-else ng "CE-10 register tax rows (37/463/5600)"; fi
+if grep -q "10% items: ￥5,600 (incl. tax ￥509)" /tmp/t1_ce_basket.html && ! grep -q "8% items" /tmp/t1_ce_basket.html; then
+  ok "CE-10 register tax rows show the hand-computed eat-in class 10%: 5,600 / tax 509"
+else ng "CE-10 register tax rows (10% 5600/509)"; fi
 reg_place_dinein "$TID4"
 [ "$(db1 "SELECT total_yen FROM orders WHERE table_session_id = $SID4 ORDER BY id DESC LIMIT 1")" = "5600" ] \
   && ok "CE-10 placed order total is the hand-computed 5600" || ng "CE-10 placed order total 5600"

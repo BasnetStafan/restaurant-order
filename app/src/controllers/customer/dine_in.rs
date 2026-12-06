@@ -124,11 +124,14 @@ async fn cart_lines(
 
 /// Builds one menu card (shared with the takeout front,
 /// which passes the Japanese texts): image, tax note,
-/// options flag and highlight badge.
+/// options flag and highlight badge. `mode` is where the
+/// page's orders are consumed, so the tax note shows the
+/// rate the item will actually be taxed at.
 pub fn menu_card(
     item: &crate::models::menu::MenuItem,
     en: bool,
     t: &UiText,
+    mode: &str,
     option_item_ids: &[i64],
     unavailable: bool,
 ) -> MenuListItem {
@@ -149,7 +152,7 @@ pub fn menu_card(
             Some(path) => image_paths::thumb_path(path),
             None => "/assets/images/no-image.svg".to_string(),
         },
-        tax_note: tax_note(item.tax_rate, t),
+        tax_note: tax_note(item.effective_rate(mode), t),
         has_options: option_item_ids.contains(&item.id),
         highlight_label: match item.highlight.as_str() {
             "popular" => t.popular.to_string(),
@@ -339,6 +342,7 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
                     item,
                     en,
                     &t,
+                    crate::models::tax::MODE_EAT_IN,
                     &option_item_ids,
                     item_unavailable(item, &categories, now),
                 )
@@ -357,6 +361,7 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
                         item,
                         en,
                         &t,
+                        crate::models::tax::MODE_EAT_IN,
                         &option_item_ids,
                         item_unavailable(item, &categories, now),
                     )
@@ -391,6 +396,7 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
                 item,
                 en,
                 &t,
+                crate::models::tax::MODE_EAT_IN,
                 &option_item_ids,
                 item_unavailable(item, &categories, now),
             ));
@@ -501,9 +507,10 @@ async fn render_item(
     let call_active = staff_call_repository::has_open_call(pool, ctx.table_session.id)
         .await
         .unwrap_or(false);
+    let rate = item.effective_rate(crate::models::tax::MODE_EAT_IN);
     let tax_amount = crate::models::tax::tax_from_inclusive(
         item.price_yen,
-        item.tax_rate,
+        rate,
         crate::models::tax::TaxRounding::configured(),
     );
     let highlight_label = match item.highlight.as_str() {
@@ -534,7 +541,7 @@ async fn render_item(
         },
         highlight_label,
         price_yen: item.price_yen,
-        tax_note: tax_note(item.tax_rate, &texts(en)),
+        tax_note: tax_note(rate, &texts(en)),
         tax_amount_text: display_price(tax_amount),
         category_id: item.category_id,
         category_name,

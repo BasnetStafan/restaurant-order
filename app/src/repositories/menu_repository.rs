@@ -15,7 +15,7 @@ const CATEGORY_COLUMNS: &str = "id, branch_id, parent_id, name, name_en, display
 /// The full column list of an item row, in struct order:
 /// every `MenuItem` query selects exactly these.
 const ITEM_COLUMNS: &str = "id, category_id, branch_id, name, name_en, description, \
-    description_en, price_yen, tax_rate, printer_target, is_sold_out, is_active, \
+    description_en, price_yen, tax_class, printer_target, is_sold_out, is_active, \
     image_path, highlight, display_order, available_from, available_to, \
     available_weekdays, available_start_time, available_end_time, stock_quantity, \
     low_stock_threshold, code, barcode, cost_price_yen, created_at, updated_at";
@@ -59,8 +59,8 @@ pub struct ItemValues<'a> {
     pub description_en: Option<&'a str>,
     /// Tax-inclusive price in whole yen.
     pub price_yen: i64,
-    /// Consumption-tax class: 10 or 8 (percent).
-    pub tax_rate: i32,
+    /// Consumption-tax class: 'standard' or 'reduced'.
+    pub tax_class: &'a str,
     /// Print routing: "kitchen" or "counter".
     pub printer_target: &'a str,
     /// Whether the item is marked sold out.
@@ -337,7 +337,7 @@ pub async fn list_items_paged(
 ) -> Result<Vec<MenuItemListRow>, AppError> {
     let items = sqlx::query_as::<_, MenuItemListRow>(&format!(
         "SELECT i.id, i.category_id, i.branch_id, c.name AS category_name, i.name, i.name_en, \
-         i.price_yen, i.tax_rate, i.printer_target, i.is_sold_out, i.is_active, \
+         i.price_yen, i.tax_class, i.printer_target, i.is_sold_out, i.is_active, \
          i.display_order, i.image_path, i.stock_quantity, i.low_stock_threshold, \
          p.name AS category_parent_name, \
          (i.available_from IS NOT NULL OR i.available_to IS NOT NULL \
@@ -378,7 +378,7 @@ pub async fn find_item_list_row(
 ) -> Result<Option<MenuItemListRow>, AppError> {
     let row = sqlx::query_as::<_, MenuItemListRow>(
         "SELECT i.id, i.category_id, i.branch_id, c.name AS category_name, i.name, i.name_en, \
-         i.price_yen, i.tax_rate, i.printer_target, i.is_sold_out, i.is_active, \
+         i.price_yen, i.tax_class, i.printer_target, i.is_sold_out, i.is_active, \
          i.display_order, i.image_path, i.stock_quantity, i.low_stock_threshold, \
          p.name AS category_parent_name, \
          (i.available_from IS NOT NULL OR i.available_to IS NOT NULL \
@@ -457,9 +457,9 @@ pub async fn insert_item(
          description_en, price_yen, tax_rate, printer_target, is_sold_out, is_active, \
          display_order, updated_by, highlight, available_from, available_to, \
          available_weekdays, available_start_time, available_end_time, stock_quantity, \
-         low_stock_threshold, code, barcode, cost_price_yen) \
+         low_stock_threshold, code, barcode, cost_price_yen, tax_class) \
          VALUES ($1, $14, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, $16, \
-         $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id",
+         $17, $18, $19, $20, $21, $22, $23, $24, $25) RETURNING id",
     )
     .bind(values.category_id)
     .bind(values.name)
@@ -467,7 +467,7 @@ pub async fn insert_item(
     .bind(values.description)
     .bind(values.description_en)
     .bind(values.price_yen)
-    .bind(values.tax_rate)
+    .bind(crate::models::tax::legacy_rate(values.tax_class))
     .bind(values.printer_target)
     .bind(values.is_sold_out)
     .bind(values.is_active)
@@ -485,6 +485,7 @@ pub async fn insert_item(
     .bind(values.code)
     .bind(values.barcode)
     .bind(values.cost_price_yen)
+    .bind(values.tax_class)
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
@@ -510,7 +511,8 @@ pub async fn update_item(
          printer_target = $9, is_sold_out = $10, is_active = $11, display_order = $12, \
          updated_by = $13, highlight = $14, available_from = $17, available_to = $18, \
          available_weekdays = $19, available_start_time = $20, available_end_time = $21, \
-         low_stock_threshold = $22, code = $23, barcode = $24, cost_price_yen = $25 \
+         low_stock_threshold = $22, code = $23, barcode = $24, cost_price_yen = $25, \
+         tax_class = $26 \
          WHERE id = $1 AND branch_id = $16 \
          AND ($15::timestamptz IS NULL OR updated_at = $15)",
     )
@@ -521,7 +523,7 @@ pub async fn update_item(
     .bind(values.description)
     .bind(values.description_en)
     .bind(values.price_yen)
-    .bind(values.tax_rate)
+    .bind(crate::models::tax::legacy_rate(values.tax_class))
     .bind(values.printer_target)
     .bind(values.is_sold_out)
     .bind(values.is_active)
@@ -539,6 +541,7 @@ pub async fn update_item(
     .bind(values.code)
     .bind(values.barcode)
     .bind(values.cost_price_yen)
+    .bind(values.tax_class)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -594,7 +597,7 @@ pub async fn set_item_sold_out(
 pub async fn list_active_items(pool: &PgPool, branch_id: i64) -> Result<Vec<MenuItem>, AppError> {
     let items = sqlx::query_as::<_, MenuItem>(
         "SELECT i.id, i.category_id, i.branch_id, i.name, i.name_en, i.description, \
-         i.description_en, i.price_yen, i.tax_rate, i.printer_target, \
+         i.description_en, i.price_yen, i.tax_class, i.printer_target, \
          i.is_sold_out, i.is_active, i.image_path, i.highlight, i.display_order, \
          i.available_from, i.available_to, i.available_weekdays, \
          i.available_start_time, i.available_end_time, i.stock_quantity, \
@@ -615,7 +618,7 @@ pub async fn list_active_items(pool: &PgPool, branch_id: i64) -> Result<Vec<Menu
 pub async fn list_all_items(pool: &PgPool, branch_id: i64) -> Result<Vec<MenuItem>, AppError> {
     let items = sqlx::query_as::<_, MenuItem>(
         "SELECT i.id, i.category_id, i.branch_id, i.name, i.name_en, i.description, \
-         i.description_en, i.price_yen, i.tax_rate, i.printer_target, \
+         i.description_en, i.price_yen, i.tax_class, i.printer_target, \
          i.is_sold_out, i.is_active, i.image_path, i.highlight, i.display_order, \
          i.available_from, i.available_to, i.available_weekdays, \
          i.available_start_time, i.available_end_time, i.stock_quantity, \

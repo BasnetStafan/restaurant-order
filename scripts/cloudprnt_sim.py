@@ -263,7 +263,7 @@ def main():
     admin.post_form("/admin/items", "/admin/items", {
         "category_id": cat_id, "name": item_name, "name_en": item_name,
         "description": "", "description_en": "", "price_yen": "800",
-        "tax_rate": "10", "printer_target": "kitchen",
+        "tax_class": "standard", "printer_target": "kitchen",
         "display_order": "0", "is_active": "1", "highlight": ""})
     item_id = db1(f"SELECT id FROM menu_items WHERE name = '{item_name}' "
                   "ORDER BY id DESC LIMIT 1")

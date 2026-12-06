@@ -150,11 +150,11 @@ cpost $JA "/admin/categories/bulk-save" "/admin/categories" \
 cpost $JA "/admin/items/quick-register" "/admin/items" \
   --data-urlencode "qrow_count=2" \
   --data-urlencode "q_name_0=$QITEM" --data-urlencode "q_price_0=700" \
-  --data-urlencode "q_tax_0=8" --data-urlencode "q_category_0=$CID2" \
+  --data-urlencode "q_tax_0=reduced" --data-urlencode "q_category_0=$CID2" \
   --data-urlencode "q_name_1=" --data-urlencode "q_price_1=" \
-  --data-urlencode "q_tax_1=10" --data-urlencode "q_category_1=" >/dev/null
+  --data-urlencode "q_tax_1=standard" --data-urlencode "q_category_1=" >/dev/null
 QID=$(db1 "SELECT id FROM menu_items WHERE name = '$QITEM' ORDER BY id DESC LIMIT 1")
-[ -n "$QID" ] && [ "$(db1 "SELECT tax_rate FROM menu_items WHERE id = $QID")" = "8" ] \
+[ -n "$QID" ] && [ "$(db1 "SELECT tax_class || '/' || tax_rate FROM menu_items WHERE id = $QID")" = "reduced/8" ] \
   && ok "RS-09 quick register created the item (blank row skipped)" || ng "RS-09 quick register created the item (blank row skipped)"
 
 # RS-09B: the real-browser submit shape — every row's
@@ -169,7 +169,7 @@ cpost $JA "/admin/items/quick-register" "/admin/items" \
   --data-urlencode "q_name_0=$QITEM2" --data-urlencode "q_price_0=800" \
   --data-urlencode "q_tax_0=10" --data-urlencode "q_category_0=$CID2" \
   --data-urlencode "q_name_1=" --data-urlencode "q_price_1=" \
-  --data-urlencode "q_tax_1=10" --data-urlencode "q_category_1=$CID2" \
+  --data-urlencode "q_tax_1=standard" --data-urlencode "q_category_1=$CID2" \
   --data-urlencode "q_name_2=" --data-urlencode "q_price_2=" \
   --data-urlencode "q_tax_2=8" --data-urlencode "q_category_2=$CID2" >/dev/null
 AFTER=$(db1 "SELECT COUNT(*) FROM menu_items")
@@ -189,7 +189,7 @@ LOC=$(curl -s -b $JA -c $JA -o /dev/null -D - -X POST "$BASE/admin/items/quick-r
   --data-urlencode "q_name_0=$QITEM3" --data-urlencode "q_price_0=900" \
   --data-urlencode "q_tax_0=10" --data-urlencode "q_category_0=$CID2" \
   --data-urlencode "q_name_1=" --data-urlencode "q_price_1=500" \
-  --data-urlencode "q_tax_1=10" --data-urlencode "q_category_1=$CID2" \
+  --data-urlencode "q_tax_1=standard" --data-urlencode "q_category_1=$CID2" \
   --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r')
 AFTER=$(db1 "SELECT COUNT(*) FROM menu_items")
 [ "$AFTER" = "$BEFORE" ] && [ -z "$(db1 "SELECT id FROM menu_items WHERE name = '$QITEM3'")" ] \
@@ -205,7 +205,7 @@ T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rs_edit.html | head -1 | 
 curl -s -b $JA -c $JA -o /dev/null -X POST "$BASE/admin/items/$QID" \
   --data-urlencode "category_id=$CID2" --data-urlencode "name=$QITEM" \
   --data-urlencode "name_en=" --data-urlencode "description=" --data-urlencode "description_en=" \
-  --data-urlencode "price_yen=700" --data-urlencode "tax_rate=8" \
+  --data-urlencode "price_yen=700" --data-urlencode "tax_class=reduced" \
   --data-urlencode "printer_target=kitchen" --data-urlencode "display_order=0" \
   --data-urlencode "is_active=1" --data-urlencode "highlight=" \
   --data-urlencode "code=$CODE" --data-urlencode "barcode=$BAR" \

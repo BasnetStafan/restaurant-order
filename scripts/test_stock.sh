@@ -292,7 +292,7 @@ curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/items/$SA \
   --data-urlencode "category_id=$CAT12" --data-urlencode "name=ST A $RUN" \
   --data-urlencode "name_en=ST A EN $RUN" --data-urlencode "description=" \
   --data-urlencode "description_en=" --data-urlencode "price_yen=500" \
-  --data-urlencode "tax_rate=10" --data-urlencode "printer_target=kitchen" \
+  --data-urlencode "tax_class=standard" --data-urlencode "printer_target=kitchen" \
   --data-urlencode "display_order=0" --data-urlencode "is_active=1" \
   --data-urlencode "highlight=" --data-urlencode "low_stock_threshold=3" \
   --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
@@ -377,7 +377,7 @@ D16=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC
 spost $JM "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$D16" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D16" \
   --data-urlencode "name=ST Custom $RUN" --data-urlencode "price_yen=450" \
-  --data-urlencode "tax_rate=8" --data-urlencode "quantity=2" >/dev/null
+  --data-urlencode "tax_class=reduced" --data-urlencode "quantity=2" >/dev/null
 spost $JM "/admin/counter-entry/item/$SF/add" "/admin/counter-entry?mode=takeout&draft_id=$D16" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D16" --data-urlencode "quantity=1" >/dev/null
 spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$D16" \

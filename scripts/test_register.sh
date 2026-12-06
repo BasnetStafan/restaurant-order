@@ -131,7 +131,7 @@ DRAWER_AFTER=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'drawer'")
 [ "$DRAWER_AFTER" = "$((DRAWER_BEFORE + 1))" ] \
   && ok "RG-02 the drawer action queues exactly one drawer job" || ng "RG-02 drawer job queued"
 
-echo "== RG-05: per-line eat-in/takeout tax toggle"
+echo "== RG-05 / SA-2-05: per-line eat-in/takeout tax toggle"
 create_table $JA "RG5-$RUN" >/dev/null
 TID5=$(db1 "SELECT id FROM dining_tables WHERE label = 'RG5-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /dev/null
@@ -143,18 +143,24 @@ KIND0=$(db1 "SELECT coalesce(tax_kind, 'NULL') FROM cart_lines WHERE id = $LINE5
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /tmp/t1_rg_tax0.html
 spost $JM "/admin/counter-entry/line-tax-kind" "/admin/counter-entry?mode=dine_in&table_id=$TID5" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID5" \
-  --data-urlencode "line_id=$LINE5" --data-urlencode "tax_kind=eat_in" >/dev/null
+  --data-urlencode "line_id=$LINE5" --data-urlencode "tax_kind=takeout" >/dev/null
 KIND1=$(db1 "SELECT tax_kind FROM cart_lines WHERE id = $LINE5")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /tmp/t1_rg_tax1.html
-if [ "$KIND0" = "NULL" ] && grep -q '8% items: ￥500 (incl. tax ￥37)' /tmp/t1_rg_tax0.html \
-   && [ "$KIND1" = "eat_in" ] && grep -q '10% items: ￥500 (incl. tax ￥45)' /tmp/t1_rg_tax1.html; then
-  ok "RG-05 a fresh line keeps the item rate (8%, tax 37); toggling eat-in re-rates it (10%, tax 45)"
-else ng "RG-05 tax toggle (kind0=$KIND0 kind1=$KIND1)"; fi
+# SA-2-05: a reduced-eligible item on a table's slip starts
+# eat-in at 10% (the Eat-in segment active, no "Takeout"
+# state on it); toggled to takeout it is 8%.
+if [ "$KIND0" = "NULL" ] && grep -q '10% items: ￥500 (incl. tax ￥45)' /tmp/t1_rg_tax0.html \
+   && grep -q 'value="eat_in" class="pos-seg is-active"' /tmp/t1_rg_tax0.html \
+   && ! grep -q 'value="takeout" class="pos-seg is-active"' /tmp/t1_rg_tax0.html \
+   && [ "$KIND1" = "takeout" ] && grep -q '8% items: ￥500 (incl. tax ￥37)' /tmp/t1_rg_tax1.html \
+   && grep -q 'value="takeout" class="pos-seg is-active"' /tmp/t1_rg_tax1.html; then
+  ok "SA-2-05 a table line starts eat-in (10%, tax 45, Eat-in shown); toggled to takeout it is 8% (tax 37)"
+else ng "SA-2-05 tax toggle (kind0=$KIND0 kind1=$KIND1)"; fi
 spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=dine_in&table_id=$TID5" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID5" >/dev/null
 SNAP=$(db1 "SELECT tax_kind || '/' || tax_rate || '/' || total_yen FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.table_session_id = $SID5 ORDER BY oi.id DESC LIMIT 1")
-[ "$SNAP" = "eat_in/10/500" ] \
-  && ok "RG-05 placement snapshots the toggled kind and the effective rate (eat_in, 10%, 500)" \
+[ "$SNAP" = "takeout/8/500" ] \
+  && ok "RG-05 placement snapshots the toggled kind and the effective rate (takeout, 8%, 500)" \
   || ng "RG-05 placement snapshot ($SNAP)"
 
 echo "== RG-06: custom items"
@@ -163,7 +169,7 @@ D6=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC 
 spost $JM "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$D6" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D6" \
   --data-urlencode "name=RG Custom $RUN" --data-urlencode "price_yen=450" \
-  --data-urlencode "tax_rate=8" --data-urlencode "quantity=2" >/dev/null
+  --data-urlencode "tax_class=reduced" --data-urlencode "quantity=2" >/dev/null
 CLINE=$(db1 "SELECT coalesce(item_id::text, 'NULL') || '/' || custom_price_yen || '/' || quantity FROM cart_lines WHERE draft_id = $D6 AND custom_name = 'RG Custom $RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout&draft_id=$D6" -o /tmp/t1_rg_custom.html
 if [ "$CLINE" = "NULL/450/2" ] && grep -q "RG Custom $RUN" /tmp/t1_rg_custom.html && grep -q "Custom" /tmp/t1_rg_custom.html; then
@@ -179,6 +185,43 @@ JOBS6=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID6 AND kind = '
 if [ "$TOT6" = "900" ] && [ "$ITEM6" = "NULL/RG Custom $RUN/8" ] && [ "$JOBS6" -ge 1 ]; then
   ok "RG-06 placement snapshots the custom line (450x2=900, keyed 8%) and queues its kitchen ticket"
 else ng "RG-06 custom placement (total=$TOT6 item=$ITEM6 jobs=$JOBS6)"; fi
+
+echo "== SA-2-06 / SA-2-07: draft default mode; custom class per context"
+# SA-2-06: a takeout draft's reduced line starts takeout at 8%;
+# toggled to eat-in it is 10%.
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+D7=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/item/$RB/add" "/admin/counter-entry/item/$RB?mode=takeout&draft_id=$D7" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D7" --data-urlencode "quantity=1" >/dev/null
+LINE7=$(db1 "SELECT id FROM cart_lines WHERE draft_id = $D7 AND item_id = $RB ORDER BY id DESC LIMIT 1")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout&draft_id=$D7" -o /tmp/t1_rg_sa206a.html
+spost $JM "/admin/counter-entry/line-tax-kind" "/admin/counter-entry?mode=takeout&draft_id=$D7" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D7" \
+  --data-urlencode "line_id=$LINE7" --data-urlencode "tax_kind=eat_in" >/dev/null
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout&draft_id=$D7" -o /tmp/t1_rg_sa206b.html
+if [ -n "$LINE7" ] && grep -q '8% items: ￥500 (incl. tax ￥37)' /tmp/t1_rg_sa206a.html \
+   && grep -q 'value="takeout" class="pos-seg is-active"' /tmp/t1_rg_sa206a.html \
+   && grep -q '10% items: ￥500 (incl. tax ￥45)' /tmp/t1_rg_sa206b.html; then
+  ok "SA-2-06 a draft line starts takeout (8%, tax 37); toggled to eat-in it is 10% (tax 45)"
+else ng "SA-2-06 draft default mode (line=$LINE7)"; fi
+spost $JM "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout&draft_id=$D7" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D7" >/dev/null
+# SA-2-07: a custom reduced line at a table is eaten in (10%);
+# on a draft it is 8% (RG-06 above).
+create_table $JA "RGSA7-$RUN" >/dev/null
+TID7=$(db1 "SELECT id FROM dining_tables WHERE label = 'RGSA7-$RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID7" -o /dev/null
+SID7=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID7 ORDER BY id DESC LIMIT 1")
+spost $JM "/admin/counter-entry/custom" "/admin/counter-entry?mode=dine_in&table_id=$TID7" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" \
+  --data-urlencode "name=RG TCustom $RUN" --data-urlencode "price_yen=550" \
+  --data-urlencode "tax_class=reduced" --data-urlencode "quantity=1" >/dev/null
+spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=dine_in&table_id=$TID7" \
+  --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" >/dev/null
+SNAP7=$(db1 "SELECT oi.tax_rate || '/' || oi.tax_kind FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.table_session_id = $SID7 AND oi.name = 'RG TCustom $RUN' ORDER BY oi.id DESC LIMIT 1")
+[ "$SNAP7" = "10/eat_in" ] && [ "$ITEM6" = "NULL/RG Custom $RUN/8" ] \
+  && ok "SA-2-07 a custom reduced line is 10% at a table and 8% on a takeout draft" \
+  || ng "SA-2-07 custom class per context (table=$SNAP7 draft=$ITEM6)"
 
 set_cutoff() { # HH:MM — posts the shop form with every other
   # field carried at its current stored value.
@@ -208,14 +251,14 @@ spost $JM "/admin/billing/$SID4/discount" "/admin/billing/$SID4" \
   --data-urlencode "label=RG discount $RUN" >/dev/null
 FROZEN1=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID4")
 DTAX=$(db1 "SELECT frozen_tax_json FROM table_sessions WHERE id = $SID4")
-# Hand-computed: 10% off each rate group — 800@10% loses 80
-# (base 720, tax floor(720*10/110)=65); 500@8% loses 50
-# (base 450, tax floor(450*8/108)=33); discount total 130.
+# Hand-computed (DV-2: both items are eaten in, so one 10%
+# group): 1300 loses 130 -> base 1170, tax
+# floor(1170*10/110) = 106; discount total 130.
 if [ "$FROZEN0" = "1300" ] && [ "$FROZEN1" = "1170" ] \
    && echo "$DTAX" | grep -q '"discount_total":130' \
-   && echo "$DTAX" | grep -q '"base":720' && echo "$DTAX" | grep -q '"tax":65' \
-   && echo "$DTAX" | grep -q '"base":450' && echo "$DTAX" | grep -q '"tax":33'; then
-  ok "RG-04 a 10% bill discount re-freezes at 1170 with per-rate tax on the discounted bases (65 + 33)"
+   && echo "$DTAX" | grep -q '"base":1170' && echo "$DTAX" | grep -q '"rate":10,"tax":106' \
+   && ! echo "$DTAX" | grep -q '"rate":8'; then
+  ok "RG-04 a 10% bill discount re-freezes at 1170 with the tax on the discounted base (one 10% group, 106)"
 else ng "RG-04 bill discount (frozen $FROZEN0 -> $FROZEN1, json $DTAX)"; fi
 # An empty discount value refuses with a human message
 # and changes nothing (never a raw framework error page).
@@ -281,8 +324,8 @@ curl -s -b $JM -H 'HX-Request: true' -X POST "$BASE/admin/counter-entry/line" \
   --data-urlencode "line_id=$LINEST" --data-urlencode "quantity=2" \
   --data-urlencode "$CTF=$C" -o /tmp/t1_rg_step2.html
 Q8=$(db1 "SELECT quantity FROM cart_lines WHERE id = $LINEST")
-if [ "$Q8" = "2" ] && grep -q '8% items: ￥1,000 (incl. tax ￥74)' /tmp/t1_rg_step2.html; then
-  ok "RG-08 a stepper-shaped + update lands quantity 2 and the fragment re-totals (1,000, tax 74)"
+if [ "$Q8" = "2" ] && grep -q '10% items: ￥1,000 (incl. tax ￥90)' /tmp/t1_rg_step2.html; then
+  ok "RG-08 a stepper-shaped + update lands quantity 2 and the fragment re-totals (1,000 eaten in, tax 90)"
 else ng "RG-08 stepper + update (qty=$Q8)"; fi
 curl -s -b $JM -H 'HX-Request: true' -X POST "$BASE/admin/counter-entry/line" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TIDST" \

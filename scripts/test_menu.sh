@@ -52,7 +52,7 @@ set_item_window() { # id name cat price [extra data args...]
   curl -s -b $JA -c $JA -o /tmp/t1_mn_sresp.html -X POST "$BASE/admin/items/$id" \
     --data-urlencode "category_id=$cat" --data-urlencode "name=$name" \
     --data-urlencode "name_en=$name" --data-urlencode "description=" --data-urlencode "description_en=" \
-    --data-urlencode "price_yen=$price" --data-urlencode "tax_rate=10" --data-urlencode "printer_target=kitchen" \
+    --data-urlencode "price_yen=$price" --data-urlencode "tax_class=standard" --data-urlencode "printer_target=kitchen" \
     --data-urlencode "display_order=0" --data-urlencode "is_active=1" --data-urlencode "highlight=" \
     --data-urlencode "form_ticket=$(form_ticket_of /tmp/t1_mn_page.html)" \
     --data-urlencode "$CTF=$C" "$@"
@@ -336,6 +336,62 @@ C=$(csrf /tmp/t1_mn_page.html)
 curl -s -b $JA -c $JA -o /dev/null -X POST "$BASE/admin/items/import/$BID2/apply" --data-urlencode "$CTF=$C"
 [ -z "$(db1 "SELECT applied_at FROM menu_import_batches WHERE id = $BID2")" ] \
   && ok "M-11 a batch cannot apply outside its upload branch" || ng "M-11 branch guard"
+
+echo "== SA-2-10: tax class in the item form and the CSV round trip"
+# The form saved B3 as standard (create_item 10 -> standard).
+# Export: the column is tax_class with class codes.
+SA210_HDR=$(head -1 /tmp/t1_mn_items.csv | tr -d '\r' | sed 's/^\xef\xbb\xbf//' | cut -d, -f9)
+SA210_ROW=$(grep "T1M Bulk300 $RUN" /tmp/t1_mn_items.csv | python3 -c "import csv,sys; print(next(csv.reader(sys.stdin))[8])")
+[ "$SA210_HDR" = "tax_class" ] && [ "$SA210_ROW" = "standard" ] \
+  && [ "$(db1 "SELECT tax_class || '/' || tax_rate FROM menu_items WHERE id = $B3")" = "standard/10" ] \
+  && ok "SA-2-10 the form stored the class; export writes tax_class=standard" \
+  || ng "SA-2-10 export column (header=$SA210_HDR row=$SA210_ROW)"
+# A file exported before DV-2 (header tax_rate, value 8) still
+# imports: 8 reads as reduced.
+python3 - "$B3" <<'PYEOF'
+import csv, io, sys
+rows = list(csv.reader(io.open('/tmp/t1_mn_items.csv', encoding='utf-8-sig')))
+head = list(rows[0]); head[8] = 'tax_rate'
+out = [head]
+for r in rows[1:]:
+    if r and r[0] == sys.argv[1]:
+        r[8] = '8'
+        out.append(r)
+with io.open('/tmp/t1_mn_legacy.csv', 'w', encoding='utf-8', newline='') as f:
+    csv.writer(f).writerows(out)
+PYEOF
+curl -s -b $JA $BASE/admin/items/import -o /tmp/t1_mn_page.html
+C=$(csrf /tmp/t1_mn_page.html)
+LOC=$(curl -s -b $JA -c $JA -o /dev/null -D - -X POST $BASE/admin/items/import \
+  -H "x-csrf-token: $C" -F "kind=items" -F "file=@/tmp/t1_mn_legacy.csv" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+BID3=$(echo "$LOC" | sed 's|.*/||')
+curl -s -b $JA "$BASE/admin/items/import/$BID3" -o /tmp/t1_mn_page.html
+C=$(csrf /tmp/t1_mn_page.html)
+curl -s -b $JA -c $JA -o /dev/null -X POST "$BASE/admin/items/import/$BID3/apply" --data-urlencode "$CTF=$C"
+[ "$(db1 "SELECT tax_class || '/' || tax_rate FROM menu_items WHERE id = $B3")" = "reduced/8" ] \
+  && ok "SA-2-10 a legacy tax_rate file imports; 8 maps to reduced" \
+  || ng "SA-2-10 legacy import (loc: $LOC, now $(db1 "SELECT tax_class FROM menu_items WHERE id = $B3"))"
+# A class outside the two codes is refused on import.
+python3 - "$B3" <<'PYEOF'
+import csv, io, sys
+rows = list(csv.reader(io.open('/tmp/t1_mn_items.csv', encoding='utf-8-sig')))
+out = [rows[0]]
+for r in rows[1:]:
+    if r and r[0] == sys.argv[1]:
+        r[8] = 'exempt'
+        out.append(r)
+with io.open('/tmp/t1_mn_badclass.csv', 'w', encoding='utf-8', newline='') as f:
+    csv.writer(f).writerows(out)
+PYEOF
+curl -s -b $JA $BASE/admin/items/import -o /tmp/t1_mn_page.html
+C=$(csrf /tmp/t1_mn_page.html)
+LOC=$(curl -s -b $JA -c $JA -o /dev/null -D - -X POST $BASE/admin/items/import \
+  -H "x-csrf-token: $C" -F "kind=items" -F "file=@/tmp/t1_mn_badclass.csv" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
+curl -s -b $JA "$BASE$LOC" -o /tmp/t1_mn_badprev.html
+grep -q "tax_class must be standard or reduced" /tmp/t1_mn_badprev.html \
+  && [ "$(db1 "SELECT tax_class FROM menu_items WHERE id = $B3")" = "reduced" ] \
+  && ok "SA-2-10 an unknown class on import is reported, not applied" \
+  || ng "SA-2-10 bad class import (loc: $LOC)"
 
 echo "== M-12: plain item regression"
 PCAT=$(create_category $JA "T1M Plain $RUN" "T1M Plain $RUN")

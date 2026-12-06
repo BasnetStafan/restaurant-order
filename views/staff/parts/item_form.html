@@ -53,13 +53,13 @@
       <input type="text" name="barcode" value="{{ barcode_value }}">
       {% for e in errors %}{% if e.field == "barcode" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Tax rate <span class="badge-required">Required</span>
-      <select name="tax_rate">
+    <label>{{ text.tax_class_label }} <span class="badge-required">Required</span>
+      <select name="tax_class">
         {% for option in tax_options %}
         <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
         {% endfor %}
       </select>
-      {% for e in errors %}{% if e.field == "tax_rate" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+      {% for e in errors %}{% if e.field == "tax_class" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>Printer target <span class="badge-required">Required</span>
       <select name="printer_target">

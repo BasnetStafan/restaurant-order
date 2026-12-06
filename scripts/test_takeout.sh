@@ -301,5 +301,33 @@ db1 "UPDATE option_values SET is_active = false WHERE id = $TVID" >/dev/null
 curl -s -b $JC $BASE/takeout/item/$K2 -o /tmp/t1_to_item_grp.html
 grep -q "T1 Toppings $RUN" /tmp/t1_to_item_grp.html && ng "TO-24 empty option group renders" || ok "TO-24 empty option group renders nothing"
 
+echo "== SA-2-03 / SA-2-09: takeout orders are taxed takeout"
+# The same ¥1,100 reduced-eligible curry taken out is 8%
+# (tax ¥81); a standard beer stays 10%.
+TCUR=$(create_item $JA "$CAT" "T1 TCurry $RUN" "T1 TCurry EN $RUN" 1100 reduced kitchen)
+TBEER=$(create_item $JA "$CAT" "T1 TBeer $RUN" "T1 TBeer EN $RUN" 660 standard counter)
+JTX=/tmp/t1_to_tax.txt; rm -f $JTX
+curl -s -c $JTX $BASE/takeout -o /dev/null
+curl -s -b $JTX $BASE/takeout/item/$TCUR -o /tmp/t1_to_curry.html
+grep -q '税込・軽減税率8%' /tmp/t1_to_curry.html && grep -q '￥81' /tmp/t1_to_curry.html \
+  && ok "SA-2-03 the takeout item page shows the curry at 8% (tax ¥81)" \
+  || ng "SA-2-03 takeout item page tax note"
+cpost $JTX "/takeout/item/$TCUR/add" "/takeout/item/$TCUR" --data-urlencode "quantity=1" >/dev/null
+cpost $JTX "/takeout/item/$TBEER/add" "/takeout/item/$TBEER" --data-urlencode "quantity=1" >/dev/null
+curl -s -b $JTX $BASE/takeout/cart -o /tmp/t1_to_cart_tax.html
+grep -q '8%対象</span><span>￥1,100</span><span>内消費税 ￥81' /tmp/t1_to_cart_tax.html \
+  && grep -q '10%対象</span><span>￥660</span><span>内消費税 ￥60' /tmp/t1_to_cart_tax.html \
+  && ok "SA-2-09 the takeout cart shows an 8% group (¥1,100, tax ¥81) and a 10% group (¥660, tax ¥60)" \
+  || ng "SA-2-09 takeout cart tax groups"
+ORDWT=$(db1 "SELECT coalesce(max(id),0) FROM orders")
+cpost $JTX /takeout/checkout /takeout/cart \
+  --data-urlencode "name=SA2 Guest" --data-urlencode "phone=09055552222" >/dev/null
+OIDTX=$(db1 "SELECT id FROM orders WHERE customer_phone = '09055552222' AND id > $ORDWT ORDER BY id DESC LIMIT 1")
+TC=$(db1 "SELECT tax_rate || '/' || tax_kind FROM order_items WHERE order_id = $OIDTX AND item_id = $TCUR")
+TB=$(db1 "SELECT tax_rate || '/' || tax_kind FROM order_items WHERE order_id = $OIDTX AND item_id = $TBEER")
+[ -n "$OIDTX" ] && [ "$TC" = "8/takeout" ] && [ "$TB" = "10/takeout" ] \
+  && ok "SA-2-03 the order snapshots the curry at 8% and the beer at 10%, both takeout" \
+  || ng "SA-2-03 takeout snapshot (order=$OIDTX curry=$TC beer=$TB)"
+
 result
 [ "$FAIL" = "0" ]

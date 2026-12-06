@@ -152,8 +152,9 @@ pub struct MenuItem {
     pub description_en: Option<String>,
     /// Tax-inclusive price in whole yen.
     pub price_yen: i64,
-    /// Consumption-tax class: 10 or 8 (percent).
-    pub tax_rate: i32,
+    /// Consumption-tax class: 'standard' or 'reduced'
+    /// (spec section 5.4).
+    pub tax_class: String,
     /// Print routing: "kitchen" or "counter".
     pub printer_target: String,
     /// Sold-out items show on the menu but cannot be ordered.
@@ -198,6 +199,12 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
+    /// The rate this item is taxed at when consumed in
+    /// `mode` ('eat_in' / 'takeout').
+    pub fn effective_rate(&self, mode: &str) -> i32 {
+        crate::models::tax::effective_rate(&self.tax_class, mode)
+    }
+
     /// Whether the item presents as sold out (W6): the
     /// manual flag, or a tracked stock that has reached
     /// zero. ONE display rule — every surface that badges
@@ -254,8 +261,9 @@ pub struct MenuItemListRow {
     pub name_en: Option<String>,
     /// Tax-inclusive price in whole yen.
     pub price_yen: i64,
-    /// Consumption-tax class: 10 or 8 (percent).
-    pub tax_rate: i32,
+    /// Consumption-tax class: 'standard' or 'reduced'
+    /// (spec section 5.4).
+    pub tax_class: String,
     /// Print routing: "kitchen" or "counter".
     pub printer_target: String,
     /// Sold-out items show on the menu but cannot be ordered.

@@ -143,14 +143,19 @@ create_category() { # jar name name_en
 
 # Creates a menu item through the real admin form and echoes
 # its id. Args: jar category_id name name_en price tax target
+# The tax argument is the item's tax class; the callers' old
+# 8 / 10 spellings map to reduced / standard (owner decision
+# WQ-2), anything else is posted as given.
 create_item() { # jar category_id name name_en price tax target
   curl -s -b "$1" $BASE/admin/items -o /tmp/t1_page.html
   local C=$(csrf /tmp/t1_page.html)
+  local TAXCLASS="$6"
+  case "$6" in 8) TAXCLASS=reduced ;; 10) TAXCLASS=standard ;; esac
   curl -s -b "$1" -c "$1" -o /dev/null -X POST $BASE/admin/items \
     --data-urlencode "category_id=$2" --data-urlencode "name=$3" \
     --data-urlencode "name_en=$4" --data-urlencode "description=" \
     --data-urlencode "description_en=" --data-urlencode "price_yen=$5" \
-    --data-urlencode "tax_rate=$6" --data-urlencode "printer_target=$7" \
+    --data-urlencode "tax_class=$TAXCLASS" --data-urlencode "printer_target=$7" \
     --data-urlencode "display_order=0" --data-urlencode "is_active=1" \
     --data-urlencode "highlight=" --data-urlencode "$CTF=$C"
   db1 "SELECT id FROM menu_items WHERE name = '$3' ORDER BY id DESC LIMIT 1"

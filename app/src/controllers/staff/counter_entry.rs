@@ -153,7 +153,7 @@ pub struct ContextQuery {
     pub phone: Option<String>,
     /// The slip's tax context for new lines, chosen with
     /// the slip-panel selector ("eat_in" / "takeout");
-    /// absent keeps new lines at their registered rate.
+    /// absent leaves new lines in the cart's default mode.
     pub tax_context: Option<String>,
 }
 
@@ -572,12 +572,7 @@ async fn build_home(
                     .unwrap_or_default(),
                 unit_price_text: display_price(line.unit_price_yen()),
                 is_custom: line.is_custom(),
-                tax_kind: match line.line.tax_kind.as_deref() {
-                    Some(kind) => kind.to_string(),
-                    None if line.line.tax_rate == 8 => "takeout".to_string(),
-                    None if mode == "takeout" => "takeout".to_string(),
-                    None => "eat_in".to_string(),
-                },
+                tax_kind: line.line.mode.clone(),
                 tax_note: match line.effective_tax_rate() {
                     8 => "Reduced rate (8%) applies".to_string(),
                     10 => "Standard rate (10%)".to_string(),
@@ -1139,9 +1134,9 @@ pub async fn add(
             // an explicit slip context, and only on the
             // line this add created: an add without a
             // context leaves tax_kind as it was (NULL on
-            // a fresh line = the item's registered rate,
-            // the same figure the customer's phone cart
-            // shows), and a merge into an existing line
+            // a fresh line = the cart's default mode: eat-in
+            // at a table, takeout on a draft), and a merge
+            // into an existing line
             // never re-rates it (CE-10). The per-line
             // toggle (line_tax_kind below) stays the
             // deliberate way to move one line.
@@ -2351,9 +2346,10 @@ pub struct CustomItemForm {
     /// Tax-inclusive unit price in yen.
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub price_yen: Option<i64>,
-    /// Tax rate: 8 (reduced) or 10 (standard).
-    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
-    pub tax_rate: Option<i32>,
+    /// Tax class: 'standard' or 'reduced'. The rate is
+    /// never posted; the server resolves it from the class
+    /// and the line's eat-in / takeout mode.
+    pub tax_class: Option<String>,
     /// How many (1-20, the shared line cap).
     #[serde(default, deserialize_with = "super::empty_as_none_i32")]
     pub quantity: Option<i32>,
@@ -2364,7 +2360,7 @@ pub struct CustomItemForm {
 
 /// POST /admin/counter-entry/custom -- adds one custom
 /// (ad-hoc) line to the working cart. The line carries its
-/// own name, price and rate; placement snapshots them onto
+/// own name, price and tax class; placement snapshots them onto
 /// the order line like any menu item's. The tax toggle
 /// starts at the register's context (eat-in at a table,
 /// takeout at the counter) and can be flipped per line
@@ -2414,8 +2410,12 @@ pub async fn custom_item(
     let Some(price_yen) = form.price_yen.filter(|price| (1..=999_999).contains(price)) else {
         return refuse("Enter a price between \u{00a5}1 and \u{00a5}999,999.");
     };
-    let Some(tax_rate) = form.tax_rate.filter(|rate| *rate == 8 || *rate == 10) else {
-        return refuse("Choose the 8% or 10% tax rate.");
+    let Some(tax_class) = form
+        .tax_class
+        .as_deref()
+        .and_then(crate::models::tax::parse_class)
+    else {
+        return refuse("Choose the tax class.");
     };
     let quantity = form.quantity.unwrap_or(1);
     if !(1..=cart_repository::MAX_LINE_QUANTITY).contains(&quantity) {
@@ -2469,7 +2469,7 @@ pub async fn custom_item(
         return Redirect::to(&href).into_response();
     }
     match cart_repository::insert_custom_line(
-        &pool, &owner, name, price_yen, tax_rate, quantity, None,
+        &pool, &owner, name, price_yen, tax_class, quantity, None,
     )
     .await
     {
@@ -2481,7 +2481,7 @@ pub async fn custom_item(
                 Some("cart_line"),
                 Some(line_id),
                 Some(&format!(
-                    "custom '{name}' {price_yen} yen @{tax_rate}% x{quantity}"
+                    "custom '{name}' {price_yen} yen class {tax_class} x{quantity}"
                 )),
             )
             .await;

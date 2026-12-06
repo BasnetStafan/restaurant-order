@@ -31,8 +31,8 @@ pub struct ItemRow {
     pub name: String,
     /// Price, formatted with the configured yen symbol.
     pub price_text: String,
-    /// Tax class: 8 or 10.
-    pub tax_rate: i32,
+    /// Tax class, short label in the staff language.
+    pub tax_label: &'static str,
     /// Print routing: "kitchen" or "counter".
     pub printer_target: String,
     /// Whether the item is currently sold out.

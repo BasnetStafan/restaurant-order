@@ -31,7 +31,7 @@ item_save() { # jar ticket name -> "code redirect"
   post_form "$1" "/admin/items/$ITEM" "/admin/items/$ITEM/edit" \
     --data-urlencode "category_id=$CAT" --data-urlencode "name=$3" --data-urlencode "name_en=LK EN" \
     --data-urlencode "description=" --data-urlencode "description_en=" --data-urlencode "price_yen=800" \
-    --data-urlencode "tax_rate=10" --data-urlencode "printer_target=kitchen" --data-urlencode "highlight=" \
+    --data-urlencode "tax_class=standard" --data-urlencode "printer_target=kitchen" --data-urlencode "highlight=" \
     --data-urlencode "display_order=0" --data-urlencode "is_active=1" --data-urlencode "form_ticket=$2"
 }
 item_ticket() { curl -s -b "$1" "$BASE/admin/items/$ITEM/edit" -o /tmp/t1_lk_page.html; ticket /tmp/t1_lk_page.html; }

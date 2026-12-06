@@ -139,6 +139,7 @@ fn form_template(
     text: crate::staff_text::StaffText,
 ) -> ItemEditTemplate {
     let window = crate::views::staff::WindowFormView::new(&form_values.window, &text);
+    let (standard_label, reduced_label) = (text.tax_class_standard, text.tax_class_reduced);
     ItemEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
@@ -155,10 +156,16 @@ fn form_template(
         category_options: category_options(categories, &form_values.category_id),
         tax_options: options(
             vec![
-                ("10".to_string(), "10% (standard)".to_string()),
-                ("8".to_string(), "8% (reduced)".to_string()),
+                (
+                    crate::models::tax::CLASS_STANDARD.to_string(),
+                    standard_label.to_string(),
+                ),
+                (
+                    crate::models::tax::CLASS_REDUCED.to_string(),
+                    reduced_label.to_string(),
+                ),
             ],
-            &form_values.tax_rate,
+            &form_values.tax_class,
         ),
         printer_options: options(
             vec![
@@ -219,8 +226,8 @@ struct FormValues {
     description_en: String,
     /// Price field value, as typed.
     price_yen: String,
-    /// Tax-rate select value.
-    tax_rate: String,
+    /// Tax-class select value.
+    tax_class: String,
     /// Printer-target select value.
     printer_target: String,
     /// Highlight select value.
@@ -263,7 +270,7 @@ impl From<&ItemForm> for FormValues {
             description: form.description.clone(),
             description_en: form.description_en.clone(),
             price_yen: form.price_yen.clone(),
-            tax_rate: form.tax_rate.clone(),
+            tax_class: form.tax_class.clone(),
             printer_target: form.printer_target.clone(),
             highlight: form.highlight.clone(),
             display_order: form.display_order.clone(),
@@ -379,7 +386,11 @@ fn item_row(
         },
         name: item.name,
         price_text: format!("{}{}", CONFIG.yen_symbol, item.price_yen),
-        tax_rate: item.tax_rate,
+        tax_label: if item.tax_class == crate::models::tax::CLASS_REDUCED {
+            text.tax_class_reduced_short
+        } else {
+            text.tax_class_standard_short
+        },
         printer_target: item.printer_target,
         sold_out: item.is_sold_out,
         status_label: if item.is_active {
@@ -695,7 +706,7 @@ pub async fn new_page(
         description: String::new(),
         description_en: String::new(),
         price_yen: String::new(),
-        tax_rate: "10".to_string(),
+        tax_class: crate::models::tax::CLASS_STANDARD.to_string(),
         printer_target: "kitchen".to_string(),
         highlight: String::new(),
         display_order: "0".to_string(),
@@ -847,7 +858,7 @@ async fn build_edit(
         description: item.description.unwrap_or_default(),
         description_en: item.description_en.unwrap_or_default(),
         price_yen: item.price_yen.to_string(),
-        tax_rate: item.tax_rate.to_string(),
+        tax_class: item.tax_class.clone(),
         printer_target: item.printer_target,
         highlight: item.highlight,
         display_order: item.display_order.to_string(),

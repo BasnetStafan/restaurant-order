@@ -79,9 +79,8 @@ pub struct RegisterLine {
     /// item stands behind it.
     pub is_custom: bool,
     /// The eat-in / takeout toggle's shown state
-    /// ("eat_in" / "takeout"): the stored toggle, or the
-    /// state matching the rate actually applied when the
-    /// line carries no toggle yet.
+    /// ("eat_in" / "takeout"): the line's resolved mode (the
+    /// stored toggle, or the cart's default).
     pub tax_kind: String,
     /// The tax note under the line ("Reduced rate (8%)
     /// applies" / "Standard rate (10%)"), from the
@@ -198,7 +197,7 @@ pub struct CounterEntryTemplate {
     pub held_drafts: Vec<HeldDraft>,
     /// The slip's tax context for new lines, chosen with
     /// the slip-panel selector ("eat_in" / "takeout");
-    /// None keeps every new line at its registered rate.
+    /// None leaves new lines in the cart's default mode.
     pub tax_context: Option<String>,
     /// The working branch's name (the slip's branch
     /// chip, audit §2).

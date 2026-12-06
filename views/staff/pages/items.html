@@ -65,13 +65,13 @@
     <input type="hidden" name="qrow_count" value="{{ quick_rows.len() }}">
     <div class="table-scroll" tabindex="0">
     <table class="admin-table quick-table">
-      <thead><tr><th>{{ text.menu_item_name }}</th><th>{{ text.menu_price }}</th><th>{{ text.menu_tax_rate }}</th><th>{{ text.nav_categories }}</th></tr></thead>
+      <thead><tr><th>{{ text.menu_item_name }}</th><th>{{ text.menu_price }}</th><th>{{ text.tax_class_label }}</th><th>{{ text.nav_categories }}</th></tr></thead>
       <tbody>
       {% for row in quick_rows %}
         <tr>
           <td><input type="text" name="q_name_{{ row.index }}" aria-label="{{ text.menu_item_name }}"></td>
           <td><input type="text" name="q_price_{{ row.index }}" inputmode="numeric" aria-label="{{ text.menu_price }}"></td>
-          <td><select name="q_tax_{{ row.index }}" aria-label="{{ text.menu_tax_rate }}"><option value="10">10%</option><option value="8">8%</option></select></td>
+          <td><select name="q_tax_{{ row.index }}" aria-label="{{ text.tax_class_label }}"><option value="standard">{{ text.tax_class_standard_short }}</option><option value="reduced">{{ text.tax_class_reduced_short }}</option></select></td>
           <td><select name="q_category_{{ row.index }}" aria-label="{{ text.nav_categories }}">{% for option in row.category_options %}<option value="{{ option.value }}">{{ option.label }}</option>{% endfor %}</select></td>
         </tr>
       {% endfor %}

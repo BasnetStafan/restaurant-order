@@ -364,7 +364,7 @@ pub async fn place_dine_in_order(
             discount_kind: line.line.discount_kind.clone(),
             discount_value: line.line.discount_value,
             discount_yen: line.line.discount_yen,
-            tax_kind: line.line.tax_kind.clone(),
+            tax_kind: Some(line.line.mode.clone()),
         });
     }
 
@@ -527,7 +527,7 @@ pub async fn place_takeout_order_for_owner(
             discount_kind: line.line.discount_kind.clone(),
             discount_value: line.line.discount_value,
             discount_yen: line.line.discount_yen,
-            tax_kind: line.line.tax_kind.clone(),
+            tax_kind: Some(line.line.mode.clone()),
         });
     }
 

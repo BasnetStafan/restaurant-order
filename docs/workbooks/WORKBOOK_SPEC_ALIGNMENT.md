@@ -6,7 +6,7 @@
 | **Scope** | Every open deviation in spec §15: DV-1…DV-14, DV-16…DV-19 (DV-15 withdrawn), plus the page-level gaps in `docs/pages/README.md` §7.1 |
 | **Opened** | 2026-12-05 |
 | **Baseline** | HEAD `6123489` plus the uncommitted U-1…U-18 admin fixes |
-| **Status** | Phase 1 built 2026-12-06, awaiting owner review. Detailed design (詳細設計) written for Phases 2, 3 and 4 (§5.3, §6.3, §7.3), awaiting owner review: decisions DQ-3-1 and DQ-4-1. Owner questions WQ-1…WQ-5 answered 2026-12-05 (all as recommended) |
+| **Status** | Phases 1 and 2 built 2026-12-06, awaiting owner review. Detailed design (詳細設計) written for Phases 2, 3 and 4 (§5.3, §6.3, §7.3), awaiting owner review: decisions DQ-3-1 and DQ-4-1. Owner questions WQ-1…WQ-5 answered 2026-12-05 (all as recommended) |
 
 ---
 
@@ -154,10 +154,10 @@ now the decision.
 | SA-2-06 | register | Register takeout draft: defaults to takeout at 8%; toggled to eat-in → 10% |
 | SA-2-07 | register | Custom item with class reduced: 10% on a table, 8% in a takeout draft |
 | SA-2-08 | billing | Mixed bill (dine-in reduced ¥1,100 + standard ¥660): one 10% group ¥1,760, tax ¥160; the receipt has no ※ line |
-| SA-2-09 | takeout | Takeout receipt with a reduced item shows ※ and the 8% group |
+| SA-2-09 | takeout | Takeout receipt with a reduced item shows ※ and the 8% group. **Receipt half moves to Phase 4**: a takeout order has no receipt until DV-19 builds the order receipt. Phase 2 checks the takeout cart's 8% group, and the ※ marker on an 8% line via TX-06 |
 | SA-2-10 | menu | Item form saves the tax class; the `tax_class` value round-trips through CSV export and import; an import of the old `tax_rate` column maps 8 → reduced, 10 → standard |
 | SA-2-11 | tamper | A posted `tax_rate` or out-of-range `tax_class` on any item or cart form is refused or ignored; the server always computes the rate |
-| SA-2-12 | reconcile | RC day (§11) reconciles with mixed modes |
+| SA-2-12 | reconcile | RC day (§11) reconciles with mixed modes. **Moved to Phase 3**: the reconciliation suite does not exist yet, and its fixture day needs DV-1, DV-3 and DV-20 |
 
 ### 5.3 Detailed design (詳細設計)
 
@@ -678,7 +678,7 @@ Filled in as each phase completes.
 |---|---|---|---|---|---|---|
 | Owner questions WQ-1…WQ-5 | 2026-12-05 | — | All recommendations accepted | — | — | Same price for eat-in and takeout (WQ-1) |
 | 1 — DV-18 | 2026-12-06 | Gate green except `cargo audit` (cookie, url advisories, pre-existing). Backup `restaurant_order-20261205-224404.sql`, proven | All SA-18 checks pass except SA-18-07 (expected, DV-20). Browser: 45 shots, 390/768/1440 × EN/JA, no horizontal scroll | billing 33 (1 expected fail), takeout 32, tamper 98, register 27, kitchen 22, dashboard 53, stock 29; unchanged: dine_in 57, rbac 136, i18n 11 | — (awaiting review) | Found DV-20 (no counter split) and DV-21 (QR holds a relative link). Retired QA probes moved to `~/backups/restaurant-order/retired-komoju-qa/` |
-| 2 — DV-2 | | | | | | |
+| 2 — DV-2 | 2026-12-06 | Phase 1 tree. Backup `restaurant_order-20261206-091321.sql`, proven | SA-2-01…08, 10, 11 pass; SA-2-09 cart half passes (receipt half → Phase 4); SA-2-12 → Phase 3. Browser: 48 shots, 390/768/1440 × EN/JA, no horizontal scroll | dine_in 61 (DI-26 fails: needs more than 20 tables, see note), takeout 35, register 25 (RG-03 skipped: date already closed today), menu 40, tamper 101, tax 7, billing 33 (SA-18-07 expected), counter_entry 25, printing 23, dashboard 53, kitchen 22, stock 29, reskin 45, rbac 136, i18n 11, branches 37, locking 14, options 19, printer_settings 11, cms 21 | — (awaiting review) | Expectations changed by DV-2, each hand-computed: RG-04, RG-05, RG-08, CE-10, P-30, TX-01…08. "As registered" renamed "Order default" (PD-10). DI-26 depends on data, not on this change |
 | 3 — DV-1 | | | | | | |
 | 4 — DV-3, DV-19, DV-20 | | | | | | |
 | 5 — DV-4, DV-5 | | | | | | |

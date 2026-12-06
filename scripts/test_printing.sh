@@ -261,9 +261,13 @@ db "UPDATE shop_profile SET address = '$P_ADDR', phone = '$P_PHONE', invoice_reg
 if [ -n "$NEWBIN" ] && grep -q "T1住所 $RUN" "$NEWTXT" && grep -q '03-0000-0000' "$NEWTXT" && grep -q '登録番号 T1234567890123' "$NEWTXT"; then
   ok "P-30 receipt header prints address, phone and registration number"
 else ng "P-30 receipt header (file: $NEWBIN)"; fi
-if [ -n "$NEWBIN" ] && grep -q "T1 PrintEight $RUN ×1 ※" "$NEWTXT" && grep -q '※は軽減税率対象です' "$NEWTXT"; then
-  ok "P-30 the 8% line carries the marker and the footnote prints"
-else ng "P-30 reduced-rate marker"; fi
+# DV-2: the reduced-eligible item was ordered at a table, so it
+# is eaten in at 10% and the receipt carries no reduced-rate
+# marker. The marker on a genuine 8% line is TX-06 (tax suite).
+if [ -n "$NEWBIN" ] && grep -q "T1 PrintEight $RUN ×1" "$NEWTXT" \
+   && ! grep -q "T1 PrintEight $RUN ×1 ※" "$NEWTXT" && ! grep -q '※は軽減税率対象です' "$NEWTXT"; then
+  ok "P-30 a reduced-eligible item eaten in prints without the 8% marker or footnote"
+else ng "P-30 reduced-rate marker absent on an eat-in line"; fi
 if [ -n "$NEWBIN" ] && grep -q 'お預かり' "$NEWTXT" && grep -q '￥1,000' "$NEWTXT" && grep -q 'お釣り' "$NEWTXT" && grep -q '￥292' "$NEWTXT"; then
   ok "P-30 tendered and change both print (1000 tendered, 292 change on a 708 bill)"
 else ng "P-30 tendered/change lines"; fi

@@ -87,6 +87,48 @@ impl TaxRate {
     }
 }
 
+/// The item tax class taxed at 10% wherever it is consumed.
+pub const CLASS_STANDARD: &str = "standard";
+/// The item tax class taxed at 8% when taken out and 10%
+/// when eaten in (food and non-alcoholic drink).
+pub const CLASS_REDUCED: &str = "reduced";
+/// The consumption mode of food eaten in the shop.
+pub const MODE_EAT_IN: &str = "eat_in";
+/// The consumption mode of food taken away.
+pub const MODE_TAKEOUT: &str = "takeout";
+
+/// The rate, in whole percent, an item of `class` is taxed
+/// at when consumed in `mode` (spec section 5.4). The one
+/// place the rule lives: a reduced-eligible item is 8% only
+/// when taken out; everything else is 10%. Prices are
+/// tax-inclusive, so the rate moves the tax contained in a
+/// price, never the price.
+pub fn effective_rate(class: &str, mode: &str) -> i32 {
+    if class == CLASS_REDUCED && mode == MODE_TAKEOUT {
+        8
+    } else {
+        10
+    }
+}
+
+/// Parses a submitted item tax class: the two class codes,
+/// plus the legacy rate spellings a CSV may still carry
+/// (8 -> reduced, 10 -> standard, owner decision WQ-2).
+/// Anything else is `None`, so the caller refuses it.
+pub fn parse_class(value: &str) -> Option<&'static str> {
+    match value.trim() {
+        "standard" | "10" => Some(CLASS_STANDARD),
+        "reduced" | "8" => Some(CLASS_REDUCED),
+        _ => None,
+    }
+}
+
+/// The legacy rate column written alongside a class until it
+/// is dropped (the takeout rate of the class).
+pub fn legacy_rate(class: &str) -> i32 {
+    effective_rate(class, MODE_TAKEOUT)
+}
+
 /// Display order of the classes in a breakdown: standard first,
 /// then reduced, then the two zero classes.
 pub fn class_rank(code: &str) -> usize {
@@ -190,7 +232,47 @@ pub fn exclusive_from_inclusive(inclusive_yen: i64, rate_percent: i32, mode: Tax
 
 #[cfg(test)]
 mod tests {
-    use super::{TaxRounding, tax_from_inclusive};
+    use super::{TaxRounding, effective_rate, legacy_rate, parse_class, tax_from_inclusive};
+
+    /// Spec section 5.4: the rate follows where the food is
+    /// consumed; standard is 10% everywhere.
+    #[test]
+    fn effective_rate_follows_class_and_mode() {
+        assert_eq!(effective_rate("reduced", "takeout"), 8);
+        assert_eq!(effective_rate("reduced", "eat_in"), 10);
+        assert_eq!(effective_rate("standard", "takeout"), 10);
+        assert_eq!(effective_rate("standard", "eat_in"), 10);
+    }
+
+    /// WQ-1: the ¥1,100 curry contains ¥100 tax eaten in and
+    /// ¥81 taken out; the price never moves.
+    #[test]
+    fn same_price_different_tax_by_mode() {
+        let floor = TaxRounding::Floor;
+        assert_eq!(
+            tax_from_inclusive(1100, effective_rate("reduced", "eat_in"), floor),
+            100
+        );
+        assert_eq!(
+            tax_from_inclusive(1100, effective_rate("reduced", "takeout"), floor),
+            81
+        );
+    }
+
+    /// Only the two class codes and the legacy 8 / 10
+    /// spellings parse; the legacy column mirrors the class.
+    #[test]
+    fn class_parsing_and_legacy_rate() {
+        assert_eq!(parse_class(" reduced "), Some("reduced"));
+        assert_eq!(parse_class("8"), Some("reduced"));
+        assert_eq!(parse_class("10"), Some("standard"));
+        assert_eq!(parse_class("standard"), Some("standard"));
+        for bad in ["", "9", "0", "REDUCED", "exempt", "8%", "-8"] {
+            assert_eq!(parse_class(bad), None, "{bad}");
+        }
+        assert_eq!(legacy_rate("reduced"), 8);
+        assert_eq!(legacy_rate("standard"), 10);
+    }
 
     /// The OQ-1 reference values (Basnet's ruling, 2026-11-14):
     /// floor-of-tax. The net-first form gave 38 and 464.

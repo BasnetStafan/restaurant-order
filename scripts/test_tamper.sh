@@ -336,7 +336,7 @@ T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tm_page.html | head -1 | 
 CODE=$(curl -s -b $JA -c $JA -o /tmp/t1_tm_sresp.html -w '%{http_code}' -X POST $BASE/admin/items/$IA2 \
   --data-urlencode "category_id=$CAT2" --data-urlencode "name=TM Pwned $RUN" \
   --data-urlencode "name_en=TM Pwned $RUN" --data-urlencode "description=" --data-urlencode "description_en=" \
-  --data-urlencode "price_yen=1" --data-urlencode "tax_rate=10" --data-urlencode "printer_target=kitchen" \
+  --data-urlencode "price_yen=1" --data-urlencode "tax_class=standard" --data-urlencode "printer_target=kitchen" \
   --data-urlencode "display_order=0" --data-urlencode "is_active=1" --data-urlencode "highlight=" \
   --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$(csrf /tmp/t1_tm_page.html)")
 ROW=$(db1 "SELECT name || '/' || price_yen FROM menu_items WHERE id = $IA2")
@@ -545,7 +545,7 @@ item_post() { # ticket price
   curl -s -b $JA -c $JA -o /dev/null -w '%{http_code}' -X POST $BASE/admin/items/$IA \
     --data-urlencode "category_id=$CAT" --data-urlencode "name=TM ItemA $RUN" \
     --data-urlencode "name_en=TM ItemA $RUN" --data-urlencode "description=" --data-urlencode "description_en=" \
-    --data-urlencode "price_yen=$2" --data-urlencode "tax_rate=10" --data-urlencode "printer_target=kitchen" \
+    --data-urlencode "price_yen=$2" --data-urlencode "tax_class=standard" --data-urlencode "printer_target=kitchen" \
     --data-urlencode "display_order=0" --data-urlencode "is_active=1" --data-urlencode "highlight=" \
     --data-urlencode "form_ticket=$1" --data-urlencode "$CTF=$C"
 }
@@ -743,7 +743,7 @@ item_create_raw() { # name price -> http code
   curl -s -b $JA -c $JA -o /dev/null -w '%{http_code}' -X POST $BASE/admin/items \
     --data-urlencode "category_id=$CAT" --data-urlencode "name=$1" \
     --data-urlencode "name_en=$1" --data-urlencode "description=" --data-urlencode "description_en=" \
-    --data-urlencode "price_yen=$2" --data-urlencode "tax_rate=10" --data-urlencode "printer_target=kitchen" \
+    --data-urlencode "price_yen=$2" --data-urlencode "tax_class=standard" --data-urlencode "printer_target=kitchen" \
     --data-urlencode "display_order=0" --data-urlencode "is_active=1" --data-urlencode "highlight=" \
     --data-urlencode "$CTF=$C"
 }
@@ -874,17 +874,17 @@ for P in 0 1000000 -5; do
   spost $JMGR "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$DR3" \
     --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DR3" \
     --data-urlencode "name=TM Custom $RUN" --data-urlencode "price_yen=$P" \
-    --data-urlencode "tax_rate=10" --data-urlencode "quantity=1" >/dev/null
+    --data-urlencode "tax_class=standard" --data-urlencode "quantity=1" >/dev/null
 done
 spost $JMGR "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$DR3" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DR3" \
   --data-urlencode "name=TM Custom $RUN" --data-urlencode "price_yen=300" \
-  --data-urlencode "tax_rate=10" --data-urlencode "quantity=21" >/dev/null
+  --data-urlencode "tax_class=standard" --data-urlencode "quantity=21" >/dev/null
 CBAD=$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $DR3 AND custom_name = 'TM Custom $RUN'")
 spost $JMGR "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$DR3" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DR3" \
   --data-urlencode "name=TM Custom $RUN" --data-urlencode "price_yen=300" \
-  --data-urlencode "tax_rate=10" --data-urlencode "quantity=1" >/dev/null
+  --data-urlencode "tax_class=standard" --data-urlencode "quantity=1" >/dev/null
 COK=$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $DR3 AND custom_name = 'TM Custom $RUN' AND custom_price_yen = 300 AND quantity = 1")
 { [ "$CBAD" = "0" ] && [ "$COK" = "1" ]; } \
   && ok "TM-V09 custom item prices 0/1000000/-5 and qty 21 refused; 300x1 accepted" \
@@ -1091,6 +1091,53 @@ CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencod
   || ng "TM-Q2 partial order (code $CODE)"
 NOW=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = 1 AND is_active")
 [ "$NOW" = "$IDS" ] && ok "TM-Q3 refused orders leave the floor order untouched" || ng "TM-Q3 floor order changed by a refused order"
+
+echo "== SA-2-11: the server always computes the tax rate"
+# A reduced-eligible item for the probes.
+IRED=$(create_item $JA "$CAT" "TM Reduced $RUN" "TM Reduced $RUN" 1100 reduced kitchen)
+# (a) The item form: a posted rate is never read; an unknown
+# class is refused and the stored class is unchanged.
+for BAD in "tax_rate=8" "tax_class=exempt" "tax_class=REDUCED" "tax_class=8%"; do
+  curl -s -b $JA $BASE/admin/items/$IRED/edit -o /tmp/t1_tm_page.html
+  T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tm_page.html | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $JA -c $JA -o /tmp/t1_tm_sresp.html -X POST $BASE/admin/items/$IRED \
+    --data-urlencode "category_id=$CAT" --data-urlencode "name=TM Reduced $RUN" \
+    --data-urlencode "name_en=TM Reduced $RUN" --data-urlencode "description=" --data-urlencode "description_en=" \
+    --data-urlencode "price_yen=1100" --data-urlencode "$BAD" --data-urlencode "printer_target=kitchen" \
+    --data-urlencode "display_order=0" --data-urlencode "is_active=1" --data-urlencode "highlight=" \
+    --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$(csrf /tmp/t1_tm_page.html)"
+done
+ROWR=$(db1 "SELECT tax_class || '/' || tax_rate FROM menu_items WHERE id = $IRED")
+[ "$ROWR" = "reduced/8" ] \
+  && ok "SA-2-11 item form: a posted rate or an unknown class changes nothing (still $ROWR)" \
+  || ng "SA-2-11 item form class tamper (now $ROWR)"
+# (b) The register custom item: unknown classes refused.
+curl -s -b $JMGR "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+DR11=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ID_MGR ORDER BY id DESC LIMIT 1")
+for BAD in "tax_class=exempt" "tax_class=" "tax_rate=8"; do
+  spost $JMGR "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$DR11" \
+    --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DR11" \
+    --data-urlencode "name=TM TaxCustom $RUN" --data-urlencode "price_yen=300" \
+    --data-urlencode "$BAD" --data-urlencode "quantity=1" >/dev/null
+done
+CBAD11=$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $DR11 AND custom_name = 'TM TaxCustom $RUN'")
+[ "$CBAD11" = "0" ] \
+  && ok "SA-2-11 register custom item: an unknown, empty or rate-only class is refused" \
+  || ng "SA-2-11 custom class tamper ($CBAD11 lines)"
+spost $JMGR "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout&draft_id=$DR11" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DR11" >/dev/null
+# (c) The phone: forged rate / mode fields on a dine-in add
+# are ignored; the placed line is eaten in at 10%.
+TOK11=$(create_table $JA "TM-T11-$RUN"); C11=/tmp/t1_tm_cust11.txt; rm -f $C11
+curl -s -c $C11 -o /dev/null $BASE/t/$TOK11
+SID11=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'TM-T11-$RUN' ORDER BY s.id DESC LIMIT 1")
+cust_add $C11 $IRED 1 --data-urlencode "tax_rate=8" --data-urlencode "tax_kind=takeout" \
+  --data-urlencode "tax_class=standard" --data-urlencode "mode=takeout" >/dev/null
+cpost $C11 /order /cart >/dev/null
+SNAP11=$(db1 "SELECT oi.tax_rate || '/' || oi.tax_kind FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.table_session_id = $SID11 ORDER BY oi.id DESC LIMIT 1")
+[ "$SNAP11" = "10/eat_in" ] \
+  && ok "SA-2-11 phone: forged rate / mode fields are ignored (placed at 10%, eat_in)" \
+  || ng "SA-2-11 phone tax tamper (placed $SNAP11)"
 
 echo "== TM-G: global money invariants after all probes"
 G1=$(db1 "SELECT count(*) FROM payments WHERE amount_yen <= 0")

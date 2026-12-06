@@ -854,7 +854,7 @@ written in the sections referenced.
 | ID | Area | Specification | Current build |
 |---|---|---|---|
 | DV-1 💴 | Reports | Bill discounts on table bills are saved per order and appear in reports, closing and tax (§8.3) | They are missing. Example: a ¥1,190 bill with 10% off collected ¥1,071, but the report shows ¥1,190 and tax ¥88, while the receipt says ¥79 |
-| DV-2 💴 | Tax | Items have a tax class; dine-in is always 10% (§5.4) | Items store a fixed 8 or 10, so food eaten in can be taxed at 8%. Register dine-in lines can print "Takeout". |
+| DV-2 💴 | Tax | Items have a tax class; dine-in is always 10% (§5.4) | **Built 2026-12-06, awaiting owner review** (workbook Phase 2): items carry a tax class and every line is taxed by where it is consumed. Placed orders keep their rates |
 | DV-3 💴 | Orders | Removing a served or ready order from a bill needs `register_admin` (§6.2) | Any board user can cancel served and ready orders |
 | DV-18 💴 | Payments | No online payment (§10). Dine-in is paid at the register, takeout at pickup | **Removed 2026-12-06, awaiting owner review** (workbook Phase 1): pay-by-phone, takeout prepay, the sweeper, the webhook, payment alerts and the KOMOJU settings are gone. Past records still display. |
 | DV-20 💴 | Payments | Staff may record several payments against one bill, each up to the remaining balance (§5.2 "Split payment") | The counter pay form has no amount field: it always records the whole remaining balance. Until DV-18 a bill could be split only through a partial phone payment |

@@ -42,7 +42,7 @@
 | Takeout: online prepay + sweeper | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Takeout status page (number + phone) | ✅ Built | §5.3 | |
 | Takeout entry per branch | 🔵 Planned | §5.3 | DV-5; today always the default branch |
-| Tax by consumption mode (dine-in 10%) | 🟡 Gap | §5.4 | DV-2; items store a fixed rate, so dine-in food is taxed at 8% |
+| Tax by consumption mode (dine-in 10%) | 🟡 Gap | §5.4 | DV-2; built 2026-12-06, awaiting review |
 | Shop info pages and notices | ✅ Built | §7.11 | |
 | Favourites | ⛔ Out | — | Removed 2026-11-14 |
 | Customer accounts, loyalty | ⛔ Out | §16 | |
@@ -109,7 +109,7 @@
 |---|---|---|---|
 | Categories: short name, code, colour, system "Uncategorised" | ✅ Built | §7.9 | Delete moves items |
 | Items: code, barcode, cost price, image | ✅ Built | §7.9 | Deactivated, never deleted |
-| Item tax class | 🔵 Planned | §5.4 | DV-2 |
+| Item tax class | 🔵 Planned | §5.4 | DV-2; built 2026-12-06, awaiting review (form, quick register, CSV with the old `tax_rate` header accepted) |
 | Option registry | ✅ Built | §7.9 | |
 | Bulk edit, CSV import (preview/confirm) and export | ✅ Built | §7.9 | |
 | Item stock with ledger, low-stock alert | ✅ Built | §6.3 | |

@@ -107,8 +107,9 @@ pub struct CartLine {
     pub item_name_en: Option<String>,
     /// Current tax-inclusive item price, whole yen.
     pub item_price_yen: i64,
-    /// The item's tax class (percent).
-    pub tax_rate: i32,
+    /// The item's tax class ('standard' / 'reduced'); a
+    /// custom register line carries its own.
+    pub tax_class: String,
     /// Print routing: "kitchen" or "counter".
     pub printer_target: String,
     /// How many.
@@ -122,9 +123,13 @@ pub struct CartLine {
     /// Item discount resolved to yen for this line.
     pub discount_yen: i64,
     /// The register's per-line eat-in / takeout tax toggle
-    /// ('eat_in' / 'takeout'); None keeps the item's
-    /// registered rate (every phone cart).
+    /// ('eat_in' / 'takeout'); None until a cashier sets it.
     pub tax_kind: Option<String>,
+    /// Where the line will be consumed, resolved by the cart
+    /// query: the toggle when set, otherwise the cart's
+    /// default (a table's cart eats in; a takeout cart or a
+    /// register takeout draft takes out).
+    pub mode: String,
     /// When the line entered the cart (the register slip
     /// shows it beside the line, like the reference POS).
     pub created_at: DateTime<Utc>,
@@ -179,21 +184,13 @@ impl CartLineWithOptions {
         self.line.item_id.is_none()
     }
 
-    /// The tax rate this line is actually taxed at: the
-    /// item's registered rate, except that a reduced-rate
-    /// (8%) line toggled to eat-in is taxed at the standard
-    /// 10% -- the Japanese rule that the reduced rate
-    /// applies to takeout only. Prices are tax-inclusive,
-    /// so the toggle never moves a total; it moves the tax
-    /// breakdown the bill, the receipt and the reports
-    /// read. A line with no toggle (every phone cart) keeps
-    /// the registered rate exactly as before.
+    /// The tax rate this line is taxed at: its class in its
+    /// consumption mode (spec section 5.4). Prices are
+    /// tax-inclusive, so the mode never moves a total; it
+    /// moves the tax breakdown the bill, the receipt and the
+    /// reports read.
     pub fn effective_tax_rate(&self) -> i32 {
-        if self.line.tax_kind.as_deref() == Some("eat_in") && self.line.tax_rate == 8 {
-            10
-        } else {
-            self.line.tax_rate
-        }
+        crate::models::tax::effective_rate(&self.line.tax_class, &self.line.mode)
     }
 }
 

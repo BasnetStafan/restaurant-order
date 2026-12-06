@@ -99,8 +99,11 @@ pub struct ItemForm {
     pub description_en: String,
     /// Tax-inclusive price in whole yen, typed as text.
     pub price_yen: String,
-    /// Tax class from the select: "8" or "10".
-    pub tax_rate: String,
+    /// Tax class from the select: "standard" or "reduced".
+    /// Missing reads as empty and is refused; a posted rate
+    /// is never read (the server resolves the rate).
+    #[serde(default)]
+    pub tax_class: String,
     /// Print routing from the select: "kitchen" or "counter".
     pub printer_target: String,
     /// Display order, typed as text and parsed here.
@@ -544,8 +547,8 @@ struct ItemInput {
     description_en: Option<String>,
     /// Parsed price in whole yen.
     price_yen: i64,
-    /// Tax class: 8 or 10.
-    tax_rate: i32,
+    /// Tax class: 'standard' or 'reduced'.
+    tax_class: &'static str,
     /// Print routing: "kitchen" or "counter".
     printer_target: &'static str,
     /// Whether the item is sold out.
@@ -649,12 +652,11 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
                 0
             }
         },
-        tax_rate: match form.tax_rate.trim() {
-            "8" => 8,
-            "10" => 10,
-            _ => {
-                errors.push(FieldError::new("tax_rate", "Choose a tax rate."));
-                10
+        tax_class: match crate::models::tax::parse_class(&form.tax_class) {
+            Some(class) => class,
+            None => {
+                errors.push(FieldError::new("tax_class", "Choose a tax class."));
+                crate::models::tax::CLASS_STANDARD
             }
         },
         printer_target: match form.printer_target.trim() {
@@ -739,7 +741,7 @@ pub async fn create_item(
         description: input.description.as_deref(),
         description_en: input.description_en.as_deref(),
         price_yen: input.price_yen,
-        tax_rate: input.tax_rate,
+        tax_class: input.tax_class,
         printer_target: input.printer_target,
         is_sold_out: input.is_sold_out,
         is_active: input.is_active,
@@ -797,7 +799,7 @@ pub async fn update_item(
         description: input.description.as_deref(),
         description_en: input.description_en.as_deref(),
         price_yen: input.price_yen,
-        tax_rate: input.tax_rate,
+        tax_class: input.tax_class,
         printer_target: input.printer_target,
         is_sold_out: input.is_sold_out,
         is_active: input.is_active,
@@ -1062,7 +1064,7 @@ pub async fn quick_register_items(
         category_id: i64,
         name: String,
         price_yen: i64,
-        tax_rate: i32,
+        tax_class: &'static str,
     }
     let mut rows: Vec<Row> = Vec::new();
     for i in 0..row_count {
@@ -1084,9 +1086,12 @@ pub async fn quick_register_items(
                 0
             }
         };
-        let tax_rate = match tax.trim() {
-            "8" => 8,
-            _ => 10,
+        let tax_class = match crate::models::tax::parse_class(tax) {
+            Some(class) => class,
+            None => {
+                row_errors.push(FieldError::new("tax_class", "Choose a tax class."));
+                crate::models::tax::CLASS_STANDARD
+            }
         };
         let category_id = match category.trim().parse::<i64>() {
             Ok(id)
@@ -1114,7 +1119,7 @@ pub async fn quick_register_items(
             category_id,
             name,
             price_yen,
-            tax_rate,
+            tax_class,
         });
     }
     if rows.is_empty() && errors.is_empty() {
@@ -1136,7 +1141,7 @@ pub async fn quick_register_items(
             description: None,
             description_en: None,
             price_yen: row.price_yen,
-            tax_rate: row.tax_rate,
+            tax_class: row.tax_class,
             printer_target: "kitchen",
             is_sold_out: false,
             is_active: true,
