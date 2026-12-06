@@ -6,7 +6,7 @@
 | **Scope** | Every open deviation in spec §15: DV-1…DV-14, DV-16…DV-19 (DV-15 withdrawn), plus the page-level gaps in `docs/pages/README.md` §7.1 |
 | **Opened** | 2026-12-05 |
 | **Baseline** | HEAD `6123489` plus the uncommitted U-1…U-18 admin fixes |
-| **Status** | Phases 1 and 2 built 2026-12-06, awaiting owner review. Detailed design (詳細設計) written for Phases 2, 3 and 4 (§5.3, §6.3, §7.3), awaiting owner review: decisions DQ-3-1 and DQ-4-1. Owner questions WQ-1…WQ-5 answered 2026-12-05 (all as recommended) |
+| **Status** | Phases 1 and 2 committed (a36f10c, 40810ea). Phases 3 and 4 (with Part B) built 2026-12-06, awaiting owner review (§12.1). Detailed design (詳細設計) written for Phases 2, 3 and 4 (§5.3, §6.3, §7.3), decisions DQ-3-1 and DQ-4-1 resolved 2026-12-06 (approved as recommended). Owner questions WQ-1…WQ-5 answered 2026-12-05 (all as recommended) |
 
 ---
 
@@ -283,8 +283,8 @@ and per rate is **saved**, not recalculated:
 | New table | `order_discount_shares (order_id, tax_rate, discount_yen)`, one row per order and rate that has a non-zero share. Append-only per freeze; replaced as a set only on a re-freeze or unlock |
 | Written when | The bill freezes (request or staff start), a discount is set or changed (re-freeze), and for takeout orders at placement or discount time |
 | Split | For each rate r: take the receipt's `D_r` and divide it across the session's live orders in proportion to their `S_r`, by largest remainder (ties → lower order id). So Σ over orders = `D_r` exactly |
-| Order total | `orders.total_yen` for a dine-in order becomes net of its share, as it already is for takeout. `orders.bill_discount_yen` holds the order's total share |
-| Unlock | Deletes the session's shares and restores the order totals, in the same transaction |
+| Order total | ~~`orders.total_yen` for a dine-in order becomes net of its share~~ — superseded by DQ-3-1 (§6.3): `orders.total_yen` is left as it is (a display figure; for takeout it is the amount due at pickup). Readers never derive net sales from it. `orders.bill_discount_yen` holds the order's total share |
+| Unlock | Deletes the session's shares and resets `orders.bill_discount_yen`, in the same transaction |
 | Readers | The Day / range / category reports, the closing and the dashboard read the shares. The closing's re-split per rate (`register_service` apportion) is removed: the saved shares replace it |
 | Tax per rate in reports | Σ of the receipts' `T_r` for the date, as M5 requires: stored per bill when it closes (the frozen per-rate figures) and summed. The report label says "Tax (sum of receipts)" |
 | History | Per WQ-3: Z-closed dates unchanged. Open dates recalculated by a one-off script at deploy, with the output recorded in §12 |
@@ -316,7 +316,7 @@ and per rate is **saved**, not recalculated:
 | Split per rate | `billing_service::distribute_bill_discount` (percent: floor per rate; yen: largest remainder, ties → higher rate) |
 | Readers of `orders.total_yen` | `report_repository` (×2), `register_repository`, `dashboard_repository`, `order_repository::total_for_session_in_tx`, the billing list filter, and order-list display |
 
-**Proposed change to §6.1 (owner decision DQ-3-1).**
+**DQ-3-1 — resolved 2026-12-06: approved as recommended.**
 §6.1 says a dine-in order's `total_yen` becomes net of its
 share. Tracing the readers shows this is risky:
 
@@ -521,9 +521,10 @@ that, and closes the session. There is no amount field.
 | 5 | If `captured + amount = total`: close the session and queue the receipt (today's code). Otherwise the session stays `bill_requested` and `CounterOutcome.session_closed = false` (the field already exists) |
 | 6 | Queue a `drawer` job for every cash part (the drawer must open to take the cash) |
 
-**DQ-4-1 (owner).** Decide the drawer rule. Recommended:
-the drawer opens on **each** cash part, not only once at
-close. SA-20-01 is worded with that rule.
+**DQ-4-1 — resolved 2026-12-06: approved as recommended.**
+The drawer opens on **each** cash part, not only once at
+close; a card part queues no drawer job. SA-20-01 is
+worded with that rule.
 
 **Unaffected.** Unlock is already refused once any payment
 exists. A discount change after the first part is refused
@@ -679,8 +680,133 @@ Filled in as each phase completes.
 | Owner questions WQ-1…WQ-5 | 2026-12-05 | — | All recommendations accepted | — | — | Same price for eat-in and takeout (WQ-1) |
 | 1 — DV-18 | 2026-12-06 | Gate green except `cargo audit` (cookie, url advisories, pre-existing). Backup `restaurant_order-20261205-224404.sql`, proven | All SA-18 checks pass except SA-18-07 (expected, DV-20). Browser: 45 shots, 390/768/1440 × EN/JA, no horizontal scroll | billing 33 (1 expected fail), takeout 32, tamper 98, register 27, kitchen 22, dashboard 53, stock 29; unchanged: dine_in 57, rbac 136, i18n 11 | — (awaiting review) | Found DV-20 (no counter split) and DV-21 (QR holds a relative link). Retired QA probes moved to `~/backups/restaurant-order/retired-komoju-qa/` |
 | 2 — DV-2 | 2026-12-06 | Phase 1 tree. Backup `restaurant_order-20261206-091321.sql`, proven | SA-2-01…08, 10, 11 pass; SA-2-09 cart half passes (receipt half → Phase 4); SA-2-12 → Phase 3. Browser: 48 shots, 390/768/1440 × EN/JA, no horizontal scroll | dine_in 61 (DI-26 fails: needs more than 20 tables, see note), takeout 35, register 25 (RG-03 skipped: date already closed today), menu 40, tamper 101, tax 7, billing 33 (SA-18-07 expected), counter_entry 25, printing 23, dashboard 53, kitchen 22, stock 29, reskin 45, rbac 136, i18n 11, branches 37, locking 14, options 19, printer_settings 11, cms 21 | — (awaiting review) | Expectations changed by DV-2, each hand-computed: RG-04, RG-05, RG-08, CE-10, P-30, TX-01…08. "As registered" renamed "Order default" (PD-10). DI-26 depends on data, not on this change |
-| 3 — DV-1 | | | | | | |
-| 4 — DV-3, DV-19, DV-20 | | | | | | |
+| 3 — DV-1 | 2026-12-06 | Phase 2 commit 40810ea. Backup `restaurant_order-20261206-095217.sql`, proven by a scratch restore | All SA-1 checks pass except the second half of SA-1-09 (DV-22, pre-existing, owner decision). Z-closed dates 2026-12-02…05: closing pages byte-identical before and after, Day report figures identical (SA-1-10, WQ-3). History script: 0 takeout orders, 0 sessions to write; 4 sessions skipped as Z-closed (#4421, #4424, #5784, #6526) | see §12.1 | — (awaiting review; brief: do not commit) | Migration 46. `orders.total_yen` untouched (DQ-3-1): dine-in gross, takeout the amount due, as before |
+| 4 — DV-3, DV-19, DV-20 | 2026-12-06 | Same tree as Phase 3 | All SA-3, SA-19 and SA-20 checks pass. SA-18-07 (= SA-20-01) now passes. Browser proof: §12.1 | see §12.1 | — (awaiting review) | DQ-4-1 as recommended: a drawer job per cash part, none for a card part |
 | 5 — DV-4, DV-5 | | | | | | |
 | 6 — DV-6 | | | | | | |
 | 7 — Low priority | | | | | | |
+
+### 12.1 Phases 3 and 4, with Part B — results (2026-12-06)
+
+**Migrations** (all applied to the dev DB after the proven
+backup): 46 `order_discount_shares` + `register_closings.tax_rows`;
+47 `dining_tables.seats` (nullable, 1–99); 48 `pickup_sequences`
+(per branch and business date, seeded from the highest T-number
+issued per day).
+
+**Checks**
+
+| ID | Suite | Result |
+|---|---|---|
+| SA-1-01, SA-1-02, SA-1-08 | reconcile | Pass (hand figures: shares 69/50; 250/100/150; takeout 47/53) |
+| SA-1-03 | unit (`discount_shares`) | Pass (33/33/34); reconcile runs the unit tests |
+| SA-1-04, SA-1-05 | billing | Pass |
+| SA-1-06 | register | Pass (X-check net and tax rows = Day report) |
+| SA-1-07 | dashboard | Pass on the suite branch and branch 1 |
+| SA-1-09 | billing | Shares kept on void: pass. Net drop: **fails — DV-22** (drops 2 × the paid amount; pre-existing) |
+| SA-1-10 | manual | Pass (byte-identical closing pages, 2026-12-02…05) |
+| SA-3-01 | rbac | Pass (no Cancel control; 403; comp also 403) |
+| SA-3-02…05 | billing | Pass (SA-3-05's report half: reconcile, table C) |
+| SA-3-06 | stock | Pass (S-08 via the comp path; stock unchanged) |
+| SA-3-07 | kitchen | Pass (cooking rejects; ready answers 403) |
+| SA-19-01, 02, 03, 05 | register | Pass (plus SA-19-03b: short cash refuses the placement) |
+| SA-19-04 | takeout | Pass |
+| SA-19-06 | reconcile | Pass |
+| SA-19-07 | tamper | Pass |
+| SA-20-01, 02, 04 | billing | Pass (SA-20-02 run with a ¥300 part on ¥1,300) |
+| SA-20-03 | tamper | Pass (0, −1, over the remaining, abc, overflow, 1.5) |
+| SA-20-05 | reconcile | Pass |
+| RC-01…RC-05 | reconcile | Pass before the void. After the void RC-01 fails by ¥690 (DV-22); RC-02 holds (tax counted once) |
+| RC-06, RC-07 | reconcile | Pass. RC-07 found that Pay now could record a payment on a Z-closed date; it is now refused like a refund (new path only) |
+| PB-01 (seats) | dine_in | Pass |
+| PB-02 (pickup never reused) | takeout | Pass |
+| RS-09B, RS-09C (quick-register blank rows) | reskin | Pass. Already built in 4cf5623; no new code |
+
+The RC day runs on a fixture branch. The customer takeout menu
+always serves the default branch, so the plan's phone order (event 4)
+is taken at the register as Pay at pickup on the fixture branch.
+
+**DV-22 (new, owner decision).** A void removes the voided orders
+from sales *and* subtracts the void refund, so a same-day void
+lowers net sales by twice the amount paid. The Day report and the
+closing agree with each other (both do it), so the drawer is right
+but net sales are understated. Per-rate tax is not affected: a void
+writes no refund lines. This was already the case before this work
+and is not changed here. *Later the same day: owner chose option A;
+built, see §12.2.*
+
+**Suite counts after** (each suite run on its own; Phase 2 counts in
+brackets): billing 47/1 [33] (the 1 is DV-22); takeout 37/0 [35];
+register 31/0 [25]; kitchen 23/0 [22]; tamper 105/0 [101]; rbac
+138/0 [136]; dashboard 55/0 [53]; stock 29/0 [29]; dine_in 65/0 [61];
+reconcile 21/1 (new; the 1 is DV-22); menu 40/0 [40]; reskin 45/0
+[45]; i18n 11/0 [11]; branches 37/0 [37]; counter_entry 25/0 [25];
+printing 23/0 [23]; locking 14/0 [14]; options 19/0 [19]; cms 21/0
+[21]; tax 7/0 [7]; printer_settings 11/0 [11] (CloudPRNT simulator 38/0); staff 34/0.
+
+**Test fixes made along the way (no product change):** kitchen
+K-09/K-12 and other KDS checks now find cards by order ID. Pickup
+numbers are per business date, so after many runs in one day a
+fixture's T-number can match an older day's still-open showcase
+order. `cleanup_fixtures.sql` now deletes `order_discount_shares`
+rows with their orders.
+
+### 12.2 DV-22 Voids in net sales — owner decision and expected results (2026-12-06)
+
+**Decision (owner, 2026-12-06): option A, a void is a cancellation.**
+The voided orders leave sales, as before. The void refund (kind
+`void`) is no longer subtracted from net sales. Item returns (kind
+`return`) are still subtracted. Void money stays recorded: the
+payment, the refund row, the drawer's cash refunds and the voided
+orders are all unchanged. The Day report and the register closing
+show a separate **Voids** line (count and amount), for information
+only.
+
+Rules:
+- Net sales = post-discount sales of live orders − returns of the date.
+- Cash refunds (drawer term) still count every cash refund, void or return.
+- Per-rate tax is unchanged (a void writes no refund lines).
+- `register_closings.refunds_yen` freezes returns only from now on;
+  no migration. Closings recorded before the change keep their certified
+  figures. On those dates the Voids line is hidden, because their
+  certified Refunds figure already includes the voids.
+- The range report's Refunds column counts returns only.
+
+| ID | Check | Expected |
+|---|---|---|
+| SA-22-01 | Same-day void of a paid bill, Day report | Net sales drop by exactly the paid amount (the orders leave sales); Refunds unchanged |
+| SA-22-02 | Same day, Day report | Voids line shows 1 void and the paid amount; Refunds recorded does not count it |
+| SA-22-03 | Same day, register closing | Net sales equal the Day report; Voids line present; Cash refunds include a cash void; expected drawer unchanged from before the change |
+| SA-22-04 | Z-close after a void | Frozen refunds = returns only; net = gross − returns; the printed closing shows a 取消 line for reference |
+| SA-22-05 | Return on a kept bill | Still subtracted from net and counted in Refunds |
+| SA-22-06 | Closed dates 2026-12-02…05 | Closing pages and Day report headline figures unchanged |
+| RC-01 after void | reconcile | Net 5021 after the T6 void (was the DV-22 failure) |
+| SA-1-09 | billing | Net drop on a same-day void equals the paid amount (was the DV-22 failure; the suite's expected value is corrected to the paid amount) |
+
+**Known limit (reported, not built):** a void made on a later business
+day of a bill whose own day was already Z-closed. That day's certified
+sales still include the bill, and the void now subtracts nothing on the
+later day, so net sales for the period stay too high by the bill's
+amount. Per-rate tax already behaved this way before the change.
+
+**Outcome (2026-12-06, built, awaiting owner review; not committed).**
+Backup `restaurant_order-20261206-185203.sql`, proven by a scratch
+restore. No migration.
+
+| ID | Result |
+|---|---|
+| SA-22-01/02 | Pass (reconcile): Refunds ¥400 (1 return), Voids ¥690 (1 void), net stays ¥5,021 |
+| SA-22-03 | Pass (reconcile): closing net ¥5,021 = report; Voids (1) ¥690; cash refunds ¥1,090 |
+| SA-22-04 | Pass (reconcile RC-06): frozen refunds ¥400, net ¥5,021, Voids still shown after Z; printed slip `取消(参考)` line covered by the unit test `closing_slip_void_line` |
+| SA-22-05 | Pass (reconcile RC-01 before the void: the ¥400 return is subtracted) |
+| SA-22-06 | Closed dates keep certified figures; their Voids line is hidden when their frozen refunds include voids |
+| RC-01 after void | Pass |
+| SA-1-09 | Pass (net drops by the paid ¥1,170) |
+
+Suites after: billing 48/0, reconcile 24/0, register 31/0, dashboard
+55/0, kitchen 23/0, tamper 105/0, stock 29/0, i18n 11/0, printing
+23/0 (one earlier run failed P-30 twice: the fake printer reused a
+capture file name; a clean rerun passed). check.sh: fmt, clippy, 124
++ 8 unit tests, doc pass; cargo audit shows only the two known
+advisories. Browser: Day report and register closing at 768, 390 and
+1440 in EN and JA, 18/18 checks, no horizontal scroll.

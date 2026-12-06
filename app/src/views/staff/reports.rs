@@ -171,6 +171,8 @@ pub struct ReportsDayTemplate {
     pub counter_entered_count: i64,
     /// Refund rows that day.
     pub refund_count: i64,
+    /// The Voids line, when shown.
+    pub voids: Option<VoidsLine>,
     /// Average spend per order (orders ledger), formatted.
     pub average_spend_text: String,
     /// Closing/check rows of the day, newest first.
@@ -432,6 +434,41 @@ pub struct ReportsRangeTemplate {
     pub tab_range_href: String,
 }
 
+/// The Voids line of the Day report and the register
+/// closing (DV-22): void refunds shown for reference, never
+/// subtracted from net sales. Absent on a date closed before
+/// the change, whose certified refunds already include them.
+#[derive(Debug, Clone)]
+pub struct VoidsLine {
+    /// Line label ("Voids").
+    pub label: String,
+    /// Count label ("Voids recorded").
+    pub count_label: String,
+    /// The explanatory note.
+    pub note: String,
+    /// Void refunds of the date, formatted.
+    pub amount_text: String,
+    /// Void refund rows of the date.
+    pub count: i64,
+}
+
+/// Builds the Voids line from the catalogue, or none when
+/// `shown` is false.
+pub fn voids_line(
+    text: &crate::staff_text::StaffText,
+    voids_yen: i64,
+    void_count: i64,
+    shown: bool,
+) -> Option<VoidsLine> {
+    shown.then(|| VoidsLine {
+        label: text.report_voids_label.to_string(),
+        count_label: text.report_voids_count_label.to_string(),
+        note: text.report_voids_note.to_string(),
+        amount_text: display_price(voids_yen),
+        count: void_count,
+    })
+}
+
 /// The day report's body (HTMX build): tab bar, date
 /// form and every section below the page head.
 #[derive(Template)]
@@ -473,6 +510,8 @@ pub struct ReportsDayBodyTemplate {
     pub counter_entered_count: i64,
     /// Refunds on the date.
     pub refund_count: i64,
+    /// The Voids line, when shown.
+    pub voids: Option<VoidsLine>,
     /// Average spend, formatted.
     pub average_spend_text: String,
     /// The date's closing records.

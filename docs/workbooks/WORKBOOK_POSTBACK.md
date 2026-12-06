@@ -243,3 +243,10 @@ cleared after the save. Suites: test_reskin 45/0 (the RS-09 family
 included), test_menu 37/0. After the battery, cleanup_fixtures ran
 (restore-proven backup restaurant_order-20261203-211730.sql) and the
 showcase state verified: 8 menu categories, 43 items, 18 tables.
+
+Re-check 2026-12-06 (owner brief, Part B item 3): the rule above is
+already in place (commit 4cf5623). A blank row is skipped whatever
+its category, and a price without a name refuses the whole save
+naming the row. RS-09B and RS-09C use the browser-shaped submit
+(every row's category sent). test_reskin 45/0 on the Phase 3/4 tree;
+no code changed.

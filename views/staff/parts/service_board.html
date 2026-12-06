@@ -39,10 +39,20 @@
               <option value="card_external">{{ text.svc_method_card }}</option>
             </select>
             <input type="text" inputmode="numeric" name="tendered_yen" placeholder="{{ text.svc_tendered }}" aria-label="{{ text.svc_tendered }}">
-            <p class="billing-change" data-change-readout data-no-change-text="{{ text.billing_no_change }}" hidden aria-live="polite"><span data-change-prefix>Change to return:</span> <strong data-change-amount></strong></p>
+            <p class="billing-change" data-change-readout data-no-change-text="{{ text.billing_no_change }}" hidden aria-live="polite"><span data-change-prefix>{{ text.billing_change }}:</span> <strong data-change-amount></strong></p>
             {% endif %}
             <button type="submit" class="primary-button">{{ text.svc_mark_picked_up }}</button>
           </form>
+          {% if row.can_comp %}
+          <details class="service-comp">
+            <summary>{{ text.comp_heading }}</summary>
+            <form method="post" action="/admin/orders/{{ row.id }}/comp" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/comp" hx-target="#service-board" hx-swap="innerHTML" hx-confirm="{{ text.comp_confirm }}" hx-disabled-elt="button[type=submit]">
+              <input type="hidden" name="ret" value="service">
+              <input type="text" name="reason" maxlength="200" required placeholder="{{ text.comp_reason_label }}" aria-label="{{ text.comp_reason_label }}">
+              <button type="submit" class="secondary-button danger">{{ text.comp_button }}</button>
+            </form>
+          </details>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

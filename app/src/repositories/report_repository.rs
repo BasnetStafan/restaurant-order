@@ -55,11 +55,12 @@ pub async fn current_business_date(pool: &PgPool, branch_id: i64) -> Result<Naiv
 /// that day, cancelled/voided excluded).
 #[derive(Debug, Default, Clone, sqlx::FromRow)]
 pub struct DayOrderTotals {
-    /// Post-discount sales from orders: SUM(orders.total_yen).
+    /// Post-discount sales: Σ line totals − Σ saved bill
+    /// discount shares (DV-1).
     pub orders_net_yen: i64,
     /// Item discounts resolved on the day's order lines.
     pub item_discounts_yen: i64,
-    /// Bill discounts resolved on the day's orders.
+    /// Bill discounts of the day's orders: Σ saved shares.
     pub bill_discounts_yen: i64,
     /// Orders placed that day.
     pub order_count: i64,
@@ -78,8 +79,8 @@ pub async fn day_order_totals(
 ) -> Result<DayOrderTotals, AppError> {
     let order_date = business_date_expr("o.created_at", branch_id);
     let totals: DayOrderTotals = sqlx::query_as(&format!(
-        "SELECT COALESCE(SUM(o.total_yen), 0)::bigint AS orders_net_yen, \
-                COALESCE(SUM(o.bill_discount_yen), 0)::bigint AS bill_discounts_yen, \
+        "SELECT 0::bigint AS orders_net_yen, \
+                0::bigint AS bill_discounts_yen, \
                 COUNT(*)::bigint AS order_count, \
                 COUNT(*) FILTER (WHERE o.kind = 'dine_in')::bigint AS dine_in_count, \
                 COUNT(*) FILTER (WHERE o.kind = 'takeout')::bigint AS takeout_count, \
@@ -104,8 +105,13 @@ pub async fn day_order_totals(
     .bind(branch_id)
     .fetch_one(pool)
     .await?;
+    // DV-1: net sales are the lines less the saved bill
+    // discount shares, for dine-in and takeout alike.
+    let (lines_yen, shares_yen) = net_parts(pool, branch_id, date, date).await?;
     Ok(DayOrderTotals {
         item_discounts_yen: item_discounts,
+        orders_net_yen: lines_yen - shares_yen,
+        bill_discounts_yen: shares_yen,
         ..totals
     })
 }
@@ -143,13 +149,20 @@ pub async fn day_payments_by_method(
 }
 
 /// Refund totals for one business date (the refund's own
-/// stored business date, design section 5.2).
+/// stored business date, design section 5.2). DV-22: returns
+/// and voids are kept apart. A void's orders already leave
+/// sales, so only returns are subtracted from net sales; voids
+/// are shown for information.
 #[derive(Debug, Default, Clone, sqlx::FromRow)]
 pub struct DayRefundTotals {
-    /// All refunds of the date, every method.
+    /// Returns of the date (kind 'return'), every method.
     pub refunds_yen: i64,
-    /// Refund rows of the date.
+    /// Return rows of the date.
     pub refund_count: i64,
+    /// Void refunds of the date (kind 'void'), every method.
+    pub voids_yen: i64,
+    /// Void refund rows of the date.
+    pub void_count: i64,
 }
 
 pub async fn day_refund_totals(
@@ -158,8 +171,12 @@ pub async fn day_refund_totals(
     date: NaiveDate,
 ) -> Result<DayRefundTotals, AppError> {
     let totals: DayRefundTotals = sqlx::query_as(
-        "SELECT COALESCE(SUM(amount_yen), 0)::bigint AS refunds_yen, \
-                COUNT(*)::bigint AS refund_count \
+        "SELECT COALESCE(SUM(amount_yen) FILTER (WHERE kind = 'return'), 0)::bigint \
+                    AS refunds_yen, \
+                COUNT(*) FILTER (WHERE kind = 'return')::bigint AS refund_count, \
+                COALESCE(SUM(amount_yen) FILTER (WHERE kind = 'void'), 0)::bigint \
+                    AS voids_yen, \
+                COUNT(*) FILTER (WHERE kind = 'void')::bigint AS void_count \
          FROM refunds WHERE branch_id = $2 AND business_date = $1",
     )
     .bind(date)
@@ -183,63 +200,99 @@ pub struct TaxRateBase {
     pub tax_yen: i64,
 }
 
-/// Per-rate bases for one business date: order lines grouped
-/// by their snapshot rate, each order's bill discount
-/// apportioned across its own rate groups pro-rata by value
-/// (largest remainder, design section 3.4), refunds of the
-/// date subtracted per the returned lines' rates (section
-/// 2.4). Session-level bill discounts are not stored per
-/// order and are not apportioned here; they still show in
-/// the day's payment totals.
-pub async fn day_tax_bases(
+/// The sales side of a date range: (Σ line totals, Σ saved
+/// bill discount shares) over the live orders placed in it.
+/// Net sales are the difference (workbook §6.3, DQ-3-1).
+pub async fn net_parts(
+    pool: &PgPool,
+    branch_id: i64,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<(i64, i64), AppError> {
+    let order_date = business_date_expr("o.created_at", branch_id);
+    let row: (i64, i64) = sqlx::query_as(&format!(
+        "SELECT \
+            COALESCE((SELECT SUM(oi.line_total_yen) FROM order_items oi \
+                      JOIN orders o ON o.id = oi.order_id \
+                      WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
+                        AND o.status NOT IN ('cancelled', 'voided')), 0)::bigint, \
+            COALESCE((SELECT SUM(s.discount_yen) FROM order_discount_shares s \
+                      JOIN orders o ON o.id = s.order_id \
+                      WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
+                        AND o.status NOT IN ('cancelled', 'voided')), 0)::bigint"
+    ))
+    .bind(from)
+    .bind(to)
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
+/// One bill's base at one rate: (bill key, rate, base). The
+/// bill key is the table session id for a dine-in order and
+/// the negated order id for a takeout order, so the two can
+/// never collide.
+pub type BillRateBase = (i64, i32, i64);
+
+/// The bills of one business date, per rate:
+/// `B_r = Σ line totals − Σ saved shares` of the bill's live
+/// orders placed that date. Each bill's tax is extracted
+/// once per rate from its own base, exactly as its receipt
+/// does, so the day's tax is the sum of the receipts' tax
+/// (spec M5).
+pub async fn bill_rate_bases(
     pool: &PgPool,
     branch_id: i64,
     date: NaiveDate,
-) -> Result<Vec<TaxRateBase>, AppError> {
+) -> Result<Vec<BillRateBase>, AppError> {
     let order_date = business_date_expr("o.created_at", branch_id);
-    // (order id, rate, post-item-discount line subtotal)
-    let line_rows: Vec<(i64, i32, i64)> = sqlx::query_as(&format!(
-        "SELECT o.id, oi.tax_rate, COALESCE(SUM(oi.line_total_yen), 0)::bigint \
-         FROM order_items oi JOIN orders o ON o.id = oi.order_id \
-         WHERE {order_date} = $1 AND o.branch_id = $2 \
-           AND o.status NOT IN ('cancelled', 'voided') \
-         GROUP BY o.id, oi.tax_rate"
+    let rows: Vec<BillRateBase> = sqlx::query_as(&format!(
+        "WITH lines AS ( \
+             SELECT o.id AS order_id, COALESCE(o.table_session_id, -o.id) AS bill, \
+                    oi.tax_rate AS rate, SUM(oi.line_total_yen)::bigint AS subtotal \
+             FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+             WHERE {order_date} = $1 AND o.branch_id = $2 \
+               AND o.status NOT IN ('cancelled', 'voided') \
+             GROUP BY o.id, oi.tax_rate \
+         ) \
+         SELECT l.bill, l.rate, \
+                (SUM(l.subtotal) - COALESCE(SUM(s.discount_yen), 0))::bigint \
+         FROM lines l \
+         LEFT JOIN order_discount_shares s \
+           ON s.order_id = l.order_id AND s.tax_rate = l.rate \
+         GROUP BY l.bill, l.rate ORDER BY l.bill, l.rate"
     ))
     .bind(date)
     .bind(branch_id)
     .fetch_all(pool)
     .await?;
-    let discount_rows: Vec<(i64, i64)> = sqlx::query_as(&format!(
-        "SELECT o.id, o.bill_discount_yen FROM orders o \
-         WHERE {order_date} = $1 AND o.branch_id = $2 \
-           AND o.status NOT IN ('cancelled', 'voided') \
-           AND o.bill_discount_yen > 0"
-    ))
-    .bind(date)
-    .bind(branch_id)
-    .fetch_all(pool)
-    .await?;
-    let discounts: BTreeMap<i64, i64> = discount_rows.into_iter().collect();
+    Ok(rows)
+}
 
-    // Group line subtotals per order, then per rate.
-    let mut per_order: BTreeMap<i64, Vec<(i32, i64)>> = BTreeMap::new();
-    for (order_id, rate, subtotal) in line_rows {
-        per_order
-            .entry(order_id)
-            .or_default()
-            .push((rate, subtotal));
+/// Per rate: (Σ bases, Σ per-bill tax). The tax of each
+/// bill and rate is extracted on its own, then summed.
+pub fn sum_bill_taxes(
+    bills: &[BillRateBase],
+    mode: crate::models::tax::TaxRounding,
+) -> BTreeMap<i32, (i64, i64)> {
+    let mut by_rate: BTreeMap<i32, (i64, i64)> = BTreeMap::new();
+    for (_, rate, base) in bills {
+        let entry = by_rate.entry(*rate).or_insert((0, 0));
+        entry.0 += base;
+        entry.1 += crate::models::tax::tax_from_inclusive(*base, *rate, mode);
     }
-    let mut bases: BTreeMap<i32, i64> = BTreeMap::new();
-    for (order_id, groups) in per_order {
-        let discount = discounts.get(&order_id).copied().unwrap_or(0);
-        let shares = apportion_discount(&groups, discount);
-        for ((rate, subtotal), share) in groups.iter().zip(shares.iter()) {
-            *bases.entry(*rate).or_insert(0) += subtotal - share;
-        }
-    }
+    by_rate
+}
 
-    // Refunds of this date, per returned line's rate.
-    let refund_rows: Vec<(i32, i64)> = sqlx::query_as(
+/// Refunded amounts of one business date per returned
+/// line's rate (spec section 2.4).
+pub async fn refund_rate_amounts(
+    pool: &PgPool,
+    branch_id: i64,
+    date: NaiveDate,
+) -> Result<BTreeMap<i32, i64>, AppError> {
+    let rows: Vec<(i32, i64)> = sqlx::query_as(
         "SELECT oi.tax_rate, COALESCE(SUM(ri.amount_yen), 0)::bigint \
          FROM refund_items ri \
          JOIN refunds r ON r.id = ri.refund_id \
@@ -251,53 +304,36 @@ pub async fn day_tax_bases(
     .bind(branch_id)
     .fetch_all(pool)
     .await?;
-    for (rate, amount) in refund_rows {
-        *bases.entry(rate).or_insert(0) -= amount;
-    }
-
-    let mode = crate::models::tax::TaxRounding::configured();
-    Ok(bases
-        .into_iter()
-        .map(|(rate_percent, base_yen)| TaxRateBase {
-            rate_percent,
-            base_yen,
-            tax_yen: crate::models::tax::tax_from_inclusive(base_yen, rate_percent, mode),
-        })
-        .collect())
+    Ok(rows.into_iter().collect())
 }
 
-/// Apportions a bill discount across one order's rate groups
-/// pro-rata by value: floor shares, then the residual yen go
-/// one at a time to the largest fractional parts, ties broken
-/// by higher rate first (design section 3.4).
-fn apportion_discount(groups: &[(i32, i64)], discount: i64) -> Vec<i64> {
-    let mut shares = vec![0i64; groups.len()];
-    if discount <= 0 || groups.is_empty() {
-        return shares;
+/// Per-rate bases and tax for one business date (DV-1,
+/// spec M5): the day's bills from [`bill_rate_bases`], each
+/// bill's tax extracted on its own and summed ("tax as the
+/// sum of the receipts"), less the refunds of the date per
+/// returned line's rate (their tax extracted per rate, as
+/// on the refund slips).
+pub async fn day_tax_bases(
+    pool: &PgPool,
+    branch_id: i64,
+    date: NaiveDate,
+) -> Result<Vec<TaxRateBase>, AppError> {
+    let mode = crate::models::tax::TaxRounding::configured();
+    let bills = bill_rate_bases(pool, branch_id, date).await?;
+    let mut by_rate = sum_bill_taxes(&bills, mode);
+    for (rate, amount) in refund_rate_amounts(pool, branch_id, date).await? {
+        let entry = by_rate.entry(rate).or_insert((0, 0));
+        entry.0 -= amount;
+        entry.1 -= crate::models::tax::tax_from_inclusive(amount, rate, mode);
     }
-    let total: i64 = groups.iter().map(|(_, subtotal)| *subtotal).sum();
-    if total <= 0 {
-        return shares;
-    }
-    let discount = discount.min(total);
-    let mut fractions: Vec<(i64, i32, usize)> = Vec::with_capacity(groups.len());
-    let mut assigned = 0i64;
-    for (idx, (rate, subtotal)) in groups.iter().enumerate() {
-        let raw = discount * subtotal;
-        shares[idx] = raw / total;
-        assigned += shares[idx];
-        fractions.push((raw % total, *rate, idx));
-    }
-    fractions.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
-    let mut residual = discount - assigned;
-    for (_, _, idx) in fractions {
-        if residual <= 0 {
-            break;
-        }
-        shares[idx] += 1;
-        residual -= 1;
-    }
-    shares
+    Ok(by_rate
+        .into_iter()
+        .map(|(rate_percent, (base_yen, tax_yen))| TaxRateBase {
+            rate_percent,
+            base_yen,
+            tax_yen,
+        })
+        .collect())
 }
 
 /// One register_closings row for a date (check or close).
@@ -503,11 +539,12 @@ pub struct RangeDayRow {
     pub business_date: NaiveDate,
     /// Orders placed that day (cancelled/voided excluded).
     pub order_count: i64,
-    /// Post-discount sales from orders.
+    /// Post-discount sales: lines less saved bill discount
+    /// shares (DV-1).
     pub gross_yen: i64,
-    /// Refunds dated that day.
+    /// Returns dated that day (voids excluded, DV-22).
     pub refunds_yen: i64,
-    /// gross - refunds.
+    /// gross - returns.
     pub net_yen: i64,
 }
 
@@ -525,7 +562,11 @@ pub async fn range_days(
              SELECT generate_series($1::date, $2::date, '1 day'::interval)::date AS d \
          ), sales AS ( \
              SELECT {order_date} AS d, COUNT(*)::bigint AS order_count, \
-                    COALESCE(SUM(o.total_yen), 0)::bigint AS gross_yen \
+                    COALESCE(SUM( \
+                        (SELECT COALESCE(SUM(oi.line_total_yen), 0) FROM order_items oi \
+                          WHERE oi.order_id = o.id) \
+                      - (SELECT COALESCE(SUM(s.discount_yen), 0) FROM order_discount_shares s \
+                          WHERE s.order_id = o.id)), 0)::bigint AS gross_yen \
              FROM orders o \
              WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
                AND o.status NOT IN ('cancelled', 'voided') \
@@ -534,6 +575,7 @@ pub async fn range_days(
              SELECT business_date AS d, \
                     COALESCE(SUM(amount_yen), 0)::bigint AS refunds_yen \
              FROM refunds WHERE branch_id = $3 AND business_date BETWEEN $1 AND $2 \
+               AND kind = 'return' \
              GROUP BY business_date \
          ) \
          SELECT days.d AS business_date, \

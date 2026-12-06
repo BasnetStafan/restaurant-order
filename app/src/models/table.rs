@@ -24,6 +24,9 @@ pub struct DiningTable {
     /// staff arrange the tiles on the billing screen
     /// and the arrangement is the branch's floor.
     pub floor_order: i32,
+    /// How many guests the table seats; None when not
+    /// recorded (Part B).
+    pub seats: Option<i32>,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.

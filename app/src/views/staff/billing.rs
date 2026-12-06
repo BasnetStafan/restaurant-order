@@ -97,6 +97,8 @@ pub struct BillingTile {
     pub table_id: i64,
     /// Table label.
     pub table_label: String,
+    /// "N seats", when the table's seats are recorded.
+    pub seats_text: Option<String>,
     /// "free" | "occupied" | "bill" (style hook).
     pub status: &'static str,
     /// The status line in the staff language.
@@ -207,6 +209,11 @@ pub struct BillingBodyTemplate {
     pub discount_value: String,
     /// Current discount label.
     pub discount_label: String,
+    /// Served / ready orders a register admin may comp
+    /// ("Remove from bill", DV-3): (order id, summary).
+    /// Empty when the member lacks register_admin, the bill
+    /// has a payment, or the session is closed or voided.
+    pub comp_orders: Vec<(i64, String)>,
 }
 
 impl BillingBodyTemplate {
@@ -244,6 +251,7 @@ impl BillingBodyTemplate {
             discount_kind: t.discount_kind.clone(),
             discount_value: t.discount_value.clone(),
             discount_label: t.discount_label.clone(),
+            comp_orders: t.comp_orders.clone(),
         }
     }
 }
@@ -385,6 +393,11 @@ pub struct BillingDetailTemplate {
     pub discount_value: String,
     /// Current discount label for the form.
     pub discount_label: String,
+    /// Served / ready orders a register admin may comp
+    /// ("Remove from bill", DV-3): (order id, summary).
+    /// Empty when the member lacks register_admin, the bill
+    /// has a payment, or the session is closed or voided.
+    pub comp_orders: Vec<(i64, String)>,
 }
 
 /// One line on the receipt preview: the item name with

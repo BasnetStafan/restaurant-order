@@ -90,6 +90,18 @@ async fn build_view(
             Ok(map) => map,
             Err(e) => return Err(super::server_error("service history load failed", &e)),
         };
+    // DV-19: Pay-now orders were paid at the register; their
+    // pickup row shows Paid and collects nothing.
+    let paid_orders = match crate::repositories::payment_repository::paid_order_ids(
+        pool,
+        &ready_rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+    )
+    .await
+    {
+        Ok(paid) => paid,
+        Err(e) => return Err(super::server_error("service paid orders load failed", &e)),
+    };
+    let can_comp = staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN);
     let items_text = |id: i64| -> String {
         items_by_order
             .get(&id)
@@ -134,11 +146,17 @@ async fn build_view(
                 items_text: items_text(row.id),
                 age_text,
                 urgent: row.priority == "urgent",
-                payment_label: match row.payment_method.as_deref() {
-                    Some("pickup") => Some(text.svc_pay_at_pickup.to_string()),
-                    _ => None,
+                payment_label: if paid_orders.contains(&row.id) {
+                    Some(text.order_paid_badge.to_string())
+                } else {
+                    match row.payment_method.as_deref() {
+                        Some("pickup") => Some(text.svc_pay_at_pickup.to_string()),
+                        _ => None,
+                    }
                 },
-                needs_pickup_payment: row.payment_method.as_deref() == Some("pickup"),
+                needs_pickup_payment: row.payment_method.as_deref() == Some("pickup")
+                    && !paid_orders.contains(&row.id),
+                can_comp: can_comp && !paid_orders.contains(&row.id),
                 prep_text: prep_text(row.id),
                 time_text: jst_text(row.created_at),
                 due_text: crate::pricing::display_price(row.total_yen),
@@ -161,6 +179,7 @@ async fn build_view(
                 urgent: row.priority == "urgent",
                 payment_label: None,
                 needs_pickup_payment: false,
+                can_comp: false,
                 prep_text: None,
                 time_text: jst_text(row.created_at),
                 due_text: String::new(),
@@ -180,6 +199,7 @@ async fn build_view(
             urgent: row.priority == "urgent",
             payment_label: None,
             needs_pickup_payment: false,
+            can_comp: false,
             prep_text: prep_text(row.id),
             time_text: jst_text(row.created_at),
             due_text: String::new(),

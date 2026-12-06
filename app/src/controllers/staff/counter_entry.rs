@@ -85,6 +85,31 @@ fn takeout_key(staff_id: i64) -> String {
 /// Rephrases the shared pipeline's customer-facing
 /// refusals for the staff reader. The RULE is the phone
 /// flow's in every case; only the wording changes.
+/// A Pay-now refusal from the placement (DV-19), worded from
+/// the catalogue; None for any other message.
+fn pay_now_message(text: &crate::staff_text::StaffText, message: &str) -> Option<String> {
+    if message == ordering_service::PAY_NOW_TENDERED_MISSING {
+        Some(text.pos_pay_tendered_missing.to_string())
+    } else if message == ordering_service::PAY_NOW_MISMATCH
+        || message == ordering_service::PAY_NOW_METHOD
+    {
+        Some(text.pos_pay_mismatch.to_string())
+    } else if message == ordering_service::PAY_NOW_DAY_CLOSED {
+        Some(text.pos_pay_day_closed.to_string())
+    } else if let Some(rest) = message.strip_prefix(ordering_service::PAY_NOW_SHORT_PREFIX) {
+        let (tendered, total) = rest.split_once(':')?;
+        let tendered: i64 = tendered.parse().ok()?;
+        let total: i64 = total.parse().ok()?;
+        Some(
+            text.pos_pay_short
+                .replacen("{}", &crate::pricing::display_price(tendered), 1)
+                .replacen("{}", &crate::pricing::display_price(total), 1),
+        )
+    } else {
+        None
+    }
+}
+
 fn staff_message(message: &str) -> String {
     if message == CUSTOMER_SESSION_FROZEN_MESSAGE {
         "This table's bill has been requested, so the session is frozen. \
@@ -481,12 +506,30 @@ async fn build_home(
         .as_ref()
         .map(|session| format!("/admin/billing/{}", session.id));
     let session_opened_text = session.as_ref().map(|session| jst_text(session.opened_at));
-    let placed_text = query.placed.map(|id| match &query.pickup {
+    let mut placed_text = query.placed.map(|id| match &query.pickup {
         Some(pickup) => format!(
             "Takeout order #{id} placed — pickup number {pickup}. It is on the orders board."
         ),
         None => format!("Order #{id} placed. It is on the orders board."),
     });
+    // DV-19: a Pay-now order says what was taken and the
+    // change to hand back.
+    if let (Some(text_line), Some(order_id)) = (placed_text.as_mut(), query.placed) {
+        let paid = crate::repositories::payment_repository::list_for_order(pool, order_id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .find(|p| p.status == "captured");
+        if let Some(payment) = paid {
+            text_line.push(' ');
+            text_line.push_str(
+                &staff_text
+                    .pos_paid_notice
+                    .replacen("{}", &display_price(payment.amount_yen), 1)
+                    .replacen("{}", &display_price(payment.change_yen.unwrap_or(0)), 1),
+            );
+        }
+    }
     let branch_name = branches
         .iter()
         .find(|branch| branch.id == branch_id)
@@ -1239,6 +1282,17 @@ pub struct PlaceForm {
     pub bill_discount_value: Option<i64>,
     /// Bill discount receipt label.
     pub bill_discount_label: Option<String>,
+    /// Takeout payment choice (DV-19): "now" pays at the
+    /// counter before placing; anything else is Pay at
+    /// pickup (today's path).
+    pub pay: Option<String>,
+    /// Pay-now method: cash / card_external.
+    pub pay_method: Option<String>,
+    /// Pay-now cash tendered, as typed.
+    pub tendered_yen: Option<String>,
+    /// An amount, if a client posts one. Never trusted: it
+    /// must equal the server's total or nothing is recorded.
+    pub amount_yen: Option<String>,
 }
 
 /// POST /admin/counter-entry/place — places the working
@@ -1428,6 +1482,53 @@ pub async fn place(
             }
             _ => None,
         };
+        // DV-19 Pay now: the tender rides into the placement
+        // transaction. A malformed number is refused here,
+        // before anything is written.
+        let text = crate::session::staff_text(&session).await;
+        let parse_yen = |raw: Option<&str>| -> Result<Option<i64>, ()> {
+            match raw.map(str::trim) {
+                None | Some("") => Ok(None),
+                Some(value) => value.parse::<i64>().map(Some).map_err(|_| ()),
+            }
+        };
+        let tender = if form.pay.as_deref() == Some("now") {
+            match (
+                parse_yen(form.tendered_yen.as_deref()),
+                parse_yen(form.amount_yen.as_deref()),
+            ) {
+                (Ok(tendered_yen), Ok(claimed_amount_yen)) => {
+                    Some(ordering_service::CounterTender {
+                        method: form.pay_method.clone().unwrap_or_default(),
+                        tendered_yen,
+                        claimed_amount_yen,
+                    })
+                }
+                _ => {
+                    let msg = text.pos_pay_mismatch.to_string();
+                    if hx {
+                        return place_answer(
+                            &pool,
+                            &session,
+                            &staff,
+                            takeout_retry_query(Some(draft_id), typed_name, typed_phone),
+                            Some(msg.clone()),
+                            takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
+                        )
+                        .await;
+                    }
+                    return Redirect::to(&takeout_retry_href(
+                        &msg,
+                        typed_name,
+                        typed_phone,
+                        Some(draft_id),
+                    ))
+                    .into_response();
+                }
+            }
+        } else {
+            None
+        };
         return match ordering_service::place_takeout_order_for_owner(
             &pool,
             &owner,
@@ -1435,6 +1536,7 @@ pub async fn place(
             &phone,
             Some(staff.id),
             bill_discount.as_ref(),
+            tender.as_ref(),
         )
         .await
         {
@@ -1445,7 +1547,11 @@ pub async fn place(
                     "counter_entry.place",
                     Some("order"),
                     Some(order_id),
-                    Some("takeout (counter entry)"),
+                    Some(if tender.is_some() {
+                        "takeout (counter entry, paid now)"
+                    } else {
+                        "takeout (counter entry)"
+                    }),
                 )
                 .await;
                 if let Some(input) = &bill_discount
@@ -1497,7 +1603,8 @@ pub async fn place(
                 .into_response()
             }
             Err(AppError::Conflict(message)) => {
-                let msg = staff_message(&message);
+                let msg =
+                    pay_now_message(&text, &message).unwrap_or_else(|| staff_message(&message));
                 if hx {
                     return place_answer(
                         &pool,

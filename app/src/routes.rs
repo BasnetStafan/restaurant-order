@@ -390,6 +390,7 @@ pub fn create_router(
         )
         .route("/admin/orders/{id}/advance", post(staff::orders::advance))
         .route("/admin/orders/{id}/cancel", post(staff::orders::cancel))
+        .route("/admin/orders/{id}/comp", post(staff::orders::comp))
         .route("/admin/orders/{id}/void", post(staff::orders::void_order))
         .route(
             "/admin/orders/{id}/refund",
@@ -418,6 +419,7 @@ pub fn create_router(
             post(staff::billing::discount),
         )
         .route("/admin/billing/{id}/void", post(staff::billing::void_bill))
+        .route("/admin/billing/{id}/comp", post(staff::billing::comp))
         .route("/admin/billing/{id}/refund", post(staff::billing::refund))
         .route("/admin/register/cash", get(staff::register::cash_page))
         .route(

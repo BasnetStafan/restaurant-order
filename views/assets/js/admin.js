@@ -818,6 +818,19 @@ document.body.addEventListener("htmx:afterRequest", (event) => {
     }
 });
 
+// The amount the counter will record: the part typed in
+// the form's amount field (DV-20 split payment) when it
+// holds a whole number of at least 1, otherwise the form's
+// balance due.
+function counterCollectYen(form) {
+    const field = form.querySelector("[name='amount_yen']");
+    const typed = field ? parseInt(field.value, 10) : NaN;
+    if (!Number.isNaN(typed) && typed >= 1) {
+        return typed;
+    }
+    return parseInt(form.dataset.collectYen || "0", 10);
+}
+
 // The counter payment form live change readout: while
 // staff type the tendered amount, show the change to hand
 // back (tendered minus the amount the counter will
@@ -831,11 +844,11 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     if (!tendered || !method || !readout || !amount) {
         return;
     }
-    const collect = parseInt(form.dataset.collectYen || "0", 10);
     const prefix = readout.querySelector("[data-change-prefix]");
+    const part = form.querySelector("[name='amount_yen']");
     function update() {
         const tenderedYen = parseInt(tendered.value, 10);
-        const change = tenderedYen - collect;
+        const change = tenderedYen - counterCollectYen(form);
         if (method.value !== "cash" || Number.isNaN(tenderedYen) || change < 0) {
             readout.hidden = true;
             return;
@@ -858,6 +871,9 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     }
     tendered.addEventListener("input", update);
     method.addEventListener("change", update);
+    if (part) {
+        part.addEventListener("input", update);
+    }
     update();
 });
 
@@ -1417,12 +1433,16 @@ document.addEventListener("keydown", (event) => {
 // display only — the server computes the authoritative change
 // when the payment is recorded.
 document.addEventListener("input", (event) => {
-    const tendered = event.target;
-    if (!tendered.matches || !tendered.matches("[name='tendered_yen']")) {
+    const target = event.target;
+    if (!target.matches || !target.matches("[name='tendered_yen'], [name='amount_yen']")) {
         return;
     }
-    const form = tendered.closest(".counter-payment-form, .service-pickup-form");
+    const form = target.closest(".counter-payment-form, .service-pickup-form");
     if (!form) {
+        return;
+    }
+    const tendered = form.querySelector("[name='tendered_yen']");
+    if (!tendered) {
         return;
     }
     const readout = form.querySelector("[data-change-readout]");
@@ -1432,9 +1452,8 @@ document.addEventListener("input", (event) => {
     }
     const prefix = readout.querySelector("[data-change-prefix]");
     const method = form.querySelector("[name='method']");
-    const collect = parseInt(form.dataset.collectYen || "0", 10);
     const tenderedYen = parseInt(tendered.value, 10);
-    const change = tenderedYen - collect;
+    const change = tenderedYen - counterCollectYen(form);
     if ((method && method.value !== "cash") || Number.isNaN(tenderedYen) || change < 0) {
         readout.hidden = true;
         return;
@@ -2166,3 +2185,26 @@ document.body.addEventListener("htmx:afterRequest", (event) => {
     toggle.hidden = false;
     show("in");
 })();
+
+// DV-19: the takeout slip's payment choice. The tender
+// fields show only for Pay now; with no JS they stay visible
+// and the server ignores them for Pay at pickup. Delegated,
+// because the slip is swapped in by htmx.
+function syncPayChoice(root) {
+    (root || document).querySelectorAll("[data-pay-choice]").forEach(function (box) {
+        const now = box.querySelector("input[name='pay'][value='now']");
+        const fields = box.querySelector("[data-pay-now-fields]");
+        if (now && fields) {
+            fields.hidden = !now.checked;
+        }
+    });
+}
+document.addEventListener("change", function (event) {
+    if (event.target.matches && event.target.matches("[data-pay-choice] input[name='pay']")) {
+        syncPayChoice(event.target.closest("[data-pay-choice]").parentNode);
+    }
+});
+document.addEventListener("htmx:afterSwap", function (event) {
+    syncPayChoice(event.target);
+});
+syncPayChoice(document);

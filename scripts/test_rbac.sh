@@ -327,12 +327,41 @@ echo "== RB-28/RB-29: audit + the bootstrap admin intact"
 [ "$(perms_of $ADMIN_ID)" = "$APERMS_BEFORE" ] && [ "$(code -b $JA $BASE/admin/staff)" = "200" ] \
   && ok "RB-29 the bootstrap admin's grants are untouched" || ng "RB-29 the bootstrap admin's grants are untouched"
 
+echo "== SA-3-01: an orders-only account cannot cancel a served order (DV-3)"
+E_ORD="rb-orders-$RUN@example.com"; JORD=/tmp/t1_rb_ord.txt
+spost $JA "/admin/staff" "/admin/staff/new" \
+  --data-urlencode "display_name=RB Orders $RUN" --data-urlencode "email=$E_ORD" \
+  --data-urlencode "$PWF=$FIXPW" --data-urlencode "perm_orders=1" >/dev/null
+ID_ORD=$(staff_id "$E_ORD")
+staff_login $JORD "$E_ORD" "$FIXPW"
+RCAT=$(create_category $JA "RB Comp $RUN" "RB Comp $RUN")
+RITEM=$(create_item $JA "$RCAT" "RB CompItem $RUN" "RB CompItem EN $RUN" 600 10 kitchen)
+RTOK=$(create_table $JA "RB-C1-$RUN")
+JCUST=/tmp/t1_rb_cust_c1.txt
+curl -s -c $JCUST -o /dev/null $BASE/t/$RTOK
+cpost $JCUST "/item/$RITEM/add" "/item/$RITEM" --data-urlencode "quantity=1" >/dev/null
+cpost $JCUST /order /cart >/dev/null
+ROID=$(db1 "SELECT o.id FROM orders o JOIN table_sessions ts ON ts.id = o.table_session_id JOIN dining_tables t ON t.id = ts.table_id WHERE t.label = 'RB-C1-$RUN' ORDER BY o.id DESC LIMIT 1")
+spost $JORD "/admin/orders/$ROID/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+spost $JORD "/admin/orders/$ROID/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
+curl -s -b $JORD "$BASE/admin/orders" -o /tmp/t1_rb_board.html
+CANCEL_FORMS=$(grep -c "/admin/orders/$ROID/cancel" /tmp/t1_rb_board.html)
+CODE=$(spost $JORD "/admin/orders/$ROID/cancel" "/admin/orders" --data-urlencode "reason=RB served cancel $RUN")
+if [ -n "$ROID" ] && [ "$(db1 "SELECT status FROM orders WHERE id = $ROID")" = "served" ] && [ "$CANCEL_FORMS" = "0" ] && [ "$CODE" = "403" ]; then
+  ok "SA-3-01 orders-only: no Cancel control on a served order; a posted cancel answers 403 and the order stays served"
+else ng "SA-3-01 served cancel (order $ROID status $(db1 "SELECT status FROM orders WHERE id = $ROID"), cancel forms $CANCEL_FORMS, code $CODE)"; fi
+CODE=$(spost $JORD "/admin/billing/$(db1 "SELECT table_session_id FROM orders WHERE id = $ROID")/comp" "/admin/orders" \
+  --data-urlencode "order_id=$ROID" --data-urlencode "reason=RB comp $RUN")
+[ "$CODE" = "403" ] && [ "$(db1 "SELECT status FROM orders WHERE id = $ROID")" = "served" ] \
+  && ok "SA-3-01 orders-only: the comp (Remove from bill) answers 403" \
+  || ng "SA-3-01 comp without register_admin (code $CODE)"
+
 echo "== cleanup: fixtures deactivated, annex branch retired"
 for pair in "$ID_SUPER|$E_SUPER|RB Super $RUN" "$ID_OWNER|$E_OWNER|RB Owner $RUN" \
             "$ID_MGR|$E_MGR|RB Manager $RUN" "$ID_ADM|$E_ADM|RB Admin $RUN" \
             "$ID_CASH|$E_CASH|RB Cashier $RUN" "$ID_KIT|$E_KIT|RB Kitchen $RUN" \
             "$ID_SERV|$E_SERV|RB Service $RUN" "$ID_CUST|$E_CUST|RB Custom $RUN" \
-            "$ID_GUARD|$E_GUARD|RB Guard $RUN"; do
+            "$ID_GUARD|$E_GUARD|RB Guard $RUN" "$ID_ORD|$E_ORD|RB Orders $RUN"; do
   IFS='|' read -r fid femail fname <<< "$pair"
   [ -n "$fid" ] && acct_deactivate "$fid" "$fname" "$femail"
 done

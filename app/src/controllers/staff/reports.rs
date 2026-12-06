@@ -205,6 +205,7 @@ pub async fn day(
                     takeout_count,
                     counter_entered_count,
                     refund_count,
+                    voids,
                     average_spend_text,
                     closing_rows,
                     tab_day_href,
@@ -233,6 +234,7 @@ pub async fn day(
                         takeout_count,
                         counter_entered_count,
                         refund_count,
+                        voids,
                         average_spend_text,
                         closing_rows,
                         tab_day_href,
@@ -276,10 +278,36 @@ async fn build_day(
         Ok(totals) => totals,
         Err(e) => return Err(super::server_error("report refund totals failed", &e)),
     };
-    let tax_bases = match repo::day_tax_bases(pool, branch_id, date).await {
+    let mut tax_bases = match repo::day_tax_bases(pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return Err(super::server_error("report tax bases failed", &e)),
     };
+    // WQ-3 / M5: a Z-closed date's tax rows are the ones its
+    // close certified, so the Day report and the closing
+    // never drift apart after the fact.
+    let certified = match crate::repositories::register_repository::list_closings(
+        pool, branch_id, date,
+    )
+    .await
+    {
+        Ok(rows) => rows.into_iter().find(|row| row.kind == "close"),
+        Err(e) => return Err(super::server_error("report closing load failed", &e)),
+    };
+    if let Some(close) = certified {
+        match crate::services::register_service::closing_tax_rows(pool, &close).await {
+            Ok(rows) => {
+                tax_bases = rows
+                    .into_iter()
+                    .map(|row| repo::TaxRateBase {
+                        rate_percent: row.rate_percent,
+                        base_yen: row.base_yen,
+                        tax_yen: row.tax_yen,
+                    })
+                    .collect();
+            }
+            Err(e) => return Err(super::server_error("report certified tax failed", &e)),
+        }
+    }
     let closings = match repo::closings_for_date(pool, branch_id, date).await {
         Ok(rows) => rows,
         Err(e) => return Err(super::server_error("report closings failed", &e)),
@@ -307,6 +335,16 @@ async fn build_day(
             methods.iter().map(MethodRow::from_total).collect(),
         ),
     };
+    let text = crate::session::staff_text(session).await;
+    // DV-22: voids are shown, not subtracted. A date closed
+    // before the change certified refunds with its voids in
+    // them; its Voids line stays hidden so nothing shows twice.
+    let voids = crate::views::staff::reports::voids_line(
+        &text,
+        refunds.voids_yen,
+        refunds.void_count,
+        close_row.is_none_or(|close| close.refunds_yen == refunds.refunds_yen),
+    );
     let payments_total: i64 = match close_row {
         Some(close) => close.cash_sales_yen + close.card_sales_yen + close.komoju_sales_yen,
         None => methods.iter().map(|row| row.amount_yen).sum(),
@@ -319,7 +357,7 @@ async fn build_day(
 
     Ok(ReportsDayTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav_access: crate::views::staff::NavAccess::from_identity(staff),
@@ -353,6 +391,7 @@ async fn build_day(
         takeout_count: orders.takeout_count,
         counter_entered_count: orders.counter_entered_count,
         refund_count: refunds.refund_count,
+        voids,
         average_spend_text: display_price(average_spend),
         closing_rows: closings.iter().map(ClosingRowView::from_closing).collect(),
         tab_day_href: format!("/admin/reports?date={}", date.format("%Y-%m-%d")),

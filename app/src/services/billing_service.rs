@@ -398,6 +398,17 @@ pub async fn set_session_bill_discount(
             }
         }
     }
+    // Workbook §6.3: lock the session, then write the
+    // discount, its saved shares and the re-freeze together.
+    let mut tx = pool.begin().await?;
+    let locked_status = table_session_repository::lock_status_in_tx(&mut tx, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if locked_status != session.status {
+        return Err(AppError::Conflict(
+            "This bill changed while you were editing it. Reload and try again.".to_string(),
+        ));
+    }
     if session.status == "bill_requested" {
         let payments = payment_repository::list_for_session(pool, table_session_id).await?;
         let paid: i64 = payments
@@ -414,13 +425,13 @@ pub async fn set_session_bill_discount(
         }
     }
     let groups = live_rate_groups(pool, table_session_id).await?;
-    let (distributed, resolved) = distribute_bill_discount(
+    let (_, resolved) = distribute_bill_discount(
         &groups,
         input.map(|i| i.kind.as_str()),
         input.map(|i| i.value),
     );
     table_session_repository::set_bill_discount(
-        pool,
+        &mut tx,
         table_session_id,
         input.map(|i| i.kind.as_str()),
         input.map(|i| i.value),
@@ -429,48 +440,208 @@ pub async fn set_session_bill_discount(
     )
     .await?;
     if session.status == "bill_requested" {
-        let rounding = TaxRounding::configured();
-        let detail: Vec<TaxRowDetail> = groups
-            .iter()
-            .zip(distributed.iter())
-            .map(|((rate, gross), (_, discount, base))| TaxRowDetail {
-                rate: *rate,
-                gross: *gross,
-                discount: *discount,
-                base: *base,
-                tax: tax_from_inclusive(*base, *rate, rounding),
-            })
-            .collect();
-        let total: i64 = detail.iter().map(|row| row.base).sum();
-        let probe = Bill {
-            orders: Vec::new(),
-            tax_rows: Vec::new(),
-            tax_detail: detail,
-            total,
-            gross_total: total + resolved,
-            discount_total: resolved,
-            item_discount_total: 0,
-            bill_discount_kind: input.map(|i| i.kind.clone()),
-            bill_discount_value: input.map(|i| i.value),
-            bill_discount_label: input.and_then(|i| i.label.clone()),
-            payments: Vec::new(),
-            paid: 0,
-            remaining: total,
-        };
-        let affected = table_session_repository::refreeze_bill(
-            pool,
+        refreeze_in_tx(
+            &mut tx,
             table_session_id,
-            total,
-            &probe.frozen_tax_json(),
+            input.map(|i| i.kind.as_str()),
+            input.map(|i| i.value),
         )
         .await?;
-        if affected == 0 {
-            return Err(AppError::Conflict(
-                "Session is not in bill_requested state.".to_string(),
-            ));
-        }
+    }
+    tx.commit().await?;
+    Ok(resolved)
+}
+
+/// Re-freezes a bill_requested session inside the caller's
+/// transaction (which holds the session row lock), from the
+/// live orders as that transaction sees them: the discount
+/// is re-resolved, its shares rewritten (DV-1), the session's
+/// resolved discount and the frozen total / tax rows
+/// overwritten together. Used by a discount change and by a
+/// comp (DV-3). Returns the resolved discount in yen.
+async fn refreeze_in_tx(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+    kind: Option<&str>,
+    value: Option<i64>,
+) -> Result<i64, AppError> {
+    let groups: Vec<(i32, i64)> = sqlx::query_as(
+        "SELECT oi.tax_rate, COALESCE(SUM(oi.line_total_yen), 0)::bigint \
+         FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+         WHERE o.table_session_id = $1 AND o.status NOT IN ('cancelled', 'voided') \
+         GROUP BY oi.tax_rate ORDER BY oi.tax_rate",
+    )
+    .bind(table_session_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let (distributed, resolved) = distribute_bill_discount(&groups, kind, value);
+    sqlx::query("UPDATE table_sessions SET bill_discount_yen = $2 WHERE id = $1")
+        .bind(table_session_id)
+        .bind(resolved)
+        .execute(&mut *conn)
+        .await?;
+    crate::services::discount_shares::rewrite_for_session_in_tx(
+        conn,
+        table_session_id,
+        kind,
+        value,
+    )
+    .await?;
+    let rounding = TaxRounding::configured();
+    let detail: Vec<TaxRowDetail> = groups
+        .iter()
+        .zip(distributed.iter())
+        .map(|((rate, gross), (_, discount, base))| TaxRowDetail {
+            rate: *rate,
+            gross: *gross,
+            discount: *discount,
+            base: *base,
+            tax: tax_from_inclusive(*base, *rate, rounding),
+        })
+        .collect();
+    let total: i64 = detail.iter().map(|row| row.base).sum();
+    let probe = Bill {
+        orders: Vec::new(),
+        tax_rows: Vec::new(),
+        tax_detail: detail,
+        total,
+        gross_total: total + resolved,
+        discount_total: resolved,
+        item_discount_total: 0,
+        bill_discount_kind: kind.map(str::to_string),
+        bill_discount_value: value,
+        bill_discount_label: None,
+        payments: Vec::new(),
+        paid: 0,
+        remaining: total,
+    };
+    let affected = table_session_repository::refreeze_bill(
+        conn,
+        table_session_id,
+        total,
+        &probe.frozen_tax_json(),
+    )
+    .await?;
+    if affected == 0 {
+        return Err(AppError::Conflict(
+            "Session is not in bill_requested state.".to_string(),
+        ));
     }
     Ok(resolved)
+}
+
+/// Why a comp was refused (DV-3); the controller words it
+/// from the catalogue.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CompRefusal {
+    /// No reason was given.
+    NoReason,
+    /// The order is not served or ready (an earlier order
+    /// is cancelled from the board instead).
+    WrongStatus,
+    /// The bill already has a payment: a refund is the path.
+    HasPayment,
+    /// The bill is closed or voided.
+    Closed,
+    /// Someone else moved the order first.
+    Moved,
+}
+
+/// Comps a served or ready order: "Remove from bill" (spec
+/// §8.5, DV-3). The order moves to `cancelled` with the
+/// reason (marked served, as the kitchen ticket prints it);
+/// stock is not restored, since the food was made. Refused once
+/// the bill has any payment (captured or pending): money taken
+/// goes back through a refund. On a frozen bill the total,
+/// tax rows and discount shares are re-frozen in the same
+/// transaction. The caller checks register_admin and writes
+/// the audit row. Returns the order's previous status.
+pub async fn comp_order(
+    pool: &PgPool,
+    order_id: i64,
+    staff_id: i64,
+    reason: &str,
+) -> Result<Result<String, CompRefusal>, AppError> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Ok(Err(CompRefusal::NoReason));
+    }
+    let order = order_repository::find(pool, order_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !matches!(order.status.as_str(), "served" | "ready") {
+        return Ok(Err(CompRefusal::WrongStatus));
+    }
+    let ticket_targets = {
+        let jobs = print_job_repository::list_for_order(pool, order_id).await?;
+        crate::services::print_service::cancellation_targets(&jobs)
+    };
+    let mut tx = pool.begin().await?;
+    let mut refreeze: Option<(Option<String>, Option<i64>)> = None;
+    if let Some(session_id) = order.table_session_id {
+        match table_session_repository::lock_status_in_tx(&mut tx, session_id)
+            .await?
+            .as_deref()
+        {
+            Some("open") => {}
+            Some("bill_requested") => {
+                let session = table_session_repository::find_by_id_in_tx(&mut tx, session_id)
+                    .await?
+                    .ok_or(AppError::NotFound)?;
+                if session.voided_at.is_some() {
+                    return Ok(Err(CompRefusal::Closed));
+                }
+                refreeze = Some((session.bill_discount_kind, session.bill_discount_value));
+            }
+            _ => return Ok(Err(CompRefusal::Closed)),
+        }
+        let paid: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM payments WHERE table_session_id = $1 \
+             AND status IN ('captured', 'pending'))",
+        )
+        .bind(session_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if paid {
+            return Ok(Err(CompRefusal::HasPayment));
+        }
+    } else {
+        let paid: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM payments WHERE order_id = $1 \
+             AND status IN ('captured', 'pending'))",
+        )
+        .bind(order_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if paid {
+            return Ok(Err(CompRefusal::HasPayment));
+        }
+    }
+    let moved = order_repository::set_status_in_tx(
+        &mut tx,
+        order_id,
+        &order.status,
+        "cancelled",
+        Some(staff_id),
+    )
+    .await?;
+    if !moved {
+        return Ok(Err(CompRefusal::Moved));
+    }
+    order_repository::set_cancel_reason_in_tx(&mut tx, order_id, &format!("（提供済）{reason}"))
+        .await?;
+    crate::services::print_service::queue_cancellation_tickets_in_tx(
+        &mut tx,
+        order.branch_id,
+        order_id,
+        &ticket_targets,
+    )
+    .await?;
+    if let (Some(session_id), Some((kind, value))) = (order.table_session_id, refreeze) {
+        refreeze_in_tx(&mut tx, session_id, kind.as_deref(), value).await?;
+    }
+    tx.commit().await?;
+    Ok(Ok(order.status))
 }
 
 /// The bill request: open → bill_requested, freezing the
@@ -488,6 +659,19 @@ pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), Ap
             "このお会計はすでに進行中か、終了しています。".to_string(),
         ));
     }
+    // Workbook §6.3: the session row is locked before the
+    // bill is computed, so no order can land between the
+    // figures and the freeze (placement takes the same lock).
+    let mut tx = pool.begin().await?;
+    if table_session_repository::lock_status_in_tx(&mut tx, table_session_id)
+        .await?
+        .as_deref()
+        != Some("open")
+    {
+        return Err(AppError::Conflict(
+            "このお会計はすでに進行中か、終了しています。".to_string(),
+        ));
+    }
     let bill = compute_bill(pool, table_session_id).await?;
     if bill.orders.is_empty() {
         return Err(AppError::Conflict(
@@ -496,7 +680,7 @@ pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), Ap
     }
     if bill.bill_discount_kind.is_some() {
         table_session_repository::set_bill_discount(
-            pool,
+            &mut tx,
             table_session_id,
             bill.bill_discount_kind.as_deref(),
             bill.bill_discount_value,
@@ -505,23 +689,51 @@ pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), Ap
         )
         .await?;
     }
+    crate::services::discount_shares::rewrite_for_session_in_tx(
+        &mut tx,
+        table_session_id,
+        bill.bill_discount_kind.as_deref(),
+        bill.bill_discount_value,
+    )
+    .await?;
     let tax_json = bill.frozen_tax_json();
     let affected =
-        table_session_repository::freeze_bill(pool, table_session_id, bill.total, &tax_json)
+        table_session_repository::freeze_bill(&mut tx, table_session_id, bill.total, &tax_json)
             .await?;
     if affected == 0 {
         return Err(AppError::Conflict(
             "このお会計はすでに進行中か、終了しています。".to_string(),
         ));
     }
+    tx.commit().await?;
     Ok(())
 }
 
 /// Staff unlock: bill_requested → open (ordering resumes);
-/// the freeze snapshot is cleared, so a later request
-/// re-freezes from the then-current orders.
+/// the freeze snapshot and the session's saved discount
+/// shares are cleared together, so a later request
+/// re-freezes and re-splits from the then-current orders.
+/// Unlock refusal (DV-20): a part payment is already
+/// recorded; the controller shows the catalogue text.
+pub const UNLOCK_HAS_PAYMENT: &str = "unlock:has-payment";
+
 pub async fn unlock_bill(pool: &PgPool, table_session_id: i64) -> Result<(), AppError> {
     let mut tx = pool.begin().await?;
+    // DV-20: with split payments a bill can hold a recorded
+    // part while still bill_requested. Unlocking it would let
+    // the orders (and so the total) change under money already
+    // taken, so it is refused once any part exists.
+    table_session_repository::lock_status_in_tx(&mut tx, table_session_id).await?;
+    let has_payment: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payments WHERE table_session_id = $1 \
+         AND status IN ('captured', 'pending'))",
+    )
+    .bind(table_session_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_payment {
+        return Err(AppError::Conflict(UNLOCK_HAS_PAYMENT.to_string()));
+    }
     let affected = table_session_repository::unlock_bill_in_tx(&mut tx, table_session_id).await?;
     if affected == 0 {
         tx.rollback().await?;
@@ -529,6 +741,7 @@ pub async fn unlock_bill(pool: &PgPool, table_session_id: i64) -> Result<(), App
             "Session is not in bill_requested state.".to_string(),
         ));
     }
+    crate::services::discount_shares::clear_for_session_in_tx(&mut tx, table_session_id).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -552,12 +765,26 @@ pub struct CounterOutcome {
 /// captured, and the session closes in the same
 /// transaction. A zero-yen bill closes with no payment row
 /// at all (M8).
+/// A part amount the server will not record (DV-20): the
+/// controller words it from the catalogue.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PayRefusal {
+    /// The amount is below 1 or over the balance still due
+    /// (re-read under the session lock, so two cashiers can
+    /// never over-collect).
+    AmountOutOfRange {
+        /// The balance due at the moment of the refusal.
+        remaining: i64,
+    },
+}
+
 pub async fn record_counter_payment(
     pool: &PgPool,
     table_session_id: i64,
     method: &str,
     tendered_yen: Option<i64>,
-) -> Result<CounterOutcome, AppError> {
+    amount_yen: Option<i64>,
+) -> Result<Result<CounterOutcome, PayRefusal>, AppError> {
     let session = table_session_repository::find_by_id(pool, table_session_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -607,23 +834,31 @@ pub async fn record_counter_payment(
         )
         .await?;
         tx.commit().await?;
-        return Ok(CounterOutcome {
+        return Ok(Ok(CounterOutcome {
             payment: None,
             session_closed: true,
-        });
+        }));
     }
 
+    // DV-20: a part of the bill. No amount means the whole
+    // remaining balance (today's single payment).
+    let amount = amount_yen.unwrap_or(uncovered);
+    if amount < 1 || amount > uncovered {
+        return Ok(Err(PayRefusal::AmountOutOfRange {
+            remaining: uncovered,
+        }));
+    }
     let (tendered, change) = match method {
         "cash" => {
             let tendered = tendered_yen
                 .ok_or_else(|| AppError::Conflict("Cash needs the tendered amount.".to_string()))?;
-            if tendered < uncovered {
+            if tendered < amount {
                 return Err(AppError::Conflict(format!(
                     "Tendered {tendered} is short of the {} due.",
-                    uncovered
+                    amount
                 )));
             }
-            (Some(tendered), Some(tendered - uncovered))
+            (Some(tendered), Some(tendered - amount))
         }
         _ => (None, Some(0)),
     };
@@ -631,47 +866,65 @@ pub async fn record_counter_payment(
         &mut tx,
         table_session_id,
         method,
-        uncovered,
+        amount,
         tendered,
         change,
     )
     .await?;
-    // The recorded amount covers the rest of the bill, so
-    // the session closes with its receipt in this same
-    // transaction.
-    table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
-    print_job_repository::insert_in_tx(
-        &mut tx,
-        locked.branch_id,
-        None,
-        Some(table_session_id),
-        "counter",
-        "receipt",
-    )
-    .await?;
+    let closes = amount == uncovered;
+    if closes {
+        // The part covers the rest of the bill, so the
+        // session closes with its receipt in this same
+        // transaction. The receipt opens the drawer when
+        // this closing part is cash.
+        table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
+        print_job_repository::insert_in_tx(
+            &mut tx,
+            locked.branch_id,
+            None,
+            Some(table_session_id),
+            "counter",
+            "receipt",
+        )
+        .await?;
+    } else if method == "cash" {
+        // DQ-4-1: the drawer opens for every cash part; an
+        // earlier part has no receipt yet, so it gets its
+        // own drawer job. A card part opens nothing.
+        print_job_repository::insert_in_tx(
+            &mut tx,
+            locked.branch_id,
+            None,
+            Some(table_session_id),
+            "counter",
+            "drawer",
+        )
+        .await?;
+    }
     tx.commit().await?;
 
     let payment = payment_repository::find(pool, payment_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(CounterOutcome {
+    Ok(Ok(CounterOutcome {
         payment: Some(payment),
-        session_closed: true,
-    })
+        session_closed: closes,
+    }))
 }
 
 /// Renders a receipt job (Session 3's dispatch arm): the
 /// session's itemised bill, tax breakdown, captured payment
-/// lines and change; the drawer kicks when cash was among
-/// the payments.
+/// lines and change; the drawer kicks when the closing
+/// payment was cash (DQ-4-1).
 pub async fn render_receipt_job(
     pool: &PgPool,
     printers: &crate::services::printer_settings::EffectivePrinters,
     job: &PrintJob,
 ) -> Result<Vec<u8>, AppError> {
-    let session_id = job
-        .table_session_id
-        .ok_or_else(|| AppError::Conflict("receipt job without a table session".to_string()))?;
+    let Some(session_id) = job.table_session_id else {
+        // DV-19: a register Pay-now takeout order's receipt.
+        return render_order_receipt_job(pool, printers, job).await;
+    };
     let bill = compute_bill(pool, session_id).await?;
     let session = table_session_repository::find_by_id(pool, session_id)
         .await?
@@ -734,15 +987,7 @@ pub async fn render_receipt_job(
         .payments
         .iter()
         .filter(|p| p.status == "captured")
-        .map(|p| {
-            let label = match p.method.as_str() {
-                "komoju" => "オンライン決済",
-                "cash" => "現金",
-                "card_external" => "カード",
-                _ => "お支払い",
-            };
-            (label.to_string(), p.amount_yen)
-        })
+        .map(|p| (payment_label(&p.method).to_string(), p.amount_yen))
         .collect();
     let change: i64 = bill
         .payments
@@ -759,41 +1004,22 @@ pub async fn render_receipt_job(
         .filter(|p| p.status == "captured")
         .filter_map(|p| p.tendered_yen)
         .sum();
+    // DQ-4-1: the receipt opens the drawer when the part
+    // that closed the bill was cash; an earlier cash part of
+    // a split already opened it with its own drawer job.
+    // For a single payment this is the old "paid in cash".
     let kick = bill
         .payments
         .iter()
-        .any(|p| p.status == "captured" && p.method == "cash");
+        .filter(|p| p.status == "captured")
+        .max_by_key(|p| p.id)
+        .is_some_and(|p| p.method == "cash");
     // The receipt's clock is the job's queue time, not
     // the render time (CR-06): a CloudPRNT re-fetch must
     // serve byte-identical paper, and a first render and
     // a printer's second fetch can be minutes apart.
     let time = crate::views::jst_text(job.created_at);
-    let shop_name =
-        crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
-    // The receipt's shop block (RP-14): the profile's
-    // address, phone and invoice registration number
-    // ride along when set. A profile read failure
-    // degrades to the bare name (the display name above
-    // already fell back the same way) — paper must not
-    // fail for a CMS read.
-    let profile = crate::repositories::cms_repository::get_profile(pool, job.branch_id)
-        .await
-        .ok();
-    let shop = crate::escpos::ReceiptShop {
-        name: shop_name,
-        address: profile
-            .as_ref()
-            .map(|p| p.address.clone())
-            .unwrap_or_default(),
-        phone: profile
-            .as_ref()
-            .map(|p| p.phone.clone())
-            .unwrap_or_default(),
-        invoice_number: profile
-            .as_ref()
-            .map(|p| p.invoice_registration_number.clone())
-            .unwrap_or_default(),
-    };
+    let shop = receipt_shop(pool, job.branch_id).await;
     // The counter station's configured format picks
     // the command set; the receipt layout is shared
     // (see escpos::TicketBuilder).
@@ -835,6 +1061,177 @@ pub async fn render_receipt_job(
             ))
         }
     }
+}
+
+/// The receipt's paper label for a payment method.
+fn payment_label(method: &str) -> &'static str {
+    match method {
+        "komoju" => "オンライン決済",
+        "cash" => "現金",
+        "card_external" => "カード",
+        _ => "お支払い",
+    }
+}
+
+/// The receipt's shop block for a branch.
+async fn receipt_shop(pool: &PgPool, branch_id: i64) -> crate::escpos::ReceiptShop {
+    let shop_name = crate::repositories::cms_repository::display_shop_name(pool, branch_id).await;
+    // The receipt's shop block (RP-14): the profile's
+    // address, phone and invoice registration number
+    // ride along when set. A profile read failure
+    // degrades to the bare name (the display name above
+    // already fell back the same way) — paper must not
+    // fail for a CMS read.
+    let profile = crate::repositories::cms_repository::get_profile(pool, branch_id)
+        .await
+        .ok();
+    crate::escpos::ReceiptShop {
+        name: shop_name,
+        address: profile
+            .as_ref()
+            .map(|p| p.address.clone())
+            .unwrap_or_default(),
+        phone: profile
+            .as_ref()
+            .map(|p| p.phone.clone())
+            .unwrap_or_default(),
+        invoice_number: profile
+            .as_ref()
+            .map(|p| p.invoice_registration_number.clone())
+            .unwrap_or_default(),
+    }
+}
+
+/// Renders the receipt of a register Pay-now takeout order
+/// (DV-19): the order's lines, its per-rate tax rows (its
+/// bill discount distributed as at placement, spec §8.3),
+/// the captured payment and change. The drawer opens
+/// through the order's own drawer job, not the receipt.
+async fn render_order_receipt_job(
+    pool: &PgPool,
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    job: &PrintJob,
+) -> Result<Vec<u8>, AppError> {
+    let order_id = job
+        .order_id
+        .ok_or_else(|| AppError::Conflict("receipt job without an owner".to_string()))?;
+    let order = order_repository::find_with_items(pool, order_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let mut lines: Vec<crate::escpos::ReceiptLine> = Vec::new();
+    let mut by_rate: BTreeMap<i32, i64> = BTreeMap::new();
+    let mut item_discounts = 0i64;
+    for line in &order.items {
+        let discount_text = if line.item.discount_yen > 0 {
+            Some(match line.item.discount_kind.as_deref() {
+                Some("percent") => format!(
+                    "\u{3000}割引({}%) −{}",
+                    line.item.discount_value.unwrap_or_default(),
+                    crate::pricing::display_price(line.item.discount_yen)
+                ),
+                _ => format!(
+                    "\u{3000}値引き −{}",
+                    crate::pricing::display_price(line.item.discount_yen)
+                ),
+            })
+        } else {
+            None
+        };
+        item_discounts += line.item.discount_yen;
+        *by_rate.entry(line.item.tax_rate).or_default() += line.item.line_total_yen;
+        lines.push(crate::escpos::ReceiptLine {
+            name: line.item.name.clone(),
+            quantity: line.item.quantity,
+            line_total_yen: line.item.line_total_yen + line.item.discount_yen,
+            tax_rate: line.item.tax_rate,
+            options: line
+                .options
+                .iter()
+                .map(|o| (o.option_name.clone(), o.value_name.clone()))
+                .collect(),
+            discount_text,
+        });
+    }
+    let groups: Vec<(i32, i64)> = by_rate.into_iter().collect();
+    let (distributed, discount_total) = distribute_bill_discount(
+        &groups,
+        order.order.bill_discount_kind.as_deref(),
+        order.order.bill_discount_value,
+    );
+    let rounding = TaxRounding::configured();
+    let tax_rows: Vec<(i32, i64, i64)> = distributed
+        .iter()
+        .map(|(rate, _, base)| (*rate, *base, tax_from_inclusive(*base, *rate, rounding)))
+        .collect();
+    let total: i64 = tax_rows.iter().map(|(_, base, _)| base).sum();
+    let payments: Vec<Payment> = payment_repository::list_for_order(pool, order_id)
+        .await?
+        .into_iter()
+        .filter(|p| p.status == "captured")
+        .collect();
+    let payment_rows: Vec<(String, i64)> = payments
+        .iter()
+        .map(|p| (payment_label(&p.method).to_string(), p.amount_yen))
+        .collect();
+    let tendered: i64 = payments.iter().filter_map(|p| p.tendered_yen).sum();
+    let change: i64 = payments.iter().filter_map(|p| p.change_yen).sum();
+    let subtotal = if discount_total > 0 || item_discounts > 0 {
+        Some(total + discount_total + item_discounts)
+    } else {
+        None
+    };
+    let bill_discount = if discount_total > 0 {
+        Some((
+            order.order.bill_discount_label.clone().unwrap_or_default(),
+            discount_total,
+        ))
+    } else {
+        None
+    };
+    let place = format!(
+        "お持ち帰り {}",
+        order.order.pickup_number.clone().unwrap_or_default()
+    );
+    // The receipt's clock is the job's queue time (CR-06).
+    let time = crate::views::jst_text(job.created_at);
+    let shop = receipt_shop(pool, job.branch_id).await;
+    let discount = bill_discount
+        .as_ref()
+        .map(|(label, yen)| (label.as_str(), *yen));
+    Ok(match printers.station(&job.target).format {
+        crate::config::PrinterFormat::StarPrnt => {
+            crate::escpos::render_receipt_ext::<crate::starprnt::StarTicket>(
+                &shop,
+                &place,
+                &time,
+                &lines,
+                &tax_rows,
+                total,
+                &payment_rows,
+                tendered,
+                change,
+                false,
+                subtotal,
+                discount,
+            )
+        }
+        crate::config::PrinterFormat::EscPos => {
+            crate::escpos::render_receipt_ext::<crate::escpos::Ticket>(
+                &shop,
+                &place,
+                &time,
+                &lines,
+                &tax_rows,
+                total,
+                &payment_rows,
+                tendered,
+                change,
+                false,
+                subtotal,
+                discount,
+            )
+        }
+    })
 }
 
 #[cfg(test)]

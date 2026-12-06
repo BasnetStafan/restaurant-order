@@ -409,6 +409,87 @@ if [ "$CAP8" = "captured" ] && [ "$REF8" = "0" ] && echo "$DECODED" | grep -q "K
   ok "RG-07 a historical online payment refuses the in-app refund with the provider message, no ledger row"
 else ng "RG-07 online-payment hard-refusal (cap=$CAP8 refunds=$REF8 loc=$DECODED)"; fi
 
+# --- Spec alignment Phase 4 (DV-19 Pay now) and Phase 3 (DV-1) ---
+# (A refused draft stays the manager's current draft, so a
+# later new_draft can return it with its lines still on.)
+new_draft() { # -> draft id (a fresh takeout draft for the manager)
+  curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+  db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1"
+}
+draft_add() { # draft item qty
+  spost $JM "/admin/counter-entry/item/$2/add" "/admin/counter-entry/item/$2?mode=takeout&draft_id=$1" \
+    --data-urlencode "mode=takeout" --data-urlencode "draft_id=$1" --data-urlencode "quantity=$3" >/dev/null
+}
+place_draft() { # draft name [extra data args...]
+  local d=$1 n=$2; shift 2
+  spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$d" \
+    --data-urlencode "mode=takeout" --data-urlencode "draft_id=$d" \
+    --data-urlencode "name=$n" --data-urlencode "phone=09012345678" "$@" >/dev/null
+}
+order_named() { db1 "SELECT id FROM orders WHERE kind = 'takeout' AND customer_name = '$1' ORDER BY id DESC LIMIT 1"; }
+jobs_of() { db1 "SELECT count(*) FROM print_jobs WHERE order_id = $1 AND kind = '$2'"; }
+
+echo "== SA-19-01: Pay now with cash ¥3,000 on ¥2,500"
+D19=$(new_draft); draft_add $D19 $RA 2; draft_add $D19 $RB 1; draft_add $D19 $RC 1
+place_draft $D19 "RG PayNow Cash $RUN" --data-urlencode "pay=now" --data-urlencode "pay_method=cash" --data-urlencode "tendered_yen=3000"
+O19=$(order_named "RG PayNow Cash $RUN")
+P19=$(db1 "SELECT method || '/' || amount_yen || '/' || tendered_yen || '/' || change_yen || '/' || status FROM payments WHERE order_id = $O19")
+curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout&placed=$O19&pickup=$(db1 "SELECT pickup_number FROM orders WHERE id = $O19")" -o /tmp/t1_rg_sa191.html
+if [ -n "$O19" ] && [ "$(db1 "SELECT total_yen || '/' || status FROM orders WHERE id = $O19")" = "2500/placed" ] \
+   && [ "$P19" = "cash/2500/3000/500/captured" ] && [ "$(jobs_of $O19 receipt)" = "1" ] && [ "$(jobs_of $O19 drawer)" = "1" ] \
+   && sed 's/,//g' /tmp/t1_rg_sa191.html | grep -q "￥500"; then
+  ok "SA-19-01 one placed order, one captured cash payment ¥2,500 (change ¥500 shown), receipt and drawer jobs queued"
+else ng "SA-19-01 Pay now cash (order $O19, payment $P19, receipt $(jobs_of ${O19:-0} receipt), drawer $(jobs_of ${O19:-0} drawer))"; fi
+
+echo "== SA-19-02: Pay now with card"
+D192=$(new_draft); draft_add $D192 $RA 1
+place_draft $D192 "RG PayNow Card $RUN" --data-urlencode "pay=now" --data-urlencode "pay_method=card_external" --data-urlencode "tendered_yen="
+O192=$(order_named "RG PayNow Card $RUN")
+P192=$(db1 "SELECT method || '/' || amount_yen || '/' || status FROM payments WHERE order_id = $O192")
+if [ "$P192" = "card_external/800/captured" ] && [ "$(jobs_of $O192 receipt)" = "1" ] && [ "$(jobs_of $O192 drawer)" = "0" ]; then
+  ok "SA-19-02 one captured card_external payment ¥800, receipt queued, no drawer kick"
+else ng "SA-19-02 Pay now card (payment $P192, receipt $(jobs_of ${O192:-0} receipt), drawer $(jobs_of ${O192:-0} drawer))"; fi
+
+echo "== SA-19-03: an item sold out in between -> no order and no payment"
+D193=$(new_draft); draft_add $D193 $RC 1
+spost $JA "/admin/items/$RC/sold-out" "/admin/items" --data-urlencode "sold_out=true" >/dev/null
+NPAY0=$(db1 "SELECT count(*) FROM payments")
+place_draft $D193 "RG PayNow SoldOut $RUN" --data-urlencode "pay=now" --data-urlencode "pay_method=cash" --data-urlencode "tendered_yen=1000"
+spost $JA "/admin/items/$RC/sold-out" "/admin/items" --data-urlencode "sold_out=false" >/dev/null
+[ -z "$(order_named "RG PayNow SoldOut $RUN")" ] && [ "$(db1 "SELECT count(*) FROM payments")" = "$NPAY0" ] \
+  && ok "SA-19-03 a sold-out item refuses Pay now: no order, no payment row" \
+  || ng "SA-19-03 sold out in between (order $(order_named "RG PayNow SoldOut $RUN"))"
+
+echo "== SA-19-03b: short cash refuses the whole placement"
+D193B=$(new_draft); draft_add $D193B $RA 1
+place_draft $D193B "RG PayNow Short $RUN" --data-urlencode "pay=now" --data-urlencode "pay_method=cash" --data-urlencode "tendered_yen=500"
+[ -z "$(order_named "RG PayNow Short $RUN")" ] && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $D193B AND item_id = $RA")" = "1" ] \
+  && ok "SA-19-03b tendered ¥500 on ¥800: no order, the slip keeps its line" \
+  || ng "SA-19-03b short cash (order $(order_named "RG PayNow Short $RUN"))"
+
+echo "== SA-19-05: Pay at pickup still places the order unpaid"
+D195=$(new_draft); draft_add $D195 $RA 1
+place_draft $D195 "RG PayLater $RUN" --data-urlencode "pay=pickup" --data-urlencode "pay_method=cash" --data-urlencode "tendered_yen=5000"
+O195=$(order_named "RG PayLater $RUN")
+[ -n "$O195" ] && [ "$(db1 "SELECT count(*) FROM payments WHERE order_id = $O195")" = "0" ] \
+   && [ "$(jobs_of $O195 receipt)" = "0" ] && [ "$(db1 "SELECT payment_method FROM orders WHERE id = $O195")" = "pickup" ] \
+  && ok "SA-19-05 Pay at pickup: order placed, no payment, no receipt (tender fields ignored)" \
+  || ng "SA-19-05 Pay at pickup (order $O195)"
+
+echo "== SA-1-06: the closing's gross, net and tax per rate equal the Day report"
+TODAY_B=$(db1 "SELECT ((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = 1), '00:00'::time)::interval)::date")
+spost $JM "/admin/register/closing/check" "/admin/register/closing" \
+  --data-urlencode "business_date=$TODAY_B" --data-urlencode "counted_total=0" >/dev/null
+CK=$(db1 "SELECT gross_sales_yen || '/' || net_sales_yen FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+CKTAX=$(db1 "SELECT string_agg((r->>'rate_percent') || ':' || (r->>'base_yen') || ':' || (r->>'tax_yen'), ',' ORDER BY (r->>'rate_percent')::int) FROM register_closings c, jsonb_array_elements(c.tax_rows) r WHERE c.id = (SELECT max(id) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'check')")
+curl -s -b $JA "$BASE/admin/reports?date=$TODAY_B" -o /tmp/t1_rg_sa16.html
+RNET=$(tr -d '\n' < /tmp/t1_rg_sa16.html | sed -E 's/.*>Net sales<\/p>[^<]*<p class="admin-stat-value">([^<]*)<.*/\1/' | tr -cd '0-9-')
+RTAX=$(tr -d '\n' < /tmp/t1_rg_sa16.html | sed -E 's/.*aria-label="Tax by rate"(.*)<\/section>.*/\1/' | sed -E 's/<\/tr>/\n/g' \
+  | sed -nE 's/.*<td>([0-9]+)%<\/td>[^<]*<td class="num">([^<]*)<\/td>[^<]*<td class="num">([^<]*)<\/td>.*/\1:\2:\3/p' | tr -d '￥,' | paste -sd, -)
+if [ -n "$CK" ] && [ "${CK#*/}" = "$RNET" ] && [ -n "$CKTAX" ] && [ "$CKTAX" = "$RTAX" ]; then
+  ok "SA-1-06 X-check net ($RNET) and tax rows ($CKTAX) equal the Day report"
+else ng "SA-1-06 closing vs Day report (check $CK tax $CKTAX; report net $RNET tax $RTAX)"; fi
+
 echo "== RG-03: day closing — X/Z on a shifted business date"
 YDAY=$(date -d 'yesterday' +%F)
 set_cutoff "23:59"

@@ -31,7 +31,7 @@ use crate::models::jst::business_date_of;
 use crate::models::ordering::PrintJob;
 use crate::models::tax::{TaxRounding, tax_from_inclusive};
 use crate::pricing::display_price;
-use crate::repositories::{audit_repository, register_repository};
+use crate::repositories::{audit_repository, register_repository, report_repository};
 use crate::validation::FieldError;
 
 /// The yen denominations the closing screen counts, in
@@ -43,7 +43,7 @@ pub const DENOMINATIONS: [i64; 10] = [10000, 5000, 2000, 1000, 500, 100, 50, 10,
 /// (sections 2.4, 5.3): the refund side's base and tax are
 /// computed on the refund amounts grouped by rate, then
 /// subtracted.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RateSales {
     /// Rate in whole percent.
     pub rate_percent: i32,
@@ -84,9 +84,15 @@ pub struct DailySummary {
     /// Orders-based gross: post-discount order totals,
     /// cancelled and voided orders excluded.
     pub gross_sales_yen: i64,
-    /// Refunds of the date, all methods.
+    /// Returns of the date, all methods (DV-22: voids are
+    /// not here; their orders already left gross).
     pub refunds_yen: i64,
-    /// Gross minus refunds.
+    /// Void refunds of the date, all methods, for
+    /// information only (never subtracted from net).
+    pub voids_yen: i64,
+    /// Void refund rows of the date.
+    pub void_count: i64,
+    /// Gross minus returns.
     pub net_sales_yen: i64,
     /// The section 5.3 expected drawer amount.
     pub expected_yen: i64,
@@ -140,8 +146,9 @@ async fn audit(pool: &PgPool, staff_id: i64, action: &str, target_id: Option<i64
     }
 }
 
-/// Apportions one order's bill discount across its rate
-/// groups, largest remainder first (section 3.4's rule for
+/// LEGACY (pre-DV-1 closings only). Apportions one order's
+/// bill discount across its rate groups, largest remainder
+/// first (section 3.4's rule for
 /// a fixed-yen discount off the total; a percent discount
 /// was already resolved to this same yen figure at entry).
 /// Returns (rate, discount share) pairs.
@@ -185,30 +192,44 @@ fn apportion_bill_discount(groups: &[(i32, i64)], discount: i64) -> Vec<(i32, i6
         .collect()
 }
 
-/// Computes every figure of one business date. The single
-/// implementation of the section 5.3 formula.
-pub async fn daily_summary(
+/// Combines per-rate sales (Σ base, Σ tax) with the date's
+/// refunds per rate into the closing's tax rows.
+fn rate_rows(
+    sales: &BTreeMap<i32, (i64, i64)>,
+    refunds: &BTreeMap<i32, i64>,
+    rounding: TaxRounding,
+) -> Vec<RateSales> {
+    let mut rates: Vec<i32> = sales.keys().chain(refunds.keys()).copied().collect();
+    rates.sort_unstable();
+    rates.dedup();
+    rates
+        .into_iter()
+        .map(|rate| {
+            let (base, tax) = sales.get(&rate).copied().unwrap_or((0, 0));
+            let refund_base = refunds.get(&rate).copied().unwrap_or(0);
+            let refund_tax = tax_from_inclusive(refund_base, rate, rounding);
+            RateSales {
+                rate_percent: rate,
+                base_yen: base - refund_base,
+                tax_yen: tax - refund_tax,
+                refund_base_yen: refund_base,
+                refund_tax_yen: refund_tax,
+            }
+        })
+        .collect()
+}
+
+/// LEGACY: the per-rate tax rows exactly as closings
+/// recorded before DV-1 computed them (each order's own
+/// bill discount apportioned across its rate groups, tax
+/// extracted once per day and rate). Used only to reprint
+/// such a closing, whose row carries no stored tax rows, so
+/// a Z-closed date prints as it was closed (WQ-3, SA-1-10).
+async fn legacy_tax_rows(
     pool: &PgPool,
     branch_id: i64,
     date: NaiveDate,
-) -> Result<DailySummary, AppError> {
-    let float = register_repository::latest_float(pool, branch_id, date).await?;
-    let cash_sales = register_repository::captured_sales(pool, branch_id, date, "cash").await?;
-    let card_sales =
-        register_repository::captured_sales(pool, branch_id, date, "card_external").await?;
-    let komoju_sales = register_repository::captured_sales(pool, branch_id, date, "komoju").await?;
-    let cash_in = register_repository::sum_movements(pool, branch_id, date, "in").await?;
-    let cash_out = register_repository::sum_movements(pool, branch_id, date, "out").await?;
-    let cash_refunds =
-        register_repository::refunds_total(pool, branch_id, date, Some("cash")).await?;
-    let refunds = register_repository::refunds_total(pool, branch_id, date, None).await?;
-    let (gross, order_count, dine_in_count, takeout_count, counter_count) =
-        register_repository::order_figures(pool, branch_id, date).await?;
-
-    // Per-rate post-discount bases: line subtotals are
-    // already net of item discounts; each order's bill
-    // discount is apportioned across its own rate groups
-    // (section 3.4) before the day's groups are summed.
+) -> Result<Vec<RateSales>, AppError> {
     let rounding = TaxRounding::configured();
     let mut bases: BTreeMap<i32, i64> = BTreeMap::new();
     let mut per_order: BTreeMap<i64, (i64, Vec<(i32, i64)>)> = BTreeMap::new();
@@ -231,38 +252,72 @@ pub async fn daily_summary(
             *bases.entry(rate).or_default() += subtotal - share;
         }
     }
-    // Refunds net per rate (section 2.4): the refund tax
-    // rows are computed on the refund amounts grouped by
-    // rate, then subtracted from the sales side.
-    let refund_groups: BTreeMap<i32, i64> =
+    // Pre-DV-1, tax was extracted once from each rate's day
+    // base; the pair map below reproduces that.
+    let sales: BTreeMap<i32, (i64, i64)> = bases
+        .into_iter()
+        .map(|(rate, base)| (rate, (base, tax_from_inclusive(base, rate, rounding))))
+        .collect();
+    let refunds: BTreeMap<i32, i64> =
         register_repository::refund_rate_groups(pool, branch_id, date)
             .await?
             .into_iter()
             .collect();
-    let mut rates: Vec<i32> = bases.keys().copied().collect();
-    for rate in refund_groups.keys() {
-        if !rates.contains(rate) {
-            rates.push(*rate);
-        }
-    }
-    rates.sort_unstable();
-    let tax_rows = rates
-        .into_iter()
-        .map(|rate| {
-            let base = bases.get(&rate).copied().unwrap_or(0);
-            let refund_base = refund_groups.get(&rate).copied().unwrap_or(0);
-            let tax = tax_from_inclusive(base, rate, rounding);
-            let refund_tax = tax_from_inclusive(refund_base, rate, rounding);
-            RateSales {
-                rate_percent: rate,
-                base_yen: base - refund_base,
-                tax_yen: tax - refund_tax,
-                refund_base_yen: refund_base,
-                refund_tax_yen: refund_tax,
-            }
-        })
-        .collect();
+    Ok(rate_rows(&sales, &refunds, rounding))
+}
 
+/// The tax rows a closing certified: its stored rows, or,
+/// for a closing recorded before they were stored, the
+/// calculation it was closed under.
+pub async fn closing_tax_rows(
+    pool: &PgPool,
+    closing: &register_repository::RegisterClosing,
+) -> Result<Vec<RateSales>, AppError> {
+    if let Some(rows) = &closing.tax_rows
+        && let Ok(rows) = serde_json::from_value::<Vec<RateSales>>(rows.clone())
+    {
+        return Ok(rows);
+    }
+    legacy_tax_rows(pool, closing.branch_id, closing.business_date).await
+}
+
+/// Computes every figure of one business date. The single
+/// implementation of the section 5.3 formula.
+pub async fn daily_summary(
+    pool: &PgPool,
+    branch_id: i64,
+    date: NaiveDate,
+) -> Result<DailySummary, AppError> {
+    let float = register_repository::latest_float(pool, branch_id, date).await?;
+    let cash_sales = register_repository::captured_sales(pool, branch_id, date, "cash").await?;
+    let card_sales =
+        register_repository::captured_sales(pool, branch_id, date, "card_external").await?;
+    let komoju_sales = register_repository::captured_sales(pool, branch_id, date, "komoju").await?;
+    let cash_in = register_repository::sum_movements(pool, branch_id, date, "in").await?;
+    let cash_out = register_repository::sum_movements(pool, branch_id, date, "out").await?;
+    let cash_refunds =
+        register_repository::refunds_total(pool, branch_id, date, Some("cash"), None).await?;
+    // DV-22 (owner decision 2026-12-06): a void is a
+    // cancellation. Its orders already leave gross, so only
+    // returns come off net sales; the drawer term above still
+    // counts every cash refund, void or return.
+    let refunds =
+        register_repository::refunds_total(pool, branch_id, date, None, Some("return")).await?;
+    let void_totals = report_repository::day_refund_totals(pool, branch_id, date).await?;
+    let (_, order_count, dine_in_count, takeout_count, counter_count) =
+        register_repository::order_figures(pool, branch_id, date).await?;
+
+    // DV-1 (workbook §6.3): the day's bills per rate, each
+    // base net of its saved discount shares, each bill's tax
+    // extracted on its own and summed (the receipts' tax).
+    // Refunds net per rate (section 2.4): their tax rows are
+    // computed on the refund amounts grouped by rate.
+    let rounding = TaxRounding::configured();
+    let bills = report_repository::bill_rate_bases(pool, branch_id, date).await?;
+    let gross: i64 = bills.iter().map(|(_, _, base)| base).sum();
+    let sales_by_rate = report_repository::sum_bill_taxes(&bills, rounding);
+    let refund_groups = report_repository::refund_rate_amounts(pool, branch_id, date).await?;
+    let tax_rows = rate_rows(&sales_by_rate, &refund_groups, rounding);
     let float_yen = float.unwrap_or(0);
     Ok(DailySummary {
         business_date: date,
@@ -276,6 +331,8 @@ pub async fn daily_summary(
         cash_refunds_yen: cash_refunds,
         gross_sales_yen: gross,
         refunds_yen: refunds,
+        voids_yen: void_totals.voids_yen,
+        void_count: void_totals.void_count,
         net_sales_yen: gross - refunds,
         expected_yen: float_yen + cash_sales + cash_in - cash_out - cash_refunds,
         tax_rows,
@@ -501,6 +558,7 @@ async fn record_closing(
         open_sessions: i32::try_from(open_sessions).unwrap_or(i32::MAX),
         note,
         staff_id,
+        tax_rows: serde_json::to_value(&summary.tax_rows).unwrap_or(serde_json::Value::Null),
     };
     let id = register_repository::insert_closing(pool, &values).await?;
     audit(
@@ -668,7 +726,8 @@ fn report_row(label: &str, amount_yen: i64) -> String {
 fn render_report<T: crate::escpos::TicketBuilder>(
     shop_name: &str,
     closing: &register_repository::RegisterClosing,
-    summary: &DailySummary,
+    tax_rows: &[RateSales],
+    voids_yen: Option<i64>,
     staff_name: &str,
     time_text: &str,
 ) -> Vec<u8> {
@@ -712,12 +771,17 @@ fn render_report<T: crate::escpos::TicketBuilder>(
         .bold(true)
         .line(&report_row("純売上", closing.net_sales_yen))
         .bold(false);
+    // DV-22: voids print for reference; net sales do not
+    // subtract them (their orders already left sales).
+    if let Some(voids) = voids_yen {
+        ticket.line(&report_row("取消(参考)", voids));
+    }
     ticket.line(&report_row("カード売上", closing.card_sales_yen));
     if closing.komoju_sales_yen != 0 {
         ticket.line(&report_row("オンライン決済売上", closing.komoju_sales_yen));
     }
     ticket.rule();
-    for row in &summary.tax_rows {
+    for row in tax_rows {
         ticket.line(&report_row(
             &format!("{}%対象", row.rate_percent),
             row.base_yen,
@@ -765,7 +829,16 @@ pub async fn render_report_job(
     let closing = register_repository::find_closing(pool, closing_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let summary = daily_summary(pool, closing.branch_id, closing.business_date).await?;
+    let tax_rows = closing_tax_rows(pool, &closing).await?;
+    // DV-22: the void line prints when the date has voids and
+    // the closing was recorded under the returns-only rule (a
+    // closing from before it froze refunds with voids inside).
+    let refund_totals =
+        report_repository::day_refund_totals(pool, closing.branch_id, closing.business_date)
+            .await?;
+    let voids_yen = (refund_totals.voids_yen > 0
+        && closing.refunds_yen == refund_totals.refunds_yen)
+        .then_some(refund_totals.voids_yen);
     let staff_name = register_repository::staff_display_name(pool, closing.staff_id)
         .await?
         .unwrap_or_default();
@@ -778,16 +851,85 @@ pub async fn render_report_job(
         crate::config::PrinterFormat::StarPrnt => Ok(render_report::<crate::starprnt::StarTicket>(
             &shop_name,
             &closing,
-            &summary,
+            &tax_rows,
+            voids_yen,
             &staff_name,
             &time,
         )),
         crate::config::PrinterFormat::EscPos => Ok(render_report::<crate::escpos::Ticket>(
             &shop_name,
             &closing,
-            &summary,
+            &tax_rows,
+            voids_yen,
             &staff_name,
             &time,
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn closing() -> register_repository::RegisterClosing {
+        register_repository::RegisterClosing {
+            id: 1,
+            business_date: NaiveDate::from_ymd_opt(2026, 12, 6).unwrap(),
+            branch_id: 1,
+            kind: "close".to_string(),
+            float_yen: 20_000,
+            cash_sales_yen: 4_090,
+            cash_in_yen: 1_000,
+            cash_out_yen: 300,
+            cash_refunds_yen: 1_090,
+            card_sales_yen: 2_021,
+            komoju_sales_yen: 0,
+            gross_sales_yen: 5_421,
+            refunds_yen: 400,
+            net_sales_yen: 5_021,
+            expected_yen: 23_700,
+            counted_yen: 23_700,
+            difference_yen: 0,
+            denominations: None,
+            open_sessions: 0,
+            note: None,
+            staff_id: 1,
+            tax_rows: None,
+            staff_name: None,
+            created_at: chrono::Utc::now(),
+        }
+    }
+
+    fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack.windows(needle.len()).any(|w| w == needle)
+    }
+
+    /// DV-22: the void line prints for reference when given,
+    /// and is absent otherwise; net sales print as frozen.
+    #[test]
+    fn closing_slip_void_line() {
+        let label = crate::escpos::encode_ticket_text("取消(参考)");
+        let with = render_report::<crate::escpos::Ticket>(
+            "Shop",
+            &closing(),
+            &[],
+            Some(690),
+            "Staff",
+            "2026/12/06 22:00",
+        );
+        let without = render_report::<crate::escpos::Ticket>(
+            "Shop",
+            &closing(),
+            &[],
+            None,
+            "Staff",
+            "2026/12/06 22:00",
+        );
+        assert!(contains(&with, &label));
+        assert!(!contains(&without, &label));
+        assert!(contains(
+            &with,
+            &crate::escpos::encode_ticket_text(&display_price(690))
+        ));
     }
 }

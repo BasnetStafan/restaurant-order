@@ -995,6 +995,14 @@ Mapping (gap -> change -> expected result):
   no new signal was invented, so nothing changed here.
 - A8 Seats/capacity on tables: NOT built — the tables data has no
   capacity field. Owner decision.
+  **Update 2026-12-06: BUILT** (owner brief, Part B). Migration 47
+  adds a nullable `dining_tables.seats` (1–99, blank = not set). The
+  admin create form and each row's edit form take it (rename without
+  the field keeps the seats; blank clears; 0, 100, `abc` and negatives
+  are refused with a catalogue message). The tables list has a Seats
+  column, and the billing floor tile reads "Table-3 · 4 seats" /
+  "Table-3 · 4席". Suite PB-01 (dine_in); browser proof at
+  768/390/1440 in EN and JA (WORKBOOK_SPEC_ALIGNMENT §12.1).
 
 Reference-side defects noted during the study (not imported):
 pagination/footer mismatches, a fully-paid bill listed as

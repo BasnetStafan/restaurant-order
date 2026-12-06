@@ -426,10 +426,39 @@ pub async fn place_takeout_order(
         customer_phone,
         entered_by_staff_id,
         None,
+        None,
     )
     .await?;
     Ok((order_id, pickup))
 }
+
+/// A register "Pay now" tender (DV-19): the takeout order
+/// is paid in full at the counter inside its own placement
+/// transaction.
+#[derive(Debug, Clone)]
+pub struct CounterTender {
+    /// cash / card_external.
+    pub method: String,
+    /// Cash handed over (cash only).
+    pub tendered_yen: Option<i64>,
+    /// An amount the form posted, if any. The server's own
+    /// total is always the amount; a different posted amount
+    /// refuses the whole placement (SA-19-07).
+    pub claimed_amount_yen: Option<i64>,
+}
+
+/// Pay-now refusal: cash without the tendered amount.
+pub const PAY_NOW_TENDERED_MISSING: &str = "pay-now:tendered-missing";
+/// Pay-now refusal: a posted amount that is not the total.
+pub const PAY_NOW_MISMATCH: &str = "pay-now:mismatch";
+/// Pay-now refusal prefix: cash short; followed by
+/// "{tendered}:{total}".
+pub const PAY_NOW_SHORT_PREFIX: &str = "pay-now:short:";
+/// Pay-now refusal: an unknown tender method.
+pub const PAY_NOW_METHOD: &str = "pay-now:method";
+/// Pay-now refusal: the business day is already Z-closed,
+/// so no payment may land on it (WQ-3).
+pub const PAY_NOW_DAY_CLOSED: &str = "pay-now:day-closed";
 
 /// The takeout placement behind [`place_takeout_order`],
 /// owner-based (design section 1.2): the customer flow
@@ -442,6 +471,12 @@ pub async fn place_takeout_order(
 /// net lines minus the resolved discount. Returns the
 /// order ID, the pickup number and the resolved bill
 /// discount in yen.
+///
+/// With a `tender` (DV-19 Pay now) the same transaction also
+/// records the captured payment for the server's total and
+/// queues the receipt, plus a drawer job for cash. Any
+/// refusal (sold out, stock, short cash, a mismatched
+/// amount) rolls back with no order and no payment.
 pub async fn place_takeout_order_for_owner(
     pool: &PgPool,
     owner: &CartOwner,
@@ -449,6 +484,7 @@ pub async fn place_takeout_order_for_owner(
     customer_phone: &str,
     entered_by_staff_id: Option<i64>,
     bill_discount: Option<&crate::services::billing_service::BillDiscountInput>,
+    tender: Option<&CounterTender>,
 ) -> Result<(i64, String, i64), AppError> {
     // The order's branch (W1): a draft's branch for the
     // register, the default branch for a phone cart.
@@ -535,11 +571,16 @@ pub async fn place_takeout_order_for_owner(
     // the net rate groups; the stored order total is the
     // discounted figure every later sum reads.
     let groups: Vec<(i32, i64)> = by_rate.into_iter().collect();
-    let (_, resolved_discount) = crate::services::billing_service::distribute_bill_discount(
-        &groups,
-        bill_discount.map(|d| d.kind.as_str()),
-        bill_discount.map(|d| d.value),
-    );
+    let (distributed, resolved_discount) =
+        crate::services::billing_service::distribute_bill_discount(
+            &groups,
+            bill_discount.map(|d| d.kind.as_str()),
+            bill_discount.map(|d| d.value),
+        );
+    let discount_by_rate: Vec<(i32, i64)> = distributed
+        .iter()
+        .map(|(rate, discount, _)| (*rate, *discount))
+        .collect();
     let order_discount = bill_discount.map(|d| order_repository::OrderBillDiscount {
         kind: d.kind.clone(),
         value: d.value,
@@ -553,7 +594,7 @@ pub async fn place_takeout_order_for_owner(
     });
     let total = total - resolved_discount;
 
-    let sequence = order_repository::max_todays_takeout_sequence(&mut tx, branch_id).await? + 1;
+    let sequence = order_repository::next_pickup_sequence(&mut tx, branch_id).await?;
     let pickup_number = format!("T-{sequence:03}");
     let order_id = order_repository::insert_order_with_discount(
         &mut tx,
@@ -575,6 +616,10 @@ pub async fn place_takeout_order_for_owner(
     for item in &new_items {
         order_repository::insert_order_item(&mut tx, order_id, item).await?;
     }
+    // DV-1: a takeout order is its own bill, so each rate's
+    // resolved discount is saved as its share.
+    crate::services::discount_shares::write_for_order_in_tx(&mut tx, order_id, &discount_by_rate)
+        .await?;
     decrement_stock_lines(
         &mut tx,
         branch_id,
@@ -593,6 +638,80 @@ pub async fn place_takeout_order_for_owner(
             "kitchen",
         )
         .await?;
+    }
+    if let Some(tender) = tender {
+        // DV-19: the amount is the server's total, never a
+        // form value; a zero total has nothing to collect and
+        // stays an ordinary pay-at-pickup order (M8).
+        if tender
+            .claimed_amount_yen
+            .is_some_and(|claimed| claimed != total)
+        {
+            return Err(AppError::Conflict(PAY_NOW_MISMATCH.to_string()));
+        }
+        if total > 0 {
+            // A payment taken now belongs to today's business
+            // date; once that date is Z-closed its certified
+            // figures must not move (WQ-3), so Pay now is
+            // refused like a refund on a closed day.
+            let business_date =
+                crate::services::register_service::current_business_date(pool, branch_id)
+                    .await?
+                    .0;
+            if crate::repositories::refund_repository::date_is_closed_in_tx(
+                &mut tx,
+                branch_id,
+                business_date,
+            )
+            .await?
+            {
+                return Err(AppError::Conflict(PAY_NOW_DAY_CLOSED.to_string()));
+            }
+            let (tendered, change) = match tender.method.as_str() {
+                "cash" => {
+                    let Some(tendered) = tender.tendered_yen else {
+                        return Err(AppError::Conflict(PAY_NOW_TENDERED_MISSING.to_string()));
+                    };
+                    if tendered < total {
+                        return Err(AppError::Conflict(format!(
+                            "{PAY_NOW_SHORT_PREFIX}{tendered}:{total}"
+                        )));
+                    }
+                    (Some(tendered), Some(tendered - total))
+                }
+                "card_external" => (None, Some(0)),
+                _ => return Err(AppError::Conflict(PAY_NOW_METHOD.to_string())),
+            };
+            crate::repositories::payment_repository::insert_captured_counter_for_order(
+                &mut tx,
+                order_id,
+                &tender.method,
+                total,
+                tendered,
+                change,
+            )
+            .await?;
+            print_job_repository::insert_in_tx(
+                &mut tx,
+                branch_id,
+                Some(order_id),
+                None,
+                "counter",
+                "receipt",
+            )
+            .await?;
+            if tender.method == "cash" {
+                print_job_repository::insert_in_tx(
+                    &mut tx,
+                    branch_id,
+                    Some(order_id),
+                    None,
+                    "counter",
+                    "drawer",
+                )
+                .await?;
+            }
+        }
     }
     cart_repository::clear_owner_in_tx(&mut tx, owner).await?;
     if let CartOwner::Draft(draft_id) = owner {

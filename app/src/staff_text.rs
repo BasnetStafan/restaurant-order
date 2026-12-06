@@ -68,6 +68,16 @@ fn pick(en: &'static str, ja: &'static str, locale: Locale) -> &'static str {
     }
 }
 
+/// "N seats" in the staff language (Part B); None when the
+/// table's seats are not recorded.
+pub fn seats_text(text: &StaffText, seats: Option<i32>) -> Option<String> {
+    match seats {
+        Some(1) => Some(text.table_seats_one.to_string()),
+        Some(n) if n > 1 => Some(text.table_seats_count.replace("{}", &n.to_string())),
+        _ => None,
+    }
+}
+
 /// The resolved staff strings for one render.
 #[derive(Debug, Clone)]
 pub struct StaffText {
@@ -691,6 +701,93 @@ pub struct StaffText {
     pub billing_state_closed: &'static str,
     /// Bill detail: session state label (voided).
     pub billing_state_voided: &'static str,
+    /// Board cancel of a served order: refusal heading (DV-3).
+    pub comp_cancel_refused_heading: &'static str,
+    /// Board cancel of a served order: refusal message (DV-3).
+    pub comp_cancel_refused: &'static str,
+    /// Bill detail: the comp panel's heading (DV-3).
+    pub comp_heading: &'static str,
+    /// Bill detail: what a comp does (DV-3).
+    pub comp_note: &'static str,
+    /// Bill detail: the comp panel's order picker label.
+    pub comp_order_label: &'static str,
+    /// Bill detail / service view: the comp reason label.
+    pub comp_reason_label: &'static str,
+    /// Bill detail / service view: the comp submit button.
+    pub comp_button: &'static str,
+    /// Bill detail / service view: the comp confirmation prompt.
+    pub comp_confirm: &'static str,
+    /// Comp confirmation; {} is the order number.
+    pub comp_done: &'static str,
+    /// Comp refused: no reason.
+    pub comp_refused_no_reason: &'static str,
+    /// Comp refused: the order is not served or ready.
+    pub comp_refused_status: &'static str,
+    /// Comp refused: the bill has a payment.
+    pub comp_refused_payment: &'static str,
+    /// Comp refused: the bill is closed or voided.
+    pub comp_refused_closed: &'static str,
+    /// Comp refused: the order changed meanwhile.
+    pub comp_refused_moved: &'static str,
+    pub bill_unlock_has_payment: &'static str,
+    /// Comp refused: register_admin missing.
+    pub comp_refused_permission: &'static str,
+    /// Counter payment: the part amount field (DV-20).
+    pub pay_amount_label: &'static str,
+    /// Counter payment: how the amount splits a bill (DV-20).
+    pub pay_amount_hint: &'static str,
+    /// Counter payment: the method select label.
+    pub pay_method_label: &'static str,
+    /// Counter payment: cash.
+    pub pay_method_cash: &'static str,
+    /// Counter payment: external card terminal.
+    pub pay_method_card: &'static str,
+    /// Counter payment: the cash tendered field.
+    pub pay_tendered_label: &'static str,
+    /// Counter payment: the submit button.
+    pub pay_record_button: &'static str,
+    /// Counter payment refused: amount out of range; {} is the balance due.
+    pub pay_amount_invalid: &'static str,
+    /// Counter payment: a part recorded; {} amount, {} still due.
+    pub pay_part_recorded: &'static str,
+    /// Register takeout slip: the payment choice heading (DV-19).
+    pub pos_pay_heading: &'static str,
+    /// Register takeout slip: pay when the order is picked up.
+    pub pos_pay_at_pickup: &'static str,
+    /// Register takeout slip: pay now, before placing.
+    pub pos_pay_now: &'static str,
+    /// Register takeout slip: record the payment and place.
+    pub pos_pay_place_button: &'static str,
+    /// Pay now refused: cash without the tendered amount.
+    pub pos_pay_tendered_missing: &'static str,
+    /// Pay now refused: {} tendered, {} total.
+    pub pos_pay_short: &'static str,
+    /// Pay now refused: a posted amount that is not the server's total.
+    pub pos_pay_mismatch: &'static str,
+    /// Pay now refused: today's register is already closed.
+    pub pos_pay_day_closed: &'static str,
+    /// Reports / closing: the voids line (DV-22).
+    pub report_voids_label: &'static str,
+    /// Reports: the count of void refunds recorded.
+    pub report_voids_count_label: &'static str,
+    /// Reports / closing: voids are shown, not subtracted.
+    pub report_voids_note: &'static str,
+    /// Pay now confirmation; {} total, {} change.
+    pub pos_paid_notice: &'static str,
+    /// Service view / board: the order is already paid (DV-19).
+    pub order_paid_badge: &'static str,
+    /// Tables: the seats field / column (Part B).
+    pub table_seats_label: &'static str,
+    /// Tables: what the seats field means.
+    pub table_seats_hint: &'static str,
+    /// Tables / floor tile: {} is the number of seats (2 or more).
+    pub table_seats_count: &'static str,
+    /// Tables / floor tile: exactly one seat.
+    pub table_seats_one: &'static str,
+    /// Tables: the seats value is not 1–99 or blank.
+    pub table_seats_error: &'static str,
+    /// Tables: save a row's label and seats.
+    pub table_save: &'static str,
     /// Bill detail / payment forms: the exact-payment
     /// confirmation (tendered equals the amount due, so
     /// no change is handed back).
@@ -1311,6 +1408,113 @@ pub fn texts(locale: Locale) -> StaffText {
         billing_state_voided: p("Voided", "\u{53d6}\u{6d88}\u{6e08}\u{307f}"),
         billing_no_change: p("No change", "お釣りなし"),
         billing_change: p("Change to return", "お釣り"),
+        table_seats_label: p("Seats", "席数"),
+        table_seats_hint: p(
+            "Optional. How many guests the table seats (1–99).",
+            "任意。このテーブルの席数（1〜99）。",
+        ),
+        table_seats_count: p("{} seats", "{}席"),
+        table_seats_one: p("1 seat", "1席"),
+        table_seats_error: p(
+            "Seats must be a whole number from 1 to 99, or blank.",
+            "席数は1〜99の整数で入力するか、空欄にしてください。",
+        ),
+        table_save: p("Save", "保存"),
+        comp_cancel_refused_heading: p("Use Remove from bill", "「会計から除外」を使ってください"),
+        comp_cancel_refused: p(
+            "This order has been served, so it can no longer be cancelled from the board. A register admin removes it from the bill, with a reason.",
+            "この注文は提供済みのため、注文ボードからは取消できません。レジ管理者が理由を添えて会計から除外します。",
+        ),
+        comp_heading: p("Remove from bill", "会計から除外"),
+        comp_note: p(
+            "For a served order the guest will not pay for. The order is cancelled with your reason and its stock is not returned. Not possible once a payment is recorded: use a refund.",
+            "提供済みで、お客様にご負担いただかない注文に使います。理由とともに注文を取消し、在庫は戻りません。支払いの記録後はできません（返金を使ってください）。",
+        ),
+        comp_order_label: p("Order", "注文"),
+        comp_reason_label: p("Reason", "理由"),
+        comp_button: p("Remove from bill", "会計から除外する"),
+        comp_confirm: p(
+            "Remove this order from the bill?",
+            "この注文を会計から除外しますか？",
+        ),
+        comp_done: p(
+            "Order #{} was removed from the bill.",
+            "注文 #{} を会計から除外しました。",
+        ),
+        comp_refused_no_reason: p(
+            "Enter a reason to remove an order from the bill.",
+            "会計から除外する理由を入力してください。",
+        ),
+        comp_refused_status: p(
+            "Only a served or ready order can be removed from the bill.",
+            "会計から除外できるのは、提供済みまたは受け渡し待ちの注文だけです。",
+        ),
+        comp_refused_payment: p(
+            "This bill already has a payment. Use a refund instead.",
+            "この会計には支払いが記録されています。返金を使ってください。",
+        ),
+        comp_refused_closed: p(
+            "This bill is closed. Use a refund or a void instead.",
+            "この会計は締められています。返金または取消を使ってください。",
+        ),
+        comp_refused_moved: p(
+            "This order has already changed. Reload the page.",
+            "この注文はすでに変更されています。ページを再読み込みしてください。",
+        ),
+        bill_unlock_has_payment: p(
+            "A payment is already recorded on this bill, so it cannot be unlocked. Take the rest of the payment, or use a refund.",
+            "この会計には支払いが記録済みのため、ロック解除できません。残りをお支払いいただくか、返金をご利用ください。",
+        ),
+        comp_refused_permission: p(
+            "Removing an order from the bill needs the register admin permission.",
+            "会計からの除外にはレジ管理の権限が必要です。",
+        ),
+        pay_amount_label: p("Amount (yen)", "金額（円）"),
+        pay_amount_hint: p(
+            "Starts at the balance due. Enter less to take part of the bill now (split payment).",
+            "初期値は残額です。少なく入力すると、その金額だけを先に受け取ります（分割払い）。",
+        ),
+        pay_method_label: p("Method", "支払方法"),
+        pay_method_cash: p("Cash", "現金"),
+        pay_method_card: p("Card (external terminal)", "カード（外部端末）"),
+        pay_tendered_label: p("Tendered (cash only, yen)", "お預かり（現金のみ・円）"),
+        pay_record_button: p("Record payment", "支払いを記録"),
+        pay_amount_invalid: p(
+            "Enter an amount from ¥1 up to the balance due ({}).",
+            "1円から残額（{}）までの金額を入力してください。",
+        ),
+        pay_part_recorded: p(
+            "{} recorded. {} still due.",
+            "{}を記録しました。残り{}です。",
+        ),
+        pos_pay_heading: p("Payment", "お支払い"),
+        pos_pay_at_pickup: p("Pay at pickup", "受け渡し時に支払い"),
+        pos_pay_now: p("Pay now", "今すぐ支払い"),
+        pos_pay_place_button: p("Record payment & place", "支払いを記録して注文"),
+        pos_pay_tendered_missing: p(
+            "Enter the cash tendered.",
+            "お預かり金額を入力してください。",
+        ),
+        pos_pay_short: p(
+            "The cash tendered ({}) is less than the total ({}).",
+            "お預かり（{}）が合計（{}）に足りません。",
+        ),
+        pos_pay_mismatch: p(
+            "The amount does not match this order's total. Nothing was recorded.",
+            "金額が注文の合計と一致しません。何も記録していません。",
+        ),
+        pos_pay_day_closed: p(
+            "Today's register is already closed, so a payment cannot be taken now. Nothing was recorded; choose Pay at pickup.",
+            "本日のレジは締め済みのため、今は会計できません。何も記録していません。「受け取り時に支払い」を選んでください。",
+        ),
+        report_voids_label: p("Voids", "取消"),
+        report_voids_count_label: p("Voids recorded", "取消件数"),
+        report_voids_note: p(
+            "Voided bills are shown for reference only. Their orders are already out of sales, so voids are not subtracted from net sales.",
+            "取消した会計は参考として表示しています。注文はすでに売上から除かれているため、純売上からは差し引きません。",
+        ),
+        pos_paid_notice: p("Paid {} · change {}", "支払済 {}・お釣り {}"),
+        order_paid_badge: p("Paid", "支払済"),
         board_tab_all: p("All", "すべて"),
         board_tab_inflight: p("In flight", "進行中"),
         board_tab_print: p("Printing problems", "印刷の問題"),
@@ -1524,6 +1728,50 @@ mod tests {
             ja.items_stat_active,
             ja.billing_no_change,
             ja.billing_change,
+            ja.table_seats_label,
+            ja.table_seats_hint,
+            ja.table_seats_count,
+            ja.table_seats_one,
+            ja.table_seats_error,
+            ja.table_save,
+            ja.comp_cancel_refused_heading,
+            ja.comp_cancel_refused,
+            ja.comp_heading,
+            ja.comp_note,
+            ja.comp_order_label,
+            ja.comp_reason_label,
+            ja.comp_button,
+            ja.comp_confirm,
+            ja.comp_done,
+            ja.comp_refused_no_reason,
+            ja.comp_refused_status,
+            ja.comp_refused_payment,
+            ja.comp_refused_closed,
+            ja.comp_refused_moved,
+            ja.bill_unlock_has_payment,
+            ja.comp_refused_permission,
+            ja.pay_amount_label,
+            ja.pay_amount_hint,
+            ja.pay_method_label,
+            ja.pay_method_cash,
+            ja.pay_method_card,
+            ja.pay_tendered_label,
+            ja.pay_record_button,
+            ja.pay_amount_invalid,
+            ja.pay_part_recorded,
+            ja.pos_pay_heading,
+            ja.pos_pay_at_pickup,
+            ja.pos_pay_now,
+            ja.pos_pay_place_button,
+            ja.pos_pay_tendered_missing,
+            ja.pos_pay_short,
+            ja.pos_pay_mismatch,
+            ja.pos_pay_day_closed,
+            ja.report_voids_label,
+            ja.report_voids_count_label,
+            ja.report_voids_note,
+            ja.pos_paid_notice,
+            ja.order_paid_badge,
             ja.board_tab_all,
             ja.board_tab_inflight,
             ja.board_tab_print,

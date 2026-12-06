@@ -2458,6 +2458,34 @@ th:has(> .sr-only) {
     border-top: 1px solid var(--pos-line);
     padding-top: 12px;
 }
+/* DV-19: the takeout slip's payment choice. Pay at pickup
+   is the default; Pay now reveals the tender fields. */
+.pos-pay-choice {
+    margin: 12px 0 0;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--pos-line);
+    border-radius: 10px;
+    display: grid;
+    gap: 8px;
+}
+.pos-pay-choice legend {
+    padding: 0 4px;
+    font-weight: 700;
+}
+.pos-pay-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-weight: 600;
+}
+.pos-pay-now-fields {
+    display: grid;
+    gap: 8px;
+}
+.pos-pay-now-fields[hidden] {
+    display: none;
+}
 .pos-menu {
     min-width: 0;
     background: var(--surface);
@@ -5099,4 +5127,13 @@ summary.board-ghost::-webkit-details-marker { display: none; }
     background: transparent;
     color: var(--muted-strong);
     font-weight: 600;
+}
+
+/* Part B: the table row's seats input stays narrow. */
+.table-seats-input {
+    width: 5.5em;
+}
+.billing-tile-seats {
+    font-weight: 500;
+    opacity: 0.8;
 }

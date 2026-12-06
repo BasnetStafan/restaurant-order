@@ -281,6 +281,10 @@ DELETE FROM order_items
 WHERE order_id IN (SELECT id FROM doomed_orders)
    OR item_id IN (SELECT id FROM doomed_items);
 
+-- Saved bill-discount shares (DV-1) belong to their orders.
+DELETE FROM order_discount_shares
+WHERE order_id IN (SELECT id FROM doomed_orders);
+
 DELETE FROM orders WHERE id IN (SELECT id FROM doomed_orders);
 
 DELETE FROM staff_calls

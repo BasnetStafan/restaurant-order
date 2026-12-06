@@ -158,3 +158,23 @@ pub async fn find_in_tx(
     .await?;
     Ok(payment)
 }
+
+/// Of the given orders, those already paid: they carry a
+/// captured payment of their own (a register Pay-now
+/// takeout order, DV-19). Their hand-over collects nothing.
+pub async fn paid_order_ids(
+    pool: &PgPool,
+    order_ids: &[i64],
+) -> Result<std::collections::HashSet<i64>, AppError> {
+    if order_ids.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT order_id FROM payments \
+         WHERE order_id = ANY($1) AND status = 'captured'",
+    )
+    .bind(order_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids.into_iter().collect())
+}

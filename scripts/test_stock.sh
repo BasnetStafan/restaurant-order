@@ -19,7 +19,7 @@
 #   SD (200): untracked; S-11 adjustments walk it
 #             NULL -> 10 -> 15 -> 11 -> 9 -> NULL; S-14
 #             manual-flag parity.
-#   SE (600): S-08 set 3, dine-in 1, served, cancel -> stays
+#   SE (600): S-08 set 3, dine-in 1, served, comp -> stays
 #             2; S-09 dine-in 1, served, bill void -> stays
 #             1; S-15 set 5, dine-in 2, served, paid, item
 #             return -> stays 3.
@@ -208,17 +208,21 @@ if [ "$(stock_of $SB)" = "4" ] && [ "$(restore_count $OID7)" = "1" ]; then
   ok "S-07 cancelling a placed order restores its 2 units with a restore movement"
 else ng "S-07 restore on cancel (stock=$(stock_of $SB) restores=$(restore_count $OID7))"; fi
 
-echo "== S-08: cancel after served does NOT restore"
+echo "== S-08 / SA-3-06: a comp after served does NOT restore"
 SID8=$(new_session $JC "ST8-$RUN")
 cpost $JC "/item/$SE/add" "/item/$SE" --data-urlencode "quantity=1" >/dev/null
 cpost $JC /order /cart >/dev/null
 OID8=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID8 ORDER BY id DESC LIMIT 1")
 spost $JA "/admin/orders/$OID8/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
 spost $JA "/admin/orders/$OID8/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
-spost $JA "/admin/orders/$OID8/cancel" "/admin/orders" --data-urlencode "reason=ST served cancel $RUN" >/dev/null
-if [ "$(stock_of $SE)" = "2" ] && [ "$(restore_count $OID8)" = "0" ]; then
-  ok "S-08 a served order's cancel keeps the decrement (the food was made)"
-else ng "S-08 no restore after served (stock=$(stock_of $SE) restores=$(restore_count $OID8))"; fi
+# DV-3: a served order is no longer cancelled from the
+# board; register_admin removes it from the bill (comp).
+spost $JM "/admin/billing/$SID8/comp" "/admin/billing/$SID8" \
+  --data-urlencode "order_id=$OID8" --data-urlencode "reason=ST served comp $RUN" >/dev/null
+if [ "$(db1 "SELECT status FROM orders WHERE id = $OID8")" = "cancelled" ] \
+   && [ "$(stock_of $SE)" = "2" ] && [ "$(restore_count $OID8)" = "0" ]; then
+  ok "S-08 SA-3-06 comping a served order cancels it and keeps the decrement (the food was made)"
+else ng "S-08 SA-3-06 comp without restore (status $(db1 "SELECT status FROM orders WHERE id = $OID8"), stock=$(stock_of $SE) restores=$(restore_count $OID8))"; fi
 
 echo "== S-09: whole-bill void follows the same boundary"
 SID9=$(new_session $JC "ST9-$RUN")

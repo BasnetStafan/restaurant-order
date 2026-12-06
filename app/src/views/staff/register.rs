@@ -190,8 +190,10 @@ pub struct RegisterClosingTemplate {
     pub komoju_sales_text: Option<String>,
     /// Gross sales.
     pub gross_text: String,
-    /// Refunds, all methods.
+    /// Returns, all methods (voids are on their own line).
     pub refunds_text: String,
+    /// The Voids line, when shown (DV-22).
+    pub voids: Option<crate::views::staff::reports::VoidsLine>,
     /// Net sales.
     pub net_text: String,
     /// Expected drawer amount.
@@ -240,8 +242,10 @@ pub struct ClosingSummaryTemplate {
     pub komoju_sales_text: Option<String>,
     /// Gross sales.
     pub gross_text: String,
-    /// Refunds, all methods.
+    /// Returns, all methods (voids are on their own line).
     pub refunds_text: String,
+    /// The Voids line, when shown (DV-22).
+    pub voids: Option<crate::views::staff::reports::VoidsLine>,
     /// Net sales.
     pub net_text: String,
     /// Expected drawer amount.
@@ -267,6 +271,7 @@ impl ClosingSummaryTemplate {
             komoju_sales_text: t.komoju_sales_text.clone(),
             gross_text: t.gross_text.clone(),
             refunds_text: t.refunds_text.clone(),
+            voids: t.voids.clone(),
             net_text: t.net_text.clone(),
             expected_text: t.expected_text.clone(),
             orders_text: t.orders_text.clone(),

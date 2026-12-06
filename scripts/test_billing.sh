@@ -263,5 +263,147 @@ CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencod
 { [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } && ok "B-25 an unknown table in the order is refused" || ng "B-25 unknown table refused (code $CODE)"
 grep -q '<html' /tmp/t1_b_tiles_frag.html && ng "B-24 the tiles fragment is a fragment" || ok "B-24 the tiles fragment is a fragment"
 
+# --- Spec alignment Phase 3 (DV-1) and Phase 4 (DV-3, DV-20) ---
+JRA=/tmp/t1_b_ra.txt
+RAID=$(make_register_admin $JA $JRA "b-$RUN")
+[ -n "$RAID" ] && ok "setup a register_admin manager for the comp and void checks" || ng "setup register_admin manager"
+shares_sum() { db1 "SELECT COALESCE(sum(s.discount_yen),0) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.table_session_id = $CUR_SID"; }
+shares_rows() { db1 "SELECT count(*) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.table_session_id = $CUR_SID"; }
+serve() { # order id: placed -> cooking -> served
+  spost $JA "/admin/orders/$1/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+  spost $JA "/admin/orders/$1/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
+}
+frozen_total() { db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $CUR_SID"; }
+drawer_jobs() { db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $CUR_SID AND kind = 'drawer'"; }
+day_net() { # the Day report's net sales for today, in yen (the figure after "Net sales")
+  curl -s -b $JA "$BASE/admin/reports" | tr -d '\n' \
+    | sed -E 's/.*>Net sales<\/p>[^<]*<p class="admin-stat-value">([^<]*)<.*/\1/' | tr -cd '0-9-'
+}
+
+echo "== SA-1-04: a discount change before payment replaces the saved shares"
+J=/tmp/t1_b_sa14.txt; new_session "T1BS14-$RUN" $J
+add_order $J $BA 1; add_order $J $BB 1
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/discount" "/admin/billing/$CUR_SID" \
+  --data-urlencode "kind=yen" --data-urlencode "value=100" --data-urlencode "label=" >/dev/null
+S1=$(shares_sum); R1=$(shares_rows)
+spost $JA "/admin/billing/$CUR_SID/discount" "/admin/billing/$CUR_SID" \
+  --data-urlencode "kind=percent" --data-urlencode "value=10" --data-urlencode "label=" >/dev/null
+S2=$(shares_sum); OSUM=$(db1 "SELECT sum(bill_discount_yen) FROM orders WHERE table_session_id = $CUR_SID")
+if [ "$S1" = "100" ] && [ "$R1" = "2" ] && [ "$S2" = "130" ] && [ "$OSUM" = "130" ] && [ "$(frozen_total)" = "1170" ]; then
+  ok "SA-1-04 shares follow the discount: ¥100 split over 2 orders, then 10% -> ¥130; bill re-frozen at ¥1,170"
+else ng "SA-1-04 shares replaced (yen: sum $S1 rows $R1; percent: sum $S2 orders $OSUM; frozen $(frozen_total))"; fi
+
+echo "== SA-1-05: unlock deletes the shares; a re-request without a discount writes none"
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" >/dev/null
+S3=$(shares_sum); O3=$(db1 "SELECT sum(bill_discount_yen) FROM orders WHERE table_session_id = $CUR_SID")
+spost $JA "/admin/billing/$CUR_SID/discount" "/admin/billing/$CUR_SID" \
+  --data-urlencode "kind=" --data-urlencode "value=" --data-urlencode "label=" >/dev/null
+cpost $J /bill/request /bill >/dev/null
+if [ "$S3" = "0" ] && [ "$O3" = "0" ] && [ "$(shares_rows)" = "0" ] && [ "$(frozen_total)" = "1300" ]; then
+  ok "SA-1-05 unlock clears shares and order copies; re-request with no discount freezes ¥1,300 with no shares"
+else ng "SA-1-05 unlock (after unlock: shares $S3 orders $O3; after re-request: rows $(shares_rows) frozen $(frozen_total))"; fi
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=card_external" >/dev/null
+
+echo "== SA-3-02 / SA-3-03 / SA-3-05: comp a served order (reason required; a frozen bill re-freezes)"
+J=/tmp/t1_b_sa32.txt; new_session "T1BS32-$RUN" $J
+add_order $J $BA 1; O_KEEP=$CUR_OID
+add_order $J $BB 1; O_COMP=$CUR_OID
+serve $O_COMP
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/discount" "/admin/billing/$CUR_SID" \
+  --data-urlencode "kind=percent" --data-urlencode "value=10" --data-urlencode "label=" >/dev/null
+F0=$(frozen_total)
+spost $JRA "/admin/billing/$CUR_SID/comp" "/admin/billing/$CUR_SID" \
+  --data-urlencode "order_id=$O_COMP" --data-urlencode "reason=   " >/dev/null
+ST_NR=$(db1 "SELECT status FROM orders WHERE id = $O_COMP")
+[ "$ST_NR" = "served" ] && [ "$(frozen_total)" = "$F0" ] \
+  && ok "SA-3-03 a comp without a reason is refused (order still served, bill unchanged)" \
+  || ng "SA-3-03 comp without reason (status $ST_NR, frozen $(frozen_total))"
+spost $JRA "/admin/billing/$CUR_SID/comp" "/admin/billing/$CUR_SID" \
+  --data-urlencode "order_id=$O_COMP" --data-urlencode "reason=T1 comp $RUN" >/dev/null
+AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'order.comp' AND target_id = $O_COMP")
+if [ "$F0" = "1170" ] && [ "$(db1 "SELECT status FROM orders WHERE id = $O_COMP")" = "cancelled" ] && [ "$AUD" = "1" ]; then
+  ok "SA-3-02 register_admin comps the served order with a reason: cancelled, audited order.comp"
+else ng "SA-3-02 comp (frozen before $F0, status $(db1 "SELECT status FROM orders WHERE id = $O_COMP"), audit $AUD)"; fi
+# 800 left at 10% off -> 720; the share now sits on the kept order only.
+if [ "$(frozen_total)" = "720" ] && [ "$(shares_sum)" = "80" ] \
+   && [ "$(db1 "SELECT COALESCE(sum(discount_yen),0) FROM order_discount_shares WHERE order_id = $O_COMP")" = "0" ]; then
+  ok "SA-3-05 the frozen bill re-froze at ¥720 and the discount shares moved to the remaining order (¥80)"
+else ng "SA-3-05 re-freeze after comp (frozen $(frozen_total), shares $(shares_sum))"; fi
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=720" >/dev/null
+[ "$(session_status)" = "closed" ] && [ "$(captured_sum)" = "720" ] \
+  && ok "SA-3-05 the comped bill settles at the re-frozen ¥720" \
+  || ng "SA-3-05 comped bill settles (session $(session_status), captured $(captured_sum))"
+
+echo "== SA-3-04: a comp is refused once a payment exists"
+J=/tmp/t1_b_sa34.txt; new_session "T1BS34-$RUN" $J
+add_order $J $BA 1; O_P1=$CUR_OID
+add_order $J $BB 1; O_P2=$CUR_OID
+serve $O_P2
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=card_external" --data-urlencode "amount_yen=300" >/dev/null
+spost $JRA "/admin/billing/$CUR_SID/comp" "/admin/billing/$CUR_SID" \
+  --data-urlencode "order_id=$O_P2" --data-urlencode "reason=T1 comp after pay $RUN" >/dev/null
+[ "$(db1 "SELECT status FROM orders WHERE id = $O_P2")" = "served" ] && [ "$(frozen_total)" = "1300" ] \
+  && ok "SA-3-04 comp after a ¥300 part payment is refused (order still served, bill ¥1,300)" \
+  || ng "SA-3-04 comp after payment (status $(db1 "SELECT status FROM orders WHERE id = $O_P2"), frozen $(frozen_total))"
+
+echo "== SA-20-02 / SA-20-04: a part leaves the bill open; unlock is then refused"
+[ "$(captured_sum)" = "300" ] && [ "$(session_status)" = "bill_requested" ] && [ "$(receipt_jobs)" = "0" ] \
+  && ok "SA-20-02 after a ¥300 part: ¥1,000 remains, still bill_requested, no receipt yet" \
+  || ng "SA-20-02 part payment (captured $(captured_sum), session $(session_status), receipts $(receipt_jobs))"
+curl -s -b $JA $BASE/admin/billing/$CUR_SID -o /tmp/t1_b_sa202.html
+grep -q 'name="amount_yen" value="1000"' /tmp/t1_b_sa202.html \
+  && ok "SA-20-02 the payment form pre-fills the ¥1,000 still due" \
+  || ng "SA-20-02 payment form pre-fills the remaining balance"
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" >/dev/null
+[ "$(session_status)" = "bill_requested" ] \
+  && ok "SA-20-04 unlock after a part payment is refused" \
+  || ng "SA-20-04 unlock refused after a part (session $(session_status))"
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=card_external" >/dev/null
+[ "$(session_status)" = "closed" ] && [ "$(captured_sum)" = "1300" ] && [ "$(receipt_jobs)" = "1" ] \
+  && ok "SA-20-02 the last part (blank amount = the rest) closes the bill with one receipt" \
+  || ng "SA-20-02 closing part (session $(session_status), captured $(captured_sum), receipts $(receipt_jobs))"
+
+echo "== SA-20-01: cash ¥500 (tendered ¥1,000) then card ¥800; drawer on the cash part only (DQ-4-1)"
+J=/tmp/t1_b_sa201.txt; new_session "T1BS201-$RUN" $J
+add_order $J $BA 1; add_order $J $BB 1
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=cash" --data-urlencode "amount_yen=500" --data-urlencode "tendered_yen=1000" >/dev/null
+P1=$(db1 "SELECT amount_yen || '/' || tendered_yen || '/' || change_yen FROM payments WHERE table_session_id = $CUR_SID ORDER BY id LIMIT 1")
+D1=$(drawer_jobs); ST1=$(session_status)
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=card_external" --data-urlencode "amount_yen=800" >/dev/null
+if [ "$P1" = "500/1000/500" ] && [ "$D1" = "1" ] && [ "$ST1" = "bill_requested" ] \
+   && [ "$(drawer_jobs)" = "1" ] && [ "$(session_status)" = "closed" ] && [ "$(receipt_jobs)" = "1" ] && [ "$(captured_sum)" = "1300" ]; then
+  ok "SA-20-01 cash part ¥500 (change ¥500) opens the drawer once; the card part closes with one receipt and no drawer job"
+else ng "SA-20-01 split (cash part $P1, drawer after cash $D1 / end $(drawer_jobs), session $ST1 -> $(session_status), receipts $(receipt_jobs))"; fi
+
+echo "== SA-1-09: a void after a discounted, paid bill"
+J=/tmp/t1_b_sa19.txt; new_session "T1BS19-$RUN" $J
+add_order $J $BA 1; add_order $J $BB 1
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/discount" "/admin/billing/$CUR_SID" \
+  --data-urlencode "kind=percent" --data-urlencode "value=10" --data-urlencode "label=" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=card_external" >/dev/null
+N_BEFORE=$(day_net)
+spost $JRA "/admin/billing/$CUR_SID/void" "/admin/billing/$CUR_SID" --data-urlencode "reason=T1 void $RUN" >/dev/null
+N_AFTER=$(day_net)
+ROWS=$(shares_rows)
+if [ "$ROWS" = "2" ] && [ "$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $CUR_SID AND status = 'voided'")" = "2" ]; then
+  ok "SA-1-09 the voided orders keep their saved shares (2 rows)"
+else ng "SA-1-09 shares kept on void (rows $ROWS)"; fi
+DROP=$((N_BEFORE - N_AFTER))
+[ "$DROP" = "1170" ] \
+  && ok "SA-1-09 Day report net drops by the paid ¥1,170" \
+  || ng "SA-1-09 Day report net drop on a same-day void (dropped $DROP, want 1170) [DV-22]"
+
 result
 [ "$FAIL" = "0" ]

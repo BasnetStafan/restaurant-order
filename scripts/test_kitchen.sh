@@ -115,7 +115,7 @@ if [ "$(status_of $OID1)" = "placed" ] && [ "$EV1" = "1" ] && [ "$NJ1" -ge 1 ]; 
   ok "K-01 placement writes the birth event (actor: customer) and still prints"
 else ng "K-01 birth event (status $(status_of $OID1) events $EV1 jobs $NJ1)"; fi
 curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-if grep -q "$PN1" /tmp/t1_k_kds.html && grep -q "K Ramen $RUN" /tmp/t1_k_kds.html && ! grep -q "K Cola $RUN" /tmp/t1_k_kds.html; then
+if grep -q "/admin/orders/$OID1/" /tmp/t1_k_kds.html && grep -q "K Ramen $RUN" /tmp/t1_k_kds.html && ! grep -q "K Cola $RUN" /tmp/t1_k_kds.html; then
   ok "K-02 KDS shows the placed order with its kitchen line only"
 else ng "K-02 KDS line filtering"; fi
 
@@ -178,10 +178,13 @@ echo "== K-09: priority reorders the floor"
 OID4=$(takeout_order /tmp/t1_k_c4.txt "$(phone 4)" $KITEM); PN4=$(pickup_of $OID4)
 OID5=$(takeout_order /tmp/t1_k_c5.txt "$(phone 5)" $KITEM); PN5=$(pickup_of $OID5)
 curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-L4=$(grep -n "kds-place\">$PN4" /tmp/t1_k_kds.html | head -1 | cut -d: -f1); L5=$(grep -n "kds-place\">$PN5" /tmp/t1_k_kds.html | head -1 | cut -d: -f1)
+# Cards are found by order ID: pickup numbers are per business
+# date, so an older day's still-open order can carry the same T-number.
+card_line() { grep -n "action=\"/admin/orders/$1/" /tmp/t1_k_kds.html | head -1 | cut -d: -f1; }
+L4=$(card_line $OID4); L5=$(card_line $OID5)
 spost $JK "/admin/orders/$OID5/priority" "/admin/kitchen" --data-urlencode "priority=urgent" --data-urlencode "ret=kitchen" >/dev/null
 curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-M4=$(grep -n "kds-place\">$PN4" /tmp/t1_k_kds.html | head -1 | cut -d: -f1); M5=$(grep -n "kds-place\">$PN5" /tmp/t1_k_kds.html | head -1 | cut -d: -f1)
+M4=$(card_line $OID4); M5=$(card_line $OID5)
 curl -s -b $JA "$BASE/admin/orders?q=$PN5" -o /tmp/t1_k_board.html
 AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'order.priority' AND target_id = $OID5")
 if [ "$L4" -lt "$L5" ] && [ "$M5" -lt "$M4" ] && [ "$(db1 "SELECT priority FROM orders WHERE id = $OID5")" = "urgent" ] && [ "$AUD" -ge 1 ] && grep -q "Urgent" /tmp/t1_k_board.html; then
@@ -208,10 +211,10 @@ spost $JA "/admin/branches" "/admin/branches/new" \
 BID=$(db1 "SELECT id FROM branches WHERE name = 'K Annex $RUN'")
 switch_branch $JA $BID
 curl -s -b $JA $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-grep -q "$PN4" /tmp/t1_k_kds.html && ISO1=ng || ISO1=ok
+grep -q "/admin/orders/$OID4/" /tmp/t1_k_kds.html && ISO1=ng || ISO1=ok
 switch_branch $JA 1
 curl -s -b $JA $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-grep -q "$PN4" /tmp/t1_k_kds.html && ISO2=ok || ISO2=ng
+grep -q "/admin/orders/$OID4/" /tmp/t1_k_kds.html && ISO2=ok || ISO2=ng
 [ -n "$BID" ] && [ "$ISO1" = "ok" ] && [ "$ISO2" = "ok" ] \
   && ok "K-11 the KDS shows the working branch's orders only" || ng "K-11 branch isolation (other $ISO1 own $ISO2)"
 
@@ -221,9 +224,23 @@ spost $JK "/admin/orders/$OID6/cancel" "/admin/kitchen" \
   --data-urlencode "reason=K Reject $RUN" --data-urlencode "ret=kitchen" >/dev/null
 EVC=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID6 AND from_status = 'placed' AND to_status = 'cancelled' AND staff_id = $KID")
 curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-if [ "$(status_of $OID6)" = "cancelled" ] && [ "$(db1 "SELECT cancel_reason FROM orders WHERE id = $OID6")" = "K Reject $RUN" ] && [ "$EVC" = "1" ] && ! grep -q "$PN6" /tmp/t1_k_kds.html; then
+if [ "$(status_of $OID6)" = "cancelled" ] && [ "$(db1 "SELECT cancel_reason FROM orders WHERE id = $OID6")" = "K Reject $RUN" ] && [ "$EVC" = "1" ] && ! grep -q "action=\"/admin/orders/$OID6/" /tmp/t1_k_kds.html; then
   ok "K-12 kitchen rejection cancels with the reason, records the event and clears the card"
 else ng "K-12 rejection (status $(status_of $OID6) event $EVC)"; fi
+
+echo "== SA-3-07: KDS Reject still works for cooking; a ready order is not rejected (DV-3)"
+OIDR1=$(takeout_order /tmp/t1_k_cr1.txt "$(phone 71)" $KITEM)
+spost $JK "/admin/orders/$OIDR1/advance" "/admin/kitchen" --data-urlencode "to=cooking" --data-urlencode "ret=kitchen" >/dev/null
+spost $JK "/admin/orders/$OIDR1/cancel" "/admin/kitchen" \
+  --data-urlencode "reason=K Reject cooking $RUN" --data-urlencode "ret=kitchen" >/dev/null
+OIDR2=$(takeout_order /tmp/t1_k_cr2.txt "$(phone 72)" $KITEM)
+spost $JK "/admin/orders/$OIDR2/advance" "/admin/kitchen" --data-urlencode "to=cooking" --data-urlencode "ret=kitchen" >/dev/null
+spost $JK "/admin/orders/$OIDR2/advance" "/admin/kitchen" --data-urlencode "to=ready" --data-urlencode "ret=kitchen" >/dev/null
+CODE=$(spost $JK "/admin/orders/$OIDR2/cancel" "/admin/kitchen" \
+  --data-urlencode "reason=K Reject ready $RUN" --data-urlencode "ret=kitchen")
+if [ "$(status_of $OIDR1)" = "cancelled" ] && [ "$(status_of $OIDR2)" = "ready" ] && [ "$CODE" = "403" ]; then
+  ok "SA-3-07 Reject cancels a cooking order; a ready order answers 403 and stays ready (comp is the register's)"
+else ng "SA-3-07 KDS reject (cooking -> $(status_of $OIDR1), ready -> $(status_of $OIDR2), code $CODE)"; fi
 
 echo "== K-13/K-14: aging colours and the KDS prep figure"
 OID7=$(takeout_order /tmp/t1_k_c7.txt "$(phone 7)" $KITEM)
@@ -283,11 +300,11 @@ cpost $JC10 /takeout/checkout /takeout/cart \
 OID10=$(order_by_phone "$(phone 10)"); PN10=$(pickup_of $OID10)
 OID12=$(takeout_order /tmp/t1_k_c12.txt "$(phone 12)" $CITEM); PN12=$(pickup_of $OID12)
 curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-if [ "$(status_of $OID10)" = "placed" ] && grep -q "$PN10" /tmp/t1_k_kds.html; then
+if [ "$(status_of $OID10)" = "placed" ] && grep -q "/admin/orders/$OID10/" /tmp/t1_k_kds.html; then
   ok "K-18 a crafted prepay checkout is an ordinary placed order on the kitchen display (DV-18)"
 else ng "K-18 crafted prepay checkout reaches the kitchen (status $(status_of $OID10))"; fi
 curl -s -b $JA "$BASE/admin/orders?q=$PN12" -o /tmp/t1_k_board.html
-if ! grep -q "$PN12" /tmp/t1_k_kds.html && grep -q "/admin/orders/$OID12/advance" /tmp/t1_k_board.html; then
+if ! grep -q "/admin/orders/$OID12/" /tmp/t1_k_kds.html && grep -q "/admin/orders/$OID12/advance" /tmp/t1_k_board.html; then
   ok "K-20 a counter-only order is on the board but never on the KDS"
 else ng "K-20 counter-only exclusion"; fi
 

@@ -26,6 +26,9 @@ pub struct ServiceRow {
     /// A pay-at-pickup order: the hand-over collects the
     /// money, so the form carries method + tendered.
     pub needs_pickup_payment: bool,
+    /// A ready, unpaid takeout order the signed-in register
+    /// admin may comp ("Remove from bill", DV-3).
+    pub can_comp: bool,
     /// The proven preparation time, when the history
     /// yields one.
     pub prep_text: Option<String>,

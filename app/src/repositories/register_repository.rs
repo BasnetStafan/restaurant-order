@@ -82,9 +82,11 @@ pub struct RegisterClosing {
     pub komoju_sales_yen: i64,
     /// Gross sales, all methods, post-discount, pre-refund.
     pub gross_sales_yen: i64,
-    /// Refunds, all methods.
+    /// Refunds, all methods. Returns only on closings
+    /// recorded after DV-22 (voids are not subtracted from
+    /// net); voids included on closings recorded before.
     pub refunds_yen: i64,
-    /// Gross minus refunds.
+    /// Gross minus refunds (as frozen above).
     pub net_sales_yen: i64,
     /// The expected drawer amount (the section 5.3 formula).
     pub expected_yen: i64,
@@ -101,6 +103,9 @@ pub struct RegisterClosing {
     pub note: Option<String>,
     /// The staff member who recorded it.
     pub staff_id: i64,
+    /// The per-rate tax rows certified (DV-1). None on
+    /// closings recorded before they were stored.
+    pub tax_rows: Option<serde_json::Value>,
     /// The staff member's display name.
     pub staff_name: Option<String>,
     /// When it was recorded.
@@ -113,7 +118,7 @@ const CLOSING_COLUMNS: &str = "c.id, c.branch_id, c.business_date, c.kind, c.flo
     c.cash_sales_yen, c.cash_in_yen, c.cash_out_yen, c.cash_refunds_yen, \
     c.card_sales_yen, c.komoju_sales_yen, c.gross_sales_yen, c.refunds_yen, \
     c.net_sales_yen, c.expected_yen, c.counted_yen, c.difference_yen, \
-    c.denominations, c.open_sessions, c.note, c.staff_id, \
+    c.denominations, c.open_sessions, c.note, c.staff_id, c.tax_rows, \
     s.display_name AS staff_name, c.created_at";
 
 // --- Shop profile cutoff (section 5.2) ---
@@ -264,22 +269,27 @@ pub async fn captured_sales(
 
 /// Refunds of one business date (the refunds' stored
 /// business_date), optionally only those against one
-/// payment method (the drawer term counts cash only).
+/// payment method (the drawer term counts cash only) and
+/// only those of one kind ('return' or 'void'; DV-22: net
+/// sales subtract returns only).
 pub async fn refunds_total(
     pool: &PgPool,
     branch_id: i64,
     date: NaiveDate,
     method: Option<&str>,
+    kind: Option<&str>,
 ) -> Result<i64, AppError> {
     let total: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(r.amount_yen), 0)::bigint FROM refunds r \
          JOIN payments p ON p.id = r.payment_id \
          WHERE r.branch_id = $3 AND r.business_date = $1 \
-           AND ($2::TEXT IS NULL OR p.method = $2)",
+           AND ($2::TEXT IS NULL OR p.method = $2) \
+           AND ($4::TEXT IS NULL OR r.kind = $4)",
     )
     .bind(date)
     .bind(method)
     .bind(branch_id)
+    .bind(kind)
     .fetch_one(pool)
     .await?;
     Ok(total)
@@ -311,11 +321,12 @@ pub async fn order_figures(
     Ok(row)
 }
 
-/// Per-order, per-rate post-item-discount line subtotals
-/// of one business date, with the order's bill discount:
-/// (order ID, rate percent, line subtotal, bill discount).
-/// The service apportions each order's bill discount
-/// across its rate groups (section 3.4) before aggregating.
+/// LEGACY (pre-DV-1 closings only): per-order, per-rate
+/// post-item-discount line subtotals of one business date,
+/// with the order's bill discount: (order ID, rate percent,
+/// line subtotal, bill discount). Read only to reprint a
+/// closing recorded before tax rows were stored, so its
+/// figures print exactly as they were closed (WQ-3).
 pub async fn order_rate_groups(
     pool: &PgPool,
     branch_id: i64,
@@ -384,9 +395,11 @@ pub struct ClosingValues {
     pub komoju_sales_yen: i64,
     /// Gross sales.
     pub gross_sales_yen: i64,
-    /// Refunds, all methods.
+    /// Refunds, all methods. Returns only on closings
+    /// recorded after DV-22 (voids are not subtracted from
+    /// net); voids included on closings recorded before.
     pub refunds_yen: i64,
-    /// Gross minus refunds.
+    /// Gross minus refunds (as frozen above).
     pub net_sales_yen: i64,
     /// Expected drawer amount.
     pub expected_yen: i64,
@@ -402,6 +415,8 @@ pub struct ClosingValues {
     pub note: Option<String>,
     /// The recording staff member.
     pub staff_id: i64,
+    /// The per-rate tax rows certified (DV-1).
+    pub tax_rows: serde_json::Value,
 }
 
 /// Inserts one closing row; returns its new ID. A second
@@ -412,9 +427,9 @@ pub async fn insert_closing(pool: &PgPool, values: &ClosingValues) -> Result<i64
         "INSERT INTO register_closings (branch_id, business_date, kind, float_yen, \
          cash_sales_yen, cash_in_yen, cash_out_yen, cash_refunds_yen, card_sales_yen, \
          komoju_sales_yen, gross_sales_yen, refunds_yen, net_sales_yen, expected_yen, \
-         counted_yen, difference_yen, denominations, open_sessions, note, staff_id) \
+         counted_yen, difference_yen, denominations, open_sessions, note, staff_id, tax_rows) \
          VALUES ($20, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, \
-         $17, $18, $19) RETURNING id",
+         $17, $18, $19, $21) RETURNING id",
     )
     .bind(values.business_date)
     .bind(&values.kind)
@@ -436,6 +451,7 @@ pub async fn insert_closing(pool: &PgPool, values: &ClosingValues) -> Result<i64
     .bind(&values.note)
     .bind(values.staff_id)
     .bind(values.branch_id)
+    .bind(&values.tax_rows)
     .fetch_one(pool)
     .await?;
     Ok(id)

@@ -853,12 +853,13 @@ written in the sections referenced.
 
 | ID | Area | Specification | Current build |
 |---|---|---|---|
-| DV-1 💴 | Reports | Bill discounts on table bills are saved per order and appear in reports, closing and tax (§8.3) | They are missing. Example: a ¥1,190 bill with 10% off collected ¥1,071, but the report shows ¥1,190 and tax ¥88, while the receipt says ¥79 |
+| DV-1 💴 | Reports | Bill discounts on table bills are saved per order and appear in reports, closing and tax (§8.3) | **Built 2026-12-06, awaiting owner review** (workbook §12.1): shares saved per order (`order_discount_shares`); the reports, the closing and the dashboard read them, and tax is the sum of the receipts. Z-closed dates keep their certified figures. Before: a ¥1,190 bill with 10% off collected ¥1,071, but the report showed ¥1,190 and tax ¥88, while the receipt said ¥79 |
 | DV-2 💴 | Tax | Items have a tax class; dine-in is always 10% (§5.4) | **Built 2026-12-06, awaiting owner review** (workbook Phase 2): items carry a tax class and every line is taxed by where it is consumed. Placed orders keep their rates |
-| DV-3 💴 | Orders | Removing a served or ready order from a bill needs `register_admin` (§6.2) | Any board user can cancel served and ready orders |
+| DV-3 💴 | Orders | Removing a served or ready order from a bill needs `register_admin` (§6.2) | **Built 2026-12-06, awaiting owner review** (workbook §12.1): a served or ready order is removed only through "Remove from bill" (comp), which needs `register_admin` and a reason; plain cancel of those orders answers 403 |
 | DV-18 💴 | Payments | No online payment (§10). Dine-in is paid at the register, takeout at pickup | **Removed 2026-12-06, awaiting owner review** (workbook Phase 1): pay-by-phone, takeout prepay, the sweeper, the webhook, payment alerts and the KOMOJU settings are gone. Past records still display. |
-| DV-20 💴 | Payments | Staff may record several payments against one bill, each up to the remaining balance (§5.2 "Split payment") | The counter pay form has no amount field: it always records the whole remaining balance. Until DV-18 a bill could be split only through a partial phone payment |
+| DV-20 💴 | Payments | Staff may record several payments against one bill, each up to the remaining balance (§5.2 "Split payment") | **Built 2026-12-06, awaiting owner review** (workbook §12.1): the pay form has an amount (default: the remaining balance); each part is 1 to the remaining; the bill closes on the last part; a cash part opens the drawer (DQ-4-1); unlock is refused once a part exists |
 | DV-21 | Tables | Scanning the table QR opens the table's menu (§5.2 step 1) | The QR code and the printed link hold only `/t/{token}`, without the shop's address, so a phone camera cannot open it. The configured `public_base_url` must prefix it |
+| DV-22 💴 | Reports | A void lowers net sales by the amount paid, once | Found 2026-12-06: the voided orders left sales **and** the void refund was subtracted, so a same-day void lowered net sales by twice the amount paid. Owner decision 2026-12-06: a void is a cancellation; net sales subtract returns only; voids show on their own Voids line. Built 2026-12-06, awaiting owner review (workbook SPEC_ALIGNMENT §12.2) |
 
 ### 15.2 Medium priority
 
@@ -881,7 +882,7 @@ written in the sections referenced.
 | DV-12 | Billing | Natural table order | Table-10 sorts before Table-2 |
 | DV-13 | Billing | "Bill started" for staff-started bills | Shows "Bill requested" |
 | DV-14 | Staff | Paginated staff list | No pagination |
-| DV-19 💴 | Register | Counter takeout offers Pay now or Pay at pickup per order (§7.6) | Always placed unpaid; the button wrongly says "Proceed to payment" |
+| DV-19 💴 | Register | Counter takeout offers Pay now or Pay at pickup per order (§7.6) | **Built 2026-12-06, awaiting owner review** (workbook §12.1): the slip offers Pay at pickup (default) or Pay now (cash or card); Pay now records the payment in the same transaction as the order |
 | DV-17 | Source hygiene | No outside product names (L3) | Found in about 25 code files; migrations cannot be edited |
 
 **Also tracked (not a spec gap).** A dependency security

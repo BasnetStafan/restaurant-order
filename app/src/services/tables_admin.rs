@@ -24,6 +24,9 @@ const MAX_LABEL_CHARS: usize = 50;
 pub struct TableForm {
     /// Human label printed on the QR stand (for example "T1").
     pub label: String,
+    /// Seats, as typed (optional, Part B).
+    #[serde(default)]
+    pub seats: Option<String>,
 }
 
 /// The rename form.
@@ -35,6 +38,10 @@ pub struct LabelForm {
     pub form_ticket: String,
     /// New label for the table.
     pub label: String,
+    /// Seats, as typed (optional, Part B). Blank clears
+    /// them; an absent field keeps them.
+    #[serde(default)]
+    pub seats: Option<String>,
     /// The list page the row was on, so the redirect
     /// returns there (RP-17).
     pub page: Option<i64>,
@@ -88,6 +95,22 @@ fn validate_label(raw: &str) -> Result<String, AppError> {
     Ok(label)
 }
 
+/// Validates the optional seats: blank means not recorded;
+/// otherwise a whole number from 1 to 99. The controller
+/// words the "seats" error from the catalogue.
+fn validate_seats(raw: Option<&str>) -> Result<Option<i32>, AppError> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(value) => match value.parse::<i32>() {
+            Ok(seats) if (1..=99).contains(&seats) => Ok(Some(seats)),
+            _ => Err(AppError::Validation(vec![FieldError::new(
+                "seats",
+                "Seats must be a whole number from 1 to 99, or blank.",
+            )])),
+        },
+    }
+}
+
 /// The validation error a duplicate label maps to.
 fn duplicate_label_error() -> AppError {
     AppError::Validation(vec![FieldError::new(
@@ -104,17 +127,24 @@ pub async fn create_table(
     staff_id: i64,
 ) -> Result<CreatedTable, AppError> {
     let label = validate_label(&form.label)?;
+    let seats = validate_seats(form.seats.as_deref())?;
     let raw_token = generate_token();
-    let id =
-        table_repository::insert_table(pool, branch_id, &label, &token_hash(&raw_token), staff_id)
-            .await
-            .map_err(|e| {
-                if is_unique_violation(&e) {
-                    duplicate_label_error()
-                } else {
-                    e
-                }
-            })?;
+    let id = table_repository::insert_table(
+        pool,
+        branch_id,
+        &label,
+        seats,
+        &token_hash(&raw_token),
+        staff_id,
+    )
+    .await
+    .map_err(|e| {
+        if is_unique_violation(&e) {
+            duplicate_label_error()
+        } else {
+            e
+        }
+    })?;
     Ok(CreatedTable {
         id,
         order_url: order_url(&raw_token),
@@ -131,13 +161,19 @@ pub async fn rename_table(
     expected: Option<i64>,
 ) -> Result<(), AppError> {
     // A table of another branch reads as absent (W1).
-    match table_repository::find_table(pool, id).await? {
-        Some(table) if table.branch_id == branch_id => {}
+    let current = match table_repository::find_table(pool, id).await? {
+        Some(table) if table.branch_id == branch_id => table,
         _ => return Err(AppError::NotFound),
-    }
+    };
     let label = validate_label(&form.label)?;
+    // A post without the seats field (an older form) keeps
+    // the table's seats; a blank field clears them.
+    let seats = match form.seats.as_deref() {
+        None => current.seats,
+        typed => validate_seats(typed)?,
+    };
     let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
-    let rows = table_repository::update_label(pool, branch_id, id, &label, staff_id, stamp)
+    let rows = table_repository::update_label(pool, branch_id, id, &label, seats, staff_id, stamp)
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {

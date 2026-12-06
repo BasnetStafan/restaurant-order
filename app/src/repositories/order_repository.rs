@@ -147,37 +147,29 @@ pub async fn insert_order_with_discount(
     Ok(id)
 }
 
-/// The highest pickup sequence issued today (JST day)
-/// for the branch, or 0 when none has been issued yet —
-/// the pickup sequence base. The next number derives
-/// from this maximum, never from a count of the day's
-/// orders: a count drops when an earlier order leaves
-/// the table and would reissue a number still live on
-/// the kitchen board. Orders are never deleted by the
-/// app (cancellations and voids keep their rows, so
-/// their numbers stay in the maximum), and even an
-/// external removal of an earlier order cannot lower
-/// the maximum below a live number. Call inside the
-/// placement transaction, under the advisory lock, so
-/// the number stays unique.
-pub async fn max_todays_takeout_sequence(
+/// The next pickup number of the branch's current business
+/// date (Part B): a per-branch, per-day counter that only
+/// ever goes up, so a number is never handed out twice in a
+/// day, even when orders are later removed. Call inside the
+/// placement transaction; the row lock serialises
+/// concurrent placements.
+pub async fn next_pickup_sequence(
     conn: &mut sqlx::PgConnection,
     branch_id: i64,
 ) -> Result<i64, AppError> {
-    // The pickup sequence is per branch (W1): two
-    // branches may hand out the same T-number on the
-    // same day; the branch scopes the hand-off.
-    let max: Option<i64> = sqlx::query_scalar(
-        "SELECT max(substring(pickup_number from 3)::bigint) FROM orders
-          WHERE kind = 'takeout' AND branch_id = $1
-            AND pickup_number ~ '^T-[0-9]+$'
-            AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo')
-                               AT TIME ZONE 'Asia/Tokyo')",
-    )
+    let business_date =
+        crate::repositories::report_repository::business_date_expr("now()", branch_id);
+    let next: i32 = sqlx::query_scalar(&format!(
+        "INSERT INTO pickup_sequences (branch_id, business_date, last_number) \
+         VALUES ($1, {business_date}, 1) \
+         ON CONFLICT (branch_id, business_date) \
+         DO UPDATE SET last_number = pickup_sequences.last_number + 1 \
+         RETURNING last_number"
+    ))
     .bind(branch_id)
     .fetch_one(&mut *conn)
     .await?;
-    Ok(max.unwrap_or(0))
+    Ok(i64::from(next))
 }
 
 /// Finds today's takeout order by pickup number and phone

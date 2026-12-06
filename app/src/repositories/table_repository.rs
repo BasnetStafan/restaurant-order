@@ -13,7 +13,7 @@ use crate::models::table::DiningTable;
 /// Every dining table, by label.
 pub async fn list_tables(pool: &PgPool, branch_id: i64) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
          FROM dining_tables WHERE branch_id = $1 ORDER BY floor_order, label, id",
     )
     .bind(branch_id)
@@ -34,7 +34,7 @@ pub async fn list_tables_paged(
     offset: i64,
 ) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
          FROM dining_tables WHERE branch_id = $3 ORDER BY label, id LIMIT $1 OFFSET $2",
     )
     .bind(limit)
@@ -57,7 +57,7 @@ pub async fn count_tables(pool: &PgPool, branch_id: i64) -> Result<i64, AppError
 /// One dining table by ID.
 pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
          FROM dining_tables WHERE id = $1",
     )
     .bind(id)
@@ -71,28 +71,31 @@ pub async fn insert_table(
     pool: &PgPool,
     branch_id: i64,
     label: &str,
+    seats: Option<i32>,
     token_hash: &str,
     updated_by: i64,
 ) -> Result<i64, AppError> {
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO dining_tables (branch_id, label, token_hash, updated_by) \
-         VALUES ($4, $1, $2, $3) RETURNING id",
+        "INSERT INTO dining_tables (branch_id, label, token_hash, updated_by, seats) \
+         VALUES ($4, $1, $2, $3, $5) RETURNING id",
     )
     .bind(label)
     .bind(token_hash)
     .bind(updated_by)
     .bind(branch_id)
+    .bind(seats)
     .fetch_one(pool)
     .await?;
     Ok(id)
 }
 
-/// Renames one table.
+/// Renames one table and sets its seats.
 pub async fn update_label(
     pool: &PgPool,
     branch_id: i64,
     id: i64,
     label: &str,
+    seats: Option<i32>,
     updated_by: i64,
     expected: Option<DateTime<Utc>>,
 ) -> Result<u64, AppError> {
@@ -101,7 +104,7 @@ pub async fn update_label(
     // branch predicate keeps a cross-branch write a
     // no-row refusal.
     let rows = sqlx::query(
-        "UPDATE dining_tables SET label = $2, updated_by = $3 \
+        "UPDATE dining_tables SET label = $2, updated_by = $3, seats = $6 \
          WHERE id = $1 AND branch_id = $5 \
          AND ($4::timestamptz IS NULL OR updated_at = $4)",
     )
@@ -110,6 +113,7 @@ pub async fn update_label(
     .bind(updated_by)
     .bind(expected)
     .bind(branch_id)
+    .bind(seats)
     .execute(pool)
     .await?
     .rows_affected();
@@ -167,7 +171,7 @@ pub async fn find_by_token_hash(
     token_hash: &str,
 ) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, created_at, updated_at \
+        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
          FROM dining_tables WHERE token_hash = $1",
     )
     .bind(token_hash)

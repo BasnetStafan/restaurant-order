@@ -116,6 +116,31 @@ restart_app() { # [VAR=value ...] extra env for the app
   return 1
 }
 
+# Creates a fixture manager holding register_admin (with
+# order_update, billing and orders) through the real staff
+# forms, and logs it in once into its own jar.
+# Args: admin_jar manager_jar tag. Prints the staff ID.
+make_register_admin() {
+  local ja=$1 jm=$2 tag=$3 mid c t
+  curl -s -b $ja $BASE/admin/staff/new -o /tmp/t1_mra_page.html
+  c=$(csrf /tmp/t1_mra_page.html)
+  curl -s -b $ja -c $ja -o /dev/null -X POST $BASE/admin/staff \
+    --data-urlencode "display_name=RA Manager $tag" --data-urlencode "email=ra-mgr-$tag@example.com" \
+    --data-urlencode "$PWF=ManagerPass-$tag" --data-urlencode "$CTF=$c"
+  mid=$(db1 "SELECT id FROM staff WHERE email = 'ra-mgr-$tag@example.com' ORDER BY id DESC LIMIT 1")
+  curl -s -b $ja $BASE/admin/staff/$mid/edit -o /tmp/t1_mra_page.html
+  c=$(csrf /tmp/t1_mra_page.html)
+  t=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_mra_page.html | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $ja -c $ja -o /dev/null -X POST $BASE/admin/staff/$mid \
+    --data-urlencode "display_name=RA Manager $tag" --data-urlencode "email=ra-mgr-$tag@example.com" \
+    --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
+    --data-urlencode "perm_order_update=1" --data-urlencode "perm_register_admin=1" \
+    --data-urlencode "perm_billing=1" --data-urlencode "perm_orders=1" \
+    --data-urlencode "form_ticket=$t" --data-urlencode "$CTF=$c"
+  staff_login $jm "ra-mgr-$tag@example.com" "ManagerPass-$tag"
+  echo "$mid"
+}
+
 # Polls a scalar SQL query until it equals the wanted value
 # or the timeout (seconds) runs out. Args: sql want timeout.
 wait_db() {

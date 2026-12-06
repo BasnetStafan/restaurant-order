@@ -541,7 +541,7 @@ async fn build_closing(
     current: chrono::NaiveDate,
     notice: Option<String>,
 ) -> Result<RegisterClosingTemplate, Response> {
-    let summary = match register_service::daily_summary(pool, branch_id, date).await {
+    let mut summary = match register_service::daily_summary(pool, branch_id, date).await {
         Ok(summary) => summary,
         Err(e) => return Err(super::server_error("register summary load failed", &e)),
     };
@@ -549,15 +549,44 @@ async fn build_closing(
         Ok(rows) => rows,
         Err(e) => return Err(super::server_error("closing list load failed", &e)),
     };
+    // DV-22: the Voids line is shown unless the date was closed
+    // before the change (its certified refunds include voids).
+    let live_returns_yen = summary.refunds_yen;
+    // WQ-3: a Z-closed date shows the figures its close
+    // certified, never a recalculation.
+    if let Some(close) = closings.iter().find(|closing| closing.kind == "close") {
+        match register_service::closing_tax_rows(pool, close).await {
+            Ok(rows) => summary.tax_rows = rows,
+            Err(e) => return Err(super::server_error("closing tax rows load failed", &e)),
+        }
+        summary.float_yen = close.float_yen;
+        summary.cash_sales_yen = close.cash_sales_yen;
+        summary.card_sales_yen = close.card_sales_yen;
+        summary.komoju_sales_yen = close.komoju_sales_yen;
+        summary.cash_in_yen = close.cash_in_yen;
+        summary.cash_out_yen = close.cash_out_yen;
+        summary.cash_refunds_yen = close.cash_refunds_yen;
+        summary.gross_sales_yen = close.gross_sales_yen;
+        summary.refunds_yen = close.refunds_yen;
+        summary.net_sales_yen = close.net_sales_yen;
+        summary.expected_yen = close.expected_yen;
+    }
     let open_sessions = register_repository::count_open_sessions(pool, branch_id)
         .await
         .unwrap_or(0);
     let open_drafts = register_repository::count_open_drafts(pool, branch_id)
         .await
         .unwrap_or(0);
+    let text = crate::session::staff_text(session).await;
+    let voids = crate::views::staff::reports::voids_line(
+        &text,
+        summary.voids_yen,
+        summary.void_count,
+        summary.refunds_yen == live_returns_yen,
+    );
     let (asset_version, staff_name, can_counter_entry, can_settings) = layout(staff);
     Ok(RegisterClosingTemplate {
-        text: crate::session::staff_text(session).await,
+        text,
         asset_version,
         staff_name,
         can_counter_entry,
@@ -582,6 +611,7 @@ async fn build_closing(
             .then(|| display_price(summary.komoju_sales_yen)),
         gross_text: display_price(summary.gross_sales_yen),
         refunds_text: display_price(summary.refunds_yen),
+        voids,
         net_text: display_price(summary.net_sales_yen),
         expected_text: display_price(summary.expected_yen),
         expected_yen: summary.expected_yen,

@@ -6,6 +6,7 @@ pub mod branch_admin;
 pub mod catalog_admin;
 pub mod cloudprnt_service;
 pub mod cms_admin;
+pub mod discount_shares;
 pub mod form_ticket_service;
 pub mod image_upload;
 pub mod menu_bulk;

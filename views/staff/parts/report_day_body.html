@@ -25,6 +25,12 @@
     <p class="admin-stat-label">Refunds</p>
     <p class="admin-stat-value">{{ refunds_text }}</p>
   </div>
+  {% if let Some(line) = voids %}
+  <div class="admin-stat-card">
+    <p class="admin-stat-label">{{ line.label }}</p>
+    <p class="admin-stat-value">{{ line.amount_text }}</p>
+  </div>
+  {% endif %}
   <div class="admin-stat-card">
     <p class="admin-stat-label">Net sales</p>
     <p class="admin-stat-value">{{ net_text }}</p>
@@ -34,6 +40,7 @@
     <p class="admin-stat-value">{{ average_spend_text }}</p>
   </div>
 </section>
+{% if let Some(line) = voids %}<p class="admin-note">{{ line.note }}</p>{% endif %}
 <section class="admin-section" aria-label="The two ledgers">
   <h2 class="admin-h2">Orders vs payments</h2>
   <div class="table-scroll" tabindex="0">
@@ -71,14 +78,14 @@
 </section>
 <section class="admin-section" aria-label="Tax by rate">
   <h2 class="admin-h2">Tax by rate</h2>
-  <p class="admin-note">Post-discount bases; refunds subtracted per returned line's rate. Tax is extracted once per rate from the base.</p>
+  <p class="admin-note">Post-discount bases (bill discounts as saved on each bill); refunds subtracted per returned line's rate. Tax is the sum of the receipts: extracted once per bill and rate, then added up. A closed date shows the figures its close certified.</p>
   {% if tax_rows.is_empty() %}
   <p class="admin-empty">No taxable sales on this date.</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead>
-      <tr><th>Rate</th><th class="num">Base (tax incl.)</th><th class="num">Tax included</th></tr>
+      <tr><th>Rate</th><th class="num">Base (tax incl.)</th><th class="num">Tax (sum of receipts)</th></tr>
     </thead>
     <tbody>
       {% for row in tax_rows %}
@@ -103,6 +110,7 @@
       <tr><th>Takeout</th><td class="num">{{ takeout_count }}</td></tr>
       <tr><th>Counter-entered</th><td class="num">{{ counter_entered_count }}</td></tr>
       <tr><th>Refunds recorded</th><td class="num">{{ refund_count }}</td></tr>
+      {% if let Some(line) = voids %}<tr><th>{{ line.count_label }}</th><td class="num">{{ line.count }}</td></tr>{% endif %}
     </tbody>
   </table>
   </div>

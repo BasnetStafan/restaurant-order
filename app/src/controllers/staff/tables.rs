@@ -98,6 +98,7 @@ async fn build_list_template(
     // staff page size, like the items/orders/billing
     // lists.
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let text = crate::session::staff_text(session).await;
     let per_page = crate::config::CONFIG.staff_per_page;
     let total = match table_repository::count_tables(pool, branch_id).await {
         Ok(total) => total,
@@ -142,11 +143,16 @@ async fn build_list_template(
             },
             updated_text: jst_text(table.updated_at),
             form_ticket,
+            seats_text: crate::staff_text::seats_text(&text, table.seats)
+                .unwrap_or_else(|| "—".to_string()),
+            seats_value: table.seats.map(|n| n.to_string()).unwrap_or_default(),
+            seats_label: text.table_seats_label,
+            save_label: text.table_save,
         });
     }
     Ok(TableListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
@@ -157,6 +163,7 @@ async fn build_list_template(
         flash,
         page_error,
         form_label,
+        form_seats: String::new(),
         errors,
         rows,
         pager,
@@ -236,6 +243,7 @@ async fn row_view(
         Ok(_) => return Err(super::not_found()),
         Err(e) => return Err(super::server_error("table row load failed", &e)),
     };
+    let text = crate::session::staff_text(session).await;
     let form_ticket = form_ticket_service::issue(
         session,
         &format!("table:{}", table.id),
@@ -260,6 +268,11 @@ async fn row_view(
         },
         updated_text: jst_text(table.updated_at),
         form_ticket,
+        seats_text: crate::staff_text::seats_text(&text, table.seats)
+            .unwrap_or_else(|| "—".to_string()),
+        seats_value: table.seats.map(|n| n.to_string()).unwrap_or_default(),
+        seats_label: text.table_seats_label,
+        save_label: text.table_save,
     })
 }
 
@@ -408,14 +421,28 @@ pub async fn create(
             }
             Redirect::to("/admin/tables").into_response()
         }
-        Err(AppError::Validation(errors)) => {
+        Err(AppError::Validation(mut errors)) => {
+            let text = crate::session::staff_text(&session).await;
+            for error in &mut errors {
+                if error.field == "seats" {
+                    error.message = text.table_seats_error.to_string();
+                }
+            }
+            let mut template = match build_list_template(
+                &pool, &staff, &session, None, None, form.label, errors, None, 1,
+            )
+            .await
+            {
+                Ok(template) => template,
+                Err(response) => return response,
+            };
+            template.form_seats = form.seats.unwrap_or_default();
             if hx {
-                body_answer(&pool, &staff, &session, None, None, form.label, errors, 1).await
+                super::fragment_response(super::fragment(
+                    crate::views::staff::tables::TablesBodyTemplate::from_page(&template),
+                ))
             } else {
-                render_list(
-                    &pool, &staff, &session, None, None, form.label, errors, None, 1,
-                )
-                .await
+                render(template)
             }
         }
         Err(e) => super::server_error("table create failed", &e),
@@ -498,10 +525,17 @@ pub async fn rename(
             Redirect::to(&list_href(form.page)).into_response()
         }
         Err(AppError::Validation(errors)) => {
+            let text = crate::session::staff_text(&session).await;
             let message = errors
                 .into_iter()
                 .next()
-                .map(|error| error.message)
+                .map(|error| {
+                    if error.field == "seats" {
+                        text.table_seats_error.to_string()
+                    } else {
+                        error.message
+                    }
+                })
                 .unwrap_or_default();
             if hx {
                 return row_answer(

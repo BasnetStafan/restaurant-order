@@ -1,5 +1,6 @@
     <tr id="table-row-{{ row.id }}">
       <td>{{ row.label }}</td>
+      <td data-label="{{ row.seats_label }}">{{ row.seats_text }}</td>
       <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
       <td>{{ row.updated_text }}</td>
       <td>
@@ -7,7 +8,8 @@
           <input type="hidden" name="form_ticket" value="{{ row.form_ticket }}">
           <input type="hidden" name="page" value="{{ current_page }}">
           <input type="text" name="label" value="{{ row.rename_value }}" aria-label="Table label">
-          <button type="submit" class="secondary-button">Rename</button>
+          <input type="text" inputmode="numeric" name="seats" value="{{ row.seats_value }}" maxlength="2" class="table-seats-input" aria-label="{{ row.seats_label }}" placeholder="{{ row.seats_label }}">
+          <button type="submit" class="secondary-button">{{ row.save_label }}</button>
         </form>
       </td>
       <td>

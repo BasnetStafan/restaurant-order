@@ -24,21 +24,15 @@ cpost() { # jar url referrer-page [data args...]
 amount_on_page() { sed 's/,//g' "$1" | grep -q "$2"; }
 today_takeout_count() { db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND created_at >= date_trunc('day', now())"; }
 order_by_phone() { db1 "SELECT id FROM orders WHERE kind = 'takeout' AND customer_phone = '$1' ORDER BY id DESC LIMIT 1"; }
-# The pickup sequence runs on the shop's day (Asia/Tokyo),
-# not the database's UTC day: the highest number issued so
-# far today, shop-local.
-# The app hands out pickup numbers per branch as
-# highest-issued-today + 1
-# (order_repository::max_todays_takeout_sequence,
-# branch-scoped since W1) -- predict with the same scope
-# and formula over the branch this suite operates in
-# (branch 1). Deriving from the maximum, never a count,
-# is what keeps a number from being reissued while it is
-# still live: deleting an earlier order lowers a count
-# but not the maximum. App and suite read the same
-# surviving rows, so the prediction also holds after a
-# fixture cleanup has deleted some of the day's orders.
-today_seq_max() { db1 "SELECT coalesce(max(substring(pickup_number from 3)::int), 0) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND pickup_number ~ '^T-[0-9]+$' AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')"; }
+# Pickup numbers come from a per-branch, per-business-date
+# counter (pickup_sequences, Part B) that only ever goes up:
+# order_repository::next_pickup_sequence. The suite predicts
+# the next number from the same counter row for branch 1
+# (the branch's cutoff, Asia/Tokyo). Removing orders
+# (fixture cleanup) never lowers it, so a number is never
+# reissued within a day.
+BIZ_DATE_SQL="((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = 1), '00:00'::time)::interval)::date"
+today_seq_max() { db1 "SELECT coalesce((SELECT last_number FROM pickup_sequences WHERE branch_id = 1 AND business_date = $BIZ_DATE_SQL), 0)"; }
 
 echo "== setup"
 admin_login $JA
@@ -328,6 +322,50 @@ TB=$(db1 "SELECT tax_rate || '/' || tax_kind FROM order_items WHERE order_id = $
 [ -n "$OIDTX" ] && [ "$TC" = "8/takeout" ] && [ "$TB" = "10/takeout" ] \
   && ok "SA-2-03 the order snapshots the curry at 8% and the beer at 10%, both takeout" \
   || ng "SA-2-03 takeout snapshot (order=$OIDTX curry=$TC beer=$TB)"
+
+echo "== PB-02: a pickup number is never reused, even after the order is removed (Part B)"
+# Place an order, remove it the way fixture cleanup does,
+# then place another: the counter must not hand the removed
+# number out again.
+curl -s -c $JC2 $BASE/takeout -o /dev/null
+cpost $JC2 "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
+cpost $JC2 /takeout/checkout /takeout/cart \
+  --data-urlencode "name=PB Gone $RUN" --data-urlencode "phone=09066660001" >/dev/null
+OGONE=$(order_by_phone 09066660001); PGONE=$(db1 "SELECT pickup_number FROM orders WHERE id = $OGONE")
+db "BEGIN; DELETE FROM print_jobs WHERE order_id = $OGONE; DELETE FROM order_status_events WHERE order_id = $OGONE; DELETE FROM stock_movements WHERE order_id = $OGONE; DELETE FROM order_item_options WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $OGONE); DELETE FROM order_items WHERE order_id = $OGONE; DELETE FROM order_discount_shares WHERE order_id = $OGONE; DELETE FROM orders WHERE id = $OGONE; COMMIT;" >/dev/null
+curl -s -c $JC2 $BASE/takeout -o /dev/null
+cpost $JC2 "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
+cpost $JC2 /takeout/checkout /takeout/cart \
+  --data-urlencode "name=PB Next $RUN" --data-urlencode "phone=09066660002" >/dev/null
+PNEXT=$(db1 "SELECT pickup_number FROM orders WHERE id = $(order_by_phone 09066660002)")
+NG1=${PGONE#T-}; NN=${PNEXT#T-}
+if [ -n "$PGONE" ] && [ -z "$(db1 "SELECT id FROM orders WHERE id = $OGONE")" ] && [ $((10#$NN)) -eq $((10#$NG1 + 1)) ]; then
+  ok "PB-02 after $PGONE was removed, the next order got $PNEXT (no reuse)"
+else ng "PB-02 pickup reuse (removed $PGONE, next $PNEXT)"; fi
+
+echo "== SA-19-04: a register Pay-now order hands over with no second payment"
+curl -s -b $JA "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ADMIN_SID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL' ORDER BY id DESC LIMIT 1")
+DPN=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ADMIN_SID ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/counter-entry/item/$K1/add" "/admin/counter-entry/item/$K1?mode=takeout&draft_id=$DPN" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DPN" --data-urlencode "quantity=1" >/dev/null
+spost $JA "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$DPN" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DPN" \
+  --data-urlencode "name=SA19 PaidNow $RUN" --data-urlencode "phone=09066660003" \
+  --data-urlencode "pay=now" --data-urlencode "pay_method=card_external" >/dev/null
+OPN=$(order_by_phone 09066660003)
+spost $JA "/admin/orders/$OPN/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+spost $JA "/admin/orders/$OPN/advance" "/admin/orders" --data-urlencode "to=ready" >/dev/null
+curl -s -b $JA $BASE/admin/service -o /tmp/t1_to_svc.html
+# The paid order's row: no tendered field, the Paid label.
+ROWHTML=$(tr -d '\n' < /tmp/t1_to_svc.html | grep -o "$(db1 "SELECT pickup_number FROM orders WHERE id = $OPN")</strong>.*" | sed 's#</tr>.*##')
+echo "$ROWHTML" | grep -q 'name="tendered_yen"' && SVC1=ng || SVC1=ok
+echo "$ROWHTML" | grep -q '>Paid<\|支払済' && SVC2=ok || SVC2=ng
+spost $JA "/admin/orders/$OPN/advance" "/admin/service" --data-urlencode "to=picked_up" --data-urlencode "ret=service" >/dev/null
+if [ -n "$OPN" ] && [ "$SVC1" = "ok" ] && [ "$SVC2" = "ok" ] && [ "$(db1 "SELECT status FROM orders WHERE id = $OPN")" = "picked_up" ] \
+   && [ "$(db1 "SELECT count(*) FROM payments WHERE order_id = $OPN")" = "1" ]; then
+  ok "SA-19-04 the paid order shows Paid with no payment fields; Picked up records no second payment"
+else ng "SA-19-04 paid hand-over (order $OPN, no fields $SVC1, paid label $SVC2, status $(db1 "SELECT status FROM orders WHERE id = ${OPN:-0}"), payments $(db1 "SELECT count(*) FROM payments WHERE order_id = ${OPN:-0}"))"; fi
 
 result
 [ "$FAIL" = "0" ]

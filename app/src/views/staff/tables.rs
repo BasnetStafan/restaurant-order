@@ -25,6 +25,14 @@ pub struct TableRow {
     /// The one-time form ticket this row's rename form
     /// carries.
     pub form_ticket: String,
+    /// "N seats", or "—" when not recorded (Part B).
+    pub seats_text: String,
+    /// The seats input's value ("" when not recorded).
+    pub seats_value: String,
+    /// The seats field's label (catalogue).
+    pub seats_label: &'static str,
+    /// The row form's save button (catalogue).
+    pub save_label: &'static str,
 }
 
 /// The one-time URL block on the table list (F-7): the
@@ -118,6 +126,8 @@ pub struct TableListTemplate {
     pub page_error: Option<String>,
     /// Create-form label value (kept after a validation error).
     pub form_label: String,
+    /// Create-form seats value (kept after a validation error).
+    pub form_seats: String,
     /// Create-form validation errors.
     pub errors: Vec<FieldError>,
     /// All tables, by label.
@@ -147,6 +157,8 @@ pub struct TableRowTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/tables_list.html")]
 pub struct TablesListTemplate {
+    /// The resolved staff strings (the seats column).
+    pub text: crate::staff_text::StaffText,
     /// All tables on this page, by label.
     pub rows: Vec<TableRow>,
     /// The list pager.
@@ -174,12 +186,16 @@ pub struct TableFlashTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/tables_body.html")]
 pub struct TablesBodyTemplate {
+    /// The resolved staff strings (the seats field).
+    pub text: crate::staff_text::StaffText,
     /// The one-time ordering URL block, when live.
     pub flash: Option<TableFlashView>,
     /// A page-level error from a per-row action.
     pub page_error: Option<String>,
     /// Create-form label value (kept after a validation error).
     pub form_label: String,
+    /// Create-form seats value (kept after a validation error).
+    pub form_seats: String,
     /// Create-form validation errors.
     pub errors: Vec<FieldError>,
     /// All tables on this page, by label.
@@ -195,9 +211,11 @@ impl TablesBodyTemplate {
     /// table list page.
     pub fn from_page(t: &TableListTemplate) -> Self {
         Self {
+            text: t.text.clone(),
             flash: t.flash.clone(),
             page_error: t.page_error.clone(),
             form_label: t.form_label.clone(),
+            form_seats: t.form_seats.clone(),
             errors: t.errors.clone(),
             rows: t.rows.clone(),
             pager: t.pager.clone(),

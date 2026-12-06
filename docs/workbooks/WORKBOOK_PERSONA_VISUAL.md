@@ -239,6 +239,20 @@ the earlier one, places a third, and asserts the new
 number continues the sequence and is unique among the
 day's live orders. Kitchen K-09 is stable again.
 
+O1 - follow-up 2026-12-06 (owner brief, Part B): the max-over-day
+rule still reissued a number when the *highest* order of the day was
+removed. Issuance now comes from a per-day sequence record
+(migration 48, `pickup_sequences`, keyed by branch and business
+date; `INSERT … ON CONFLICT DO UPDATE … RETURNING` inside the
+placement transaction), so a number is never reused, even after its
+order is deleted. The format (T-###) is unchanged; the record was
+seeded from the highest number already issued each day. Suite case
+PB-02 (takeout) removes an order and checks that the next number
+continues the sequence. K-09: passes (kitchen 23/0). The kitchen
+checks now find cards by order ID: an older day's still-open order
+can share a T-number with today's, since numbers restart each
+business day.
+
 F1 - items page language. RESOLVED. The items page's own
 chrome (heading, buttons, filter labels, table columns,
 stock actions, pager, empty state) now comes from the

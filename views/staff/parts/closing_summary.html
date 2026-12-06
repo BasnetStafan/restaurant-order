@@ -15,11 +15,13 @@
       {% if let Some(online_sales) = komoju_sales_text %}<tr><td>Online payment sales (not drawer money)</td><td class="num">{{ online_sales }}</td></tr>{% endif %}
       <tr><td>Gross sales</td><td class="num">{{ gross_text }}</td></tr>
       <tr><td>Refunds (all methods)</td><td class="num">{{ refunds_text }}</td></tr>
+      {% if let Some(line) = voids %}<tr><td>{{ line.label }} ({{ line.count }})</td><td class="num">{{ line.amount_text }}</td></tr>{% endif %}
       <tr><td>Net sales</td><td class="num">{{ net_text }}</td></tr>
     </tbody>
   </table>
   </div>
   <p class="admin-note">{{ orders_text }}</p>
+  {% if let Some(line) = voids %}<p class="admin-note">{{ line.note }}</p>{% endif %}
   {% if !tax_rows.is_empty() %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">

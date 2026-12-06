@@ -377,5 +377,46 @@ grep -q '10% 対象: ￥1,760（内消費税 ￥160）' /tmp/t1_di_bill_tax.html
   && ok "SA-2-02 the bill has one 10% group of ¥1,760 with ¥160 tax and no 8% group" \
   || ng "SA-2-02 bill tax rows"
 
+
+echo "== PB-01: table seats (form, list, floor tile; Part B)"
+seats_of() { db1 "SELECT COALESCE(seats::text, 'NULL') FROM dining_tables WHERE label = '$1' ORDER BY id DESC LIMIT 1"; }
+spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=DI-S1-$RUN" --data-urlencode "seats=4" >/dev/null
+TS1=$(db1 "SELECT id FROM dining_tables WHERE label = 'DI-S1-$RUN' ORDER BY id DESC LIMIT 1")
+curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_seats_list.html
+curl -s -b $JA $BASE/admin/billing -o /tmp/t1_di_seats_tiles.html
+if [ "$(seats_of "DI-S1-$RUN")" = "4" ] && grep -q "4 seats" /tmp/t1_di_seats_list.html \
+   && tr -d '\n' < /tmp/t1_di_seats_tiles.html | grep -q "DI-S1-$RUN[^<]*<[^>]*billing-tile-seats[^>]*>[^<]*4 seats"; then
+  ok "PB-01 a table created with 4 seats stores them; the list and the floor tile read '4 seats'"
+else ng "PB-01 create with seats (stored $(seats_of "DI-S1-$RUN"))"; fi
+for V in 0 100 abc -2; do
+  spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=DI-SX-$V-$RUN" --data-urlencode "seats=$V" >/dev/null
+done
+[ "$(db1 "SELECT count(*) FROM dining_tables WHERE label LIKE 'DI-SX-%-$RUN'")" = "0" ] \
+  && ok "PB-01 seats 0, 100, abc and -2 are refused (no table created)" \
+  || ng "PB-01 invalid seats ($(db1 "SELECT count(*) FROM dining_tables WHERE label LIKE 'DI-SX-%-$RUN'") created)"
+spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=DI-S2-$RUN" --data-urlencode "seats=" >/dev/null
+[ "$(seats_of "DI-S2-$RUN")" = "NULL" ] && ok "PB-01 seats are optional (blank stores none)" || ng "PB-01 blank seats ($(seats_of "DI-S2-$RUN"))"
+rename_table() { # id [data args...] — posts the row's own form ticket
+  local id=$1; shift
+  curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_rpage.html
+  local C=$(csrf /tmp/t1_di_rpage.html)
+  local T=$(tr -d '\n' < /tmp/t1_di_rpage.html | grep -o "action=\"/admin/tables/$id/rename\".*" | grep -o 'name="form_ticket" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s -b $JA -c $JA -o /dev/null -X POST "$BASE/admin/tables/$id/rename" "$@" \
+    --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+}
+rename_table $TS1 --data-urlencode "label=DI-S1b-$RUN" --data-urlencode "seats=6" >/dev/null
+S6=$(seats_of "DI-S1b-$RUN")
+rename_table $TS1 --data-urlencode "label=DI-S1c-$RUN" >/dev/null
+S6K=$(seats_of "DI-S1c-$RUN")
+rename_table $TS1 --data-urlencode "label=DI-S1c-$RUN" --data-urlencode "seats=0" >/dev/null
+S6R=$(seats_of "DI-S1c-$RUN")
+rename_table $TS1 --data-urlencode "label=DI-S1c-$RUN" --data-urlencode "seats=" >/dev/null
+[ "$S6" = "6" ] && [ "$S6K" = "6" ] && [ "$S6R" = "6" ] && [ "$(seats_of "DI-S1c-$RUN")" = "NULL" ] \
+  && ok "PB-01 edit sets 6 seats; a rename without the field keeps them; 0 is refused; blank clears" \
+  || ng "PB-01 edit seats (set $S6, kept $S6K, after 0: $S6R, cleared $(seats_of "DI-S1c-$RUN"))"
+for T in $TS1 $(db1 "SELECT id FROM dining_tables WHERE label = 'DI-S2-$RUN'"); do
+  spost $JA "/admin/tables/$T/active" "/admin/tables" --data-urlencode "active=0" >/dev/null
+done
+
 result
 [ "$FAIL" = "0" ]

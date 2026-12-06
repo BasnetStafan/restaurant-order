@@ -393,6 +393,7 @@ async fn build_tiles(
                 tiles.push(BillingTile {
                     table_id: table.id,
                     table_label: table.label.clone(),
+                    seats_text: crate::staff_text::seats_text(text, table.seats),
                     status: if bill_requested { "bill" } else { "occupied" },
                     status_label: if bill_requested {
                         text.billing_tile_bill_requested.to_string()
@@ -407,6 +408,7 @@ async fn build_tiles(
             None => tiles.push(BillingTile {
                 table_id: table.id,
                 table_label: table.label.clone(),
+                seats_text: crate::staff_text::seats_text(text, table.seats),
                 status: "free",
                 status_label: text.billing_tile_free.to_string(),
                 total_text: None,
@@ -776,6 +778,45 @@ async fn build_detail(
             }
         }
     }
+    // DV-3: the comp panel lists served / ready orders for a
+    // register admin while nothing has been paid or started.
+    let comp_orders: Vec<(i64, String)> = if staff
+        .has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN)
+        && session.voided_at.is_none()
+        && matches!(session.status.as_str(), "open" | "bill_requested")
+        && !bill
+            .payments
+            .iter()
+            .any(|p| p.status == "captured" || p.status == "pending")
+    {
+        bill.orders
+            .iter()
+            .filter(|order| matches!(order.order.status.as_str(), "served" | "ready"))
+            .map(|order| {
+                let names: Vec<String> = order
+                    .items
+                    .iter()
+                    .map(|line| format!("{} ×{}", line.item.name, line.item.quantity))
+                    .collect();
+                let total: i64 = order
+                    .items
+                    .iter()
+                    .map(|line| line.item.line_total_yen)
+                    .sum();
+                (
+                    order.order.id,
+                    format!(
+                        "#{} {} — {}",
+                        order.order.id,
+                        names.join(", "),
+                        display_price(total)
+                    ),
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let can_discount = staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE)
         && matches!(session.status.as_str(), "open" | "bill_requested");
     let bill_discount_text = if bill.discount_total > 0 {
@@ -931,6 +972,7 @@ async fn build_detail(
             .map(|value| value.to_string())
             .unwrap_or_default(),
         discount_label: bill.bill_discount_label.clone().unwrap_or_default(),
+        comp_orders,
     })
 }
 
@@ -1112,10 +1154,17 @@ pub struct CounterPayForm {
     /// Tendered amount for cash (yen).
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub tendered_yen: Option<i64>,
+    /// The part to record (DV-20), as typed. Empty or absent
+    /// means the whole balance due; anything that is not a
+    /// whole yen amount of at least 1 is refused.
+    #[serde(default)]
+    pub amount_yen: Option<String>,
 }
 
-/// POST /admin/billing/{id}/pay — records the counter
-/// payment and closes the session.
+/// POST /admin/billing/{id}/pay — records one counter
+/// payment: the whole balance (closing the session with its
+/// receipt) or a part of it (DV-20, the session stays
+/// bill_requested until the parts reach the frozen total).
 pub async fn pay(
     State(pool): State<PgPool>,
     session: Session,
@@ -1131,8 +1180,51 @@ pub async fn pay(
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
         return response;
     }
-    match billing_service::record_counter_payment(&pool, id, &form.method, form.tendered_yen).await
+    let text = crate::session::staff_text(&session).await;
+    let refuse = |message: String| async {
+        if hx {
+            bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
+        } else {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        }
+    };
+    let amount = match form.amount_yen.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(raw) => match raw.parse::<i64>() {
+            Ok(value) if value >= 1 => Some(value),
+            _ => {
+                let remaining = billing_service::compute_bill(&pool, id)
+                    .await
+                    .map(|bill| bill.remaining)
+                    .unwrap_or(0);
+                return refuse(
+                    text.pay_amount_invalid
+                        .replace("{}", &display_price(remaining)),
+                )
+                .await;
+            }
+        },
+    };
+    let outcome = match billing_service::record_counter_payment(
+        &pool,
+        id,
+        &form.method,
+        form.tendered_yen,
+        amount,
+    )
+    .await
     {
+        Ok(Ok(outcome)) => Ok(outcome),
+        Ok(Err(billing_service::PayRefusal::AmountOutOfRange { remaining })) => {
+            return refuse(
+                text.pay_amount_invalid
+                    .replace("{}", &display_price(remaining)),
+            )
+            .await;
+        }
+        Err(e) => Err(e),
+    };
+    match outcome {
         Ok(outcome) => {
             // A cash payment with change earns a notice on
             // the reloaded page: the change is the one
@@ -1150,6 +1242,8 @@ pub async fn pay(
                     }),
                 _ => None,
             };
+            let outcome_open = !outcome.session_closed;
+            let part_amount = outcome.payment.as_ref().map_or(0, |p| p.amount_yen);
             match outcome.payment {
                 Some(payment) => {
                     let detail = match payment.method.as_str() {
@@ -1185,6 +1279,24 @@ pub async fn pay(
                     .await;
                 }
             }
+            // A part of a split bill (DV-20): say what was
+            // taken and what is still due.
+            let notice = if outcome_open {
+                let remaining = billing_service::compute_bill(&pool, id)
+                    .await
+                    .map(|bill| bill.remaining)
+                    .unwrap_or(0);
+                let part = text
+                    .pay_part_recorded
+                    .replacen("{}", &display_price(part_amount), 1)
+                    .replacen("{}", &display_price(remaining), 1);
+                Some(match notice {
+                    Some(change) => format!("{part} {change}"),
+                    None => part,
+                })
+            } else {
+                notice
+            };
             if hx {
                 let flash = notice.or_else(|| Some("Payment recorded.".to_string()));
                 return bill_body_answer(&pool, &session, &staff, id, flash, false).await;
@@ -1239,6 +1351,14 @@ pub async fn unlock(
             }
         }
         Err(crate::error::AppError::Conflict(message)) => {
+            let message = if message == billing_service::UNLOCK_HAS_PAYMENT {
+                crate::session::staff_text(&session)
+                    .await
+                    .bill_unlock_has_payment
+                    .to_string()
+            } else {
+                message
+            };
             if hx {
                 bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
             } else {
@@ -1378,6 +1498,114 @@ pub async fn discount(
 pub struct VoidBillForm {
     /// Why the bill is voided (required).
     pub reason: String,
+}
+
+/// The comp form: which order, and why (DV-3).
+#[derive(Debug, serde::Deserialize)]
+pub struct CompForm {
+    /// The served / ready order to remove from the bill.
+    pub order_id: String,
+    /// Why (required).
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// POST /admin/billing/{id}/comp — "Remove from bill"
+/// (DV-3): register_admin comps a served or ready order of
+/// this session with a reason. The order is cancelled with
+/// no stock restore; a frozen bill is re-frozen in the same
+/// transaction. Refused once the bill has a payment.
+pub async fn comp(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+    Form(form): Form<CompForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    let text = crate::session::staff_text(&session).await;
+    let (pool_ref, session_ref, staff_ref) = (&pool, &session, &staff);
+    let answer = |message: String, is_error: bool| async move {
+        if hx {
+            bill_body_answer(
+                pool_ref,
+                session_ref,
+                staff_ref,
+                id,
+                Some(message),
+                is_error,
+            )
+            .await
+        } else if is_error {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        } else {
+            Redirect::to(&format!(
+                "/admin/billing/{id}?notice={}",
+                urlencoding(&message)
+            ))
+            .into_response()
+        }
+    };
+    match crate::services::staff_auth::has_permission(
+        &pool,
+        staff.id,
+        crate::models::staff::PERMISSION_REGISTER_ADMIN,
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => {
+            return super::forbidden(text.comp_heading, text.comp_refused_permission);
+        }
+        Err(e) => return super::server_error("comp permission check failed", &e),
+    }
+    // The order must belong to this session (and so to the
+    // working branch): any other id reads as absent.
+    let Ok(order_id) = form.order_id.trim().parse::<i64>() else {
+        return super::not_found();
+    };
+    match crate::repositories::order_repository::find(&pool, order_id).await {
+        Ok(Some(order)) if order.table_session_id == Some(id) => {}
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("comp order load failed", &e),
+    }
+    match billing_service::comp_order(&pool, order_id, staff.id, &form.reason).await {
+        Ok(Ok(previous)) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "order.comp",
+                Some("order"),
+                Some(order_id),
+                Some(&format!(
+                    "{previous} -> cancelled (session {id}): {}",
+                    form.reason.trim()
+                )),
+            )
+            .await;
+            answer(text.comp_done.replace("{}", &order_id.to_string()), false).await
+        }
+        Ok(Err(refusal)) => {
+            use billing_service::CompRefusal;
+            let message = match refusal {
+                CompRefusal::NoReason => text.comp_refused_no_reason,
+                CompRefusal::WrongStatus => text.comp_refused_status,
+                CompRefusal::HasPayment => text.comp_refused_payment,
+                CompRefusal::Closed => text.comp_refused_closed,
+                CompRefusal::Moved => text.comp_refused_moved,
+            };
+            answer(message.to_string(), true).await
+        }
+        Err(crate::error::AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("comp failed", &e),
+    }
 }
 
 /// POST /admin/billing/{id}/void — voids the session's

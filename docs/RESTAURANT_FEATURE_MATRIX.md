@@ -60,7 +60,7 @@
 | Service view (pickup, serve, calls) | ✅ Built | §7.5 | |
 | Urgent priority | ✅ Built | §6.2 | |
 | Cancel with reason (placed, cooking) | ✅ Built | §6.2 | |
-| Cancel of served/ready restricted to comps | 🟡 Gap | §6.2 | DV-3; today any board user can cancel them |
+| Cancel of served/ready restricted to comps | 🟡 Gap | §6.2 | DV-3; built 2026-12-06, awaiting review |
 | One status vocabulary | 🟡 Gap | §6.2 | DV-7 |
 | Payment-alerts panel | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Staff calls expire at day end | 🔵 Planned | §4.3 | DV-6 |
@@ -74,15 +74,15 @@
 | Hold refuses an empty draft | 🟡 Gap | §7.6 | DV-10 |
 | Line discount, per-line eat-in/takeout, custom items | ✅ Built | §7.6 | The eat-in default changes with DV-2 |
 | Quick-cash keys add to tendered | 🟡 Gap | §7.6 | DV-11 |
-| Counter takeout: Pay now or Pay at pickup | 🔵 Planned | §7.6 | DV-19; today always unpaid |
+| Counter takeout: Pay now or Pay at pickup | 🔵 Planned | §7.6 | DV-19; built 2026-12-06, awaiting review |
 | Billing floor with arrangeable tiles | ✅ Built | §7.7 | |
 | Natural table sort | 🟡 Gap | §7.7 | DV-12 |
 | "Bill started" label for staff starts | 🟡 Gap | §7.7 | DV-13 |
 | Bill discount (yen / %, label) | ✅ Built | §8.3 | |
 | Counter payments: cash, external card | ✅ Built | §8.4 | |
-| Counter split payment (several parts per bill) | 🟡 Gap | §5.2 | DV-20; the counter always records the whole remaining |
+| Counter split payment (several parts per bill) | 🟡 Gap | §5.2 | DV-20; built 2026-12-06, awaiting review |
 | Unlock, void, item return | ✅ Built | §8.5 | `register_admin` |
-| Comp (remove from unpaid bill) | 🔵 Planned | §8.5 | DV-3 |
+| Comp (remove from unpaid bill) | 🔵 Planned | §8.5 | DV-3; built 2026-12-06, awaiting review |
 | Receipt with tax per rate and ※ marks | ✅ Built | §8.6 | |
 | Cash ledger: float, in, out, drawer | ✅ Built | §7.8 | |
 | X-check / Z-close, business-day cutoff | ✅ Built | §4.3 | |
@@ -96,8 +96,8 @@
 | Snapshot order lines | ✅ Built | §3.1 | |
 | Bill freeze | ✅ Built | §6.1 | |
 | Bill discount split across rates (receipt) | ✅ Built | §8.3 | |
-| Table-bill discounts in reports and closing | 🟡 Gap | §8.3 | DV-1; missing today |
-| Reports reconcile with receipts (M5) | 🟡 Gap | §3.1 | Proven by the new reconciliation suite after DV-1/DV-2 |
+| Table-bill discounts in reports and closing | 🟡 Gap | §8.3 | DV-1; built 2026-12-06, awaiting review |
+| Reports reconcile with receipts (M5) | 🟡 Gap | §3.1 | DV-22; built 2026-12-06, awaiting review (`scripts/test_reconcile.sh` 24/0, voids included) |
 | Dashboard | ✅ Built | §7.12 | |
 | Day, items, categories, date-range reports | ✅ Built | §7.12 | |
 | Audit log with CSV export | ✅ Built | §7.12 | |

@@ -63,7 +63,7 @@ pub async fn open_for_table(pool: &PgPool, table_id: i64) -> Result<TableSession
 /// Returns the rows affected (0 when the session was not
 /// open — a lost request race).
 pub async fn freeze_bill(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     id: i64,
     total_yen: i64,
     tax_json: &str,
@@ -76,7 +76,7 @@ pub async fn freeze_bill(
     .bind(id)
     .bind(total_yen)
     .bind(tax_json)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
     Ok(affected)
@@ -244,7 +244,7 @@ pub async fn record_register_pay_intent(
 /// section 3.2): entered kind/value/label plus the resolved
 /// yen. Pass kind None to clear the discount.
 pub async fn set_bill_discount(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     id: i64,
     kind: Option<&str>,
     value: Option<i64>,
@@ -260,7 +260,7 @@ pub async fn set_bill_discount(
     .bind(value)
     .bind(resolved_yen)
     .bind(label)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -270,7 +270,7 @@ pub async fn set_bill_discount(
 /// place. Only the billing service calls this, after it has
 /// proven no payment exists. Returns the rows affected.
 pub async fn refreeze_bill(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     id: i64,
     total_yen: i64,
     tax_json: &str,
@@ -283,15 +283,15 @@ pub async fn refreeze_bill(
     .bind(id)
     .bind(total_yen)
     .bind(tax_json)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
     Ok(affected)
 }
 
 /// Unlocks the bill inside the caller's transaction (the
-/// billing service cancels pending KOMOJU payments in the
-/// same transaction first, design section 3.5).
+/// billing service clears the session's discount shares in
+/// the same transaction, workbook §6.3).
 pub async fn unlock_bill_in_tx(conn: &mut sqlx::PgConnection, id: i64) -> Result<u64, AppError> {
     let affected = sqlx::query(
         "UPDATE table_sessions
@@ -303,4 +303,19 @@ pub async fn unlock_bill_in_tx(conn: &mut sqlx::PgConnection, id: i64) -> Result
     .await?
     .rows_affected();
     Ok(affected)
+}
+
+/// Locks a session row for the rest of the caller's
+/// transaction and returns its status (workbook §6.3, step
+/// 1 of every bill writer). None when the session is gone.
+pub async fn lock_status_in_tx(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+) -> Result<Option<String>, AppError> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM table_sessions WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    Ok(status)
 }

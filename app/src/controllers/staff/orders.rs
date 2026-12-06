@@ -158,15 +158,13 @@ fn next_status(kind: &str, status: &str) -> Option<(String, String)> {
     })
 }
 
-/// Whether an order may still be cancelled. Served and
-/// ready orders join the list (design section 2.2): the
-/// cancel handler additionally proves the owner has no
-/// captured payment before it lets one of those through.
+/// Whether an order may still be cancelled from the board
+/// or the KDS (spec §8.5): only before it is served.
 fn can_cancel(status: &str) -> bool {
-    matches!(
-        status,
-        "placed" | "cooking" | "awaiting_payment" | "served" | "ready"
-    )
+    // DV-3: a served or ready order is no longer cancelled
+    // from the board; it is comped ("Remove from bill") by
+    // register_admin on its bill, with a reason.
+    matches!(status, "placed" | "cooking" | "awaiting_payment")
 }
 
 /// A filter value as the repository expects it: the board
@@ -344,6 +342,10 @@ async fn build_list(
         }
         Err(e) => return Err(super::server_error("failed print jobs load failed", &e)),
     }
+    let paid_orders = match payment_repository::paid_order_ids(pool, &order_ids).await {
+        Ok(paid) => paid,
+        Err(e) => return Err(super::server_error("paid orders load failed", &e)),
+    };
     // W7: the page's status histories in one set query —
     // the rows show the preparation durations they prove.
     let events_by_order =
@@ -400,7 +402,8 @@ async fn build_list(
                 .map(|secs| crate::views::staff::duration_badge(&text, secs)),
             needs_pickup_payment: row.kind == "takeout"
                 && row.payment_method.as_deref() == Some("pickup")
-                && row.status == "ready",
+                && row.status == "ready"
+                && !paid_orders.contains(&row.id),
             in_flight: !matches!(
                 row.status.as_str(),
                 "served" | "picked_up" | "cancelled" | "voided"
@@ -801,9 +804,21 @@ pub async fn advance(
     // captured counter payment against the order in the
     // same transaction as the status flip, so the day's
     // pickup cash exists in the payments ledger.
+    // DV-19: an order paid at the register (Pay now) carries
+    // its own captured payment; its hand-over is a plain
+    // status move with no second payment.
+    let already_paid = if order.kind == "takeout" && form.to == "picked_up" {
+        match payment_repository::paid_order_ids(&pool, &[id]).await {
+            Ok(paid) => paid.contains(&id),
+            Err(e) => return super::server_error("pickup payment check failed", &e),
+        }
+    } else {
+        false
+    };
     if order.kind == "takeout"
         && order.payment_method.as_deref() == Some("pickup")
         && form.to == "picked_up"
+        && !already_paid
     {
         let method = form.method.as_deref().unwrap_or("");
         if !matches!(method, "cash" | "card_external") {
@@ -946,6 +961,85 @@ pub async fn advance(
     back(&pool, &session, &staff, hx, None, &ret).await
 }
 
+/// POST /admin/orders/{id}/comp — "Remove from bill" for a
+/// ready, unpaid takeout order (DV-3), from the service view
+/// or the board. register_admin only, with a reason; the
+/// order is cancelled with no stock restore. A dine-in
+/// order is comped on its bill instead.
+pub async fn comp(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+    Form(form): Form<CancelForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    let ret = BoardReturn {
+        f_kind: form.f_kind.clone(),
+        f_status: form.f_status.clone(),
+        f_table: form.f_table.clone(),
+        ret: form.ret.clone(),
+    };
+    let text = crate::session::staff_text(&session).await;
+    match crate::services::staff_auth::has_permission(
+        &pool,
+        staff.id,
+        crate::models::staff::PERMISSION_REGISTER_ADMIN,
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => return super::forbidden(text.comp_heading, text.comp_refused_permission),
+        Err(e) => return super::server_error("comp permission check failed", &e),
+    }
+    let order = match guard_order(&pool, &session, &staff, id).await {
+        Ok(order) => order,
+        Err(response) => return response,
+    };
+    if order.kind != "takeout" {
+        return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
+            Some(text.comp_refused_status.to_string()),
+            &ret,
+        )
+        .await;
+    }
+    match crate::services::billing_service::comp_order(&pool, id, staff.id, &form.reason).await {
+        Ok(Ok(previous)) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "order.comp",
+                Some("order"),
+                Some(id),
+                Some(&format!(
+                    "{previous} -> cancelled (takeout): {}",
+                    form.reason.trim()
+                )),
+            )
+            .await;
+            back(&pool, &session, &staff, hx, None, &ret).await
+        }
+        Ok(Err(refusal)) => {
+            use crate::services::billing_service::CompRefusal;
+            let message = match refusal {
+                CompRefusal::NoReason => text.comp_refused_no_reason,
+                CompRefusal::WrongStatus => text.comp_refused_status,
+                CompRefusal::HasPayment => text.comp_refused_payment,
+                CompRefusal::Closed => text.comp_refused_closed,
+                CompRefusal::Moved => text.comp_refused_moved,
+            };
+            back(&pool, &session, &staff, hx, Some(message.to_string()), &ret).await
+        }
+        Err(AppError::NotFound) => super::not_found(),
+        Err(e) => super::server_error("takeout comp failed", &e),
+    }
+}
+
 /// Cancels one order with a reason (audited). A cancellation
 /// ticket is the kitchen's copy of this decision — Session 3
 /// prints it from the audit trail's companion job (see the
@@ -984,6 +1078,10 @@ pub async fn cancel(
         Ok(order) => order,
         Err(response) => return response,
     };
+    if matches!(order.status.as_str(), "served" | "ready") {
+        let text = crate::session::staff_text(&session).await;
+        return super::forbidden(text.comp_cancel_refused_heading, text.comp_cancel_refused);
+    }
     if !can_cancel(&order.status) {
         return back(
             &pool,

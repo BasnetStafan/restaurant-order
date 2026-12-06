@@ -203,6 +203,21 @@ has /tmp/t_dash_ja.html "ダッシュボード" "DASH-12 JA title renders"
 has /tmp/t_dash_ja.html "総売上" "DASH-12 JA gross label renders"
 spost $JA /admin/lang /admin/dashboard --data-urlencode "lang=en" >/dev/null
 
+echo "== SA-1-07: the dashboard's today figures equal the Day report (DV-1)"
+for BR in $BID 1; do
+  switch_branch $JA $BR
+  curl -s -b $JA $BASE/admin/dashboard | tr -d '\n' > /tmp/t_dash_sa17.html
+  curl -s -b $JA $BASE/admin/reports | tr -d '\n' > /tmp/t_rep_sa17.html
+  card() { sed -E "s/.*>$2<\/p>[^<]*<p class=\"admin-stat-value\">([^<]*)<.*/\1/" $1 | tr -cd '0-9-'; }
+  DG=$(card /tmp/t_dash_sa17.html "Gross sales"); DN=$(card /tmp/t_dash_sa17.html "Net sales")
+  RG=$(card /tmp/t_rep_sa17.html "Gross sales"); RN=$(card /tmp/t_rep_sa17.html "Net sales")
+  DC=$(grep -oE 'Today: <strong>[^<]*' /tmp/t_dash_sa17.html | head -1 | tr -cd '0-9-')
+  if [ -n "$DN" ] && [ "$DG" = "$RG" ] && [ "$DN" = "$RN" ] && [ "$DC" = "$RN" ]; then
+    ok "SA-1-07 branch $BR: dashboard gross ¥$DG / net ¥$DN / chart today ¥$DC equal the Day report"
+  else ng "SA-1-07 branch $BR (dashboard gross $DG net $DN chart $DC; report gross $RG net $RN)"; fi
+done
+switch_branch $JA $BID
+
 echo "== cleanup: deactivate the suite branch"
 switch_branch $JA 1
 spost $JA "/admin/branches/$BID/active" "/admin/branches/$BID/edit" --data-urlencode "active=0" >/dev/null

@@ -1140,6 +1140,60 @@ SNAP11=$(db1 "SELECT oi.tax_rate || '/' || oi.tax_kind FROM order_items oi JOIN 
   || ng "SA-2-11 phone tax tamper (placed $SNAP11)"
 
 echo "== TM-G: global money invariants after all probes"
+echo "== SA-20-03: counter payment amounts are server-checked (DV-20)"
+TOKP=$(create_table $JA "TM-TP-$RUN"); CP=/tmp/t1_tm_custp.txt
+curl -s -c $CP -o /dev/null $BASE/t/$TOKP
+SIDP=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'TM-TP-$RUN' ORDER BY s.id DESC LIMIT 1")
+cust_add $CP $IA 1 >/dev/null
+cpost $CP /order /cart >/dev/null
+cpost $CP /bill/request /bill >/dev/null
+ALL_OK=1
+for V in 0 -1 801 abc 99999999999999999999 1.5; do
+  CODE=$(spost $JMGR "/admin/billing/$SIDP/pay" "/admin/billing/$SIDP" \
+    --data-urlencode "method=card_external" --data-urlencode "amount_yen=$V")
+  N=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $SIDP")
+  if ! not500 $CODE || [ "$N" != "0" ]; then ALL_OK=0; echo "    amount $V -> code $CODE, payments $N"; fi
+done
+[ "$ALL_OK" = "1" ] && [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SIDP")" = "bill_requested" ] \
+  && ok "SA-20-03 amounts 0, -1, 801 (over the ¥800 due), abc, an overflow and 1.5 refused; nothing recorded" \
+  || ng "SA-20-03 amount tampering"
+spost $JMGR "/admin/billing/$SIDP/pay" "/admin/billing/$SIDP" --data-urlencode "method=card_external" --data-urlencode "amount_yen=800" >/dev/null
+[ "$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM payments WHERE table_session_id = $SIDP AND status = 'captured'")" = "800" ] \
+  && ok "SA-20-03 the exact ¥800 still settles the bill" || ng "SA-20-03 exact amount settles"
+
+echo "== SA-19-07: Pay now with a forged amount is refused"
+curl -s -b $JMGR "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+DRP=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ID_MGR ORDER BY id DESC LIMIT 1")
+IPN=$(create_item $JA "$CAT" "TM PayNow Item $RUN" "TM PayNow Item $RUN" 800 10 kitchen)
+spost $JMGR "/admin/counter-entry/item/$IPN/add" "/admin/counter-entry/item/$IPN?mode=takeout&draft_id=$DRP" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DRP" --data-urlencode "quantity=1" >/dev/null
+# The manager's current draft may still hold lines from the
+# cases above; the true total is the draft's, read here.
+DTOT=$(db1 "SELECT sum(COALESCE(c.custom_price_yen, i.price_yen) * c.quantity - COALESCE(c.discount_yen, 0)) FROM cart_lines c LEFT JOIN menu_items i ON i.id = c.item_id WHERE c.draft_id = $DRP")
+NP0=$(db1 "SELECT count(*) FROM payments"); NO0=$(db1 "SELECT count(*) FROM orders WHERE customer_name = 'TM PayNow $RUN'")
+for V in 1 $((DTOT - 1)) $((DTOT + 1)) -$DTOT abc; do
+  CODE=$(spost $JMGR "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$DRP" \
+    --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DRP" \
+    --data-urlencode "name=TM PayNow $RUN" --data-urlencode "phone=09012345678" \
+    --data-urlencode "pay=now" --data-urlencode "pay_method=card_external" --data-urlencode "amount_yen=$V")
+  not500 $CODE || echo "    amount $V -> code $CODE"
+done
+CODE=$(spost $JMGR "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$DRP" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DRP" \
+  --data-urlencode "name=TM PayNow $RUN" --data-urlencode "phone=09012345678" \
+  --data-urlencode "pay=now" --data-urlencode "pay_method=bitcoin")
+if [ "$(db1 "SELECT count(*) FROM payments")" = "$NP0" ] && [ "$(db1 "SELECT count(*) FROM orders WHERE customer_name = 'TM PayNow $RUN'")" = "$NO0" ] && not500 $CODE; then
+  ok "SA-19-07 forged amounts (1, total ±1, -total, abc; total ¥$DTOT) and an unknown method refuse the whole placement: no order, no payment"
+else ng "SA-19-07 Pay now tampering (payments $NP0 -> $(db1 "SELECT count(*) FROM payments"), orders $(db1 "SELECT count(*) FROM orders WHERE customer_name = 'TM PayNow $RUN'"))"; fi
+spost $JMGR "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout&draft_id=$DRP" \
+  --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DRP" \
+  --data-urlencode "name=TM PayNow $RUN" --data-urlencode "phone=09012345678" \
+  --data-urlencode "pay=now" --data-urlencode "pay_method=card_external" --data-urlencode "amount_yen=$DTOT" >/dev/null
+OPN=$(db1 "SELECT id FROM orders WHERE customer_name = 'TM PayNow $RUN' ORDER BY id DESC LIMIT 1")
+[ -n "$OPN" ] && [ "$(db1 "SELECT amount_yen FROM payments WHERE order_id = $OPN")" = "$DTOT" ] \
+  && ok "SA-19-07 the matching amount (¥$DTOT) is accepted and recorded at the server's total" \
+  || ng "SA-19-07 matching amount accepted (order $OPN)"
+
 G1=$(db1 "SELECT count(*) FROM payments WHERE amount_yen <= 0")
 G2=$(db1 "SELECT count(*) FROM (SELECT payment_id, sum(amount_yen) s FROM refunds GROUP BY payment_id) r JOIN payments p ON p.id = r.payment_id WHERE r.s > p.amount_yen")
 G3=$(db1 "SELECT count(*) FROM orders WHERE total_yen < 0 AND created_at >= '$RUN_START'")

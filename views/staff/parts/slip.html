@@ -162,6 +162,23 @@
         <input type="text" name="bill_discount_label" maxlength="50" placeholder="e.g. coupon name">
       </label>
       </div>
+      <fieldset class="pos-pay-choice" data-pay-choice>
+        <legend>{{ text.pos_pay_heading }}</legend>
+        <label class="pos-pay-option"><input type="radio" name="pay" value="pickup" checked> {{ text.pos_pay_at_pickup }}</label>
+        <label class="pos-pay-option"><input type="radio" name="pay" value="now"> {{ text.pos_pay_now }}</label>
+        <div class="pos-pay-now-fields" data-pay-now-fields>
+          <label>{{ text.pay_method_label }}
+            <select name="pay_method">
+              <option value="cash">{{ text.pay_method_cash }}</option>
+              <option value="card_external">{{ text.pay_method_card }}</option>
+            </select>
+          </label>
+          <label>{{ text.pay_tendered_label }}
+            <input type="text" inputmode="numeric" name="tendered_yen" autocomplete="off">
+          </label>
+          {% if !cart_empty %}<button type="submit" form="register-place-form" class="primary-button" data-pay-now-submit>{{ text.pos_pay_place_button }}</button>{% endif %}
+        </div>
+      </fieldset>
     </form>
     {% if !cart_empty %}
     <form method="post" action="/admin/counter-entry/hold" class="admin-inline-form pos-hold-form" id="register-hold-form">

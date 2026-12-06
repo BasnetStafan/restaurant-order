@@ -50,18 +50,22 @@
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
   <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <label>Method
+    <label>{{ text.pay_method_label }}
       <select name="method" data-styled-select>
-        <option value="cash">Cash</option>
-        <option value="card_external">Card (external terminal)</option>
+        <option value="cash">{{ text.pay_method_cash }}</option>
+        <option value="card_external">{{ text.pay_method_card }}</option>
       </select>
     </label>
-    <label>Tendered (cash only, yen)
+    <label>{{ text.pay_amount_label }}
+      <input type="text" inputmode="numeric" name="amount_yen" value="{{ collect_yen }}" aria-describedby="pay-amount-hint-{{ session_id }}">
+    </label>
+    <p class="admin-note" id="pay-amount-hint-{{ session_id }}">{{ text.pay_amount_hint }}</p>
+    <label>{{ text.pay_tendered_label }}
       <input type="text" inputmode="numeric" name="tendered_yen">
     </label>
     <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>{{ change_label }}:</span> <strong data-change-amount></strong></p>
     <div class="admin-form-actions">
-      <button type="submit" class="primary-button">Record payment of {{ collect_text }}</button>
+      <button type="submit" class="primary-button">{{ text.pay_record_button }}</button>
     </div>
   </form>
 {% endif %}
@@ -91,6 +95,28 @@
   </div>
   {% endif %}
 </section>
+
+{% if !comp_orders.is_empty() %}
+<section class="admin-section" id="bill-comp" aria-label="{{ text.comp_heading }}">
+  <h2 class="admin-h2">{{ text.comp_heading }}</h2>
+  <p class="admin-note">{{ text.comp_note }}</p>
+  <form method="post" action="/admin/billing/{{ session_id }}/comp" class="admin-form" hx-post="/admin/billing/{{ session_id }}/comp" hx-target="#bill-body" hx-swap="innerHTML" hx-confirm="{{ text.comp_confirm }}" hx-disabled-elt="button[type=submit]">
+    <label>{{ text.comp_order_label }}
+      <select name="order_id" data-styled-select>
+        {% for (order_id, summary) in comp_orders %}
+        <option value="{{ order_id }}">{{ summary }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>{{ text.comp_reason_label }}
+      <input type="text" name="reason" maxlength="200" required>
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="secondary-button danger">{{ text.comp_button }}</button>
+    </div>
+  </form>
+</section>
+{% endif %}
 
 <section class="admin-section" aria-label="Payments">
   <h2 class="admin-h2">Payments</h2>

@@ -14,6 +14,11 @@
       <span class="admin-field-help">The name staff and customers see for the table, for example T1 or Counter 2.</span>
       {% for e in errors %}{% if e.field == "label" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <label>{{ text.table_seats_label }}
+      <input type="text" inputmode="numeric" name="seats" value="{{ form_seats }}" maxlength="2" aria-describedby="table-seats-hint">
+      <span class="admin-field-help" id="table-seats-hint">{{ text.table_seats_hint }}</span>
+      {% for e in errors %}{% if e.field == "seats" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
     <div class="admin-form-actions">
       <button type="submit" class="primary-button">Add table</button>
     </div>
