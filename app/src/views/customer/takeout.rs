@@ -172,6 +172,9 @@ pub struct TakeoutStatusTemplate {
     pub error: Option<String>,
     /// The found order's ID (the reorder form target).
     pub found_order_id: Option<i64>,
+    /// The found order's status code (UX-G7: `ready` shows
+    /// the marigold card; the page script watches the change).
+    pub found_status: Option<String>,
     /// The normalised phone the lookup ran with (the
     /// reorder form's verification field).
     pub phone_value: String,
@@ -254,6 +257,9 @@ pub struct StatusResultTemplate {
     pub error: Option<String>,
     /// The found order's ID (the reorder form target).
     pub found_order_id: Option<i64>,
+    /// The found order's status code (UX-G7: `ready` shows
+    /// the marigold card; the page script watches the change).
+    pub found_status: Option<String>,
     /// The normalised phone the lookup ran with.
     pub phone_value: String,
     /// Today's other orders under the same phone number.
@@ -268,6 +274,7 @@ impl StatusResultTemplate {
             found: page.found.clone(),
             error: page.error.clone(),
             found_order_id: page.found_order_id,
+            found_status: page.found_status.clone(),
             phone_value: page.phone_value.clone(),
             phone_orders: page.phone_orders.clone(),
         }

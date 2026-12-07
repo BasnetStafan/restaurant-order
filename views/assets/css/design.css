@@ -1240,10 +1240,6 @@
     box-shadow: var(--shadow-sm);
 }
 
-.customer-body .register-pay-state {
-    border-radius: var(--r-lg);
-}
-
 .customer-body .bill-done {
     border-radius: var(--r-lg);
 }
@@ -1916,4 +1912,277 @@ body.modal-open {
    scroll. The bleed inside the page is unchanged. */
 main:has(> .hero) {
     overflow-x: clip;
+}
+
+/* ============================================================
+   UX Wave 1, Batch B — guest pages (docs/pages/customer-*.md).
+   ============================================================ */
+
+/* Frozen-bill banner (UX-G1): one part on the menu, item and
+   cart pages. Maroon on cream with a marigold rule, so it reads
+   as the shop speaking, not as an error. */
+.customer-body .frozen-banner {
+    background-color: var(--surface);
+    color: var(--accent);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--gold);
+    border-radius: var(--r-md);
+    padding: 14px 16px;
+    margin: 0 0 16px;
+}
+
+.customer-body .frozen-banner-title {
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.4;
+    margin: 0;
+    text-wrap: balance;
+}
+
+.customer-body .frozen-banner-guidance {
+    font-size: 15px;
+    margin: 4px 0 0;
+}
+
+.customer-body .frozen-banner-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 600;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* Bill hand-off card (UX-G6): held up to the cashier, so the
+   table and the amount are readable at arm's length. */
+.customer-body .handoff-card {
+    background-color: var(--surface);
+    border: 2px solid var(--accent);
+    border-radius: var(--r-xl);
+    padding: 20px 16px;
+    margin: 0 0 20px;
+    text-align: center;
+    box-shadow: var(--shadow-md);
+}
+
+.customer-body .handoff-lead {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 0;
+    text-wrap: balance;
+}
+
+.customer-body .handoff-table {
+    font-size: clamp(40px, 11vw, 52px);
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--accent-dark);
+    margin: 12px 0 16px;
+    overflow-wrap: anywhere;
+}
+
+.customer-body .handoff-amount-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted-strong);
+    margin: 0;
+}
+
+.customer-body .handoff-amount {
+    font-size: clamp(40px, 12vw, 56px);
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--accent-dark);
+    font-variant-numeric: tabular-nums;
+    margin: 4px 0 12px;
+}
+
+.customer-body .handoff-note {
+    font-size: 15px;
+    color: var(--ink-soft);
+    margin: 0;
+}
+
+/* Takeout ready card (UX-G7): marigold, readable across the
+   room. --ink on --gold is about 7.5:1. */
+.customer-body .status-result.is-ready {
+    background: none;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+}
+
+.customer-body .ready-card {
+    background-color: var(--gold);
+    color: var(--ink);
+    border-radius: var(--r-xl);
+    padding: 20px;
+    margin: 0 0 16px;
+    box-shadow: var(--shadow-md);
+}
+
+.customer-body .ready-card p {
+    margin: 0;
+}
+
+.customer-body .ready-card-status {
+    font-size: clamp(28px, 8vw, 36px);
+    font-weight: 800;
+    line-height: 1.2;
+}
+
+.customer-body .ready-card-number {
+    font-size: clamp(44px, 14vw, 64px);
+    font-weight: 800;
+    line-height: 1.1;
+    margin: 8px 0 !important;
+}
+
+.customer-body .ready-card-guidance {
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.customer-body .ready-card-total {
+    font-size: 15px;
+    margin-top: 8px !important;
+}
+
+/* Review sheet (UX-G4): a bottom sheet on phones, a centred
+   dialog from 768px. The same layout as the staff confirm
+   sheet (README §1.4). */
+.customer-body .review-sheet {
+    border: 0;
+    padding: 0;
+    color: var(--ink);
+    background-color: var(--surface);
+    box-shadow: var(--shadow-lg);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+}
+
+.customer-body .review-sheet::backdrop {
+    background-color: rgb(42 26 30 / 0.45);
+}
+
+.customer-body .review-sheet-body {
+    padding: 20px 20px 16px;
+}
+
+.customer-body .review-sheet-title {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.35;
+    margin: 0 0 12px;
+    text-wrap: balance;
+}
+
+.customer-body .review-lines {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+}
+
+.customer-body .review-line {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.customer-body .review-line-main {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-weight: 600;
+}
+
+.customer-body .review-line-total {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.customer-body .review-line-sub {
+    font-size: 13px;
+    color: var(--muted-strong);
+    margin-top: 2px;
+}
+
+.customer-body .review-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 17px;
+    margin: 14px 0 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.customer-body .review-note {
+    font-size: 14px;
+    color: var(--muted-strong);
+    margin: 0 0 16px;
+}
+
+.customer-body .review-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.customer-body .review-actions button {
+    min-height: 48px;
+    width: 100%;
+    margin: 0;
+}
+
+@media (max-width: 767px) {
+    .customer-body .review-sheet {
+        width: 100%;
+        max-width: none;
+        margin: auto 0 0;
+        border-radius: var(--r-xl) var(--r-xl) 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .customer-body .review-sheet[open] {
+        animation: review-sheet-up 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+}
+
+@media (min-width: 768px) {
+    .customer-body .review-sheet {
+        width: min(440px, calc(100% - 32px));
+        border-radius: var(--r-xl);
+    }
+
+    .customer-body .review-sheet[open] {
+        animation: review-sheet-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+}
+
+@keyframes review-sheet-up {
+    from { transform: translateY(24px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+
+@keyframes review-sheet-in {
+    from { transform: scale(0.97); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .customer-body .review-sheet[open] {
+        animation: none;
+    }
+}
+
+/* The hand-off and ready cards sit centred in a 720px column on
+   wider screens (customer-dine-in.md C-09). */
+.customer-body .handoff-card,
+.customer-body .ready-card {
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
 }

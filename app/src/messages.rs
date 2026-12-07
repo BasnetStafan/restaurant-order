@@ -74,6 +74,12 @@ pub const CUSTOMER_NO_TABLE_SESSION_MESSAGE: &str =
 pub const CUSTOMER_SESSION_FROZEN_MESSAGE: &str =
     "お会計の手続き中のため、新しいご注文はできません。";
 
+/// The review sheet's placement refusal (UX-G4, UQ-3 (a)):
+/// another phone at the table changed the cart after the
+/// sheet was shown, so nothing was placed.
+pub const CUSTOMER_CART_CHANGED_MESSAGE: &str =
+    "同じテーブルの方がカートを変更しました。内容をご確認のうえ、もう一度送信してください。";
+
 /// Customer surface (Japanese): a takeout code that names
 /// no active branch (DV-5).
 pub const CUSTOMER_BRANCH_UNAVAILABLE_MESSAGE: &str =

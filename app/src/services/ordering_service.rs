@@ -9,10 +9,10 @@ use sqlx::PgPool;
 
 use crate::error::AppError;
 use crate::messages::{
-    CUSTOMER_CART_EMPTY_MESSAGE, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE, CUSTOMER_NOTE_TOO_LONG_MESSAGE,
-    CUSTOMER_OPTION_REQUIRED_MESSAGE, CUSTOMER_QUANTITY_RANGE_MESSAGE,
-    CUSTOMER_SESSION_FROZEN_MESSAGE, CUSTOMER_TABLE_INACTIVE_MESSAGE,
-    CUSTOMER_TABLE_NOT_FOUND_MESSAGE,
+    CUSTOMER_CART_CHANGED_MESSAGE, CUSTOMER_CART_EMPTY_MESSAGE, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE,
+    CUSTOMER_NOTE_TOO_LONG_MESSAGE, CUSTOMER_OPTION_REQUIRED_MESSAGE,
+    CUSTOMER_QUANTITY_RANGE_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE,
+    CUSTOMER_TABLE_INACTIVE_MESSAGE, CUSTOMER_TABLE_NOT_FOUND_MESSAGE,
 };
 use crate::models::menu::MenuItem;
 use crate::models::ordering::{CartLineWithOptions, LineOption, TableSession};
@@ -269,15 +269,42 @@ pub fn cart_totals(lines: &[CartLineWithOptions]) -> (i32, i64) {
     )
 }
 
+/// The shared cart's signature (UX-G5): the line count, the
+/// total quantity, the highest line ID, the newest line time
+/// and the ID-weighted quantity sum, all read from the lines
+/// themselves (no new data). Two phones at a table compare it
+/// to notice each other's changes; the review sheet (UX-G4)
+/// carries it so a placement can prove the cart is the one
+/// the guest reviewed. The weighted sum catches a +1 on one
+/// line and a -1 on another between two looks.
+pub fn cart_signature(lines: &[CartLineWithOptions]) -> String {
+    let count = lines.len();
+    let quantity: i64 = lines.iter().map(|l| i64::from(l.line.quantity)).sum();
+    let highest = lines.iter().map(|l| l.line.id).max().unwrap_or(0);
+    let newest = lines
+        .iter()
+        .map(|l| l.line.created_at.timestamp_micros())
+        .max()
+        .unwrap_or(0);
+    let weighted: i64 = lines
+        .iter()
+        .map(|l| l.line.id.wrapping_mul(i64::from(l.line.quantity)))
+        .fold(0i64, i64::wrapping_add);
+    format!("{count}.{quantity}.{highest}.{newest}.{weighted}")
+}
+
 /// Places the dine-in order for a table session: one
 /// transaction locking the session row, re-checking it is
 /// open, snapshotting the cart at current master prices,
 /// inserting the order + lines + one print job per printer
 /// target present, and clearing the cart.
+/// `expected_signature` is the review sheet's cart signature
+/// (UX-G4); None places whatever the cart holds.
 pub async fn place_dine_in_order(
     pool: &PgPool,
     table_session_id: i64,
     entered_by_staff_id: Option<i64>,
+    expected_signature: Option<&str>,
 ) -> Result<i64, AppError> {
     let owner = CartOwner::TableSession(table_session_id);
     let mut tx = pool.begin().await?;
@@ -303,6 +330,17 @@ pub async fn place_dine_in_order(
     let lines = cart_repository::list_lines_on(&mut tx, &owner).await?;
     if lines.is_empty() {
         return Err(AppError::Conflict(CUSTOMER_CART_EMPTY_MESSAGE.to_string()));
+    }
+    // UQ-3 (a): a placement from the review sheet names the
+    // cart the guest saw. These are the lines this
+    // transaction would place; if another phone changed
+    // them since, nothing is placed.
+    if let Some(expected) = expected_signature
+        && cart_signature(&lines) != expected
+    {
+        return Err(AppError::Conflict(
+            CUSTOMER_CART_CHANGED_MESSAGE.to_string(),
+        ));
     }
 
     let mut new_items: Vec<NewOrderItem> = Vec::new();

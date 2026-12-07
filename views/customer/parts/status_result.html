@@ -3,10 +3,20 @@
 <p class="form-error">{{ message }}</p>
 {% endif %}
 {% if let Some((pickup, status, total)) = found %}
-<section class="status-result">
+{% let code = found_status.as_deref().unwrap_or("") %}
+<section class="status-result{% if code == "ready" %} is-ready{% endif %}" data-order-status="{{ code }}"{% if let Some(oid) = found_order_id %} data-order-id="{{ oid }}"{% endif %}>
+  {% if code == "ready" %}
+  <div class="ready-card" role="status">
+    <p class="ready-card-status">{{ status }}</p>
+    <p class="ready-card-number">{{ pickup }}</p>
+    <p class="ready-card-guidance">{{ t.ready_guidance }}</p>
+    <p class="ready-card-total">{{ t.total }}: {{ total }}</p>
+  </div>
+  {% else %}
   <p>{{ t.pickup_number }}: <strong>{{ pickup }}</strong></p>
   <p>{{ t.status_row_label }}: <strong>{{ status }}</strong></p>
   <p>{{ t.total }}: {{ total }}</p>
+  {% endif %}
   {% if let Some(oid) = found_order_id %}
   <form method="post" action="/takeout/reorder/{{ oid }}" class="reorder-form">
     <input type="hidden" name="phone" value="{{ phone_value }}">

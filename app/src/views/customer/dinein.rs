@@ -91,8 +91,8 @@ pub struct MenuTemplate {
     /// Whether ordering is frozen (bill requested, PD-1): the
     /// banner shows and the add buttons are hidden.
     pub frozen: bool,
-    /// The frozen notice when frozen.
-    pub frozen_message: String,
+    /// The frozen-bill banner (UX-G1) when frozen.
+    pub banner: Option<super::FrozenBanner>,
 }
 
 /// One option group on the item page.
@@ -193,6 +193,9 @@ pub struct ItemTemplate {
     pub bar: CartBarView,
     /// Whether a staff call is currently open for the table.
     pub call_active: bool,
+    /// The frozen-bill banner (UX-G1): while it shows, the
+    /// page renders no add form.
+    pub banner: Option<super::FrozenBanner>,
 }
 
 /// One line on the cart page.
@@ -243,8 +246,13 @@ pub struct CartTemplate {
     pub error: Option<String>,
     /// Whether ordering is currently frozen (bill requested).
     pub frozen: bool,
-    /// The frozen notice (from messages.rs) when frozen.
-    pub frozen_message: String,
+    /// The frozen-bill banner (UX-G1) when frozen.
+    pub banner: Option<super::FrozenBanner>,
+    /// The cart signature (UX-G5): the refresh compares it,
+    /// and the review sheet (UX-G4) sends it with the order.
+    pub signature: String,
+    /// The review sheet's title (UX-G4), with the quantity.
+    pub review_title: String,
 }
 
 /// One placed round on the history page.
@@ -365,6 +373,9 @@ pub struct CartBarView {
     pub href: String,
     /// The button label (language-resolved).
     pub view_label: String,
+    /// The shared cart's signature (UX-G5); empty on the
+    /// takeout front, whose cart belongs to one phone.
+    pub signature: String,
 }
 
 /// One entry of the menu's recently-ordered rail.
@@ -426,8 +437,12 @@ pub struct CartLinesTemplate {
     pub error: Option<String>,
     /// Whether ordering is frozen.
     pub frozen: bool,
-    /// The frozen notice when frozen.
-    pub frozen_message: String,
+    /// The frozen-bill banner when frozen.
+    pub banner: Option<super::FrozenBanner>,
+    /// The cart signature (UX-G5).
+    pub signature: String,
+    /// The review sheet's title (UX-G4).
+    pub review_title: String,
 }
 
 impl CartLinesTemplate {
@@ -440,7 +455,9 @@ impl CartLinesTemplate {
             tax_rows: page.tax_rows.clone(),
             error: page.error.clone(),
             frozen: page.frozen,
-            frozen_message: page.frozen_message.clone(),
+            banner: page.banner.clone(),
+            signature: page.signature.clone(),
+            review_title: page.review_title.clone(),
         }
     }
 }
@@ -455,4 +472,16 @@ pub struct CallStaffBlockTemplate {
     pub t: UiText,
     /// Whether a call is already open.
     pub call_active: bool,
+}
+
+/// The shared-cart summary (UX-G5, `GET /cart/summary`): the
+/// cart bar with the signature, and whether ordering is now
+/// frozen (the phone then stops asking).
+#[derive(Template)]
+#[template(path = "customer/parts/cart_summary.html")]
+pub struct CartSummaryTemplate {
+    /// The cart bar, carrying the signature.
+    pub bar: CartBarView,
+    /// Whether the session is no longer open.
+    pub frozen: bool,
 }

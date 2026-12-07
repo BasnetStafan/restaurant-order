@@ -304,6 +304,28 @@ read N63 BAD63 < /tmp/t1_i18n_uw63.txt
   && ok "UW1-63 all 21 confirmations (and Go back) have a Japanese title and action that differ from the English" \
   || ng "UW1-63 confirm sheet JA ($N63 sheets; missing or same as EN: $BAD63)"
 
+echo "== UW1-06 / UW1-17: the guest Wave 1 texts have Japanese of their own (UX-G1, G4..G7) =="
+python3 - "$ROOT/app/src/customer_text.rs" > /tmp/t1_i18n_uw06.txt <<'PY'
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+body = src[src.index("pub fn texts(en: bool)"):]
+en_part, ja_part = body.split("} else {", 1)
+def fields(part):
+    return dict(re.findall(r'\b([a-z0-9_]+): "((?:[^"\\]|\\.)*)",', part))
+en, ja = fields(en_part), fields(ja_part)
+keys = ["frozen_title_guest", "frozen_title_staff", "frozen_title_closed", "frozen_guidance",
+        "frozen_closed_guidance", "view_bill", "handoff_lead", "handoff_amount_label", "register_note",
+        "ready_guidance", "cart_updated", "review_title_one", "review_title_many", "review_note",
+        "review_back", "review_send"]
+bad = [k for k in keys if not ja.get(k) or ja.get(k) == en.get(k)
+       or not re.search(r"[぀-ヿ一-鿿]", ja.get(k, ""))]
+print(len(keys), " ".join(bad))
+PY
+read N06 BAD06 < /tmp/t1_i18n_uw06.txt
+[ "$N06" = "16" ] && [ -z "$BAD06" ] \
+  && ok "UW1-06 / UW1-17 every guest Wave 1 text (frozen banner, hand-off, ready, review sheet, cart toast) has its own Japanese" \
+  || ng "UW1-06 guest JA texts (missing or same as EN: $BAD06)"
+
 lang_post $J en /admin >/dev/null
 
 # Restore the bootstrap account's pre-suite preference.

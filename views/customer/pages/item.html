@@ -7,6 +7,7 @@
   <span>{{ name }}</span>
 </nav>
 <h1>{{ name }}</h1>
+{% if let Some(banner) = banner %}{% include "customer/parts/frozen_banner.html" %}{% endif %}
 <figure class="item-image">
   <img src="{{ image_src }}" alt="{{ name }}">
 </figure>
@@ -20,7 +21,9 @@
 {% if let Some(message) = error %}
 <p class="form-error">{{ message }}</p>
 {% endif %}
-{% if sold_out %}
+{% if banner.is_some() %}
+<p><a href="/menu">{{ t.back_to_menu }}</a></p>
+{% else if sold_out %}
 <p class="sold-out-badge">{{ t.sold_out }}</p>
 <p><a href="/menu">{{ t.back_to_menu }}</a></p>
 {% else if unavailable %}

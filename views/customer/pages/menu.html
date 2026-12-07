@@ -1,10 +1,8 @@
 {% extends "customer/layouts/dinein.html" %}
 {% block title %}{{ t.menu_title }}{% endblock %}
 {% block content %}
+{% if let Some(banner) = banner %}{% include "customer/parts/frozen_banner.html" %}{% endif %}
 <h1>{{ t.menu_title }}</h1>
-{% if frozen %}
-<p class="form-notice menu-frozen" role="status">{{ frozen_message }}</p>
-{% endif %}
 {% if let Some(message) = flash %}
 <p class="flash-message" role="status">{{ message }}</p>
 {% endif %}
@@ -76,4 +74,5 @@
 {% endfor %}
 <p class="menu-search-empty" data-search-empty hidden>{{ t.search_no_results }}</p>
 {% let oob = false %}{% include "customer/parts/cart_bar.html" %}
+{% if !frozen %}<span hidden data-cart-watch data-message="{{ t.cart_updated }}"></span>{% endif %}
 {% endblock %}

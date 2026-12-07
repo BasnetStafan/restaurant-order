@@ -275,12 +275,22 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!region) {
             return;
         }
+        showToast(region.dataset.errorMessage || "通信に失敗しました。時間をおいて再度お試しください。");
+    }
+
+    // One toast with the given (catalogue) text, in the same
+    // region, timing and Close button as "Added".
+    function showToast(message) {
+        var region = document.getElementById("toast-region");
+        if (!region || !message) {
+            return;
+        }
         var toast = document.createElement("div");
         toast.className = "toast";
         toast.setAttribute("role", "status");
         var text = document.createElement("span");
         text.className = "toast-text";
-        text.textContent = region.dataset.errorMessage || "通信に失敗しました。時間をおいて再度お試しください。";
+        text.textContent = message;
         var close = document.createElement("button");
         close.type = "button";
         close.className = "toast-close";
@@ -427,3 +437,214 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 })();
+
+// Review sheet (UX-G4, C-07): Place order opens the sheet that
+// lists exactly what will be sent; Send order inside it posts
+// the order with the cart signature the sheet was rendered
+// with (UQ-3 (a)). Back to cart, Esc and the backdrop close it
+// and send nothing. Runs in the capture phase, before the
+// multiple-click guard, so a sheet opened (not sent) never
+// marks the form as submitting. Without <dialog> support or
+// without this script, Place order posts directly, as before.
+(function () {
+    "use strict";
+    document.addEventListener("submit", function (event) {
+        var form = event.target;
+        if (!form || !form.matches || !form.matches("form[data-review-open]")) {
+            return;
+        }
+        var sheet = document.querySelector("dialog[data-review-sheet]");
+        if (!sheet || typeof sheet.showModal !== "function") {
+            return;
+        }
+        event.preventDefault();
+        if (sheet.open) {
+            return;
+        }
+        var opener = event.submitter || form.querySelector("button");
+        sheet.addEventListener("close", function () {
+            if (opener && opener.isConnected) {
+                opener.focus();
+            }
+        }, { once: true });
+        sheet.showModal();
+        var back = sheet.querySelector("[data-review-back]");
+        if (back) {
+            back.focus();
+        }
+    }, true);
+    document.addEventListener("click", function (event) {
+        var target = event.target;
+        if (!target || !target.closest) {
+            return;
+        }
+        if (target.closest("[data-review-back]")) {
+            var dialog = target.closest("dialog");
+            if (dialog) {
+                dialog.close();
+            }
+            return;
+        }
+        // A click on the dialog box itself is the backdrop.
+        if (target.matches("dialog[data-review-sheet]")) {
+            target.close();
+        }
+    });
+})();
+
+// Shared-cart refresh (UX-G5, C-05 / C-07): every phone at a
+// table edits one cart. While a page carries the watch marker
+// (the menu and the cart, only while ordering is open), it asks
+// /cart/summary every 15 s and compares the signature with the
+// one on the page. The page's own changes bring their new
+// signature with them (the cart bar and the cart lines carry
+// it), so a phone never toasts its own add. On a difference:
+// the menu swaps in the new cart bar; the cart re-renders its
+// lines; both show "Your table updated the cart". The poll
+// pauses while the page is hidden, waits while a quantity field
+// has focus, a post is in flight or the review sheet is open,
+// stops once the session is frozen, and a failed poll is silent.
+(function () {
+    "use strict";
+    if (!window.fetch || !window.DOMParser) {
+        return;
+    }
+    var stopped = false;
+    function current() {
+        var el = document.querySelector("[data-cart-signature]");
+        return el ? el.getAttribute("data-cart-signature") : null;
+    }
+    function busy() {
+        if (document.querySelector("dialog[data-review-sheet][open]")) {
+            return true;
+        }
+        if (document.querySelector("form[data-submitting='1']")) {
+            return true;
+        }
+        var active = document.activeElement;
+        return !!(active && active.closest && active.closest("#cart-lines") &&
+            /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName));
+    }
+    function setBadge(count) {
+        var badge = document.getElementById("cart-count");
+        if (!badge || count === null) {
+            return;
+        }
+        badge.textContent = count;
+        badge.hidden = count === "0";
+    }
+    function parse(html) {
+        return new DOMParser().parseFromString(html, "text/html");
+    }
+    function get(url) {
+        return fetch(url, { credentials: "same-origin", headers: { "HX-Request": "true" } })
+            .then(function (response) {
+                return response.ok ? response.text() : null;
+            });
+    }
+    function apply(summary, message) {
+        var lines = document.getElementById("cart-lines");
+        if (lines) {
+            return get("/cart").then(function (html) {
+                if (!html || busy()) {
+                    return;
+                }
+                var page = parse(html);
+                var fresh = page.getElementById("cart-lines");
+                if (!fresh) {
+                    return;
+                }
+                lines.innerHTML = fresh.innerHTML;
+                if (window.htmx) {
+                    window.htmx.process(lines);
+                }
+                var badge = page.getElementById("cart-count");
+                setBadge(badge ? badge.textContent.trim() : null);
+                showToast(message);
+            });
+        }
+        var bar = document.getElementById("cart-bar");
+        var freshBar = summary.querySelector("#cart-bar");
+        if (bar && freshBar) {
+            bar.replaceWith(document.importNode(freshBar, true));
+            var count = freshBar.querySelector(".cart-badge");
+            setBadge(count ? count.textContent.trim() : null);
+        }
+        showToast(message);
+    }
+    function tick() {
+        if (stopped || document.hidden) {
+            return;
+        }
+        var watch = document.querySelector("[data-cart-watch]");
+        if (!watch || busy()) {
+            return;
+        }
+        var seen = current();
+        get("/cart/summary").then(function (html) {
+            if (!html) {
+                return;
+            }
+            var summary = parse(html).querySelector("[data-cart-summary]");
+            if (!summary) {
+                return;
+            }
+            if (summary.hasAttribute("data-frozen")) {
+                stopped = true;
+            }
+            var signature = summary.getAttribute("data-cart-signature");
+            // current() !== seen: this phone's own change landed
+            // while the poll was out; its answer already
+            // carries the newer state.
+            if (seen === null || signature === seen || current() !== seen) {
+                return;
+            }
+            return apply(summary, watch.getAttribute("data-message"));
+        }).catch(function () {});
+    }
+    setInterval(tick, 15000);
+})();
+
+// Takeout ready signal (UX-G7, C-14): the result block carries
+// the order's status. When a refresh shows "ready" after this
+// page showed the same order in another status, the phone
+// vibrates once (200 on, 100 off, 200 on); a first look or a
+// reload that is already ready only shows the card. Once per
+// order per browser session; where the browser cannot vibrate,
+// the card alone signals.
+(function () {
+    "use strict";
+    var seen = {};
+    function check() {
+        var result = document.querySelector("#status-result [data-order-id]");
+        if (!result) {
+            return;
+        }
+        var id = result.getAttribute("data-order-id");
+        var status = result.getAttribute("data-order-status");
+        var before = seen[id];
+        seen[id] = status;
+        if (status !== "ready" || !before || before === "ready") {
+            return;
+        }
+        var key = "timuru:ready-vibrated:" + id;
+        try {
+            if (window.sessionStorage.getItem(key)) {
+                return;
+            }
+            window.sessionStorage.setItem(key, "1");
+        } catch (error) {
+            // Storage unavailable: still signal this once.
+        }
+        if (navigator.vibrate) {
+            navigator.vibrate([200, 100, 200]);
+        }
+    }
+    check();
+    document.addEventListener("htmx:afterSwap", function (event) {
+        if (event.detail && event.detail.target && event.detail.target.id === "status-result") {
+            check();
+        }
+    });
+})();
+

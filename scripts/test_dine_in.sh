@@ -458,5 +458,141 @@ CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' $BASE/admin/billing/$SR2)
   && ok "SA-6-07 an old empty session with a cart line touched today stays open, its cart intact" \
   || ng "SA-6-07 active session ($(db1 "SELECT status FROM table_sessions WHERE id = $SR3"))"
 
+echo "== UX Wave 1 Batch B: frozen banner, review sheet, shared cart, hand-off (UW1-01..05, 07, 09..12, 14, 15)"
+JU1=/tmp/t1_di_uw_a.txt; JU2=/tmp/t1_di_uw_b.txt; JU3=/tmp/t1_di_uw_c.txt; rm -f $JU1 $JU2 $JU3
+TOKU=$(create_table $JA "DI-UW-$RUN")
+curl -s -c $JU1 -o /dev/null $BASE/t/$TOKU
+curl -s -c $JU2 -b $JU2 -o /dev/null $BASE/t/$TOKU
+SU=$(live_sid "DI-UW-$RUN")
+cpost $JU1 /lang /menu --data-urlencode "lang=en" >/dev/null
+sig_of() { grep -o 'data-cart-summary data-cart-signature="[^"]*"' "$1" | sed 's/.*signature="//; s/"$//'; }
+uw_orders() { db1 "SELECT count(*) FROM orders WHERE table_session_id = $SU"; }
+
+curl -s -b $JU1 $BASE/cart/summary -o /tmp/t1_di_uw11a.html
+SIG0=$(sig_of /tmp/t1_di_uw11a.html)
+curl -s -b $JU1 $BASE/cart/summary -o /tmp/t1_di_uw11b.html
+curl -s -o /tmp/t1_di_uw11c.html $BASE/cart/summary
+if [ "$SIG0" = "0.0.0.0.0" ] && [ "$(sig_of /tmp/t1_di_uw11b.html)" = "$SIG0" ] \
+   && grep -q 'id="cart-bar" data-cart-signature="0.0.0.0.0"' /tmp/t1_di_uw11a.html \
+   && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SU")" = "0" ] \
+   && grep -q "テーブル情報が確認できません" /tmp/t1_di_uw11c.html && ! grep -q 'data-cart-summary' /tmp/t1_di_uw11c.html; then
+  ok "UW1-11 /cart/summary returns the bar and signature, writes nothing, and refuses a phone without a table like /cart"
+else ng "UW1-11 cart summary (sig '$SIG0')"; fi
+
+cpost $JU2 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
+curl -s -b $JU1 $BASE/cart/summary -o /tmp/t1_di_uw12.html
+SIG1=$(sig_of /tmp/t1_di_uw12.html)
+LINEU=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SU ORDER BY id DESC LIMIT 1")
+if [ -n "$SIG1" ] && [ "$SIG1" != "$SIG0" ] && echo "$SIG1" | grep -q "^1\.1\.$LINEU\." \
+   && grep -q '<span class="cart-badge">1</span>' /tmp/t1_di_uw12.html; then
+  ok "UW1-12 phone B's add changes phone A's next summary (signature $SIG1, bar count 1)"
+else ng "UW1-12 summary after another phone's add ('$SIG0' -> '$SIG1')"; fi
+# This phone's own change answers with the new signature on the bar (no self-toast).
+curl -s -b $JU1 "$BASE/item/$IB" -o /tmp/t1_di_uw13p.html
+curl -s -b $JU1 -H 'HX-Request: true' -X POST "$BASE/item/$IB/add" --data-urlencode "quantity=2" \
+  --data-urlencode "$CTF=$(csrf /tmp/t1_di_uw13p.html)" -o /tmp/t1_di_uw13.html
+curl -s -b $JU1 $BASE/cart/summary -o /tmp/t1_di_uw13s.html
+SIG2=$(sig_of /tmp/t1_di_uw13s.html)
+grep -q "id=\"cart-bar\" data-cart-signature=\"$SIG2\"" /tmp/t1_di_uw13.html \
+  && ok "UW1-13 (server half) an add answers with the cart's new signature, so the phone's own change is not news to it" \
+  || ng "UW1-13 own-add answer carries the signature ($SIG2)"
+
+curl -s -b $JU1 $BASE/cart | tr -d '\n' > /tmp/t1_di_uw07en.html
+curl -s -b $JU2 $BASE/cart | tr -d '\n' > /tmp/t1_di_uw07ja.html
+if grep -q '<dialog class="review-sheet" data-review-sheet' /tmp/t1_di_uw07en.html \
+   && grep -q '>Send 3 items to the kitchen?</h2>' /tmp/t1_di_uw07en.html \
+   && grep -q "<span class=\"review-line-name\">T1 Gyoza EN $RUN ×3</span><span class=\"review-line-total\">[^<]*900</span>" /tmp/t1_di_uw07en.html \
+   && grep -q 'class="review-total"><span>Total</span><span><strong>[^<]*900</strong>' /tmp/t1_di_uw07en.html \
+   && grep -q "name=\"cart_signature\" value=\"$SIG2\"" /tmp/t1_di_uw07en.html \
+   && grep -q '>Back to cart</button>' /tmp/t1_di_uw07en.html && grep -q '>Send order</button>' /tmp/t1_di_uw07en.html \
+   && grep -q '>3点を注文しますか？</h2>' /tmp/t1_di_uw07ja.html \
+   && grep -q '<form method="post" action="/order" data-review-open>' /tmp/t1_di_uw07en.html; then
+  ok "UW1-07 the cart holds the review sheet: 'Send 3 items to the kitchen?' (JA 3点を注文しますか？), the lines, the total and the signature"
+else ng "UW1-07 review sheet markup"; fi
+
+cpost $JU1 /order /cart --data-urlencode "cart_signature=$SIG1" >/dev/null
+tr -d '\n' < /tmp/t1_di_cresp.html > /tmp/t1_di_uw10.html
+if [ "$(uw_orders)" = "0" ] && [ "$(db1 "SELECT sum(quantity) FROM cart_lines WHERE table_session_id = $SU")" = "3" ] \
+   && grep -q 'Your table changed the cart. Please check it and send again.' /tmp/t1_di_uw10.html \
+   && grep -q '<dialog class="review-sheet"' /tmp/t1_di_uw10.html; then
+  ok "UW1-10 a stale signature places nothing; the cart re-renders with the changed-cart message"
+else ng "UW1-10 stale signature (orders $(uw_orders))"; fi
+
+curl -s -b $JU1 $BASE/cart -o /tmp/t1_di_uw09p.html
+C=$(csrf /tmp/t1_di_uw09p.html)
+for i in 1 2; do
+  curl -s -b $JU1 -o /dev/null -X POST $BASE/order --data-urlencode "cart_signature=$SIG2" --data-urlencode "$CTF=$C" &
+done
+wait
+[ "$(uw_orders)" = "1" ] && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SU")" = "0" ] \
+  && ok "UW1-09 Send order places one order; a double tap still makes one (C07-A1)" \
+  || ng "UW1-09 send order (orders $(uw_orders))"
+
+cpost $JU1 /bill/request /bill >/dev/null
+curl -s -b $JU1 $BASE/menu | tr -d '\n' > /tmp/t1_di_uw01.html
+if grep -q '<section class="frozen-banner" role="status">  <p class="frozen-banner-title">You&#39;ve asked for the bill</p>  <p class="frozen-banner-guidance">Please ask staff if you&#39;d like to add more.</p>  <a class="frozen-banner-link" href="/bill">View bill</a>' /tmp/t1_di_uw01.html \
+   && ! grep -q 'class="card-add-form"' /tmp/t1_di_uw01.html && ! grep -q 'data-cart-watch' /tmp/t1_di_uw01.html; then
+  ok "UW1-01 a guest's bill request: the menu shows 'You've asked for the bill', the guidance and View bill; no add control, no cart refresh"
+else ng "UW1-01 guest-frozen menu banner"; fi
+curl -s -b $JU1 $BASE/item/$IB | tr -d '\n' > /tmp/t1_di_uw03.html
+cpost $JU1 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
+if grep -q 'class="frozen-banner"' /tmp/t1_di_uw03.html && ! grep -q "action=\"/item/$IB/add\"" /tmp/t1_di_uw03.html \
+   && ! grep -q 'name="quantity"' /tmp/t1_di_uw03.html \
+   && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SU")" = "0" ]; then
+  ok "UW1-03 frozen: the item page shows the banner and no add form; a crafted add is still refused"
+else ng "UW1-03 frozen item page"; fi
+curl -s -b $JU1 $BASE/cart | tr -d '\n' > /tmp/t1_di_uw04.html
+if grep -q '<p class="frozen-banner-title">You&#39;ve asked for the bill</p>' /tmp/t1_di_uw04.html \
+   && ! grep -q 'class="form-notice"' /tmp/t1_di_uw04.html && ! grep -q 'data-review-sheet' /tmp/t1_di_uw04.html; then
+  ok "UW1-04 frozen: the cart shows the same banner in place of the plain notice"
+else ng "UW1-04 frozen cart banner"; fi
+curl -s -b $JU1 $BASE/cart/summary -o /tmp/t1_di_uw01s.html
+grep -q 'data-cart-summary data-cart-signature="[^"]*" data-frozen' /tmp/t1_di_uw01s.html \
+  && ok "UW1-12 (stop) a frozen session's summary says so, and the phone stops asking" \
+  || ng "UW1-12 frozen summary marker"
+
+cpost $JU1 /bill/pay-at-register /bill >/dev/null
+curl -s -b $JU1 $BASE/bill | tr -d '\n' > /tmp/t1_di_uw14.html
+cpost $JU1 /lang /menu --data-urlencode "lang=ja" >/dev/null
+curl -s -b $JU1 $BASE/bill | tr -d '\n' > /tmp/t1_di_uw15ja.html
+if grep -q '<p class="handoff-lead" id="handoff-lead">Show this screen to the cashier</p>' /tmp/t1_di_uw14.html \
+   && grep -q "<p class=\"handoff-table\">Table DI-UW-$RUN</p>" /tmp/t1_di_uw14.html \
+   && grep -q '<p class="handoff-amount-label">Amount to pay</p>  <p class="handoff-amount">[^<]*900</p>' /tmp/t1_di_uw14.html \
+   && grep -q '<p class="handoff-note">Our staff will settle your bill at the register.</p>' /tmp/t1_di_uw14.html \
+   && grep -q '<p class="handoff-lead" id="handoff-lead">この画面をレジでお見せください</p>' /tmp/t1_di_uw15ja.html; then
+  ok "UW1-14 after Pay at the register the hand-off card shows the lead, the table label and the remaining ¥900"
+else ng "UW1-14 hand-off card"; fi
+if ! grep -qi 'by phone' /tmp/t1_di_uw14.html && ! grep -q 'スマホでのお支払い' /tmp/t1_di_uw15ja.html \
+   && grep -q 'スタッフがレジでお会計を承ります。</p>' /tmp/t1_di_uw15ja.html; then
+  ok "UW1-15 nothing on the bill page offers paying by phone (EN and JA)"
+else ng "UW1-15 phone-payment wording"; fi
+
+TOKV=$(create_table $JA "DI-UV-$RUN")
+curl -s -c $JU3 -o /dev/null $BASE/t/$TOKV
+cpost $JU3 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
+cpost $JU3 /order /cart >/dev/null
+SV=$(live_sid "DI-UV-$RUN")
+spost $JA "/admin/billing/$SV/start" "/admin/billing/$SV" >/dev/null
+curl -s -b $JU3 $BASE/menu | tr -d '\n' > /tmp/t1_di_uw02.html
+if grep -q '<p class="frozen-banner-title">お会計の準備を進めています</p>' /tmp/t1_di_uw02.html \
+   && grep -q '<p class="frozen-banner-guidance">追加のご注文はスタッフにお声がけください。</p>' /tmp/t1_di_uw02.html; then
+  ok "UW1-02 a staff-started bill reads 'Your bill is being prepared' (お会計の準備を進めています)"
+else ng "UW1-02 staff-started banner"; fi
+spost $JA "/admin/billing/$SV/pay" "/admin/billing/$SV" --data-urlencode "method=cash" --data-urlencode "tendered_yen=300" >/dev/null
+curl -s -b $JU3 $BASE/menu | tr -d '\n' > /tmp/t1_di_uw05.html
+CODE=$(cpost $JU3 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1")
+if [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SV")" = "closed" ] \
+   && grep -q '<p class="frozen-banner-title">お会計が完了しました</p>' /tmp/t1_di_uw05.html \
+   && grep -q '<p class="frozen-banner-guidance">ありがとうございました。追加のご注文はスタッフにお声がけください。</p>' /tmp/t1_di_uw05.html \
+   && ! grep -q 'class="card-add-form"' /tmp/t1_di_uw05.html \
+   && grep -q "テーブル情報が確認できません" /tmp/t1_di_cresp.html \
+   && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SV")" = "0" ]; then
+  ok "UW1-05 a closed session's menu shows the closed text; an add post is still refused"
+else ng "UW1-05 closed session (status $(db1 "SELECT status FROM table_sessions WHERE id = $SV"))"; fi
+for T in "DI-UW-$RUN" "DI-UV-$RUN"; do
+  T_ID=$(db1 "SELECT id FROM dining_tables WHERE label = '$T'")
+  spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null
+done
+
 result
 [ "$FAIL" = "0" ]

@@ -1663,7 +1663,7 @@ pub async fn place(
         Ok(session) => session,
         Err(e) => return super::server_error("register session load failed", &e),
     };
-    match ordering_service::place_dine_in_order(&pool, session.id, Some(staff.id)).await {
+    match ordering_service::place_dine_in_order(&pool, session.id, Some(staff.id), None).await {
         Ok(order_id) => {
             super::audit(
                 &pool,

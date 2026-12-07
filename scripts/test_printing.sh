@@ -335,6 +335,17 @@ if [ "$N2" = "$N1" ] && python3 -c "import sys,urllib.parse;sys.exit(0 if 'No fa
   ok "UW1-36 a second Reprint all queues nothing and says No failed print jobs today."
 else ng "UW1-36 repeat reprint all (jobs $N1 -> $N2, redirect $LOC)"; fi
 
+echo "== UW1-35 (busy day): 21 of today's failures never push the earlier one off the panel"
+JB=$(db1 "WITH n AS (INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error) SELECT 'kitchen', 'kitchen', 'failed', $PB, 8, 'UW1 busy' FROM generate_series(1, 21) RETURNING id) SELECT string_agg(id::text, ',') FROM n")
+pboard
+TODAY_ROWS=$(grep -o '<div class="print-today is-alert">.*<details' /tmp/t1_pr_uw.html | grep -o 'print-jobs/[0-9]*/reprint"' | sort -u | wc -l)
+EARLY=$(grep -o '<details class="print-earlier">.*</details>' /tmp/t1_pr_uw.html)
+if grep -q '⚠ 21 print jobs failed today' /tmp/t1_pr_uw.html && [ "$TODAY_ROWS" = "20" ] \
+   && echo "$EARLY" | grep -q '<summary[^>]*>Earlier (1)</summary>' && echo "$EARLY" | grep -q "print-jobs/$JY/reprint"; then
+  ok "UW1-35 a busy day (21 today) lists today's newest 20 under the banner and still shows Earlier (1)"
+else ng "UW1-35 busy day (today rows $TODAY_ROWS)"; fi
+db "DELETE FROM print_jobs WHERE id IN (${JB:-0})" >/dev/null
+
 echo "== cleanup: UW1 fixture jobs removed, branch deactivated"
 db "DELETE FROM print_jobs WHERE branch_id = $PB AND reprint_of IN ($JT1, $JT2, $JY)" >/dev/null
 db "DELETE FROM print_jobs WHERE branch_id = $PB AND id IN ($JT1, $JT2, $JY)" >/dev/null

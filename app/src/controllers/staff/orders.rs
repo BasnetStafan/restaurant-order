@@ -417,11 +417,7 @@ async fn build_list(
     };
     let tab_all_count = total;
 
-    let failed_jobs = match print_job_repository::list_failed(pool, branch_id, 20).await {
-        Ok(jobs) => jobs,
-        Err(e) => return Err(super::server_error("failed print jobs load failed", &e)),
-    };
-    let print_panel = match print_panel(pool, &text, branch_id, failed_jobs).await {
+    let print_panel = match print_panel(pool, &text, branch_id).await {
         Ok(panel) => panel,
         Err(e) => return Err(super::server_error("print panel load failed", &e)),
     };
@@ -578,20 +574,37 @@ async fn build_list(
 }
 
 /// Builds the Printing problems panel (UX-K7) from DV-9's
-/// unresolved failed jobs: split into today's (JST) and
-/// earlier ones, with the banner while today has a job that
-/// is not yet awaiting a reprint.
+/// unresolved failed jobs: today's (JST) and earlier ones as
+/// two lists of up to 20 each, with the banner while today has
+/// a job that is not yet awaiting a reprint.
 async fn print_panel(
     pool: &PgPool,
     text: &crate::staff_text::StaffText,
     branch_id: i64,
-    jobs: Vec<crate::models::ordering::PrintJob>,
 ) -> Result<crate::views::staff::orders::PrintPanel, AppError> {
-    let ids: Vec<i64> = jobs.iter().map(|job| job.id).collect();
-    let flags = print_job_repository::failed_flags(pool, &ids).await?;
+    let today = print_job_repository::list_failed_part(pool, branch_id, true, 20).await?;
+    let earlier = print_job_repository::list_failed_part(pool, branch_id, false, 20).await?;
+    let ids: Vec<i64> = today
+        .iter()
+        .chain(earlier.iter())
+        .map(|job| job.id)
+        .collect();
+    let queued = print_job_repository::reprint_queued_ids(pool, &ids).await?;
     let (banner_count, earlier_count) =
         print_job_repository::failed_counts(pool, branch_id).await?;
-    let mut panel = crate::views::staff::orders::PrintPanel {
+    let row = |job: crate::models::ordering::PrintJob| FailedPrintRow {
+        id: job.id,
+        reprint_queued: queued.contains(&job.id),
+        target: job.target,
+        kind: job.kind,
+        order_text: job
+            .order_id
+            .map(|id| format!("#{id}"))
+            .unwrap_or_else(|| "-".to_string()),
+        attempts: job.attempts,
+        last_error: job.last_error.unwrap_or_default(),
+    };
+    Ok(crate::views::staff::orders::PrintPanel {
         banner: match banner_count {
             0 => None,
             1 => Some(text.print_banner_one.to_string()),
@@ -600,33 +613,9 @@ async fn print_panel(
         earlier_label: text
             .print_earlier
             .replacen("{}", &earlier_count.to_string(), 1),
-        ..Default::default()
-    };
-    for job in jobs {
-        let (is_today, reprint_queued) = flags
-            .iter()
-            .find(|(id, _, _)| *id == job.id)
-            .map(|(_, today, queued)| (*today, *queued))
-            .unwrap_or((false, false));
-        let row = FailedPrintRow {
-            id: job.id,
-            target: job.target,
-            kind: job.kind,
-            order_text: job
-                .order_id
-                .map(|id| format!("#{id}"))
-                .unwrap_or_else(|| "-".to_string()),
-            attempts: job.attempts,
-            last_error: job.last_error.unwrap_or_default(),
-            reprint_queued,
-        };
-        if is_today {
-            panel.today.push(row);
-        } else {
-            panel.earlier.push(row);
-        }
-    }
-    Ok(panel)
+        today: today.into_iter().map(row).collect(),
+        earlier: earlier.into_iter().map(row).collect(),
+    })
 }
 
 /// The board fragment for a built page (the poll and

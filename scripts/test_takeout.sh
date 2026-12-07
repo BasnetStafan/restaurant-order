@@ -161,6 +161,10 @@ cpost $JC /takeout/status /takeout/status \
 if grep -q "$PN1" /tmp/t1_to_cresp.html && ! grep -q '該当するご注文が見つかりませんでした' /tmp/t1_to_cresp.html; then
   ok "TO-09 pair-matched lookup shows the order"
 else ng "TO-09 pair-matched lookup shows the order"; fi
+grep -q "<section class=\"status-result\" data-order-status=\"placed\" data-order-id=\"$OID1\">" /tmp/t1_to_cresp.html \
+  && ! grep -q 'class="ready-card"' /tmp/t1_to_cresp.html \
+  && ok "UW1-16 (not ready) a received order keeps the plain result block, carrying its status for the page script" \
+  || ng "UW1-16 received order block"
 spost $JA "/admin/orders/$OID1/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
 spost $JA "/admin/orders/$OID1/advance" "/admin/orders" --data-urlencode "to=ready" >/dev/null
 [ "$(db1 "SELECT status FROM orders WHERE id = $OID1")" = "ready" ] && ok "TO-10 staff advances to ready" || ng "TO-10 staff advances to ready"
@@ -169,6 +173,23 @@ cpost $JC /takeout/status /takeout/status \
 if grep -q "$PN1" /tmp/t1_to_cresp.html && ! grep -q '該当するご注文が見つかりませんでした' /tmp/t1_to_cresp.html; then
   ok "TO-10 lookup still finds the order at ready"
 else ng "TO-10 lookup still finds the order at ready"; fi
+echo "== UW1-16 / UW1-17: the ready card (UX-G7)"
+tr -d '\n' < /tmp/t1_to_cresp.html > /tmp/t1_to_uw17ja.html
+cpost $JC /takeout/lang /takeout --data-urlencode "lang=en" >/dev/null
+cpost $JC /takeout/status /takeout/status \
+  --data-urlencode "pickup=$PN1" --data-urlencode "phone=09011112222" >/dev/null
+tr -d '\n' < /tmp/t1_to_cresp.html > /tmp/t1_to_uw16en.html
+cpost $JC /takeout/lang /takeout --data-urlencode "lang=ja" >/dev/null
+if grep -q "<section class=\"status-result is-ready\" data-order-status=\"ready\" data-order-id=\"$OID1\">" /tmp/t1_to_uw16en.html \
+   && grep -q '<p class="ready-card-status">Ready for pickup</p>' /tmp/t1_to_uw16en.html \
+   && grep -q "<p class=\"ready-card-number\">$PN1</p>" /tmp/t1_to_uw16en.html \
+   && grep -q '<p class="ready-card-guidance">Please show this pickup number at the counter.</p>' /tmp/t1_to_uw16en.html; then
+  ok "UW1-16 a ready order's lookup shows the marigold card: Ready for pickup, $PN1 and the guidance"
+else ng "UW1-16 ready card (EN)"; fi
+if grep -q '<p class="ready-card-status">できあがりました</p>' /tmp/t1_to_uw17ja.html \
+   && grep -q '<p class="ready-card-guidance">カウンターでこの受け取り番号をお見せください。</p>' /tmp/t1_to_uw17ja.html; then
+  ok "UW1-17 the same card in JA: できあがりました and the counter guidance"
+else ng "UW1-17 ready card (JA)"; fi
 cpost $JC /takeout/status /takeout/status \
   --data-urlencode "pickup=$PN1" --data-urlencode "phone=09099998888" >/dev/null
 if grep -q '該当するご注文が見つかりませんでした' /tmp/t1_to_cresp.html && ! grep -q "T1 Burger $RUN" /tmp/t1_to_cresp.html; then

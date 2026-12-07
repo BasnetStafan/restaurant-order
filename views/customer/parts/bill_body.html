@@ -1,6 +1,15 @@
 {% if let Some(text) = message %}
 <p class="form-notice">{{ text }}</p>
 {% endif %}
+{% if state == "bill_requested" && register_intent %}
+<section class="handoff-card" aria-labelledby="handoff-lead">
+  <p class="handoff-lead" id="handoff-lead">{{ t.handoff_lead }}</p>
+  <p class="handoff-table">{{ t.table_prefix }} {{ table_label }}</p>
+  <p class="handoff-amount-label">{{ t.handoff_amount_label }}</p>
+  <p class="handoff-amount">{{ remaining_text }}</p>
+  <p class="handoff-note">{{ t.register_note }}</p>
+</section>
+{% endif %}
 
 {% for order in orders %}
 <section class="bill-order">
@@ -60,13 +69,6 @@
 <p class="bill-note">{{ t.bill_freeze_note }}</p>
 {% endif %}
 {% else if state == "bill_requested" %}
-{% if register_intent %}
-<section class="register-pay-state">
-  <h2 class="customer-h2">{{ t.pay_at_register }}</h2>
-  <p class="register-pay-guidance">{{ t.register_guidance }}: <strong>{{ remaining_text }}</strong></p>
-  <p class="bill-note">{{ t.register_note }}</p>
-</section>
-{% endif %}
 <p class="bill-note">{{ t.counter_note }}</p>
 {% if !register_intent %}
 <form method="post" action="/bill/pay-at-register" class="customer-form" hx-post="/bill/pay-at-register" hx-target="#customer-bill-body" hx-swap="innerHTML" hx-disabled-elt="find button">

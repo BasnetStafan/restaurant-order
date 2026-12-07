@@ -116,6 +116,8 @@ pub struct CustomerBillBodyTemplate {
     pub message: Option<String>,
     /// Whether paying at the register was chosen.
     pub register_intent: bool,
+    /// The table's label (the hand-off card, UX-G6).
+    pub table_label: String,
 }
 
 impl CustomerBillBodyTemplate {
@@ -135,6 +137,7 @@ impl CustomerBillBodyTemplate {
             remaining_text: page.remaining_text.clone(),
             message: page.message.clone(),
             register_intent: page.register_intent,
+            table_label: page.table_label.clone(),
         }
     }
 }

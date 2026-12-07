@@ -182,9 +182,6 @@ pub struct UiText {
     pub status_row_label: &'static str,
     /// Bill page: the pay-at-the-register button / heading.
     pub pay_at_register: &'static str,
-    /// Bill page register state: the guidance line (the
-    /// amount follows it).
-    pub register_guidance: &'static str,
     /// Bill page register state: staff will settle it note.
     pub register_note: &'static str,
     /// The htmx failure toast (C-03): a dropped connection
@@ -196,6 +193,36 @@ pub struct UiText {
     pub increase_quantity: &'static str,
     /// Refusal page exit: back to the top page (C-07).
     pub back_to_top: &'static str,
+    /// Frozen banner (UX-G1): the title when the guest asked for the bill.
+    pub frozen_title_guest: &'static str,
+    /// Frozen banner: the title when staff started the bill (DV-13).
+    pub frozen_title_staff: &'static str,
+    /// Frozen banner: the title once the session is closed.
+    pub frozen_title_closed: &'static str,
+    /// Frozen banner: the guidance while the bill is open at the counter.
+    pub frozen_guidance: &'static str,
+    /// Frozen banner: the guidance once the session is closed.
+    pub frozen_closed_guidance: &'static str,
+    /// Frozen banner: the link to the bill page.
+    pub view_bill: &'static str,
+    /// Bill hand-off card (UX-G6): the lead line.
+    pub handoff_lead: &'static str,
+    /// Bill hand-off card: the amount label.
+    pub handoff_amount_label: &'static str,
+    /// Takeout ready card (UX-G7): the guidance line.
+    pub ready_guidance: &'static str,
+    /// Shared-cart refresh (UX-G5): the toast when another phone changed the cart.
+    pub cart_updated: &'static str,
+    /// Review sheet (UX-G4): the title for one item.
+    pub review_title_one: &'static str,
+    /// Review sheet: the title for several items ({} = the total quantity).
+    pub review_title_many: &'static str,
+    /// Review sheet: the note under the total.
+    pub review_note: &'static str,
+    /// Review sheet: the safe button.
+    pub review_back: &'static str,
+    /// Review sheet: the send button.
+    pub review_send: &'static str,
 }
 
 /// Resolves the string set for the session language.
@@ -286,12 +313,26 @@ pub fn texts(en: bool) -> UiText {
             note_prefix: "Note: ",
             status_row_label: "Status",
             pay_at_register: "Pay at the register",
-            register_guidance: "Please pay at the register",
-            register_note: "Our staff will settle your bill at the register. You can still pay by phone instead if you prefer.",
+            register_note: "Our staff will settle your bill at the register.",
             connection_error: "Connection failed. Please wait a moment and try again.",
             decrease_quantity: "Decrease quantity",
             increase_quantity: "Increase quantity",
             back_to_top: "Back to top",
+            frozen_title_guest: "You've asked for the bill",
+            frozen_title_staff: "Your bill is being prepared",
+            frozen_title_closed: "Your bill is complete",
+            frozen_guidance: "Please ask staff if you'd like to add more.",
+            frozen_closed_guidance: "Thank you. Please ask staff if you'd like to order again.",
+            view_bill: "View bill",
+            handoff_lead: "Show this screen to the cashier",
+            handoff_amount_label: "Amount to pay",
+            ready_guidance: "Please show this pickup number at the counter.",
+            cart_updated: "Your table updated the cart",
+            review_title_one: "Send 1 item to the kitchen?",
+            review_title_many: "Send {} items to the kitchen?",
+            review_note: "Once sent, the order can't be changed from this phone.",
+            review_back: "Back to cart",
+            review_send: "Send order",
         }
     } else {
         UiText {
@@ -379,12 +420,26 @@ pub fn texts(en: bool) -> UiText {
             note_prefix: "備考: ",
             status_row_label: "状況",
             pay_at_register: "レジで支払う",
-            register_guidance: "レジでお支払いください",
-            register_note: "スタッフがレジでお会計を承ります。スマホでのお支払いに切り替えることもできます。",
+            register_note: "スタッフがレジでお会計を承ります。",
             connection_error: "通信に失敗しました。時間をおいて再度お試しください。",
             decrease_quantity: "数量を減らす",
             increase_quantity: "数量を増やす",
             back_to_top: "トップに戻る",
+            frozen_title_guest: "お会計をご依頼いただきました",
+            frozen_title_staff: "お会計の準備を進めています",
+            frozen_title_closed: "お会計が完了しました",
+            frozen_guidance: "追加のご注文はスタッフにお声がけください。",
+            frozen_closed_guidance: "ありがとうございました。追加のご注文はスタッフにお声がけください。",
+            view_bill: "お会計を見る",
+            handoff_lead: "この画面をレジでお見せください",
+            handoff_amount_label: "お支払い金額",
+            ready_guidance: "カウンターでこの受け取り番号をお見せください。",
+            cart_updated: "同じテーブルの方がカートを更新しました",
+            review_title_one: "1点を注文しますか？",
+            review_title_many: "{}点を注文しますか？",
+            review_note: "送信後は、このスマホから注文を変更できません。",
+            review_back: "カートに戻る",
+            review_send: "注文を送信する",
         }
     }
 }
@@ -500,6 +555,9 @@ pub fn localize_message(message: &str, en: bool) -> String {
         }
         CUSTOMER_SESSION_FROZEN_MESSAGE => {
             "The bill is being processed, so new orders can't be added."
+        }
+        CUSTOMER_CART_CHANGED_MESSAGE => {
+            "Your table changed the cart. Please check it and send again."
         }
         _ => "",
     };

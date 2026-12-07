@@ -67,18 +67,31 @@ pub async fn find_latest_receipt_for_session(
 pub const UNRESOLVED_FAILED: &str = "j.status = 'failed' AND j.dismissed_at IS NULL \
      AND NOT EXISTS (SELECT 1 FROM print_jobs r WHERE r.reprint_of = j.id AND r.status = 'printed')";
 
-/// Unresolved failed jobs, the Printing problems panel:
-/// today's (JST) first, then newest first (DV-9).
-pub async fn list_failed(
+/// A failed job from today, the JST calendar day. Used with
+/// the alias `j`.
+const FAILED_TODAY: &str = "j.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+     AT TIME ZONE 'Asia/Tokyo'";
+
+/// One half of the Printing problems panel (UX-K7): today's
+/// (JST) unresolved failed jobs, or the earlier ones, newest
+/// first, up to `limit` each. Two lists, so a busy day never
+/// pushes the earlier jobs (and their Earlier summary) off the
+/// panel.
+pub async fn list_failed_part(
     pool: &PgPool,
     branch_id: i64,
+    today: bool,
     limit: i64,
 ) -> Result<Vec<PrintJob>, AppError> {
+    let when = if today {
+        FAILED_TODAY.to_string()
+    } else {
+        format!("NOT ({FAILED_TODAY})")
+    };
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
         "SELECT {COLUMNS} FROM print_jobs j \
-         WHERE j.branch_id = $2 AND {UNRESOLVED_FAILED} \
-         ORDER BY (j.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-                   AT TIME ZONE 'Asia/Tokyo') DESC, j.id DESC LIMIT $1"
+         WHERE j.branch_id = $2 AND {UNRESOLVED_FAILED} AND {when} \
+         ORDER BY j.id DESC LIMIT $1"
     ))
     .bind(limit)
     .bind(branch_id)
@@ -87,11 +100,6 @@ pub async fn list_failed(
     Ok(jobs)
 }
 
-/// A failed job from today, the JST calendar day (the same
-/// split `list_failed` orders by). Used with the alias `j`.
-const FAILED_TODAY: &str = "j.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-     AT TIME ZONE 'Asia/Tokyo'";
-
 /// A reprint of the job is queued and not yet printed or
 /// failed (UX-K7). It does not resolve the job (DV-9: only a
 /// printed reprint does); it only keeps the job out of the
@@ -99,14 +107,14 @@ const FAILED_TODAY: &str = "j.created_at >= date_trunc('day', now() AT TIME ZONE
 const REPRINT_QUEUED: &str = "EXISTS (SELECT 1 FROM print_jobs q WHERE q.reprint_of = j.id \
      AND q.status IN ('pending', 'claimed'))";
 
-/// The Printing problems panel's flags for listed jobs
-/// (UX-K7): (job ID, failed today, reprint queued).
-pub async fn failed_flags(pool: &PgPool, ids: &[i64]) -> Result<Vec<(i64, bool, bool)>, AppError> {
+/// The listed jobs whose reprint is queued (UX-K7), for the
+/// "Reprint queued" badge.
+pub async fn reprint_queued_ids(pool: &PgPool, ids: &[i64]) -> Result<Vec<i64>, AppError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<(i64, bool, bool)> = sqlx::query_as(&format!(
-        "SELECT j.id, {FAILED_TODAY}, {REPRINT_QUEUED} FROM print_jobs j WHERE j.id = ANY($1)"
+    let rows: Vec<i64> = sqlx::query_scalar(&format!(
+        "SELECT j.id FROM print_jobs j WHERE j.id = ANY($1) AND {REPRINT_QUEUED}"
     ))
     .bind(ids)
     .fetch_all(pool)

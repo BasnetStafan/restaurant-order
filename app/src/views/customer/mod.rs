@@ -38,3 +38,42 @@ pub struct NoticeBand {
     /// Notice body.
     pub body: String,
 }
+
+/// The frozen-bill banner (UX-G1), one shared part on the
+/// menu, item and cart pages: who froze the bill decides the
+/// words (UQ-1 (a)), so the guest never reads something
+/// untrue.
+#[derive(Debug, Clone)]
+pub struct FrozenBanner {
+    /// The title line.
+    pub title: &'static str,
+    /// The guidance line.
+    pub guidance: &'static str,
+    /// The link to the bill page (C-09).
+    pub bill_label: &'static str,
+}
+
+impl FrozenBanner {
+    /// The banner for a table session's state, or None while
+    /// the session is open. `bill_started_by` is set when
+    /// staff started the bill (DV-13).
+    pub fn for_session(
+        status: &str,
+        bill_started_by: Option<i64>,
+        t: &crate::customer_text::UiText,
+    ) -> Option<Self> {
+        let (title, guidance) = match status {
+            "open" => return None,
+            "bill_requested" if bill_started_by.is_some() => {
+                (t.frozen_title_staff, t.frozen_guidance)
+            }
+            "bill_requested" => (t.frozen_title_guest, t.frozen_guidance),
+            _ => (t.frozen_title_closed, t.frozen_closed_guidance),
+        };
+        Some(Self {
+            title,
+            guidance,
+            bill_label: t.view_bill,
+        })
+    }
+}

@@ -425,7 +425,7 @@ if [ -n "$(db1 "SELECT bill_started_by FROM table_sessions WHERE id = $SID_STAFF
   ok "SA-13-01 a staff start reads Bill started on the tile and the bill; a guest request still reads Bill requested"
 else ng "SA-13-01 bill start labels (tile A '$(echo "$TILE_A" | grep -o 'Bill [a-z]*' | head -1)', tile B '$(echo "$TILE_B" | grep -o 'Bill [a-z]*' | head -1)')"; fi
 curl -s -b /tmp/t1_b_s13b.txt $BASE/menu | tr -d '\n' > /tmp/t1_b_pd01.html
-if grep -q 'class="form-notice menu-frozen"' /tmp/t1_b_pd01.html && ! grep -q 'class="round-add"' /tmp/t1_b_pd01.html \
+if grep -q '<section class="frozen-banner" role="status">' /tmp/t1_b_pd01.html && ! grep -q 'class="round-add"' /tmp/t1_b_pd01.html \
    && ! grep -q 'class="card-add-form"' /tmp/t1_b_pd01.html && grep -q 'data-menu-card' /tmp/t1_b_pd01.html; then
   ok "SA-PD-01 with the bill requested the menu shows the frozen banner and no add buttons"
 else ng "SA-PD-01 frozen menu"; fi

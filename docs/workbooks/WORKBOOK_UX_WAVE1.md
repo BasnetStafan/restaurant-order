@@ -9,7 +9,7 @@
 | **Approval** | Proposal Q1–Q7 approved by the owner 2026-12-06, all as recommended (decision record in the programme files; spec §17) |
 | **Specs** | `RESTAURANT_ORDER_SPEC.md` §5.2, §7.4, §7.5, §9, §17 · `docs/pages/README.md` §1.2 P6, §1.4 · `customer-dine-in.md` C-05…C-09 · `customer-takeout.md` C-14 · `staff-orders.md` S-05…S-07 · `staff-counter.md` S-08 · `staff-billing.md` S-12 · `staff-settings.md` S-40 |
 | **Money** | **No Wave 1 item changes a money, tax or permission rule.** C2, G4 and G6 only display amounts the server already computes and records. If a build step seems to need a money change, it stops and goes to the owner |
-| **Status** | Owner answered UQ-1…UQ-6 on 2026-12-07, all as recommended (§1). Batch A built and verified, awaiting owner review (§12); B and C not started |
+| **Status** | Owner answered UQ-1…UQ-6 on 2026-12-07, all as recommended (§1). Batch A committed (7f5ebf9). Batch B built and verified, awaiting owner review (§12.4); C not started |
 
 ---
 
@@ -478,7 +478,7 @@ Recorded for the owner; outside Wave 1 unless noted.
 | Batch | Built | Suites | Browser proof | Measures | Committed |
 |---|---|---|---|---|---|
 | A | 2026-12-07 (X2, K8, C2, C7, K7) | All green; see §12.1 | 390/768/1440 × EN/JA, §12.2 | K7: 2 taps at 390 and 1440 (target 2) | Not committed (awaiting owner review) |
-| B | — | — | — | — | — |
+| B | 2026-12-07 (G1, G6, G7, G5, G4) | All green; see §12.4 | 390/768/1440 × EN/JA, §12.5 | — | Not committed (awaiting owner review) |
 | C | — | — | — | K1 notice time; M3 setup time | — |
 
 ### 12.1 Batch A — per item
@@ -527,7 +527,8 @@ Measure (§8): Home → Orders tile → Reprint all = **2 taps** at 1440 and at 
 ### 12.3 Batch A — judgment calls and review findings
 
 - **Banner vs. DV-9.** A job stays unresolved until its copy prints (DV-9), so the banner (and Reprint all) leave out today's jobs whose reprint is already queued; their rows stay listed with a "Reprint queued" badge. Without this, UW1-36's "banner gone on the next render" could not hold without changing DV-9.
-- "Earlier (n)" counts every unresolved earlier job of the branch, while the list itself keeps DV-9's limit of 20 rows; with more than 20 the label exceeds the visible rows.
+- "Earlier (n)" counts every unresolved earlier job of the branch; the list shows the newest 20 of them.
+- **Fixed during Batch B (a Batch A defect):** the panel read one list of 20 rows, today first, so a day with 20 or more failures pushed every earlier job — and the Earlier summary itself — off the panel (found by UW1-39 on branch 1, which had 100 failures from today's runs). Today and earlier are now two lists of up to 20 each; the old single-list query is removed. New check in test_printing: 21 of today's failures still leave Earlier (1) in place. Browser: branch 1 at 390 and 1440 shows today's 20 rows and "Earlier (141)" (`batchA/after/s05-print-busy-day-earlier-en-*.png`).
 - Board pickup (S-05/S-07): the existing pay-at-pickup confirm is kept, now on the sheet, and it names the amount (it was empty before).
 - The change card reaches S-12, S-05/S-07 and S-08 through htmx (out of band). Without JavaScript the existing confirmation lines stay as they were; S-08's full page also renders the card.
 - Where a browser lacks `<dialog>`, actions proceed without a question (all supported browsers have it; `confirm()` is now banned by lint G6).
@@ -537,4 +538,44 @@ Measure (§8): Home → Orders tile → Reprint all = **2 taps** at 1440 and at 
 - The dashboard count chips get the same swatches; the status bars sit on the KDS/S-07 sections rather than on the headings.
 - "Delete selected" and the in-flight table's heading, note and labels were catalogued too (F-3).
 - Out of scope, seen: the S-05 board's page header, filters, the order table's `data-label`s, "print failed", and the status-count `aria-label` are still English in JA (UX-X1, Wave 3). In the S-05 order table at 1440 a ready takeout row's Cash/Tendered fields reach the table's right edge (layout from before this batch).
+
+### 12.4 Batch B — per item
+
+| Item | Result | Checks |
+|---|---|---|
+| UX-G1 frozen banner | Built. One part (`customer/parts/frozen_banner.html`) on C-05, C-06 and C-07: title and guidance by who froze the bill (UQ-1 (a): guest request / staff start / closed) and View bill. C-06 renders no options, quantity, note or Add while frozen. The read-only menu, item and cart pages now resolve a **closed** sitting (as the bill page already did), so the phone reads "Your bill is complete" instead of the rescan refusal; every post still refuses a closed sitting, and the token and inactive-table evictions are unchanged | UW1-01…05 (dine_in), 06 (i18n). SA-PD-01 (billing) now asserts the banner in place of the old notice |
+| UX-G6 hand-off card | Built. After Pay at the register, the bill page leads with the card: lead, table label, Amount to pay (the remaining amount, display only), note. The note drops the phone-payment sentence (F-1). The old register block and its unused string and CSS are removed | UW1-14, 15 (dine_in) |
+| UX-G7 ready card | Built. The status result carries `data-order-status` / `data-order-id`; `ready` renders the marigold card. The page vibrates once (200/100/200) only on a change to ready seen on this page, once per order per browser session | UW1-16 (takeout, plus a not-ready check), 17 (takeout + i18n), 18, 19 (browser) |
+| UX-G5 shared cart | Built. `GET /cart/summary` (read-only, table-bound like `/cart`) returns the cart bar and the signature: line count, total quantity, highest line ID, newest line time, plus an ID-weighted quantity sum (catches a +1/−1 swap). The cart bar and the cart lines carry the signature, so a phone's own change never toasts. 15 s poll; pauses while hidden, waits while a quantity field has focus, a post is in flight or the review sheet is open; stops when frozen; silent on failure | UW1-11, 12, 13 server half (dine_in); 12, 13 (browser: 14.6 s and 15.0 s) |
+| UX-G4 review sheet | Built. The sheet is rendered in the cart part (server's lines and total), opened by Place order; Back to cart / Esc / backdrop close it; Send order disables in flight. UQ-3 (a): the sheet posts the signature and the placement compares it with the lines it would place, inside the placement transaction, so nothing races; a mismatch places nothing and re-renders the cart with the message. Without JavaScript Place order posts as before (no signature, no check) | UW1-07, 09, 10 (dine_in), 08, 09 (browser) |
+
+Suite counts (each standalone, own log, 2026-12-07):
+
+| Suite | Before (after Batch A) | After |
+|---|---|---|
+| test_dine_in | 69 | 83 |
+| test_takeout | 39 | 42 |
+| test_i18n | 23 | 24 |
+| test_printing | 30 | 31 (busy-day check) |
+| test_billing | 57 | 57 (SA-PD-01 retargeted) |
+| all other suites | as §12.1 | unchanged, all passing |
+| check.sh | lint 0 | lint 0, 128 unit tests; `cargo audit` pre-existing advisories only |
+
+### 12.5 Batch B — browser proof
+
+Evidence (outside the repo): `~/workspace/ux-wave1-2026-12-07/batchB/`.
+
+- `after/` — at 390/768/1440 × EN/JA: C-05/C-06/C-07 frozen by the guest, C-05/C-07 frozen by staff, the review sheet with n = 3 and n = 1 (title correct, focus on Back to cart, buttons aligned), the C-09 hand-off card, the C-14 ready card; plus the shared-cart toast (C-05) and refresh (C-07), the C-08 page after Send order, and C-14 cooking → ready. No horizontal scroll at any width, no script errors. 25 checks passed (`results.json`).
+- Behaviour: UW1-08 Back, Esc and the backdrop send nothing and focus returns to Place order; UW1-09 a double tap on Send order makes one order; UW1-12 the other phone's add shows on phone A in 14.6 s (menu) and 15.0 s (cart); UW1-13 phone A's own add shows only "added"; UW1-18 ready appeared after 29.9 s with exactly one `vibrate([200, 100, 200])`, still one after a further refresh; UW1-19 a reload shows the card with no vibration.
+- `pair/before` and `pair/after` (390, JA): the frozen menu (plain red notice → banner), Place order (plain post → review sheet), the bill after Pay at the register (block offering phone payment → hand-off card), the ready status (plain text → card).
+
+### 12.6 Batch B — judgment calls and review findings
+
+- Closed sittings: the read-only pages resolve them (needed for UW1-05's closed text); posts do not. On such a menu Call staff is still shown, and tapping it gives the rescan refusal.
+- The signature adds an ID-weighted quantity sum to the spec's four parts; `cart_lines.updated_at` is never written after insert, so the line's creation time stands for "newest change".
+- The signature check sits inside the placement transaction (against the very lines being placed), not in the controller.
+- The pickup number on the ready card does not use tabular figures (they spread "T-229" apart).
+- The out-of-band "Added" toast replaces `#toast-region` without its data attributes, so a later toast's close label falls back to Japanese (from before this batch; not changed).
+- DI-26 (dine_in) needs enough tables on branch 1 to paginate; straight after `cleanup_fixtures.sh` it can fail until a run adds tables (data-dependent, from before this batch).
+- The cart signature has no unit test of its own; UW1-10/11/12 cover it end to end.
 

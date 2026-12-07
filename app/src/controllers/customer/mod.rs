@@ -89,6 +89,24 @@ pub async fn binding_token_current(pool: &PgPool, session: &Session, table_id: i
 /// the table — now evicts phones that scanned earlier,
 /// not just new entries.
 pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
+    bound_context(pool, session, false).await
+}
+
+/// [`table_context`] for the read-only menu, item and cart
+/// pages (UX-G1): a closed sitting still resolves, so the
+/// phone shows the "bill complete" banner instead of the
+/// rescan refusal. Every post keeps [`table_context`], so a
+/// closed sitting still refuses adds and placements. The
+/// token and active-table checks apply unchanged (RP-06).
+pub async fn table_view_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
+    bound_context(pool, session, true).await
+}
+
+async fn bound_context(
+    pool: &PgPool,
+    session: &Session,
+    allow_closed: bool,
+) -> Option<TableContext> {
     let ts_id = session
         .get::<i64>(SESSION_TABLE_SESSION_ID)
         .await
@@ -98,7 +116,7 @@ pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableCont
         .await
         .ok()
         .flatten()?;
-    if table_session.status == "closed" {
+    if table_session.status == "closed" && !allow_closed {
         return None;
     }
     let table = table_repository::find_table(pool, table_session.table_id)

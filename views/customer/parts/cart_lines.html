@@ -1,9 +1,9 @@
 {% if let Some(message) = error %}
 <p class="form-error">{{ message }}</p>
 {% endif %}
-{% if frozen %}
-<p class="form-notice">{{ frozen_message }}</p>
-{% endif %}
+{% if let Some(banner) = banner %}{% include "customer/parts/frozen_banner.html" %}{% endif %}
+<span hidden data-cart-signature="{{ signature }}"></span>
+{% if !frozen %}<span hidden data-cart-watch data-message="{{ t.cart_updated }}"></span>{% endif %}
 {% if lines.is_empty() %}
 <div class="empty-state empty-card">
   <p class="empty-card-message">{{ t.cart_empty }}</p>
@@ -45,9 +45,30 @@
 </div>
 {% endif %}
 {% if !frozen %}
-<form method="post" action="/order">
+<form method="post" action="/order" data-review-open>
   <button type="submit" class="primary-button">{{ t.place_order }}</button>
 </form>
+<dialog class="review-sheet" data-review-sheet aria-labelledby="review-sheet-title">
+  <form method="post" action="/order" class="review-sheet-body">
+    <input type="hidden" name="cart_signature" value="{{ signature }}">
+    <h2 class="review-sheet-title" id="review-sheet-title">{{ review_title }}</h2>
+    <ul class="review-lines">
+      {% for line in lines %}
+      <li class="review-line">
+        <div class="review-line-main"><span class="review-line-name">{{ line.name }} ×{{ line.quantity }}</span><span class="review-line-total">{{ line.line_total_text }}</span></div>
+        {% if !line.options_text.is_empty() %}<div class="review-line-sub">{{ line.options_text }}</div>{% endif %}
+        {% if !line.note.is_empty() %}<div class="review-line-sub">{{ line.note }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="review-total"><span>{{ t.total }}</span><span><strong>{{ total_text }}</strong> <span class="tax-suffix">{{ t.tax_suffix }}</span></span></p>
+    <p class="review-note">{{ t.review_note }}</p>
+    <div class="review-actions">
+      <button type="button" class="secondary-button" data-review-back>{{ t.review_back }}</button>
+      <button type="submit" class="primary-button">{{ t.review_send }}</button>
+    </div>
+  </form>
+</dialog>
 {% endif %}
 <p><a href="/menu">{{ t.back_to_menu }}</a></p>
 {% endif %}

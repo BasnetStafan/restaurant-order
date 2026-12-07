@@ -1234,22 +1234,6 @@ a.primary-button {
     line-height: 1.7;
 }
 
-/* The pay-at-the-register state the bill page leads with
-   once the customer has chosen it. */
-.register-pay-state {
-    background-color: var(--accent-tint);
-    border: 1px solid var(--accent);
-    border-radius: var(--r-lg);
-    padding: 16px;
-    margin: 16px 0;
-}
-
-.register-pay-guidance {
-    font-size: 17px;
-    font-weight: 700;
-    margin: 4px 0;
-}
-
 .bill-done {
     background-color: var(--accent-tint);
     border: 1px solid var(--accent);

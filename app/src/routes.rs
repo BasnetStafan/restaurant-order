@@ -173,6 +173,7 @@ pub fn create_router(
         .route("/item/{id}", get(dine_in::item_page))
         .route("/item/{id}/add", post(dine_in::add_to_cart))
         .route("/cart", get(dine_in::cart_page))
+        .route("/cart/summary", get(dine_in::cart_summary))
         .route("/cart/line", post(dine_in::update_line))
         .route("/order", post(dine_in::place_order))
         .route("/orders", get(dine_in::orders_page))
