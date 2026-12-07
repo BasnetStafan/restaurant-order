@@ -260,6 +260,16 @@ if [ "$STILL" = "1" ] && [ "$NA0" = "0" ] && [ "$NA1" = "1" ] && ! grep -q "prin
   ok "SA-9-02 dismiss without a reason is refused; with one the job leaves the panel and an audit row is written"
 else ng "SA-9-02 dismiss (kept after blank $STILL, audit $NA0 -> $NA1)"; fi
 
+echo "== UW1-41: the dashboard's recent orders use the board's status classes (UX-K8)"
+switch_branch $JA $BID
+curl -s -b $JA $BASE/admin/dashboard | tr -d '\n' > /tmp/t_dash_uw41.html
+PAIRS=$(grep -o '<span class="admin-badge status-[a-z_]*">[^<]*</span>' /tmp/t_dash_uw41.html | sed -E 's/.*status-([a-z_]*)">([^<]*)<.*/\1=\2/' | sort -u)
+BAD=$(echo "$PAIRS" | grep -v -E '^(placed=Placed|cooking=Cooking|ready=Ready|served=Served|picked_up=Picked up|cancelled=Cancelled|voided=Voided|awaiting_payment=Awaiting payment)$' | grep -c .)
+NB=$(echo "$PAIRS" | grep -c .)
+if [ "$NB" -ge 1 ] && [ "$BAD" = "0" ] && ! grep -q '<td class="status-' /tmp/t_dash_uw41.html; then
+  ok "UW1-41 every recent-order status is a badge with its own class ($(echo $PAIRS | tr '\n' ' '))"
+else ng "UW1-41 dashboard status classes (pairs: $(echo $PAIRS | tr '\n' ' '), mismatched $BAD)"; fi
+
 echo "== SA-8-01: board tab counts come from count queries, not the page (DV-8)"
 # 25 more placed orders on the suite branch: well past one
 # 20-row page. Run last, since they change every figure.

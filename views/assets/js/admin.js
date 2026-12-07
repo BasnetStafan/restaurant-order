@@ -1,7 +1,6 @@
 // Back office interactions (vanilla JS, like every script in
-// this app). Jobs: native confirmations for destructive
-// admin actions (logout, a counter payment, a menu price
-// change, deactivating a staff account), multiple-click
+// this app). Jobs: the shared confirm sheet for destructive
+// and money actions (UX-X2), the change card (UX-C2), multiple-click
 // proofing for form posts, the sidebar collapse, the
 // sidebar menu search, the searchable combobox pickers,
 // the shared unsaved-changes guard for editor forms, and
@@ -10,10 +9,6 @@
 // file was ported from were removed in Stage 3 Batch 9:
 // their markup never existed in this app.)
 
-// Native confirmation dialogs, wired by form action/class the
-// same way app.js wires the storefront's confirmations: the
-// browser's own dialog keeps the pattern script-light and
-// impossible to half-dismiss.
 // Print buttons (the table QR sheet, F-7): a plain
 // window.print() behind a data hook, so no inline handler
 // is needed under the CSP.
@@ -111,45 +106,182 @@ document.addEventListener("click", (event) => {
     input.value = String(Math.min(20, Math.max(0, base + step)));
 });
 
-// The confirmation a form needs before it submits, or null
-// when it needs none. One definition serves both submit
-// paths below, so a plain post and an htmx post of the same
-// form ask the same question.
-const submitConfirmation = (form) => {
-    if (form.matches(".admin-logout-form")) {
-        return "Log out?";
+// The confirm sheet (UX-X2, README §1.4): one styled,
+// bilingual modal for every confirmation on the staff pages.
+// The layout renders the dialog with its catalogue labels;
+// each confirmation brings its own title, consequence,
+// action label and tone through data attributes
+// (data-confirm or hx-confirm for the title, then
+// data-confirm-detail, data-confirm-action and
+// data-confirm-tone="danger"). Go back, Esc and the backdrop
+// change nothing; the action runs the original submit once.
+// Without the dialog element the form submits unasked, as it
+// does without JavaScript.
+const confirmSheet = (() => {
+    const dialog = document.getElementById("confirm-sheet");
+    if (!dialog || typeof dialog.showModal !== "function") {
+        return null;
     }
+    const title = dialog.querySelector("#confirm-sheet-title");
+    const detail = dialog.querySelector("#confirm-sheet-detail");
+    const back = dialog.querySelector("[data-confirm-back]");
+    const go = dialog.querySelector("[data-confirm-go]");
+    let onGo = null;
+    let onBack = null;
+    let opener = null;
+    back.addEventListener("click", () => dialog.close());
+    // Tab and Shift+Tab loop between the two buttons: the
+    // modal keeps the page inert, but Tab could still leave
+    // for the browser's own controls (UW1-64).
+    dialog.addEventListener("keydown", (event) => {
+        if (event.key !== "Tab") {
+            return;
+        }
+        event.preventDefault();
+        (document.activeElement === back ? go : back).focus();
+    });
+    // A click on the dialog box itself (not its body) is a
+    // click on the backdrop.
+    dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) {
+            dialog.close();
+        }
+    });
+    go.addEventListener("click", () => {
+        if (go.disabled || !onGo) {
+            return;
+        }
+        go.disabled = true;
+        const run = onGo;
+        onGo = null;
+        onBack = null;
+        dialog.close();
+        run();
+    });
+    dialog.addEventListener("close", () => {
+        const cancelled = onBack;
+        onGo = null;
+        onBack = null;
+        if (opener && opener.isConnected && typeof opener.focus === "function") {
+            opener.focus();
+        }
+        opener = null;
+        if (cancelled) {
+            cancelled();
+        }
+    });
+    return {
+        // spec: { title, detail, action, danger }
+        open(spec, from, run, cancel) {
+            if (dialog.open) {
+                return;
+            }
+            title.textContent = spec.title;
+            detail.textContent = spec.detail || "";
+            detail.hidden = !spec.detail;
+            if (spec.detail) {
+                dialog.setAttribute("aria-describedby", "confirm-sheet-detail");
+            } else {
+                dialog.removeAttribute("aria-describedby");
+            }
+            go.textContent = spec.action || dialog.dataset.defaultAction || "";
+            go.classList.toggle("is-danger", !!spec.danger);
+            go.disabled = false;
+            opener = from || document.activeElement;
+            onGo = run;
+            onBack = cancel || (() => {});
+            dialog.showModal();
+            back.focus();
+        },
+    };
+})();
+
+// One catalogue template slot filled (a string has at most
+// one {}).
+const fillSlot = (template, value) => (template || "").replace("{}", value);
+
+// A typed yen amount as the page shows money (display only:
+// the server records its own figure).
+const yenText = (raw) => {
+    const digits = String(raw || "").trim();
+    return /^\d+$/.test(digits)
+        ? "￥" + parseInt(digits, 10).toLocaleString("en-US")
+        : digits;
+};
+
+// The sheet's content from an element's data attributes,
+// with the title already resolved.
+const sheetSpec = (el, title) => ({
+    title,
+    detail: el.dataset.confirmDetail || "",
+    action: el.dataset.confirmAction || "",
+    danger: el.dataset.confirmTone === "danger",
+});
+
+// The confirmations that depend on what was typed: a price
+// change, a staff deactivation, a counter payment. Each
+// reads its catalogue text from the form's data attributes;
+// null when the form needs no question this time.
+const submitConfirmation = (form) => {
     // Changing a menu price affects every future order:
-    // confirm when the price actually changes, naming both
+    // ask only when the price actually changes, naming both
     // prices (orders already placed keep theirs).
-    if (form.matches(".price-change-form")) {
+    if (form.matches(".price-change-form") && form.dataset.confirmPrice) {
         const price = form.querySelector("[name=price_yen]");
         const original = form.dataset.originalPrice || "";
         if (price && original !== "" && price.value.trim() !== original) {
-            return `Change the price from \uFFE5${original} to \uFFE5${price.value.trim()}? Orders already placed keep their price.`;
+            return {
+                title: fillSlot(form.dataset.confirmPrice, yenText(price.value)),
+                detail: fillSlot(form.dataset.confirmPriceDetail, yenText(original)),
+                action: form.dataset.confirmPriceAction || "",
+                danger: false,
+            };
         }
     }
-    // Deactivating a staff account locks a person out:
-    // confirm when an active account's Active box was
-    // unticked in this submit.
-    if (form.matches(".staff-status-form")) {
+    // Deactivating a staff account locks a person out: ask
+    // when an active account's Active box was unticked.
+    if (form.matches(".staff-status-form") && form.dataset.confirmDeactivate) {
         const box = form.querySelector("[name=is_active]");
         if (form.dataset.wasActive === "true" && box && !box.checked) {
-            return "Deactivate this staff account? They will no longer be able to sign in.";
+            return {
+                title: form.dataset.confirmDeactivate,
+                detail: form.dataset.confirmDeactivateDetail || "",
+                action: form.dataset.confirmDeactivateAction || "",
+                danger: true,
+            };
         }
     }
-    // A counter payment records real money: confirm before
-    // recording, naming the method chosen in the form and
-    // the amount the counter will actually record (the
-    // bill minus what a phone payment already covers).
-    if (form.matches(".counter-payment-form")) {
+    // A counter payment records real money: name the method
+    // and the amount the counter will record (the typed part
+    // when one is typed, else the amount due).
+    if (form.matches(".counter-payment-form") && form.dataset.confirmCash) {
         const methodField = form.querySelector("[name=method]");
-        const method = methodField && methodField.value === "card_external"
-            ? "card (external terminal)"
-            : "cash";
-        return `Record a ${method} payment of ${form.dataset.amount || ""}?`;
+        const card = methodField && methodField.value === "card_external";
+        const typed = form.querySelector("[name=amount_yen]");
+        const amount = typed && /^\d+$/.test(typed.value.trim())
+            ? yenText(typed.value)
+            : (form.dataset.amount || "");
+        return {
+            title: fillSlot(card ? form.dataset.confirmCard : form.dataset.confirmCash, amount),
+            detail: "",
+            action: form.dataset.confirmPayAction || "",
+            danger: false,
+        };
     }
     return null;
+};
+
+// The confirmation for one submit: the submit button's own
+// data-confirm first (PD-16), then the form's, then the
+// typed-value questions above.
+const confirmationFor = (form, submitter) => {
+    if (submitter && submitter.dataset && submitter.dataset.confirm) {
+        return sheetSpec(submitter, submitter.dataset.confirm);
+    }
+    if (form.dataset.confirm) {
+        return sheetSpec(form, form.dataset.confirm);
+    }
+    return submitConfirmation(form);
 };
 
 // A form htmx submits: htmx's own handler on the form has
@@ -159,38 +291,115 @@ const submitConfirmation = (form) => {
 const htmxOwnsForm = (form) =>
     !!window.htmx && (form.hasAttribute("hx-post") || form.hasAttribute("hx-get"));
 
+// Plain forms: hold the submit, ask, and on the action
+// re-submit once through the same button (its name, value
+// and formaction travel with it).
 document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!form || form.tagName !== "FORM" || htmxOwnsForm(form)) {
         return;
     }
-    // The shared pattern (PD-16): a submit button may carry
-    // its own question in data-confirm (the catalogue text),
-    // asked only when that button submits.
-    const submitter = event.submitter || null;
-    const message = (submitter && submitter.dataset && submitter.dataset.confirm)
-        || submitConfirmation(form);
-    if (message && !window.confirm(message)) {
-        event.preventDefault();
-    }
-});
-
-// htmx asks before it sends: declining cancels the request
-// outright (nothing is recorded); accepting sends it once.
-document.addEventListener("htmx:confirm", (event) => {
-    const elt = event.detail ? event.detail.elt : null;
-    if (!elt || elt.tagName !== "FORM") {
+    if (form.dataset.confirmed === "1") {
+        delete form.dataset.confirmed;
         return;
     }
-    const message = submitConfirmation(elt);
-    if (!message) {
+    const submitter = event.submitter || null;
+    const spec = confirmationFor(form, submitter);
+    if (!spec || !confirmSheet) {
         return;
     }
     event.preventDefault();
-    if (window.confirm(message)) {
-        event.detail.issueRequest(true);
-    }
+    confirmSheet.open(spec, submitter || form, () => {
+        form.dataset.confirmed = "1";
+        if (submitter) {
+            form.requestSubmit(submitter);
+        } else {
+            form.requestSubmit();
+        }
+    });
 });
+
+// htmx asks before it sends. Both kinds are answered here,
+// never by the browser's box: an hx-confirm question (htmx
+// passes it as detail.question) and the form questions
+// above. Go back cancels the request outright (nothing is
+// recorded); the action sends it once.
+document.addEventListener("htmx:confirm", (event) => {
+    const detail = event.detail || {};
+    const elt = detail.elt;
+    if (!elt) {
+        return;
+    }
+    const submitter = detail.triggeringEvent && detail.triggeringEvent.submitter
+        ? detail.triggeringEvent.submitter
+        : null;
+    let spec = null;
+    if (detail.question) {
+        const host = elt.closest ? (elt.closest("[hx-confirm]") || elt) : elt;
+        spec = sheetSpec(host, detail.question);
+    } else if (elt.tagName === "FORM") {
+        spec = confirmationFor(elt, submitter);
+    }
+    if (!spec) {
+        return;
+    }
+    event.preventDefault();
+    if (!confirmSheet) {
+        detail.issueRequest(true);
+        return;
+    }
+    confirmSheet.open(spec, submitter || document.activeElement || elt, () => {
+        detail.issueRequest(true);
+    });
+});
+
+// The change card (UX-C2): the server renders it after a
+// recorded cash payment (out of band into #change-card-slot,
+// or in the page after a redirect). It shows for 5 s, or
+// until tapped or Esc, whichever is first. Display only: no
+// figure is computed here.
+(() => {
+    let timer = null;
+    const dismiss = () => {
+        if (timer) {
+            clearTimeout(timer);
+            timer = null;
+        }
+        document.querySelectorAll("[data-change-card]").forEach((card) => card.remove());
+    };
+    const arm = () => {
+        const cards = document.querySelectorAll("[data-change-card]");
+        if (!cards.length) {
+            return;
+        }
+        // A newer card replaces an older one still showing.
+        for (let i = 0; i < cards.length - 1; i += 1) {
+            cards[i].remove();
+        }
+        const card = cards[cards.length - 1];
+        if (card.dataset.armed === "1") {
+            return;
+        }
+        card.dataset.armed = "1";
+        if (timer) {
+            clearTimeout(timer);
+        }
+        timer = setTimeout(dismiss, 5000);
+    };
+    document.addEventListener("click", (event) => {
+        if (event.target.closest && event.target.closest("[data-change-card]")) {
+            dismiss();
+        }
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && document.querySelector("[data-change-card]")) {
+            dismiss();
+        }
+    });
+    document.addEventListener("htmx:oobAfterSwap", arm);
+    document.addEventListener("htmx:afterSettle", arm);
+    arm();
+})();
 
 // A form's submit buttons, including buttons that live
 // outside it and point at it with form="..." (the register
@@ -1329,35 +1538,45 @@ document.addEventListener("click", (event) => {
 
 // Branch switch with a slip on screen (audit §2): the header
 // branch select normally submits on change via its inline
-// handler; when a register slip with lines is open, ask first.
-// The capture-phase listener runs before the inline handler,
-// so on this path the attribute comes off and this handler
-// owns the submit.
+// handler; when a register slip with lines is open, the
+// confirm sheet asks first ("Switch to {branch}?", naming the
+// slip's branch). The capture-phase listener runs before the
+// inline handler, so on this path the attribute comes off and
+// this handler owns the submit. Delegated, because the
+// switcher is re-rendered out of band.
 (() => {
-    const select = document.getElementById("admin-branch-select");
-    if (!select) {
-        return;
-    }
-    let current = select.value;
+    let current = null;
+    document.addEventListener("focusin", (event) => {
+        if (event.target && event.target.id === "admin-branch-select") {
+            current = event.target.value;
+        }
+    });
     document.addEventListener("change", (event) => {
-        if (event.target !== select) {
+        const select = event.target;
+        if (!select || select.id !== "admin-branch-select") {
             return;
         }
-        if (!document.querySelector("[data-slip-active]")) {
-            current = select.value;
+        const slip = document.querySelector("[data-slip-active]");
+        if (!slip || !confirmSheet) {
             return;
         }
         select.removeAttribute("onchange");
-        const slipBranch = document.querySelector("[data-slip-active]").getAttribute("data-slip-active");
+        const previous = current !== null
+            ? current
+            : (Array.from(select.options).find((o) => o.defaultSelected) || select.options[0]).value;
         const target = select.options[select.selectedIndex];
-        const message = "Switch to " + (target ? target.textContent.trim() : "another branch") +
-            "? The slip you are entering belongs to " + slipBranch + " and stays there.";
-        if (window.confirm(message)) {
+        const spec = {
+            title: fillSlot(select.dataset.confirmTemplate, target ? target.textContent.trim() : ""),
+            detail: fillSlot(select.dataset.confirmDetailTemplate, slip.getAttribute("data-slip-active")),
+            action: select.dataset.confirmAction || "",
+            danger: false,
+        };
+        confirmSheet.open(spec, select, () => {
             current = select.value;
             select.form.submit();
-        } else {
-            select.value = current;
-        }
+        }, () => {
+            select.value = previous;
+        });
     }, true);
 })();
 
@@ -1568,10 +1787,20 @@ document.addEventListener("click", (event) => {
             return;
         }
         const name = nameInput ? nameInput.value : "";
-        if (window.confirm('Delete category "' + name + '"? Saving the sheet applies it.')) {
+        const apply = () => {
             box.checked = true;
             form.requestSubmit();
+        };
+        if (!confirmSheet) {
+            apply();
+            return;
         }
+        confirmSheet.open({
+            title: fillSlot(del.dataset.confirmTemplate, name),
+            detail: del.dataset.confirmDetail || "",
+            action: del.dataset.confirmAction || "",
+            danger: true,
+        }, del, apply);
     }
 });
 

@@ -4,8 +4,10 @@
  *       and marigold garlands at Dashain/Tihar; the richest, deepest theme of the set.
  * Contrast: --on-primary (#FFF7E8 warm cream) on --primary (#7F1D2D deep maroon)
  *           reaches ~9:1, well above the ~4.5:1 requirement.
- * Distinctness: --danger is a brighter, hotter true red and --chip-cancelled is a
- *           desaturated grey-rose, so neither reads as the wine-maroon brand primary.
+ * Distinctness: --danger is a brighter, hotter true red, so it never reads as the
+ *           wine-maroon brand primary. The cancelled chip is a maroon OUTLINE (no fill),
+ *           so it stays distinct from the filled maroon buttons; placed is a cream chip
+ *           with a 2px marigold border (owner answer UQ-2 (a), 2026-12-07, UX-K8).
  */
 
 :root {
@@ -22,16 +24,18 @@
   --border: #E7D5CC;
   --gold: #E8A317;
 
-  --chip-placed-bg: #F0E7DB;
-  --chip-placed-ink: #66503C;
+  --chip-placed-bg: #FFFBF5;
+  --chip-placed-ink: #2A1A1E;
+  --chip-placed-border: #E8A317;
   --chip-cooking-bg: #F6D27A;
   --chip-cooking-ink: #5F3B00;
   --chip-ready-bg: #D9EAD3;
   --chip-ready-ink: #245C2E;
   --chip-served-bg: #E8E0D8;
   --chip-served-ink: #5E554E;
-  --chip-cancelled-bg: #E6D8D8;
-  --chip-cancelled-ink: #6E5A5E;
+  --chip-cancelled-bg: transparent;
+  --chip-cancelled-ink: #7F1D2D;
+  --chip-cancelled-border: #7F1D2D;
 
   --urgent-bg: #E63E12;
   --urgent-ink: #FFFFFF;

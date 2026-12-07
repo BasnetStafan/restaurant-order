@@ -20,6 +20,10 @@ G5  An inline confirm() in any on* handler: the shared
 G4  A catalogue string with two or more {} placeholders
     filled with String::replace("{}", ..): replace fills
     every slot with the first value. Use replacen(.., 1).
+G6  Any confirm( call in our own JavaScript or templates
+    (UX-X2, UW1-59): confirmations use the shared confirm
+    sheet (data-confirm / hx-confirm plus the detail, action
+    and tone attributes), never the browser's box.
 """
 import pathlib, re, sys
 
@@ -52,6 +56,18 @@ for path in TEMPLATES:
     for m in re.finditer(r'\bon[a-z]+="[^"]*\'[^\'"]*\{\{[^"]*"', text):
         line = text.count("\n", 0, m.start()) + 1
         findings.append(f"G2 {rel}:{line} template value inside an inline JS string")
+
+# G6 (UX-X2): no browser confirm box anywhere. Every
+# confirmation is the shared confirm sheet; the vendored
+# htmx bundle is not ours and its own confirm path is
+# intercepted at htmx:confirm.
+CONFIRM_CALL = re.compile(r"\bconfirm\s*\(")
+OWN_JS = sorted(p for p in (ROOT / "views/assets/js").glob("*.js") if not p.name.endswith(".min.js"))
+for path in OWN_JS + TEMPLATES:
+    text = path.read_text(encoding="utf-8")
+    for m in CONFIRM_CALL.finditer(text):
+        line = text.count("\n", 0, m.start()) + 1
+        findings.append(f"G6 {path.relative_to(ROOT)}:{line} confirm() call (use the confirm sheet)")
 
 catalogue = (ROOT / "app/src/staff_text.rs").read_text(encoding="utf-8")
 multi = set()

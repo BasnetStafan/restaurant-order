@@ -444,5 +444,68 @@ spost $JA "/admin/billing/$SID_STAFF/unlock" "/admin/billing/$SID_STAFF" >/dev/n
 [ -z "$(db1 "SELECT bill_started_by FROM table_sessions WHERE id = $SID_STAFF")" ] \
   && ok "SA-13-01 unlocking clears who started the bill" || ng "SA-13-01 unlock keeps bill_started_by"
 
+# --- UX Wave 1, Batch A (docs/workbooks/WORKBOOK_UX_WAVE1.md §5) ---
+hxpost() { # jar url referrer-page [data args...] -> HX answer in /tmp/t1_b_hx.html
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_b_hpage.html
+  local C=$(csrf /tmp/t1_b_hpage.html)
+  curl -s -b "$jar" -c "$jar" -H 'HX-Request: true' -o /tmp/t1_b_hx.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+}
+card_of() { tr -d '\n' < /tmp/t1_b_hx.html | grep -o 'id="change-card-slot" hx-swap-oob="true"><div class="change-card[^"]*" data-change-card.\{0,500\}' | head -1; }
+BW=$(create_item $JA "$CAT" "T1 BillW $RUN" "T1 BillW EN $RUN" 2754 10 kitchen)
+
+echo "== UW1-44: S-12 cash ¥3,000 on ¥2,754 shows the change card with ¥246"
+J=/tmp/t1_b_uw44.txt; new_session "T1BW44-$RUN" $J
+add_order $J $BW 1
+spost $JA "/admin/billing/$CUR_SID/start" "/admin/billing/$CUR_SID" >/dev/null
+hxpost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=3000" >/dev/null
+CARD=$(card_of)
+PAY=$(db1 "SELECT amount_yen || '/' || tendered_yen || '/' || change_yen FROM payments WHERE table_session_id = $CUR_SID ORDER BY id DESC LIMIT 1")
+if [ "$PAY" = "2754/3000/246" ] && echo "$CARD" | grep -q 'role="status" aria-live="assertive"' \
+   && echo "$CARD" | grep -q 'change-card-amount">￥246<' && echo "$CARD" | grep -q 'Tendered ￥3,000</span> · <span>Paid ￥2,754'; then
+  ok "UW1-44 the pay answer holds the change card: ￥246, Tendered ￥3,000 · Paid ￥2,754 (payment $PAY)"
+else ng "UW1-44 change card (payment $PAY, card: ${CARD:0:200})"; fi
+
+echo "== UW1-45: S-12 card payment shows no change card"
+J=/tmp/t1_b_uw45.txt; new_session "T1BW45-$RUN" $J
+add_order $J $BW 1
+spost $JA "/admin/billing/$CUR_SID/start" "/admin/billing/$CUR_SID" >/dev/null
+hxpost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=card_external" >/dev/null
+if [ "$(session_status)" = "closed" ] && ! grep -q 'data-change-card' /tmp/t1_b_hx.html; then
+  ok "UW1-45 a card payment settles with no change card"
+else ng "UW1-45 card payment (session $(session_status), card present $(grep -c data-change-card /tmp/t1_b_hx.html))"; fi
+
+echo "== UW1-48: exact tender shows No change"
+J=/tmp/t1_b_uw48.txt; new_session "T1BW48-$RUN" $J
+add_order $J $BW 1
+spost $JA "/admin/billing/$CUR_SID/start" "/admin/billing/$CUR_SID" >/dev/null
+hxpost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=2754" >/dev/null
+CARD=$(card_of)
+if echo "$CARD" | grep -q 'class="change-card is-none"' && echo "$CARD" | grep -q 'change-card-amount">No change<' \
+   && echo "$CARD" | grep -q 'Tendered ￥2,754</span> · <span>Paid ￥2,754'; then
+  ok "UW1-48 exact tender: the card reads No change (Tendered ￥2,754 · Paid ￥2,754)"
+else ng "UW1-48 exact tender card (${CARD:0:200})"; fi
+
+echo "== UW1-60: Void bill and Remove order carry the confirm sheet text, EN and JA"
+J=/tmp/t1_b_uw60.txt; new_session "T1BW60-$RUN" $J
+add_order $J $BA 1; serve $CUR_OID
+cpost $J /bill/request /bill >/dev/null
+uw60() { # lang -> 0 when both sheets carry title, consequence, action and tone
+  curl -s -b $JRA "$BASE/admin/billing/$CUR_SID" | tr -d '\n' > /tmp/t1_b_uw60_$1.html
+  grep -qF "hx-confirm=\"$2\" data-confirm-detail=\"$3\" data-confirm-action=\"$4\" data-confirm-tone=\"danger\"" /tmp/t1_b_uw60_$1.html \
+    && grep -qF "data-confirm=\"$5\" data-confirm-detail=\"$6\" data-confirm-action=\"$7\" data-confirm-tone=\"danger\"" /tmp/t1_b_uw60_$1.html
+}
+uw60 en "Remove this order from the bill?" "The order is cancelled and the bill is recalculated." "Remove order" \
+  "Void this bill?" "Every payment is refunded in full and the bill&#39;s orders are voided." "Void bill"; EN60=$?
+spost $JRA /admin/lang "/admin/billing/$CUR_SID" --data-urlencode "lang=ja" >/dev/null
+uw60 ja "この注文を会計から除外しますか？" "注文は取消となり、会計が再計算されます。" "注文を除外" \
+  "この会計を取り消しますか？" "すべての支払いが全額返金され、この会計の注文は無効になります。" "会計を取り消す"; JA60=$?
+spost $JRA /admin/lang "/admin/billing/$CUR_SID" --data-urlencode "lang=en" >/dev/null
+[ "$EN60" = "0" ] && [ "$JA60" = "0" ] \
+  && ok "UW1-60 Remove order and Void bill render the sheet's title, consequence and action in EN and JA" \
+  || ng "UW1-60 confirm sheet attributes (EN $EN60, JA $JA60)"
+
 result
 [ "$FAIL" = "0" ]

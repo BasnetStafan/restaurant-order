@@ -84,7 +84,7 @@
     <p class="billing-change" id="closing-diff" aria-live="polite" hidden>Counted: <strong data-counted-amount></strong> · Difference: <strong data-diff-amount></strong></p>
     <div class="admin-form-actions">
       <button type="submit" class="secondary-button" formaction="/admin/register/closing/check" hx-post="/admin/register/closing/check" hx-target="#closing-summary" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">Record check (X)</button>
-      <button type="submit" class="primary-button" formaction="/admin/register/closing/close" data-confirm="{{ text.closing_close_confirm }}">Close the day (Z)</button>
+      <button type="submit" class="primary-button" formaction="/admin/register/closing/close" data-confirm="{{ text.closing_close_confirm }}" data-confirm-detail="{{ text.closing_close_confirm_detail }}" data-confirm-action="{{ text.closing_close_action }}" data-confirm-tone="danger">Close the day (Z)</button>
     </div>
   </form>
 </section>

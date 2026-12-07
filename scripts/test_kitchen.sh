@@ -322,6 +322,54 @@ if [ "$(status_of $OID11)" = "voided" ] && [ "$EVV" = "1" ]; then
   ok "K-19 voiding a session's bill moves the order to voided with the event recorded"
 else ng "K-19 void event (status $(status_of $OID11) event $EVV)"; fi
 
+# --- UX Wave 1, Batch A (docs/workbooks/WORKBOOK_UX_WAVE1.md §5) ---
+KW=$(create_item $JA "$CAT" "K Wave $RUN" "K Wave EN $RUN" 2500 10 kitchen)
+adv() { spost $JA "/admin/orders/$1/advance" "/admin/orders" --data-urlencode "to=$2" >/dev/null; }
+hxadv() { # jar referrer order [data...] -> HX answer in /tmp/t1_k_hx.html
+  local jar=$1 ref=$2 oid=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_k_hpage.html
+  curl -s -b "$jar" -c "$jar" -H 'HX-Request: true' -o /tmp/t1_k_hx.html -X POST "$BASE/admin/orders/$oid/advance" \
+    "$@" --data-urlencode "$CTF=$(csrf /tmp/t1_k_hpage.html)"
+}
+U_P=$(takeout_order /tmp/t1_k_uwp.txt "$(phone 901)" $KW)
+U_C=$(takeout_order /tmp/t1_k_uwc.txt "$(phone 902)" $KW); adv $U_C cooking
+U_R=$(takeout_order /tmp/t1_k_uwr.txt "$(phone 903)" $KW); adv $U_R cooking; adv $U_R ready
+U_X=$(takeout_order /tmp/t1_k_uwx.txt "$(phone 904)" $KW)
+spost $JA "/admin/orders/$U_X/cancel" "/admin/orders" --data-urlencode "reason=K UW40 $RUN" >/dev/null
+U_S=$(dinein_order /tmp/t1_k_uws.txt "K-UW40-$RUN"); adv $U_S cooking; adv $U_S served
+
+echo "== UW1-40: every board status badge carries its colour class"
+curl -s -b $JA "$BASE/admin/orders" | tr -d '\n' > /tmp/t1_k_uw40.html
+badge_of() { grep -o "<td data-label=\"Order\">#$1</td>.\{0,700\}" /tmp/t1_k_uw40.html | grep -o 'admin-badge status-[a-z_]*' | head -1; }
+GOT="$(badge_of $U_P) $(badge_of $U_C) $(badge_of $U_R) $(badge_of $U_S) $(badge_of $U_X)"
+WANT="admin-badge status-placed admin-badge status-cooking admin-badge status-ready admin-badge status-served admin-badge status-cancelled"
+if [ "$GOT" = "$WANT" ] && grep -q 'class="dash-status-chip status-cooking"' /tmp/t1_k_uw40.html; then
+  ok "UW1-40 placed, cooking, ready, served and cancelled rows carry status-placed/-cooking/-ready/-served/-cancelled; the count chips too"
+else ng "UW1-40 board status classes (got: $GOT)"; fi
+
+echo "== UW1-42: KDS columns and service sections carry the status bar"
+curl -s -b $JK "$BASE/admin/kitchen" | tr -d '\n' > /tmp/t1_k_uw42k.html
+curl -s -b $JV "$BASE/admin/service" | tr -d '\n' > /tmp/t1_k_uw42s.html
+NK=0; for st in placed cooking ready; do grep -q "class=\"kds-column status-bar status-bar-$st\" data-kds-col=\"$st\"" /tmp/t1_k_uw42k.html && NK=$((NK+1)); done
+NS=$(grep -o 'class="admin-panel status-bar status-bar-[a-z]*">  <h2' /tmp/t1_k_uw42s.html | wc -l)
+if [ "$NK" = "3" ] && [ "$NS" -ge 2 ] && grep -q 'status-bar status-bar-ready">  <h2 class="admin-h2">Ready for pickup' /tmp/t1_k_uw42s.html; then
+  ok "UW1-42 the three KDS columns and the service sections ($NS) carry their status bar class"
+else ng "UW1-42 status bars (KDS $NK/3, service sections $NS)"; fi
+
+echo "== UW1-47: a cash Picked up of ¥3,000 on ¥2,500 shows the change card (S-05 and S-07)"
+hxadv $JA "/admin/orders" $U_R --data-urlencode "to=picked_up" --data-urlencode "method=cash" --data-urlencode "tendered_yen=3000"
+C5=$(tr -d '\n' < /tmp/t1_k_hx.html | grep -o 'id="change-card-slot" hx-swap-oob="true"><div class="change-card" data-change-card.\{0,400\}')
+U_R2=$(takeout_order /tmp/t1_k_uwr2.txt "$(phone 905)" $KW); adv $U_R2 cooking; adv $U_R2 ready
+hxadv $JV "/admin/service" $U_R2 --data-urlencode "to=picked_up" --data-urlencode "ret=service" --data-urlencode "method=cash" --data-urlencode "tendered_yen=3000"
+C7=$(tr -d '\n' < /tmp/t1_k_hx.html | grep -o 'id="change-card-slot" hx-swap-oob="true"><div class="change-card" data-change-card.\{0,400\}')
+P5=$(db1 "SELECT amount_yen || '/' || tendered_yen || '/' || change_yen FROM payments WHERE order_id = $U_R")
+P7=$(db1 "SELECT amount_yen || '/' || tendered_yen || '/' || change_yen FROM payments WHERE order_id = $U_R2")
+if [ "$P5" = "2500/3000/500" ] && [ "$P7" = "2500/3000/500" ] \
+   && echo "$C5" | grep -q 'change-card-amount">￥500<' && echo "$C7" | grep -q 'change-card-amount">￥500<' \
+   && echo "$C7" | grep -q 'Tendered ￥3,000</span> · <span>Paid ￥2,500'; then
+  ok "UW1-47 the board and the service view answer a cash pickup with the change card ￥500"
+else ng "UW1-47 pickup change card (S-05 payment $P5 card ${C5:0:80}; S-07 payment $P7 card ${C7:0:80})"; fi
+
 echo "== cleanup: fixture accounts deactivated"
 for E in "$E_KIT" "$E_SVC" "$E_SVO" "k-mgr-$RUN@example.com"; do
   AID=$(db1 "SELECT id FROM staff WHERE email = '$E'")

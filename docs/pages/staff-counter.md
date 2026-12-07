@@ -73,13 +73,32 @@ primary button always visible ("2 lines · ¥3,160 ▲").
 | Action | Result | Refusal |
 |---|---|---|
 | – / + / Remove | Line updated (partial update) | — |
-| Delete selected | Removes the ticked lines (confirm) | Nothing ticked |
-| Delete slip | Discards the whole cart or draft (confirm) | — |
-| Hold (takeout) | Saves the draft with an optional label → a new empty draft | **Empty draft: refused** (DV-10) |
+| Delete selected | Removes the ticked lines (confirm sheet, UX-X2) | Nothing ticked |
+| Delete slip | Discards the whole cart or draft (confirm sheet, UX-X2) | — |
+| Hold (takeout) | Saves the draft with an optional label → a new empty draft | **Empty draft: refused** (DV-10). From Wave 1 the button is shown **disabled** on an empty takeout slip, with the reason beside it (UX-C7, below) |
 | Place order (dine-in) | See Modes | Bill frozen: "Ordering is closed while the bill is frozen. Unlock the bill on the Billing screen to enter more orders."; unavailable item; out of stock |
 | Pay at pickup (takeout) | Name (≤ 50) and phone (10–11 digits) required → placed unpaid | Validation errors keep the typed values |
 | Pay now (takeout) 🔵 | Same fields → tender panel: Cash (tendered, change; quick keys add) or Card → **Record payment & place**: the placement and the full payment in one transaction; tickets, receipt and (cash) drawer kick | Tendered below the total; an unavailable item (no order and no payment) |
 | Billing link (dine-in) | → S-12 for this table's session | — |
+
+**Button wording and Hold 🔵 (UX-C7, Wave 1).** The wording
+half is done: the takeout pair reads **Pay at pickup** /
+**Pay now** (DV-19) and the action-bar button reads **Place
+order** (Phase 7). What remains:
+
+| State | Hold button | Reason text (under the action bar, linked by `aria-describedby`) |
+|---|---|---|
+| Takeout, empty slip | Shown, `disabled` | EN "Add an item to hold this receipt." / JA 「商品を追加すると保留できます。」 |
+| Takeout, ≥ 1 line | Enabled (as today) | — |
+| Dine-in | Not shown (as today: Hold is takeout only) | — |
+
+Delete slip stays hidden on an empty slip (there is nothing
+to delete). The server refusal (DV-10) stays as the backstop.
+
+**Change card 🔵 (UX-C2, Wave 1).** A cash **Pay now** shows the
+change card (README §1.4) after the placement and payment
+succeed. The inline notice "Paid {} · change {}" stays
+below it.
 
 **Held strip.** On takeout, a strip lists held receipts
 (label, lines, age) with **Recall**; the current one is
@@ -98,6 +117,9 @@ highlighted. "Receipts ({n})" links to S-10.
 | S08-A7 | A Cashier without `order_update` gets the forbidden page |
 | S08-A8 | Pay now with cash ¥3,000 on ¥2,500 records one payment, shows change ¥500 and prints the receipt (SA-19-01) |
 | S08-A9 | Pay now when an item sold out in between records no order and no payment (SA-19-03) |
+| S08-A10 🔵 | On an empty takeout slip, Hold is rendered disabled with the reason, in EN and JA; with a line it is enabled (UW1-49, UW1-50) |
+| S08-A11 🔵 | Pay now with cash ¥3,000 on ¥2,500 shows the change card with ¥500 (UW1-46) |
+| S08-A12 🔵 | Delete slip and Delete selected ask through the confirm sheet; Go back changes nothing (UW1-62) |
 
 **Deviations**
 

@@ -17,7 +17,7 @@
 </section>
 {% endif %}
 
-<section class="admin-panel">
+<section class="admin-panel status-bar status-bar-ready">
   <h2 class="admin-h2">{{ text.svc_ready_for_pickup }}</h2>
   {% if pickups.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
@@ -46,7 +46,7 @@
           {% if row.can_comp %}
           <details class="service-comp">
             <summary>{{ text.comp_heading }}</summary>
-            <form method="post" action="/admin/orders/{{ row.id }}/comp" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/comp" hx-target="#service-board" hx-swap="innerHTML" hx-confirm="{{ text.comp_confirm }}" hx-disabled-elt="button[type=submit]">
+            <form method="post" action="/admin/orders/{{ row.id }}/comp" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/comp" hx-target="#service-board" hx-swap="innerHTML" hx-confirm="{{ text.comp_confirm }}" data-confirm-action="{{ text.confirm_comp_action }}" data-confirm-tone="danger" hx-disabled-elt="button[type=submit]">
               <input type="hidden" name="ret" value="service">
               <input type="text" name="reason" maxlength="200" required placeholder="{{ text.comp_reason_label }}" aria-label="{{ text.comp_reason_label }}">
               <button type="submit" class="secondary-button danger">{{ text.comp_button }}</button>
@@ -62,7 +62,7 @@
   {% endif %}
 </section>
 
-<section class="admin-panel">
+<section class="admin-panel status-bar status-bar-ready">
   <h2 class="admin-h2">{{ text.svc_to_serve }}</h2>
   {% if to_serve.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
@@ -87,7 +87,7 @@
   {% endif %}
 </section>
 
-<section class="admin-panel">
+<section class="admin-panel status-bar status-bar-served">
   <h2 class="admin-h2">{{ text.svc_just_served }}</h2>
   {% if just_served.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
   <ul class="admin-served-list">

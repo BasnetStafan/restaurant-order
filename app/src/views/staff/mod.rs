@@ -229,3 +229,63 @@ pub fn duration_badge(text: &crate::staff_text::StaffText, secs: i64) -> String 
         format!("{} {}", secs / 60, text.kds_min)
     }
 }
+
+/// The change card (UX-C2, README §1.4): a full-width card
+/// after a cash payment, so the cashier can read the change
+/// out. Display only: every figure is the one the server
+/// recorded on the payment row.
+#[derive(askama::Template)]
+#[template(path = "staff/parts/change_card.html")]
+pub struct ChangeCardTemplate {
+    /// "Change" / "お釣り".
+    pub label: &'static str,
+    /// The change ("¥246"), or "No change" when it is ¥0.
+    pub amount_text: String,
+    /// Whether the change is ¥0 (the amount is a word).
+    pub is_none: bool,
+    /// "Tendered ¥3,000".
+    pub tendered_text: String,
+    /// The separator between the two figures.
+    pub sep: &'static str,
+    /// "Paid ¥2,754".
+    pub paid_text: String,
+    /// "Tap to close".
+    pub close_hint: &'static str,
+}
+
+impl ChangeCardTemplate {
+    /// The card for a recorded payment: only a captured cash
+    /// payment that recorded its tendered amount earns one
+    /// (a card payment shows none).
+    pub fn for_payment(
+        text: &crate::staff_text::StaffText,
+        payment: &crate::models::ordering::Payment,
+    ) -> Option<Self> {
+        if payment.method != "cash" || payment.status != "captured" {
+            return None;
+        }
+        let tendered = payment.tendered_yen?;
+        let change = payment.change_yen.unwrap_or(0);
+        Some(Self {
+            label: text.change_card_label,
+            amount_text: if change > 0 {
+                crate::pricing::display_price(change)
+            } else {
+                text.billing_no_change.to_string()
+            },
+            is_none: change <= 0,
+            tendered_text: text.change_card_tendered.replacen(
+                "{}",
+                &crate::pricing::display_price(tendered),
+                1,
+            ),
+            sep: text.change_card_sep,
+            paid_text: text.change_card_paid.replacen(
+                "{}",
+                &crate::pricing::display_price(payment.amount_yen),
+                1,
+            ),
+            close_hint: text.change_card_close,
+        })
+    }
+}

@@ -116,7 +116,7 @@ another branch → 404.
 |---|---|---|---|---|
 | Start billing (freeze ordering) | billing | `open` with orders | Freezes the bill; state Bill started | — |
 | Bill discount | order_update | Frozen and no payment yet | Re-freezes with the discount; discount shares saved (spec §8.3) | A payment exists: "Unlock first" |
-| Record payment | billing | Frozen, remaining > 0 | Cash: tendered ≥ amount and change shown; quick keys **add** (DV-11). Card: the amount is recorded. A payment equal to the remaining balance closes the session and prints the receipt (+ drawer kick for cash) | Amount > remaining; tendered < amount |
+| Record payment | billing | Frozen, remaining > 0 | Cash: tendered ≥ amount and change shown; quick keys **add** (DV-11). Card: the amount is recorded. A payment equal to the remaining balance closes the session and prints the receipt (+ drawer kick for cash). After a cash payment, the **change card** (UX-C2, README §1.4) | Amount > remaining; tendered < amount |
 | Close session (nothing to pay) | billing | Total ¥0 | Closes the session | — |
 | Unlock (back to ordering) | register_admin | Frozen and no payment | Back to `open`; the freeze and discount shares are cleared | A payment exists |
 | Remove order from bill (comp) 🔵 | register_admin | A served or ready order, no payment | Reason required; order → cancelled; re-freeze (DV-3) | A payment exists |
@@ -135,6 +135,8 @@ another branch → 404.
 | S12-A4 | A Cashier sees no Unlock, Void, Return or Remove buttons, and crafted posts → 403 |
 | S12-A5 | Quick keys ¥1,000 ×2 then ¥5,000 → tendered ¥7,000 (SA-11-01) |
 | S12-A6 | The summary equals the receipt and the customer bill (C-09) to the yen |
+| S12-A7 🔵 | A cash payment with tendered ¥3,000 on ¥2,754 shows the change card with ¥246 for 5 s, or until tapped; a card payment shows none (UW1-44, UW1-45) |
+| S12-A8 🔵 | Void bill and Remove order ask through the confirm sheet in the page language (UW1-60) |
 
 **Deviations**
 

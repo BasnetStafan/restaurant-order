@@ -18,21 +18,26 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::repositories::print_job_repository;
 
+/// The kind a reprint of a job is queued as. The copy keeps
+/// the paper type: a receipt re-queued as "reprint" would
+/// dispatch to the kitchen-ticket renderer, which requires an
+/// order_id a receipt job never has — the copy could only
+/// fail (RP-01). Shared by Reprint and Reprint all (UX-K7).
+pub fn reprint_kind(kind: &str) -> &'static str {
+    if kind == "receipt" {
+        "receipt"
+    } else {
+        "reprint"
+    }
+}
+
 /// Queues a reprint of an existing job; returns the new job's
 /// ID.
 pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> {
     let original = print_job_repository::find(pool, job_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    // The copy keeps the paper type: a receipt re-queued
-    // as "reprint" would dispatch to the kitchen-ticket
-    // renderer, which requires an order_id a receipt job
-    // never has — the copy could only fail (RP-01).
-    let kind = if original.kind == "receipt" {
-        "receipt"
-    } else {
-        "reprint"
-    };
+    let kind = reprint_kind(&original.kind);
     let mut conn = pool.acquire().await?;
     print_job_repository::insert_in_tx(
         &mut conn,

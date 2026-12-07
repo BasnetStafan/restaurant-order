@@ -1,9 +1,9 @@
     <div class="pos-actionbar" id="pos-actionbar" hx-swap-oob="true">
       {% if !cart_empty && !session_frozen %}
-      <button type="submit" form="register-discard-form" class="pos-btn pos-btn-delete">{{ text.pos_delete_slip }}</button>
+      <button type="submit" form="register-discard-form" class="pos-btn pos-btn-delete" data-confirm="{{ text.confirm_delete_slip }}" data-confirm-detail="{{ text.confirm_delete_slip_detail }}" data-confirm-action="{{ text.pos_delete_slip }}" data-confirm-tone="danger">{{ text.pos_delete_slip }}</button>
       {% endif %}
-      {% if is_takeout && !cart_empty %}
-      <button type="submit" form="register-hold-form" class="pos-btn pos-btn-hold">{{ text.pos_hold }}</button>
+      {% if is_takeout %}
+      <button type="submit" form="register-hold-form" class="pos-btn pos-btn-hold"{% if cart_empty %} disabled aria-describedby="pos-hold-reason"{% endif %}>{{ text.pos_hold }}</button>
       {% endif %}
       {% if let Some(href) = billing_href %}
       <a class="pos-btn pos-btn-billing" href="{{ href }}">{{ text.nav_billing }}</a>
@@ -12,5 +12,8 @@
       <button type="submit" form="register-place-form" class="pos-btn pos-btn-primary"{% if cart_empty %} disabled{% endif %}>{{ text.pos_place_order }}</button>
       {% else %}
       <button type="button" class="pos-btn pos-btn-primary" disabled>{{ text.pos_choose_table }}</button>
+      {% endif %}
+      {% if is_takeout && cart_empty %}
+      <p class="pos-hold-reason" id="pos-hold-reason">{{ text.pos_hold_reason }}</p>
       {% endif %}
     </div>

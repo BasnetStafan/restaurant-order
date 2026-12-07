@@ -101,6 +101,7 @@ table's shared cart.
 | Block | Source / rule |
 |---|---|
 | Flash | The result of the last action (e.g. "Added to cart") |
+| Frozen banner 🔵 | Only while the session is not `open` (UX-G1). See **Frozen banner** below |
 | Notices | Published notices (JA/EN), newest first |
 | Search | Filters cards on the page by name (JA and EN), with no request to the server; "No matching items" when nothing matches |
 | Category chips | One per top-level category; tapping scrolls to its section |
@@ -126,7 +127,7 @@ table's shared cart.
 | Action | Result | Refusal |
 |---|---|---|
 | + Add | One unit is added to the shared cart. The cart bar updates (partial update) and a toast shows "Added" | Sold out, out of window or out of stock: toast "「name」 is not available now", and nothing is added |
-| Add while the bill is frozen | — | Toast: the bill has been requested and staff can reopen it |
+| Add while the bill is frozen | — | No add control is rendered (UX-G1). A crafted add post is still refused with the frozen message |
 | Call staff | A staff call is created and the button changes to "Staff has been called" | A call already open: no duplicate |
 
 **States**
@@ -134,7 +135,46 @@ table's shared cart.
 | State | Display |
 |---|---|
 | Empty menu | "The menu is being prepared." |
-| Bill frozen | A banner at the top: "You have requested the bill. Please ask staff to add more." Add buttons are hidden |
+| Bill frozen | The frozen banner at the top; no add controls on any card (UX-G1) |
+
+**Frozen banner 🔵 (UX-G1, Wave 1).** One shared banner,
+used on C-05, C-06 and C-07. It sits under the page
+navigation, above the notices. Maroon text (`--primary`) on
+cream (`--surface`), a 4px marigold (`--gold`) rule on the
+left, `role="status"`. It has a title, a line of guidance
+and a link to the bill (D2: show the next step). The words
+depend on who froze the bill (the session already records
+it: `bill_started_by`, DV-13). **The wording is owner
+question UQ-1** in `WORKBOOK_UX_WAVE1.md`; the strings below
+are the recommended set.
+
+| Session | Title (EN / JA) | Guidance (EN / JA) |
+|---|---|---|
+| `bill_requested` by the guest | You've asked for the bill / お会計をご依頼いただきました | Please ask staff if you'd like to add more. / 追加のご注文はスタッフにお声がけください。 |
+| `bill_requested`, started by staff | Your bill is being prepared / お会計の準備を進めています | Please ask staff if you'd like to add more. / 追加のご注文はスタッフにお声がけください。 |
+| `closed` | Your bill is complete / お会計が完了しました | Thank you. Please ask staff if you'd like to order again. / ありがとうございました。追加のご注文はスタッフにお声がけください。 |
+
+Link: **View bill** / お会計を見る → C-09 (not shown on
+C-09 itself).
+
+**Shared-cart refresh 🔵 (UX-G5, Wave 1).** While C-05 or
+C-07 is visible, the page asks every **15 s** for the
+table's cart summary (`GET /cart/summary`, read-only: the
+cart bar plus a signature made of the line count, the total
+quantity, the highest line id and the newest line change
+time; no new data). The phone remembers the signature it
+last saw, including the one returned by its own adds and
+changes. When the polled signature differs:
+
+| Page | Effect |
+|---|---|
+| C-05 | The cart bar is replaced, and a toast says **Your table updated the cart** / **同じテーブルの方がカートを更新しました** (the same toast region, timing and Close button as "Added") |
+| C-07 | The same toast, and the cart lines and totals re-render. Not while a quantity control has focus or the review sheet (UX-G4) is open: the refresh waits for the next tick |
+
+The poll pauses while the page is hidden, and stops while
+the bill is frozen (nothing can change). A failed poll is
+silent; the next tick tries again. It never shows the
+connection-error toast.
 
 **Acceptance**
 
@@ -146,12 +186,14 @@ table's shared cart.
 | C05-A4 | In EN mode, an item with no English name shows its Japanese name |
 | C05-A5 | Search "naan" in EN and "ナン" in JA both find Garlic naan |
 | C05-A6 | With the bill frozen, no add control is shown, and a crafted add post is refused |
+| C05-A7 🔵 | A guest-requested freeze shows "You've asked for the bill"; a staff-started one shows "Your bill is being prepared"; each links to C-09 (UW1-01, UW1-02) |
+| C05-A8 🔵 | An add from a second phone at the table shows the toast and the new count on the first phone within 15 s; the first phone's own add shows no "updated" toast (UW1-12, UW1-13) |
 
 **Deviations**
 
 | ID | Today |
 |---|---|
-| PD-1 | The menu shows no frozen banner and keeps its add buttons while the bill is frozen; the add is refused only after the tap. The cart page already handles the frozen state |
+| PD-1 | **Resolved 2026-12-07 (Phase 7, f7c7d20)**: the menu shows a frozen notice and no add buttons. What remains moves to UX-G1: the notice reads "The bill is being processed, so new orders can't be added." rather than the banner above (title, guidance, bill link, and wording by who froze it), and C-06 still renders its add form while frozen |
 
 ---
 
@@ -199,7 +241,12 @@ as a full page.
 
 | Action | Result | Refusal |
 |---|---|---|
-| Add to cart | The line is added (lines with identical options and note merge) → back to the menu with a toast | Unavailable or out of stock → the error shown in place, with the choices kept |
+| Add to cart | The line is added (lines with identical options and note merge) → back to the menu with a toast | Unavailable or out of stock → the error shown in place, with the choices kept. Bill frozen → no form is rendered (below); a crafted post is refused with the frozen message |
+
+**Bill frozen 🔵 (UX-G1, Wave 1).** The page shows the
+frozen banner (C-05) above the photo. The photo, name,
+price and description stay; the option groups, quantity,
+note and **Add to cart** are not rendered.
 
 **Acceptance**
 
@@ -209,6 +256,7 @@ as a full page.
 | C06-A2 | A multi group refuses more than max picks |
 | C06-A3 | A negative delta never takes the unit price below ¥0 |
 | C06-A4 | The total on the button equals the cart line total after adding |
+| C06-A5 🔵 | With the bill frozen, the item page shows the frozen banner and no add form (UW1-03) |
 
 ---
 
@@ -241,11 +289,61 @@ dine-in lines are all 10% after DV-2) · total · Place order.
 | Action | Result | Refusal |
 |---|---|---|
 | – / + | Quantity changes (partial update); at 0 the line is removed | + at 20 is disabled |
-| Place order | Runs the O1 transaction → C-08 with an "Order received" banner showing the order number. Tickets print | Bill frozen; an item became unavailable (the whole order is refused, naming the item); out of stock; empty cart |
+| Place order | Opens the **review sheet** (UX-G4, below). Without JavaScript the form posts directly, as today | Empty cart: the button is not rendered |
+| Send order (in the sheet) | Runs the O1 transaction → C-08 with an "Order received" banner showing the order number. Tickets print | Bill frozen; an item became unavailable (the whole order is refused, naming the item); out of stock; empty cart; the cart changed since the sheet opened (UQ-3, below) |
 
 The cart is **shared**: a change made on one phone shows on
-the others at their next refresh or action. Placing the
-order clears the cart for everyone at the table.
+the others within 15 s (UX-G5, see C-05) or at their next
+action. Placing the order clears the cart for everyone at
+the table.
+
+**Review sheet 🔵 (UX-G4, Wave 1).** Place order opens a
+sheet over the cart: a bottom sheet at 390, a centred
+dialog (max 440px) at 768 and 1440. It shows exactly what
+will be sent, so a guest does not send a round someone else
+built by accident.
+
+```
+┌──────────── 390 ────────────┐
+│ (cart, dimmed)              │
+│┌───────────────────────────┐│
+││ Send 3 items to the       ││
+││ kitchen?                  ││
+││ Butter chicken ×2  ¥2,500 ││
+││   Medium · no nuts        ││
+││ Mango lassi ×1       ¥500 ││
+││ Total     ¥3,000 (tax incl.)│
+││ Once sent, the order can't││
+││ be changed from this phone.││
+││ [ Back to cart ][Send order]││
+│└───────────────────────────┘│
+└─────────────────────────────┘
+```
+
+| Element | EN | JA |
+|---|---|---|
+| Title (n = total quantity, n ≥ 2) | Send {n} items to the kitchen? | {n}点を注文しますか？ |
+| Title (n = 1) | Send 1 item to the kitchen? | 1点を注文しますか？ |
+| Lines | name ×qty, line total; options and note in small text below | (same, in the session language) |
+| Total | Total ¥3,000 + the existing tax-included suffix | 合計 ¥3,000 + the existing suffix |
+| Note | Once sent, the order can't be changed from this phone. | 送信後は、このスマホから注文を変更できません。 |
+| Safe button (focused first) | Back to cart | カートに戻る |
+| Primary button | Send order | 注文を送信する |
+
+Esc, the backdrop and Back to cart close the sheet and
+change nothing. **Send order** disables in flight (P2); a
+double tap still creates one order (C07-A1). The sheet
+lists the cart as it was rendered; the total is the same
+calculation as the cart total (display only, no money
+rule).
+
+**Changed while open (owner question UQ-3).** Recommended:
+the sheet's form carries the cart signature (UX-G5). If the
+cart changed since the sheet opened, nothing is placed; the
+cart re-renders with the message "Your table changed the
+cart. Please check it and send again." / 「同じテーブルの方が
+カートを変更しました。内容をご確認のうえ、もう一度送信してください。」
+Until the owner answers, this refusal is not built.
 
 **States**
 
@@ -261,6 +359,8 @@ order clears the cart for everyone at the table.
 | C07-A1 | Double-tapping Place order creates exactly one order |
 | C07-A2 | When an item sells out between cart and placement, no order is created and the error names it |
 | C07-A3 | Tax rows match the C-09 bill for the same lines |
+| C07-A4 🔵 | Place order opens the review sheet with the right count, lines and total; Back to cart places nothing; Send order places one order (UW1-07…UW1-09) |
+| C07-A5 🔵 | (If UQ-3 is approved) a change from another phone while the sheet is open → nothing placed, the message shown (UW1-10) |
 
 ---
 
@@ -313,7 +413,7 @@ every 30 s.
 |---|---|
 | `open`, no orders | "No orders yet." |
 | `open` | Running itemised bill, the freeze note, and **Request the bill** |
-| `bill_requested` | The frozen bill and a **Pay at the register** button; after tapping it, "Please pay at the register" with the amount |
+| `bill_requested` | The frozen bill and a **Pay at the register** button; after tapping it, the **hand-off card** (UX-G6, below) |
 | Payments recorded | Each payment listed (method, amount) and the **Remaining** amount |
 | Fully paid / closed | "Thank you — your bill is fully paid." |
 
@@ -348,6 +448,47 @@ with its label, and the tax per rate after the discount
 and the split note, are removed. The note on the register
 intent no longer offers paying by phone.
 
+**Hand-off card 🔵 (UX-G6, Wave 1).** Once the guest has
+tapped Pay at the register, the top of the page is a large
+card the guest can hold up to the cashier. It replaces the
+current "Please pay at the register" block.
+
+```
+┌──────────── 390 ────────────┐
+│┏━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Show this screen to the   ┃│
+│┃ cashier                   ┃│
+│┃        Table 5            ┃│ ← ≥ 40px, maroon
+│┃ Amount to pay             ┃│
+│┃        ¥2,754             ┃│ ← ≥ 40px, tabular figures
+│┃ Our staff will settle your┃│
+│┃ bill at the register.     ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│ (the itemised bill below)   │
+└─────────────────────────────┘
+```
+
+| Element | EN | JA |
+|---|---|---|
+| Lead | Show this screen to the cashier | この画面をレジでお見せください |
+| Table | the table label, as in the page header | (same) |
+| Amount label | Amount to pay | お支払い金額 |
+| Amount | the **Remaining** amount (the same figure the page shows today) | (same) |
+| Note | Our staff will settle your bill at the register. | スタッフがレジでお会計を承ります。 |
+
+Card: cream (`--surface`), a 2px maroon (`--primary`)
+border, table and amount in `--primary-dark`, full width at
+390, centred in the 720px column at 768 and 1440. The amount
+follows the 30 s refresh: a part payment shows the new
+remaining amount; full payment shows the thank-you state
+instead. Display only: no money rule changes.
+
+The new note drops the sentence "You can still pay by phone
+instead if you prefer." / 「スマホでのお支払いに切り替えることも
+できます。」 that the build still shows. It is a DV-18
+leftover found in this cross-check (online payment no longer
+exists).
+
 **Acceptance**
 
 | ID | Check |
@@ -357,3 +498,4 @@ intent no longer offers paying by phone.
 | C09-A3 | The bill total and tax rows equal the printed receipt to the yen |
 | C09-A4 | No online payment control is rendered (SA-18-01) |
 | C09-A5 | A payment recorded by staff appears with the remaining balance within 30 s; full payment shows the thank-you state |
+| C09-A6 🔵 | After Pay at the register, the hand-off card shows the table label and the remaining amount, and no text offers paying by phone (UW1-14, UW1-15) |

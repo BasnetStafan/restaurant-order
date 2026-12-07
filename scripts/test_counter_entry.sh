@@ -367,4 +367,67 @@ if grep -q "name=\"table_id\" value=\"$TID8\"" /tmp/t1_ce_bound.html && [ "$NL8"
   ok "CE-17 the bound page carries the table in its tile forms and the add lands on that session"
 else ng "CE-17 bound add (lines=$NL8)"; fi
 
+# --- UX Wave 1, Batch A (docs/workbooks/WORKBOOK_UX_WAVE1.md §5) ---
+grant with
+IW=$(create_item $JA "$CAT" "CE Wave $RUN" "CE Wave EN $RUN" 2500 10 kitchen)
+take_page() { curl -s -b $JK "$BASE/admin/counter-entry?mode=takeout" | tr -d '\n' > "$1"; }
+hold_button() { grep -o '<button type="submit" form="register-hold-form"[^>]*>' "$1" | head -1; }
+spost $JK "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout" --data-urlencode "mode=takeout" >/dev/null
+
+echo "== UW1-49: an empty takeout slip shows Hold disabled with the reason (EN and JA)"
+take_page /tmp/t1_ce_uw49en.html
+HB=$(hold_button /tmp/t1_ce_uw49en.html)
+spost $JK /admin/lang "/admin/counter-entry?mode=takeout" --data-urlencode "lang=ja" >/dev/null
+take_page /tmp/t1_ce_uw49ja.html
+spost $JK /admin/lang "/admin/counter-entry?mode=takeout" --data-urlencode "lang=en" >/dev/null
+if echo "$HB" | grep -q ' disabled aria-describedby="pos-hold-reason"' \
+   && grep -q '<p class="pos-hold-reason" id="pos-hold-reason">Add an item to hold this receipt.</p>' /tmp/t1_ce_uw49en.html \
+   && grep -q '<p class="pos-hold-reason" id="pos-hold-reason">商品を追加すると保留できます。</p>' /tmp/t1_ce_uw49ja.html \
+   && grep -q 'form="register-hold-form" class="pos-btn pos-btn-hold" disabled aria-describedby="pos-hold-reason">保留<' /tmp/t1_ce_uw49ja.html; then
+  ok "UW1-49 Hold is rendered disabled, described by the reason line, in EN and JA"
+else ng "UW1-49 empty-slip Hold ($HB)"; fi
+
+echo "== UW1-51: a crafted Hold on the empty slip is still refused (DV-10)"
+spost $JK "/admin/counter-entry/hold" "/admin/counter-entry?mode=takeout" --data-urlencode "label=CE UW51 $RUN" >/dev/null
+[ "$(db1 "SELECT count(*) FROM register_drafts WHERE label = 'CE UW51 $RUN'")" = "0" ] \
+  && ok "UW1-51 the server still refuses an empty Hold; no held receipt is stored" \
+  || ng "UW1-51 empty Hold stored a held receipt"
+
+echo "== UW1-50: after one line Hold is enabled with no reason line"
+spost $JK "/admin/counter-entry/item/$IW/add" "/admin/counter-entry/item/$IW?mode=takeout" \
+  --data-urlencode "mode=takeout" --data-urlencode "quantity=1" >/dev/null
+take_page /tmp/t1_ce_uw50.html
+HB=$(hold_button /tmp/t1_ce_uw50.html)
+if [ -n "$HB" ] && ! echo "$HB" | grep -q 'disabled' && ! grep -q 'pos-hold-reason' /tmp/t1_ce_uw50.html; then
+  ok "UW1-50 with a line on the slip Hold is enabled and the reason line is gone"
+else ng "UW1-50 Hold with a line ($HB)"; fi
+
+echo "== UW1-62: Delete slip and Delete selected carry the confirm sheet; a confirmed delete empties the slip"
+if grep -qF 'form="register-discard-form" class="pos-btn pos-btn-delete" data-confirm="Delete this slip?" data-confirm-detail="All its lines are discarded. Nothing is charged." data-confirm-action="Delete slip" data-confirm-tone="danger"' /tmp/t1_ce_uw50.html \
+   && grep -qF 'id="register-delete-selected-form" hx-confirm="Delete the selected lines?" data-confirm-action="Delete" data-confirm-tone="danger"' /tmp/t1_ce_uw50.html \
+   && grep -q 'form="register-delete-selected-form" class="pos-text-button">Delete selected<' /tmp/t1_ce_uw50.html; then
+  ok "UW1-62 both deletes carry the sheet's title, consequence, action and danger tone"
+else ng "UW1-62 delete confirm attributes"; fi
+spost $JK "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout" --data-urlencode "mode=takeout" >/dev/null
+take_page /tmp/t1_ce_uw62.html
+hold_button /tmp/t1_ce_uw62.html | grep -q disabled \
+  && ok "UW1-62 the confirmed Delete slip post empties the slip" || ng "UW1-62 delete slip left lines"
+
+echo "== UW1-46: Pay now cash ¥3,000 on ¥2,500 shows the change card with ¥500"
+spost $JK "/admin/counter-entry/item/$IW/add" "/admin/counter-entry/item/$IW?mode=takeout" \
+  --data-urlencode "mode=takeout" --data-urlencode "quantity=1" >/dev/null
+curl -s -b $JK "$BASE/admin/counter-entry?mode=takeout" -o /tmp/t1_ce_uw46p.html
+LOC=$(curl -s -b $JK -c $JK -o /dev/null -w '%{redirect_url}' -X POST "$BASE/admin/counter-entry/place" \
+  --data-urlencode "mode=takeout" --data-urlencode "name=CE UW46 $RUN" --data-urlencode "phone=09012345678" \
+  --data-urlencode "pay=now" --data-urlencode "pay_method=cash" --data-urlencode "tendered_yen=3000" \
+  --data-urlencode "$CTF=$(csrf /tmp/t1_ce_uw46p.html)")
+curl -s -b $JK "$LOC" | tr -d '\n' > /tmp/t1_ce_uw46.html
+O46=$(db1 "SELECT id FROM orders WHERE customer_name = 'CE UW46 $RUN' ORDER BY id DESC LIMIT 1")
+P46=$(db1 "SELECT amount_yen || '/' || tendered_yen || '/' || change_yen FROM payments WHERE order_id = ${O46:-0}")
+CARD=$(grep -o '<div class="change-card[^"]*" data-change-card.\{0,500\}' /tmp/t1_ce_uw46.html | head -1)
+if [ "$P46" = "2500/3000/500" ] && echo "$CARD" | grep -q 'change-card-amount">￥500<' \
+   && echo "$CARD" | grep -q 'Tendered ￥3,000</span> · <span>Paid ￥2,500'; then
+  ok "UW1-46 the placed page shows the change card ￥500 (Tendered ￥3,000 · Paid ￥2,500) from payment $P46"
+else ng "UW1-46 Pay now change card (payment $P46, card ${CARD:0:160})"; fi
+
 result

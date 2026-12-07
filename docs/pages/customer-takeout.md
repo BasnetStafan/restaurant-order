@@ -201,8 +201,41 @@ Refreshes every 30 s after a successful lookup.
 | Check status | Shows the order, and today's other orders for the phone | A wrong phone number or an unknown number gives the same message: "No order found. Please check your pickup number and phone number." Nothing reveals whether the number exists |
 | Order again | Re-adds the lines → C-12 | Skipped lines noted |
 
+**Ready state 🔵 (UX-G7, Wave 1).** When the order shown is
+`ready`, the result block becomes a marigold card so the
+guest can see it from across the room:
+
+```
+┌──────────── 390 ────────────┐
+│┏━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│ ← --gold background, --ink text
+│┃  Ready for pickup         ┃│ ← ≥ 32px
+│┃  T-015                    ┃│ ← ≥ 40px
+│┃  Please show this pickup  ┃│
+│┃  number at the counter.   ┃│
+│┃  Total ¥2,500             ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│ [ Order again ]             │
+└─────────────────────────────┘
+```
+
+| Element | EN | JA |
+|---|---|---|
+| Status (existing customer word) | Ready for pickup | できあがりました |
+| Pickup number | T-015 | (same) |
+| Guidance | Please show this pickup number at the counter. | カウンターでこの受け取り番号をお見せください。 |
+
+| Rule | Detail |
+|---|---|
+| When the card shows | Whenever the looked-up order is `ready`, on the first lookup or after a refresh |
+| Vibration | Only on the **change** to ready while the page is open: a refresh shows `ready` after an earlier view of the same order showed another status. Pattern 200 ms on, 100 ms off, 200 ms on, once per order (remembered for the browser session). Where the browser has no vibration (e.g. iPhone Safari), the card alone signals |
+| Not ready | Received / Cooking keep today's plain result block |
+| Picked up / Cancelled | Plain block; no vibration |
+| Contrast | `--ink` on `--gold` (about 8:1) |
+
 | ID | Check |
 |---|---|
 | C14-A1 | The right number with the wrong phone gives the not-found message |
 | C14-A2 | Ready appears within 30 s of staff marking it ready |
 | C14-A3 | Lookups are limited to the takeout branch and the current business date (SA-5-04) |
+| C14-A4 🔵 | A ready order shows the marigold card with the pickup number and guidance in EN and JA (UW1-16, UW1-17) |
+| C14-A5 🔵 | Cooking → Ready while the page is open: the card appears within 30 s and one vibration is requested; a reload of a ready order requests none (UW1-18, UW1-19) |

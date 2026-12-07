@@ -49,6 +49,6 @@
 </form>
 {% if let Some(delete_url) = delete_action %}
 <form method="post" action="{{ delete_url }}">
-  <button type="submit" data-confirm="{{ text.confirm_delete_page }}" class="secondary-button danger">Delete this page</button>
+  <button type="submit" data-confirm="{{ text.confirm_delete_page }}" data-confirm-detail="{{ text.confirm_delete_page_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" class="secondary-button danger">Delete this page</button>
 </form>
 {% endif %}

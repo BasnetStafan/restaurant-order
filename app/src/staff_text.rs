@@ -1088,6 +1088,134 @@ pub struct StaffText {
     pub dash_kitchen_queue: &'static str,
     /// Dashboard: active-staff stat label.
     pub dash_active_staff: &'static str,
+    /// Confirm sheet: the safe button (UX-X2).
+    pub confirm_go_back: &'static str,
+    /// Confirm sheet: the generic Delete action (UX-X2).
+    pub confirm_delete: &'static str,
+    /// Confirm sheet: the fallback action label (UX-X2).
+    pub confirm_continue: &'static str,
+    /// Confirm: log out (UX-X2).
+    pub confirm_logout: &'static str,
+    /// Confirm: branch switch with a slip open; {} is the branch (UX-X2).
+    pub confirm_branch_switch: &'static str,
+    /// Confirm: branch switch consequence; {} is the slip's branch (UX-X2).
+    pub confirm_branch_switch_detail: &'static str,
+    /// Confirm: branch switch action (UX-X2).
+    pub confirm_branch_switch_action: &'static str,
+    /// Confirm: cancel order consequence (UX-X2).
+    pub confirm_cancel_order_detail: &'static str,
+    /// Confirm: cancel order action (UX-X2).
+    pub confirm_cancel_order_action: &'static str,
+    /// Confirm: remove order consequence on the bill (UX-X2).
+    pub confirm_comp_detail: &'static str,
+    /// Confirm: remove order action (UX-X2).
+    pub confirm_comp_action: &'static str,
+    /// Confirm: delete the register slip (UX-X2).
+    pub confirm_delete_slip: &'static str,
+    /// Confirm: delete slip consequence (UX-X2).
+    pub confirm_delete_slip_detail: &'static str,
+    /// Confirm: delete the selected slip lines (UX-X2).
+    pub confirm_delete_selected: &'static str,
+    /// Counter entry: delete the ticked lines (UX-X2).
+    pub pos_delete_selected: &'static str,
+    /// Confirm: delete held receipt consequence (UX-X2).
+    pub drafts_delete_confirm_detail: &'static str,
+    /// Confirm: record a cash payment; {} is the amount (UX-X2).
+    pub confirm_pay_cash: &'static str,
+    /// Confirm: record a card payment; {} is the amount (UX-X2).
+    pub confirm_pay_card: &'static str,
+    /// Confirm: void bill consequence (UX-X2).
+    pub confirm_void_bill_detail: &'static str,
+    /// Confirm: void bill action (UX-X2).
+    pub confirm_void_bill_action: &'static str,
+    /// Confirm: Z-close consequence (UX-X2).
+    pub closing_close_confirm_detail: &'static str,
+    /// Confirm: Z-close action (UX-X2).
+    pub closing_close_action: &'static str,
+    /// Confirm: delete a category; {} is its name (UX-X2).
+    pub confirm_delete_category: &'static str,
+    /// Confirm: delete category consequence (UX-X2).
+    pub confirm_delete_category_detail: &'static str,
+    /// Confirm: change an item price; {} is the new price (UX-X2).
+    pub confirm_price_change: &'static str,
+    /// Confirm: price change consequence; {} is the old price (UX-X2).
+    pub confirm_price_change_detail: &'static str,
+    /// Confirm: price change action (UX-X2).
+    pub confirm_price_change_action: &'static str,
+    /// Confirm: detach group consequence (UX-X2).
+    pub confirm_detach_group_detail: &'static str,
+    /// Confirm: detach action (UX-X2).
+    pub confirm_detach_action: &'static str,
+    /// Confirm: delete option group consequence (UX-X2).
+    pub confirm_delete_option_group_detail: &'static str,
+    /// Confirm: deactivate table consequence (UX-X2).
+    pub confirm_table_deactivate_detail: &'static str,
+    /// Confirm: the Deactivate action (UX-X2).
+    pub confirm_deactivate: &'static str,
+    /// Confirm: regenerate token consequence (UX-X2).
+    pub confirm_table_regenerate_detail: &'static str,
+    /// Confirm: the Regenerate action (UX-X2).
+    pub confirm_regenerate: &'static str,
+    /// Confirm: delete notice consequence (UX-X2).
+    pub confirm_delete_notice_detail: &'static str,
+    /// Confirm: delete page consequence (UX-X2).
+    pub confirm_delete_page_detail: &'static str,
+    /// Confirm: deactivate a staff account (UX-X2).
+    pub confirm_staff_deactivate: &'static str,
+    /// Confirm: staff deactivate consequence (UX-X2).
+    pub confirm_staff_deactivate_detail: &'static str,
+    /// Change card: the label (UX-C2).
+    pub change_card_label: &'static str,
+    /// Change card: {} is the tendered amount (UX-C2).
+    pub change_card_tendered: &'static str,
+    /// Change card: {} is the amount paid (UX-C2).
+    pub change_card_paid: &'static str,
+    /// Change card: the close hint (UX-C2).
+    pub change_card_close: &'static str,
+    /// Change card: between the tendered and paid figures (UX-C2).
+    pub change_card_sep: &'static str,
+    /// Counter entry: why Hold is disabled on an empty slip (UX-C7).
+    pub pos_hold_reason: &'static str,
+    /// Printing problems banner: exactly one failure today (UX-K7).
+    pub print_banner_one: &'static str,
+    /// Printing problems banner; {} is the count, 2 or more (UX-K7).
+    pub print_banner_many: &'static str,
+    /// Printing problems: the panel heading (UX-K7).
+    pub print_heading: &'static str,
+    /// Printing problems: reprint today's failures (UX-K7).
+    pub print_reprint_all: &'static str,
+    /// Printing problems: older failures; {} is the count (UX-K7).
+    pub print_earlier: &'static str,
+    /// Printing problems: the per-row Reprint button (UX-K7).
+    pub print_reprint: &'static str,
+    /// Printing problems: a reprint of this job is queued (UX-K7).
+    pub print_reprint_pending: &'static str,
+    /// Reprint all: {} reprints queued (UX-K7).
+    pub print_reprints_queued: &'static str,
+    /// Reprint all: exactly one reprint queued (UX-K7).
+    pub print_reprints_queued_one: &'static str,
+    /// Reprint all with nothing to reprint (UX-K7).
+    pub print_none_today: &'static str,
+    /// Print job tables: job column (UX-K7).
+    pub print_col_job: &'static str,
+    /// Print job tables: station column (UX-K7).
+    pub print_col_station: &'static str,
+    /// Print job tables: kind column (UX-K7).
+    pub print_col_kind: &'static str,
+    /// Print job tables: order column (UX-K7).
+    pub print_col_order: &'static str,
+    /// Print job tables: attempts column (UX-K7).
+    pub print_col_attempts: &'static str,
+    /// Print job tables: last error column (UX-K7).
+    pub print_col_last_error: &'static str,
+    /// Print job tables: status column (UX-K7).
+    pub print_col_status: &'static str,
+    /// Print job tables: queued time column (UX-K7).
+    pub print_col_queued: &'static str,
+    /// In-flight print jobs: heading (UX-K7).
+    pub print_inflight_heading: &'static str,
+    /// In-flight print jobs: what the list means (UX-K7).
+    pub print_inflight_note: &'static str,
 }
 
 /// Resolves the string set for the locale.
@@ -1723,18 +1851,12 @@ pub fn texts(locale: Locale) -> StaffText {
             "保留できません。先に商品を追加してください。",
         ),
         drafts_delete: p("Delete", "削除"),
-        drafts_delete_confirm: p(
-            "Delete this held receipt? Its items are discarded and nothing is charged.",
-            "この保留伝票を削除しますか？商品は破棄され、会計は発生しません。",
-        ),
+        drafts_delete_confirm: p("Delete this held receipt?", "この保留伝票を削除しますか？"),
         drafts_deleted: p("Held receipt deleted.", "保留伝票を削除しました。"),
-        closing_close_confirm: p(
-            "Close this business day? This cannot be undone.",
-            "この営業日を精算しますか？元に戻せません。",
-        ),
+        closing_close_confirm: p("Close this business day?", "この営業日を精算しますか？"),
         confirm_delete_option_group: p(
-            "Delete this option group and all its values?",
-            "このオプショングループと、そのすべての選択肢を削除しますか？",
+            "Delete this option group?",
+            "このオプショングループを削除しますか？",
         ),
         confirm_void_bill: p("Void this bill?", "この会計を取り消しますか？"),
         confirm_delete_notice: p("Delete this notice?", "このお知らせを削除しますか？"),
@@ -1777,17 +1899,14 @@ pub fn texts(locale: Locale) -> StaffText {
         confirm_delete_value: p("Delete this value?", "この選択肢を削除しますか？"),
         confirm_cancel_order: p("Cancel this order?", "この注文を取り消しますか？"),
         confirm_detach_group: p(
-            "Detach this group from the item? The group stays in the registry.",
-            "このオプショングループを商品から外しますか？グループ自体は残ります。",
+            "Detach this group from the item?",
+            "このオプショングループを商品から外しますか？",
         ),
         confirm_table_regenerate: p(
-            "Regenerate the token for {}? Every printed QR for this table stops working.",
-            "{}のトークンを再発行しますか？このテーブルの印刷済みQRはすべて使えなくなります。",
+            "Regenerate the token for {}?",
+            "{}のトークンを再発行しますか？",
         ),
-        confirm_table_deactivate: p(
-            "Deactivate {}? Its QR code stops working and the table cannot take orders until it is reactivated.",
-            "{}を無効にしますか？QRコードが使えなくなり、再び有効にするまで注文を受け付けません。",
-        ),
+        confirm_table_deactivate: p("Deactivate {}?", "{}を無効にしますか？"),
         pay_pad_label: p("Tendered amount keypad", "預かり金額のテンキー"),
         ce_title: p("Counter Order Entry", "カウンター注文入力"),
         ce_custom_item: p("Custom item", "自由入力の商品"),
@@ -1916,6 +2035,136 @@ pub fn texts(locale: Locale) -> StaffText {
             "Active staff",
             "\u{7a3c}\u{50cd}\u{30b9}\u{30bf}\u{30c3}\u{30d5}",
         ),
+        confirm_go_back: p("Go back", "戻る"),
+        confirm_delete: p("Delete", "削除する"),
+        confirm_continue: p("Continue", "続ける"),
+        confirm_logout: p("Log out?", "ログアウトしますか？"),
+        confirm_branch_switch: p("Switch to {}?", "{}に切り替えますか？"),
+        confirm_branch_switch_detail: p(
+            "The slip you are entering stays in {}.",
+            "入力中の伝票は{}に残ります。",
+        ),
+        confirm_branch_switch_action: p("Switch branch", "店舗を切り替える"),
+        confirm_cancel_order_detail: p(
+            "Stock is restored, and a cancellation ticket prints if a ticket was printed.",
+            "在庫が戻り、伝票を印刷済みの場合はキャンセル伝票が印刷されます。",
+        ),
+        confirm_cancel_order_action: p("Cancel order", "注文を取消"),
+        confirm_comp_detail: p(
+            "The order is cancelled and the bill is recalculated.",
+            "注文は取消となり、会計が再計算されます。",
+        ),
+        confirm_comp_action: p("Remove order", "注文を除外"),
+        confirm_delete_slip: p("Delete this slip?", "この伝票を削除しますか？"),
+        confirm_delete_slip_detail: p(
+            "All its lines are discarded. Nothing is charged.",
+            "すべての明細が破棄されます。会計は発生しません。",
+        ),
+        confirm_delete_selected: p("Delete the selected lines?", "選択した明細を削除しますか？"),
+        pos_delete_selected: p("Delete selected", "選択を削除"),
+        drafts_delete_confirm_detail: p(
+            "Its items are discarded and nothing is charged.",
+            "商品は破棄され、会計は発生しません。",
+        ),
+        confirm_pay_cash: p(
+            "Record a cash payment of {}?",
+            "現金 {} の支払いを記録しますか？",
+        ),
+        confirm_pay_card: p(
+            "Record a card payment of {}?",
+            "カード {} の支払いを記録しますか？",
+        ),
+        confirm_void_bill_detail: p(
+            "Every payment is refunded in full and the bill's orders are voided.",
+            "すべての支払いが全額返金され、この会計の注文は無効になります。",
+        ),
+        confirm_void_bill_action: p("Void bill", "会計を取り消す"),
+        closing_close_confirm_detail: p("This cannot be undone.", "元に戻せません。"),
+        closing_close_action: p("Close the day", "精算する"),
+        confirm_delete_category: p(
+            "Delete the category \"{}\"?",
+            "カテゴリ「{}」を削除しますか？",
+        ),
+        confirm_delete_category_detail: p(
+            "Saving the sheet applies it.",
+            "シートを保存すると反映されます。",
+        ),
+        confirm_price_change: p("Change the price to {}?", "価格を{}に変更しますか？"),
+        confirm_price_change_detail: p(
+            "Now {}. Orders already placed keep their price.",
+            "現在は{}です。注文済みの分は変わりません。",
+        ),
+        confirm_price_change_action: p("Change price", "価格を変更"),
+        confirm_detach_group_detail: p(
+            "The group stays in the registry.",
+            "グループ自体は残ります。",
+        ),
+        confirm_detach_action: p("Detach", "外す"),
+        confirm_delete_option_group_detail: p(
+            "All its values are deleted too.",
+            "そのすべての選択肢も削除されます。",
+        ),
+        confirm_table_deactivate_detail: p(
+            "Its QR code stops working and the table cannot take orders until it is reactivated.",
+            "QRコードが使えなくなり、再び有効にするまで注文を受け付けません。",
+        ),
+        confirm_deactivate: p("Deactivate", "無効にする"),
+        confirm_table_regenerate_detail: p(
+            "Every printed QR for this table stops working.",
+            "このテーブルの印刷済みQRはすべて使えなくなります。",
+        ),
+        confirm_regenerate: p("Regenerate", "再発行する"),
+        confirm_delete_notice_detail: p(
+            "Guests will no longer see it.",
+            "お客様に表示されなくなります。",
+        ),
+        confirm_delete_page_detail: p(
+            "Its link stops working for guests.",
+            "お客様向けのリンクが使えなくなります。",
+        ),
+        confirm_staff_deactivate: p(
+            "Deactivate this staff account?",
+            "このスタッフアカウントを無効にしますか？",
+        ),
+        confirm_staff_deactivate_detail: p(
+            "They will no longer be able to sign in.",
+            "このスタッフはサインインできなくなります。",
+        ),
+        change_card_label: p("Change", "お釣り"),
+        change_card_tendered: p("Tendered {}", "お預かり {}"),
+        change_card_paid: p("Paid {}", "お支払い {}"),
+        change_card_close: p("Tap to close", "タップして閉じる"),
+        change_card_sep: p(" · ", "・"),
+        pos_hold_reason: p(
+            "Add an item to hold this receipt.",
+            "商品を追加すると保留できます。",
+        ),
+        print_banner_one: p("⚠ 1 print job failed today", "⚠ 本日の印刷失敗 1件"),
+        print_banner_many: p("⚠ {} print jobs failed today", "⚠ 本日の印刷失敗 {}件"),
+        print_heading: p("Printing problems", "印刷の問題"),
+        print_reprint_all: p("Reprint all", "すべて再印刷"),
+        print_earlier: p("Earlier ({})", "以前の分（{}件）"),
+        print_reprint: p("Reprint", "再印刷"),
+        print_reprint_pending: p("Reprint queued", "再印刷待ち"),
+        print_reprints_queued: p("{} reprints queued", "{}件を再印刷に回しました"),
+        print_reprints_queued_one: p("1 reprint queued", "1件を再印刷に回しました"),
+        print_none_today: p(
+            "No failed print jobs today.",
+            "本日の印刷失敗はありません。",
+        ),
+        print_col_job: p("Job", "印刷番号"),
+        print_col_station: p("Station", "ステーション"),
+        print_col_kind: p("Kind", "種類"),
+        print_col_order: p("Order", "注文"),
+        print_col_attempts: p("Attempts", "試行回数"),
+        print_col_last_error: p("Last error", "最後のエラー"),
+        print_col_status: p("Status", "状態"),
+        print_col_queued: p("Queued (JST)", "受付時刻"),
+        print_inflight_heading: p("In-flight print jobs", "印刷待ちのジョブ"),
+        print_inflight_note: p(
+            "Paper queued or claimed but not yet confirmed printed. A job that stays here is stuck — check the printer for that station.",
+            "送信待ち・送信中で、まだ印刷完了の確認がない伝票です。ここに残り続ける場合は、そのステーションのプリンターを確認してください。",
+        ),
     }
 }
 
@@ -1963,6 +2212,24 @@ impl StaffText {
             "awaiting_payment" => self.dash_status_awaiting,
             _ => "—",
         }
+    }
+}
+
+/// The colour class of a staff status chip (UX-K8, README
+/// §1.4): one class per status, `status-{status}`, so the
+/// board, the dashboard, the KDS and the service view colour
+/// a status the same way. Unknown statuses get no class.
+pub fn status_class(status: &str) -> &'static str {
+    match status {
+        "placed" => "status-placed",
+        "cooking" => "status-cooking",
+        "ready" => "status-ready",
+        "served" => "status-served",
+        "picked_up" => "status-picked_up",
+        "cancelled" => "status-cancelled",
+        "voided" => "status-voided",
+        "awaiting_payment" => "status-awaiting_payment",
+        _ => "",
     }
 }
 
@@ -2322,8 +2589,89 @@ mod tests {
             ja.login_email,
             ja.login_password,
             ja.login_required,
+            ja.confirm_go_back,
+            ja.confirm_delete,
+            ja.confirm_continue,
+            ja.confirm_logout,
+            ja.confirm_branch_switch,
+            ja.confirm_branch_switch_detail,
+            ja.confirm_branch_switch_action,
+            ja.confirm_cancel_order_detail,
+            ja.confirm_cancel_order_action,
+            ja.confirm_comp_detail,
+            ja.confirm_comp_action,
+            ja.confirm_delete_slip,
+            ja.confirm_delete_slip_detail,
+            ja.confirm_delete_selected,
+            ja.pos_delete_selected,
+            ja.drafts_delete_confirm_detail,
+            ja.confirm_pay_cash,
+            ja.confirm_pay_card,
+            ja.confirm_void_bill_detail,
+            ja.confirm_void_bill_action,
+            ja.closing_close_confirm_detail,
+            ja.closing_close_action,
+            ja.confirm_delete_category,
+            ja.confirm_delete_category_detail,
+            ja.confirm_price_change,
+            ja.confirm_price_change_detail,
+            ja.confirm_price_change_action,
+            ja.confirm_detach_group_detail,
+            ja.confirm_detach_action,
+            ja.confirm_delete_option_group_detail,
+            ja.confirm_table_deactivate_detail,
+            ja.confirm_deactivate,
+            ja.confirm_table_regenerate_detail,
+            ja.confirm_regenerate,
+            ja.confirm_delete_notice_detail,
+            ja.confirm_delete_page_detail,
+            ja.confirm_staff_deactivate,
+            ja.confirm_staff_deactivate_detail,
+            ja.change_card_label,
+            ja.change_card_tendered,
+            ja.change_card_paid,
+            ja.change_card_close,
+            ja.change_card_sep,
+            ja.pos_hold_reason,
+            ja.print_banner_one,
+            ja.print_banner_many,
+            ja.print_heading,
+            ja.print_reprint_all,
+            ja.print_earlier,
+            ja.print_reprint,
+            ja.print_reprint_pending,
+            ja.print_reprints_queued,
+            ja.print_reprints_queued_one,
+            ja.print_none_today,
+            ja.print_col_job,
+            ja.print_col_station,
+            ja.print_col_kind,
+            ja.print_col_order,
+            ja.print_col_attempts,
+            ja.print_col_last_error,
+            ja.print_col_status,
+            ja.print_col_queued,
+            ja.print_inflight_heading,
+            ja.print_inflight_note,
         ];
         assert!(entries.iter().all(|entry| !entry.is_empty()));
+    }
+
+    #[test]
+    fn every_status_has_its_own_chip_class() {
+        for status in [
+            "placed",
+            "cooking",
+            "ready",
+            "served",
+            "picked_up",
+            "cancelled",
+            "voided",
+            "awaiting_payment",
+        ] {
+            assert_eq!(status_class(status), format!("status-{status}"));
+        }
+        assert_eq!(status_class("bogus"), "");
     }
 
     #[test]

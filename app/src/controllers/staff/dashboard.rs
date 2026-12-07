@@ -414,11 +414,7 @@ pub async fn analytics(
         .iter()
         .map(|order| {
             let status_label = text.status_word(&order.status);
-            let status_class = match order.status.as_str() {
-                "served" | "picked_up" => "status-delivered",
-                "cancelled" | "voided" => "status-cancelled",
-                _ => "",
-            };
+            let status_class = crate::staff_text::status_class(&order.status);
             RecentRow {
                 id: order.id,
                 time_text: crate::views::staff::jst_text(order.created_at),

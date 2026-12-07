@@ -1,4 +1,4 @@
-<form method="post" action="{{ action }}" class="admin-form price-change-form" data-unsaved-guard data-original-price="{{ price_yen }}"{% if item_id.is_some() %} hx-post="{{ action }}" hx-target="#item-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
+<form method="post" action="{{ action }}" class="admin-form price-change-form" data-unsaved-guard data-confirm-price="{{ text.confirm_price_change }}" data-confirm-price-detail="{{ text.confirm_price_change_detail }}" data-confirm-price-action="{{ text.confirm_price_change_action }}" data-original-price="{{ price_yen }}"{% if item_id.is_some() %} hx-post="{{ action }}" hx-target="#item-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Basics</h2>

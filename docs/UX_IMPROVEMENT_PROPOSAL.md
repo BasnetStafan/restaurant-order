@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Document status** | **Proposal**, for the owner's decision. Nothing here is a requirement until it is approved and written into the spec or page specs |
+| **Document status** | **Q1–Q7 approved 2026-12-06** (all as recommended). **Wave 1 in specification**: written into `RESTAURANT_ORDER_SPEC.md` and `docs/pages/`, build workbook `docs/workbooks/WORKBOOK_UX_WAVE1.md` (2026-12-07). Nothing here is a requirement until it is written into the spec or page specs |
 | **Revision** | 1.0 · 2026-12-05 |
 | **Based on** | `RESTAURANT_ORDER_SPEC.md` rev 2.0, `docs/pages/` (54 page specs and 33 page deviations), the 2026-12-05 admin usage hunt |
 | **Design language** | Marigold & Maroon (`docs/themes/theme-marigold.css`). Every proposal works **within** it. No proposal adds a sidebar at ≤ 1180px |

@@ -16,7 +16,7 @@
       <td>{{ row.updated_text }}</td>
       <td><a href="/admin/content/notices/{{ row.id }}/edit">Edit</a></td>
       <td>
-        <form method="post" action="/admin/content/notices/{{ row.id }}/delete" class="admin-inline-form" hx-post="/admin/content/notices/{{ row.id }}/delete" hx-target="#notices-list" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" hx-confirm="{{ text.confirm_delete_notice }}">
+        <form method="post" action="/admin/content/notices/{{ row.id }}/delete" class="admin-inline-form" hx-post="/admin/content/notices/{{ row.id }}/delete" hx-target="#notices-list" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" hx-confirm="{{ text.confirm_delete_notice }}" data-confirm-detail="{{ text.confirm_delete_notice_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger">
           <button type="submit" class="secondary-button danger">Delete</button>
         </form>
       </td>

@@ -1255,6 +1255,11 @@ pub async fn pay(
                     }),
                 _ => None,
             };
+            // UX-C2: the change card, from the payment row as
+            // recorded (cash only; a card payment has none).
+            let change_card = outcome.payment.as_ref().and_then(|payment| {
+                crate::views::staff::ChangeCardTemplate::for_payment(&text, payment)
+            });
             let outcome_open = !outcome.session_closed;
             let part_amount = outcome.payment.as_ref().map_or(0, |p| p.amount_yen);
             match outcome.payment {
@@ -1312,7 +1317,8 @@ pub async fn pay(
             };
             if hx {
                 let flash = notice.or_else(|| Some("Payment recorded.".to_string()));
-                return bill_body_answer(&pool, &session, &staff, id, flash, false).await;
+                let answer = bill_body_answer(&pool, &session, &staff, id, flash, false).await;
+                return super::append_html(answer, super::change_card_oob(change_card)).await;
             }
             match notice {
                 Some(message) => Redirect::to(&format!(

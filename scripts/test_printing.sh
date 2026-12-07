@@ -272,5 +272,76 @@ if [ -n "$NEWBIN" ] && grep -q 'お預かり' "$NEWTXT" && grep -q '￥1,000' "$
   ok "P-30 tendered and change both print (1000 tendered, 292 change on a 708 bill)"
 else ng "P-30 tendered/change lines"; fi
 
+# --- UX Wave 1, Batch A: today's print failures first (UX-K7) ---
+# A fixture branch keeps the counts exact (it has no printer
+# of its own, as SA-9's fixture branch); the jobs and their
+# copies are deleted at the end.
+echo "== setup: PRN Annex branch for UW1-34..37"
+spost $JA /admin/branches /admin/branches/new \
+  --data-urlencode "name=PRN Annex" --data-urlencode "name_en=PRN Annex" \
+  --data-urlencode "address=" --data-urlencode "phone=" --data-urlencode "display_order=91" >/dev/null
+PB=$(db1 "SELECT id FROM branches WHERE name = 'PRN Annex' ORDER BY id DESC LIMIT 1")
+spost $JA /admin/branch /admin --data-urlencode "branch_id=$PB" >/dev/null
+[ -n "$PB" ] && ok "setup: fixture branch $PB" || ng "setup: fixture branch"
+pboard() { curl -s -b $JA $BASE/admin/orders | tr -d '\n' > /tmp/t1_pr_uw.html; }
+fail_job() { # created_at expression -> id
+  db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error, created_at) VALUES ('kitchen', 'kitchen', 'failed', $PB, 8, 'UW1 connect refused', $1) RETURNING id"
+}
+
+echo "== UW1-35: a failure from yesterday only: no banner, listed under Earlier (1)"
+JY=$(fail_job "now() - interval '1 day'")
+pboard
+EARLY=$(grep -o '<details class="print-earlier">.*</details>' /tmp/t1_pr_uw.html)
+if ! grep -q 'print-today' /tmp/t1_pr_uw.html && ! grep -q 'reprint-today' /tmp/t1_pr_uw.html \
+   && echo "$EARLY" | grep -q '<summary[^>]*>Earlier (1)</summary>' && echo "$EARLY" | grep -q "print-jobs/$JY/reprint"; then
+  ok "UW1-35 yesterday's failure (#$JY) sits under a closed Earlier (1), with no red banner"
+else ng "UW1-35 earlier-only panel"; fi
+
+echo "== UW1-34: a failure from today shows the red banner with Reprint all"
+JT1=$(fail_job "now()")
+pboard
+if grep -q '<div class="print-today is-alert">' /tmp/t1_pr_uw.html \
+   && grep -q '<h2 class="print-today-title" id="print-panel-title">⚠ 1 print job failed today</h2>' /tmp/t1_pr_uw.html \
+   && grep -q 'action="/admin/print-jobs/reprint-today".\{0,600\}>Reprint all</button>' /tmp/t1_pr_uw.html \
+   && grep -o '<div class="print-today is-alert">.*<details' /tmp/t1_pr_uw.html | grep -q "print-jobs/$JT1/reprint"; then
+  ok "UW1-34 today's failure (#$JT1) raises the banner '⚠ 1 print job failed today' with Reprint all"
+else ng "UW1-34 today banner"; fi
+
+echo "== UW1-36/37: Reprint all queues one linked, audited reprint per job from today only"
+JT2=$(fail_job "now()")
+pboard
+grep -q '⚠ 2 print jobs failed today' /tmp/t1_pr_uw.html; TWO=$?
+N0=$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $PB")
+spost $JA /admin/print-jobs/reprint-today /admin/orders >/dev/null
+COPIES=$(db1 "SELECT string_agg(reprint_of::text || ':' || kind || ':' || status, ',' ORDER BY reprint_of) FROM print_jobs WHERE reprint_of IN ($JT1, $JT2, $JY)")
+N1=$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $PB")
+AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'print.reprint' AND detail IN ('reprint of job #$JT1', 'reprint of job #$JT2')")
+ORIG=$(db1 "SELECT string_agg(status || '/' || (dismissed_at IS NULL)::text, ',' ORDER BY id) FROM print_jobs WHERE id IN ($JT1, $JT2, $JY)")
+curl -s -b $JA "$BASE/admin/orders?notice=x" -o /dev/null
+pboard
+if [ "$TWO" = "0" ] && echo "$COPIES" | grep -qE "^$JT1:reprint:(pending|claimed),$JT2:reprint:(pending|claimed)$" && [ $((N1 - N0)) = "2" ] && [ "$AUD" = "2" ] \
+   && [ "$ORIG" = "failed/true,failed/true,failed/true" ] && ! grep -q 'print jobs\? failed today' /tmp/t1_pr_uw.html \
+   && ! grep -q 'reprint-today' /tmp/t1_pr_uw.html; then
+  ok "UW1-36 two of today's failures: exactly two reprints, each linked to its original, two audit rows; the banner is gone"
+else ng "UW1-36 reprint all (two $TWO, copies $COPIES, new jobs $((N1 - N0)), audits $AUD, originals $ORIG)"; fi
+EARLY=$(grep -o '<details class="print-earlier">.*</details>' /tmp/t1_pr_uw.html)
+if ! db1 "SELECT 1 FROM print_jobs WHERE reprint_of = $JY" | grep -q 1 && echo "$EARLY" | grep -q "print-jobs/$JY/reprint" \
+   && echo "$EARLY" | grep -q '<summary[^>]*>Earlier (1)</summary>'; then
+  ok "UW1-37 yesterday's failure got no reprint and is still under Earlier (1)"
+else ng "UW1-37 yesterday untouched"; fi
+LOC=$(curl -s -b $JA -o /dev/null -w '%{redirect_url}' -X POST "$BASE/admin/print-jobs/reprint-today" --data-urlencode "$CTF=$(csrf /tmp/t1_pr_spage.html)")
+N2=$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $PB")
+if [ "$N2" = "$N1" ] && python3 -c "import sys,urllib.parse;sys.exit(0 if 'No failed print jobs today.' in urllib.parse.unquote_plus(sys.argv[1]) else 1)" "$LOC"; then
+  ok "UW1-36 a second Reprint all queues nothing and says No failed print jobs today."
+else ng "UW1-36 repeat reprint all (jobs $N1 -> $N2, redirect $LOC)"; fi
+
+echo "== cleanup: UW1 fixture jobs removed, branch deactivated"
+db "DELETE FROM print_jobs WHERE branch_id = $PB AND reprint_of IN ($JT1, $JT2, $JY)" >/dev/null
+db "DELETE FROM print_jobs WHERE branch_id = $PB AND id IN ($JT1, $JT2, $JY)" >/dev/null
+spost $JA /admin/branch /admin --data-urlencode "branch_id=1" >/dev/null
+spost $JA "/admin/branches/$PB/active" "/admin/branches/$PB/edit" --data-urlencode "active=0" >/dev/null
+[ "$(db1 "SELECT is_active FROM branches WHERE id = $PB")" = "f" ] && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $PB")" = "0" ] \
+  && ok "cleanup: fixture jobs removed, PRN Annex deactivated" || ng "cleanup: PRN Annex"
+
 result
 [ "$FAIL" = "0" ]

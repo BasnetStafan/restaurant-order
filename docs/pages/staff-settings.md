@@ -157,11 +157,47 @@ Settings are for the **working branch**.
 Saving applies to the next print job with no restart, and
 is audited without the credential.
 
+**Test print 🔵 (UX-M3, Wave 1).** Each station section ends
+with a **Test print** button and an inline result. The
+product rule (what a test job is, how it is retried and
+where it is shown) is in spec §9 and is owner question
+**UQ-4**: it needs one migration that adds the job kind
+`test` to the existing list. No new table or column.
+
+```
+│ Kitchen printer                                            │
+│  … fields …                                                │
+│  [ Test print ]  ✓ Printed at 18:42                        │ ← aria-live region
+│  The test uses the saved settings. Save first.             │
+```
+
+| Element | EN | JA |
+|---|---|---|
+| Button (secondary, disables in flight) | Test print | テスト印刷 |
+| Hint under it | The test uses the saved settings. Save first. | テストは保存済みの設定で行います。先に保存してください。 |
+| Sending | Sending… | 送信中… |
+| CloudPRNT, not yet collected | Waiting for the printer to collect it… | プリンターの受信を待っています… |
+| Printed | ✓ Printed at {time} | ✓ {time}に印刷しました |
+| Failed | Failed: {error} | 失敗しました：{error} |
+| No answer in 60 s | No answer from the printer in 60 s. Check the power, cable and address. | 60秒以内に応答がありません。電源・ケーブル・アドレスをご確認ください。 |
+
+| Rule | Detail |
+|---|---|
+| Permission | The page's own key (`settings`). Audited as `print.test` with the station and branch, never a credential |
+| Target | The working branch's station, through its saved channel (TCP push, or a CloudPRNT job the printer collects) |
+| Paper (Japanese, as all tickets) | 「テスト印刷」 large · the station (キッチン / レジ) · branch name · JST time · the channel (TCP host:port, or CloudPRNT MAC) · 「この用紙が出れば設定は正常です」. Cut. No drawer kick, no order data |
+| Inline result | The page asks for the job's state every 2 s for up to 60 s and shows the matching line above. The result is for this tap only; nothing else on the page changes |
+| One at a time | While a test for a station is in flight, its button stays disabled |
+
 | ID | Check |
 |---|---|
 | S40-A1 | The credential never appears in the HTML, logs or audit detail |
 | S40-A2 | Changing the kitchen host routes the next ticket to the new host |
 | S40-A3 | The same MAC on both stations is refused |
+| S40-A4 🔵 | Test print on a TCP station with the fake printer listening → the paper carries テスト印刷 and the station; the page shows ✓ Printed (UW1-52, UW1-53) |
+| S40-A5 🔵 | With nothing listening → the page shows Failed or No answer; the job never appears in Printing problems, the dashboard alert or the Printing tab (UW1-54, UW1-55) |
+| S40-A6 🔵 | A CloudPRNT test is collected by the printer simulator and shows ✓ Printed (UW1-56) |
+| S40-A7 🔵 | An account without `settings` cannot post a test print (403); the audit row has no credential (UW1-57, UW1-58) |
 
 **Deviations (area)**
 

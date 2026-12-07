@@ -5160,3 +5160,327 @@ summary.board-ghost::-webkit-details-marker { display: none; }
     font-weight: 500;
     opacity: 0.8;
 }
+
+/* ============================================================
+   UX Wave 1, Batch A — shared patterns (README §1.4)
+   Confirm sheet (UX-X2), status chips (UX-K8), change card
+   (UX-C2), Hold reason (UX-C7), printing banner (UX-K7).
+   The chip tokens mirror docs/themes/theme-marigold.css
+   (owner answer UQ-2 (a), 2026-12-07): placed is a cream chip
+   with a marigold border, cancelled a maroon outline, so it
+   stays distinct from the filled maroon buttons.
+   ============================================================ */
+.admin-body {
+    --primary: #7F1D2D;
+    --chip-placed-bg: #FFFBF5;
+    --chip-placed-ink: #2A1A1E;
+    --chip-placed-border: #E8A317;
+    --chip-cooking-bg: #F6D27A;
+    --chip-cooking-ink: #5F3B00;
+    --chip-ready-bg: #D9EAD3;
+    --chip-ready-ink: #245C2E;
+    --chip-served-bg: #E8E0D8;
+    --chip-served-ink: #5E554E;
+    --chip-cancelled-bg: transparent;
+    --chip-cancelled-ink: #7F1D2D;
+    --chip-cancelled-border: #7F1D2D;
+    --danger-tint: #FDE3E0;
+    --danger-ink: #9B1C1C;
+    --success: #1E7A34;
+    --success-tint: #DDEEDD;
+    --success-ink: #14532D;
+}
+
+/* ---- Status chips (UX-K8): the text is always there; the
+   colour only repeats it. ---- */
+.admin-body .admin-badge.status-placed {
+    background: var(--chip-placed-bg);
+    border: 2px solid var(--chip-placed-border);
+    color: var(--chip-placed-ink);
+}
+.admin-body .admin-badge.status-cooking {
+    background: var(--chip-cooking-bg);
+    border-color: var(--chip-cooking-bg);
+    color: var(--chip-cooking-ink);
+}
+.admin-body .admin-badge.status-ready {
+    background: var(--chip-ready-bg);
+    border-color: var(--chip-ready-bg);
+    color: var(--chip-ready-ink);
+}
+.admin-body .admin-badge.status-served,
+.admin-body .admin-badge.status-picked_up {
+    background: var(--chip-served-bg);
+    border-color: var(--chip-served-bg);
+    color: var(--chip-served-ink);
+}
+.admin-body .admin-badge.status-cancelled,
+.admin-body .admin-badge.status-voided {
+    background: var(--chip-cancelled-bg);
+    border: 1.5px solid var(--chip-cancelled-border);
+    color: var(--chip-cancelled-ink);
+}
+.admin-badge[class*="status-"] {
+    font-weight: 600;
+}
+/* The board's count chips carry the same colour as a swatch
+   before the number. */
+.dash-status-chip[class*="status-"]::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 3px;
+    vertical-align: 1px;
+}
+.dash-status-chip.status-placed::before {
+    background: var(--chip-placed-bg);
+    box-shadow: inset 0 0 0 2px var(--chip-placed-border);
+}
+.dash-status-chip.status-cooking::before { background: var(--chip-cooking-bg); box-shadow: inset 0 0 0 1px var(--chip-cooking-ink); }
+.dash-status-chip.status-ready::before { background: var(--chip-ready-ink); }
+.dash-status-chip.status-served::before { background: var(--chip-served-ink); }
+.dash-status-chip.status-cancelled::before { box-shadow: inset 0 0 0 1.5px var(--chip-cancelled-border); }
+
+/* Column and section bars (S-06 columns, S-07 sections). */
+.admin-body .status-bar {
+    border-left: 6px solid var(--status-bar, var(--line));
+}
+.status-bar-placed { --status-bar: var(--chip-placed-border); }
+.status-bar-cooking { --status-bar: #D9A21B; }
+.status-bar-ready { --status-bar: #4E9A58; }
+.status-bar-served { --status-bar: #A79C92; }
+
+/* ---- Confirm sheet (UX-X2) ---- */
+.confirm-sheet {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--ink);
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+}
+.confirm-sheet::backdrop {
+    background: rgb(42 26 30 / 0.48);
+}
+.confirm-sheet-body {
+    background: var(--surface);
+    box-shadow: var(--shadow-lg, 0 10px 30px rgb(0 0 0 / 0.2));
+    padding: 22px 22px 20px;
+}
+.confirm-sheet-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+}
+.confirm-sheet-detail {
+    margin: 8px 0 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--muted-strong);
+}
+.confirm-sheet-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 22px;
+}
+.confirm-sheet-actions button {
+    min-height: 48px;
+    padding: 10px 18px;
+    font-size: 16px;
+    font-weight: 600;
+}
+.admin-body .confirm-sheet-go.is-danger {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+}
+.admin-body .confirm-sheet-go.is-danger:hover {
+    background: var(--primary-dark, #5C1220);
+    border-color: var(--primary-dark, #5C1220);
+}
+.confirm-sheet-go:disabled {
+    opacity: 0.6;
+}
+/* Phones: a bottom sheet; the two buttons share the width,
+   Go back on the left. */
+@media (max-width: 767px) {
+    .confirm-sheet {
+        margin: auto 0 0;
+        width: 100%;
+    }
+    .confirm-sheet-body {
+        border-radius: 18px 18px 0 0;
+        padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    }
+    .confirm-sheet-actions button {
+        flex: 1 1 0;
+    }
+    .confirm-sheet[open] .confirm-sheet-body {
+        animation: confirm-sheet-rise 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+}
+/* Tablets and desktop: centred, at most 440px. */
+@media (min-width: 768px) {
+    .confirm-sheet {
+        width: min(440px, calc(100% - 32px));
+    }
+    .confirm-sheet-body {
+        border-radius: 16px;
+    }
+    .confirm-sheet-actions {
+        justify-content: flex-end;
+    }
+    .confirm-sheet[open] .confirm-sheet-body {
+        animation: confirm-sheet-fade 140ms ease-out;
+    }
+}
+@keyframes confirm-sheet-rise {
+    from { transform: translateY(24px); opacity: 0.4; }
+    to { transform: none; opacity: 1; }
+}
+@keyframes confirm-sheet-fade {
+    from { transform: scale(0.98); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .confirm-sheet[open] .confirm-sheet-body { animation: none; }
+}
+
+/* ---- Change card (UX-C2): over the top of the content,
+   never modal; a tap or 5 s closes it. ---- */
+.change-card {
+    position: fixed;
+    z-index: 70;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(720px, calc(100% - 24px));
+    box-sizing: border-box;
+    background: var(--success-tint);
+    color: var(--success-ink);
+    border: 2px solid var(--success);
+    border-radius: 16px;
+    box-shadow: 0 18px 40px -16px rgb(20 83 45 / 0.45);
+    padding: 14px 20px 12px;
+    text-align: center;
+    cursor: pointer;
+    animation: change-card-in 160ms ease-out;
+}
+.change-card p {
+    margin: 0;
+}
+.change-card-label {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.change-card-amount {
+    font-size: clamp(48px, 9vw, 64px);
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+}
+.change-card.is-none .change-card-amount {
+    font-size: clamp(32px, 6vw, 40px);
+    padding: 6px 0;
+}
+.change-card-detail {
+    font-size: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.change-card-hint {
+    margin-top: 6px !important;
+    font-size: 13px;
+    opacity: 0.8;
+}
+@keyframes change-card-in {
+    from { opacity: 0; transform: translate(-50%, -8px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .change-card { animation: none; }
+}
+
+/* ---- Hold disabled with the reason (UX-C7) ---- */
+.pos-actionbar {
+    flex-wrap: wrap;
+}
+.pos-btn-hold:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.pos-hold-reason {
+    flex: 1 1 100%;
+    order: 99;
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted-strong);
+}
+
+/* ---- Printing problems, today first (UX-K7) ---- */
+.print-panel {
+    margin: 0 0 16px;
+}
+.print-today {
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    padding: 14px 16px;
+}
+.print-today.is-alert {
+    background: var(--danger-tint);
+    border: 1.5px solid #F3C1BA;
+    border-left: 6px solid var(--danger);
+    color: var(--danger-ink);
+}
+.print-today-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-bottom: 10px;
+}
+.print-today-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+}
+.print-today .table-scroll {
+    background: var(--surface);
+    border-radius: var(--r-md);
+    color: var(--ink);
+}
+.print-reprint-all .primary-button {
+    min-height: 44px;
+}
+.print-earlier {
+    margin-top: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+}
+.print-earlier > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    font-weight: 600;
+    color: var(--muted-strong);
+    cursor: pointer;
+}
+.print-earlier[open] > summary {
+    border-bottom: 1px solid var(--line);
+}
+.print-earlier .table-scroll {
+    padding: 8px 12px 12px;
+}

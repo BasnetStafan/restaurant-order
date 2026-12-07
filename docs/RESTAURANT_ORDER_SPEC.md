@@ -274,11 +274,11 @@ means the business date:
 | Step | Guest action | System behaviour |
 |---|---|---|
 | 1 | Scan the table QR | The token hash finds the table and the phone joins its single live session (or opens one). Inactive tables and branches refuse. |
-| 2 | Build the order | Every phone at the table edits one **shared cart**. |
-| 3 | Place the order | The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. |
+| 2 | Build the order | Every phone at the table edits one **shared cart**. Each phone sees another phone's change within 15 s (UX-G5, Wave 1 🔵). |
+| 3 | Place the order | The guest reviews the cart in a summary sheet first (UX-G4, Wave 1 🔵). The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. **Pending owner question UQ-3:** whether a placement is refused when the cart changed after the summary was shown. |
 | 4 | Follow status | Placed (注文済) → Cooking (調理中) → Served (提供済) |
 | 5 | Call staff | A staff call appears on the service view and the board until a staff member resolves it. |
-| 6 | Request the bill | The session freezes (M6). New orders are refused from phones **and** the register. The itemised bill shows tax per rate. |
+| 6 | Request the bill | The session freezes (M6). New orders are refused from phones **and** the register. The itemised bill shows tax per rate. Phones stop offering add controls and say why (UX-G1, Wave 1 🔵). |
 | 7 | Pay | **At the register.** The guest taps "Pay at register"; the intent and the balance at that moment are shown to staff. Staff take the payment (§7.7). |
 | 8 | Session closes | When recorded payments equal the frozen total, the session closes, the receipt queues, and a drawer kick queues if cash was paid. |
 
@@ -518,6 +518,9 @@ request anyway.
 | Age | Normal under 5 min, amber at 5 min, red at 10 min |
 | Sort | Urgent first, then oldest first |
 | Actions | Start cooking · Mark ready (takeout) · Urgent · Reject (placed/cooking, reason required) |
+| Alerts 🔵 | A sound and a flash when a new ticket reaches Placed (UX-K1, Wave 1). The sound is **off by default on every device** and is switched on or muted from the KDS top bar. The flash rule is pending owner question UQ-5 |
+| Display 🔵 | An optional **dark kitchen theme** (UX-K2, Wave 1), off by default, chosen per device from the top bar. In both themes line text is 20% larger, the quantity is bold before the name, and every line note sits in a boxed ⚠ row |
+| Device-level choices | The sound and theme choices belong to the **device** (the screen on the wall), not to the staff account: they are stored in that browser only, survive a reload and a sign-out, and never change another device. They are not money, permission or audit data |
 
 ### 7.5 Service view
 
@@ -527,6 +530,7 @@ request anyway.
 | To serve | Dine-in orders cooking. Mark served. |
 | Just served | The last 10 dine-in orders served today, with prep time |
 | Open calls | Staff calls. Resolve. |
+| Alerts 🔵 | A sound and a flash for a new open call or a new order ready for pickup (UX-K1, Wave 1). Off by default on every device; switched from this page's top bar; a separate device choice from the KDS |
 
 ### 7.6 Counter entry (register)
 
@@ -731,6 +735,7 @@ All require `register_admin` and a reason.
 | Worker | One job at a time per station. Connect timeout 5 s, write timeout 10 s. Retries after 10, 20, 40, 80 and 120 s. A job fails after 8 attempts and is shown to staff. |
 | Kitchen ticket | Table label (large) or テイクアウト + pickup number + name; time; order id; lines; options; highlighted notes; 【再印刷】 / キャンセル marks |
 | Other jobs | Receipt, refund slip, drawer kick, closing report |
+| Test print 🔵 | (UX-M3, Wave 1; **pending owner question UQ-4**.) A staff member with `settings` can print a test slip to a station of the working branch from the Printers page. Recommended rule: a new job kind `test`, one attempt only (no retry schedule), shown inline on the Printers page and **never** counted as a printing problem (board, dashboard alert, Printing tab). Audited as `print.test`. It needs one migration that widens the job-kind check; no new table or column |
 
 ---
 
@@ -909,6 +914,7 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-06 | UX Improvement Proposal Q1–Q7 approved as recommended. Q1: Wave 1 (UX-G1, G4, G5, G6, G7, K1, K2, K4, K7, K8, C2, C7, M3, X2) to be built after spec-alignment Phase 7. Wave 1 is written into this spec and `docs/pages/` (2026-12-07), with `WORKBOOK_UX_WAVE1.md`. No Wave 1 item changes a money, tax or permission rule | Approved by owner |
 | 2026-12-06 | Counter split payment tracked as DV-20 and built in Phase 4 with DV-19; until then a bill is paid in one counter payment | Approved by owner |
 | 2026-12-05 | Counter takeout: the cashier chooses Pay now or Pay at pickup per order (DV-19) | Approved by owner |
 | 2026-12-05 | Status wording: two fixed sets, staff and customer (§6.2) | Approved by owner |

@@ -16,10 +16,11 @@ kitchen KDS, register/billing, RBAC, bilingual EN+JA). Brand name: **TIMuRu**.
 - Build/check: `. ~/.cargo/env` first, then `scripts/check.sh`.
 - Restart the app ONLY via `scripts/lib.sh` `restart_app` (port-scoped kill on
   3200). Never broad `pkill` patterns — they kill the sibling apps.
-- Test suites: `scripts/test_*.sh` (dine_in 57, takeout 32, billing 33 with
-  SA-18-07 an expected failure until DV-20, kitchen 22, register 27,
-  dashboard 53, rbac 136, tamper 98, branches 37, i18n 11, reskin 45,
-  stock 29, menu 34/37 with 3 known pre-existing failures).
+- Test suites: `scripts/test_*.sh` (counts as of 2026-12-07, all passing:
+  dine_in 69, takeout 39, billing 57, kitchen 26, printing 30, register 35,
+  counter_entry 31, dashboard 61, rbac 147, tamper 105, branches 51,
+  i18n 23, reskin 45, stock 29, menu 40, options 19, cms 23, staff 36,
+  locking 14, tax 7, reconcile 24, printer_settings 12).
   Run suites standalone, not back-to-back. After any test battery run
   `scripts/cleanup_fixtures.sh` and verify the showcase data (branch 1:
   43 items, 9 categories, 18 tables, shop name TIMuRu).

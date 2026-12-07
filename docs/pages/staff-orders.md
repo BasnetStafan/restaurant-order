@@ -47,7 +47,7 @@ line; status badges; total; action buttons full width).
 |---|---|
 | Filters | Status (all / each status) · Kind (all / dine-in / takeout) · Table/session (combobox) · Search `q`: pickup number (partial), phone number (last digits), or exact order id. Pagination keeps the filters |
 | Tab counts | All · In flight (placed + cooking + ready) · Printing (orders with an unprinted job), counted over the **whole** filtered set (DV-8) |
-| Printing problems | Unresolved failed jobs, today's first, then older (DV-9): job, station, kind, order, attempts, last error, **Reprint**, **Dismiss** |
+| Printing problems | Unresolved failed jobs, today's first, then older (DV-9): job, station, kind, order, attempts, last error, **Reprint**, **Dismiss**. From Wave 1: split into a red **today** banner and a collapsed **Earlier** list (UX-K7, below) |
 | In-flight print jobs | Pending or claimed jobs, oldest first (up to 20): paper that has not printed yet |
 | Staff calls | Open calls: table, time, **On my way** (resolve) |
 | Order rows | Time (JST) · order no. (or pickup no.) · kind · place (table label or customer name) · status badge + Urgent + "Prep {n} min" + "Staff entry" · total · payment (takeout: "At pickup" / paid method) · print state · advance · cancel |
@@ -57,17 +57,52 @@ line; status badges; total; action buttons full width).
 | Action | Permission | Result | Refusal |
 |---|---|---|---|
 | Advance (next status) | The area that owns the move (spec §6.2) | Status moves; event written | Not the owner's area; illegal move; stale (already moved) |
-| Picked up (pay-at-pickup takeout) | service / orders | A sheet asks for the method (cash / card) and, for cash, the amount tendered with the change shown; then the payment is recorded and the order moves to picked up, in one transaction | Tendered less than due |
+| Picked up (pay-at-pickup takeout) | service / orders | A sheet asks for the method (cash / card) and, for cash, the amount tendered with the change shown; then the payment is recorded and the order moves to picked up, in one transaction. A cash hand-over then shows the change card (UX-C2, README §1.4) 🔵 | Tendered less than due |
 | Cancel | orders / kitchen / service | Placed or cooking only; reason required ("A cancellation needs a reason."). Stock restored; a キャンセル ticket prints if a ticket had printed | Served or ready: no Cancel button (DV-3, use a comp on S-12); has a payment |
 | Mark urgent / Clear urgent | Any board key | Priority toggled; audited | — |
 | Reprint | Any board key | A new job stamped 【再印刷】 | — |
-| Dismiss print problem 🔵 | Any board key | Reason required; the job leaves the panel; audited (DV-9) | No reason |
+| Dismiss print problem | Any board key | Reason required; the job leaves the panel; audited (DV-9) | No reason |
+| Reprint all 🔵 | Any board key | Reprints every unresolved failed job from **today** in one request: each becomes a normal reprint (new job stamped 【再印刷】, linked to the original, audited like a single Reprint). Flash: "{n} reprints queued" / "{n}件を再印刷に回しました" (UX-K7) | No unresolved failed job today: the button is not rendered; a crafted post → flash "No failed print jobs today." / "本日の印刷失敗はありません。" |
 | On my way | Any board key | Call resolved | Already resolved |
 | Void / refund links | register_admin | Go to the bill (S-12) | — |
 
 **States.** Empty: "No orders match." Error loading: a flash
 with a Retry link. The payment-alerts panel is removed
 (DV-18).
+
+**Printing problems, today first 🔵 (UX-K7, Wave 1).** "Today"
+is the JST calendar day, the same split DV-9 built for the
+list order.
+
+```
+┌ ⚠ 2 print jobs failed today                 [Reprint all] ┐ ← --danger-tint, --danger-ink
+│ #311 kitchen  order 1042  8 attempts  "connect refused"    │
+│                                       [Reprint] [Dismiss…] │
+│ #312 counter  receipt     8 attempts  "timeout"   …        │
+└────────────────────────────────────────────────────────────┘
+▸ Earlier (3)                                ← collapsed <details>, no red
+```
+
+| Element | EN | JA |
+|---|---|---|
+| Banner title (n ≥ 2) | ⚠ {n} print jobs failed today | ⚠ 本日の印刷失敗 {n}件 |
+| Banner title (n = 1) | ⚠ 1 print job failed today | ⚠ 本日の印刷失敗 1件 |
+| Button | Reprint all | すべて再印刷 |
+| Earlier summary | Earlier ({n}) | 以前の分（{n}件） |
+| Column labels | Job · Station · Kind · Order · Attempts · Last error | 印刷番号・ステーション・種類・注文・試行回数・最後のエラー |
+| Per-row buttons | Reprint · Dismiss… (existing) | 再印刷・解除… |
+
+| Rule | Detail |
+|---|---|
+| Banner | Shown at the top of the board, above the tab counts, only while today has ≥ 1 unresolved failed job. Red (`--danger-tint` fill, `--danger-ink` text, ⚠ icon): colour, icon and text together (D4) |
+| Earlier | Older unresolved failures sit under a closed `details` "Earlier (n)" below the banner (or alone, without any red, when today has none). Opening it shows the same rows and buttons |
+| Reprint all | Today's jobs only; older ones are reprinted one by one. No confirm sheet: a reprint changes no money and is the common action (D5). Disables in flight (P2) |
+| Live refresh | The 30 s board refresh keeps the banner current. It does not run while the Earlier list is open (the existing `details` rule) |
+| Tap count | Home → **Orders** tile → **Reprint all**: 2 taps (proposal §12) |
+
+**Status chips 🔵 (UX-K8, Wave 1).** The status badge on every
+row uses the fixed status colours (README §1.4 Status chips).
+The words are already the staff set (DV-7, done).
 
 **Acceptance**
 
@@ -79,6 +114,9 @@ with a Retry link. The payment-alerts panel is removed
 | S05-A4 | A failed job disappears after a successful reprint (SA-9-01) |
 | S05-A5 | Search "015" finds T-015; search "5678" finds the order with phone …5678 |
 | S05-A6 | All headings, column labels and buttons switch to JA (DV-16) |
+| S05-A7 🔵 | A failed job from today shows the red banner with its count; a job from yesterday only appears under Earlier (n), with no banner (UW1-34, UW1-35) |
+| S05-A8 🔵 | Reprint all queues one reprint per job from today, each linked to its original and audited, and leaves older failures untouched (UW1-36, UW1-37) |
+| S05-A9 🔵 | Every status badge carries its status colour class (UW1-40) |
 
 **Deviations**
 
@@ -93,7 +131,8 @@ with a Retry link. The payment-alerts panel is removed
 
 Template `kitchen.html` + `parts/kds_board.html` +
 `parts/kds_card.html`. Permission: `kitchen`. Full screen,
-with no sidebar. It refreshes every 10 s.
+with no sidebar. It refreshes every 10 s (the build polls
+every 5 s; either meets this spec).
 
 ```
 1440 (landscape tablet or wall screen)
@@ -134,6 +173,71 @@ On every card: **Urgent / Clear urgent** · **Reject…**
 Sort: urgent first, then oldest first. Orders whose lines
 are all counter-station never appear.
 
+#### Wave 1 additions 🔵 (UX-K1, K2, K4, K8)
+
+```
+1440, dark theme on
+┌──────────────────────────────────────────────── 🔔 Sound on · ◐ Dark ┐
+│ Kitchen · Main · Sato                         ← Back to admin  Log out│
+├──────────────────────┬──────────────────────┬────────────────────────┤
+│▌PLACED (3)           │▌COOKING (2)          │▌READY (1)              │ ← column bars in chip colours
+│┏━━━━━━━━━━━━━━━━━━━━┓│                      │                        │
+│┃ TABLE 5  7m ▶ Start cooking ┃ ← the whole header is the button (≥ 64px)
+│┣━━━━━━━━━━━━━━━━━━━━┫│                      │                        │
+│┃ 2× Butter chicken    ┃│ ← +20% text, bold quantity first            │
+│┃    Medium            ┃│                      │                        │
+│┃ ┏⚠ no nuts━━━━━━━━━┓ ┃│ ← boxed note row                             │
+│┃ ┗━━━━━━━━━━━━━━━━━━┛ ┃│                      │                        │
+│┃                  ⋯  ┃│ ← More: Mark urgent · Reject…               │
+│┗━━━━━━━━━━━━━━━━━━━━┛│                      │                        │
+└──────────────────────┴──────────────────────┴────────────────────────┘
+```
+
+**Alert sound and flash (UX-K1).** The product rule is in spec
+§7.4.
+
+| Element | Rule | EN | JA |
+|---|---|---|---|
+| Sound toggle (top bar) | A button with `aria-pressed`. **Off by default on every device**; the choice is saved on the device, not the account | 🔕 Sound off / 🔔 Sound on | 🔕 音オフ / 🔔 音オン |
+| Turning it on | Plays the alert once, as a test (this tap also unlocks audio in the browser) | | |
+| Audio blocked after a reload | The button turns amber and asks for a tap; one tap restores sound | Tap to allow sound | タップして音を有効に |
+| What triggers it | An order id appears in the **Placed** column that this screen has not shown since it was opened. The first render after opening is the baseline and never alerts. Leftovers never alert | | |
+| Sound | A short two-tone chime (about 0.6 s) made in the browser; no audio file. Several new tickets in one refresh → one chime | | |
+| Flash | Each new card pulses its border in marigold 3 times over 1.5 s, then keeps a marigold outline and a **New** / **新規** tag for 10 s. With `prefers-reduced-motion`, no pulse: the outline and tag only. Whether the flash follows the sound toggle is owner question **UQ-5** (recommended: the flash is always on; the toggle is for sound only) | New | 新規 |
+
+**Kitchen display legibility (UX-K2).**
+
+| Element | Rule | EN | JA |
+|---|---|---|---|
+| Dark theme toggle (top bar) | `aria-pressed`, **off by default**, saved on the device. Dark: near-black page, warm dark cards, cream text, marigold accents. The token values are owner question **UQ-2** | ◐ Dark | ◐ ダーク |
+| Line text | 20% larger in both themes: name 19 → 23px, options and note 15 → 18px | | |
+| Quantity | Bold, before the name, as `2×` (already built) | | |
+| Notes | Every line note (the guest's free text, where allergies are written) sits in its own boxed row under the line: ⚠ icon, 2px border (`--danger` in light, `--gold` in dark), bold text, full card width | | |
+| Age colours | Amber at 5 min, red at 10 min, in both themes; each with its text (`7m`), never colour alone | | |
+
+**Bigger bump targets (UX-K4).**
+
+| Card | Header | ⋯ More menu |
+|---|---|---|
+| Placed (any kind) | The whole header is one button, ≥ 64px high: kind and place, age, and "▶ Start cooking" / "▶ 調理開始" at the right | Mark urgent or Clear urgent · Reject… (reason form, as today) |
+| Cooking, takeout | The whole header is the button: "✓ Mark ready" / "✓ 提供準備完了" | Same |
+| Cooking, dine-in | Plain header (no button) with the "With service" chip | Same |
+| Ready | Plain header with the "Ready for pickup" chip | Mark urgent or Clear urgent only (Reject is placed/cooking only) |
+
+| Element | EN | JA |
+|---|---|---|
+| More button (≥ 44px, `aria-haspopup="menu"`) | More actions (accessible name; shows ⋯) | その他の操作 |
+
+The Urgent badge stays in the header when set. The header
+button disables in flight (P2); a stale tap (already moved)
+is refused as today. Whether Mark urgent also moves into ⋯
+(as the proposal's sketch shows) or stays visible on the
+card (the proposal's table moves only Reject) is owner
+question **UQ-6**: recommended, into ⋯ as sketched.
+
+**Status colours (UX-K8).** The three column headings carry
+a bar in their status chip colour (README §1.4).
+
 **Acceptance**
 
 | ID | Check |
@@ -143,6 +247,10 @@ are all counter-station never appear.
 | S06-A3 | Reject without a reason is refused; with a reason, the card leaves and stock is restored |
 | S06-A4 | Orders before the business-day start appear in Leftovers, not in the columns |
 | S06-A5 | A Kitchen-only account can use the whole page and nothing else |
+| S06-A6 🔵 | Sound is off on first visit; after turning it on, a new order placed by a guest chimes and flashes within 10 s; the first render and leftovers never chime (UW1-20…UW1-23) |
+| S06-A7 🔵 | The dark-theme and sound choices survive a reload on the same device and do not follow the account to another device (UW1-24, UW1-28) |
+| S06-A8 🔵 | Line text is 20% larger; a note renders as a boxed ⚠ row (UW1-26, UW1-27) |
+| S06-A9 🔵 | The Placed header is one ≥ 64px button that starts cooking; Reject is reached through ⋯ (UW1-30…UW1-33) |
 
 ---
 
@@ -184,8 +292,18 @@ Permission: `service`. It refreshes every 30 s.
 
 Empty sections show "Nothing here right now."
 
+**Wave 1 additions 🔵**
+
+| Item | Rule |
+|---|---|
+| Alert sound and flash (UX-K1) | The same sound toggle as S-06, in the top bar of this page, off by default and saved on the device (a separate choice from the KDS). It alerts on a **new open call** or a **new order in Ready for pickup** that this screen has not shown since it was opened; the first render is the baseline. The new call row or pickup card flashes as on S-06. Refresh is 30 s, so the alert comes within 30 s |
+| Change card (UX-C2) | A cash **Picked up** for a pay-at-pickup order shows the change card (README §1.4) |
+| Status colours (UX-K8) | Section headings for Ready for pickup and To serve carry a bar in the Ready and Cooking chip colours |
+
 | ID | Check |
 |---|---|
 | S07-A1 | Picked up for a pay-at-pickup order records the payment and the status in one step; a tendered amount below the total is refused |
 | S07-A2 | A Service-only account can serve and hand over, but sees no Start cooking control |
 | S07-A3 | Yesterday's calls are gone after rollover (DV-6, SA-6-05) |
+| S07-A4 🔵 | With sound on, a new staff call or a takeout order marked ready alerts within 30 s; with sound off, it does not chime (UW1-25) |
+| S07-A5 🔵 | A cash Picked up with tendered ¥3,000 on ¥2,500 shows the change card with ¥500 (UW1-47) |

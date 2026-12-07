@@ -25,7 +25,7 @@
         <td>
           <a class="secondary-button" href="/admin/counter-entry?mode=takeout&draft_id={{ draft.id }}">Recall</a>
           <form method="post" action="/admin/counter-entry/drafts/{{ draft.id }}/delete" class="admin-inline-form held-delete-form">
-            <button type="submit" class="secondary-button danger" data-confirm="{{ text.drafts_delete_confirm }}">{{ text.drafts_delete }}</button>
+            <button type="submit" class="secondary-button danger" data-confirm="{{ text.drafts_delete_confirm }}" data-confirm-detail="{{ text.drafts_delete_confirm_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger">{{ text.drafts_delete }}</button>
           </form>
         </td>
       </tr>

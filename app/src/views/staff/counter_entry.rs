@@ -115,6 +115,9 @@ pub struct HeldDraft {
 #[derive(Template)]
 #[template(path = "staff/pages/counter_entry.html")]
 pub struct CounterEntryTemplate {
+    /// The change card after a cash Pay now (UX-C2),
+    /// rendered HTML; None otherwise.
+    pub change_card: Option<String>,
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
     /// The resolved staff strings (W3): the shared layout

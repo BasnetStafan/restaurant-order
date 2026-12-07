@@ -6,6 +6,7 @@
   <a class="secondary-button{% if !is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=dine_in">{{ text.kds_dine_in }}</a>
   <a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">{{ text.kds_takeout }}</a>
 </div>
+{% if let Some(card) = change_card %}{{ card|safe }}{% endif %}
 {% if let Some(text) = placed_text %}
 <p class="admin-flash">{{ text }}</p>
 {% endif %}

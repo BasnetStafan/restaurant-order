@@ -87,6 +87,97 @@ pub async fn list_failed(
     Ok(jobs)
 }
 
+/// A failed job from today, the JST calendar day (the same
+/// split `list_failed` orders by). Used with the alias `j`.
+const FAILED_TODAY: &str = "j.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+     AT TIME ZONE 'Asia/Tokyo'";
+
+/// A reprint of the job is queued and not yet printed or
+/// failed (UX-K7). It does not resolve the job (DV-9: only a
+/// printed reprint does); it only keeps the job out of the
+/// red banner's count and out of a second Reprint all.
+const REPRINT_QUEUED: &str = "EXISTS (SELECT 1 FROM print_jobs q WHERE q.reprint_of = j.id \
+     AND q.status IN ('pending', 'claimed'))";
+
+/// The Printing problems panel's flags for listed jobs
+/// (UX-K7): (job ID, failed today, reprint queued).
+pub async fn failed_flags(pool: &PgPool, ids: &[i64]) -> Result<Vec<(i64, bool, bool)>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(i64, bool, bool)> = sqlx::query_as(&format!(
+        "SELECT j.id, {FAILED_TODAY}, {REPRINT_QUEUED} FROM print_jobs j WHERE j.id = ANY($1)"
+    ))
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// The panel's counts over every unresolved failed job of
+/// the branch, not only the listed ones (UX-K7): (today's
+/// jobs still awaiting a reprint — the red banner — and
+/// older jobs — the Earlier summary).
+pub async fn failed_counts(pool: &PgPool, branch_id: i64) -> Result<(i64, i64), AppError> {
+    let counts: (i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(*) FILTER (WHERE {FAILED_TODAY} AND NOT {REPRINT_QUEUED}), \
+                count(*) FILTER (WHERE NOT ({FAILED_TODAY})) \
+         FROM print_jobs j WHERE j.branch_id = $1 AND {UNRESOLVED_FAILED}"
+    ))
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(counts)
+}
+
+/// A failed job to reprint: (ID, order, table session,
+/// target, kind).
+type ReprintSource = (i64, Option<i64>, Option<i64>, String, String);
+
+/// Reprint all (UX-K7): inside the caller's transaction,
+/// one reprint per unresolved failed job of the branch from
+/// today that has no reprint queued yet, each linked to its
+/// original. A branch-scoped advisory lock serialises two
+/// taps, so the second finds the copies and queues nothing.
+/// The originals are never changed (DV-9 resolves them when
+/// a copy prints). Returns (original ID, copy ID) pairs.
+pub async fn reprint_today_in_tx(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<Vec<(i64, i64)>, AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('print.reprint_today'), $1::int)")
+        .bind(branch_id as i32)
+        .execute(&mut *conn)
+        .await?;
+    let originals: Vec<ReprintSource> = sqlx::query_as(&format!(
+        "SELECT j.id, j.order_id, j.table_session_id, j.target, j.kind FROM print_jobs j \
+             WHERE j.branch_id = $1 AND {UNRESOLVED_FAILED} AND {FAILED_TODAY} \
+               AND NOT {REPRINT_QUEUED} ORDER BY j.id"
+    ))
+    .bind(branch_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut pairs = Vec::with_capacity(originals.len());
+    for (id, order_id, session_id, target, kind) in originals {
+        let copy = insert_in_tx(
+            conn,
+            branch_id,
+            order_id,
+            session_id,
+            &target,
+            crate::services::print_service::reprint_kind(&kind),
+        )
+        .await?;
+        sqlx::query("UPDATE print_jobs SET reprint_of = $2 WHERE id = $1")
+            .bind(copy)
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+        pairs.push((id, copy));
+    }
+    Ok(pairs)
+}
+
 /// In-flight jobs (pending or claimed), oldest first:
 /// the staff board's visibility into paper that has not
 /// landed yet (Batch 3b, platform P3). Oldest first

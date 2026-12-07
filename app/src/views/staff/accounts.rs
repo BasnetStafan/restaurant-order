@@ -257,6 +257,9 @@ pub struct StaffEditTemplate {
     pub lang_label: &'static str,
     /// The language field's help line.
     pub lang_help: &'static str,
+    /// The deactivate confirmation (UX-X2): title,
+    /// consequence and action label.
+    pub deactivate_confirm: (&'static str, &'static str, &'static str),
 }
 
 /// The staff register/edit form as a fragment (the
@@ -300,6 +303,9 @@ pub struct StaffFormTemplate {
     pub lang_label: &'static str,
     /// The language field's help line.
     pub lang_help: &'static str,
+    /// The deactivate confirmation (UX-X2): title,
+    /// consequence and action label.
+    pub deactivate_confirm: (&'static str, &'static str, &'static str),
 }
 
 impl StaffFormTemplate {
@@ -323,6 +329,7 @@ impl StaffFormTemplate {
             lang_value: page.lang_value.clone(),
             lang_label: page.lang_label,
             lang_help: page.lang_help,
+            deactivate_confirm: page.deactivate_confirm,
         }
     }
 }

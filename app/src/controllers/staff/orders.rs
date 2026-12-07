@@ -41,6 +41,8 @@ pub struct ListQuery {
     pub q: Option<String>,
     /// A page error carried over a redirect.
     pub error: Option<String>,
+    /// A confirmation carried over a redirect (Reprint all).
+    pub notice: Option<String>,
     /// The list page (1-based; clamped by the pager).
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
@@ -368,11 +370,7 @@ async fn build_list(
                 .unwrap_or_else(|| "-".to_string()),
             status: row.status.clone(),
             status_label: status_label(&text, &row.status),
-            status_class: match row.status.as_str() {
-                "cancelled" => "status-cancelled",
-                "served" | "picked_up" => "status-delivered",
-                _ => "",
-            },
+            status_class: crate::staff_text::status_class(&row.status),
             total_text: display_price(row.total_yen),
             total_yen: row.total_yen,
             time_text: jst_text(row.created_at),
@@ -419,22 +417,13 @@ async fn build_list(
     };
     let tab_all_count = total;
 
-    let failed_print_jobs = match print_job_repository::list_failed(pool, branch_id, 20).await {
-        Ok(jobs) => jobs
-            .into_iter()
-            .map(|job| FailedPrintRow {
-                id: job.id,
-                target: job.target,
-                kind: job.kind,
-                order_text: job
-                    .order_id
-                    .map(|id| format!("#{id}"))
-                    .unwrap_or_else(|| "-".to_string()),
-                attempts: job.attempts,
-                last_error: job.last_error.unwrap_or_default(),
-            })
-            .collect(),
+    let failed_jobs = match print_job_repository::list_failed(pool, branch_id, 20).await {
+        Ok(jobs) => jobs,
         Err(e) => return Err(super::server_error("failed print jobs load failed", &e)),
+    };
+    let print_panel = match print_panel(pool, &text, branch_id, failed_jobs).await {
+        Ok(panel) => panel,
+        Err(e) => return Err(super::server_error("print panel load failed", &e)),
     };
 
     let inflight_print_jobs = match print_job_repository::list_in_flight(pool, branch_id, 20).await
@@ -488,26 +477,32 @@ async fn build_list(
         crate::views::staff::orders::StatusChip {
             label: text.board_active.to_string(),
             count: counts.pending + counts.preparing + counts.ready,
+            class: "",
         },
         crate::views::staff::orders::StatusChip {
             label: text.dash_status_pending.to_string(),
             count: counts.pending,
+            class: "status-placed",
         },
         crate::views::staff::orders::StatusChip {
             label: text.dash_status_preparing.to_string(),
             count: counts.preparing,
+            class: "status-cooking",
         },
         crate::views::staff::orders::StatusChip {
             label: text.dash_status_ready.to_string(),
             count: counts.ready,
+            class: "status-ready",
         },
         crate::views::staff::orders::StatusChip {
             label: text.dash_status_completed.to_string(),
             count: counts.completed,
+            class: "status-served",
         },
         crate::views::staff::orders::StatusChip {
             label: text.dash_status_cancelled.to_string(),
             count: counts.cancelled,
+            class: "status-cancelled",
         },
     ];
     let board_poll_url = orders_href(&query, query.page.unwrap_or(1));
@@ -572,13 +567,66 @@ async fn build_list(
         tab_inflight_count,
         tab_print_count,
         page_error: query.error,
+        page_notice: query.notice,
         board_poll_url,
         status_chips,
         pager,
-        failed_print_jobs,
+        print_panel,
         inflight_print_jobs,
         open_calls,
     })
+}
+
+/// Builds the Printing problems panel (UX-K7) from DV-9's
+/// unresolved failed jobs: split into today's (JST) and
+/// earlier ones, with the banner while today has a job that
+/// is not yet awaiting a reprint.
+async fn print_panel(
+    pool: &PgPool,
+    text: &crate::staff_text::StaffText,
+    branch_id: i64,
+    jobs: Vec<crate::models::ordering::PrintJob>,
+) -> Result<crate::views::staff::orders::PrintPanel, AppError> {
+    let ids: Vec<i64> = jobs.iter().map(|job| job.id).collect();
+    let flags = print_job_repository::failed_flags(pool, &ids).await?;
+    let (banner_count, earlier_count) =
+        print_job_repository::failed_counts(pool, branch_id).await?;
+    let mut panel = crate::views::staff::orders::PrintPanel {
+        banner: match banner_count {
+            0 => None,
+            1 => Some(text.print_banner_one.to_string()),
+            n => Some(text.print_banner_many.replacen("{}", &n.to_string(), 1)),
+        },
+        earlier_label: text
+            .print_earlier
+            .replacen("{}", &earlier_count.to_string(), 1),
+        ..Default::default()
+    };
+    for job in jobs {
+        let (is_today, reprint_queued) = flags
+            .iter()
+            .find(|(id, _, _)| *id == job.id)
+            .map(|(_, today, queued)| (*today, *queued))
+            .unwrap_or((false, false));
+        let row = FailedPrintRow {
+            id: job.id,
+            target: job.target,
+            kind: job.kind,
+            order_text: job
+                .order_id
+                .map(|id| format!("#{id}"))
+                .unwrap_or_else(|| "-".to_string()),
+            attempts: job.attempts,
+            last_error: job.last_error.unwrap_or_default(),
+            reprint_queued,
+        };
+        if is_today {
+            panel.today.push(row);
+        } else {
+            panel.earlier.push(row);
+        }
+    }
+    Ok(panel)
 }
 
 /// The board fragment for a built page (the poll and
@@ -586,7 +634,8 @@ async fn build_list(
 fn board_html(template: StaffOrdersTemplate) -> String {
     let board = OrdersBoardTemplate {
         page_error: template.page_error,
-        failed_print_jobs: template.failed_print_jobs,
+        page_notice: template.page_notice,
+        print_panel: template.print_panel,
         inflight_print_jobs: template.inflight_print_jobs,
         open_calls: template.open_calls,
         rows: template.rows,
@@ -648,8 +697,27 @@ async fn back(
     error: Option<String>,
     ret: &BoardReturn,
 ) -> Response {
+    back_with(pool, session, staff, hx, error, None, ret).await
+}
+
+/// [`back`] with a confirmation line instead of (or as well
+/// as) an error: the board's Reprint all answer (UX-K7).
+async fn back_with(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    hx: bool,
+    error: Option<String>,
+    notice: Option<String>,
+    ret: &BoardReturn,
+) -> Response {
     if !hx {
-        return Redirect::to(&ret.url(error.as_deref())).into_response();
+        let mut url = ret.url(error.as_deref());
+        if let Some(message) = notice.as_deref() {
+            url.push(if url.contains('?') { '&' } else { '?' });
+            url.push_str(&format!("notice={}", urlencoding(message)));
+        }
+        return Redirect::to(&url).into_response();
     }
     match ret.ret.as_deref() {
         Some("kitchen") => super::kitchen::board_fragment(pool, session, staff, error).await,
@@ -665,6 +733,7 @@ async fn back(
                     .and_then(|value| value.parse().ok()),
                 q: None,
                 error,
+                notice,
                 page: None,
             };
             match build_list(pool, session, staff, query).await {
@@ -907,7 +976,24 @@ pub async fn advance(
                     Some(&format!("{} -> picked_up", order.status)),
                 )
                 .await;
-                back(&pool, &session, &staff, hx, None, &ret).await
+                // UX-C2: a cash hand-over shows the change card,
+                // read back from the payment row just recorded.
+                let card = if hx && method == "cash" {
+                    let text = crate::session::staff_text(&session).await;
+                    payment_repository::list_for_order(&pool, id)
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .rev()
+                        .find(|p| p.status == "captured")
+                        .and_then(|p| {
+                            crate::views::staff::ChangeCardTemplate::for_payment(&text, &p)
+                        })
+                } else {
+                    None
+                };
+                let answer = back(&pool, &session, &staff, hx, None, &ret).await;
+                super::append_html(answer, super::change_card_oob(card)).await
             }
             Ok(false) => {
                 back(
@@ -1337,6 +1423,56 @@ pub async fn reprint(
         Err(crate::error::AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("reprint queue failed", &e),
     }
+}
+
+/// POST /admin/print-jobs/reprint-today — Reprint all
+/// (UX-K7): one reprint per unresolved failed job of the
+/// branch from today (JST) that has no reprint queued, in
+/// one transaction. Each copy is linked to its original and
+/// audited as a single Reprint is; the originals are not
+/// touched (DV-9 resolves them when a copy prints). Nothing
+/// to reprint answers "No failed print jobs today."
+pub async fn reprint_today(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Form(ret): Form<BoardReturn>,
+) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
+    let hx = super::is_hx(&headers);
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    let text = crate::session::staff_text(&session).await;
+    let queued = async {
+        let mut tx = pool.begin().await?;
+        let pairs = print_job_repository::reprint_today_in_tx(&mut tx, branch_id).await?;
+        tx.commit().await?;
+        Ok::<_, AppError>(pairs)
+    }
+    .await;
+    let pairs = match queued {
+        Ok(pairs) => pairs,
+        Err(e) => return super::server_error("reprint all failed", &e),
+    };
+    for (original, copy) in &pairs {
+        super::audit(
+            &pool,
+            Some(staff.id),
+            "print.reprint",
+            Some("print_job"),
+            Some(*copy),
+            Some(&format!("reprint of job #{original}")),
+        )
+        .await;
+    }
+    let notice = match pairs.len() {
+        0 => text.print_none_today.to_string(),
+        1 => text.print_reprints_queued_one.to_string(),
+        n => text.print_reprints_queued.replacen("{}", &n.to_string(), 1),
+    };
+    back_with(&pool, &session, &staff, hx, None, Some(notice), &ret).await
 }
 
 /// The dismiss form (DV-9): a reason, plus the board's

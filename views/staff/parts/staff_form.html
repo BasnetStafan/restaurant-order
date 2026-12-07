@@ -2,7 +2,7 @@
 {% if let Some(text) = message %}
 <p class="admin-flash">{{ text }}</p>
 {% endif %}
-<form method="post" action="{{ action }}" class="admin-form staff-status-form" data-unsaved-guard data-was-active="{{ is_active }}"{% if show_active %} hx-post="{{ action }}" hx-target="#staff-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
+<form method="post" action="{{ action }}" class="admin-form staff-status-form" data-unsaved-guard data-was-active="{{ is_active }}" data-confirm-deactivate="{{ deactivate_confirm.0 }}" data-confirm-deactivate-detail="{{ deactivate_confirm.1 }}" data-confirm-deactivate-action="{{ deactivate_confirm.2 }}"{% if show_active %} hx-post="{{ action }}" hx-target="#staff-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Account</h2>

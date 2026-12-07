@@ -406,6 +406,10 @@ pub fn create_router(
             post(staff::orders::reprint),
         )
         .route(
+            "/admin/print-jobs/reprint-today",
+            post(staff::orders::reprint_today),
+        )
+        .route(
             "/admin/print-jobs/{id}/dismiss",
             post(staff::orders::dismiss_print_job),
         )

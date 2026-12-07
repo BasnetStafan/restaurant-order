@@ -202,6 +202,11 @@ fn edit_template(
     text: crate::staff_text::StaffText,
 ) -> StaffEditTemplate {
     let text_lang = (text.staff_lang_label, text.staff_lang_help);
+    let deactivate_confirm = (
+        text.confirm_staff_deactivate,
+        text.confirm_staff_deactivate_detail,
+        text.confirm_deactivate,
+    );
     let extra_branches = crate::views::staff::accounts::ExtraBranches {
         label: text.staff_extra_branches_label.to_string(),
         hint: text.staff_extra_branches_hint.to_string(),
@@ -262,6 +267,7 @@ fn edit_template(
         lang_value: String::new(),
         lang_label: text_lang.0,
         lang_help: text_lang.1,
+        deactivate_confirm,
     }
 }
 

@@ -269,6 +269,41 @@ pub fn fragment_response(html: String) -> Response {
     axum::response::Html(html).into_response()
 }
 
+/// The change card (UX-C2) for an htmx answer: swapped out
+/// of band into the layout's `#change-card-slot`, so every
+/// staff page shows it the same way whatever region the
+/// action itself swaps. Empty when there is no card.
+pub fn change_card_oob(card: Option<crate::views::staff::ChangeCardTemplate>) -> String {
+    match card {
+        Some(card) => format!(
+            "<div id=\"change-card-slot\" hx-swap-oob=\"true\">{}</div>",
+            fragment(card)
+        ),
+        None => String::new(),
+    }
+}
+
+/// Appends HTML (an out-of-band swap) to an htmx answer that
+/// was already built. An empty addition leaves it untouched.
+pub async fn append_html(response: Response, extra: String) -> Response {
+    if extra.is_empty() {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    match axum::body::to_bytes(body, usize::MAX).await {
+        Ok(bytes) => {
+            let mut html = bytes.to_vec();
+            html.extend_from_slice(extra.as_bytes());
+            parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+            Response::from_parts(parts, axum::body::Body::from(html))
+        }
+        Err(error) => {
+            tracing::error!("htmx answer body read failed: {error}");
+            Response::from_parts(parts, axum::body::Body::empty())
+        }
+    }
+}
+
 /// Converts a redirect answer into the htmx-native
 /// equivalent: when an HX request cannot be answered
 /// with a fragment (the gate, a vanished context), the

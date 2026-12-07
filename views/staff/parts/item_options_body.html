@@ -31,7 +31,7 @@
         </form>
       </td>
       <td>
-        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" class="admin-inline-form" hx-confirm="{{ text.confirm_detach_group }}" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+        <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" class="admin-inline-form" hx-confirm="{{ text.confirm_detach_group }}" data-confirm-detail="{{ text.confirm_detach_group_detail }}" data-confirm-action="{{ text.confirm_detach_action }}" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
           <button type="submit" class="secondary-button danger">Detach</button>
         </form>
       </td>

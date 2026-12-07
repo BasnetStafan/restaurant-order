@@ -49,7 +49,7 @@ and never replace it.
 | P3 | **Prices** are tax-inclusive with the ¥ sign and thousands separators (`¥1,100`); totals show the tax per rate beneath |
 | P4 | **Long selects** (more than ~10 options) use the combobox pattern: a search input above the list |
 | P5 | **Errors** appear next to the field (forms) or as a flash at the top (actions), in the page language; no raw codes or English in JA mode |
-| P6 | **Confirmations** for destructive or money actions use `hx-confirm` (or a confirm sheet), never inline `onsubmit` |
+| P6 | **Confirmations** for destructive or money actions use `hx-confirm` (or a confirm sheet), never inline `onsubmit`. From Wave 1 every confirmation is shown in the **confirm sheet** (§1.4, UX-X2); no browser `confirm()` box remains 🔵 |
 | P7 | **Empty states** say what is missing and offer the next action (e.g. "No orders yet — Back to menu") |
 | P8 | **Live pages** (orders, bill, KDS, board) refresh in the background without losing what the user is typing; the refresh pauses while a form field has focus |
 | P9 | **Permissions**: a staff page or action the user lacks is not shown; a direct URL returns the forbidden page (§4, S-41) |
@@ -68,6 +68,133 @@ Every page spec defines, where they apply:
 | Error | Validation or action failure |
 | Refused | The rule forbids the action (sold out, bill frozen, closed date, no permission) |
 | Offline | The request failed to reach the server: the connection-error toast, and nothing changes |
+
+### 1.4 Shared patterns 🔵 (UX Wave 1)
+
+Components that look and behave the same wherever they
+appear (proposal principle D7). Each is built once and used
+by every page named.
+
+#### Confirm sheet (UX-X2)
+
+One styled, bilingual confirmation replaces every browser
+`confirm()` box on the staff pages. Guest pages have no
+confirmations today; the review sheet (C-07, UX-G4) uses the
+same layout.
+
+```
+390 (bottom sheet)                    768 / 1440 (centred, max 440px)
+┌─────────────────────────────┐      ┌──────────────────────────────────┐
+│ (page, dimmed)              │      │  Void this bill?                 │
+│┌───────────────────────────┐│      │  Every payment is refunded in    │
+││ Void this bill?           ││      │  full and the bill's orders are  │
+││ Every payment is refunded ││      │  voided.                         │
+││ in full and …             ││      │          [ Go back ] [Void bill] │
+││ [ Go back ]  [ Void bill ]││      └──────────────────────────────────┘
+│└───────────────────────────┘│
+└─────────────────────────────┘
+```
+
+| Part | Rule |
+|---|---|
+| Title | The question, from the catalogue |
+| Consequence | One line saying what will happen, when the action has a consequence worth stating |
+| Safe button | **Go back** / **戻る**. Secondary style, on the left, focused when the sheet opens. Not "Cancel", which would clash with Cancel order |
+| Action button | The action's own verb (below). Destructive actions: filled maroon (`--primary`, text `--on-primary`). Others: the normal primary style |
+| Closing | Esc, the backdrop and Go back close it and change nothing; focus returns to the button that opened it |
+| Sending | The action button submits the original form once (plain forms and htmx forms alike) and disables in flight (P2) |
+| Markup | A native modal `dialog`, `aria-labelledby` the title, `aria-describedby` the consequence |
+| Without JavaScript | The form submits without asking, as today |
+| Not covered | The browser's own "leave page with unsaved changes?" prompt (`data-unsaved-guard`). Browsers do not allow it to be styled |
+| Lint | `lint_templates.py` gains a rule that fails on any `window.confirm(` or `confirm(` call in the shipped JavaScript or templates |
+
+**Every confirmation (EN / JA).** Questions that exist today
+keep their wording. Where today's single string holds both a
+question and a consequence, it is split in two. A string has
+at most one `{}` (lint G4).
+
+| Page | Action | Title | Consequence | Action button |
+|---|---|---|---|---|
+| Shell | Log out | Log out? / ログアウトしますか？ | — | Log out / ログアウト (existing label) |
+| Shell | Switch branch while a register slip is open | Switch to {branch}? / {branch}に切り替えますか？ | The slip you are entering stays in {branch}. / 入力中の伝票は{branch}に残ります。 | Switch branch / 店舗を切り替える |
+| S-05 | Cancel order | Cancel this order? / この注文を取り消しますか？ | Stock is restored, and a cancellation ticket prints if a ticket was printed. / 在庫が戻り、伝票を印刷済みの場合はキャンセル伝票が印刷されます。 | Cancel order / 注文を取消 (existing) — destructive |
+| S-07 | Remove order (comp) | Remove this order from the bill? / この注文を会計から除外しますか？ (existing) | — | Remove order / 注文を除外 — destructive |
+| S-08 | Delete slip | Delete this slip? / この伝票を削除しますか？ | All its lines are discarded. Nothing is charged. / すべての明細が破棄されます。会計は発生しません。 | Delete slip / 伝票を削除 (existing label) — destructive |
+| S-08 | Delete selected | Delete the selected lines? / 選択した明細を削除しますか？ | — | Delete / 削除する — destructive |
+| S-10 | Delete held receipt | Delete this held receipt? / この保留伝票を削除しますか？ | Its items are discarded and nothing is charged. / 商品は破棄され、会計は発生しません。 | Delete / 削除する — destructive |
+| S-12 | Record payment | Record a cash payment of {amount}? / 現金 {amount} の支払いを記録しますか？ — card: Record a card payment of {amount}? / カード {amount} の支払いを記録しますか？ | — | Record payment / 支払いを記録 |
+| S-12 | Remove order (comp) | as S-07 | The order is cancelled and the bill is recalculated. / 注文は取消となり、会計が再計算されます。 | as S-07 |
+| S-12 | Void bill | Void this bill? / この会計を取り消しますか？ | Every payment is refunded in full and the bill's orders are voided. / すべての支払いが全額返金され、この会計の注文は無効になります。 | Void bill / 会計を取り消す — destructive |
+| S-15 | Z-close | Close this business day? / この営業日を精算しますか？ | This cannot be undone. / 元に戻せません。 | Close the day / 精算する — destructive |
+| S-16 | Delete category | Delete the category "{name}"? / カテゴリ「{name}」を削除しますか？ | Saving the sheet applies it. / シートを保存すると反映されます。 | Delete / 削除する — destructive |
+| S-19 | Change price | Change the price to {new}? / 価格を{new}に変更しますか？ | Now {old}. Orders already placed keep their price. / 現在は{old}です。注文済みの分は変わりません。 | Change price / 価格を変更 |
+| S-20 | Detach option group | Detach this group from the item? / このオプショングループを商品から外しますか？ | The group stays in the registry. / グループ自体は残ります。 | Detach / 外す |
+| S-22 | Delete option group | Delete this option group? / このオプショングループを削除しますか？ | All its values are deleted too. / そのすべての選択肢も削除されます。 | Delete / 削除する — destructive |
+| S-22 | Delete value | Delete this value? / この選択肢を削除しますか？ | — | Delete / 削除する — destructive |
+| S-25 | Deactivate table | Deactivate {table}? / {table}を無効にしますか？ | Its QR code stops working and the table cannot take orders until it is reactivated. / QRコードが使えなくなり、再び有効にするまで注文を受け付けません。 | Deactivate / 無効にする — destructive |
+| S-25 | Regenerate token | Regenerate the token for {table}? / {table}のトークンを再発行しますか？ | Every printed QR for this table stops working. / このテーブルの印刷済みQRはすべて使えなくなります。 | Regenerate / 再発行する — destructive |
+| S-28 | Delete notice (list and form) | Delete this notice? / このお知らせを削除しますか？ | Guests will no longer see it. / お客様に表示されなくなります。 | Delete / 削除する — destructive |
+| S-29 | Delete page (list and form) | Delete this page? / このページを削除しますか？ | Its link stops working for guests. / お客様向けのリンクが使えなくなります。 | Delete / 削除する — destructive |
+| S-37 | Deactivate staff account | Deactivate this staff account? / このスタッフアカウントを無効にしますか？ | They will no longer be able to sign in. / このスタッフはサインインできなくなります。 | Deactivate / 無効にする — destructive |
+
+Shared button: **Go back** / **戻る**. Generic **Delete** /
+**削除する**. The S-08 Delete slip and Delete selected
+confirmations are required by S-08 today but not built; the
+sheet supplies them. Six of the questions above are English
+in the build today (log out, branch switch, category
+delete, price change, staff deactivate, record payment);
+they move to the catalogue.
+
+#### Status chips (UX-K8)
+
+The staff status words are fixed (spec §6.2, DV-7, done).
+Each status also has a fixed colour, used for the badge on
+S-05 and S-30, and for the column and section bars on S-06
+and S-07. The text is always present, so colour is never
+the only signal (P10, D4).
+
+| Status | Staff word (EN / JA) | Look | Tokens (recommended; owner question UQ-2) |
+|---|---|---|---|
+| placed | Placed / 注文済 | Marigold: cream fill, 2px marigold border | fill `--surface`, border `--gold`, text `--ink` |
+| cooking | Cooking / 調理中 | Amber fill | `--chip-cooking-bg` / `--chip-cooking-ink` |
+| ready | Ready / 受取可 | Green fill | `--chip-ready-bg` / `--chip-ready-ink` |
+| served, picked_up | Served / 提供済 · Picked up / 受取済 | Grey fill | `--chip-served-bg` / `--chip-served-ink` |
+| cancelled, voided | Cancelled / 取消 · Voided / 無効 | Maroon outline: no fill, 1.5px maroon border | border `--primary`, text `--primary` |
+| awaiting_payment | Awaiting payment / 支払待ち | Unchanged (neutral badge) | — |
+
+The theme file defines `--chip-placed-*` as sand and
+`--chip-cancelled-*` as grey-rose. Using marigold and a maroon
+outline for those two (as the proposal fixes them) changes
+the theme's chip tokens: owner question UQ-2.
+
+#### Change card (UX-C2)
+
+After a **cash** payment is recorded, a full-width card shows
+the change so the cashier can read it out and count it.
+
+```
+┌───────────────────────────────────────────┐ ← --success-tint, --success-ink
+│ Change                                    │
+│                  ¥246                     │ ← ≥ 48px, tabular figures
+│ Tendered ¥3,000 · Paid ¥2,754             │
+│                       (tap to close)      │
+└───────────────────────────────────────────┘
+```
+
+| Element | EN | JA |
+|---|---|---|
+| Label | Change | お釣り |
+| Amount | ¥246, or **No change** when it is ¥0 | ¥246、またはお釣りなし |
+| Detail (two strings) | Tendered {amount} · Paid {amount} | お預かり {amount}・お支払い {amount} |
+| Close hint | Tap to close | タップして閉じる |
+
+| Rule | Detail |
+|---|---|
+| Where | S-12 Record payment (cash) · S-08 Pay now (cash) · S-05 Picked up sheet (cash) · S-07 Picked up (cash). Card payments show no card |
+| Figures | The change, tendered and paid amounts are the ones the server recorded for that payment. Display only: no money rule changes |
+| Duration | 5 s, or until tapped, whichever is first. Then the page shows its normal result (S-12 keeps today's change line) |
+| Placement | Top of the content area, full width, above the page; it does not block the page or take focus |
+| Accessibility | `role="status"` with `aria-live="assertive"`; tapping or Esc closes it |
 
 ---
 

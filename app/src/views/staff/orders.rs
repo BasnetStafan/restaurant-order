@@ -123,9 +123,10 @@ pub struct StaffOrdersTemplate {
     /// the kind/table/search filters but not the status
     /// filter.
     pub status_chips: Vec<StatusChip>,
-    /// Failed print jobs across all orders (Session 3): the
-    /// floor's printing alert.
-    pub failed_print_jobs: Vec<FailedPrintRow>,
+    /// The Printing problems panel (DV-9, UX-K7).
+    pub print_panel: PrintPanel,
+    /// A confirmation carried into the board (Reprint all).
+    pub page_notice: Option<String>,
     /// In-flight print jobs (pending/claimed, Batch 3b):
     /// paper the floor is still waiting on.
     pub inflight_print_jobs: Vec<InFlightPrintRow>,
@@ -180,6 +181,32 @@ pub struct FailedPrintRow {
     pub attempts: i32,
     /// Last error message.
     pub last_error: String,
+    /// A reprint of this job is queued (UX-K7).
+    pub reprint_queued: bool,
+}
+
+/// The Printing problems panel (UX-K7): today's unresolved
+/// failures in the red banner, older ones under a collapsed
+/// Earlier summary. Which jobs are listed is DV-9's rule.
+#[derive(Default)]
+pub struct PrintPanel {
+    /// Today's (JST) unresolved failed jobs.
+    pub today: Vec<FailedPrintRow>,
+    /// Older unresolved failed jobs.
+    pub earlier: Vec<FailedPrintRow>,
+    /// The banner title ("⚠ 2 print jobs failed today")
+    /// while today has a job awaiting a reprint; None
+    /// otherwise, which also hides Reprint all.
+    pub banner: Option<String>,
+    /// The Earlier summary ("Earlier (3)").
+    pub earlier_label: String,
+}
+
+impl PrintPanel {
+    /// Whether the panel renders at all.
+    pub fn is_empty(&self) -> bool {
+        self.today.is_empty() && self.earlier.is_empty()
+    }
 }
 
 /// One status-count chip on the orders board.
@@ -189,6 +216,9 @@ pub struct StatusChip {
     pub label: String,
     /// How many of today's orders sit in the group.
     pub count: i64,
+    /// The status colour class (UX-K8); empty for the
+    /// Active group, which spans several statuses.
+    pub class: &'static str,
 }
 
 /// The orders board fragment (HTMX build): the alert
@@ -201,8 +231,10 @@ pub struct StatusChip {
 pub struct OrdersBoardTemplate {
     /// A refusal carried into the board.
     pub page_error: Option<String>,
-    /// Print jobs that failed.
-    pub failed_print_jobs: Vec<FailedPrintRow>,
+    /// The Printing problems panel (DV-9, UX-K7).
+    pub print_panel: PrintPanel,
+    /// A confirmation carried into the board (Reprint all).
+    pub page_notice: Option<String>,
     /// Print jobs queued or claimed.
     pub inflight_print_jobs: Vec<InFlightPrintRow>,
     /// Open staff calls.

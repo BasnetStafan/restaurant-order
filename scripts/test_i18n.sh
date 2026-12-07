@@ -255,6 +255,55 @@ OG_I=$(db1 "SELECT id FROM option_groups ORDER BY id LIMIT 1")
 IT_I=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 ORDER BY id LIMIT 1")
 sweep "item form (sold out)" /admin/items/$IT_I/edit /tmp/t1_i18n_it.html \
   '売り切れ' '> Sold out'
+echo "== UW1-39: the printing panel reads Japanese (UX-K7) =="
+# Still in JA. One failure from today and one from yesterday on
+# the current branch, removed straight after the read.
+UJT=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error) VALUES ('kitchen', 'kitchen', 'failed', 1, 8, 'UW1-39') RETURNING id")
+UJY=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error, created_at) VALUES ('kitchen', 'kitchen', 'failed', 1, 8, 'UW1-39', now() - interval '1 day') RETURNING id")
+admin_get $J /admin/orders /tmp/t1_i18n_uw39.html
+db "DELETE FROM print_jobs WHERE id IN (${UJT:-0}, ${UJY:-0})" >/dev/null
+BAD39=""
+for word in '>Printing problems<' 'print jobs failed today' 'print job failed today' '>Reprint all<' '>Earlier (' '>Last error<' '>Attempts<' '>Reprint<' '>Station<' '>Dismiss<'; do
+  grep -qF -- "$word" /tmp/t1_i18n_uw39.html && BAD39="$BAD39 [$word]"
+done
+if grep -qF '⚠ 本日の印刷失敗' /tmp/t1_i18n_uw39.html && grep -qF 'すべて再印刷' /tmp/t1_i18n_uw39.html \
+   && grep -qF '以前の分（' /tmp/t1_i18n_uw39.html && grep -qF '>最後のエラー<' /tmp/t1_i18n_uw39.html \
+   && grep -qF '>試行回数<' /tmp/t1_i18n_uw39.html && grep -qF '>再印刷<' /tmp/t1_i18n_uw39.html && [ -z "$BAD39" ]; then
+  ok "UW1-39 the banner, Earlier, column labels and buttons are Japanese"
+else ng "UW1-39 printing panel in JA (English left:$BAD39)"; fi
+
+echo "== UW1-63: every confirm sheet has a Japanese title and action of its own (UX-X2) =="
+python3 - "$ROOT/app/src/staff_text.rs" > /tmp/t1_i18n_uw63.txt <<'PY'
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+pairs = dict((m.group(1), (m.group(2), m.group(3))) for m in re.finditer(
+    r'\b([a-z0-9_]+): p\(\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",?\s*\)', src))
+# README §1.4: (title, action) per confirmation, 21 in all.
+sheets = [
+    ("confirm_logout", "side_log_out"), ("confirm_branch_switch", "confirm_branch_switch_action"),
+    ("confirm_cancel_order", "confirm_cancel_order_action"), ("comp_confirm", "confirm_comp_action"),
+    ("confirm_delete_slip", "pos_delete_slip"), ("confirm_delete_selected", "confirm_delete"),
+    ("drafts_delete_confirm", "confirm_delete"), ("confirm_pay_cash", "pay_record_button"),
+    ("confirm_pay_card", "pay_record_button"), ("confirm_void_bill", "confirm_void_bill_action"),
+    ("closing_close_confirm", "closing_close_action"), ("confirm_delete_category", "confirm_delete"),
+    ("confirm_price_change", "confirm_price_change_action"), ("confirm_detach_group", "confirm_detach_action"),
+    ("confirm_delete_option_group", "confirm_delete"), ("confirm_delete_value", "confirm_delete"),
+    ("confirm_table_deactivate", "confirm_deactivate"), ("confirm_table_regenerate", "confirm_regenerate"),
+    ("confirm_delete_notice", "confirm_delete"), ("confirm_delete_page", "confirm_delete"),
+    ("confirm_staff_deactivate", "confirm_deactivate"),
+]
+bad = []
+for key in [k for pair in sheets for k in pair] + ["confirm_go_back"]:
+    en, ja = pairs.get(key, ("", ""))
+    if not ja or ja == en:
+        bad.append(key)
+print(len(sheets), " ".join(sorted(set(bad))))
+PY
+read N63 BAD63 < /tmp/t1_i18n_uw63.txt
+[ "$N63" = "21" ] && [ -z "$BAD63" ] \
+  && ok "UW1-63 all 21 confirmations (and Go back) have a Japanese title and action that differ from the English" \
+  || ng "UW1-63 confirm sheet JA ($N63 sheets; missing or same as EN: $BAD63)"
+
 lang_post $J en /admin >/dev/null
 
 # Restore the bootstrap account's pre-suite preference.

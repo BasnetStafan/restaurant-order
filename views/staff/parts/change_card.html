@@ -1,0 +1,6 @@
+<div class="change-card{% if is_none %} is-none{% endif %}" data-change-card role="status" aria-live="assertive">
+  <p class="change-card-label">{{ label }}</p>
+  <p class="change-card-amount">{{ amount_text }}</p>
+  <p class="change-card-detail"><span>{{ tendered_text }}</span>{{ sep }}<span>{{ paid_text }}</span></p>
+  <p class="change-card-hint">{{ close_hint }}</p>
+</div>

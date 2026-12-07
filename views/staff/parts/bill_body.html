@@ -49,7 +49,7 @@
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <label>{{ text.pay_method_label }}
       <select name="method" data-styled-select>
         <option value="cash">{{ text.pay_method_cash }}</option>
@@ -100,7 +100,7 @@
 <section class="admin-section" id="bill-comp" aria-label="{{ text.comp_heading }}">
   <h2 class="admin-h2">{{ text.comp_heading }}</h2>
   <p class="admin-note">{{ text.comp_note }}</p>
-  <form method="post" action="/admin/billing/{{ session_id }}/comp" class="admin-form" hx-post="/admin/billing/{{ session_id }}/comp" hx-target="#bill-body" hx-swap="innerHTML" hx-confirm="{{ text.comp_confirm }}" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/billing/{{ session_id }}/comp" class="admin-form" hx-post="/admin/billing/{{ session_id }}/comp" hx-target="#bill-body" hx-swap="innerHTML" hx-confirm="{{ text.comp_confirm }}" data-confirm-detail="{{ text.confirm_comp_detail }}" data-confirm-action="{{ text.confirm_comp_action }}" data-confirm-tone="danger" hx-disabled-elt="button[type=submit]">
     <label>{{ text.comp_order_label }}
       <select name="order_id" data-styled-select>
         {% for (order_id, summary) in comp_orders %}
@@ -198,7 +198,7 @@
       <input type="text" name="reason" maxlength="200" aria-required="true">
     </label>
     <div class="admin-form-actions">
-      <button type="submit" data-confirm="{{ text.confirm_void_bill }}" class="secondary-button danger">Void bill</button>
+      <button type="submit" data-confirm="{{ text.confirm_void_bill }}" data-confirm-detail="{{ text.confirm_void_bill_detail }}" data-confirm-action="{{ text.confirm_void_bill_action }}" data-confirm-tone="danger" class="secondary-button danger">Void bill</button>
     </div>
   </form>
   {% else if !can_refund %}

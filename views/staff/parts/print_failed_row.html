@@ -1,0 +1,20 @@
+      <tr>
+        <td data-label="{{ text.print_col_job }}">#{{ job.id }}</td>
+        <td data-label="{{ text.print_col_station }}">{{ job.target }}</td>
+        <td data-label="{{ text.print_col_kind }}">{{ job.kind }}</td>
+        <td data-label="{{ text.print_col_order }}">{{ job.order_text }}</td>
+        <td class="num" data-label="{{ text.print_col_attempts }}">{{ job.attempts }}</td>
+        <td data-label="{{ text.print_col_last_error }}">{{ job.last_error }}</td>
+        <td>
+          {% if job.reprint_queued %}<span class="admin-badge job-pending">{{ text.print_reprint_pending }}</span>{% endif %}
+          <form method="post" action="/admin/print-jobs/{{ job.id }}/reprint" class="admin-inline-form" hx-post="/admin/print-jobs/{{ job.id }}/reprint" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+            <button type="submit" class="secondary-button">{{ text.print_reprint }}</button>
+          </form>
+          <form method="post" action="/admin/print-jobs/{{ job.id }}/dismiss" class="admin-inline-form print-dismiss-form" hx-post="/admin/print-jobs/{{ job.id }}/dismiss" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+            <label><span class="sr-only">{{ text.print_dismiss_reason }}</span>
+              <input type="text" name="reason" maxlength="200" required placeholder="{{ text.print_dismiss_reason }}">
+            </label>
+            <button type="submit" class="secondary-button">{{ text.print_dismiss }}</button>
+          </form>
+        </td>
+      </tr>

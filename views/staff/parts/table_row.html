@@ -13,14 +13,14 @@
         </form>
       </td>
       <td>
-        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form" hx-confirm="{{ text.fill(text.confirm_table_regenerate, row.label.as_str()) }}" hx-post="/admin/tables/{{ row.id }}/regenerate" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form" hx-confirm="{{ text.fill(text.confirm_table_regenerate, row.label.as_str()) }}" data-confirm-detail="{{ text.confirm_table_regenerate_detail }}" data-confirm-action="{{ text.confirm_regenerate }}" data-confirm-tone="danger" hx-post="/admin/tables/{{ row.id }}/regenerate" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
           <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">Regenerate token</button>
         </form>
       </td>
       <td>
         {% if row.is_active %}
-        <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form" hx-confirm="{{ text.fill(text.confirm_table_deactivate, row.label.as_str()) }}" hx-post="/admin/tables/{{ row.id }}/active" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+        <form method="post" action="/admin/tables/{{ row.id }}/active" class="admin-inline-form" hx-confirm="{{ text.fill(text.confirm_table_deactivate, row.label.as_str()) }}" data-confirm-detail="{{ text.confirm_table_deactivate_detail }}" data-confirm-action="{{ text.confirm_deactivate }}" data-confirm-tone="danger" hx-post="/admin/tables/{{ row.id }}/active" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
           <input type="hidden" name="active" value="false">
           <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">Deactivate</button>

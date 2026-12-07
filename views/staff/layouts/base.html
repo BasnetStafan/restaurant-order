@@ -38,7 +38,7 @@
               </div>
             </details>
             <form method="post" action="/admin/logout" class="admin-logout-form">
-                <button type="submit" class="admin-logout-button" aria-label="{{ text.side_log_out }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span class="logout-text">{{ text.side_log_out }}</span></button>
+                <button type="submit" class="admin-logout-button" aria-label="{{ text.side_log_out }}" data-confirm="{{ text.confirm_logout }}" data-confirm-action="{{ text.side_log_out }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span class="logout-text">{{ text.side_log_out }}</span></button>
             </form>
         </div>
     </header>
@@ -94,5 +94,16 @@
         {% block content %}{% endblock %}
     </main>
 </div>
+<div id="change-card-slot"></div>
+<dialog class="confirm-sheet" id="confirm-sheet" aria-labelledby="confirm-sheet-title" aria-describedby="confirm-sheet-detail" data-default-action="{{ text.confirm_continue }}">
+    <div class="confirm-sheet-body">
+        <h2 class="confirm-sheet-title" id="confirm-sheet-title"></h2>
+        <p class="confirm-sheet-detail" id="confirm-sheet-detail"></p>
+        <div class="confirm-sheet-actions">
+            <button type="button" class="secondary-button confirm-sheet-back" data-confirm-back>{{ text.confirm_go_back }}</button>
+            <button type="button" class="primary-button confirm-sheet-go" data-confirm-go></button>
+        </div>
+    </div>
+</dialog>
 </body>
 </html>

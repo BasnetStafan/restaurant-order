@@ -513,7 +513,9 @@ async fn build_home(
         None => format!("Order #{id} placed. It is on the orders board."),
     });
     // DV-19: a Pay-now order says what was taken and the
-    // change to hand back.
+    // change to hand back; a cash one also shows the change
+    // card (UX-C2) from the recorded payment.
+    let mut change_card: Option<String> = None;
     if let (Some(text_line), Some(order_id)) = (placed_text.as_mut(), query.placed) {
         let paid = crate::repositories::payment_repository::list_for_order(pool, order_id)
             .await
@@ -521,6 +523,9 @@ async fn build_home(
             .into_iter()
             .find(|p| p.status == "captured");
         if let Some(payment) = paid {
+            change_card =
+                crate::views::staff::ChangeCardTemplate::for_payment(&staff_text, &payment)
+                    .map(super::fragment);
             text_line.push(' ');
             text_line.push_str(
                 &staff_text
@@ -550,6 +555,7 @@ async fn build_home(
         .join(" · ");
     Ok(CounterEntryTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        change_card,
         text: staff_text,
         staff_name: staff.display_name.clone(),
         nav: "counter_entry",
@@ -1325,6 +1331,13 @@ async fn place_answer(
                 html.push_str(&format!(
                     "<a id=\"receipts-link\" hx-swap-oob=\"true\" href=\"/admin/counter-entry/drafts\">Receipts ({})</a>",
                     template.receipts_count
+                ));
+            }
+            // UX-C2: a cash Pay now answers with the change
+            // card, out of band into the layout's slot.
+            if let Some(card) = &template.change_card {
+                html.push_str(&format!(
+                    "<div id=\"change-card-slot\" hx-swap-oob=\"true\">{card}</div>"
                 ));
             }
             super::fragment_response(html)
