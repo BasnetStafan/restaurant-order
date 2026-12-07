@@ -418,5 +418,35 @@ for T in $TS1 $(db1 "SELECT id FROM dining_tables WHERE label = 'DI-S2-$RUN'"); 
   spost $JA "/admin/tables/$T/active" "/admin/tables" --data-urlencode "active=0" >/dev/null
 done
 
+echo "== SA-6-03 / SA-6-04 / SA-6-07: the day rollover (DV-6)"
+# Each session is made stale by moving its opening two days
+# back; scripts/day_rollover.sh runs one pass now.
+JR1=/tmp/t1_di_roll1.txt; JR2=/tmp/t1_di_roll2.txt; JR3=/tmp/t1_di_roll3.txt; rm -f $JR1 $JR2 $JR3
+TOKR1=$(create_table $JA "DI-R1-$RUN"); TOKR2=$(create_table $JA "DI-R2-$RUN"); TOKR3=$(create_table $JA "DI-R3-$RUN")
+live_sid() { db1 "SELECT ts.id FROM table_sessions ts JOIN dining_tables dt ON dt.id = ts.table_id WHERE dt.label = '$1' ORDER BY ts.id DESC LIMIT 1"; }
+curl -s -c $JR1 -o /dev/null $BASE/t/$TOKR1
+curl -s -c $JR2 -o /dev/null $BASE/t/$TOKR2
+cpost $JR2 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
+cpost $JR2 /order /cart >/dev/null
+curl -s -c $JR3 -o /dev/null $BASE/t/$TOKR3
+cpost $JR3 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
+SR1=$(live_sid "DI-R1-$RUN"); SR2=$(live_sid "DI-R2-$RUN"); SR3=$(live_sid "DI-R3-$RUN")
+db "UPDATE table_sessions SET opened_at = now() - interval '2 days' WHERE id IN ($SR1, $SR2, $SR3)" >/dev/null
+"$ROOT/scripts/day_rollover.sh" >/tmp/t1_di_rollover.txt 2>&1
+curl -s -c $JR1 -b $JR1 -o /dev/null $BASE/t/$TOKR1
+SR1B=$(live_sid "DI-R1-$RUN")
+if [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SR1")" = "closed" ] && [ "$SR1B" != "$SR1" ] \
+   && [ "$(db1 "SELECT status FROM table_sessions WHERE id = ${SR1B:-0}")" = "open" ]; then
+  ok "SA-6-03 an empty session opened two days ago is closed; a new scan opens a fresh one"
+else ng "SA-6-03 empty session ($SR1 -> $(db1 "SELECT status FROM table_sessions WHERE id = $SR1"), new $SR1B)"; fi
+CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' $BASE/admin/billing/$SR2)
+[ "$(db1 "SELECT status FROM table_sessions WHERE id = $SR2")" = "open" ] && [ "$CODE" = "200" ] \
+  && ok "SA-6-04 a session with an unpaid order from before the day start stays open and billable" \
+  || ng "SA-6-04 session with orders ($(db1 "SELECT status FROM table_sessions WHERE id = $SR2"), billing $CODE)"
+[ "$(db1 "SELECT status FROM table_sessions WHERE id = $SR3")" = "open" ] \
+   && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SR3")" = "1" ] \
+  && ok "SA-6-07 an old empty session with a cart line touched today stays open, its cart intact" \
+  || ng "SA-6-07 active session ($(db1 "SELECT status FROM table_sessions WHERE id = $SR3"))"
+
 result
 [ "$FAIL" = "0" ]

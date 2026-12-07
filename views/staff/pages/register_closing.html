@@ -2,7 +2,7 @@
 {% block title %}Day Closing{% endblock %}
 {% block content %}
 <h1 class="admin-h1">Day Closing</h1>
-<p class="admin-note">Business day {{ business_date_text }}. A check (点検, X) records a count and changes nothing — run it any number of times. A close (精算, Z) certifies the day: afterwards no cash movements or refunds can be recorded for it. Closing is allowed with open sessions; they are recorded as a warning, because a table that pays tomorrow is tomorrow's cash.</p>
+<p class="admin-note">Business day {{ business_date_text }}. {{ text.closing_intro }}</p>
 {% if let Some(message) = notice %}
 <p class="admin-flash">{{ message }}</p>
 {% endif %}
@@ -20,14 +20,38 @@
 <p class="admin-flash">This business day is already closed.</p>
 {% endif %}
 {% include "staff/parts/closing_summary.html" %}
-{% if open_sessions > 0 || open_drafts > 0 %}
-<section class="admin-section" aria-label="Open work warnings">
-  <h2 class="admin-form-section-title">Still open</h2>
-  <p class="admin-note">Closing is allowed with open work — the counts below are recorded on the closing as a warning.</p>
+{% if !open_bills.is_empty() || open_empty_sessions > 0 || open_drafts > 0 %}
+<section class="admin-section" aria-labelledby="closing-open-heading" id="closing-open">
+  <h2 class="admin-form-section-title" id="closing-open-heading">{{ text.closing_open_heading }}</h2>
+  {% if !open_bills.is_empty() %}
+  <p class="admin-note">{{ text.closing_open_bills_note }}</p>
+  <div class="table-scroll sp-scroll" tabindex="0">
+  <table class="admin-table sp-stack closing-open-bills">
+    <thead><tr>
+      <th scope="col">{{ text.closing_open_col_table }}</th>
+      <th scope="col">{{ text.closing_open_col_opened }}</th>
+      <th scope="col" class="num">{{ text.closing_open_col_total }}</th>
+      <th scope="col" class="num">{{ text.closing_open_col_balance }}</th>
+    </tr></thead>
+    <tbody>
+    {% for bill in open_bills %}
+    <tr data-open-bill="{{ bill.session_id }}">
+      <td data-label="{{ text.closing_open_col_table }}"><a href="/admin/billing/{{ bill.session_id }}">{{ bill.table_label }}</a></td>
+      <td data-label="{{ text.closing_open_col_opened }}">{{ bill.opened_text }}</td>
+      <td class="num" data-label="{{ text.closing_open_col_total }}">{{ bill.total_text }}</td>
+      <td class="num" data-label="{{ text.closing_open_col_balance }}">{{ bill.remaining_text }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  {% if open_empty_sessions > 0 || open_drafts > 0 %}
   <ul>
-    {% if open_sessions > 0 %}<li>{{ open_sessions }} table session(s) still open</li>{% endif %}
-    {% if open_drafts > 0 %}<li>{{ open_drafts }} held receipt(s) still open</li>{% endif %}
+    {% if open_empty_sessions > 0 %}<li>{{ open_empty_text }}</li>{% endif %}
+    {% if open_drafts > 0 %}<li>{{ open_drafts_text }}</li>{% endif %}
   </ul>
+  {% endif %}
 </section>
 {% endif %}
 {% if is_current && !is_closed %}
@@ -52,6 +76,11 @@
     <label class="admin-check">
       <input type="checkbox" name="carry_forward" value="1"> Carry the counted amount forward as the next business day's float (close only)
     </label>
+    {% if !open_bills.is_empty() %}
+    <label class="admin-check">
+      <input type="checkbox" name="open_bills_checked" value="1"> {{ text.closing_open_bills_check }}
+    </label>
+    {% endif %}
     <p class="billing-change" id="closing-diff" aria-live="polite" hidden>Counted: <strong data-counted-amount></strong> · Difference: <strong data-diff-amount></strong></p>
     <div class="admin-form-actions">
       <button type="submit" class="secondary-button" formaction="/admin/register/closing/check" hx-post="/admin/register/closing/check" hx-target="#closing-summary" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">Record check (X)</button>

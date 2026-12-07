@@ -538,6 +538,34 @@ pub async fn count_open_sessions(pool: &PgPool, branch_id: i64) -> Result<i64, A
     Ok(count)
 }
 
+/// One open bill (DV-6): a live session with at least one
+/// live order, for the closing page's list.
+#[derive(Debug, Clone, FromRow)]
+pub struct OpenBillRow {
+    /// The table session.
+    pub session_id: i64,
+    /// The table's label.
+    pub table_label: String,
+    /// When the session opened.
+    pub opened_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The branch's open bills right now, oldest first (DV-6).
+pub async fn list_open_bills(pool: &PgPool, branch_id: i64) -> Result<Vec<OpenBillRow>, AppError> {
+    let rows = sqlx::query_as::<_, OpenBillRow>(
+        "SELECT ts.id AS session_id, dt.label AS table_label, ts.opened_at \
+         FROM table_sessions ts JOIN dining_tables dt ON dt.id = ts.table_id \
+         WHERE ts.branch_id = $1 AND ts.status IN ('open', 'bill_requested') \
+           AND EXISTS (SELECT 1 FROM orders o WHERE o.table_session_id = ts.id \
+                       AND o.status NOT IN ('cancelled', 'voided')) \
+         ORDER BY ts.opened_at, ts.id",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 /// Held register drafts still open right now (the other
 /// closing warning count).
 pub async fn count_open_drafts(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {

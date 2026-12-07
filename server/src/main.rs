@@ -83,6 +83,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // The day rollover (DV-6): empty sessions, stale calls,
+    // carts and held drafts from before each branch's day
+    // start, at boot and every five minutes.
+    let rollover_task = supervise("day rollover", shutdown_rx.clone(), {
+        let pool = pool.clone();
+        let rx = shutdown_rx.clone();
+        move || {
+            Some(tokio::spawn(app::services::day_rollover::run_worker(
+                pool.clone(),
+                rx.clone(),
+            )))
+        }
+    });
+
     let app = routes::create_router(pool, staff_session_layer, customer_session_layer);
     let addr: SocketAddr = format!("{}:{}", CONFIG.bind_host, CONFIG.port).parse()?;
 
@@ -101,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     drain_background("log retention", Some(retention_task)).await;
     drain_background("expired session cleanup", Some(session_task)).await;
     drain_background("print worker", Some(print_task)).await;
+    drain_background("day rollover", Some(rollover_task)).await;
     Ok(())
 }
 

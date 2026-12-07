@@ -172,12 +172,41 @@ curl -s -b $JM $BASE/admin/register/cash -o /tmp/t1_br_cash_main.html
 ! grep -q "BR-ANNEX-IN-$RUN" /tmp/t1_br_cash_main.html \
   && ok "BR-08 main cash page hides the annex movement" || ng "BR-08 main cash page hides the annex movement"
 switch_branch $JM $BID
+
+echo "== SA-6-01/02: an open bill needs the confirmation at Z-close (DV-6)"
+# A second guest at the annex table orders and has not paid:
+# an open bill. The unpaid order moves no cash, so the
+# expected drawer below is unchanged.
+JC6=/tmp/t1_br_jar6.txt; rm -f $JC6
+curl -s -c $JC6 -o /dev/null $BASE/t/$ATOKEN
+cpost $JC6 "/item/$AITEM/add" "/item/$AITEM" --data-urlencode "quantity=1" >/dev/null
+cpost $JC6 /order /cart >/dev/null
+OSID=$(db1 "SELECT id FROM table_sessions WHERE table_id = $ATABLE AND status IN ('open', 'bill_requested') ORDER BY id DESC LIMIT 1")
+NLIVE=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = ${OSID:-0} AND status NOT IN ('cancelled', 'voided')")
 # Expected drawer: float 5000 + cash sales 800 + cash-in 1000.
+# Posted by hand to read the refusal's redirect (the notice
+# rides on the redirect's query string).
+curl -s -b $JM $BASE/admin/register/closing -o /tmp/t1_br_closing_pre.html
+LOC=$(curl -s -b $JM -c $JM -o /dev/null -w '%{redirect_url}' -X POST $BASE/admin/register/closing/close \
+  --data-urlencode "business_date=$TODAY" --data-urlencode "counted_total=6800" \
+  --data-urlencode "note=BR close $RUN" --data-urlencode "$CTF=$(csrf /tmp/t1_br_closing_pre.html)")
+NCLOSE=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $BID AND business_date = '$TODAY' AND kind = 'close'")
+curl -s -b $JM "${LOC:-$BASE/admin/register/closing}" | tr -d '\n' > /tmp/t1_br_closing_open.html
+if [ -n "$OSID" ] && [ "$NLIVE" -ge 1 ] && [ "$NCLOSE" = "0" ] \
+   && grep -q "The day was not closed" /tmp/t1_br_closing_open.html \
+   && grep -qE "data-open-bill=\"$OSID\"> *<td[^>]*><a href=\"/admin/billing/$OSID\">BR-ANNEX-T1-$RUN</a></td> *<td[^>]*>[^<]*</td> *<td class=\"num\"[^>]*>￥800</td> *<td class=\"num\"[^>]*>￥800</td>" /tmp/t1_br_closing_open.html \
+   && grep -q 'name="open_bills_checked"' /tmp/t1_br_closing_open.html; then
+  ok "SA-6-01 Z-close refused while a bill is open and unconfirmed; the page lists the table with its balance and offers the box"
+else ng "SA-6-01 unconfirmed close (session $OSID live orders $NLIVE closes $NCLOSE)"; fi
 spost $JM "/admin/register/closing/close" "/admin/register/closing" \
   --data-urlencode "business_date=$TODAY" --data-urlencode "counted_total=6800" \
-  --data-urlencode "note=BR close $RUN" >/dev/null
+  --data-urlencode "note=BR close $RUN" --data-urlencode "open_bills_checked=1" >/dev/null
 [ "$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $BID AND business_date = '$TODAY' AND kind = 'close'")" = "1" ] \
   && ok "BR-08 annex Z-close recorded for the annex" || ng "BR-08 annex Z-close recorded for the annex"
+OPENREC=$(db1 "SELECT open_sessions FROM register_closings WHERE branch_id = $BID AND business_date = '$TODAY' AND kind = 'close'")
+[ "${OPENREC:-0}" -ge 1 ] && [ "$(db1 "SELECT status FROM table_sessions WHERE id = ${OSID:-0}")" != "closed" ] \
+  && ok "SA-6-02 with the box ticked the close succeeds; open_sessions $OPENREC recorded; the bill stays open" \
+  || ng "SA-6-02 confirmed close (open_sessions $OPENREC)"
 [ "$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY' AND kind = 'close'")" = "0" ] \
   && ok "BR-08 main's date stays open" || ng "BR-08 main's date stays open"
 

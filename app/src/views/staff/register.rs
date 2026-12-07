@@ -205,10 +205,16 @@ pub struct RegisterClosingTemplate {
     pub orders_text: String,
     /// Per-rate rows: (rate label, base text, tax text).
     pub tax_rows: Vec<(String, String, String)>,
-    /// Table sessions still open right now.
-    pub open_sessions: i64,
+    /// Live sessions without a live order (DV-6).
+    pub open_empty_sessions: i64,
+    /// That count in words.
+    pub open_empty_text: String,
+    /// The open bills (DV-6): live sessions with orders.
+    pub open_bills: Vec<OpenBillRowView>,
     /// Held register drafts still open right now.
     pub open_drafts: i64,
+    /// That count in words.
+    pub open_drafts_text: String,
     /// The denomination count inputs.
     pub denominations: Vec<DenominationRow>,
     /// The viewed date's checks and close, oldest first.
@@ -298,4 +304,18 @@ impl ClosingHistoryTemplate {
             closings: t.closings.clone(),
         }
     }
+}
+
+/// One open bill row on the closing page (DV-6).
+pub struct OpenBillRowView {
+    /// The table session (links to its bill).
+    pub session_id: i64,
+    /// The table's label.
+    pub table_label: String,
+    /// When the session opened, JST.
+    pub opened_text: String,
+    /// The bill total.
+    pub total_text: String,
+    /// What is still owed.
+    pub remaining_text: String,
 }

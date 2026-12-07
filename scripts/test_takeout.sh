@@ -370,5 +370,34 @@ if [ -n "$OPN" ] && [ "$SVC1" = "ok" ] && [ "$SVC2" = "ok" ] && [ "$(db1 "SELECT
   ok "SA-19-04 the paid order shows Paid with no payment fields; Picked up records no second payment"
 else ng "SA-19-04 paid hand-over (order $OPN, no fields $SVC1, paid label $SVC2, status $(db1 "SELECT status FROM orders WHERE id = ${OPN:-0}"), payments $(db1 "SELECT count(*) FROM payments WHERE order_id = ${OPN:-0}"))"; fi
 
+echo "== SA-6-08 / SA-6-06: stale takeout carts go at rollover; a second pass changes nothing (DV-6)"
+JO=/tmp/t1_to_roll_old.txt; JN=/tmp/t1_to_roll_new.txt; rm -f $JO $JN
+# A fresh item: earlier sections attach a required option to K2.
+KR=$(create_item $JA "$CAT" "T1 Rollover $RUN" "T1 Rollover EN $RUN" 200 8 kitchen)
+newest_key() { db1 "SELECT cart_key FROM cart_lines WHERE cart_key IS NOT NULL ORDER BY id DESC LIMIT 1"; }
+curl -s -c $JO -o /dev/null $BASE/takeout
+cpost $JO "/takeout/item/$KR/add" "/takeout/item/$KR" --data-urlencode "quantity=1" >/dev/null
+KOLD=$(newest_key)
+curl -s -c $JN -o /dev/null $BASE/takeout
+cpost $JN "/takeout/item/$KR/add" "/takeout/item/$KR" --data-urlencode "quantity=1" >/dev/null
+KNEW=$(newest_key)
+# The cart_lines trigger stamps updated_at on every update:
+# it is suspended for this one statement so the line can be
+# made two days old.
+db "SET session_replication_role = replica; UPDATE cart_lines SET updated_at = now() - interval '2 days' WHERE cart_key = '$KOLD'; UPDATE takeout_carts SET created_at = now() - interval '2 days' WHERE cart_key = '$KOLD'" >/dev/null
+"$ROOT/scripts/day_rollover.sh" >/tmp/t1_to_rollover1.txt 2>&1
+OLDL=$(db1 "SELECT count(*) FROM cart_lines WHERE cart_key = '$KOLD'"); OLDC=$(db1 "SELECT count(*) FROM takeout_carts WHERE cart_key = '$KOLD'")
+NEWL=$(db1 "SELECT count(*) FROM cart_lines WHERE cart_key = '$KNEW'"); NEWC=$(db1 "SELECT count(*) FROM takeout_carts WHERE cart_key = '$KNEW'")
+if [ -n "$KOLD" ] && [ "$KOLD" != "$KNEW" ] && [ "$OLDL/$OLDC" = "0/0" ] && [ "$NEWL/$NEWC" = "1/1" ]; then
+  ok "SA-6-08 a takeout cart last touched two days ago is purged with its branch record; today's cart is kept"
+else ng "SA-6-08 cart purge (old lines/record $OLDL/$OLDC, new $NEWL/$NEWC)"; fi
+NAUD0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action IN ('day.rollover', 'call.expire')")
+"$ROOT/scripts/day_rollover.sh" >/tmp/t1_to_rollover2.txt 2>&1
+NAUD1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action IN ('day.rollover', 'call.expire')")
+grep -q "sessions closed 0, session cart lines 0, calls expired 0, takeout cart lines 0, takeout carts 0, held drafts 0" /tmp/t1_to_rollover2.txt \
+   && [ "$NAUD1" = "$NAUD0" ] \
+  && ok "SA-6-06 a second pass right after changes nothing and writes no audit row" \
+  || ng "SA-6-06 second pass ($(tail -1 /tmp/t1_to_rollover2.txt); audit $NAUD0 -> $NAUD1)"
+
 result
 [ "$FAIL" = "0" ]

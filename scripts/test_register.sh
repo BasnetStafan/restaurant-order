@@ -549,13 +549,15 @@ if [ "$PRECLOSED" = "0" ]; then
       ok "RG-03 expected cash = float + cash sales + in - out - cash refunds (delta exactly 11100)"
     else ng "RG-03 closing formula (E1=$E1 E2=$E2 want $((E1 + 11100)))"; fi
     spost $JM "/admin/register/closing/close" "/admin/register/closing" \
-      --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" >/dev/null
+      --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" \
+  --data-urlencode "open_bills_checked=1" >/dev/null
     CLOSEROW=$(db1 "SELECT counted_yen || '/' || difference_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
     [ "$CLOSEROW" = "$E2/0" ] \
       && ok "RG-03 the Z-close records the counted total with a zero difference" \
       || ng "RG-03 Z-close row ($CLOSEROW vs $E2/0)"
     spost $JM "/admin/register/closing/close" "/admin/register/closing" \
-      --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" >/dev/null
+      --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" \
+  --data-urlencode "open_bills_checked=1" >/dev/null
     spost $JM "/admin/register/cash/in" "/admin/register/cash" \
       --data-urlencode "amount_yen=111" --data-urlencode "reason=RG after close $RUN" >/dev/null
     NCLOSE=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1")

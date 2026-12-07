@@ -26,7 +26,8 @@ use crate::repositories::register_repository;
 use crate::services::register_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::register::{
-    CashMovementRow, ClosingRow, DenominationRow, RegisterCashTemplate, RegisterClosingTemplate,
+    CashMovementRow, ClosingRow, DenominationRow, OpenBillRowView, RegisterCashTemplate,
+    RegisterClosingTemplate,
 };
 
 /// The register gate: the signed-in staff member must
@@ -427,6 +428,8 @@ pub struct ClosingForm {
     pub note: String,
     /// Carry-forward checkbox (close only).
     pub carry_forward: Option<String>,
+    /// "I have checked the open bills" (DV-6; close only).
+    pub open_bills_checked: Option<String>,
 }
 
 impl ClosingForm {
@@ -527,6 +530,11 @@ pub async fn closing_page(
     }
 }
 
+/// A catalogue line with its `{}` filled by a count.
+fn text_count(template: &str, count: i64) -> String {
+    template.replacen("{}", &count.to_string(), 1)
+}
+
 /// Builds the closing page for one business date (the
 /// gate and the date resolution stay with the callers).
 #[allow(clippy::result_large_err)]
@@ -574,10 +582,17 @@ async fn build_closing(
     let open_sessions = register_repository::count_open_sessions(pool, branch_id)
         .await
         .unwrap_or(0);
+    let open_bills = match register_service::open_bills(pool, branch_id).await {
+        Ok(bills) => bills,
+        Err(e) => return Err(super::server_error("open bills load failed", &e)),
+    };
     let open_drafts = register_repository::count_open_drafts(pool, branch_id)
         .await
         .unwrap_or(0);
     let text = crate::session::staff_text(session).await;
+    let open_empty_sessions = open_sessions - open_bills.len() as i64;
+    let open_empty_text = text_count(text.closing_open_empty_sessions, open_empty_sessions);
+    let open_drafts_text = text_count(text.closing_open_drafts, open_drafts);
     let voids = crate::views::staff::reports::voids_line(
         &text,
         summary.voids_yen,
@@ -633,7 +648,21 @@ async fn build_closing(
                 )
             })
             .collect(),
-        open_sessions,
+        // Live sessions without a live order: the rest of
+        // the live count, listed apart from the bills.
+        open_empty_sessions,
+        open_empty_text,
+        open_drafts_text,
+        open_bills: open_bills
+            .iter()
+            .map(|bill| OpenBillRowView {
+                session_id: bill.session_id,
+                table_label: bill.table_label.clone(),
+                opened_text: crate::models::jst::jst_datetime_label(bill.opened_at),
+                total_text: display_price(bill.total_yen),
+                remaining_text: display_price(bill.remaining_yen),
+            })
+            .collect(),
         open_drafts,
         denominations: register_service::DENOMINATIONS
             .iter()
@@ -876,10 +905,15 @@ pub async fn closing_close(
         denominations,
         form.note(),
         form.carry_forward.is_some(),
+        form.open_bills_checked.is_some(),
     )
     .await
     {
-        Ok(closing) => back_to(
+        Ok(register_service::CloseOutcome::NeedsConfirmation) => {
+            let text = crate::session::staff_text(&session).await;
+            back_to(page, text.closing_open_bills_unconfirmed)
+        }
+        Ok(register_service::CloseOutcome::Closed(closing)) => back_to(
             page,
             &format!(
                 "Day closed: expected {}, counted {}, difference {}.",

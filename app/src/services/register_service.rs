@@ -615,9 +615,53 @@ pub async fn record_check(
     .await
 }
 
+/// One open bill on the closing page (DV-6).
+#[derive(Debug, Clone)]
+pub struct OpenBill {
+    /// The table session.
+    pub session_id: i64,
+    /// The table's label.
+    pub table_label: String,
+    /// When the session opened.
+    pub opened_at: chrono::DateTime<chrono::Utc>,
+    /// The bill total (post-discount).
+    pub total_yen: i64,
+    /// What is still owed.
+    pub remaining_yen: i64,
+}
+
+/// The branch's open bills with their totals and balances
+/// (DV-6): live sessions that hold at least one live order.
+pub async fn open_bills(pool: &PgPool, branch_id: i64) -> Result<Vec<OpenBill>, AppError> {
+    let mut bills = Vec::new();
+    for row in register_repository::list_open_bills(pool, branch_id).await? {
+        let bill = crate::services::billing_service::compute_bill(pool, row.session_id).await?;
+        bills.push(OpenBill {
+            session_id: row.session_id,
+            table_label: row.table_label,
+            opened_at: row.opened_at,
+            total_yen: bill.total,
+            remaining_yen: bill.remaining,
+        });
+    }
+    Ok(bills)
+}
+
+/// What a Z-close request came to (DV-6).
+#[derive(Debug)]
+pub enum CloseOutcome {
+    /// The day is closed.
+    Closed(Box<register_repository::RegisterClosing>),
+    /// Refused: open bills exist and the confirmation box
+    /// was not ticked. Nothing was stored.
+    NeedsConfirmation,
+}
+
 /// The Z-close （精算）: stores the day's single 'close'
-/// row. Closing is ALLOWED with open sessions — the count
-/// is recorded on the row as a warning (section 5.5). With
+/// row. Closing is allowed with open sessions, but while
+/// any open bill exists the staff member must tick "I have
+/// checked the open bills" (DV-6); the live session count
+/// is recorded on the row (section 5.5). With
 /// `carry_forward`, the counted amount becomes the next
 /// business date's float: the one future-dated movement
 /// the movement-date guard permits, created only here.
@@ -631,7 +675,8 @@ pub async fn record_close(
     denominations: Option<serde_json::Value>,
     note: Option<String>,
     carry_forward: bool,
-) -> Result<register_repository::RegisterClosing, AppError> {
+    open_bills_confirmed: bool,
+) -> Result<CloseOutcome, AppError> {
     let (current, _) = current_business_date(pool, branch_id).await?;
     if date != current {
         return Err(AppError::Conflict(
@@ -642,6 +687,13 @@ pub async fn record_close(
         return Err(AppError::Conflict(format!(
             "Business day {date} is already closed — a day can be closed only once."
         )));
+    }
+    if !open_bills_confirmed
+        && !register_repository::list_open_bills(pool, branch_id)
+            .await?
+            .is_empty()
+    {
+        return Ok(CloseOutcome::NeedsConfirmation);
     }
     let closing = record_closing(
         pool,
@@ -667,7 +719,7 @@ pub async fn record_close(
         )
         .await?;
     }
-    Ok(closing)
+    Ok(CloseOutcome::Closed(Box::new(closing)))
 }
 
 /// Queues the printed report （精算レシート） for one stored

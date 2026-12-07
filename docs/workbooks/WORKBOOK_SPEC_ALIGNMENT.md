@@ -653,6 +653,96 @@ annex).
 | SA-6-05 | dashboard | Yesterday's staff call no longer shows after rollover; audit row `call.expire` |
 | SA-6-06 | (gate) | Running the rollover twice changes nothing the second time |
 
+### 9.1 Detailed design (詳細設計): DV-6
+
+**Day start.** Each branch's current business date starts at its
+cutoff (`shop_profile.business_day_start`, midnight when absent):
+`(business date + cutoff) AT TIME ZONE 'Asia/Tokyo'`. The business
+date is the one `business_date_sql` already computes, so the rollover
+and the reports cannot disagree about which day a row belongs to.
+
+**The rollover pass** is `services::day_rollover::run_pass`. It runs
+in one transaction, over every branch, in this order:
+
+1. **Empty sessions.** A session is closed (`status = 'closed'`,
+   `closed_at = now()`) only when all of these hold:
+   - it is live (`open` or `bill_requested`);
+   - it was opened before its branch's day start;
+   - it has no live order (cancelled and voided orders do not count);
+   - it has no payment row;
+   - it shows no activity since the day start: no cart line touched
+     and no staff call made since then. A guest still at the table
+     after the cutoff keeps the session.
+
+   The closed session's unsent cart lines are deleted.
+2. **Staff calls.** Every unresolved call made before its branch's day
+   start is resolved with `resolved_at = now()`. `staff_calls` has no
+   resolver column, so nothing records a person. Each call gets an
+   audit row `call.expire` (staff NULL, target `staff_call`).
+3. **Takeout carts.** A cart key is purged when its newest line was
+   last touched before the day start of the cart's branch. That branch
+   comes from `takeout_carts`, or is the default branch for an older
+   key. The whole cart goes together, never half of it.
+   `takeout_carts` rows with no lines that were created before the day
+   start are deleted.
+4. **Held drafts.** A draft is removed, with its lines (cascade), when
+   neither the draft nor any of its lines was touched since its
+   branch's day start. A held receipt is never money: payment happens
+   only at placement.
+5. One audit row `day.rollover` (staff NULL) with the counts, written
+   only when anything changed.
+
+Every step selects only rows that are still stale, so a second pass
+finds nothing and writes nothing (SA-6-06).
+
+**Schedule.** The server supervises a `day rollover` task: one pass at
+boot, then every 5 minutes, in the slot the removed prepay sweeper
+left. A failed pass is logged and retried at the next tick.
+
+**The command.** `scripts/day_rollover.sh` runs one pass now and
+prints the counts. With `--dry-run` it rolls the transaction back.
+The suites use it instead of waiting for the timer. Before the task
+first runs on the dev DB, a dry run records what it would do (§12).
+
+**Z-close confirmation** (SA-6-01, SA-6-02):
+- An **open bill** is a live session with at least one live order.
+- The closing page lists the branch's open bills: table, opened at,
+  total and balance (`compute_bill`). Below the list is a
+  checkbox, "I have checked the open bills" (`open_bills_checked`),
+  shown only while open bills exist.
+- `record_close` refuses while open bills exist and the box is
+  unticked. Nothing is stored, and the page shows the refusal with
+  the list.
+- With the box ticked, the close goes through as before, and
+  `open_sessions` on the row records the live sessions.
+- The X-check is never blocked. The box is not `required` in the HTML,
+  because it shares a form with the check button; the server enforces
+  it.
+- New closing-page text (the intro sentence, the list, the box and
+  the refusal) comes from the staff text catalogue, EN and JA.
+- The page's other English strings predate this phase (DV-16) and are
+  left as they are.
+
+**Not changed:** sessions with orders are never closed automatically
+(WQ-5). Money, the reports and the drawer are untouched.
+
+**Suites:**
+- SA-6-01 and SA-6-02 run in `test_branches.sh`, on the annex at its
+  BR-08 Z-close (a fixture branch, so the close is repeatable), rather
+  than on branch 1.
+- RG-03 (register) ticks the box, since branch 1 always has open
+  bills.
+- SA-6-03, SA-6-04 and SA-6-07 run in `test_dine_in.sh`.
+- SA-6-05 runs in `test_dashboard.sh`.
+- SA-6-06 and SA-6-08 run in `test_takeout.sh`.
+
+Rows are made stale by moving their timestamps back two days.
+
+| ID | Suite | Expected |
+|---|---|---|
+| SA-6-07 | dine_in | An empty session opened yesterday but with a cart line touched today stays open |
+| SA-6-08 | takeout | A takeout cart last touched yesterday is purged with its `takeout_carts` row; one touched today is kept |
+
 ---
 
 ## 10. Phase 7 — Low-priority fixes
@@ -737,7 +827,7 @@ Filled in as each phase completes.
 | 3 — DV-1 | 2026-12-06 | Phase 2 commit 40810ea. Backup `restaurant_order-20261206-095217.sql`, proven by a scratch restore | All SA-1 checks pass except the second half of SA-1-09 (DV-22, pre-existing, owner decision). Z-closed dates 2026-12-02…05: closing pages byte-identical before and after, Day report figures identical (SA-1-10, WQ-3). History script: 0 takeout orders, 0 sessions to write; 4 sessions skipped as Z-closed (#4421, #4424, #5784, #6526) | see §12.1 | — (awaiting review; brief: do not commit) | Migration 46. `orders.total_yen` untouched (DQ-3-1): dine-in gross, takeout the amount due, as before |
 | 4 — DV-3, DV-19, DV-20 | 2026-12-06 | Same tree as Phase 3 | All SA-3, SA-19 and SA-20 checks pass. SA-18-07 (= SA-20-01) now passes. Browser proof: §12.1 | see §12.1 | — (awaiting review) | DQ-4-1 as recommended: a drawer job per cash part, none for a card part |
 | 5 — DV-4, DV-5 | 2026-12-07 | Commit 5d9ccf9. Backup `restaurant_order-20261207-135244.sql`, proven by a scratch restore | All SA-4 and SA-5 checks pass. Browser: 36 checks, 36 shots, 390/768/1440 × EN/JA, no horizontal scroll | see §12.3 | — (awaiting review) | Migrations 49, 50. Account 1 set to Super Admin (owner decision) |
-| 6 — DV-6 | | | | | | |
+| 6 — DV-6 | 2026-12-07 | Phase 5 commit 0c3a50d. Backup `restaurant_order-20261207-143700.sql`, proven | All SA-6 checks pass. Browser: 8 checks, 390/768/1440 × EN/JA, no horizontal scroll | see §12.4 | — (awaiting review) | No migration. First pass on the dev DB matched its dry run |
 | 7 — Low priority | | | | | | |
 
 ### 12.1 Phases 3 and 4, with Part B — results (2026-12-06)
@@ -969,4 +1059,82 @@ Fixtures were created through the real forms and then deactivated.
   The customer footer still comes from the default branch's profile.
 - A phone stays on the branch of the code it last opened, until it opens
   another code.
+
+### 12.4 Phase 6 — DV-6 results (2026-12-07)
+
+No migration was needed. The backup `restaurant_order-20261207-143700.sql`
+was taken and proven before the first real pass, because the rollover
+deletes rows.
+
+**First pass on the dev DB.** A dry run (`scripts/day_rollover.sh
+--dry-run`) came first. The real pass at boot (14:37) then did exactly
+what the dry run predicted:
+- closed 4 empty sessions on branch 1 (Table-12 to Table-15, left open
+  since 12-03 and 12-05);
+- expired 2 staff calls;
+- purged 19 takeout cart lines;
+- removed 38 held drafts on branch 1, most of them suite leftovers.
+
+A second pass straight afterwards changed nothing.
+
+**Checks:**
+
+| Check | Suite |
+|---|---|
+| SA-6-01, SA-6-02 | branches |
+| SA-6-03, SA-6-04, SA-6-07 | dine_in |
+| SA-6-05 | dashboard |
+| SA-6-06, SA-6-08 | takeout |
+
+All pass. RG-03 and RC-06 now tick the confirmation box.
+
+**Suite counts** (each run on its own):
+
+| Suite | Result |
+|---|---|
+| branches | 50 |
+| dine_in | 68 |
+| dashboard | 56 |
+| takeout | 39 |
+| register | 31 |
+| reconcile | 24 |
+| billing | 48 |
+| kitchen | 23 |
+| counter_entry | 25 |
+| tamper | 105 |
+| rbac | 147 |
+| staff | 34 |
+| stock | 29 |
+| menu | 40 |
+| reskin | 45 |
+| printing | 23 |
+| locking | 14 |
+| options | 19 |
+| cms | 21 |
+| tax | 7 |
+| printer_settings | 11 (sim 38) |
+| i18n | 11 |
+
+All suites end with 0 failures. The gate is green except `cargo audit`,
+which reports the two advisories that predate this phase.
+
+**Browser proof**, at 390, 768 and 1440, in EN and JA:
+- The closing page lists the 34 open bills on branch 1, with the box.
+- At 390 the table stacks, so its cells now carry `data-label`. Without
+  them the two amounts had no labels; this was found and fixed during
+  the proof.
+- An unticked close shows the catalogue refusal, and nothing is
+  stored.
+
+**Notes:**
+- The test SQL that makes a cart line old suspends the `cart_lines`
+  updated-at trigger for one statement
+  (`session_replication_role = replica`).
+- The dashboard suite seeds an empty session opened 4 hours earlier. If
+  that suite runs before 04:00 JST, the 5-minute task may close it.
+- Branch 1 shows 34 open bills, almost all left by earlier suite runs.
+  The owner may want them settled or voided before the closing page is
+  shown to anyone.
+- The rest of the closing page's text (labels, buttons, the history
+  table) is still hard-coded English (DV-16).
 

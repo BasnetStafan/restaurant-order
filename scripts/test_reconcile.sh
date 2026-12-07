@@ -298,7 +298,8 @@ crow() { # closing summary row label (fixed string) -> digits
 
 echo "== RC-06 / RC-07: the Z-close certifies the day; nothing moves after it"
 spost $JM "/admin/register/closing/close" "/admin/register/closing" \
-  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=23700" >/dev/null
+  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=23700" \
+  --data-urlencode "open_bills_checked=1" >/dev/null
 Z=$(closing_row close)
 report
 ZSUM="$(closing_val $Z gross_sales_yen)/$(closing_val $Z refunds_yen)/$(closing_val $Z cash_sales_yen)/$(closing_val $Z card_sales_yen)/$(closing_val $Z cash_refunds_yen)/$(closing_val $Z expected_yen)/$(closing_val $Z difference_yen)"

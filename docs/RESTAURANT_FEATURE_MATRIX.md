@@ -63,7 +63,7 @@
 | Cancel of served/ready restricted to comps | 🟡 Gap | §6.2 | DV-3; built 2026-12-06, awaiting review |
 | One status vocabulary | 🟡 Gap | §6.2 | DV-7 |
 | Payment-alerts panel | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
-| Staff calls expire at day end | 🔵 Planned | §4.3 | DV-6 |
+| Staff calls expire at day end | 🟡 Gap | §4.3 | DV-6; built 2026-12-07 (day rollover), awaiting review |
 
 ## 3. Register and billing
 
@@ -86,7 +86,7 @@
 | Receipt with tax per rate and ※ marks | ✅ Built | §8.6 | |
 | Cash ledger: float, in, out, drawer | ✅ Built | §7.8 | |
 | X-check / Z-close, business-day cutoff | ✅ Built | §4.3 | |
-| Z-close confirms open sessions | 🔵 Planned | §4.3 | DV-6 |
+| Z-close confirms open sessions | 🟡 Gap | §4.3 | DV-6; built 2026-12-07, awaiting review |
 
 ## 4. Money and reporting
 

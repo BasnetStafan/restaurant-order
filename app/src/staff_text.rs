@@ -786,6 +786,28 @@ pub struct StaffText {
     pub branch_code_invalid: &'static str,
     /// Branch form: another branch uses the code.
     pub branch_code_taken: &'static str,
+    /// Closing page: the intro sentence (DV-6).
+    pub closing_intro: &'static str,
+    /// Closing page: the open-work section heading.
+    pub closing_open_heading: &'static str,
+    /// Closing page: what the open bills list means.
+    pub closing_open_bills_note: &'static str,
+    /// Closing page: open bills column.
+    pub closing_open_col_table: &'static str,
+    /// Closing page: open bills column.
+    pub closing_open_col_opened: &'static str,
+    /// Closing page: open bills column.
+    pub closing_open_col_total: &'static str,
+    /// Closing page: open bills column.
+    pub closing_open_col_balance: &'static str,
+    /// Closing page: {} live sessions without orders.
+    pub closing_open_empty_sessions: &'static str,
+    /// Closing page: {} held receipts.
+    pub closing_open_drafts: &'static str,
+    /// Closing form: the confirmation box (DV-6).
+    pub closing_open_bills_check: &'static str,
+    /// Closing: refusal while open bills are unconfirmed (DV-6).
+    pub closing_open_bills_unconfirmed: &'static str,
     /// Reports / closing: the voids line (DV-22).
     pub report_voids_label: &'static str,
     /// Reports: the count of void refunds recorded.
@@ -1558,6 +1580,32 @@ pub fn texts(locale: Locale) -> StaffText {
             "Another branch already uses this code.",
             "このコードはほかの店舗で使われています。",
         ),
+        closing_intro: p(
+            "A check (点検, X) records a count and changes nothing — run it any number of times. A close (精算, Z) certifies the day: afterwards no cash movements or refunds can be recorded for it. Tables with orders are never closed automatically; while any bill is still open, closing the day needs the confirmation below.",
+            "点検（X）は現金を数えて記録するだけで、何も変わりません。何度でも行えます。精算（Z）はその日を確定します。確定後は、その日の入出金や返金を記録できません。注文のあるテーブルが自動で閉じられることはありません。未会計の伝票がある間は、下の確認にチェックを入れないと精算できません。",
+        ),
+        closing_open_heading: p("Still open", "未完了"),
+        closing_open_bills_note: p(
+            "These tables have orders and are still open. Settle them on the billing screen, or tick the confirmation to close the day with them open — a table that pays tomorrow is tomorrow's sales.",
+            "以下のテーブルには注文があり、まだ会計が終わっていません。会計画面で精算するか、確認にチェックを入れて未会計のまま精算してください。翌日に支払われた分は翌日の売上になります。",
+        ),
+        closing_open_col_table: p("Table", "テーブル"),
+        closing_open_col_opened: p("Opened", "開始"),
+        closing_open_col_total: p("Total", "合計"),
+        closing_open_col_balance: p("Balance", "未払額"),
+        closing_open_empty_sessions: p(
+            "{} table session(s) open without orders",
+            "注文のないテーブル {} 件",
+        ),
+        closing_open_drafts: p("{} held receipt(s) still open", "保留中の伝票 {} 件"),
+        closing_open_bills_check: p(
+            "I have checked the open bills",
+            "未会計の伝票を確認しました",
+        ),
+        closing_open_bills_unconfirmed: p(
+            "The day was not closed: bills are still open. Tick “I have checked the open bills” to close it anyway.",
+            "精算していません。未会計の伝票があります。このまま精算する場合は「未会計の伝票を確認しました」にチェックを入れてください。",
+        ),
         report_voids_label: p("Voids", "取消"),
         report_voids_count_label: p("Voids recorded", "取消件数"),
         report_voids_note: p(
@@ -1828,6 +1876,17 @@ mod tests {
             ja.branch_code_required,
             ja.branch_code_invalid,
             ja.branch_code_taken,
+            ja.closing_intro,
+            ja.closing_open_heading,
+            ja.closing_open_bills_note,
+            ja.closing_open_col_table,
+            ja.closing_open_col_opened,
+            ja.closing_open_col_total,
+            ja.closing_open_col_balance,
+            ja.closing_open_empty_sessions,
+            ja.closing_open_drafts,
+            ja.closing_open_bills_check,
+            ja.closing_open_bills_unconfirmed,
             ja.report_voids_label,
             ja.report_voids_count_label,
             ja.report_voids_note,

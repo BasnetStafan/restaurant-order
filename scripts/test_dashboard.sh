@@ -218,6 +218,17 @@ for BR in $BID 1; do
 done
 switch_branch $JA $BID
 
+echo "== SA-6-05: a call from before the day start expires at rollover (DV-6)"
+CALL5=$(db1 "SELECT id FROM staff_calls WHERE table_session_id = $S2 AND resolved_at IS NULL ORDER BY id DESC LIMIT 1")
+db "UPDATE staff_calls SET created_at = now() - interval '2 days' WHERE id = ${CALL5:-0}" >/dev/null
+"$ROOT/scripts/day_rollover.sh" >/tmp/t_dash_rollover.txt 2>&1
+curl -s -b $JA $BASE/admin/dashboard -o /tmp/t_dash_sa65.html
+NEXP=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'call.expire' AND target_type = 'staff_call' AND target_id = ${CALL5:-0} AND staff_id IS NULL")
+if [ -n "$CALL5" ] && [ "$(db1 "SELECT resolved_at IS NOT NULL FROM staff_calls WHERE id = $CALL5")" = "t" ] \
+   && [ "$NEXP" = "1" ] && ! grep -qF "Open staff calls" /tmp/t_dash_sa65.html; then
+  ok "SA-6-05 yesterday's call is resolved by the rollover, gone from the dashboard, audited call.expire"
+else ng "SA-6-05 call expiry (call $CALL5 audit $NEXP)"; fi
+
 echo "== cleanup: deactivate the suite branch"
 switch_branch $JA 1
 spost $JA "/admin/branches/$BID/active" "/admin/branches/$BID/edit" --data-urlencode "active=0" >/dev/null
