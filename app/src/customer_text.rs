@@ -135,6 +135,9 @@ pub struct UiText {
     pub call_staff_waiting: &'static str,
     /// Takeout front title (header / page titles).
     pub takeout_title: &'static str,
+    /// Takeout menu: the line naming the branch a takeout
+    /// code chose (DV-5).
+    pub takeout_branch_prefix: &'static str,
     /// Order-status page heading / nav label.
     pub status_title: &'static str,
     /// Checkout section heading on the takeout cart page.
@@ -260,6 +263,7 @@ pub fn texts(en: bool) -> UiText {
             call_staff_sent: "Staff called - please wait a moment.",
             call_staff_waiting: "Staff has been called",
             takeout_title: "Takeout",
+            takeout_branch_prefix: "Ordering from:",
             status_title: "Order status",
             checkout_title: "Checkout",
             checkout_button: "Place order",
@@ -352,6 +356,7 @@ pub fn texts(en: bool) -> UiText {
             call_staff_sent: "スタッフを呼び出しました。少々お待ちください。",
             call_staff_waiting: "呼び出し中",
             takeout_title: "テイクアウト",
+            takeout_branch_prefix: "ご注文の店舗：",
             status_title: "注文状況",
             checkout_title: "ご注文手続き",
             checkout_button: "注文を確定する",
@@ -473,6 +478,9 @@ pub fn localize_message(message: &str, en: bool) -> String {
             "Too many lookup attempts. Please wait a while and try again."
         }
         CUSTOMER_ITEM_UNAVAILABLE_MESSAGE => "Sorry, this item is not available right now.",
+        CUSTOMER_BRANCH_UNAVAILABLE_MESSAGE => {
+            "Sorry, this branch is not taking takeout orders right now."
+        }
         CUSTOMER_PAGE_NOT_FOUND_MESSAGE => "That page could not be found.",
         CUSTOMER_REQUEST_UNREADABLE_MESSAGE => {
             "We couldn't read that request. Please check your entries and try again."

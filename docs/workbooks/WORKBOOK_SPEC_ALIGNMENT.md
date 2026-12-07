@@ -578,6 +578,60 @@ by the existing "payment has been made" guard.
 | SA-5-05 | branches | Inactive branch code → not-available page, no cart |
 | SA-5-06 | branches | "Table 1" can be created in branch 2 while branch 1 has "Table 1"; a duplicate inside one branch is still refused. Needs a migration: drop the global `dining_tables.label` unique constraint, add `UNIQUE (branch_id, label)` |
 
+### 8.3 Detailed design (詳細設計): DV-4 and DV-5
+
+**Owner decisions (2026-12-07):** the Phase 5 migration sets account
+id 1 (the install account, born Super Administrator, now stored as
+Custom) back to `super_admin`; no other account's role changes.
+
+**Migrations**
+
+| No. | Change |
+|---|---|
+| 49 `staff_branches` | `staff_branches (staff_id → staff, branch_id → branches, PRIMARY KEY (staff_id, branch_id))`, empty. `UPDATE staff SET role = 'super_admin' WHERE id = 1 AND role IS NULL` |
+| 50 `branch_public_code` | `branches.public_code TEXT`, backfilled `'b' \|\| id`, then `NOT NULL`, `UNIQUE`, `CHECK (public_code ~ '^[a-z0-9][a-z0-9-]{0,31}$')`. `dining_tables`: drop `dining_tables_label_key`, add `UNIQUE (branch_id, label)`. New `takeout_carts (cart_key TEXT PRIMARY KEY, branch_id → branches, created_at)` |
+
+**DV-4: reach**
+
+| Part | Design |
+|---|---|
+| Reach | One function, `branch_reach(staff, assigned)`. Owner and Super Administrator get `All`. Administrator gets `Listed(home + assigned)`. Everyone else, Custom included, gets `Listed(home)`. Assigned branches are read per request (like permissions), so an edit applies on the next page load |
+| Working branch | `session::working_branch` uses the stored selection only when it is inside the reach; otherwise it uses home. The existing "inactive falls back to default" rule is unchanged. This replaces the Branch Manager special case, which becomes Listed(home) |
+| Switcher | `branch_context` lists active branches inside the reach. It already hides itself with one entry |
+| Switch | Active branch inside the reach → stored. Active branch outside the reach → 403 page and audit row `branch.switch_refused` (detail = branch id). Unknown, inactive or garbage id → ignored as today |
+| Account form | "Additional branches" fieldset: one checkbox per active branch other than home (`extra_branch_<id>`), shown when the role select is Administrator (admin.js toggles it; without JS it always shows). The server stores assignments only for Administrator and clears them for any other role. Saved in the account transaction, replaced wholesale; the audit detail adds "branches updated" when the set changes |
+| Text | Fieldset label and hint in the EN/JA catalogue |
+
+**DV-5: takeout per branch**
+
+| Part | Design |
+|---|---|
+| Code | Branch form field "Takeout code", lowercase letters, digits and `-`, 1–32. Blank on create → `b<id>`. Duplicate or bad format → field error. The edit page shows the link `/takeout/b/<code>` |
+| Entry | `GET /takeout/b/{code}`: an active branch is stored as the phone session's takeout branch, then a redirect to `/takeout`. An unknown or inactive code gets a not-available page (404), and no session or cart change |
+| Resolution | The takeout branch is the session's stored branch when active, else the default branch (a stale inactive one is cleared). So `/takeout` in a fresh session is the default branch; a phone that came in by a code stays on that branch until it opens another code |
+| Cart | `takeout_carts` maps each phone cart key to its branch. When the session's takeout branch differs from its cart's branch, a new cart key is issued and the old cart's lines are deleted (another branch's items cannot be ordered). The ordering service reads a key's branch from the map (missing → default, as today) |
+| Scope | Menu, item page, add, cart, checkout (placement and pickup number come from the cart's branch), status lookup, phone history and reorder (an order from another branch → back to the menu) |
+| Menu | When the session came in by a code, the menu shows the branch name ("Ordering from …", EN/JA catalogue) |
+| Not changed | The customer footer and shop name still come from the default branch's profile |
+| Tables | `tables_admin` duplicate-label check becomes per branch |
+
+**Added checks**
+
+| ID | Suite | Expected |
+|---|---|---|
+| SA-4-07 | rbac | A refused switch writes audit row `branch.switch_refused` |
+| SA-4-08 | rbac | Account id 1 has role `super_admin` after the migration |
+| SA-5-07 | branches | Branch code: blank on create → `b<id>`; bad format and duplicate refused with a field error |
+| SA-5-08 | branches | Switching takeout branch by code empties the old cart; the new cart only takes the new branch's items |
+| SA-5-09 | branches | Reorder of a branch-2 order while on branch 1 does not add lines |
+
+**Suite updates (test-only):** `test_branches.sh` BR-08 manager becomes
+an Administrator with the annex assigned (Custom can no longer switch).
+`make_register_admin` takes an optional home branch; `test_reconcile.sh`
+uses it instead of switching its manager. `test_tamper.sh` TM-U13
+expects the refused switch to answer 403 (the create still lands in the
+annex).
+
 ---
 
 ## 9. Phase 6 — DV-6 Day end
@@ -682,7 +736,7 @@ Filled in as each phase completes.
 | 2 — DV-2 | 2026-12-06 | Phase 1 tree. Backup `restaurant_order-20261206-091321.sql`, proven | SA-2-01…08, 10, 11 pass; SA-2-09 cart half passes (receipt half → Phase 4); SA-2-12 → Phase 3. Browser: 48 shots, 390/768/1440 × EN/JA, no horizontal scroll | dine_in 61 (DI-26 fails: needs more than 20 tables, see note), takeout 35, register 25 (RG-03 skipped: date already closed today), menu 40, tamper 101, tax 7, billing 33 (SA-18-07 expected), counter_entry 25, printing 23, dashboard 53, kitchen 22, stock 29, reskin 45, rbac 136, i18n 11, branches 37, locking 14, options 19, printer_settings 11, cms 21 | — (awaiting review) | Expectations changed by DV-2, each hand-computed: RG-04, RG-05, RG-08, CE-10, P-30, TX-01…08. "As registered" renamed "Order default" (PD-10). DI-26 depends on data, not on this change |
 | 3 — DV-1 | 2026-12-06 | Phase 2 commit 40810ea. Backup `restaurant_order-20261206-095217.sql`, proven by a scratch restore | All SA-1 checks pass except the second half of SA-1-09 (DV-22, pre-existing, owner decision). Z-closed dates 2026-12-02…05: closing pages byte-identical before and after, Day report figures identical (SA-1-10, WQ-3). History script: 0 takeout orders, 0 sessions to write; 4 sessions skipped as Z-closed (#4421, #4424, #5784, #6526) | see §12.1 | — (awaiting review; brief: do not commit) | Migration 46. `orders.total_yen` untouched (DQ-3-1): dine-in gross, takeout the amount due, as before |
 | 4 — DV-3, DV-19, DV-20 | 2026-12-06 | Same tree as Phase 3 | All SA-3, SA-19 and SA-20 checks pass. SA-18-07 (= SA-20-01) now passes. Browser proof: §12.1 | see §12.1 | — (awaiting review) | DQ-4-1 as recommended: a drawer job per cash part, none for a card part |
-| 5 — DV-4, DV-5 | | | | | | |
+| 5 — DV-4, DV-5 | 2026-12-07 | Commit 5d9ccf9. Backup `restaurant_order-20261207-135244.sql`, proven by a scratch restore | All SA-4 and SA-5 checks pass. Browser: 36 checks, 36 shots, 390/768/1440 × EN/JA, no horizontal scroll | see §12.3 | — (awaiting review) | Migrations 49, 50. Account 1 set to Super Admin (owner decision) |
 | 6 — DV-6 | | | | | | |
 | 7 — Low priority | | | | | | |
 
@@ -810,3 +864,109 @@ capture file name; a clean rerun passed). check.sh: fmt, clippy, 124
 + 8 unit tests, doc pass; cargo audit shows only the two known
 advisories. Browser: Day report and register closing at 768, 390 and
 1440 in EN and JA, 18/18 checks, no horizontal scroll.
+
+### 12.3 Phase 5 — DV-4 and DV-5 results (2026-12-07)
+
+**Migrations** (applied after the proven backup
+`restaurant_order-20261207-135244.sql`):
+- 49 `staff_branches`: the extra branches given to an Administrator.
+  Account 1 is set to Super Admin when it has no role.
+- 50 `branches.public_code`: existing branches are backfilled with
+  `b<id>`. Table labels are now unique per branch rather than across
+  the shop. New table `takeout_carts` records which branch each
+  takeout cart belongs to.
+
+**Checks:** SA-4-01…08 pass in `test_rbac.sh`, and SA-5-01…09 pass in
+`test_branches.sh`. SA-5-05, the inactive branch code, runs after that
+suite's cleanup has deactivated its annex.
+
+**Suite counts** (each run on its own):
+
+| Suite | Result |
+|---|---|
+| rbac | 147 |
+| branches | 48 |
+| tamper | 105 |
+| reconcile | 24 |
+| staff | 34 |
+| takeout | 37 |
+| dine_in | 65 |
+| billing | 48 |
+| register | 35 |
+| kitchen | 23 |
+| stock | 29 |
+| dashboard | 55 |
+| menu | 40 |
+| reskin | 45 |
+| counter_entry | 25 |
+| printing | 23 |
+| locking | 14 |
+| options | 19 |
+| cms | 21 |
+| tax | 7 |
+| printer_settings | 11 (sim 38) |
+| i18n | 11 |
+
+All suites end with 0 failures. Two notes on those counts:
+- printing failed P-04 once, a reprint capture flake in the fake-printer
+  area. It passed 23/0 on a standalone rerun.
+- register counts depend on the date, because some checks run only once
+  per date.
+
+The gate is green except `cargo audit`, which reports two advisories
+that predate this phase.
+
+**Suite changes caused by this phase:**
+- RB-12, BR-09 and TM-U13: a Custom account switching branch now gets a
+  403 and is offered no switcher.
+- BR-08: the manager is now an Administrator with the annex assigned.
+- RB-22: the check compares the account's role before and after, instead
+  of expecting it to be Custom.
+- Reconcile: the fixture manager is created with the annex as its home
+  branch. `make_register_admin` takes an optional fourth argument for
+  this.
+
+**Faults found in the suites and fixed:**
+- `test_tax.sh`, `test_locking.sh` and `test_printer_settings.sh` edit
+  the install account through the real form. That edit saved the account
+  as Custom, and the restore put back only its permissions, so after the
+  suite the account was left Custom. Under DV-4 a Custom account loses
+  its branch reach. All three suites now save and restore the role too.
+  Account 1 was set back to `super_admin`.
+- TO-08B counted a still-open order with the same pickup number from an
+  earlier business date as a reissue. Pickup numbers restart each date,
+  so the check now counts the same date only.
+- PB-01 and RC-06 failed only because the install account had been left
+  in Japanese by a browser proof. The account was set back to English
+  and both checks pass.
+
+**Browser proof** (`~/tools/vp-venv`), at 390, 768 and 1440, in EN and JA:
+- The account form shows the Additional branches checklist for an
+  Administrator, with the annex ticked. It hides the checklist for a
+  Cashier.
+- The branch form shows the takeout code and its link.
+- An Administrator's switcher lists the 2 branches it can reach.
+- A Cashier is offered no switcher. A crafted switch shows the refusal
+  page.
+- `/takeout/b/<code>` opens the annex menu, with the line "Ordering
+  from:" and the annex's item.
+- An unknown code shows the not-available page.
+
+Fixtures were created through the real forms and then deactivated.
+`cleanup_fixtures.sh` was run afterwards. Branch 1 still has 43 items,
+9 categories and 18 tables, and the shop name is TIMuRu.
+
+**Open for the owner:**
+- On upgrade, every existing account without the Owner, Super Admin or
+  Administrator role is limited to its home branch.
+- 61 test annexes from earlier suite runs (named TM, K and ST Annex) are
+  still active. `cleanup_fixtures.sh` does not deactivate branches. With
+  so many active, the switcher and the Additional branches list become
+  long.
+- The account form's section and field labels (Account, Role, ...) are
+  hard-coded English. This predates Phase 5 and is tracked under DV-16.
+- Takeout validation messages outside the new keys stay as they were.
+  The customer footer still comes from the default branch's profile.
+- A phone stays on the branch of the code it last opened, until it opens
+  another code.
+

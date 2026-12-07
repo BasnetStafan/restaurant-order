@@ -17,7 +17,7 @@ use crate::error::AppError;
 use crate::models::branch::Branch;
 
 const COLUMNS: &str = "id, name, name_en, address, phone, is_active, display_order, \
-    created_at, updated_at";
+    public_code, created_at, updated_at";
 
 /// Every branch, active or not, in display order.
 pub async fn list_branches(pool: &PgPool) -> Result<Vec<Branch>, AppError> {
@@ -114,6 +114,8 @@ pub struct BranchValues<'a> {
     pub phone: &'a str,
     /// Sort key.
     pub display_order: i32,
+    /// Takeout code (DV-5); None on create means `b<id>`.
+    pub public_code: Option<&'a str>,
 }
 
 /// Inserts one branch (active by default); returns its ID.
@@ -164,9 +166,16 @@ pub async fn insert_branch(
     values: &BranchValues<'_>,
     updated_by: i64,
 ) -> Result<i64, AppError> {
+    // A blank code becomes b<id> (DV-5). The row is written
+    // with a unique placeholder first, because the ID is only
+    // known after the insert; if b<id> is already someone's
+    // custom code, a short random suffix keeps it unique.
+    let mut tx = pool.begin().await?;
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO branches (name, name_en, address, phone, display_order, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+        "INSERT INTO branches (name, name_en, address, phone, display_order, updated_by, \
+         public_code) \
+         VALUES ($1, $2, $3, $4, $5, $6, \
+                 COALESCE($7, 'new-' || substr(md5(random()::text), 1, 12))) RETURNING id",
     )
     .bind(values.name)
     .bind(values.name_en)
@@ -174,8 +183,22 @@ pub async fn insert_branch(
     .bind(values.phone)
     .bind(values.display_order)
     .bind(updated_by)
-    .fetch_one(pool)
+    .bind(values.public_code)
+    .fetch_one(&mut *tx)
     .await?;
+    if values.public_code.is_none() {
+        sqlx::query(
+            "UPDATE branches SET public_code = CASE \
+                 WHEN EXISTS (SELECT 1 FROM branches o WHERE o.public_code = 'b' || $1::text) \
+                 THEN 'b' || $1::text || '-' || substr(md5(random()::text), 1, 4) \
+                 ELSE 'b' || $1::text END \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(id)
 }
 
@@ -189,7 +212,8 @@ pub async fn update_branch(
 ) -> Result<u64, AppError> {
     let rows = sqlx::query(
         "UPDATE branches SET name = $2, name_en = $3, address = $4, phone = $5, \
-         display_order = $6, updated_by = $7, updated_at = now() WHERE id = $1",
+         display_order = $6, updated_by = $7, public_code = COALESCE($8, public_code), \
+         updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(values.name)
@@ -198,6 +222,7 @@ pub async fn update_branch(
     .bind(values.phone)
     .bind(values.display_order)
     .bind(updated_by)
+    .bind(values.public_code)
     .execute(pool)
     .await?
     .rows_affected();
@@ -222,4 +247,31 @@ pub async fn set_branch_active(
     .await?
     .rows_affected();
     Ok(rows)
+}
+
+/// Whether another branch already uses a takeout code (DV-5).
+pub async fn public_code_taken(
+    pool: &PgPool,
+    code: &str,
+    except_id: Option<i64>,
+) -> Result<bool, AppError> {
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM branches WHERE public_code = $1 AND id <> $2)",
+    )
+    .bind(code)
+    .bind(except_id.unwrap_or(-1))
+    .fetch_one(pool)
+    .await?;
+    Ok(taken)
+}
+
+/// The branch a takeout code names, active or not (DV-5).
+pub async fn find_by_public_code(pool: &PgPool, code: &str) -> Result<Option<Branch>, AppError> {
+    let branch = sqlx::query_as::<_, Branch>(&format!(
+        "SELECT {COLUMNS} FROM branches WHERE public_code = $1"
+    ))
+    .bind(code)
+    .fetch_optional(pool)
+    .await?;
+    Ok(branch)
 }

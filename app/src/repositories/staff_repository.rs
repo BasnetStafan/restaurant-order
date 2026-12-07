@@ -19,8 +19,8 @@ pub async fn count_staff(pool: &PgPool) -> Result<i64, AppError> {
 /// bootstrap passes no author (None); registrations from
 /// the admin pass the acting staff member.
 #[allow(clippy::too_many_arguments)]
-pub async fn insert_staff(
-    pool: &PgPool,
+pub async fn insert_staff<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
     email: &str,
     password_hash: &str,
     display_name: &str,
@@ -40,7 +40,7 @@ pub async fn insert_staff(
     .bind(permissions)
     .bind(home_branch_id)
     .bind(role)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?;
     Ok(id)
 }
@@ -396,4 +396,51 @@ pub async fn set_lang(pool: &PgPool, id: i64, lang: &str) -> Result<(), AppError
         .execute(pool)
         .await?;
     Ok(())
+}
+
+/// The branches assigned to one account beyond its home
+/// branch (DV-4, `staff_branches`), in ID order.
+pub async fn assigned_branches(pool: &PgPool, staff_id: i64) -> Result<Vec<i64>, AppError> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT branch_id FROM staff_branches WHERE staff_id = $1 ORDER BY branch_id",
+    )
+    .bind(staff_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
+/// Replaces one account's assigned branches wholesale inside
+/// the account save's transaction (DV-4). Returns whether the
+/// stored set changed.
+pub async fn replace_assigned_branches_in_tx(
+    conn: &mut sqlx::PgConnection,
+    staff_id: i64,
+    branch_ids: &[i64],
+) -> Result<bool, AppError> {
+    let before: Vec<i64> = sqlx::query_scalar(
+        "SELECT branch_id FROM staff_branches WHERE staff_id = $1 ORDER BY branch_id",
+    )
+    .bind(staff_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut after = branch_ids.to_vec();
+    after.sort_unstable();
+    after.dedup();
+    if before == after {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM staff_branches WHERE staff_id = $1")
+        .bind(staff_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO staff_branches (staff_id, branch_id) \
+         SELECT $1, b.id FROM branches b WHERE b.id = ANY($2)",
+    )
+    .bind(staff_id)
+    .bind(&after)
+    .execute(&mut *conn)
+    .await?;
+    Ok(true)
 }

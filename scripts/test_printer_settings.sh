@@ -27,8 +27,11 @@ mkdir -p "$CAPA" "$CAPB"
 # account management is gated behind settings now, so an
 # emptied admin can never be re-granted from the UI.
 ADMIN_PERMS_SAVED='{}'
+# The role too (DV-4): the PS-03 grant saves the account as
+# Custom. '-' means "not read yet": the role is left alone.
+ADMIN_ROLE_SAVED='-'
 cleanup() {
-  db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED' WHERE email = '$ADMIN_EMAIL'" >/dev/null 2>&1
+  db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = CASE WHEN '$ADMIN_ROLE_SAVED' = '-' THEN role ELSE NULLIF('$ADMIN_ROLE_SAVED', '') END WHERE email = '$ADMIN_EMAIL'" >/dev/null 2>&1
   db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null 2>&1
   restart_app >/dev/null 2>&1
 }
@@ -96,6 +99,7 @@ db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
 [ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
+ADMIN_ROLE_SAVED=$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $AID")
 # A staff account with no permissions at all.
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_ps_page.html
 C=$(csrf /tmp/t1_ps_page.html)

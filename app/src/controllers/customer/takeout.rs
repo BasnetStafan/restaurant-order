@@ -38,7 +38,7 @@ use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
 use crate::repositories::{menu_repository, options_repository, order_repository};
 use crate::services::ordering_service;
-use crate::session::{SESSION_CART_KEY, SESSION_LANG};
+use crate::session::{SESSION_CART_KEY, SESSION_LANG, SESSION_TAKEOUT_BRANCH_ID};
 use crate::views::customer::dinein::{
     CartBadgeTemplate, CartBarTemplate, CartLineView, CartToastTemplate, MenuGroup,
 };
@@ -58,17 +58,101 @@ fn server_error(context: &str, error: &AppError, en: bool) -> Response {
     )
 }
 
+/// The phone session's takeout branch (DV-5): the branch a
+/// takeout code chose while it stays active, else the
+/// default branch. A stored branch that has since been
+/// deactivated is cleared. Returns the branch and whether a
+/// code chose it.
+async fn takeout_branch(pool: &PgPool, session: &Session) -> Result<(i64, bool), AppError> {
+    if let Ok(Some(id)) = session.get::<i64>(SESSION_TAKEOUT_BRANCH_ID).await {
+        if crate::repositories::branch_repository::is_active(pool, id).await? {
+            return Ok((id, true));
+        }
+        let _ = session.remove::<i64>(SESSION_TAKEOUT_BRANCH_ID).await;
+    }
+    Ok((
+        crate::repositories::branch_repository::default_branch_id(pool).await?,
+        false,
+    ))
+}
+
 /// Returns the phone-session cart key, minting and storing
-/// one on first use.
-async fn cart_key(session: &Session) -> String {
+/// one on first use. DV-5: a cart belongs to one branch.
+/// When the session's takeout branch is not the cart's
+/// branch, the old cart's lines are deleted (another
+/// branch's items cannot be ordered here) and a new key is
+/// minted for the current branch.
+async fn cart_key(pool: &PgPool, session: &Session) -> String {
+    let branch = match takeout_branch(pool, session).await {
+        Ok((branch, _)) => Some(branch),
+        Err(e) => {
+            tracing::error!("takeout branch resolution failed: {e}");
+            None
+        }
+    };
     if let Ok(Some(key)) = session.get::<String>(SESSION_CART_KEY).await
         && !key.is_empty()
     {
-        return key;
+        let Some(branch) = branch else {
+            return key;
+        };
+        let cart_branch = match cart_repository::takeout_cart_branch(pool, &key).await {
+            Ok(Some(id)) => Some(id),
+            Ok(None) => crate::repositories::branch_repository::default_branch_id(pool)
+                .await
+                .ok(),
+            Err(e) => {
+                tracing::error!("takeout cart branch read failed: {e}");
+                return key;
+            }
+        };
+        if cart_branch == Some(branch) {
+            if let Err(e) = cart_repository::record_takeout_cart(pool, &key, branch).await {
+                tracing::error!("takeout cart branch record failed: {e}");
+            }
+            return key;
+        }
+        if let Err(e) = cart_repository::clear(pool, &CartOwner::Key(key)).await {
+            tracing::error!("old takeout cart clear failed: {e}");
+        }
     }
     let key = uuid::Uuid::new_v4().to_string();
+    if let Some(branch) = branch
+        && let Err(e) = cart_repository::record_takeout_cart(pool, &key, branch).await
+    {
+        tracing::error!("takeout cart branch record failed: {e}");
+    }
     let _ = session.insert(SESSION_CART_KEY, key.clone()).await;
     key
+}
+
+/// GET /takeout/b/{code} — a branch's takeout link (DV-5):
+/// an active branch's code makes it this phone's takeout
+/// branch and opens the menu; an unknown or inactive code
+/// gets a not-available page and changes nothing.
+pub async fn branch_entry(
+    State(pool): State<PgPool>,
+    session: Session,
+    Path(code): Path<String>,
+) -> Response {
+    let en = is_en(&session).await;
+    let code = code.trim().to_lowercase();
+    match crate::repositories::branch_repository::find_by_public_code(&pool, &code).await {
+        Ok(Some(branch)) if branch.is_active => {
+            let _ = session.insert(SESSION_TAKEOUT_BRANCH_ID, branch.id).await;
+            Redirect::to("/takeout").into_response()
+        }
+        Ok(_) => {
+            error_response_chrome(
+                &pool,
+                crate::messages::CUSTOMER_BRANCH_UNAVAILABLE_MESSAGE.to_string(),
+                en,
+                axum::http::StatusCode::NOT_FOUND,
+            )
+            .await
+        }
+        Err(e) => server_error("takeout branch lookup failed", &e, en),
+    }
 }
 
 /// The cart's line count for the header badge.
@@ -83,9 +167,9 @@ async fn cart_count(pool: &PgPool, key: &str) -> i32 {
 /// language, English where registered).
 async fn menu_groups(pool: &PgPool, session: &Session) -> Result<Vec<MenuGroup>, AppError> {
     let en = is_en(session).await;
-    // The public takeout menu is the default branch's
-    // (W1, workbook D5).
-    let branch_id = crate::repositories::branch_repository::default_branch_id(pool).await?;
+    // The takeout menu is the phone's takeout branch's
+    // (DV-5; the default branch unless a code chose one).
+    let (branch_id, _) = takeout_branch(pool, session).await?;
     let categories = menu_repository::list_categories(pool, branch_id).await?;
     let items = menu_repository::list_active_items(pool, branch_id).await?;
     let option_item_ids = options_repository::item_ids_with_options(pool).await?;
@@ -185,14 +269,32 @@ async fn last_order_view(pool: &PgPool, session: &Session) -> Option<LastOrderVi
 /// GET /takeout — the menu.
 pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
     let en = is_en(&session).await;
-    let key = cart_key(&session).await;
+    let key = cart_key(&pool, &session).await;
     let lines = cart_repository::list_lines(&pool, &CartOwner::Key(key))
         .await
         .unwrap_or_default();
     let (count, total) = ordering_service::cart_totals(&lines);
     let last_order = last_order_view(&pool, &session).await;
+    // DV-5: a branch chosen by code is named on the menu.
+    let branch_name = match takeout_branch(&pool, &session).await {
+        Ok((branch_id, true)) => {
+            crate::repositories::branch_repository::find_branch(&pool, branch_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|branch| {
+                    if en && !branch.name_en.is_empty() {
+                        branch.name_en
+                    } else {
+                        branch.name
+                    }
+                })
+        }
+        _ => None,
+    };
     match menu_groups(&pool, &session).await {
         Ok(groups) => render(TakeoutMenuTemplate {
+            branch_name,
             asset_version: crate::asset_fingerprint().to_string(),
             en,
             t: texts(en),
@@ -246,13 +348,14 @@ async fn render_item(
     let en = is_en(session).await;
     let t = texts(en);
     let error = error.map(|message| localize_message(&message, en));
-    // The public takeout item page serves the default
-    // branch's menu only (W1).
-    let default_branch = crate::repositories::branch_repository::default_branch_id(pool)
-        .await
-        .unwrap_or(1);
+    // The takeout item page serves the takeout branch's
+    // menu only (W1, DV-5).
+    let takeout_branch_id = match takeout_branch(pool, session).await {
+        Ok((branch, _)) => branch,
+        Err(e) => return server_error("takeout branch resolution failed", &e, en),
+    };
     let item = match menu_repository::find_item(pool, id).await {
-        Ok(Some(item)) if item.is_active && item.branch_id == default_branch => item,
+        Ok(Some(item)) if item.is_active && item.branch_id == takeout_branch_id => item,
         Ok(_) => {
             return error_response_chrome(
                 pool,
@@ -268,7 +371,7 @@ async fn render_item(
         Ok(groups) => option_group_views(groups, en, echo.as_ref()),
         Err(e) => return server_error("takeout options load failed", &e, en),
     };
-    let key = cart_key(session).await;
+    let key = cart_key(pool, session).await;
     let lines = cart_repository::list_lines(pool, &CartOwner::Key(key))
         .await
         .unwrap_or_default();
@@ -393,7 +496,7 @@ pub async fn add_to_cart(
     // Pair-preserving parse (W5), as on the dine-in add.
     let form = crate::form_pairs::FormPairs::parse(&body);
     let en = is_en(&session).await;
-    let key = cart_key(&session).await;
+    let key = cart_key(&pool, &session).await;
     // A non-numeric quantity is a validation error, never a
     // silent 1: parsing to 0 drops into the service's range
     // check, which answers with the standard quantity
@@ -450,7 +553,7 @@ pub async fn add_to_cart(
 /// GET /takeout/cart — the cart + checkout form.
 pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
     let en = is_en(&session).await;
-    let key = cart_key(&session).await;
+    let key = cart_key(&pool, &session).await;
     render_cart(&pool, &key, String::new(), String::new(), None, en).await
 }
 
@@ -567,7 +670,7 @@ pub async fn update_line(
 ) -> Response {
     let hx = is_hx(&headers);
     let en = is_en(&session).await;
-    let key = cart_key(&session).await;
+    let key = cart_key(&pool, &session).await;
     let Some(quantity) = form.quantity else {
         return Redirect::to("/takeout/cart").into_response();
     };
@@ -614,7 +717,7 @@ pub async fn checkout(
     Form(form): Form<CheckoutForm>,
 ) -> Response {
     let en = is_en(&session).await;
-    let key = cart_key(&session).await;
+    let key = cart_key(&pool, &session).await;
     let name = form.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 50 {
         return render_cart(
@@ -733,7 +836,7 @@ pub async fn done(
 /// GET /takeout/status — the lookup form.
 pub async fn status_page(State(pool): State<PgPool>, session: Session) -> Response {
     let en = is_en(&session).await;
-    let key = cart_key(&session).await;
+    let key = cart_key(&pool, &session).await;
     let count = cart_count(&pool, &key).await;
     render(TakeoutStatusTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
@@ -768,10 +871,16 @@ pub async fn status_lookup(
     Form(form): Form<StatusForm>,
 ) -> Response {
     let en = is_en(&session).await;
-    let key = cart_key(&session).await;
+    let key = cart_key(&pool, &session).await;
     let count = cart_count(&pool, &key).await;
     let pickup = form.pickup.trim().to_uppercase();
     let phone = normalise_phone(&form.phone).unwrap_or_default();
+    // DV-5: the lookup searches the phone's takeout branch
+    // only; pickup numbers are per branch.
+    let status_branch = match takeout_branch(&pool, &session).await {
+        Ok((branch, _)) => branch,
+        Err(e) => return server_error("takeout branch resolution failed", &e, en),
+    };
     // S2: keyed on the effective client IP (the guard's
     // derivation), not the raw tunnel peer.
     let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
@@ -785,15 +894,7 @@ pub async fn status_lookup(
     let found_order = if throttled {
         None
     } else {
-        match order_repository::find_takeout_for_status(
-            &pool,
-            crate::repositories::branch_repository::default_branch_id(&pool)
-                .await
-                .unwrap_or(1),
-            &pickup,
-            &phone,
-        )
-        .await
+        match order_repository::find_takeout_for_status(&pool, status_branch, &pickup, &phone).await
         {
             Ok(order) => {
                 if order.is_some() {
@@ -825,15 +926,7 @@ pub async fn status_lookup(
     let phone_orders = if found_order.is_none() {
         Vec::new()
     } else {
-        match order_repository::list_today_by_phone(
-            &pool,
-            crate::repositories::branch_repository::default_branch_id(&pool)
-                .await
-                .unwrap_or(1),
-            &phone,
-        )
-        .await
-        {
+        match order_repository::list_today_by_phone(&pool, status_branch, &phone).await {
             Ok(orders) => orders
                 .iter()
                 .filter(|o| Some(o.id) != found_order_id)
@@ -917,7 +1010,14 @@ pub async fn reorder(
     if !own && !phone_ok {
         return Redirect::to("/takeout/status").into_response();
     }
-    let key = cart_key(&session).await;
+    // DV-5: an order from another branch cannot be reordered
+    // into this branch's cart.
+    match takeout_branch(&pool, &session).await {
+        Ok((branch, _)) if branch == order.branch_id => {}
+        Ok(_) => return Redirect::to("/takeout").into_response(),
+        Err(e) => return server_error("takeout branch resolution failed", &e, en),
+    }
+    let key = cart_key(&pool, &session).await;
     let lines = match order_repository::list_items(&pool, order.id).await {
         Ok(lines) => lines,
         Err(e) => return server_error("takeout reorder lines load failed", &e, en),

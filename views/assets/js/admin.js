@@ -1091,6 +1091,27 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
 })();
 
 
+// Additional branches (DV-4): the checklist only matters for
+// the Administrator role (the server clears it for any other
+// role), so it shows only while that role is selected. Without
+// JavaScript it always shows.
+// The form region is replaced by htmx after a save, so the
+// listener is delegated and the state re-synced on every swap.
+(() => {
+    const sync = () => {
+        const select = document.querySelector("[data-role-select]");
+        const box = document.querySelector("[data-extra-branches]");
+        if (!select || !box) return;
+        box.hidden = select.value !== "administrator";
+    };
+    document.addEventListener("change", (event) => {
+        if (event.target.matches && event.target.matches("[data-role-select]")) sync();
+    });
+    document.addEventListener("htmx:afterSwap", sync);
+    sync();
+})();
+
+
 // Icons-only sidebar (reskin build): the side menu collapses
 // to an icon rail, Basnet's back-office shape. The choice
 // persists per browser, like the open/closed state.

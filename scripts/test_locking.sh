@@ -127,8 +127,13 @@ else ng "LK-06 account (r2=$R2 stored=$STORED perms=$PERMS)"; fi
 
 echo "== LK-07: printer settings, two tabs"
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
+# The role is saved and restored with the permissions: the
+# stripping edit below saves the account as Custom (a role's
+# bundle would override the ticked set), and an account left
+# Custom loses its branch reach (DV-4).
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
 [ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
+ADMIN_ROLE_SAVED=$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $AID")
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_lk_form.html
 C=$(csrf /tmp/t1_lk_form.html)
 GT=$(ticket /tmp/t1_lk_form.html)
@@ -150,7 +155,7 @@ ps_save $JA "$P2" 9102 >/dev/null
 ps_save $JA "$P1" 9103 >/dev/null
 STORED=$(db1 "SELECT kitchen_port FROM printer_settings WHERE id = 1")
 db "UPDATE printer_settings SET kitchen_port = NULL WHERE id = 1" >/dev/null
-db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED' WHERE id = $AID" >/dev/null
+db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = NULLIF('$ADMIN_ROLE_SAVED', '') WHERE id = $AID" >/dev/null
 if grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "9102" ]; then
   ok "LK-07 printer settings: stale save refused with the explanation, tab2's port kept"
 else ng "LK-07 printer settings (stored=$STORED)"; fi

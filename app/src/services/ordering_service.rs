@@ -108,7 +108,7 @@ pub async fn add_to_cart(
                 .ok_or(AppError::NotFound)?;
             draft.branch_id
         }
-        CartOwner::Key(_) => branch_repository::default_branch_id(pool).await?,
+        CartOwner::Key(key) => takeout_cart_branch(pool, key).await?,
     };
     let item = orderable_item(pool, branch_id, item_id).await?;
     let chosen = validate_choices(pool, &item, chosen_value_ids).await?;
@@ -487,7 +487,7 @@ pub async fn place_takeout_order_for_owner(
     tender: Option<&CounterTender>,
 ) -> Result<(i64, String, i64), AppError> {
     // The order's branch (W1): a draft's branch for the
-    // register, the default branch for a phone cart.
+    // register, the cart's own branch for a phone cart (DV-5).
     let branch_id = match owner {
         CartOwner::Draft(draft_id) => {
             cart_repository::find_draft(pool, *draft_id)
@@ -495,6 +495,7 @@ pub async fn place_takeout_order_for_owner(
                 .ok_or(AppError::NotFound)?
                 .branch_id
         }
+        CartOwner::Key(key) => takeout_cart_branch(pool, key).await?,
         _ => branch_repository::default_branch_id(pool).await?,
     };
     let mut tx = pool.begin().await?;
@@ -759,4 +760,14 @@ async fn decrement_stock_lines(
         .await?;
     }
     Ok(())
+}
+
+/// The branch of a phone takeout cart (DV-5): the branch
+/// recorded for its key, else the default branch (carts made
+/// before takeout per branch).
+async fn takeout_cart_branch(pool: &PgPool, key: &str) -> Result<i64, AppError> {
+    match cart_repository::takeout_cart_branch(pool, key).await? {
+        Some(branch_id) => Ok(branch_id),
+        None => branch_repository::default_branch_id(pool).await,
+    }
 }

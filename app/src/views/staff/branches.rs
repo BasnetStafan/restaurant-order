@@ -65,6 +65,22 @@ pub struct BranchListTemplate {
     pub all_href: String,
 }
 
+/// The branch form's takeout code field (DV-5): its value,
+/// catalogue text and, on edit, the branch's takeout link.
+#[derive(Debug, Clone)]
+pub struct BranchCodeField {
+    /// Field value.
+    pub value: String,
+    /// Field label.
+    pub label: String,
+    /// Field hint.
+    pub hint: String,
+    /// Label before the link.
+    pub link_label: String,
+    /// The stored code's takeout link (edit only; empty on create).
+    pub link: String,
+}
+
 /// The branch create/edit form. One struct for both.
 #[derive(Template)]
 #[template(path = "staff/pages/branch_edit.html")]
@@ -106,6 +122,8 @@ pub struct BranchEditTemplate {
     pub phone: String,
     /// Display order field value.
     pub display_order: String,
+    /// The takeout code field (DV-5).
+    pub code_field: BranchCodeField,
     /// Active state (edit page only).
     pub is_active: bool,
     /// Whether the activate/deactivate form renders
@@ -139,6 +157,8 @@ pub struct BranchFormTemplate {
     pub phone: String,
     /// Display order field value.
     pub display_order: String,
+    /// The takeout code field (DV-5).
+    pub code_field: BranchCodeField,
     /// Active state (edit page only).
     pub is_active: bool,
     /// Whether the activate/deactivate form renders.
@@ -162,6 +182,7 @@ impl BranchFormTemplate {
             address: page.address.clone(),
             phone: page.phone.clone(),
             display_order: page.display_order.clone(),
+            code_field: page.code_field.clone(),
             is_active: page.is_active,
             show_active_toggle: page.show_active_toggle,
             active_action: page.active_action.clone(),

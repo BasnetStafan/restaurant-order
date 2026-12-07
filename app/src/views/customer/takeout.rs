@@ -37,6 +37,9 @@ pub struct TakeoutMenuTemplate {
     /// One-shot flash message (a detail-page add landed back
     /// here), rendered as a toast; None on a plain visit.
     pub flash: Option<String>,
+    /// The branch a takeout code chose, named on the menu
+    /// (DV-5); None on the default takeout page.
+    pub branch_name: Option<String>,
 }
 
 /// The takeout item page.

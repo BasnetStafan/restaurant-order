@@ -46,6 +46,10 @@ pub const SESSION_CART_KEY: &str = "cart_key";
 
 /// The phone's own latest takeout order (its status page).
 pub const SESSION_TAKEOUT_ORDER_ID: &str = "takeout_order_id";
+/// Session key: the phone's takeout branch, chosen by a
+/// takeout code link `/takeout/b/<code>` (DV-5). Absent
+/// means the default branch.
+pub const SESSION_TAKEOUT_BRANCH_ID: &str = "takeout_branch_id";
 /// Session key (staff session) for the admin-UI language
 /// choice ("en" / "ja", platform programme W3). Distinct
 /// from the customer surface's SESSION_LANG on purpose:
@@ -187,15 +191,16 @@ pub async fn current_staff(pool: &PgPool, session: &Session) -> Option<StaffIden
 /// back to the home branch (branch 1 in a one-branch
 /// shop, where the predicate changes nothing).
 pub async fn working_branch(pool: &PgPool, session: &Session, staff: &StaffIdentity) -> i64 {
-    // A Branch Manager works only in their home branch
-    // (W2): a branch selected in the session — before the
-    // role was assigned, or by a crafted post — is ignored
-    // for them, exactly as if none was selected.
-    let selected = if staff.is_branch_manager() {
-        None
-    } else {
-        session.get::<i64>(SESSION_BRANCH_ID).await.ok().flatten()
-    };
+    // DV-4: a selection outside the account's reach (stored
+    // before a role or assignment change, or by a crafted
+    // post) is ignored, exactly as if none was selected.
+    let reach = branch_reach(pool, staff).await;
+    let selected = session
+        .get::<i64>(SESSION_BRANCH_ID)
+        .await
+        .ok()
+        .flatten()
+        .filter(|id| reach.contains(*id));
     match branch_repository::resolve_working_branch(pool, selected, staff.home_branch_id).await {
         Ok(branch_id) => branch_id,
         Err(e) => {
@@ -203,6 +208,26 @@ pub async fn working_branch(pool: &PgPool, session: &Session, staff: &StaffIdent
             staff.home_branch_id
         }
     }
+}
+
+/// The branches one account may work in (DV-4), read fresh
+/// per request like its permissions. A failed read of the
+/// assigned branches degrades to home only.
+pub async fn branch_reach(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+) -> crate::models::staff::BranchReach {
+    let assigned = if staff.is_administrator() {
+        staff_repository::assigned_branches(pool, staff.id)
+            .await
+            .unwrap_or_else(|e| {
+                tracing::error!("assigned branches load failed: {e}");
+                Vec::new()
+            })
+    } else {
+        Vec::new()
+    };
+    staff.branch_reach(&assigned)
 }
 
 /// The staff UI locale for one request (W3): the
@@ -239,6 +264,7 @@ pub async fn branch_context(
     staff: &StaffIdentity,
 ) -> (i64, Vec<crate::models::branch::BranchOption>) {
     let branch_id = working_branch(pool, session, staff).await;
+    let reach = branch_reach(pool, staff).await;
     let mut options = branch_repository::list_active_branches(pool)
         .await
         .map(|branches| {
@@ -251,13 +277,11 @@ pub async fn branch_context(
             tracing::error!("branch list for the layout failed: {e}");
             Vec::new()
         });
-    if staff.is_branch_manager() {
-        // The switcher offers a Branch Manager nothing to
-        // switch to (W2): their single option is the
-        // working (home) branch, and a one-entry list does
-        // not render the switcher at all.
-        options.retain(|option| option.id == branch_id);
-    }
+    // DV-4: the switcher offers only branches inside the
+    // reach (plus the working branch itself, which may be
+    // the default branch when home is inactive); a one-entry
+    // list does not render the switcher at all.
+    options.retain(|option| option.id == branch_id || reach.contains(option.id));
     (branch_id, options)
 }
 

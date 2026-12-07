@@ -111,6 +111,29 @@ pub struct StaffSessionsTemplate {
     pub rows: Vec<SessionRow>,
 }
 
+/// One additional-branch checkbox on the account form
+/// (DV-4): an active branch other than the home branch.
+#[derive(Debug, Clone)]
+pub struct ExtraBranchRow {
+    /// Branch ID (the field is `extra_branch_<id>`).
+    pub id: i64,
+    /// Branch name.
+    pub name: String,
+    /// Whether the account has it assigned.
+    pub checked: bool,
+}
+
+/// The account form's "Additional branches" fieldset (DV-4).
+#[derive(Debug, Clone)]
+pub struct ExtraBranches {
+    /// Fieldset label.
+    pub label: String,
+    /// What the assignments mean.
+    pub hint: String,
+    /// One row per other active branch.
+    pub rows: Vec<ExtraBranchRow>,
+}
+
 /// One permission checkbox on the account form: the
 /// catalogue row plus its granted state for the account
 /// being edited.
@@ -219,6 +242,8 @@ pub struct StaffEditTemplate {
     /// The one-time form ticket the edit form carries
     /// (empty on the register form).
     pub form_ticket: String,
+    /// The additional-branches fieldset (DV-4).
+    pub extra_branches: ExtraBranches,
 }
 
 /// The staff register/edit form as a fragment (the
@@ -253,6 +278,8 @@ pub struct StaffFormTemplate {
     pub home_branches: Vec<crate::models::branch::BranchOption>,
     /// The one-time form ticket.
     pub form_ticket: String,
+    /// The additional-branches fieldset (DV-4).
+    pub extra_branches: ExtraBranches,
 }
 
 impl StaffFormTemplate {
@@ -272,6 +299,7 @@ impl StaffFormTemplate {
             home_branch_id: page.home_branch_id,
             home_branches: page.home_branches.clone(),
             form_ticket: page.form_ticket.clone(),
+            extra_branches: page.extra_branches.clone(),
         }
     }
 }

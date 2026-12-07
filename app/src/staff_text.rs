@@ -766,6 +766,26 @@ pub struct StaffText {
     pub pos_pay_mismatch: &'static str,
     /// Pay now refused: today's register is already closed.
     pub pos_pay_day_closed: &'static str,
+    /// Branch switch refused: heading (DV-4).
+    pub branch_switch_refused_heading: &'static str,
+    /// Branch switch refused: explanation (DV-4).
+    pub branch_switch_refused_body: &'static str,
+    /// Account form: the additional-branches fieldset (DV-4).
+    pub staff_extra_branches_label: &'static str,
+    /// Account form: what additional branches mean (DV-4).
+    pub staff_extra_branches_hint: &'static str,
+    /// Branch form: the takeout code field (DV-5).
+    pub branch_code_label: &'static str,
+    /// Branch form: what the takeout code is for.
+    pub branch_code_hint: &'static str,
+    /// Branch form: label before the branch's takeout link.
+    pub branch_code_link_label: &'static str,
+    /// Branch form: the code was left blank on edit.
+    pub branch_code_required: &'static str,
+    /// Branch form: the code has a bad shape.
+    pub branch_code_invalid: &'static str,
+    /// Branch form: another branch uses the code.
+    pub branch_code_taken: &'static str,
     /// Reports / closing: the voids line (DV-22).
     pub report_voids_label: &'static str,
     /// Reports: the count of void refunds recorded.
@@ -1507,6 +1527,37 @@ pub fn texts(locale: Locale) -> StaffText {
             "Today's register is already closed, so a payment cannot be taken now. Nothing was recorded; choose Pay at pickup.",
             "本日のレジは締め済みのため、今は会計できません。何も記録していません。「受け取り時に支払い」を選んでください。",
         ),
+        branch_switch_refused_heading: p(
+            "That branch is not available to this account",
+            "このアカウントではその店舗を使えません",
+        ),
+        branch_switch_refused_body: p(
+            "Your role works in your home branch only, or in the branches assigned to you. Ask an owner to assign the branch on your account page.",
+            "この役割では、所属店舗または割り当てられた店舗だけを使えます。店舗の割り当てはオーナーにアカウント画面で依頼してください。",
+        ),
+        staff_extra_branches_label: p("Additional branches", "追加の店舗"),
+        staff_extra_branches_hint: p(
+            "Administrators can also work in the branches ticked here, besides their home branch. Other roles work in their home branch only; owners and super administrators reach every branch.",
+            "管理者は所属店舗に加えて、ここでチェックした店舗でも作業できます。ほかの役割は所属店舗のみ、オーナーとスーパー管理者はすべての店舗を使えます。",
+        ),
+        branch_code_label: p("Takeout code", "テイクアウト用コード"),
+        branch_code_hint: p(
+            "Short code for this branch's takeout link: lowercase letters, digits and hyphens, up to 32 characters. Leave blank on a new branch to use b plus its number. Changing it breaks links already printed.",
+            "この店舗のテイクアウト用リンクの短いコードです。半角英小文字・数字・ハイフン、32文字まで。新しい店舗で空欄にすると「b＋店舗番号」になります。変更すると印刷済みのリンクは使えなくなります。",
+        ),
+        branch_code_link_label: p("Takeout link:", "テイクアウト用リンク："),
+        branch_code_required: p(
+            "Enter a takeout code.",
+            "テイクアウト用コードを入力してください。",
+        ),
+        branch_code_invalid: p(
+            "Use lowercase letters, digits and hyphens only (up to 32, not starting with a hyphen).",
+            "半角英小文字・数字・ハイフンのみ使えます（32文字まで、先頭にハイフンは使えません）。",
+        ),
+        branch_code_taken: p(
+            "Another branch already uses this code.",
+            "このコードはほかの店舗で使われています。",
+        ),
         report_voids_label: p("Voids", "取消"),
         report_voids_count_label: p("Voids recorded", "取消件数"),
         report_voids_note: p(
@@ -1767,6 +1818,16 @@ mod tests {
             ja.pos_pay_short,
             ja.pos_pay_mismatch,
             ja.pos_pay_day_closed,
+            ja.branch_switch_refused_heading,
+            ja.branch_switch_refused_body,
+            ja.staff_extra_branches_label,
+            ja.staff_extra_branches_hint,
+            ja.branch_code_label,
+            ja.branch_code_hint,
+            ja.branch_code_link_label,
+            ja.branch_code_required,
+            ja.branch_code_invalid,
+            ja.branch_code_taken,
             ja.report_voids_label,
             ja.report_voids_count_label,
             ja.report_voids_note,

@@ -51,9 +51,20 @@
         <option value="{{ branch.id }}"{% if branch.id == home_branch_id %} selected{% endif %}>{{ branch.name }}</option>
         {% endfor %}
       </select>
-      <span class="admin-field-help">The branch this account starts in when it signs in. Staff can switch branches from the sidebar while working.</span>
+      <span class="admin-field-help">The branch this account starts in when it signs in.</span>
       {% for e in errors %}{% if e.field == "home_branch_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    {% if !extra_branches.rows.is_empty() %}
+    <fieldset class="option-group" data-extra-branches>
+      <legend>{{ extra_branches.label }}</legend>
+      {% for row in extra_branches.rows %}
+      <label class="admin-check">
+        <input type="checkbox" name="extra_branch_{{ row.id }}" value="1"{% if row.checked %} checked{% endif %}> {{ row.name }}
+      </label>
+      {% endfor %}
+      <p class="admin-field-help">{{ extra_branches.hint }}</p>
+    </fieldset>
+    {% endif %}
     <label class="admin-check">
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> Active (can sign in)
     </label>

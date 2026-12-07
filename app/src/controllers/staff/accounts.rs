@@ -93,6 +93,12 @@ async fn current_edit_template(
             let (ctx_branch_id, ctx_branches) =
                 crate::session::branch_context(pool, session, staff).await;
             let home_branches = active_branch_options(pool).await;
+            let assigned = staff_repository::assigned_branches(pool, id)
+                .await
+                .unwrap_or_else(|e| {
+                    tracing::error!("assigned branches read failed for account {id}: {e}");
+                    Vec::new()
+                });
             Some(edit_template(
                 staff,
                 "Edit Staff",
@@ -111,6 +117,7 @@ async fn current_edit_template(
                 ctx_branches,
                 target.home_branch_id,
                 home_branches,
+                &assigned,
                 crate::session::staff_text(session).await,
             ))
         }
@@ -187,8 +194,22 @@ fn edit_template(
     branches: Vec<crate::models::branch::BranchOption>,
     home_branch_id: i64,
     home_branches: Vec<crate::models::branch::BranchOption>,
+    assigned: &[i64],
     text: crate::staff_text::StaffText,
 ) -> StaffEditTemplate {
+    let extra_branches = crate::views::staff::accounts::ExtraBranches {
+        label: text.staff_extra_branches_label.to_string(),
+        hint: text.staff_extra_branches_hint.to_string(),
+        rows: home_branches
+            .iter()
+            .filter(|branch| branch.id != home_branch_id)
+            .map(|branch| crate::views::staff::accounts::ExtraBranchRow {
+                id: branch.id,
+                name: branch.name.clone(),
+                checked: assigned.contains(&branch.id),
+            })
+            .collect(),
+    };
     StaffEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
@@ -232,6 +253,7 @@ fn edit_template(
         form_ticket,
         home_branch_id,
         home_branches,
+        extra_branches,
     }
 }
 
@@ -427,6 +449,7 @@ pub async fn new_page(
         branches,
         default_branch,
         home_branches,
+        &[],
         crate::session::staff_text(&session).await,
     ))
 }
@@ -481,6 +504,7 @@ pub async fn create(
                 branches,
                 home,
                 home_branches,
+                &crate::services::staff_admin::submitted_extra_branches(&form.extra),
                 crate::session::staff_text(&session).await,
             ))
         }
@@ -512,6 +536,10 @@ pub async fn edit_page(
         .stale
         .is_some()
         .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+    let assigned = match staff_repository::assigned_branches(&pool, id).await {
+        Ok(ids) => ids,
+        Err(e) => return super::server_error("staff load failed", &e),
+    };
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let home_branches = active_branch_options(&pool).await;
     render(edit_template(
@@ -532,6 +560,7 @@ pub async fn edit_page(
         branches,
         target.home_branch_id,
         home_branches,
+        &assigned,
         crate::session::staff_text(&session).await,
     ))
 }
@@ -607,6 +636,9 @@ pub async fn update(
             if outcome.role_changed {
                 effects.push("role updated");
             }
+            if outcome.branches_changed {
+                effects.push("branches updated");
+            }
             let detail = effects.join("; ");
             super::audit(
                 &pool,
@@ -654,6 +686,7 @@ pub async fn update(
                 branches,
                 home,
                 home_branches,
+                &crate::services::staff_admin::submitted_extra_branches(&form.extra),
                 crate::session::staff_text(&session).await,
             );
             if hx {

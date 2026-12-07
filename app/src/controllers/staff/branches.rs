@@ -124,6 +124,7 @@ async fn build_form(
     address: &str,
     phone: &str,
     display_order: &str,
+    code: (&str, &str),
     is_active: bool,
     show_active_toggle: bool,
     active_action: String,
@@ -132,9 +133,25 @@ async fn build_form(
     errors: Vec<FieldError>,
 ) -> BranchEditTemplate {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let text = crate::session::staff_text(session).await;
+    // DV-5: `code` is (field value, stored code); the link
+    // shows the stored code, so a refused edit never shows a
+    // link that does not work.
+    let (code_value, stored_code) = code;
+    let code_field = crate::views::staff::branches::BranchCodeField {
+        value: code_value.to_string(),
+        label: text.branch_code_label.to_string(),
+        hint: text.branch_code_hint.to_string(),
+        link_label: text.branch_code_link_label.to_string(),
+        link: if stored_code.is_empty() {
+            String::new()
+        } else {
+            format!("/takeout/b/{stored_code}")
+        },
+    };
     BranchEditTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(PERMISSION_SETTINGS),
@@ -150,6 +167,7 @@ async fn build_form(
         address: address.to_string(),
         phone: phone.to_string(),
         display_order: display_order.to_string(),
+        code_field,
         is_active,
         show_active_toggle,
         active_action,
@@ -171,6 +189,7 @@ async fn render_form(
     address: &str,
     phone: &str,
     display_order: &str,
+    code: (&str, &str),
     is_active: bool,
     show_active_toggle: bool,
     active_action: String,
@@ -190,6 +209,7 @@ async fn render_form(
             address,
             phone,
             display_order,
+            code,
             is_active,
             show_active_toggle,
             active_action,
@@ -241,6 +261,7 @@ async fn build_edit_form(
         &branch.address,
         &branch.phone,
         &branch.display_order.to_string(),
+        (&branch.public_code, &branch.public_code),
         branch.is_active,
         true,
         format!("/admin/branches/{id}/active"),
@@ -270,6 +291,7 @@ pub async fn new_page(
         "",
         "",
         "",
+        ("", ""),
         true,
         false,
         String::new(),
@@ -290,7 +312,8 @@ pub async fn create_branch(
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    match branch_admin::create_branch(&pool, &form, staff.id).await {
+    let text = crate::session::staff_text(&session).await;
+    match branch_admin::create_branch(&pool, &form, staff.id, &text).await {
         Ok(id) => {
             super::audit(
                 &pool,
@@ -315,6 +338,7 @@ pub async fn create_branch(
                 &form.address,
                 &form.phone,
                 &form.display_order,
+                (form.public_code.as_deref().unwrap_or_default(), ""),
                 true,
                 false,
                 String::new(),
@@ -355,6 +379,7 @@ pub async fn edit_page(
         &branch.address,
         &branch.phone,
         &branch.display_order.to_string(),
+        (&branch.public_code, &branch.public_code),
         branch.is_active,
         true,
         format!("/admin/branches/{id}/active"),
@@ -378,7 +403,8 @@ pub async fn update_branch(
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    match branch_admin::update_branch(&pool, id, &form, staff.id).await {
+    let text = crate::session::staff_text(&session).await;
+    match branch_admin::update_branch(&pool, id, &form, staff.id, &text).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -417,6 +443,7 @@ pub async fn update_branch(
                     &form.address,
                     &form.phone,
                     &form.display_order,
+                    (form.public_code.as_deref().unwrap_or_default(), ""),
                     is_active,
                     true,
                     format!("/admin/branches/{id}/active"),
@@ -438,6 +465,7 @@ pub async fn update_branch(
                 &form.address,
                 &form.phone,
                 &form.display_order,
+                (form.public_code.as_deref().unwrap_or_default(), ""),
                 is_active,
                 true,
                 format!("/admin/branches/{id}/active"),
@@ -515,6 +543,7 @@ pub async fn set_active(
                     &branch.address,
                     &branch.phone,
                     &branch.display_order.to_string(),
+                    (&branch.public_code, &branch.public_code),
                     branch.is_active,
                     true,
                     format!("/admin/branches/{id}/active"),
@@ -536,6 +565,7 @@ pub async fn set_active(
                 &branch.address,
                 &branch.phone,
                 &branch.display_order.to_string(),
+                (&branch.public_code, &branch.public_code),
                 branch.is_active,
                 true,
                 format!("/admin/branches/{id}/active"),
@@ -567,23 +597,34 @@ pub async fn switch_branch(
     Form(form): Form<BranchSwitchForm>,
 ) -> Response {
     if let Ok(id) = form.branch_id.trim().parse::<i64>() {
-        if staff.is_branch_manager() && id != staff.home_branch_id {
-            // A Branch Manager's working branch is pinned
-            // to their home branch (W2): a switch away is
-            // ignored, like an inactive branch ID. The
-            // resolution in session::working_branch ignores
-            // the selection anyway; this keeps the stored
-            // selection honest too.
-            return Redirect::to("/admin").into_response();
-        }
         match branch_repository::is_active(&pool, id).await {
             Ok(true) => {
+                // DV-4: an active branch outside the account's
+                // reach is refused and audited; the stored
+                // selection is left as it was.
+                let reach = crate::session::branch_reach(&pool, &staff).await;
+                if !reach.contains(id) {
+                    super::audit(
+                        &pool,
+                        Some(staff.id),
+                        "branch.switch_refused",
+                        Some("branch"),
+                        Some(id),
+                        None,
+                    )
+                    .await;
+                    let text = crate::session::staff_text(&session).await;
+                    return super::forbidden(
+                        text.branch_switch_refused_heading,
+                        text.branch_switch_refused_body,
+                    );
+                }
                 let _ = session.insert(SESSION_BRANCH_ID, id).await;
             }
+            // Unknown or inactive IDs are ignored, as before.
             Ok(false) => {}
             Err(e) => return super::server_error("branch switch check failed", &e),
         }
     }
-    let _ = staff;
     Redirect::to("/admin").into_response()
 }

@@ -706,12 +706,12 @@ acct_create "TM Pinned $RUN" "$E_PIN" --data-urlencode "role=branch_manager" \
   --data-urlencode "home_branch_id=$B2" >/dev/null
 JPIN=/tmp/t1_tm_pinned.txt
 staff_login $JPIN "$E_PIN" "$FIXPW"
-spost $JPIN "/admin/branch" "/admin" --data-urlencode "branch_id=$B1" >/dev/null
+PINCODE=$(spost $JPIN "/admin/branch" "/admin" --data-urlencode "branch_id=$B1")
 CATP=$(create_category $JPIN "TM PinnedCat $RUN" "TM PinnedCat $RUN")
 CB=$(db1 "SELECT branch_id FROM menu_categories WHERE id = $CATP")
-[ "$CB" = "$B2" ] \
-  && ok "TM-U13 pinned manager's switch to branch 1 ignored (create lands in annex)" \
-  || ng "TM-U13 pinned manager switch (category branch $CB, want $B2)"
+[ "$CB" = "$B2" ] && [ "$PINCODE" = "403" ] \
+  && ok "TM-U13 pinned manager's switch to branch 1 refused (403; create lands in annex)" \
+  || ng "TM-U13 pinned manager switch (http $PINCODE, category branch $CB, want 403 / $B2)"
 
 # U14: CloudPRNT poll with no / wrong credentials claims
 # no jobs.

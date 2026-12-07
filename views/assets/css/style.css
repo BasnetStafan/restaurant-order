@@ -2014,3 +2014,14 @@ textarea:focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 2px;
 }
+
+/* DV-5: the takeout menu names the branch a takeout code
+   chose, just under the heading. */
+.takeout-branch {
+    margin: -6px 0 14px;
+    font-size: 14px;
+    color: var(--muted);
+}
+.takeout-branch strong {
+    color: var(--ink);
+}

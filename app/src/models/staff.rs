@@ -330,4 +330,90 @@ impl StaffIdentity {
     pub fn is_branch_manager(&self) -> bool {
         self.role.as_deref() == Some(ROLE_BRANCH_MANAGER)
     }
+
+    /// Whether the account's stored role is Administrator:
+    /// the one role whose reach is its home branch plus the
+    /// branches assigned on the account form (DV-4).
+    pub fn is_administrator(&self) -> bool {
+        self.role.as_deref() == Some(ROLE_ADMINISTRATOR)
+    }
+
+    /// The branches this account may work in (DV-4).
+    /// `assigned` is the account's `staff_branches` rows;
+    /// only an Administrator's are used.
+    pub fn branch_reach(&self, assigned: &[i64]) -> BranchReach {
+        match self.role.as_deref() {
+            Some(ROLE_OWNER | ROLE_SUPER_ADMIN) => BranchReach::All,
+            Some(ROLE_ADMINISTRATOR) => {
+                let mut ids = vec![self.home_branch_id];
+                ids.extend(assigned.iter().filter(|id| **id != self.home_branch_id));
+                BranchReach::Listed(ids)
+            }
+            _ => BranchReach::Listed(vec![self.home_branch_id]),
+        }
+    }
+}
+
+/// Which branches an account may work in (DV-4): Owner and
+/// Super Administrator every branch; Administrator home plus
+/// assigned; every other role, Custom included, home only.
+/// Whether a branch is active is checked separately.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BranchReach {
+    /// Every branch.
+    All,
+    /// Only these branch IDs (home first).
+    Listed(Vec<i64>),
+}
+
+impl BranchReach {
+    /// Whether the reach includes a branch.
+    pub fn contains(&self, branch_id: i64) -> bool {
+        match self {
+            BranchReach::All => true,
+            BranchReach::Listed(ids) => ids.contains(&branch_id),
+        }
+    }
+}
+
+#[cfg(test)]
+mod reach_tests {
+    use super::*;
+
+    fn identity(role: Option<&str>) -> StaffIdentity {
+        StaffIdentity {
+            id: 7,
+            email: "a@example.com".to_string(),
+            display_name: "A".to_string(),
+            is_active: true,
+            permissions: Vec::new(),
+            home_branch_id: 2,
+            role: role.map(str::to_string),
+            lang: None,
+        }
+    }
+
+    /// DV-4: the reach of every role.
+    #[test]
+    fn reach_by_role() {
+        for role in [ROLE_OWNER, ROLE_SUPER_ADMIN] {
+            assert_eq!(identity(Some(role)).branch_reach(&[5]), BranchReach::All);
+        }
+        assert_eq!(
+            identity(Some(ROLE_ADMINISTRATOR)).branch_reach(&[2, 5]),
+            BranchReach::Listed(vec![2, 5])
+        );
+        for role in [
+            Some(ROLE_BRANCH_MANAGER),
+            Some(ROLE_CASHIER),
+            Some(ROLE_KITCHEN),
+            Some(ROLE_SERVICE),
+            None,
+        ] {
+            let reach = identity(role).branch_reach(&[5]);
+            assert_eq!(reach, BranchReach::Listed(vec![2]));
+            assert!(reach.contains(2) && !reach.contains(5));
+        }
+        assert!(BranchReach::All.contains(99));
+    }
 }

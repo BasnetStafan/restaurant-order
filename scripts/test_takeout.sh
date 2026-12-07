@@ -128,7 +128,10 @@ cpost $JC5 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest7 $RUN" --data-urlencode "phone=09077778888" --data-urlencode "payment_method=pickup" >/dev/null
 OIDC=$(order_by_phone 09077778888); PNC=$(db1 "SELECT pickup_number FROM orders WHERE id = $OIDC")
 NA=${PNA#T-}; NB=${PNB#T-}; NC=${PNC#T-}
-LIVE_DUPES=$(db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND pickup_number = '$PNC'")
+# Pickup numbers restart each business date, so a still-open
+# order from an earlier day may carry the same number: only
+# the same date counts as a reissue.
+LIVE_DUPES=$(db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND pickup_number = '$PNC' AND (created_at AT TIME ZONE 'Asia/Tokyo')::date = (SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date FROM orders WHERE id = $OIDC)")
 if [ $((10#$NB)) -eq $((10#$NA + 1)) ] && [ $((10#$NC)) -eq $((10#$NB + 1)) ] && [ "$LIVE_DUPES" = "1" ]; then
   ok "TO-08B after deleting $PNA, the next number steps past live $PNB to $PNC (no reissue)"
 else ng "TO-08B deletion reissue (A $PNA B $PNB C $PNC live-with-C $LIVE_DUPES)"; fi

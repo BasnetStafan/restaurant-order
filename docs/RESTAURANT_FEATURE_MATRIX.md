@@ -41,7 +41,7 @@
 | Takeout: pay at pickup | ✅ Built | §5.3 | |
 | Takeout: online prepay + sweeper | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Takeout status page (number + phone) | ✅ Built | §5.3 | |
-| Takeout entry per branch | 🔵 Planned | §5.3 | DV-5; today always the default branch |
+| Takeout entry per branch | 🟡 Gap | §5.3 | DV-5; built 2026-12-07 (`/takeout/b/{code}`), awaiting review |
 | Tax by consumption mode (dine-in 10%) | 🟡 Gap | §5.4 | DV-2; built 2026-12-06, awaiting review |
 | Shop info pages and notices | ✅ Built | §7.11 | |
 | Favourites | ⛔ Out | — | Removed 2026-11-14 |
@@ -127,7 +127,7 @@
 | Notices, info pages | ✅ Built | §7.11 | |
 | Printer settings page (TCP / CloudPRNT) | ✅ Built | §7.13 | |
 | Branches: CRUD, switching | ✅ Built | §11 | |
-| Branch access by role | 🟡 Gap | §7.1 | DV-4 |
+| Branch access by role | 🟡 Gap | §7.1 | DV-4; built 2026-12-07, awaiting review |
 | Staff accounts, 11 keys, 7 roles, guards | ✅ Built | §7.1 | |
 | Staff list pagination | 🟡 Gap | §7.13 | DV-14 |
 | Own password change, session revoke | ✅ Built | §7.1 | |

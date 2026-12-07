@@ -579,3 +579,32 @@ pub async fn move_key_lines_to_draft(
         .await?;
     Ok(())
 }
+
+/// The branch a phone takeout cart belongs to (DV-5), when
+/// recorded. A key with no row is the default branch's.
+pub async fn takeout_cart_branch(pool: &PgPool, cart_key: &str) -> Result<Option<i64>, AppError> {
+    let branch: Option<i64> =
+        sqlx::query_scalar("SELECT branch_id FROM takeout_carts WHERE cart_key = $1")
+            .bind(cart_key)
+            .fetch_optional(pool)
+            .await?;
+    Ok(branch)
+}
+
+/// Records the branch of a phone takeout cart (DV-5). A key
+/// keeps the branch it was first given.
+pub async fn record_takeout_cart(
+    pool: &PgPool,
+    cart_key: &str,
+    branch_id: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO takeout_carts (cart_key, branch_id) VALUES ($1, $2) \
+         ON CONFLICT (cart_key) DO NOTHING",
+    )
+    .bind(cart_key)
+    .bind(branch_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}

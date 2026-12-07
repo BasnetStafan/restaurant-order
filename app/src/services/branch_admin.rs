@@ -28,6 +28,10 @@ pub struct BranchForm {
     /// Display order text.
     #[serde(default)]
     pub display_order: String,
+    /// Takeout code (DV-5). Blank on create means `b<id>`;
+    /// absent on edit (a form from before the field) keeps
+    /// the stored code.
+    pub public_code: Option<String>,
 }
 
 /// Trims a required text field into the error list.
@@ -80,10 +84,58 @@ struct BranchInput {
     phone: String,
     /// Display order.
     display_order: i32,
+    /// Takeout code, lowercased; None when left blank.
+    public_code: Option<String>,
+}
+
+/// Whether a takeout code has the allowed shape (DV-5):
+/// lowercase letters, digits and `-`, 1–32 characters, not
+/// starting with `-`. Matches the database CHECK.
+pub fn valid_public_code(code: &str) -> bool {
+    let mut chars = code.chars();
+    let first_ok = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    first_ok
+        && code.chars().count() <= 32
+        && code
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Validates the takeout code (DV-5): blank is allowed only
+/// on create (the insert makes it `b<id>`); otherwise the
+/// lowercased code must have the allowed shape and belong to
+/// no other branch.
+async fn public_code_input(
+    pool: &PgPool,
+    errors: &mut Vec<FieldError>,
+    raw: &str,
+    editing_id: Option<i64>,
+    text: &crate::staff_text::StaffText,
+) -> Result<Option<String>, AppError> {
+    let code = raw.trim().to_lowercase();
+    if code.is_empty() {
+        if editing_id.is_some() {
+            errors.push(FieldError::new("public_code", text.branch_code_required));
+        }
+        return Ok(None);
+    }
+    if !valid_public_code(&code) {
+        errors.push(FieldError::new("public_code", text.branch_code_invalid));
+    } else if branch_repository::public_code_taken(pool, &code, editing_id).await? {
+        errors.push(FieldError::new("public_code", text.branch_code_taken));
+    }
+    Ok(Some(code))
 }
 
 /// Validates the branch form.
-fn branch_input(form: &BranchForm) -> Result<BranchInput, AppError> {
+async fn branch_input(
+    pool: &PgPool,
+    form: &BranchForm,
+    editing_id: Option<i64>,
+    text: &crate::staff_text::StaffText,
+) -> Result<BranchInput, AppError> {
     let mut errors = Vec::new();
     let name = required_text(&mut errors, "name", "Branch name", &form.name, 100);
     let name_en = optional_text(&mut errors, "name_en", "English name", &form.name_en, 100);
@@ -102,6 +154,10 @@ fn branch_input(form: &BranchForm) -> Result<BranchInput, AppError> {
             }
         },
     };
+    let public_code = match &form.public_code {
+        Some(raw) => public_code_input(pool, &mut errors, raw, editing_id, text).await?,
+        None => None,
+    };
     if errors.is_empty() {
         Ok(BranchInput {
             name,
@@ -109,6 +165,7 @@ fn branch_input(form: &BranchForm) -> Result<BranchInput, AppError> {
             address,
             phone,
             display_order,
+            public_code,
         })
     } else {
         Err(AppError::Validation(errors))
@@ -120,14 +177,16 @@ pub async fn create_branch(
     pool: &PgPool,
     form: &BranchForm,
     staff_id: i64,
+    text: &crate::staff_text::StaffText,
 ) -> Result<i64, AppError> {
-    let input = branch_input(form)?;
+    let input = branch_input(pool, form, None, text).await?;
     let values = BranchValues {
         name: &input.name,
         name_en: &input.name_en,
         address: &input.address,
         phone: &input.phone,
         display_order: input.display_order,
+        public_code: input.public_code.as_deref(),
     };
     let id = branch_repository::insert_branch(pool, &values, staff_id).await?;
     // A branch is born with its own shop profile (W1):
@@ -148,17 +207,19 @@ pub async fn update_branch(
     id: i64,
     form: &BranchForm,
     staff_id: i64,
+    text: &crate::staff_text::StaffText,
 ) -> Result<(), AppError> {
     if branch_repository::find_branch(pool, id).await?.is_none() {
         return Err(AppError::NotFound);
     }
-    let input = branch_input(form)?;
+    let input = branch_input(pool, form, Some(id), text).await?;
     let values = BranchValues {
         name: &input.name,
         name_en: &input.name_en,
         address: &input.address,
         phone: &input.phone,
         display_order: input.display_order,
+        public_code: input.public_code.as_deref(),
     };
     let rows = branch_repository::update_branch(pool, id, &values, staff_id).await?;
     if rows == 0 {
@@ -186,4 +247,34 @@ pub async fn set_branch_active(
     }
     branch_repository::set_branch_active(pool, id, active, staff_id).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_public_code;
+
+    /// DV-5: the takeout code shape, as the database CHECK.
+    #[test]
+    fn public_code_shape() {
+        for good in [
+            "b1",
+            "main",
+            "shibuya-2",
+            "0",
+            "a23456789012345678901234567890bc",
+        ] {
+            assert!(valid_public_code(good), "{good}");
+        }
+        for bad in [
+            "",
+            "-main",
+            "Main",
+            "main_2",
+            "main 2",
+            "店舗",
+            "a234567890123456789012345678901bc",
+        ] {
+            assert!(!valid_public_code(bad), "{bad}");
+        }
+    }
 }

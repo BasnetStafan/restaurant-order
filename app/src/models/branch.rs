@@ -27,6 +27,9 @@ pub struct Branch {
     pub is_active: bool,
     /// Sort key on branch lists.
     pub display_order: i32,
+    /// Public code for the branch's takeout link,
+    /// `/takeout/b/<code>` (DV-5): lowercase, unique.
+    pub public_code: String,
     /// Creation timestamp.
     pub created_at: DateTime<Utc>,
     /// Last update timestamp.

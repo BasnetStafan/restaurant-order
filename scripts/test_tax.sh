@@ -155,8 +155,13 @@ echo "== TX-07: StarPRNT receipt bytes (format switched on the setup page)"
 # The strip below keeps tables+billing (W2): TX-07's own basket
 # and billing steps run as this account after the format switch.
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
+# The role is saved and restored with the permissions: the
+# stripping edit below saves the account as Custom (a role's
+# bundle would override the ticked set), and an account left
+# Custom loses its branch reach (DV-4).
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
 [ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
+ADMIN_ROLE_SAVED=$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $AID")
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_tx_form.html
 C=$(csrf /tmp/t1_tx_form.html)
 GT=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tx_form.html | head -1 | sed 's/.*value="//;s/"$//')
@@ -186,7 +191,7 @@ spost $JA "/admin/billing/$SID3/pay" "/admin/billing/$SID3" \
   --data-urlencode "method=cash" --data-urlencode "tendered_yen=5600" >/dev/null
 NEWCAP=$(wait_receipt_cap "$RECEIPT_TABLE")
 db "UPDATE printer_settings SET counter_format = NULL WHERE id = 1" >/dev/null
-db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED' WHERE id = $AID" >/dev/null
+db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = NULLIF('$ADMIN_ROLE_SAVED', '') WHERE id = $AID" >/dev/null
 if [ -n "$NEWCAP" ] && grep -q "領収書" "$NEWCAP" \
    && grep -q "10%対象" "$NEWCAP" && grep -q "内消費税 ￥509" "$NEWCAP" \
    && ! grep -q "8%対象" "$NEWCAP" && ! grep -q "※" "$NEWCAP" \

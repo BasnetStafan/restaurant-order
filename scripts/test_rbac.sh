@@ -168,14 +168,80 @@ curl -s -b $JMG $BASE/admin/tables -o /tmp/t1_rb_mgr_tables.html
 if grep -q "RB-B2-$RUN" /tmp/t1_rb_mgr_tables.html && ! grep -q "RB-B1-$RUN" /tmp/t1_rb_mgr_tables.html; then
   ok "RB-12 manager's tables are the home branch's"
 else ng "RB-12 manager's tables are the home branch's"; fi
-spost $JMG "/admin/branch" "/admin" --data-urlencode "branch_id=1" >/dev/null
+RB12CODE=$(spost $JMG "/admin/branch" "/admin" --data-urlencode "branch_id=1")
 curl -s -b $JMG $BASE/admin/tables -o /tmp/t1_rb_mgr_tables.html
 if grep -q "RB-B2-$RUN" /tmp/t1_rb_mgr_tables.html && ! grep -q "RB-B1-$RUN" /tmp/t1_rb_mgr_tables.html; then
-  ok "RB-12 a switch attempt away from home is ignored"
+  [ "$RB12CODE" = "403" ] && ok "RB-12 a switch attempt away from home is refused (403) and changes nothing" \
+    || ng "RB-12 switch away from home answered $RB12CODE, want 403"
 else ng "RB-12 a switch attempt away from home is ignored"; fi
 curl -s -b $JMG $BASE/admin -o /tmp/t1_rb_mgr_dash.html
 grep -q 'name="branch_id"' /tmp/t1_rb_mgr_dash.html \
   && ng "RB-12 manager is offered no branch switcher" || ok "RB-12 manager is offered no branch switcher"
+
+echo "== SA-4: branch reach by role (DV-4)"
+spost $JA "/admin/branches" "/admin/branches/new" \
+  --data-urlencode "name=RB Annex C $RUN" --data-urlencode "name_en=RB Annex C $RUN" \
+  --data-urlencode "display_order=6" >/dev/null
+BID3=$(db1 "SELECT id FROM branches WHERE name = 'RB Annex C $RUN'")
+table_branch() { db1 "SELECT branch_id FROM dining_tables WHERE label = '$1'"; }
+[ "$(db1 "SELECT role FROM staff WHERE id = 1")" = "super_admin" ] \
+  && ok "SA-4-08 the install account (id 1) is Super Administrator" \
+  || ng "SA-4-08 install account role ($(db1 "SELECT coalesce(role,'custom') FROM staff WHERE id = 1"))"
+# SA-4-01 / SA-4-07: a Cashier (home = main) cannot switch away.
+NREF0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE staff_id = $ID_CASH AND action = 'branch.switch_refused' AND target_id = $BID2")
+CODE=$(spost $JC "/admin/branch" "/admin" --data-urlencode "branch_id=$BID2")
+curl -s -b $JC "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+CDB=$(db1 "SELECT branch_id FROM register_drafts WHERE staff_id = $ID_CASH ORDER BY id DESC LIMIT 1")
+NREF1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE staff_id = $ID_CASH AND action = 'branch.switch_refused' AND target_id = $BID2")
+[ "$CODE" = "403" ] && [ "$CDB" = "1" ] \
+  && ok "SA-4-01 cashier switch to the annex answers 403; working branch stays main" \
+  || ng "SA-4-01 cashier switch (code $CODE, draft branch $CDB)"
+[ "$NREF1" = "$((NREF0 + 1))" ] \
+  && ok "SA-4-07 the refused switch is audited (branch.switch_refused)" \
+  || ng "SA-4-07 refused-switch audit ($NREF0 -> $NREF1)"
+curl -s -b $JC $BASE/admin -o /tmp/t1_rb_cash_dash.html
+! grep -q 'name="branch_id"' /tmp/t1_rb_cash_dash.html \
+  && ok "SA-4-04 the cashier is offered no branch switcher (3+ active branches)" \
+  || ng "SA-4-04 cashier switcher rendered"
+# SA-4-02 / SA-4-06: an Administrator with the annex assigned.
+acct_edit $ID_ADM "RB Admin $RUN" "$E_ADM" --data-urlencode "role=administrator" \
+  --data-urlencode "home_branch_id=1" --data-urlencode "extra_branch_$BID2=1" \
+  --data-urlencode "extra_branch_$BID3=1" >/dev/null
+acct_edit $ID_ADM "RB Admin $RUN" "$E_ADM" --data-urlencode "role=administrator" \
+  --data-urlencode "home_branch_id=1" --data-urlencode "extra_branch_$BID2=1" >/dev/null
+ASSIGNED=$(db1 "SELECT string_agg(branch_id::text, ',' ORDER BY branch_id) FROM staff_branches WHERE staff_id = $ID_ADM")
+NAUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE target_id = $ID_ADM AND action = 'staff.update' AND detail LIKE '%branches updated%'")
+[ "$ASSIGNED" = "$BID2" ] && [ "$NAUD" -ge 2 ] \
+  && ok "SA-4-06 assignments replaced wholesale on edit ($ASSIGNED) and audited ($NAUD rows)" \
+  || ng "SA-4-06 assignments ($ASSIGNED, audit rows $NAUD)"
+curl -s -b $JAD $BASE/admin -o /tmp/t1_rb_adm_dash.html
+SW=$(grep -o "<option value=\"[0-9]*\"" /tmp/t1_rb_adm_dash.html | grep -c -E "\"($BID2|1|$BID3)\"")
+CODE_B=$(spost $JAD "/admin/branch" "/admin" --data-urlencode "branch_id=$BID2")
+spost $JAD "/admin/tables" "/admin/tables" --data-urlencode "label=RB-ADM-B-$RUN" >/dev/null
+CODE_C=$(spost $JAD "/admin/branch" "/admin" --data-urlencode "branch_id=$BID3")
+spost $JAD "/admin/tables" "/admin/tables" --data-urlencode "label=RB-ADM-C-$RUN" >/dev/null
+[ "$CODE_C" = "403" ] && [ "$(table_branch "RB-ADM-B-$RUN")" = "$BID2" ] \
+   && [ "$(table_branch "RB-ADM-C-$RUN")" = "$BID2" ] && [ "$SW" = "2" ] \
+  && ok "SA-4-02 administrator: switch to the assigned annex works, to branch C answers 403 (switcher lists 2 of 3)" \
+  || ng "SA-4-02 administrator (annex code $CODE_B, C code $CODE_C, tables $(table_branch "RB-ADM-B-$RUN")/$(table_branch "RB-ADM-C-$RUN"), switcher $SW)"
+# SA-4-05: the stored selection stops counting once unassigned.
+acct_edit $ID_ADM "RB Admin $RUN" "$E_ADM" --data-urlencode "role=administrator" \
+  --data-urlencode "home_branch_id=1" >/dev/null
+spost $JAD "/admin/tables" "/admin/tables" --data-urlencode "label=RB-ADM-H-$RUN" >/dev/null
+[ "$(table_branch "RB-ADM-H-$RUN")" = "1" ] \
+  && ok "SA-4-05 a stale selection of a no-longer-assigned branch resolves to home" \
+  || ng "SA-4-05 stale selection (table landed in $(table_branch "RB-ADM-H-$RUN"))"
+# SA-4-03: the owner reaches every active branch.
+CODE=$(spost $JO "/admin/branch" "/admin" --data-urlencode "branch_id=$BID3")
+spost $JO "/admin/tables" "/admin/tables" --data-urlencode "label=RB-OWN-C-$RUN" >/dev/null
+[ "$(table_branch "RB-OWN-C-$RUN")" = "$BID3" ] \
+  && ok "SA-4-03 owner switches to any active branch" \
+  || ng "SA-4-03 owner switch (code $CODE, table in $(table_branch "RB-OWN-C-$RUN"))"
+switch_branch $JO 1
+# Custom role: home only, even with the settings permission.
+CODE=$(spost $JU "/admin/branch" "/admin" --data-urlencode "branch_id=$BID2")
+[ "$CODE" = "403" ] && ok "SA-4-01b a Custom account cannot switch away from home (403)" \
+  || ng "SA-4-01b custom switch (code $CODE)"
 
 echo "== RB-14..RB-18: POST refusals write nothing; the granted write lands"
 CODE=$(cpost $JK "/admin/staff" "/admin/orders" \
@@ -243,10 +309,12 @@ acct_deactivate $ID_GUARD "RB Guard $RUN" "$E_GUARD"
   || ng "RB-22 deactivating a settings holder is allowed while another remains"
 acct_edit $ID_GUARD "RB Guard $RUN" "$E_GUARD" >/dev/null  # reactivates, now without settings
 APERMS_BEFORE=$(perms_of $ADMIN_ID)
+AROLE_BEFORE=$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $ADMIN_ID")
 ANAME=$(db1 "SELECT display_name FROM staff WHERE id = $ADMIN_ID")
 CODE=$(acct_edit $ADMIN_ID "$ANAME" "$ADMIN_EMAIL" --data-urlencode "role=cashier")
 if [ "$CODE" = "200" ] && grep -q "must keep the settings permission" /tmp/t1_rb_resp.html \
-   && [ "$(perms_of $ADMIN_ID)" = "$APERMS_BEFORE" ] && [ -z "$(db1 "SELECT role FROM staff WHERE id = $ADMIN_ID")" ]; then
+   && [ "$(perms_of $ADMIN_ID)" = "$APERMS_BEFORE" ] \
+   && [ "$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $ADMIN_ID")" = "$AROLE_BEFORE" ]; then
   ok "RB-22 the last settings holder cannot be roled out of settings"
 else ng "RB-22 the last settings holder cannot be roled out of settings (code $CODE)"; fi
 CODE=$(acct_edit $ADMIN_ID "$ANAME" "$ADMIN_EMAIL" --data-urlencode "perm_order_update=1")
@@ -366,6 +434,7 @@ for pair in "$ID_SUPER|$E_SUPER|RB Super $RUN" "$ID_OWNER|$E_OWNER|RB Owner $RUN
   [ -n "$fid" ] && acct_deactivate "$fid" "$fname" "$femail"
 done
 spost $JA "/admin/branches/$BID2/active" "/admin/branches/$BID2/edit" --data-urlencode "active=0" >/dev/null
+[ -n "$BID3" ] && spost $JA "/admin/branches/$BID3/active" "/admin/branches/$BID3/edit" --data-urlencode "active=0" >/dev/null
 [ "$(db1 "SELECT is_active FROM branches WHERE id = $BID2")" = "f" ] \
   && ok "cleanup: annex branch deactivated" || ng "cleanup: annex branch deactivated"
 

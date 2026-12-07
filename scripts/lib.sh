@@ -120,8 +120,11 @@ restart_app() { # [VAR=value ...] extra env for the app
 # order_update, billing and orders) through the real staff
 # forms, and logs it in once into its own jar.
 # Args: admin_jar manager_jar tag. Prints the staff ID.
-make_register_admin() {
-  local ja=$1 jm=$2 tag=$3 mid c t
+make_register_admin() { # admin_jar manager_jar tag [home_branch_id]
+  # Custom accounts work in their home branch only (DV-4):
+  # pass the fixture branch as the 4th argument instead of
+  # switching the manager there.
+  local ja=$1 jm=$2 tag=$3 home=$4 mid c t
   curl -s -b $ja $BASE/admin/staff/new -o /tmp/t1_mra_page.html
   c=$(csrf /tmp/t1_mra_page.html)
   curl -s -b $ja -c $ja -o /dev/null -X POST $BASE/admin/staff \
@@ -136,6 +139,7 @@ make_register_admin() {
     --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
     --data-urlencode "perm_order_update=1" --data-urlencode "perm_register_admin=1" \
     --data-urlencode "perm_billing=1" --data-urlencode "perm_orders=1" \
+    ${home:+--data-urlencode "home_branch_id=$home"} \
     --data-urlencode "form_ticket=$t" --data-urlencode "$CTF=$c"
   staff_login $jm "ra-mgr-$tag@example.com" "ManagerPass-$tag"
   echo "$mid"

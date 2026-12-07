@@ -63,6 +63,12 @@ pub struct StaffCreateForm {
     /// (CR-20 discipline), since the edit save writes it
     /// with the rest of the account.
     pub home_branch_id: Option<String>,
+    /// Every other field, among them the additional-branch
+    /// checkboxes `extra_branch_<id>` (DV-4): one field per
+    /// branch, since serde_urlencoded cannot collect repeated
+    /// keys into a Vec.
+    #[serde(flatten)]
+    pub extra: std::collections::HashMap<String, String>,
 }
 
 /// Collects the ticked permission keys from the
@@ -192,6 +198,12 @@ pub struct StaffEditForm {
     pub perm_reports: Option<String>,
     /// The home-branch select (W1; see the create form).
     pub home_branch_id: Option<String>,
+    /// Every other field, among them the additional-branch
+    /// checkboxes `extra_branch_<id>` (DV-4): one field per
+    /// branch, since serde_urlencoded cannot collect repeated
+    /// keys into a Vec.
+    #[serde(flatten)]
+    pub extra: std::collections::HashMap<String, String>,
 }
 
 impl StaffEditForm {
@@ -224,6 +236,38 @@ impl StaffEditForm {
             ]),
         )
     }
+}
+
+/// The additional branches a save stores (DV-4): the ticked
+/// `extra_branch_<id>` boxes when the role is Administrator,
+/// none for any other role. The home branch is never stored
+/// as an extra; unknown branch IDs are dropped by the insert.
+fn extra_branches(
+    role: Option<&'static RoleDef>,
+    extra: &std::collections::HashMap<String, String>,
+    home_branch_id: i64,
+) -> Vec<i64> {
+    if role.map(|def| def.key) != Some(crate::models::staff::ROLE_ADMINISTRATOR) {
+        return Vec::new();
+    }
+    let mut ids: Vec<i64> = submitted_extra_branches(extra)
+        .into_iter()
+        .filter(|id| *id != home_branch_id)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The ticked `extra_branch_<id>` boxes of a submitted form,
+/// whatever the role: a refused save re-renders them as the
+/// admin left them (DV-4).
+pub fn submitted_extra_branches(extra: &std::collections::HashMap<String, String>) -> Vec<i64> {
+    extra
+        .keys()
+        .filter_map(|key| key.strip_prefix("extra_branch_"))
+        .filter_map(|id| id.parse().ok())
+        .collect()
 }
 
 /// Keeps only the catalogue's known permission keys:
@@ -331,8 +375,12 @@ pub async fn create_staff(
     let role = chosen_role(&form.role)?;
     let hash = password_hash(&form.password).await?;
     let home_branch_id = home_branch_value(pool, form.home_branch_id.as_deref()).await?;
-    staff_repository::insert_staff(
-        pool,
+    let branches = extra_branches(role, &form.extra, home_branch_id);
+    // The account and its branch assignments land in one
+    // transaction (DV-4).
+    let mut tx = pool.begin().await?;
+    let id = staff_repository::insert_staff(
+        &mut *tx,
         &values.email,
         &hash,
         &values.display_name,
@@ -341,7 +389,10 @@ pub async fn create_staff(
         home_branch_id,
         role.map(|def| def.key),
     )
-    .await
+    .await?;
+    staff_repository::replace_assigned_branches_in_tx(&mut tx, id, &branches).await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// What an edit did, for the audit trail.
@@ -356,6 +407,8 @@ pub struct EditOutcome {
     pub permissions_changed: bool,
     /// The stored role changed (W2).
     pub role_changed: bool,
+    /// The assigned additional branches changed (DV-4).
+    pub branches_changed: bool,
 }
 
 /// Applies one edit form to an account, enforcing the
@@ -386,6 +439,7 @@ pub async fn update_staff(
         deactivated: !want_active && target.is_active,
         permissions_changed: false,
         role_changed: false,
+        branches_changed: false,
     };
     if outcome.deactivated {
         if target_id == acting_staff_id {
@@ -485,6 +539,11 @@ pub async fn update_staff(
         staff_repository::update_home_branch(&mut tx, target_id, home_branch_id, acting_staff_id)
             .await?;
     }
+    // DV-4: the assignments are replaced wholesale from this
+    // form (cleared for any role but Administrator).
+    let branches = extra_branches(role, &form.extra, home_branch_id);
+    outcome.branches_changed =
+        staff_repository::replace_assigned_branches_in_tx(&mut tx, target_id, &branches).await?;
     tx.commit().await?;
     Ok(outcome)
 }
@@ -536,4 +595,27 @@ pub async fn change_own_password(
     staff_repository::update_password_hash(&mut tx, staff_id, &hash, staff_id).await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod extra_branch_tests {
+    use super::*;
+
+    /// DV-4: the edit form's flattened extra fields parse,
+    /// and only an Administrator keeps assignments.
+    #[test]
+    fn extra_branches_from_the_form() {
+        let form: StaffEditForm = serde_urlencoded::from_str(
+            "form_ticket=t&display_name=A&email=a%40example.com&password=&is_active=1\
+             &role=administrator&home_branch_id=2&extra_branch_5=1&extra_branch_2=1\
+             &extra_branch_x=1&extra_branch_9=1",
+        )
+        .expect("form parses");
+        assert_eq!(form.home_branch_id.as_deref(), Some("2"));
+        let admin = crate::models::staff::role_def("administrator");
+        assert_eq!(extra_branches(admin, &form.extra, 2), vec![5, 9]);
+        let cashier = crate::models::staff::role_def("cashier");
+        assert!(extra_branches(cashier, &form.extra, 2).is_empty());
+        assert!(extra_branches(None, &form.extra, 2).is_empty());
+    }
 }

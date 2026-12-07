@@ -133,8 +133,7 @@ create_table $JA "RC-A-$RUN" >/dev/null; create_table $JA "RC-B-$RUN" >/dev/null
 TA=$(db1 "SELECT id FROM dining_tables WHERE label = 'RC-A-$RUN'")
 TB=$(db1 "SELECT id FROM dining_tables WHERE label = 'RC-B-$RUN'")
 TC=$(db1 "SELECT id FROM dining_tables WHERE label = 'RC-C-$RUN'")
-MID=$(make_register_admin $JA $JM "rc-$RUN")
-switch_branch $JM $BID
+MID=$(make_register_admin $JA $JM "rc-$RUN" "$BID")
 DAY=$(db1 "SELECT $(printf "((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = %s), '00:00'::time)::interval)::date" "$BID")")
 ITEMS_BR=$(db1 "SELECT count(*) FROM menu_items WHERE id IN ($CUR,$BEN,$SID,$TEA,$BEER,$DES) AND branch_id = $BID")
 TABLES_BR=$(db1 "SELECT count(*) FROM dining_tables WHERE id IN ($TA,$TB,$TC) AND branch_id = $BID")

@@ -24,6 +24,12 @@
       <span class="admin-field-help">Branches are listed in this order in the switcher.</span>
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <label>{{ code_field.label }}
+      <input type="text" name="public_code" value="{{ code_field.value }}" maxlength="32" autocapitalize="none" autocomplete="off" spellcheck="false">
+      <span class="admin-field-help">{{ code_field.hint }}</span>
+      {% if !code_field.link.is_empty() %}<span class="admin-field-help">{{ code_field.link_label }} <code>{{ code_field.link }}</code></span>{% endif %}
+      {% for e in errors %}{% if e.field == "public_code" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
   </section>
   <div class="admin-form-actions">
     <button type="submit" class="primary-button">Save</button>

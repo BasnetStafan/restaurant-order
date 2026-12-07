@@ -865,8 +865,8 @@ written in the sections referenced.
 
 | ID | Area | Specification | Current build |
 |---|---|---|---|
-| DV-4 💴 | Permissions | Only Owner and Super Administrator switch freely between branches (§7.1) | Every role except Branch Manager can switch to any branch. Administrator and Branch Manager are identical. |
-| DV-5 | Takeout | Each branch has its own takeout page (§5.3) | Takeout always uses the default branch |
+| DV-4 💴 | Permissions | Only Owner and Super Administrator switch freely between branches (§7.1) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.3): Owner and Super Admin reach every branch; an Administrator reaches its home branch plus the branches ticked on its account; every other account is limited to its home branch. A switch outside the reach is refused (403) and audited |
+| DV-5 | Takeout | Each branch has its own takeout page (§5.3) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.3): each branch has a takeout code; `/takeout/b/{code}` opens that branch's menu, cart, status lookup and history; `/takeout` alone keeps the default branch. Table labels are unique per branch |
 | DV-6 | Day end | The Z-close lists open sessions and asks for confirmation; calls expire at the change of business date (§4.3) | Sessions stay open for 35+ hours; old calls never expire |
 | DV-16 | Language | No hard-coded text (L1) | Some English remains in Japanese mode (buttons, messages, status codes) |
 

@@ -182,6 +182,7 @@ pub fn create_router(
         .route("/bill/request", post(billing::request_bill))
         .route("/bill/pay-at-register", post(billing::pay_at_register))
         .route("/takeout", get(takeout::menu))
+        .route("/takeout/b/{code}", get(takeout::branch_entry))
         .route("/takeout/lang", post(takeout::set_lang))
         .route("/takeout/item/{id}", get(takeout::item_page))
         .route("/takeout/item/{id}/add", post(takeout::add_to_cart))
