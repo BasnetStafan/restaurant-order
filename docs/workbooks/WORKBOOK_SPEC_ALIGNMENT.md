@@ -827,7 +827,7 @@ Filled in as each phase completes.
 | 3 — DV-1 | 2026-12-06 | Phase 2 commit 40810ea. Backup `restaurant_order-20261206-095217.sql`, proven by a scratch restore | All SA-1 checks pass except the second half of SA-1-09 (DV-22, pre-existing, owner decision). Z-closed dates 2026-12-02…05: closing pages byte-identical before and after, Day report figures identical (SA-1-10, WQ-3). History script: 0 takeout orders, 0 sessions to write; 4 sessions skipped as Z-closed (#4421, #4424, #5784, #6526) | see §12.1 | — (awaiting review; brief: do not commit) | Migration 46. `orders.total_yen` untouched (DQ-3-1): dine-in gross, takeout the amount due, as before |
 | 4 — DV-3, DV-19, DV-20 | 2026-12-06 | Same tree as Phase 3 | All SA-3, SA-19 and SA-20 checks pass. SA-18-07 (= SA-20-01) now passes. Browser proof: §12.1 | see §12.1 | — (awaiting review) | DQ-4-1 as recommended: a drawer job per cash part, none for a card part |
 | 5 — DV-4, DV-5 | 2026-12-07 | Commit 5d9ccf9. Backup `restaurant_order-20261207-135244.sql`, proven by a scratch restore | All SA-4 and SA-5 checks pass. Browser: 36 checks, 36 shots, 390/768/1440 × EN/JA, no horizontal scroll | see §12.3 | — (awaiting review) | Migrations 49, 50. Account 1 set to Super Admin (owner decision) |
-| 6 — DV-6 | 2026-12-07 | Phase 5 commit 0c3a50d. Backup `restaurant_order-20261207-143700.sql`, proven | All SA-6 checks pass. Browser: 8 checks, 390/768/1440 × EN/JA, no horizontal scroll | see §12.4 | — (awaiting review) | No migration. First pass on the dev DB matched its dry run |
+| 6 — DV-6 | 2026-12-07 | Phase 5 commit 0c3a50d. Backup `restaurant_order-20261207-143700.sql`, proven | All SA-6 checks pass. Browser: 8 checks, 390/768/1440 × EN/JA, no horizontal scroll | see §12.4 | 52b3417 | No migration. First pass on the dev DB matched its dry run |
 | 7 — Low priority | | | | | | |
 
 ### 12.1 Phases 3 and 4, with Part B — results (2026-12-06)
@@ -1137,4 +1137,14 @@ which reports the two advisories that predate this phase.
   shown to anyone.
 - The rest of the closing page's text (labels, buttons, the history
   table) is still hard-coded English (DV-16).
+
+**Owner decisions (2026-12-07):** the owner approved Phase 6, and all
+four open points were settled as recommended:
+1. The suite-left open bills are cleared. `cleanup_fixtures.sh` had
+   already removed the 27 on test tables. The 7 bills on the showcase
+   tables (Table-1 to Table-11) are kept as demo data.
+2. Held receipts nobody touched since the day start are removed by the
+   rollover, as designed.
+3. The dashboard suite's night-time timing limit is accepted.
+4. The closing page's remaining hard-coded English stays with DV-16.
 
