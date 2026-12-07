@@ -1,4 +1,4 @@
-//! Template structs for the sales report pages (AirREGI
+//! Template structs for the sales report pages (register
 //! programme Phase 6, design section 6).
 
 use askama::Template;
@@ -13,7 +13,7 @@ fn yen(amount: i64) -> String {
 
 /// One payment-method row on the day view.
 pub struct MethodRow {
-    /// Display label ('Cash' / 'Card (external)' / 'KOMOJU').
+    /// Display label ('Cash' / 'Card (external)' / 'Online payment').
     pub label: String,
     /// Captured amount, formatted.
     pub amount_text: String,
@@ -48,7 +48,7 @@ pub fn method_label(method: &str) -> String {
     match method {
         "cash" => "Cash".to_string(),
         "card_external" => "Card (external)".to_string(),
-        "komoju" => "KOMOJU".to_string(),
+        "komoju" => "Online payment".to_string(),
         other => other.to_string(),
     }
 }
@@ -257,6 +257,19 @@ pub struct ReportsItemsTemplate {
     pub total_gross_text: String,
     /// Total net, formatted.
     pub total_net_text: String,
+    /// The range's bill discounts, formatted as a deduction
+    /// (PD-31): bill discounts are saved per order, not per
+    /// line, so they sit below the line totals.
+    pub bill_discount_text: String,
+    /// Net after bill discounts (Σ net − bill discounts): the
+    /// range report's Net for the same dates (returns are
+    /// itemised; voids leave gross, DV-22). None while a name
+    /// filter narrows the rows, when the sum would not tie.
+    pub net_after_text: Option<String>,
+    /// Footer label: bill discounts.
+    pub bill_discount_label: &'static str,
+    /// Footer label: net after bill discounts.
+    pub net_after_label: &'static str,
     /// The sort echo: "best" (gross desc) or "worst".
     pub sort_value: String,
     /// The name filter echo.
@@ -341,6 +354,19 @@ pub struct ReportsCategoriesTemplate {
     pub total_gross_text: String,
     /// Total net, formatted.
     pub total_net_text: String,
+    /// The range's bill discounts, formatted as a deduction
+    /// (PD-31): bill discounts are saved per order, not per
+    /// line, so they sit below the line totals.
+    pub bill_discount_text: String,
+    /// Net after bill discounts (Σ net − bill discounts): the
+    /// range report's Net for the same dates (returns are
+    /// itemised; voids leave gross, DV-22). None while a name
+    /// filter narrows the rows, when the sum would not tie.
+    pub net_after_text: Option<String>,
+    /// Footer label: bill discounts.
+    pub bill_discount_label: &'static str,
+    /// Footer label: net after bill discounts.
+    pub net_after_label: &'static str,
     /// The sort echo: "best" (gross desc) or "worst".
     pub sort_value: String,
     /// The name filter echo.
@@ -542,6 +568,19 @@ pub struct ReportsItemsBodyTemplate {
     pub total_gross_text: String,
     /// Total net, formatted.
     pub total_net_text: String,
+    /// The range's bill discounts, formatted as a deduction
+    /// (PD-31): bill discounts are saved per order, not per
+    /// line, so they sit below the line totals.
+    pub bill_discount_text: String,
+    /// Net after bill discounts (Σ net − bill discounts): the
+    /// range report's Net for the same dates (returns are
+    /// itemised; voids leave gross, DV-22). None while a name
+    /// filter narrows the rows, when the sum would not tie.
+    pub net_after_text: Option<String>,
+    /// Footer label: bill discounts.
+    pub bill_discount_label: &'static str,
+    /// Footer label: net after bill discounts.
+    pub net_after_label: &'static str,
     /// The sort echo.
     pub sort_value: String,
     /// The name filter echo.
@@ -572,6 +611,19 @@ pub struct ReportsCategoriesBodyTemplate {
     pub total_gross_text: String,
     /// Total net, formatted.
     pub total_net_text: String,
+    /// The range's bill discounts, formatted as a deduction
+    /// (PD-31): bill discounts are saved per order, not per
+    /// line, so they sit below the line totals.
+    pub bill_discount_text: String,
+    /// Net after bill discounts (Σ net − bill discounts): the
+    /// range report's Net for the same dates (returns are
+    /// itemised; voids leave gross, DV-22). None while a name
+    /// filter narrows the rows, when the sum would not tie.
+    pub net_after_text: Option<String>,
+    /// Footer label: bill discounts.
+    pub bill_discount_label: &'static str,
+    /// Footer label: net after bill discounts.
+    pub net_after_label: &'static str,
     /// The sort echo.
     pub sort_value: String,
     /// The name filter echo.

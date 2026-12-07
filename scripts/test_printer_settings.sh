@@ -116,6 +116,9 @@ curl -s -b $JN $BASE/admin -o /tmp/t1_ps_dash.html
 if [ "$CODE" = "403" ] && [ "$CODE2" = "403" ] && ! grep -q "admin/printers" /tmp/t1_ps_dash.html; then
   ok "PS-01 no-permission staff: GET and POST 403, no sidebar entry"
 else ng "PS-01 default deny (get=$CODE post=$CODE2)"; fi
+grep -q 'class="admin-empty home-no-areas">No areas have been granted to your account. Ask a manager.<' /tmp/t1_ps_dash.html \
+  && ok "SA-PD-02 an account with no permission sees the Home empty state" \
+  || ng "SA-PD-02 Home empty state missing"
 
 echo "== PS-03/PS-02: grant, then the config-fallback page"
 # The grant below also keeps orders, tables, menu and

@@ -416,7 +416,7 @@ pub async fn request_bill(
         )
         .await;
     };
-    match billing_service::request_bill(&pool, ctx.session_id).await {
+    match billing_service::request_bill(&pool, ctx.session_id, None).await {
         Ok(()) => {
             if hx {
                 // Re-resolve the context: the session is now

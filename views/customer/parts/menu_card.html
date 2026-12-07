@@ -1,7 +1,8 @@
 <article class="product-card{% if item.sold_out %} is-soldout{% else if item.unavailable %} is-unavailable{% endif %}" data-menu-card data-name="{{ item.search_name }}">
   <div class="card-head">
     <h3><a href="/item/{{ item.id }}">{{ item.name }}</a></h3>
-    {% if item.sold_out %}
+    {% if frozen %}
+    {% else if item.sold_out %}
     <button type="button" class="round-add" disabled aria-label="{{ t.sold_out }}">+</button>
     {% else if item.unavailable %}
     <button type="button" class="round-add" disabled aria-label="{{ t.unavailable_now }}">+</button>

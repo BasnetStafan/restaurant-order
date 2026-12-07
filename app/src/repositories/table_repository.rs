@@ -14,7 +14,7 @@ use crate::models::table::DiningTable;
 pub async fn list_tables(pool: &PgPool, branch_id: i64) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
         "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE branch_id = $1 ORDER BY floor_order, label, id",
+         FROM dining_tables WHERE branch_id = $1 ORDER BY floor_order, label COLLATE natural_sort, id",
     )
     .bind(branch_id)
     .fetch_all(pool)
@@ -35,7 +35,7 @@ pub async fn list_tables_paged(
 ) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
         "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE branch_id = $3 ORDER BY label, id LIMIT $1 OFFSET $2",
+         FROM dining_tables WHERE branch_id = $3 ORDER BY label COLLATE natural_sort, id LIMIT $1 OFFSET $2",
     )
     .bind(limit)
     .bind(offset)

@@ -396,6 +396,37 @@ pub async fn count_today(
     Ok(count)
 }
 
+/// The board's tab counts over every matching order, not
+/// just the rendered page (DV-8): (in flight, printing
+/// problems). Same filters as [`count_today`].
+pub async fn count_today_tabs(
+    pool: &PgPool,
+    branch_id: i64,
+    kind: Option<&str>,
+    status: Option<&str>,
+    table_session_id: Option<i64>,
+    search: Option<&str>,
+) -> Result<(i64, i64), AppError> {
+    let counts: (i64, i64) = sqlx::query_as(&format!(
+        "SELECT \
+           count(*) FILTER (WHERE o.status NOT IN ('served', 'picked_up', 'cancelled', 'voided')), \
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM print_jobs j \
+                                          WHERE j.order_id = o.id AND {failed})) \
+         FROM orders o WHERE {TODAY_WHERE} AND o.branch_id = $4",
+        failed = crate::repositories::print_job_repository::UNRESOLVED_FAILED
+    ))
+    .bind(kind)
+    .bind(status)
+    .bind(table_session_id)
+    .bind(branch_id)
+    .bind(None::<i64>)
+    .bind(None::<i64>)
+    .bind(search)
+    .fetch_one(pool)
+    .await?;
+    Ok(counts)
+}
+
 /// Per-status counts of today's orders for the board's
 /// stat chips: the dashboard's status mapping
 /// (dashboard_repository::status_counts) over the

@@ -458,7 +458,7 @@ async fn release_job(
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthGate {
     /// No credentials configured: the endpoint refuses
-    /// to exist (the controller answers 404), the KOMOJU
+    /// to exist (the controller answers 404), the online payment
     /// webhook's house pattern.
     Unconfigured,
     /// Credentials configured and matched.

@@ -243,6 +243,22 @@ pub async fn update_home_branch(
     Ok(())
 }
 
+/// Sets an account's admin-UI language from the account form
+/// (PD-33), inside the save's transaction. The caller passes
+/// 'en' or 'ja' only.
+pub async fn set_lang_in_tx(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    lang: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE staff SET lang = $1 WHERE id = $2")
+        .bind(lang)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// Sets an account's named role (W2): the role a save
 /// last applied, or NULL for Custom. Takes the caller's
 /// connection (CR-03): the account save's write set is

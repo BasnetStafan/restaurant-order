@@ -438,6 +438,11 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         bar,
         call_active,
         flash: take_flash_message(&session).await,
+        // PD-1: a requested bill freezes ordering; the menu
+        // says so instead of offering add buttons that would
+        // only be refused.
+        frozen: ctx.table_session.status != "open",
+        frozen_message: localize_message(CUSTOMER_SESSION_FROZEN_MESSAGE, en).to_string(),
     })
 }
 

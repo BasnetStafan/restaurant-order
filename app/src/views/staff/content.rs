@@ -44,7 +44,7 @@ pub struct ShopSettingsTemplate {
     /// Invoice registration number field value (RP-14).
     pub invoice_registration_number: String,
     /// Business-day changeover time field value (HH:MM;
-    /// AirREGI programme section 5.2).
+    /// register programme section 5.2).
     pub business_day_start: String,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
@@ -291,6 +291,8 @@ pub struct ShopFormTemplate {
     pub form_ticket: String,
     /// The stale-save explanation, when any.
     pub stale_message: Option<String>,
+    /// The resolved staff strings (PD-26 warning).
+    pub text: crate::staff_text::StaffText,
 }
 
 impl ShopFormTemplate {
@@ -307,6 +309,7 @@ impl ShopFormTemplate {
             errors: page.errors.clone(),
             form_ticket: page.form_ticket.clone(),
             stale_message: page.stale_message.clone(),
+            text: page.text.clone(),
         }
     }
 }
@@ -339,6 +342,8 @@ pub struct NoticeFormTemplate {
     pub form_ticket: String,
     /// The stale-save explanation, when any.
     pub stale_message: Option<String>,
+    /// The text catalogue (the delete confirmation, PD-16).
+    pub text: crate::staff_text::StaffText,
 }
 
 impl NoticeFormTemplate {
@@ -357,6 +362,7 @@ impl NoticeFormTemplate {
             errors: page.errors.clone(),
             form_ticket: page.form_ticket.clone(),
             stale_message: page.stale_message.clone(),
+            text: page.text.clone(),
         }
     }
 }
@@ -390,6 +396,8 @@ pub struct PageFormTemplate {
     pub form_ticket: String,
     /// The stale-save explanation, when any.
     pub stale_message: Option<String>,
+    /// The text catalogue (the delete confirmation, PD-16).
+    pub text: crate::staff_text::StaffText,
 }
 
 impl PageFormTemplate {
@@ -408,6 +416,7 @@ impl PageFormTemplate {
             errors: page.errors.clone(),
             form_ticket: page.form_ticket.clone(),
             stale_message: page.stale_message.clone(),
+            text: page.text.clone(),
         }
     }
 }
@@ -419,12 +428,15 @@ impl PageFormTemplate {
 pub struct NoticeRowsTemplate {
     /// All notices, in band order.
     pub rows: Vec<NoticeRow>,
+    /// The resolved staff strings (DV-16).
+    pub text: crate::staff_text::StaffText,
 }
 
 impl NoticeRowsTemplate {
     /// Builds the fragment from a built list page.
     pub fn from_page(page: &NoticeListTemplate) -> Self {
         Self {
+            text: page.text.clone(),
             rows: page.rows.clone(),
         }
     }
@@ -437,12 +449,15 @@ impl NoticeRowsTemplate {
 pub struct ContentPageRowsTemplate {
     /// All pages, by slug.
     pub rows: Vec<ContentPageRow>,
+    /// The resolved staff strings (DV-16).
+    pub text: crate::staff_text::StaffText,
 }
 
 impl ContentPageRowsTemplate {
     /// Builds the fragment from a built list page.
     pub fn from_page(page: &ContentPageListTemplate) -> Self {
         Self {
+            text: page.text.clone(),
             rows: page.rows.clone(),
         }
     }

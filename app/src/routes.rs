@@ -360,6 +360,10 @@ pub fn create_router(
             get(staff::counter_entry::drafts),
         )
         .route(
+            "/admin/counter-entry/drafts/{id}/delete",
+            post(staff::counter_entry::delete_draft),
+        )
+        .route(
             "/admin/counter-entry/hold",
             post(staff::counter_entry::hold),
         )
@@ -400,6 +404,10 @@ pub fn create_router(
         .route(
             "/admin/print-jobs/{id}/reprint",
             post(staff::orders::reprint),
+        )
+        .route(
+            "/admin/print-jobs/{id}/dismiss",
+            post(staff::orders::dismiss_print_job),
         )
         .route("/admin/billing", get(staff::billing::list))
         .route(

@@ -61,15 +61,24 @@ pub async fn find_latest_receipt_for_session(
     Ok(job)
 }
 
-/// Failed jobs, newest first: the staff alert list.
+/// A failed job that still needs attention (DV-9): not
+/// dismissed, and no reprint of it has printed. Used with
+/// the table alias `j`.
+pub const UNRESOLVED_FAILED: &str = "j.status = 'failed' AND j.dismissed_at IS NULL \
+     AND NOT EXISTS (SELECT 1 FROM print_jobs r WHERE r.reprint_of = j.id AND r.status = 'printed')";
+
+/// Unresolved failed jobs, the Printing problems panel:
+/// today's (JST) first, then newest first (DV-9).
 pub async fn list_failed(
     pool: &PgPool,
     branch_id: i64,
     limit: i64,
 ) -> Result<Vec<PrintJob>, AppError> {
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
-        "SELECT {COLUMNS} FROM print_jobs \
-         WHERE branch_id = $2 AND status = 'failed' ORDER BY id DESC LIMIT $1"
+        "SELECT {COLUMNS} FROM print_jobs j \
+         WHERE j.branch_id = $2 AND {UNRESOLVED_FAILED} \
+         ORDER BY (j.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
+                   AT TIME ZONE 'Asia/Tokyo') DESC, j.id DESC LIMIT $1"
     ))
     .bind(limit)
     .bind(branch_id)
@@ -110,10 +119,10 @@ pub async fn failed_ids_for_orders(
     if order_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let pairs: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT order_id, id FROM print_jobs
-          WHERE order_id = ANY($1) AND status = 'failed' ORDER BY id",
-    )
+    let pairs: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        "SELECT j.order_id, j.id FROM print_jobs j
+              WHERE j.order_id = ANY($1) AND {UNRESOLVED_FAILED} ORDER BY j.id"
+    ))
     .bind(order_ids)
     .fetch_all(pool)
     .await?;
@@ -340,4 +349,37 @@ pub async fn list_stale_claims(
         .into_iter()
         .filter_map(|(id, token, attempts)| token.map(|t| (id, t, attempts)))
         .collect())
+}
+
+/// Marks a reprint as the copy of a failed job (DV-9): once
+/// the copy prints, the original leaves the panel.
+pub async fn set_reprint_of(pool: &PgPool, copy_id: i64, original_id: i64) -> Result<(), AppError> {
+    sqlx::query("UPDATE print_jobs SET reprint_of = $2 WHERE id = $1")
+        .bind(copy_id)
+        .bind(original_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Dismisses a failed job with a reason (DV-9). Only a
+/// failed, not yet dismissed job changes; returns whether it
+/// did.
+pub async fn dismiss(
+    pool: &PgPool,
+    id: i64,
+    staff_id: i64,
+    reason: &str,
+) -> Result<bool, AppError> {
+    let affected = sqlx::query(
+        "UPDATE print_jobs SET dismissed_at = now(), dismissed_by = $2, dismiss_reason = $3 \
+         WHERE id = $1 AND status = 'failed' AND dismissed_at IS NULL",
+    )
+    .bind(id)
+    .bind(staff_id)
+    .bind(reason)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected > 0)
 }

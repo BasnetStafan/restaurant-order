@@ -15,7 +15,7 @@
       <td>{{ row.updated_text }}</td>
       <td><a href="/admin/content/pages/{{ row.id }}/edit">Edit</a></td>
       <td>
-        <form method="post" action="/admin/content/pages/{{ row.id }}/delete" class="admin-inline-form" hx-post="/admin/content/pages/{{ row.id }}/delete" hx-target="#pages-list" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" hx-confirm="Delete this page?">
+        <form method="post" action="/admin/content/pages/{{ row.id }}/delete" class="admin-inline-form" hx-post="/admin/content/pages/{{ row.id }}/delete" hx-target="#pages-list" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" hx-confirm="{{ text.confirm_delete_page }}">
           <button type="submit" class="secondary-button danger">Delete</button>
         </form>
       </td>

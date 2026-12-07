@@ -1,10 +1,10 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Counter Order Entry{% endblock %}
+{% block title %}{{ text.ce_title }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Counter Order Entry</h1>
+<h1 class="admin-h1">{{ text.ce_title }}</h1>
 <div class="register-mode-tabs">
-  <a class="secondary-button{% if !is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=dine_in">Dine-in</a>
-  <a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">Takeout</a>
+  <a class="secondary-button{% if !is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=dine_in">{{ text.kds_dine_in }}</a>
+  <a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">{{ text.kds_takeout }}</a>
 </div>
 {% if let Some(text) = placed_text %}
 <p class="admin-flash">{{ text }}</p>
@@ -57,22 +57,22 @@
       <input type="search" data-pos-search placeholder="Search items…" aria-label="Search items">
     </div>
     <details class="pos-custom" id="pos-custom-panel">
-      <summary>Custom item</summary>
+      <summary>{{ text.ce_custom_item }}</summary>
       <form method="post" action="/admin/counter-entry/custom" class="admin-form pos-custom-form" hx-post="/admin/counter-entry/custom" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
         <input type="hidden" name="mode" value="{{ mode }}">
         {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
         {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
         {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
-        <label>Name <input type="text" name="name" maxlength="50" required></label>
-        <label>Price (incl. tax) <input type="number" name="price_yen" min="1" max="999999" required></label>
+        <label>{{ text.ce_custom_name }} <input type="text" name="name" maxlength="50" required></label>
+        <label>{{ text.ce_custom_price }} <input type="number" name="price_yen" min="1" max="999999" required></label>
         <label>{{ text.tax_class_label }}
           <select name="tax_class">
             <option value="standard">{{ text.tax_class_standard }}</option>
             <option value="reduced">{{ text.tax_class_reduced }}</option>
           </select>
         </label>
-        <label>Quantity <input type="number" name="quantity" value="1" min="1" max="20" required></label>
-        <button type="submit" class="primary-button">Add custom item</button>
+        <label>{{ text.ce_custom_quantity }} <input type="number" name="quantity" value="1" min="1" max="20" required></label>
+        <button type="submit" class="primary-button">{{ text.ce_custom_add }}</button>
       </form>
     </details>
     <div class="pos-grid" data-pos-grid>
@@ -82,7 +82,7 @@
         <div class="pos-tiles">
           {% for item in category.items %}
           {% if item.sold_out %}
-          <span class="register-tile pos-tile is-soldout" data-name="{{ item.name }}"><span class="register-tile-name">{{ item.name }}</span><span class="register-tile-badge">Sold out</span></span>
+          <span class="register-tile pos-tile is-soldout" data-name="{{ item.name }}"><span class="register-tile-name">{{ item.name }}</span><span class="register-tile-badge">{{ text.home_sold_out }}</span></span>
           {% else if item.unavailable %}
           <span class="register-tile pos-tile is-soldout" data-name="{{ item.name }}"><span class="register-tile-name">{{ item.name }}</span><span class="register-tile-badge">{{ text.menu_unavailable_badge }}</span></span>
           {% else if item.has_options %}
@@ -110,7 +110,7 @@
         <div class="pos-list-row" data-name="{{ item.name }}">
           <span class="pos-list-name">{{ item.name }}</span>
           <span class="pos-list-price">{{ item.price_text }}</span>
-          {% if item.sold_out %}<span class="register-tile-badge">Sold out</span>{% else if item.unavailable %}<span class="register-tile-badge">{{ text.menu_unavailable_badge }}</span>{% else if item.has_options %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-get="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-target="#item-sheet" hx-swap="innerHTML">Add</a>{% else %}<form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="pos-list-add-form" hx-post="/admin/counter-entry/item/{{ item.id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="mode" value="{{ mode }}">{% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}{% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}{% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}<input type="hidden" name="quantity" value="1"><button type="submit" class="secondary-button">Add</button></form>{% endif %}
+          {% if item.sold_out %}<span class="register-tile-badge">{{ text.home_sold_out }}</span>{% else if item.unavailable %}<span class="register-tile-badge">{{ text.menu_unavailable_badge }}</span>{% else if item.has_options %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-get="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-target="#item-sheet" hx-swap="innerHTML">Add</a>{% else %}<form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="pos-list-add-form" hx-post="/admin/counter-entry/item/{{ item.id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="mode" value="{{ mode }}">{% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}{% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}{% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}<input type="hidden" name="quantity" value="1"><button type="submit" class="secondary-button">Add</button></form>{% endif %}
         </div>
         {% endfor %}
       </div>

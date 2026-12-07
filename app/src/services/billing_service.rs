@@ -650,7 +650,11 @@ pub async fn comp_order(
 /// frozen figures are the bill, whatever happens to the
 /// orders afterwards. A session with nothing to bill
 /// (no live orders) cannot be frozen.
-pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), AppError> {
+pub async fn request_bill(
+    pool: &PgPool,
+    table_session_id: i64,
+    started_by: Option<i64>,
+) -> Result<(), AppError> {
     let session = table_session_repository::find_by_id(pool, table_session_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -697,9 +701,14 @@ pub async fn request_bill(pool: &PgPool, table_session_id: i64) -> Result<(), Ap
     )
     .await?;
     let tax_json = bill.frozen_tax_json();
-    let affected =
-        table_session_repository::freeze_bill(&mut tx, table_session_id, bill.total, &tax_json)
-            .await?;
+    let affected = table_session_repository::freeze_bill(
+        &mut tx,
+        table_session_id,
+        bill.total,
+        &tax_json,
+        started_by,
+    )
+    .await?;
     if affected == 0 {
         return Err(AppError::Conflict(
             "このお会計はすでに進行中か、終了しています。".to_string(),

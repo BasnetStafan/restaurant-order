@@ -286,6 +286,8 @@ pub struct OptionValuesTemplate {
     pub value_price_delta: String,
     /// Add-value form echo: the display order as typed.
     pub value_display_order: String,
+    /// The resolved staff strings (DV-16).
+    pub text: crate::staff_text::StaffText,
 }
 
 impl OptionValuesTemplate {
@@ -293,6 +295,7 @@ impl OptionValuesTemplate {
     /// group editor page.
     pub fn from_edit(t: &OptionGroupEditTemplate) -> Self {
         Self {
+            text: t.text.clone(),
             gid: t.group_id.unwrap_or_default(),
             values: t.values.clone(),
             errors: t.errors.clone(),

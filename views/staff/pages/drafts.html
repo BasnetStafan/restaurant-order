@@ -22,7 +22,12 @@
         <td>{{ draft.line_count }}</td>
         <td>{{ draft.total_text }}</td>
         <td>{{ draft.age_text }}</td>
-        <td><a class="secondary-button" href="/admin/counter-entry?mode=takeout&draft_id={{ draft.id }}">Recall</a></td>
+        <td>
+          <a class="secondary-button" href="/admin/counter-entry?mode=takeout&draft_id={{ draft.id }}">Recall</a>
+          <form method="post" action="/admin/counter-entry/drafts/{{ draft.id }}/delete" class="admin-inline-form held-delete-form">
+            <button type="submit" class="secondary-button danger" data-confirm="{{ text.drafts_delete_confirm }}">{{ text.drafts_delete }}</button>
+          </form>
+        </td>
       </tr>
       {% endfor %}
     </tbody>

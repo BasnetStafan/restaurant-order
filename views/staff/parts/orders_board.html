@@ -34,6 +34,12 @@
           <form method="post" action="/admin/print-jobs/{{ job.id }}/reprint" class="admin-inline-form" hx-post="/admin/print-jobs/{{ job.id }}/reprint" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
             <button type="submit" class="secondary-button">Reprint</button>
           </form>
+          <form method="post" action="/admin/print-jobs/{{ job.id }}/dismiss" class="admin-inline-form print-dismiss-form" hx-post="/admin/print-jobs/{{ job.id }}/dismiss" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+            <label><span class="sr-only">{{ text.print_dismiss_reason }}</span>
+              <input type="text" name="reason" maxlength="200" required placeholder="{{ text.print_dismiss_reason }}">
+            </label>
+            <button type="submit" class="secondary-button">{{ text.print_dismiss }}</button>
+          </form>
         </td>
       </tr>
       {% endfor %}
@@ -107,7 +113,7 @@
       <td data-label="Time (JST)">{{ row.time_text }}</td>
       <td data-label="Kind">{{ row.kind_label }}</td>
       <td data-label="Place">{{ row.place_label }}</td>
-      <td data-label="Status"><span class="board-badges"><span class="admin-badge {{ row.status_class }}">{{ row.status_label }}</span>{% if row.urgent %}<span class="admin-badge status-urgent">Urgent</span>{% endif %}{% if let Some(prep) = row.prep_text %}<span class="admin-badge">Prep {{ prep }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<span class="admin-badge agent">{{ label }}</span>{% endif %}</span></td>
+      <td data-label="Status"><span class="board-badges"><span class="admin-badge {{ row.status_class }}">{{ row.status_label }}</span>{% if row.urgent %}<span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}{% if let Some(prep) = row.prep_text %}<span class="admin-badge">{{ text.fill(text.board_prep, prep.as_str()) }}</span>{% endif %}{% if let Some(label) = row.entered_by_label %}<span class="admin-badge agent">{{ label }}</span>{% endif %}</span></td>
       <td class="num" data-label="Total">{{ row.total_text }}</td>
       <td data-label="Payment">{% if let Some(label) = row.payment_label %}<span class="admin-badge">{{ label }}</span>{% else %}-{% endif %}</td>
       <td data-label="Print">
@@ -147,7 +153,7 @@
         {% if row.can_cancel %}
         <details class="board-cancel">
           <summary class="board-ghost">Cancel</summary>
-          <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" hx-confirm="Cancel this order?" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+          <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" hx-confirm="{{ text.confirm_cancel_order }}" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
             <input type="text" name="reason" placeholder="Reason">
             <button type="submit" class="secondary-button danger">Cancel</button>
           </form>

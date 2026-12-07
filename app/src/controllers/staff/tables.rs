@@ -296,6 +296,7 @@ async fn row_answer(
         Err(response) => return super::hx_full_redirect(response),
     };
     let mut html = super::fragment(crate::views::staff::tables::TableRowTemplate {
+        text: crate::session::staff_text(session).await,
         row,
         current_page: page,
     });
@@ -751,6 +752,8 @@ pub async fn qr_sheet(
         branches,
         branch_name,
         qr_svg: qr_svg(&flash.url),
+        scan_ja: crate::staff_text::QR_SCAN_LINE_JA,
+        scan_en: crate::staff_text::QR_SCAN_LINE_EN,
         label: flash.label,
         url: flash.url,
     })

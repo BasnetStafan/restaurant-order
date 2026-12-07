@@ -221,6 +221,11 @@ for tok in $(grep -o '/t/[a-f0-9]\{64\}' /tmp/t1_di_tables.html | sed 's|/t/||' 
 done
 [ -n "$NEWTOKEN" ] && [ "$NEWTOKEN" != "$TOKEN" ] \
   && ok "DI-24 regeneration issued a new token" || ng "DI-24 regeneration issued a new token"
+curl -s -b $JA $BASE/admin/tables/qr | tr -d '\n' > /tmp/t1_di_qr.html
+grep -q '<p class="qr-scan" lang="ja">スマートフォンで読み取ると、このテーブルの注文ページが開きます。</p>' /tmp/t1_di_qr.html \
+  && grep -q '<p class="qr-scan" lang="en">Scan with your phone to open this table&#39;s ordering page.</p>' /tmp/t1_di_qr.html \
+  && ok "SA-PD-07 the QR sheet prints the Japanese and English scan lines" \
+  || ng "SA-PD-07 QR sheet scan lines"
 curl -s -b $JC $BASE/menu -o /tmp/t1_di_menu_evicted.html
 if grep -q "テーブル情報が確認できません" /tmp/t1_di_menu_evicted.html && ! grep -q "T1 Ramen $RUN" /tmp/t1_di_menu_evicted.html; then
   ok "DI-24 the phone bound under the old token is evicted"
@@ -279,7 +284,7 @@ if grep -q 'htmx:beforeRequest' /tmp/t1_di_adminjs.txt && grep -q 'data-poll' /t
   ok "DI-27 the poll defers while hidden or while the operator is editing the board"
 else ng "DI-27 poll defer conditions"; fi
 
-echo "== DI-27B: the board's view tabs (counts over the rendered rows)"
+echo "== DI-27B: the board's view tabs (whole-day counts since DV-8)"
 curl -s -b $JA "$BASE/admin/orders" -o /tmp/t1_di_board_tabs.html
 ALLN=$(grep -o 'data-board-row' /tmp/t1_di_board_tabs.html | wc -l)
 PRTN=$(grep -o 'data-board-print-failed' /tmp/t1_di_board_tabs.html | wc -l)
@@ -287,8 +292,13 @@ INFL=$(grep -o 'data-board-inflight' /tmp/t1_di_board_tabs.html | wc -l)
 TABALL=$(grep -o 'data-board-tab-button="all"[^<]*' /tmp/t1_di_board_tabs.html | grep -o '([0-9]*)' | tr -d '()')
 TABPRT=$(grep -o 'data-board-tab-button="print"[^<]*' /tmp/t1_di_board_tabs.html | grep -o '([0-9]*)' | tr -d '()')
 TABINF=$(grep -o 'data-board-tab-button="inflight"[^<]*' /tmp/t1_di_board_tabs.html | grep -o '([0-9]*)' | tr -d '()')
-if [ "$TABALL" = "$ALLN" ] && [ "$TABPRT" = "$PRTN" ] && [ "$TABINF" = "$INFL" ]; then
-  ok "DI-27B board tabs render with counts matching the rendered rows (all=$TABALL inflight=$TABINF print=$TABPRT)"
+# DV-8: the tabs count the whole day, not the page. On one
+# page they equal the rendered markers; past a page they are
+# at least as large.
+if [ -n "$TABALL" ] && [ -n "$TABPRT" ] && [ -n "$TABINF" ] \
+   && { { [ "$ALLN" -lt 20 ] && [ "$TABALL" = "$ALLN" ] && [ "$TABPRT" = "$PRTN" ] && [ "$TABINF" = "$INFL" ]; } \
+        || { [ "$ALLN" = "20" ] && [ "$TABALL" -ge "$ALLN" ] && [ "$TABPRT" -ge "$PRTN" ] && [ "$TABINF" -ge "$INFL" ]; }; }; then
+  ok "DI-27B board tabs carry whole-day counts (all=$TABALL inflight=$TABINF print=$TABPRT; rendered rows $ALLN)"
 else ng "DI-27B board tab counts (tab all=$TABALL rows=$ALLN tab inflight=$TABINF markers=$INFL tab print=$TABPRT markers=$PRTN)"; fi
 
 echo "== DI-28..DI-32: batch 3a customer fixes (C-05, C-10, C-11, C-07)"

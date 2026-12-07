@@ -101,6 +101,15 @@ CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' $BASE/admin/items/$AITEM/ed
 echo "== BR-06: table + QR isolation"
 switch_branch $JA $BID
 ATOKEN=$(create_table $JA "BR-ANNEX-T1-$RUN")
+# SA-12-01 (DV-12): labels sort naturally — 2 before 10.
+create_table $JA "BR-NS-10-$RUN" >/dev/null
+create_table $JA "BR-NS-2-$RUN" >/dev/null
+curl -s -b $JA $BASE/admin/tables | tr -d '\n' > /tmp/t1_br_ns.html
+P2=$(grep -bo "BR-NS-2-$RUN" /tmp/t1_br_ns.html | head -1 | cut -d: -f1)
+P10=$(grep -bo "BR-NS-10-$RUN" /tmp/t1_br_ns.html | head -1 | cut -d: -f1)
+[ -n "$P2" ] && [ -n "$P10" ] && [ "$P2" -lt "$P10" ] \
+  && ok "SA-12-01 the tables list sorts BR-NS-2 before BR-NS-10 (natural order)" \
+  || ng "SA-12-01 natural sort (2 at $P2, 10 at $P10)"
 curl -s -b $JA "$BASE/admin/counter-entry" -o /tmp/t1_br_ce_annex.html
 grep -q "BR-ANNEX-T1-$RUN" /tmp/t1_br_ce_annex.html \
   && ok "BR-06 annex register picker shows the annex table" || ng "BR-06 annex register picker shows the annex table"

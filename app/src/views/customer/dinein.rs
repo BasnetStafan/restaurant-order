@@ -88,6 +88,11 @@ pub struct MenuTemplate {
     /// One-shot flash message (a detail-page add landed back
     /// here), rendered as a toast; None on a plain visit.
     pub flash: Option<String>,
+    /// Whether ordering is frozen (bill requested, PD-1): the
+    /// banner shows and the add buttons are hidden.
+    pub frozen: bool,
+    /// The frozen notice when frozen.
+    pub frozen_message: String,
 }
 
 /// One option group on the item page.

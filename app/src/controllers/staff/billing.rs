@@ -224,6 +224,9 @@ async fn build_list(
             // The catalogue state words the bill page uses,
             // never the raw status code.
             state: match session.status.as_str() {
+                "bill_requested" if session.bill_started_by.is_some() => {
+                    text.billing_state_bill_started
+                }
                 "bill_requested" => text.billing_state_bill_requested,
                 "closed" => text.billing_state_closed,
                 "voided" => text.billing_state_voided,
@@ -239,7 +242,7 @@ async fn build_list(
             paid_text: display_price(bill.paid),
             remaining_text: display_price(bill.remaining),
             register_note: if session.register_pay_at.is_some() {
-                "Paying at register".to_string()
+                text.billing_tile_paying_at_register.to_string()
             } else {
                 String::new()
             },
@@ -395,7 +398,14 @@ async fn build_tiles(
                     table_label: table.label.clone(),
                     seats_text: crate::staff_text::seats_text(text, table.seats),
                     status: if bill_requested { "bill" } else { "occupied" },
-                    status_label: if bill_requested {
+                    // DV-13: staff starting the bill is not a
+                    // guest request.
+                    // PD-14: a guest who chose the register leads.
+                    status_label: if bill_requested && session.register_pay_at.is_some() {
+                        text.billing_tile_paying_at_register.to_string()
+                    } else if bill_requested && session.bill_started_by.is_some() {
+                        text.billing_state_bill_started.to_string()
+                    } else if bill_requested {
                         text.billing_tile_bill_requested.to_string()
                     } else {
                         text.billing_tile_occupied.to_string()
@@ -713,7 +723,7 @@ async fn build_detail(
         _ => None,
     };
     // The refund panel (design section 2.3): per-payment
-    // refundable remainders — KOMOJU rows render disabled
+    // refundable remainders — online rows render disabled
     // with the guard's reason — the returnable lines with
     // their not-yet-returned quantities, and the history.
     let session_refunds =
@@ -741,7 +751,7 @@ async fn build_detail(
                 Err(e) => return Err(super::server_error("refundable load failed", &e)),
             };
         let disabled_reason = if payment.method == "komoju" {
-            Some(crate::services::refund_service::KOMOJU_REFUND_MESSAGE.to_string())
+            Some(crate::services::refund_service::ONLINE_REFUND_MESSAGE.to_string())
         } else if payment.status != "captured" {
             Some("Only captured payments can be refunded.".to_string())
         } else if remainder <= 0 {
@@ -751,7 +761,7 @@ async fn build_detail(
         };
         refund_payments.push(RefundPaymentView {
             id: payment.id,
-            method: payment.method.clone(),
+            method: staff_text.method_word(&payment.method).to_string(),
             amount_text: display_price(payment.amount_yen),
             remainder_text: display_price(remainder),
             refundable: disabled_reason.is_none(),
@@ -865,6 +875,9 @@ async fn build_detail(
         staff_text.billing_state_voided.to_string()
     } else {
         match session.status.as_str() {
+            "bill_requested" if session.bill_started_by.is_some() => {
+                staff_text.billing_state_bill_started.to_string()
+            }
             "bill_requested" => staff_text.billing_state_bill_requested.to_string(),
             "closed" => staff_text.billing_state_closed.to_string(),
             "voided" => staff_text.billing_state_voided.to_string(),
@@ -1061,7 +1074,7 @@ pub async fn start(
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
         return response;
     }
-    match billing_service::request_bill(&pool, id).await {
+    match billing_service::request_bill(&pool, id, Some(staff.id)).await {
         Ok(()) => {
             super::audit(
                 &pool,

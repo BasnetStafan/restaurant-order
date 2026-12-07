@@ -1,5 +1,5 @@
 //! Register cash movements and closings persistence
-//! (AirREGI programme Phases 4-5, design sections 4.2,
+//! (register programme Phases 4-5, design sections 4.2,
 //! 5.2, 5.3, 5.5). The only layer that writes register SQL.
 //!
 //! Business-date agreement: every query that buckets a
@@ -78,7 +78,7 @@ pub struct RegisterClosing {
     pub cash_refunds_yen: i64,
     /// Card (external terminal) sales, reported only.
     pub card_sales_yen: i64,
-    /// KOMOJU sales, reported only.
+    /// Online payment sales, reported only.
     pub komoju_sales_yen: i64,
     /// Gross sales, all methods, post-discount, pre-refund.
     pub gross_sales_yen: i64,
@@ -240,7 +240,7 @@ pub async fn list_movements(
 ///
 /// The dating column differs by method (section 5.2):
 /// counter payments (cash / card_external) are captured at
-/// creation, so they are dated by `created_at`; a KOMOJU
+/// creation, so they are dated by `created_at`; an online payment
 /// payment is captured when its status flips, so it is
 /// dated by `updated_at`.
 pub async fn captured_sales(
@@ -391,7 +391,7 @@ pub struct ClosingValues {
     pub cash_refunds_yen: i64,
     /// Card sales (reported only).
     pub card_sales_yen: i64,
-    /// KOMOJU sales (reported only).
+    /// Online payment sales (reported only).
     pub komoju_sales_yen: i64,
     /// Gross sales.
     pub gross_sales_yen: i64,

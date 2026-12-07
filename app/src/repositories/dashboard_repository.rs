@@ -162,10 +162,12 @@ pub async fn low_stock_count(pool: &PgPool, branch_id: i64) -> Result<i64, AppEr
 
 /// Failed print jobs awaiting attention (alert A1).
 pub async fn failed_print_count(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM print_jobs \
-         WHERE branch_id = $1 AND status = 'failed'",
-    )
+    // Unresolved failures only (DV-9): the same rule as the
+    // board's Printing problems panel.
+    let count: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*)::bigint FROM print_jobs j WHERE j.branch_id = $1 AND {}",
+        crate::repositories::print_job_repository::UNRESOLVED_FAILED
+    ))
     .bind(branch_id)
     .fetch_one(pool)
     .await?;

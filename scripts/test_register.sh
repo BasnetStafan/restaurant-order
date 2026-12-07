@@ -1,5 +1,5 @@
 #!/bin/bash
-# Register programme surfaces (AirREGI functional programme,
+# Register programme surfaces (register functional programme,
 # migrations 24-29): hold/recall drafts, register cash,
 # day closing, discounts on a live bill, refunds ledger,
 # per-line tax toggle, custom items. Checks RG-01..RG-08.
@@ -405,7 +405,7 @@ LOC=$(curl -s -b $JM -o /dev/null -D - -X POST $BASE/admin/billing/$SID8/refund 
   --data-urlencode "qty_$OI8=1" --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r')
 REF8=$(db1 "SELECT count(*) FROM refunds WHERE payment_id = $PAYROW8")
 DECODED=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$LOC")
-if [ "$CAP8" = "captured" ] && [ "$REF8" = "0" ] && echo "$DECODED" | grep -q "KOMOJU dashboard"; then
+if [ "$CAP8" = "captured" ] && [ "$REF8" = "0" ] && echo "$DECODED" | grep -q "payment provider's dashboard"; then
   ok "RG-07 a historical online payment refuses the in-app refund with the provider message, no ledger row"
 else ng "RG-07 online-payment hard-refusal (cap=$CAP8 refunds=$REF8 loc=$DECODED)"; fi
 
@@ -575,5 +575,58 @@ else
     || ng "RG-03 pre-closed date refusal"
 fi
 set_cutoff "00:00"
+
+echo "== SA-10-01: Hold refuses an empty receipt (DV-10)"
+D101=$(new_draft)
+L101=$(db1 "SELECT COALESCE(label, '') FROM register_drafts WHERE id = $D101")
+CODE=$(spost $JM "/admin/counter-entry/hold" "/admin/counter-entry?mode=takeout&draft_id=$D101" \
+  --data-urlencode "draft_id=$D101" --data-urlencode "label=RG Empty $RUN")
+NEMPTY=$(db1 "SELECT count(*) FROM register_drafts WHERE label = 'RG Empty $RUN'")
+LOC=$(curl -s -b $JM -o /dev/null -w '%{redirect_url}' -X POST "$BASE/admin/counter-entry/hold" \
+  --data-urlencode "draft_id=$D101" --data-urlencode "$CTF=$(csrf /tmp/t1_rg_spage.html)")
+if [ "$NEMPTY" = "0" ] && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $D101")" = "0" ] \
+   && python3 -c "import sys,urllib.parse;sys.exit(0 if 'Nothing to hold' in urllib.parse.unquote_plus(sys.argv[1]) else 1)" "$LOC"; then
+  ok "SA-10-01 Hold on an empty receipt is refused with the reason; no held receipt is stored"
+else ng "SA-10-01 empty hold (held rows $NEMPTY, code $CODE, redirect $LOC)"; fi
+
+echo "== SA-PD-04: a held receipt can be deleted after a confirm (PD-11)"
+D104=$(new_draft); draft_add $D104 $RA 1
+spost $JM "/admin/counter-entry/hold" "/admin/counter-entry?mode=takeout&draft_id=$D104" \
+  --data-urlencode "draft_id=$D104" --data-urlencode "label=RG Del $RUN" >/dev/null
+curl -s -b $JM "$BASE/admin/counter-entry/drafts" | tr -d '\n' > /tmp/t1_rg_pd04.html
+grep -o "action=\"/admin/counter-entry/drafts/$D104/delete\".\{0,400\}" /tmp/t1_rg_pd04.html | grep -q 'data-confirm="'; CONF=$?
+spost $JM "/admin/counter-entry/drafts/$D104/delete" "/admin/counter-entry/drafts" >/dev/null
+if [ "$CONF" = "0" ] && [ "$(db1 "SELECT count(*) FROM register_drafts WHERE id = $D104")" = "0" ] \
+   && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE draft_id = $D104")" = "0" ] \
+   && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'counter_entry.draft_delete' AND target_id = $D104")" = "1" ]; then
+  ok "SA-PD-04 the held receipt's Delete carries a confirm; the draft and its lines are gone and audited"
+else ng "SA-PD-04 held receipt delete (confirm $CONF)"; fi
+
+echo "== SA-PD-06: the Z-close uses the shared confirm pattern; no inline confirm anywhere"
+curl -s -b $JM "$BASE/admin/register/closing" | tr -d '\n' > /tmp/t1_rg_pd06.html
+LINT=$(python3 "$(dirname "$0")/lint_templates.py" 2>&1 | grep -c "G5")
+if grep -q 'data-confirm="' /tmp/t1_rg_pd06.html && ! grep -qi 'onclick="[^"]*confirm(' /tmp/t1_rg_pd06.html && [ "$LINT" = "0" ]; then
+  ok "SA-PD-06 the Z button uses data-confirm; lint G5 finds no inline confirm"
+else ng "SA-PD-06 confirm pattern (G5 findings $LINT)"; fi
+
+echo "== SA-PD-10: item and category reports carry the bill-discount row (PD-31)"
+TD=$(TZ=Asia/Tokyo date +%F)
+yen() { echo "$1" | sed 's/[^0-9−-]//g; s/−/-/'; }
+curl -s -b $JA "$BASE/admin/reports/items?from=$TD&to=$TD" | tr -d '\n' > /tmp/t1_rg_pd10i.html
+curl -s -b $JA "$BASE/admin/reports/categories?from=$TD&to=$TD" | tr -d '\n' > /tmp/t1_rg_pd10c.html
+curl -s -b $JA "$BASE/admin/reports/range?from=$TD&to=$TD" | tr -d '\n' > /tmp/t1_rg_pd10r.html
+foot() { grep -o '<tfoot>.*</tfoot>' "$1"; }
+INET=$(yen "$(foot /tmp/t1_rg_pd10i.html | grep -o '<tr><th>Total</th>.\{0,400\}' | grep -o '<th class="num">[^<]*</th></tr>' | head -1)")
+IBD=$(yen "$(foot /tmp/t1_rg_pd10i.html | grep -o 'data-report-bill-discounts>.\{0,200\}' | grep -o 'class="num">[^<]*' | head -1)")
+IAFT=$(yen "$(foot /tmp/t1_rg_pd10i.html | grep -o 'data-report-net-after>.\{0,200\}' | grep -o 'class="num">[^<]*' | head -1)")
+CAFT=$(yen "$(foot /tmp/t1_rg_pd10c.html | grep -o 'data-report-net-after>.\{0,200\}' | grep -o 'class="num">[^<]*' | head -1)")
+RNET=$(yen "$(foot /tmp/t1_rg_pd10r.html | grep -o '<th class="num">[^<]*</th></tr>' | tail -1)")
+SHARES=$(db1 "SELECT COALESCE(SUM(s.discount_yen),0) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.branch_id = 1 AND (o.created_at AT TIME ZONE 'Asia/Tokyo')::date = '$TD' AND o.status NOT IN ('cancelled','voided')")
+# Range Net deducts returns only (voids leave gross instead,
+# DV-22), and returns are itemised: the identity is exact.
+if [ -n "$INET" ] && [ "$IBD" = "-$SHARES" -o \( "$SHARES" = "0" -a "$IBD" = "0" \) ] && [ "$IAFT" = "$((INET - SHARES))" ] \
+   && [ "$CAFT" = "$IAFT" ] && [ "$IAFT" = "$RNET" ]; then
+  ok "SA-PD-10 items and categories show bill discounts (¥$SHARES); Σ item net − bill discounts = range Net ¥$RNET"
+else ng "SA-PD-10 tie-out (item net $INET, bill disc $IBD vs shares $SHARES, after $IAFT / cat $CAFT, range net $RNET)"; fi
 
 result

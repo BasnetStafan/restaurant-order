@@ -3,6 +3,9 @@
 {% block content %}
 <h1 class="admin-h1">{{ text.home }}</h1>
 <p class="admin-today">{{ today_text }}</p>
+{% if no_areas %}
+<p class="admin-empty home-no-areas">{{ text.home_no_areas }}</p>
+{% endif %}
 <nav class="home-ops" aria-label="{{ text.home_label }}">
   {% for tile in tiles %}
   <a class="home-op" href="{{ tile.href }}">

@@ -278,7 +278,7 @@ Hardware notes: `docs/HARDWARE.md`, `docs/CLOUDPRNT.md`.
 | Environment | `DB_PASSWORD`, bootstrap `STAFF_EMAIL` / `STAFF_PASSWORD` / `STAFF_DISPLAY_NAME`, `CLOUDPRNT_USERNAME` / `CLOUDPRNT_PASSWORD` (a value saved on the printers page overrides them) |
 | Database | Shop profile (per branch), printer settings (per branch) |
 
-`KOMOJU_*` settings are being removed (DV-18).
+The online-payment settings are being removed (DV-18).
 
 ---
 
@@ -299,7 +299,7 @@ Tracked in `docs/workbooks/WORKBOOK_SPEC_ALIGNMENT.md`.
 
 | Phase | Architectural effect |
 |---|---|
-| 1 — DV-18 | Removes the KOMOJU client, webhook controller, prepay sweeper, payment-alert repository and KOMOJU config |
+| 1 — DV-18 | Removes the online-payment client, webhook controller, prepay sweeper, payment-alert repository and its config |
 | 2 — DV-2 | `menu_items.tax_class` (and `cart_lines.custom_tax_class`) replace the use of `tax_rate`; one `models::tax::effective_rate(class, mode)` function; the cart query resolves each line's mode (table cart → eat-in, takeout cart or draft → takeout) |
 | 3 — DV-1 | New `order_discount_shares` table; reports and closing read the saved shares instead of re-splitting |
 | 5 — DV-4/5 | New `staff_branches` table; `branches.public_code`; branch-scoped takeout entry |

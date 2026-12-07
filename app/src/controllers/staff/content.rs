@@ -200,7 +200,7 @@ async fn build_page_edit(
 
 /// The HX answer for a notice deletion on the list: the
 /// rebuilt rows region.
-async fn notice_rows_answer(pool: &PgPool) -> Response {
+async fn notice_rows_answer(pool: &PgPool, session: &Session) -> Response {
     let notices = match cms_repository::list_notices(pool).await {
         Ok(notices) => notices,
         Err(e) => {
@@ -233,13 +233,16 @@ async fn notice_rows_answer(pool: &PgPool) -> Response {
         })
         .collect();
     super::fragment_response(super::fragment(
-        crate::views::staff::content::NoticeRowsTemplate { rows },
+        crate::views::staff::content::NoticeRowsTemplate {
+            rows,
+            text: crate::session::staff_text(session).await,
+        },
     ))
 }
 
 /// The HX answer for a content-page deletion on the
 /// list: the rebuilt rows region.
-async fn page_rows_answer(pool: &PgPool) -> Response {
+async fn page_rows_answer(pool: &PgPool, session: &Session) -> Response {
     let pages = match cms_repository::list_pages(pool).await {
         Ok(pages) => pages,
         Err(e) => {
@@ -270,7 +273,10 @@ async fn page_rows_answer(pool: &PgPool) -> Response {
         })
         .collect();
     super::fragment_response(super::fragment(
-        crate::views::staff::content::ContentPageRowsTemplate { rows },
+        crate::views::staff::content::ContentPageRowsTemplate {
+            rows,
+            text: crate::session::staff_text(session).await,
+        },
     ))
 }
 
@@ -902,6 +908,7 @@ pub async fn notice_update(
 /// Deletes one notice, back to the list.
 pub async fn notice_delete(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
@@ -928,7 +935,7 @@ pub async fn notice_delete(
     )
     .await;
     if hx {
-        return notice_rows_answer(&pool).await;
+        return notice_rows_answer(&pool, &session).await;
     }
     Redirect::to("/admin/content/notices").into_response()
 }
@@ -1251,6 +1258,7 @@ pub async fn page_update(
 /// Deletes one content page, back to the list.
 pub async fn page_delete(
     State(pool): State<PgPool>,
+    session: Session,
     CurrentStaff(staff): CurrentStaff,
     headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
@@ -1277,7 +1285,7 @@ pub async fn page_delete(
     )
     .await;
     if hx {
-        return page_rows_answer(&pool).await;
+        return page_rows_answer(&pool, &session).await;
     }
     Redirect::to("/admin/content/pages").into_response()
 }

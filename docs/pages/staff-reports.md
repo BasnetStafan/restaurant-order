@@ -44,7 +44,7 @@ Template `analytics.html`.
 | Alerts | Failed print jobs, low-stock items, open staff calls, open sessions from earlier dates. Each links to its page |
 | Orders by status | Counts in the staff status set (DV-7: today "Pending / Preparing") |
 | Chart | Net sales over the last 14 business dates; negative days are drawn below the axis |
-| Payments by method | Cash, card. KOMOJU only for historical dates |
+| Payments by method | Cash, card. Online payment only for historical dates |
 | Occupancy | Tables with an open session / active tables |
 | Popular | Top items and categories, today and over the last 7 days |
 | Recent orders | The latest 10, linking to S-05 |

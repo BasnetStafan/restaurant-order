@@ -1,5 +1,5 @@
 //! The staff dashboard: the admin home menu — an
-//! AirREGI-style grid of tiles into every section the
+//! register-style grid of tiles into every section the
 //! signed-in staff member may open. The analytics home
 //! is a later workstream (W4); this landing is the menu.
 
@@ -232,7 +232,11 @@ pub async fn dashboard(
         "audit",
     ));
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    // PD-5: an account with no permission sees why Home holds
+    // only the audit log.
+    let no_areas = staff.permissions.is_empty();
     render(DashboardTemplate {
+        no_areas,
         asset_version: crate::asset_fingerprint().to_string(),
         text,
         can_counter_entry: can_order,
@@ -409,15 +413,11 @@ pub async fn analytics(
     let recent_rows: Vec<RecentRow> = recent
         .iter()
         .map(|order| {
-            let (status_label, status_class) = match order.status.as_str() {
-                "placed" => (text.dash_status_pending, ""),
-                "cooking" => (text.dash_status_preparing, ""),
-                "ready" => (text.dash_status_ready, ""),
-                "served" => (text.dash_status_served, "status-delivered"),
-                "picked_up" => (text.dash_status_picked_up, "status-delivered"),
-                "cancelled" | "voided" => (text.dash_status_cancelled, "status-cancelled"),
-                "awaiting_payment" => (text.dash_status_awaiting, ""),
-                other => (other, ""),
+            let status_label = text.status_word(&order.status);
+            let status_class = match order.status.as_str() {
+                "served" | "picked_up" => "status-delivered",
+                "cancelled" | "voided" => "status-cancelled",
+                _ => "",
             };
             RecentRow {
                 id: order.id,

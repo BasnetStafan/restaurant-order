@@ -1,4 +1,4 @@
-//! Refund ledger persistence (AirREGI programme Phase 2,
+//! Refund ledger persistence (register programme Phase 2,
 //! design section 2.3). Append-only: a refund never edits
 //! the original order, payment or frozen snapshot; reports
 //! net the two ledgers.

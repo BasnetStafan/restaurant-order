@@ -750,7 +750,7 @@ is taken in the shop by staff and recorded in TIMuRu.
 | Cash | Staff enter the amount tendered; change is shown and the drawer opens |
 | Card, e-money, QR | Taken on a separate payment terminal; staff record the method and amount in TIMuRu |
 
-**History.** Online payment (KOMOJU) was removed on
+**History.** Online payment (an external provider) was removed on
 2026-12-05. Payments, refunds and alerts recorded before
 then stay readable in reports, bill history and the audit
 log. No new online payments, webhook events or payment
@@ -795,7 +795,7 @@ alerts are created. Removing the code is tracked as DV-18.
 | Order | `orders`, `order_items`, `order_item_options` | Kind dine-in / takeout; lines are snapshots, totals net of item discounts |
 | Status history | `order_status_events` | Append-only, with the acting staff member |
 | Print job | `print_jobs` | Kinds: kitchen, receipt, reprint, refund, drawer, report. States: pending, claimed, printed, failed |
-| Payment | `payments` | New payments: cash or external card, recorded as captured. KOMOJU rows and the pending / failed / cancelled states exist only in history (§10) |
+| Payment | `payments` | New payments: cash or external card, recorded as captured. Online-payment rows (`komoju`) and the pending / failed / cancelled states exist only in history (§10) |
 | Payment alert | `payment_alerts` | Historical only; no new alerts are created |
 | Refund | `refunds`, `refund_items` | Void or return; append-only; dated to the business date |
 | Cash | `cash_movements` | Float (latest wins), in, out |
@@ -856,7 +856,7 @@ written in the sections referenced.
 | DV-1 💴 | Reports | Bill discounts on table bills are saved per order and appear in reports, closing and tax (§8.3) | **Built 2026-12-06, awaiting owner review** (workbook §12.1): shares saved per order (`order_discount_shares`); the reports, the closing and the dashboard read them, and tax is the sum of the receipts. Z-closed dates keep their certified figures. Before: a ¥1,190 bill with 10% off collected ¥1,071, but the report showed ¥1,190 and tax ¥88, while the receipt said ¥79 |
 | DV-2 💴 | Tax | Items have a tax class; dine-in is always 10% (§5.4) | **Built 2026-12-06, awaiting owner review** (workbook Phase 2): items carry a tax class and every line is taxed by where it is consumed. Placed orders keep their rates |
 | DV-3 💴 | Orders | Removing a served or ready order from a bill needs `register_admin` (§6.2) | **Built 2026-12-06, awaiting owner review** (workbook §12.1): a served or ready order is removed only through "Remove from bill" (comp), which needs `register_admin` and a reason; plain cancel of those orders answers 403 |
-| DV-18 💴 | Payments | No online payment (§10). Dine-in is paid at the register, takeout at pickup | **Removed 2026-12-06, awaiting owner review** (workbook Phase 1): pay-by-phone, takeout prepay, the sweeper, the webhook, payment alerts and the KOMOJU settings are gone. Past records still display. |
+| DV-18 💴 | Payments | No online payment (§10). Dine-in is paid at the register, takeout at pickup | **Removed 2026-12-06, awaiting owner review** (workbook Phase 1): pay-by-phone, takeout prepay, the sweeper, the webhook, payment alerts and the online-payment settings are gone. Past records still display. |
 | DV-20 💴 | Payments | Staff may record several payments against one bill, each up to the remaining balance (§5.2 "Split payment") | **Built 2026-12-06, awaiting owner review** (workbook §12.1): the pay form has an amount (default: the remaining balance); each part is 1 to the remaining; the bill closes on the last part; a cash part opens the drawer (DQ-4-1); unlock is refused once a part exists |
 | DV-21 | Tables | Scanning the table QR opens the table's menu (§5.2 step 1) | The QR code and the printed link hold only `/t/{token}`, without the shop's address, so a phone camera cannot open it. The configured `public_base_url` must prefix it |
 | DV-22 💴 | Reports | A void lowers net sales by the amount paid, once | Found 2026-12-06: the voided orders left sales **and** the void refund was subtracted, so a same-day void lowered net sales by twice the amount paid. Owner decision 2026-12-06: a void is a cancellation; net sales subtract returns only; voids show on their own Voids line. Built 2026-12-06, awaiting owner review (workbook SPEC_ALIGNMENT §12.2) |
@@ -868,22 +868,22 @@ written in the sections referenced.
 | DV-4 💴 | Permissions | Only Owner and Super Administrator switch freely between branches (§7.1) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.3): Owner and Super Admin reach every branch; an Administrator reaches its home branch plus the branches ticked on its account; every other account is limited to its home branch. A switch outside the reach is refused (403) and audited |
 | DV-5 | Takeout | Each branch has its own takeout page (§5.3) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.3): each branch has a takeout code; `/takeout/b/{code}` opens that branch's menu, cart, status lookup and history; `/takeout` alone keeps the default branch. Table labels are unique per branch |
 | DV-6 | Day end | The Z-close lists open sessions and asks for confirmation; calls expire at the change of business date (§4.3) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.4): a day rollover every 5 minutes closes empty sessions from before the day start, expires older calls, and removes stale takeout carts and held drafts; the Z-close lists open bills with balances and needs "I have checked the open bills" while any exist |
-| DV-16 | Language | No hard-coded text (L1) | Some English remains in Japanese mode (buttons, messages, status codes) |
+| DV-16 | Language | No hard-coded text (L1) | **Swept 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.5): the usage hunt's D-8 strings (counter entry, billing, board, confirms, keypad, payment methods, sold out) now come from the catalogue. Other English remains on pages outside D-8 (report and closing labels, account form help, service-layer messages) |
 
 ### 15.3 Low priority
 
 | ID | Area | Specification | Current build |
 |---|---|---|---|
-| DV-7 | Wording | Two fixed status sets, staff and customer (§6.2) | Staff screens mix "Pending / Preparing" (board, dashboard) with "Placed / Cooking" (KDS); customer pages show "—" for a voided order |
-| DV-8 | Board | Tab counts cover all results | Counts cover only the current page |
-| DV-9 | Printing | Failed jobs are resolved by reprint or dismissal | The panel lists every old failure with no way to clear it |
-| DV-10 | Register | Hold refuses an empty draft | Empty held receipts pile up |
-| DV-11 | Register | Quick-cash keys add to the tendered amount | They replace it |
-| DV-12 | Billing | Natural table order | Table-10 sorts before Table-2 |
-| DV-13 | Billing | "Bill started" for staff-started bills | Shows "Bill requested" |
-| DV-14 | Staff | Paginated staff list | No pagination |
+| DV-7 | Wording | Two fixed status sets, staff and customer (§6.2) | **Built 2026-12-07, awaiting owner review** (§12.5): one staff set (Placed / Cooking / Ready / Served / Picked up / Cancelled / Voided) everywhere; a voided order reads Cancelled / キャンセル to guests |
+| DV-8 | Board | Tab counts cover all results | **Built 2026-12-07, awaiting owner review** (§12.5): counted by query over the whole filtered day |
+| DV-9 | Printing | Failed jobs are resolved by reprint or dismissal | **Built 2026-12-07, awaiting owner review** (§12.5): a printed reprint resolves its original; Dismiss needs a reason and is audited; today's failures first |
+| DV-10 | Register | Hold refuses an empty draft | **Built 2026-12-07, awaiting owner review** (§12.5) |
+| DV-11 | Register | Quick-cash keys add to the tendered amount | **Built 2026-12-07, awaiting owner review** (§12.5): +¥1,000 / +¥5,000 / +¥10,000 add; Exact and Clear keys |
+| DV-12 | Billing | Natural table order | **Built 2026-12-07, awaiting owner review** (§12.5): ICU collation `natural_sort` on table labels |
+| DV-13 | Billing | "Bill started" for staff-started bills | **Built 2026-12-07, awaiting owner review** (§12.5) |
+| DV-14 | Staff | Paginated staff list | **Built 2026-12-07, awaiting owner review** (§12.5) |
 | DV-19 💴 | Register | Counter takeout offers Pay now or Pay at pickup per order (§7.6) | **Built 2026-12-06, awaiting owner review** (workbook §12.1): the slip offers Pay at pickup (default) or Pay now (cash or card); Pay now records the payment in the same transaction as the order |
-| DV-17 | Source hygiene | No outside product names (L3) | Found in about 25 code files; migrations cannot be edited |
+| DV-17 | Source hygiene | No outside product names (L3) | **Done 2026-12-07, awaiting owner review** (§12.5) in code, views, scripts and the main docs; migrations cannot be edited. Older workbooks still record the removed online-payment provider by name (history) |
 
 **Also tracked (not a spec gap).** A dependency security
 audit flags the `cookie` and `url` crates. They need a
@@ -913,7 +913,7 @@ separate upgrade.
 | 2026-12-05 | Counter takeout: the cashier chooses Pay now or Pay at pickup per order (DV-19) | Approved by owner |
 | 2026-12-05 | Status wording: two fixed sets, staff and customer (§6.2) | Approved by owner |
 | 2026-12-05 | Workbook questions answered: same tax-inclusive price for eat-in and takeout (WQ-1); 8% items → reduced, 10% → standard (WQ-2); Z-closed days not recalculated (WQ-3); takeout link `/takeout/b/{code}` (WQ-4); open bills with orders never auto-closed (WQ-5) | Approved by owner |
-| 2026-12-05 | **KOMOJU dropped.** No online payment: dine-in pays at the register, takeout pays at pickup. Code removal tracked as DV-18; DV-15 (KOMOJU refunds) withdrawn | Approved by owner |
+| 2026-12-05 | **Online payment dropped.** No online payment: dine-in pays at the register, takeout pays at pickup. Code removal tracked as DV-18; DV-15 (online-payment refunds) withdrawn | Approved by owner |
 | 2026-12-05 | Specification rewritten as the normative source of truth. All rules approved, including DV-1 (bill discounts in reports), DV-2 (tax class; dine-in always 10%), DV-3 (comps need `register_admin`), DV-4 (branch access by role), quick-cash keys add (DV-11) and day-end expiry (DV-6) | Approved by owner |
 | 2026-12-03 | Product and category registration fields; system "Uncategorised" category; category delete moves items | Built |
 | 2026-12-02 | Register: per-line eat-in / takeout, custom items | Built |

@@ -39,7 +39,7 @@ pub struct StaffCreateForm {
     pub perm_order_update: Option<String>,
     /// The settings-pages checkbox.
     pub perm_settings: Option<String>,
-    /// The register-admin checkbox (AirREGI programme
+    /// The register-admin checkbox (register programme
     /// section 4.3).
     pub perm_register_admin: Option<String>,
     /// The billing checkbox (W2).
@@ -196,6 +196,10 @@ pub struct StaffEditForm {
     pub perm_content: Option<String>,
     /// The sales-reports checkbox (W2).
     pub perm_reports: Option<String>,
+    /// The account's language (PD-33): 'en' / 'ja'; absent
+    /// or any other value keeps the stored preference.
+    #[serde(default)]
+    pub lang: Option<String>,
     /// The home-branch select (W1; see the create form).
     pub home_branch_id: Option<String>,
     /// Every other field, among them the additional-branch
@@ -409,6 +413,8 @@ pub struct EditOutcome {
     pub role_changed: bool,
     /// The assigned additional branches changed (DV-4).
     pub branches_changed: bool,
+    /// The account's language changed (PD-33).
+    pub lang_changed: bool,
 }
 
 /// Applies one edit form to an account, enforcing the
@@ -440,6 +446,7 @@ pub async fn update_staff(
         permissions_changed: false,
         role_changed: false,
         branches_changed: false,
+        lang_changed: false,
     };
     if outcome.deactivated {
         if target_id == acting_staff_id {
@@ -544,6 +551,17 @@ pub async fn update_staff(
     let branches = extra_branches(role, &form.extra, home_branch_id);
     outcome.branches_changed =
         staff_repository::replace_assigned_branches_in_tx(&mut tx, target_id, &branches).await?;
+    // PD-33: the account's language, read at its next
+    // sign-in. Only the two known values are stored.
+    if let Some(lang) = form
+        .lang
+        .as_deref()
+        .filter(|lang| matches!(*lang, "en" | "ja"))
+        && target.lang.as_deref() != Some(lang)
+    {
+        staff_repository::set_lang_in_tx(&mut tx, target_id, lang).await?;
+        outcome.lang_changed = true;
+    }
     tx.commit().await?;
     Ok(outcome)
 }

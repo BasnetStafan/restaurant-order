@@ -1,4 +1,4 @@
-//! Sales report screens (AirREGI programme Phase 6, design
+//! Sales report screens (register programme Phase 6, design
 //! section 6.2): the day view, the items and categories views
 //! over a range, and the per-day range list. Read-only; any
 //! signed-in staff member may look (the closing *actions*
@@ -325,7 +325,10 @@ async fn build_day(
             // Online payment was removed (DV-18); its row
             // stays only for a date that has such sales.
             if close.komoju_sales_yen != 0 {
-                rows.push(MethodRow::from_closing("KOMOJU", close.komoju_sales_yen));
+                rows.push(MethodRow::from_closing(
+                    "Online payment",
+                    close.komoju_sales_yen,
+                ));
             }
             rows
         }),
@@ -423,6 +426,10 @@ pub async fn items(
                     total_qty,
                     total_gross_text,
                     total_net_text,
+                    bill_discount_text,
+                    net_after_text,
+                    bill_discount_label,
+                    net_after_label,
                     sort_value,
                     search_value,
                     tab_day_href,
@@ -439,6 +446,10 @@ pub async fn items(
                         total_qty,
                         total_gross_text,
                         total_net_text,
+                        bill_discount_text,
+                        net_after_text,
+                        bill_discount_label,
+                        net_after_label,
                         sort_value,
                         search_value,
                         tab_day_href,
@@ -472,9 +483,23 @@ async fn build_items(
         Err(e) => return Err(super::server_error("report item sales failed", &e)),
     };
     let (rows, sort_value, search_value) = filter_sort_sales(rows, query);
+    // PD-31: the range's bill discounts, the same shares the
+    // range report deducts.
+    let bill_discounts_yen = match repo::net_parts(pool, branch_id, from, to).await {
+        Ok((_, shares_yen)) => shares_yen,
+        Err(e) => return Err(super::server_error("report bill discounts failed", &e)),
+    };
+    let text = crate::session::staff_text(session).await;
+    let rows_net_yen: i64 = rows.iter().map(|row| row.net_yen).sum();
     Ok(ReportsItemsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        bill_discount_text: deduction_text(bill_discounts_yen),
+        net_after_text: search_value
+            .is_empty()
+            .then(|| display_price(rows_net_yen - bill_discounts_yen)),
+        bill_discount_label: text.report_bill_discounts_label,
+        net_after_label: text.report_net_after_bill_discounts,
+        text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav_access: crate::views::staff::NavAccess::from_identity(staff),
@@ -486,7 +511,7 @@ async fn build_items(
         to_value: to.format("%Y-%m-%d").to_string(),
         total_qty: rows.iter().map(|row| row.qty_sold - row.qty_returned).sum(),
         total_gross_text: display_price(rows.iter().map(|row| row.gross_yen).sum()),
-        total_net_text: display_price(rows.iter().map(|row| row.net_yen).sum()),
+        total_net_text: display_price(rows_net_yen),
         rows: rows.iter().map(ItemSalesRowView::from_row).collect(),
         sort_value,
         search_value,
@@ -531,6 +556,10 @@ pub async fn categories(
                     total_qty,
                     total_gross_text,
                     total_net_text,
+                    bill_discount_text,
+                    net_after_text,
+                    bill_discount_label,
+                    net_after_label,
                     sort_value,
                     search_value,
                     tab_day_href,
@@ -547,6 +576,10 @@ pub async fn categories(
                         total_qty,
                         total_gross_text,
                         total_net_text,
+                        bill_discount_text,
+                        net_after_text,
+                        bill_discount_label,
+                        net_after_label,
                         sort_value,
                         search_value,
                         tab_day_href,
@@ -580,9 +613,23 @@ async fn build_categories(
         Err(e) => return Err(super::server_error("report category sales failed", &e)),
     };
     let (rows, sort_value, search_value) = filter_sort_sales(rows, query);
+    // PD-31: the range's bill discounts, the same shares the
+    // range report deducts.
+    let bill_discounts_yen = match repo::net_parts(pool, branch_id, from, to).await {
+        Ok((_, shares_yen)) => shares_yen,
+        Err(e) => return Err(super::server_error("report bill discounts failed", &e)),
+    };
+    let text = crate::session::staff_text(session).await;
+    let rows_net_yen: i64 = rows.iter().map(|row| row.net_yen).sum();
     Ok(ReportsCategoriesTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        bill_discount_text: deduction_text(bill_discounts_yen),
+        net_after_text: search_value
+            .is_empty()
+            .then(|| display_price(rows_net_yen - bill_discounts_yen)),
+        bill_discount_label: text.report_bill_discounts_label,
+        net_after_label: text.report_net_after_bill_discounts,
+        text,
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
         nav_access: crate::views::staff::NavAccess::from_identity(staff),
@@ -594,7 +641,7 @@ async fn build_categories(
         to_value: to.format("%Y-%m-%d").to_string(),
         total_qty: rows.iter().map(|row| row.qty_sold - row.qty_returned).sum(),
         total_gross_text: display_price(rows.iter().map(|row| row.gross_yen).sum()),
-        total_net_text: display_price(rows.iter().map(|row| row.net_yen).sum()),
+        total_net_text: display_price(rows_net_yen),
         rows: rows.iter().map(CategorySalesRowView::from_row).collect(),
         sort_value,
         search_value,
@@ -720,4 +767,14 @@ async fn build_range(
             to.format("%Y-%m-%d")
         ),
     })
+}
+
+/// A deduction amount as shown in a report footer (PD-31):
+/// a minus sign before the amount, plain zero when none.
+fn deduction_text(amount_yen: i64) -> String {
+    if amount_yen > 0 {
+        format!("−{}", display_price(amount_yen))
+    } else {
+        display_price(0)
+    }
 }

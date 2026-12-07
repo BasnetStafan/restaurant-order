@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::ordering::TableSession;
 
-const COLUMNS: &str = "id, table_id, branch_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen, frozen_total_yen, frozen_tax_json, bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, voided_at, voided_by";
+const COLUMNS: &str = "id, table_id, branch_id, status, opened_at, closed_at, created_at, updated_at, register_pay_at, register_pay_amount_yen, frozen_total_yen, frozen_tax_json, bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, voided_at, voided_by, bill_started_by";
 
 /// The table's live session (open or bill_requested), if any.
 /// At most one can exist — a partial unique index enforces it.
@@ -67,15 +67,18 @@ pub async fn freeze_bill(
     id: i64,
     total_yen: i64,
     tax_json: &str,
+    started_by: Option<i64>,
 ) -> Result<u64, AppError> {
     let affected = sqlx::query(
         "UPDATE table_sessions
-            SET status = 'bill_requested', frozen_total_yen = $2, frozen_tax_json = $3
+            SET status = 'bill_requested', frozen_total_yen = $2, frozen_tax_json = $3,
+                bill_started_by = $4
           WHERE id = $1 AND status = 'open'",
     )
     .bind(id)
     .bind(total_yen)
     .bind(tax_json)
+    .bind(started_by)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -84,11 +87,14 @@ pub async fn freeze_bill(
 
 /// Unlocks the bill: bill_requested → open and clears the
 /// freeze snapshot, so a later request re-freezes from the
-/// then-current orders. Returns the rows affected.
+/// then-current orders. Who started the bill (DV-13) and the
+/// guest's pay-at-register choice belong to that request and
+/// are cleared with it. Returns the rows affected.
 pub async fn unlock_bill(pool: &PgPool, id: i64) -> Result<u64, AppError> {
     let affected = sqlx::query(
         "UPDATE table_sessions
-            SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL
+            SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL, bill_started_by = NULL,
+                register_pay_at = NULL, register_pay_amount_yen = NULL
           WHERE id = $1 AND status = 'bill_requested'",
     )
     .bind(id)
@@ -295,7 +301,8 @@ pub async fn refreeze_bill(
 pub async fn unlock_bill_in_tx(conn: &mut sqlx::PgConnection, id: i64) -> Result<u64, AppError> {
     let affected = sqlx::query(
         "UPDATE table_sessions
-            SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL
+            SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL, bill_started_by = NULL,
+                register_pay_at = NULL, register_pay_amount_yen = NULL
           WHERE id = $1 AND status = 'bill_requested'",
     )
     .bind(id)

@@ -112,8 +112,8 @@ has $D "stat-value\">${Y}1,583<" "DASH-02 AOV is 1,583 (9500/6 floor)"
 has $D "stat-value\">${Y}10,000<" "DASH-02 payments received are 10,000"
 
 echo "== DASH-03: status chips"
-has $D 'dash-chip-count">1</span><span class="dash-chip-label">Pending' "DASH-03 pending 1"
-has $D 'dash-chip-count">1</span><span class="dash-chip-label">Preparing' "DASH-03 preparing 1"
+has $D 'dash-chip-count">1</span><span class="dash-chip-label">Placed' "DASH-03 placed 1 (DV-7 staff word)"
+has $D 'dash-chip-count">1</span><span class="dash-chip-label">Cooking' "DASH-03 cooking 1 (DV-7 staff word)"
 has $D 'dash-chip-count">1</span><span class="dash-chip-label">Ready' "DASH-03 ready 1"
 has $D 'dash-chip-count">2</span><span class="dash-chip-label">Completed' "DASH-03 completed 2"
 has $D 'dash-chip-count">1</span><span class="dash-chip-label">Cancelled' "DASH-03 cancelled 1"
@@ -129,9 +129,9 @@ echo "== DASH-04: payment methods"
 DN=/tmp/t_dash_norm.html
 tr -d '\n' < $D | sed 's/>[[:space:]]*</></g' > $DN
 has $DN "<td>Cash</td><td class=\"num\">${Y}6,000</td><td class=\"num\">1</td>" "DASH-04 cash 6,000 x1"
-has $DN "<td>KOMOJU</td><td class=\"num\">${Y}4,000</td><td class=\"num\">1</td>" "DASH-04 komoju 4,000 x1"
+has $DN "<td>Online payment</td><td class=\"num\">${Y}4,000</td><td class=\"num\">1</td>" "DASH-04 online payment 4,000 x1"
 PC=$(grep -bo '<td>Cash</td>' $DN | head -1 | cut -d: -f1)
-PK=$(grep -bo '<td>KOMOJU</td>' $DN | head -1 | cut -d: -f1)
+PK=$(grep -bo '<td>Online payment</td>' $DN | head -1 | cut -d: -f1)
 [ -n "$PC" ] && [ -n "$PK" ] && [ "$PC" -lt "$PK" ] \
   && ok "DASH-04 methods sorted by amount (cash first)" || ng "DASH-04 methods sorted by amount (cash first)"
 
@@ -228,6 +228,54 @@ if [ -n "$CALL5" ] && [ "$(db1 "SELECT resolved_at IS NOT NULL FROM staff_calls 
    && [ "$NEXP" = "1" ] && ! grep -qF "Open staff calls" /tmp/t_dash_sa65.html; then
   ok "SA-6-05 yesterday's call is resolved by the rollover, gone from the dashboard, audited call.expire"
 else ng "SA-6-05 call expiry (call $CALL5 audit $NEXP)"; fi
+
+echo "== SA-9-01..03: failed print jobs are resolved by a printed reprint or a dismissal (DV-9)"
+switch_branch $JA $BID
+JT=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, last_error) VALUES ('kitchen', 'kitchen', 'failed', $BID, 'SA9 today') RETURNING id")
+JO=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, last_error, created_at) VALUES ('kitchen', 'kitchen', 'failed', $BID, 'SA9 old', now() - interval '2 days') RETURNING id")
+JR=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, last_error) VALUES ('counter', 'kitchen', 'failed', $BID, 'SA9 reprint') RETURNING id")
+board() { curl -s -b $JA $BASE/admin/orders | tr -d '\n' > /tmp/t_dash_sa9.html; }
+board
+PT=$(grep -bo "print-jobs/$JT/reprint" /tmp/t_dash_sa9.html | head -1 | cut -d: -f1)
+PO=$(grep -bo "print-jobs/$JO/reprint" /tmp/t_dash_sa9.html | head -1 | cut -d: -f1)
+[ -n "$PT" ] && [ -n "$PO" ] && [ "$PT" -lt "$PO" ] \
+  && ok "SA-9-03 today's failure (#$JT) is listed before an older one with a higher id (#$JO)" \
+  || ng "SA-9-03 order (today at $PT, older at $PO)"
+spost $JA "/admin/print-jobs/$JR/reprint" "/admin/orders" >/dev/null
+COPY=$(db1 "SELECT id FROM print_jobs WHERE reprint_of = $JR ORDER BY id DESC LIMIT 1")
+board; BEFORE=$(grep -c "print-jobs/$JR/reprint" /tmp/t_dash_sa9.html)
+db "UPDATE print_jobs SET status = 'printed', printed_at = now() WHERE id = ${COPY:-0}" >/dev/null
+board
+if [ -n "$COPY" ] && [ "$BEFORE" = "1" ] && ! grep -q "print-jobs/$JR/reprint" /tmp/t_dash_sa9.html; then
+  ok "SA-9-01 the failed job stays while its reprint is pending and leaves the panel once the reprint prints"
+else ng "SA-9-01 reprint resolution (copy $COPY, listed before print $BEFORE)"; fi
+NA0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'print.dismiss' AND target_id = $JT")
+spost $JA "/admin/print-jobs/$JT/dismiss" "/admin/orders" --data-urlencode "reason=   " >/dev/null
+board; STILL=$(grep -c "print-jobs/$JT/reprint" /tmp/t_dash_sa9.html)
+spost $JA "/admin/print-jobs/$JT/dismiss" "/admin/orders" --data-urlencode "reason=SA9 paper replaced by hand" >/dev/null
+board
+NA1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'print.dismiss' AND target_id = $JT AND detail = 'SA9 paper replaced by hand'")
+if [ "$STILL" = "1" ] && [ "$NA0" = "0" ] && [ "$NA1" = "1" ] && ! grep -q "print-jobs/$JT/reprint" /tmp/t_dash_sa9.html \
+   && [ "$(db1 "SELECT dismiss_reason FROM print_jobs WHERE id = $JT")" = "SA9 paper replaced by hand" ]; then
+  ok "SA-9-02 dismiss without a reason is refused; with one the job leaves the panel and an audit row is written"
+else ng "SA-9-02 dismiss (kept after blank $STILL, audit $NA0 -> $NA1)"; fi
+
+echo "== SA-8-01: board tab counts come from count queries, not the page (DV-8)"
+# 25 more placed orders on the suite branch: well past one
+# 20-row page. Run last, since they change every figure.
+db "INSERT INTO orders (kind, table_session_id, status, total_yen, bill_discount_yen, branch_id)
+    SELECT 'dine_in', $S1, 'placed', 100, 0, $BID FROM generate_series(1, 25)" >/dev/null
+switch_branch $JA $BID
+curl -s -b $JA $BASE/admin/orders | tr -d '\n' > /tmp/t_dash_sa81.html
+TODAY_SQL="o.branch_id = $BID AND o.status <> 'awaiting_payment' AND o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo'"
+WALL=$(db1 "SELECT count(*) FROM orders o WHERE $TODAY_SQL")
+WFLY=$(db1 "SELECT count(*) FROM orders o WHERE $TODAY_SQL AND o.status NOT IN ('served', 'picked_up', 'cancelled', 'voided')")
+GALL=$(grep -o 'data-board-tab-button="all"[^>]*>[^<]*' /tmp/t_dash_sa81.html | grep -o '([0-9]*)' | tr -cd '0-9')
+GFLY=$(grep -o 'data-board-tab-button="inflight"[^>]*>[^<]*' /tmp/t_dash_sa81.html | grep -o '([0-9]*)' | tr -cd '0-9')
+ROWS=$(grep -o 'data-board-row' /tmp/t_dash_sa81.html | wc -l)
+if [ "$WALL" -gt 20 ] && [ "$GALL" = "$WALL" ] && [ "$GFLY" = "$WFLY" ] && [ "$ROWS" -le 20 ]; then
+  ok "SA-8-01 the All tab counts $GALL and In flight $GFLY while the page renders $ROWS rows"
+else ng "SA-8-01 tab counts (all $GALL want $WALL, in flight $GFLY want $WFLY, rows $ROWS)"; fi
 
 echo "== cleanup: deactivate the suite branch"
 switch_branch $JA 1

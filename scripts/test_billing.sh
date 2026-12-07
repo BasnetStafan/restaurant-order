@@ -405,5 +405,44 @@ DROP=$((N_BEFORE - N_AFTER))
   && ok "SA-1-09 Day report net drops by the paid ¥1,170" \
   || ng "SA-1-09 Day report net drop on a same-day void (dropped $DROP, want 1170) [DV-22]"
 
+echo "== SA-13-01: Bill started (staff) vs Bill requested (guest) (DV-13)"
+J=/tmp/t1_b_s13a.txt; new_session "T1B13A-$RUN" $J
+add_order $J $BA 1; SID_STAFF=$CUR_SID
+spost $JA "/admin/billing/$SID_STAFF/start" "/admin/billing/$SID_STAFF" >/dev/null
+J=/tmp/t1_b_s13b.txt; new_session "T1B13B-$RUN" $J
+add_order $J $BA 1; SID_GUEST=$CUR_SID
+cpost $J /bill/request /bill >/dev/null
+curl -s -b $JA $BASE/admin/billing/$SID_STAFF | tr -d '\n' > /tmp/t1_b_13a.html
+curl -s -b $JA $BASE/admin/billing/$SID_GUEST | tr -d '\n' > /tmp/t1_b_13b.html
+curl -s -b $JA "$BASE/admin/billing?view=floor" | tr -d '\n' > /tmp/t1_b_13t.html
+TILE_A=$(grep -o "T1B13A-$RUN.\{0,600\}" /tmp/t1_b_13t.html | head -1)
+TILE_B=$(grep -o "T1B13B-$RUN.\{0,600\}" /tmp/t1_b_13t.html | head -1)
+if [ -n "$(db1 "SELECT bill_started_by FROM table_sessions WHERE id = $SID_STAFF")" ] \
+   && [ -z "$(db1 "SELECT bill_started_by FROM table_sessions WHERE id = $SID_GUEST")" ] \
+   && grep -q "Bill started" /tmp/t1_b_13a.html && ! grep -q "Bill requested" /tmp/t1_b_13a.html \
+   && grep -q "Bill requested" /tmp/t1_b_13b.html \
+   && echo "$TILE_A" | grep -q "Bill started" && echo "$TILE_B" | grep -q "Bill requested"; then
+  ok "SA-13-01 a staff start reads Bill started on the tile and the bill; a guest request still reads Bill requested"
+else ng "SA-13-01 bill start labels (tile A '$(echo "$TILE_A" | grep -o 'Bill [a-z]*' | head -1)', tile B '$(echo "$TILE_B" | grep -o 'Bill [a-z]*' | head -1)')"; fi
+curl -s -b /tmp/t1_b_s13b.txt $BASE/menu | tr -d '\n' > /tmp/t1_b_pd01.html
+if grep -q 'class="form-notice menu-frozen"' /tmp/t1_b_pd01.html && ! grep -q 'class="round-add"' /tmp/t1_b_pd01.html \
+   && ! grep -q 'class="card-add-form"' /tmp/t1_b_pd01.html && grep -q 'data-menu-card' /tmp/t1_b_pd01.html; then
+  ok "SA-PD-01 with the bill requested the menu shows the frozen banner and no add buttons"
+else ng "SA-PD-01 frozen menu"; fi
+grep -q 'hx-trigger="every 30s" data-poll hx-target="#billing-rows"' /tmp/t1_b_13t.html; POLL=$?
+cpost /tmp/t1_b_s13b.txt /bill/pay-at-register /bill >/dev/null
+curl -s -b $JA -H 'HX-Request: true' "$BASE/admin/billing?view=tiles" | tr -d '\n' > /tmp/t1_b_pd05.html
+TILE_B=$(grep -o "T1B13B-$RUN.\{0,600\}" /tmp/t1_b_pd05.html | head -1)
+if [ "$POLL" = "0" ] && echo "$TILE_B" | grep -q "Paying at register" && grep -q 'data-poll' /tmp/t1_b_pd05.html; then
+  ok "SA-PD-05 after the guest picks the register, the polled tiles read Paying at register (30 s refresh)"
+else ng "SA-PD-05 paying-at-register tile (poll $POLL)"; fi
+spost $JA "/admin/billing/$SID_GUEST/unlock" "/admin/billing/$SID_GUEST" >/dev/null
+[ "$(db1 "SELECT (register_pay_at IS NULL AND register_pay_amount_yen IS NULL)::text FROM table_sessions WHERE id = $SID_GUEST")" = "true" ] \
+  && ok "SA-PD-05 unlocking the bill clears the guest's pay-at-register choice" \
+  || ng "SA-PD-05 unlock keeps register_pay_at"
+spost $JA "/admin/billing/$SID_STAFF/unlock" "/admin/billing/$SID_STAFF" >/dev/null
+[ -z "$(db1 "SELECT bill_started_by FROM table_sessions WHERE id = $SID_STAFF")" ] \
+  && ok "SA-13-01 unlocking clears who started the bill" || ng "SA-13-01 unlock keeps bill_started_by"
+
 result
 [ "$FAIL" = "0" ]

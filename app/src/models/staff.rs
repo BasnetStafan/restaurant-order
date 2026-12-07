@@ -17,7 +17,7 @@ pub const PERMISSION_ORDER_UPDATE: &str = "order_update";
 /// setup page and staff account management (RP-02).
 pub const PERMISSION_SETTINGS: &str = "settings";
 /// Register closing, cash movements and refunds
-/// (AirREGI programme, design section 4.3).
+/// (register programme, design section 4.3).
 pub const PERMISSION_REGISTER_ADMIN: &str = "register_admin";
 
 /// Permission key: billing screens — the bill list, the

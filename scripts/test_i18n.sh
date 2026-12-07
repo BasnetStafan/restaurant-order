@@ -221,6 +221,40 @@ if [ -n "$CHANGE_I" ] && [ "$CHANGE_I" != "0" ] && has 'お釣り' /tmp/t1_i18n_
 else
   ng "I18N-12 bill change label in JA (change=$CHANGE_I)"
 fi
+
+echo "== SA-16-01 the usage hunt's D-8 strings render in Japanese (DV-16) =="
+# Still in JA. One check per swept screen: the catalogue
+# word is present and the old English literal is gone.
+sweep() { # label path outfile must-have must-not...
+  local label=$1 path=$2 out=$3 want=$4; shift 4
+  admin_get $J "$path" "$out"
+  local bad=""
+  for word in "$@"; do grep -qF -- "$word" "$out" && bad="$bad [$word]"; done
+  if grep -qF -- "$want" "$out" && [ -z "$bad" ]; then ok "SA-16-01 $label in JA"
+  else ng "SA-16-01 $label in JA (want '$want', English left:$bad)"; fi
+}
+sweep "counter entry (dine-in)" "/admin/counter-entry?mode=dine_in" /tmp/t1_i18n_ce.html \
+  'カウンター注文入力' '>Counter Order Entry<' '>Dine-in<' '<summary>Custom item' 'Price (incl. tax)' '>Add custom item<' 'Choose a table first' '>Sold out<'
+sweep "counter entry (takeout)" "/admin/counter-entry?mode=takeout" /tmp/t1_i18n_ce2.html \
+  '区分' 'Proceed to payment' '<dt>Mode</dt>' '>Takeout<'
+sweep "billing list" /admin/billing /tmp/t1_i18n_bl.html \
+  '<h1 class="admin-h1">会計</h1>' '<h1 class="admin-h1">Billing</h1>'
+sweep "bill detail (payment method)" /admin/billing/$SID_I /tmp/t1_i18n_bd.html \
+  '現金' '"> cash<' ' cash</td>' 'Tendered amount keypad'
+sweep "orders board" /admin/orders /tmp/t1_i18n_ob.html \
+  'すべての状態' '>All statuses<' '>All kinds<' 'Cancel this order?' '>Urgent<' 'Staff entry ·'
+sweep "tables (confirms)" /admin/tables /tmp/t1_i18n_tb.html \
+  'トークンを再発行しますか' 'Regenerate the token for' 'Its QR code stops working'
+sweep "notices (confirm)" /admin/content/notices /tmp/t1_i18n_nt.html \
+  'lang="ja"' 'Delete this notice?'
+sweep "pages (confirm)" /admin/content/pages /tmp/t1_i18n_pg.html \
+  'lang="ja"' 'Delete this page?'
+OG_I=$(db1 "SELECT id FROM option_groups ORDER BY id LIMIT 1")
+[ -n "$OG_I" ] && sweep "option values (confirm)" /admin/options/$OG_I/edit /tmp/t1_i18n_og.html \
+  'lang="ja"' 'Delete this value?' 'Delete this option group'
+IT_I=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 ORDER BY id LIMIT 1")
+sweep "item form (sold out)" /admin/items/$IT_I/edit /tmp/t1_i18n_it.html \
+  '売り切れ' '> Sold out'
 lang_post $J en /admin >/dev/null
 
 # Restore the bootstrap account's pre-suite preference.

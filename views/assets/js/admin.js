@@ -164,7 +164,12 @@ document.addEventListener("submit", (event) => {
     if (!form || form.tagName !== "FORM" || htmxOwnsForm(form)) {
         return;
     }
-    const message = submitConfirmation(form);
+    // The shared pattern (PD-16): a submit button may carry
+    // its own question in data-confirm (the catalogue text),
+    // asked only when that button submits.
+    const submitter = event.submitter || null;
+    const message = (submitter && submitter.dataset && submitter.dataset.confirm)
+        || submitConfirmation(form);
     if (message && !window.confirm(message)) {
         event.preventDefault();
     }
@@ -877,7 +882,7 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     update();
 });
 
-// Register slip tabs + menu view modes (full AirREGI
+// Register slip tabs + menu view modes (full
 // register, 2026-12-02): the slip's Receipt info / Order
 // list tabs, and the menu toolbar's Tile / List / Search /
 // Custom item modes with a live name filter. Progressive
@@ -1004,14 +1009,16 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     document.body.classList.add("has-sp-bar");
 })();
 
-// Tendered-amount numpad (AirREGI image pass, 2026-12-02):
-// the payment screens in the reference images key the
-// tendered amount on a big numpad beside the total. This
-// builds one beside the counter payment form's tendered
-// field. It only types into the existing input and fires
-// the same input event a keyboard does, so the change
-// readout and the submit path are untouched. Presentation
-// only; with no JS the plain input remains.
+// Tendered-amount numpad: a big keypad beside the counter
+// payment form's tendered field. It only types into the
+// existing input and fires the same input event a keyboard
+// does, so the change readout and the submit path are
+// untouched. Presentation only; with no JS the plain input
+// remains. The quick-cash keys ADD to the amount (DV-11:
+// two 1,000 notes then a 5,000 make 7,000); "Exact" sets the
+// amount the counter will collect; "Clear" sets 0. The two
+// worded keys take their labels from the form's data
+// attributes (catalogue text).
 (() => {
     const buildPad = (form) => {
         if (!form || form.querySelector(".tender-numpad")) {
@@ -1021,10 +1028,12 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         if (!input || input.type === "hidden") {
             return;
         }
-        const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del", "C", "1000", "10000"];
+        const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del",
+            "+1000", "+5000", "+10000", "C", "exact"];
+        const quick = { "+1000": 1000, "+5000": 5000, "+10000": 10000 };
         const pad = document.createElement("div");
         pad.className = "tender-numpad";
-        pad.setAttribute("aria-label", "Tendered amount keypad");
+        pad.setAttribute("aria-label", form.dataset.padLabel || "");
         const apply = (next) => {
             input.value = next;
             input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1032,15 +1041,29 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         keys.forEach((key) => {
             const button = document.createElement("button");
             button.type = "button";
-            button.textContent = key === "del" ? "\u232B" : key;
+            if (key === "del") {
+                button.textContent = "\u232B";
+            } else if (key === "C") {
+                button.textContent = form.dataset.padClear || "C";
+            } else if (key === "exact") {
+                button.textContent = form.dataset.padExact || "=";
+                button.className = "tender-numpad-exact";
+            } else if (quick[key]) {
+                button.textContent = "+\uFFE5" + quick[key].toLocaleString("en-US");
+            } else {
+                button.textContent = key;
+            }
+            button.setAttribute("data-pad-key", key);
             button.addEventListener("click", () => {
                 const digits = (input.value || "").replace(/[^0-9]/g, "");
                 if (key === "C") {
-                    apply("");
+                    apply("0");
                 } else if (key === "del") {
                     apply(digits.slice(0, -1));
-                } else if (key === "1000" || key === "10000") {
-                    apply(key);
+                } else if (quick[key]) {
+                    apply(String((parseInt(digits, 10) || 0) + quick[key]));
+                } else if (key === "exact") {
+                    apply(String(counterCollectYen(form)));
                 } else {
                     const next = (digits + key).replace(/^0+(?=\d)/, "").slice(0, 9);
                     apply(next);
@@ -1292,6 +1315,13 @@ document.addEventListener("click", (event) => {
             return;
         }
         if (region.querySelector("details[open]")) {
+            event.preventDefault();
+            return;
+        }
+        // The billing floor in rearrange mode keeps its drag
+        // state: no refresh until Done.
+        const bar = region.querySelector("[data-rearrange-bar]");
+        if (bar && !bar.hidden) {
             event.preventDefault();
         }
     });

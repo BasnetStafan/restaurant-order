@@ -2,7 +2,7 @@
 //! cart hangs off the table session (shared by every phone at
 //! the table); a takeout cart hangs off a random key held in
 //! the phone session; a register (counter entry) takeout cart
-//! hangs off a register draft row (AirREGI hold/recall,
+//! hangs off a register draft row (register hold/recall,
 //! design section 1.2).
 
 use chrono::{DateTime, Utc};
@@ -400,7 +400,7 @@ pub async fn clear_owner_in_tx(
 }
 
 // ---------------------------------------------------------------------
-// Register drafts (AirREGI hold/recall, design section 1.2):
+// Register drafts (register hold/recall, design section 1.2):
 // a draft is a first-class saved register receipt. Existence
 // is the state — a draft lives until it is placed or
 // discarded, and any staff member may recall any draft.

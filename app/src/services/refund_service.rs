@@ -1,4 +1,4 @@
-//! Refund ledger service (AirREGI programme Phase 2,
+//! Refund ledger service (register programme Phase 2,
 //! design sections 2.3 and 2.4): after-payment voids and
 //! item returns.
 //!
@@ -7,8 +7,8 @@
 //!   method is cash or card_external and status is
 //!   captured; the refundable remainder is validated
 //!   inside the transaction, under the payment row's lock.
-//! - A KOMOJU payment is hard-refused with the guard
-//!   message below — provider refunds live in the KOMOJU
+//! - An online payment is hard-refused with the guard
+//!   message below — provider refunds live in the online payment
 //!   dashboard, never in this app.
 //! - A refund whose business date (the JST calendar date,
 //!   until the register worker's cutoff helper lands) is
@@ -31,10 +31,10 @@ use crate::models::ordering::{Payment, PrintJob};
 use crate::models::tax::{TaxRounding, tax_from_inclusive};
 use crate::repositories::{order_repository, payment_repository, refund_repository};
 
-/// The KOMOJU guard message (design section 2.3, verbatim):
+/// The online-payment refund guard message (design section 2.3):
 /// shown disabled on the billing page and returned by the
 /// service for any direct attempt.
-pub const KOMOJU_REFUND_MESSAGE: &str = "Paid by KOMOJU — refunds for provider payments are handled in the KOMOJU dashboard, not in this app.";
+pub const ONLINE_REFUND_MESSAGE: &str = "Paid online — refunds for online payments are handled in the payment provider's dashboard, not in this app.";
 
 /// Who a refund belongs to: the mirror of its payment's
 /// owner (exactly one of the two, as on the refunds row).
@@ -151,7 +151,7 @@ pub async fn create_item_return(
         ));
     }
     if payment.method == "komoju" {
-        return Err(AppError::Conflict(KOMOJU_REFUND_MESSAGE.to_string()));
+        return Err(AppError::Conflict(ONLINE_REFUND_MESSAGE.to_string()));
     }
     if !payment_is_refundable(&payment) {
         return Err(AppError::Conflict(
@@ -265,9 +265,9 @@ pub async fn create_item_return(
 /// refundable payment of the owner gets a full-remainder
 /// kind='void' refund in one transaction, the owner is
 /// stamped voided, and a dine-in session's orders (or the
-/// takeout order itself) move to status 'voided'. KOMOJU
+/// takeout order itself) move to status 'voided'. Online
 /// payments are never refunded (the guard); a bill whose
-/// only payments are KOMOJU still stamps voided with no
+/// only payments are online still stamps voided with no
 /// refund rows, and the caller surfaces that. Returns the
 /// refund IDs created.
 pub async fn void_bill(

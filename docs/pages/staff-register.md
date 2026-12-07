@@ -122,7 +122,7 @@ Template `register_closing.html` + `parts/closing_summary.html`
 | Print report | Queues a report print job for that row | — |
 
 **Online payment line.** "Online payment sales" appears
-only for dates that have historical KOMOJU sales
+only for dates that have historical online-payment sales
 (SA-18-11).
 
 **Acceptance**

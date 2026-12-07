@@ -88,7 +88,7 @@
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label class="admin-check">
-      <input type="checkbox" name="is_sold_out" value="1"{% if is_sold_out %} checked{% endif %}> Sold out
+      <input type="checkbox" name="is_sold_out" value="1"{% if is_sold_out %} checked{% endif %}> {{ text.home_sold_out }}
     </label>
     <label class="admin-check">
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> Active (shown on the menu)

@@ -100,15 +100,16 @@ fn digits_after_hyphen_strip(text: &str) -> Option<String> {
     }
 }
 
-/// Whether a string is a valid slug: 1-50 characters of ASCII
+/// Whether a string is a valid slug: 3-60 characters of ASCII
 /// lowercase letters, digits and hyphens, never starting or
-/// ending with a hyphen. Slugs are the machine-facing identifiers
-/// of categories and tags (URLs, agent matching), so the shape is
-/// deliberately the URL-safe subset; callers lowercase the input
-/// before checking, making this the canonical form.
+/// ending with a hyphen. Slugs are the URL part of the info
+/// pages (`/info/{slug}`), so the shape is deliberately the
+/// URL-safe subset; callers lowercase the input before checking,
+/// making this the canonical form. The page form's message
+/// states the same range (PD-27).
 pub fn is_valid_slug(text: &str) -> bool {
     let len = text.chars().count();
-    (1..=50).contains(&len)
+    (3..=60).contains(&len)
         && !text.starts_with('-')
         && !text.ends_with('-')
         && text
@@ -210,7 +211,10 @@ mod tests {
         assert!(!is_valid_slug("apparel-"));
         assert!(!is_valid_slug("アパレル"));
         assert!(!is_valid_slug("a b"));
-        assert!(!is_valid_slug(&"a".repeat(51)));
+        assert!(!is_valid_slug("ab"));
+        assert!(is_valid_slug("abc"));
+        assert!(is_valid_slug(&"a".repeat(60)));
+        assert!(!is_valid_slug(&"a".repeat(61)));
     }
 
     #[test]

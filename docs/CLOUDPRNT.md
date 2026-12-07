@@ -170,7 +170,7 @@ merge as every other printer setting):
 the two layers: while neither layer holds a complete
 pair, the endpoint answers 404 to everything — an
 unconfigured integration does not expose the endpoint
-(the KOMOJU webhook's house pattern).
+(the house pattern of the former payment webhook).
 
 Per-station pairs (S3-05, 2026-11-22, migration 23):
 the station is routed by the MAC the printer asserts,

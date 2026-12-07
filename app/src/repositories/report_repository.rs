@@ -1,4 +1,4 @@
-//! Sales report queries (AirREGI programme Phase 6, design
+//! Sales report queries (register programme Phase 6, design
 //! section 6.2). All read-only.
 //!
 //! Business date (design section 5.2): the business date of a
@@ -15,7 +15,7 @@
 //! cancelled and voided orders excluded); *how it was paid*
 //! comes from captured payments. A payment belongs to the
 //! business date of its capture: `created_at` for counter
-//! payments (inserted captured), `updated_at` for KOMOJU
+//! payments (inserted captured), `updated_at` for online payment
 //! payments (that is when the status flips to captured).
 
 use std::collections::BTreeMap;
@@ -38,7 +38,7 @@ pub(crate) fn business_date_expr(ts_expr: &str, branch_id: i64) -> String {
 }
 
 /// The capture instant of a payment (design section 5.2):
-/// KOMOJU captures land on `updated_at`, counter payments are
+/// Online captures land on `updated_at`, counter payments are
 /// created already captured.
 const CAPTURE_EXPR: &str = "CASE WHEN p.method = 'komoju' THEN p.updated_at ELSE p.created_at END";
 

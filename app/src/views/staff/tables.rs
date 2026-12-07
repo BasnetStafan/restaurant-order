@@ -89,6 +89,12 @@ pub struct TableQrTemplate {
     /// branch, empty otherwise so a one-branch shop's
     /// sheet is unchanged.
     pub branch_name: String,
+    /// The guest scan line in Japanese (PD-23): the sheet is
+    /// for guests, so both languages print whatever the
+    /// staff member's language is.
+    pub scan_ja: &'static str,
+    /// The guest scan line in English (PD-23).
+    pub scan_en: &'static str,
 }
 
 /// The dining-table page: create form, the one-time token URL
@@ -150,6 +156,8 @@ pub struct TableRowTemplate {
     pub row: TableRow,
     /// The page being shown (the row forms carry it).
     pub current_page: i64,
+    /// The resolved staff strings (DV-16).
+    pub text: crate::staff_text::StaffText,
 }
 
 /// The table list region (postback conversion): the

@@ -36,7 +36,7 @@ pub struct StaffOrderRowView {
     /// Whether a cancel action is offered.
     pub can_cancel: bool,
     /// Takeout payment state (RP-08): "Prepaid" for a
-    /// KOMOJU order, "Pay at pickup" for a pickup order;
+    /// online-paid order, "Pay at pickup" for a pickup order;
     /// None for dine-in rows, which carry no badge.
     pub payment_label: Option<String>,
     /// Failed print jobs attached to this order (Session 3):
@@ -109,11 +109,11 @@ pub struct StaffOrdersTemplate {
     pub rows: Vec<StaffOrderRowView>,
     /// Board tab counts over this page's rendered rows
     /// (all / in flight / printing problems).
-    pub tab_all_count: usize,
+    pub tab_all_count: i64,
     /// Board tab count: rows still being worked.
-    pub tab_inflight_count: usize,
+    pub tab_inflight_count: i64,
     /// Board tab count: rows carrying a failed print job.
-    pub tab_print_count: usize,
+    pub tab_print_count: i64,
     /// A page-level error (e.g. an illegal transition).
     pub page_error: Option<String>,
     /// The board poll URL: this view's filters and
@@ -211,11 +211,11 @@ pub struct OrdersBoardTemplate {
     pub rows: Vec<StaffOrderRowView>,
     /// Board tab counts over this page's rendered rows
     /// (all / in flight / printing problems).
-    pub tab_all_count: usize,
+    pub tab_all_count: i64,
     /// Board tab count: rows still being worked.
-    pub tab_inflight_count: usize,
+    pub tab_inflight_count: i64,
     /// Board tab count: rows carrying a failed print job.
-    pub tab_print_count: usize,
+    pub tab_print_count: i64,
     /// The pager for the filtered list.
     pub pager: crate::pagination::Pager,
     /// The kind filter value the row forms carry home.

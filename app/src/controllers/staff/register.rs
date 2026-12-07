@@ -1,4 +1,4 @@
-//! Register cash and closing screens (AirREGI programme
+//! Register cash and closing screens (register programme
 //! Phases 4-5, design sections 4 and 5).
 //!
 //! Every handler passes the register_admin gate first: the

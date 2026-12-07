@@ -1,4 +1,4 @@
-//! Register cash and day-closing service (AirREGI
+//! Register cash and day-closing service (register
 //! programme Phases 4-5, design sections 4, 5).
 //!
 //! One function computes every closing figure:
@@ -15,7 +15,7 @@
 //! their own timestamps under the shop's business-day
 //! cutoff — counter payments (cash / card_external) by
 //! `created_at`, because a counter payment is captured at
-//! creation; KOMOJU payments by `updated_at`, because that
+//! creation; online payments by `updated_at`, because that
 //! is when the status flips to captured. Refunds and cash
 //! movements are bucketed by the business date stored on
 //! the row at entry. Orders are bucketed by placement
@@ -73,7 +73,7 @@ pub struct DailySummary {
     pub cash_sales_yen: i64,
     /// Captured card_external payments of the date.
     pub card_sales_yen: i64,
-    /// Captured KOMOJU payments of the date.
+    /// Captured online payments of the date.
     pub komoju_sales_yen: i64,
     /// Cash movements in.
     pub cash_in_yen: i64,

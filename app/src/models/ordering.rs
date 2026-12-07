@@ -49,11 +49,14 @@ pub struct TableSession {
     pub voided_at: Option<DateTime<Utc>>,
     /// Staff member who voided this session's bill.
     pub voided_by: Option<i64>,
+    /// The staff member who started billing (DV-13); None
+    /// when the guest asked for the bill.
+    pub bill_started_by: Option<i64>,
 }
 
 /// One staff-visible payment alert (M7): a capture that
 /// could not be applied, raised in the same transaction
-/// that refused it. Staff check the payment in the KOMOJU
+/// that refused it. Staff check the payment in the online payment
 /// dashboard, refund there if the provider took the money,
 /// and then resolve the alert.
 #[derive(Debug, Clone, FromRow)]
@@ -333,7 +336,7 @@ pub struct PrintJob {
 /// an order (takeout prepay).
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Payment {
-    /// Surrogate ID; also the KOMOJU external_order_num.
+    /// Surrogate ID; also the online provider's external order number.
     pub id: i64,
     /// Owning table session (dine-in).
     pub table_session_id: Option<i64>,
@@ -349,9 +352,9 @@ pub struct Payment {
     pub tendered_yen: Option<i64>,
     /// Change returned (counter cash payments).
     pub change_yen: Option<i64>,
-    /// KOMOJU session ID (komoju payments).
+    /// The provider session ID (past online payments).
     pub komoju_session_id: Option<String>,
-    /// KOMOJU payment ID, once sighted.
+    /// The provider payment ID, once sighted.
     pub komoju_payment_id: Option<String>,
     /// pending / captured / failed / cancelled.
     pub status: String,

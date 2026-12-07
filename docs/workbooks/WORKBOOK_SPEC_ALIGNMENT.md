@@ -828,7 +828,7 @@ Filled in as each phase completes.
 | 4 — DV-3, DV-19, DV-20 | 2026-12-06 | Same tree as Phase 3 | All SA-3, SA-19 and SA-20 checks pass. SA-18-07 (= SA-20-01) now passes. Browser proof: §12.1 | see §12.1 | — (awaiting review) | DQ-4-1 as recommended: a drawer job per cash part, none for a card part |
 | 5 — DV-4, DV-5 | 2026-12-07 | Commit 5d9ccf9. Backup `restaurant_order-20261207-135244.sql`, proven by a scratch restore | All SA-4 and SA-5 checks pass. Browser: 36 checks, 36 shots, 390/768/1440 × EN/JA, no horizontal scroll | see §12.3 | — (awaiting review) | Migrations 49, 50. Account 1 set to Super Admin (owner decision) |
 | 6 — DV-6 | 2026-12-07 | Phase 5 commit 0c3a50d. Backup `restaurant_order-20261207-143700.sql`, proven | All SA-6 checks pass. Browser: 8 checks, 390/768/1440 × EN/JA, no horizontal scroll | see §12.4 | 52b3417 | No migration. First pass on the dev DB matched its dry run |
-| 7 — Low priority | | | | | | |
+| 7 — Low priority | 2026-12-07 | Phase 6 commit 52b3417. Backup `restaurant_order-20261207-153058.sql`, proven | Every SA-7…SA-17 and SA-PD check passes. Browser: 63 checks, 57 shots, 390/768/1440 × EN/JA, no horizontal scroll | see §12.5 | — (awaiting review) | Migrations 51–53. DV-16 swept the D-8 list only; DV-17 keeps DB identifiers |
 
 ### 12.1 Phases 3 and 4, with Part B — results (2026-12-06)
 
@@ -1148,3 +1148,118 @@ four open points were settled as recommended:
 3. The dashboard suite's night-time timing limit is accepted.
 4. The closing page's remaining hard-coded English stays with DV-16.
 
+### 12.5 Phase 7 — low-priority fixes, results (2026-12-07)
+
+Backup `restaurant_order-20261207-153058.sql` was taken and proven
+before migrations 51–53 applied:
+
+- **51** — `table_sessions.bill_started_by` (DV-13);
+- **52** — ICU collation `natural_sort` (DV-12);
+- **53** — `print_jobs.reprint_of`, `dismissed_at`, `dismissed_by`,
+  `dismiss_reason` (DV-9).
+
+The new staff and job references use `ON DELETE SET NULL`, so the
+fixture cleanup can still remove suite accounts.
+
+**What was built:**
+
+| Item | What changed |
+|---|---|
+| DV-7 | One staff status set from `StaffText::status_word` on the board, dashboard, KDS and filters: Placed / Cooking / Ready / Served / Picked up / Cancelled / Voided (注文済 / 調理中 / 受取可 / 提供済 / 受取済 / 取消 / 無効). Guests see a voided order as Cancelled / キャンセル |
+| DV-8 | Board tab counts come from one count query over the whole filtered day |
+| DV-9 | A reprint records `reprint_of`; once the copy prints, the original leaves the panel. Dismiss needs a reason (≤200 characters) and is audited as `print.dismiss`. Today's failures list first. The dashboard alert and the board chip count unresolved failures only |
+| DV-10 | Hold refuses an empty receipt with the reason |
+| DV-11 | Keypad: +¥1,000 / +¥5,000 / +¥10,000 add to the amount; Exact sets the amount due; Clear sets 0 |
+| DV-12 | Table lists sort by `label COLLATE natural_sort` |
+| DV-13 | Staff start stores who started the bill. The tile, list and detail say Bill started / 会計開始. Unlocking clears it, together with the guest's pay-at-register choice (found in self-review: a stale choice survived an unlock and would have shown on a re-requested bill) |
+| DV-14 | Staff list pages by `staff_per_page`, keeping the search and the inactive toggle |
+| DV-16 | Every D-8 string now comes from the catalogue: counter entry, the slip (mode, tax toggle, accessible names), the action bar, Billing, Sold out, board filters and badges, the seven literal confirms, the keypad's accessible name, payment-method words. Takeout's bottom button now says Place order, because the slip's Pay at pickup / Pay now choice decides payment |
+| DV-17 | No outside product names in code comments, views, scripts or the main docs. Identifiers that mirror DB columns and stored values stay (`komoju_sales_yen`, method `'komoju'`). The guard message was renamed `ONLINE_REFUND_MESSAGE`, and the online-payment method's label is now "Online payment / オンライン決済" |
+| PD-1 | The menu shows the frozen notice and no add buttons while the bill is requested |
+| PD-5 | Home tells an account with no permission to ask a manager |
+| PD-11 | Held receipts have Delete (with confirm, audited `counter_entry.draft_delete`) |
+| PD-14 | The billing floor polls every 30 s (it skips while rearranging). A guest who chose the register reads Paying at register / レジ支払い |
+| PD-16 | `data-confirm` on submit buttons is the one confirm pattern. Lint rule G5 refuses inline `confirm(` |
+| PD-23 | The QR sheet prints the Japanese and English scan lines whatever the staff language. The sheet's other text is catalogued |
+| PD-26 | A warning sits under the business-day changeover field |
+| PD-27 | Slugs are 3–60 characters, matching the message |
+| PD-31 | Item and category reports end with Bill discounts (−¥) and Net after bill discounts. The second row is hidden while a name filter is on. It equals the range report's Net for the same dates (returns are itemised; voids leave gross, DV-22) |
+| PD-33 | The account form has a language select, stored in the save transaction, audited as "language updated" |
+
+**Checks:**
+
+| Check | Suite |
+|---|---|
+| SA-7 (DASH-03), SA-8-01, SA-9-01…03 | dashboard |
+| SA-13-01, SA-PD-01, SA-PD-05 | billing |
+| SA-10-01, SA-PD-04, SA-PD-06, SA-PD-10 | register |
+| SA-12-01 | branches |
+| SA-14-01, SA-PD-11 | staff |
+| SA-16-01 (one check per swept screen) | i18n |
+| SA-PD-02 | printer_settings |
+| SA-PD-07 | dine_in |
+| SA-PD-08, SA-PD-09 | cms |
+| SA-11-01 | browser proof |
+
+All pass.
+
+Two older checks changed with intent:
+- **DI-27B** now expects whole-day tab counts (DV-8).
+- **DASH-04** expects "Online payment" for the historical method row (DV-17).
+
+SA-PD-10 on the dev data: bill discounts ¥440, and Σ item net − bill
+discounts = range Net ¥115,198.
+
+**Suite counts** (each run on its own; the five suites touched by test
+fixes were rerun after the fix):
+
+| Suite | Result | Suite | Result |
+|---|---|---|---|
+| billing | 53 | menu | 40 |
+| branches | 51 | options | 19 |
+| cms | 23 | printer_settings | 12 |
+| counter_entry | 25 | printing | 23 |
+| dashboard | 60 | rbac | 147 |
+| dine_in | 69 | reconcile | 24 |
+| i18n | 21 | register | 35 |
+| kitchen | 23 | reskin | 45 |
+| locking | 14 | staff | 36 |
+| stock | 29 | takeout | 39 |
+| tamper | 105 | tax | 7 |
+
+No failures. SA-18-07 no longer appears as a failure. Gate: lint 0,
+fmt, clippy, tests 127 + 8, doc all green. `cargo audit` still reports
+the two pre-existing advisories (D-15).
+
+**Browser proof:** 63 checks, 390/768/1440 × EN/JA plus the guest menu:
+- billing tiles and the bill detail, with the keypad sum 1,000 + 1,000
+  + 5,000 = 7,000, then Exact = the amount due and Clear = 0;
+- the board's statuses and the dismiss form;
+- held-receipt delete;
+- counter entry;
+- the staff pager and the staff form's language field;
+- the shop warning;
+- the item report rows;
+- the frozen menu.
+
+No horizontal scroll in any of the 57 shots. The keypad's quick keys now
+stay on one line at 390.
+
+**Not done, for the owner:**
+1. DV-16 covered the D-8 list only. English remains in JA mode on, among
+   others:
+   - the bill page's headings ("Remaining", "Counter payment", "Items",
+     "Payments", "Refunds");
+   - the refund section;
+   - report and closing labels;
+   - most account-form labels;
+   - service-layer error messages.
+
+   A full sweep is a bigger job and needs scheduling.
+2. DV-17: migrations 20261114000024…030 still name the design
+   reference, and older workbooks still name the former online-payment
+   provider (history; migrations cannot change, because their checksums
+   are recorded). The printer protocol and hardware names (CloudPRNT, StarPRNT,
+   Epson) are kept as product requirements.
+3. The `reqwest` dependency now has no user (online payment was
+   removed). Dropping it is left for a decision.

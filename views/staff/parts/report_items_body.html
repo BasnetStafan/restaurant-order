@@ -46,6 +46,8 @@
   </tbody>
   <tfoot>
     <tr><th>Total</th><th class="num">{{ total_qty }}</th><th></th><th class="num">{{ total_gross_text }}</th><th></th><th></th><th class="num">{{ total_net_text }}</th></tr>
+    <tr class="report-deduction" data-report-bill-discounts><th colspan="6">{{ bill_discount_label }}</th><th class="num">{{ bill_discount_text }}</th></tr>
+    {% if let Some(net_after) = net_after_text %}<tr class="report-net-after" data-report-net-after><th colspan="6">{{ net_after_label }}</th><th class="num">{{ net_after }}</th></tr>{% endif %}
   </tfoot>
 </table>
 </div>

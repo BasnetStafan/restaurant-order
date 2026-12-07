@@ -11,7 +11,7 @@
     <p class="admin-flash">{{ text }}</p>
     {% endif %}
     {% if sold_out %}
-    <p><span class="admin-badge status-archived">Sold out</span></p>
+    <p><span class="admin-badge status-archived">{{ text.home_sold_out }}</span></p>
     <p class="admin-note">This item is sold out and cannot be added — the same rule as the customer's menu.</p>
     {% else if unavailable %}
     <p><span class="admin-badge status-archived">{{ text.menu_unavailable_badge }}</span></p>

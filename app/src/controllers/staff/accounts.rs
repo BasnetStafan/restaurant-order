@@ -120,6 +120,10 @@ async fn current_edit_template(
                 &assigned,
                 crate::session::staff_text(session).await,
             ))
+            .map(|mut template| {
+                template.lang_value = target.lang.clone().unwrap_or_default();
+                template
+            })
         }
         None => None,
     }
@@ -197,6 +201,7 @@ fn edit_template(
     assigned: &[i64],
     text: crate::staff_text::StaffText,
 ) -> StaffEditTemplate {
+    let text_lang = (text.staff_lang_label, text.staff_lang_help);
     let extra_branches = crate::views::staff::accounts::ExtraBranches {
         label: text.staff_extra_branches_label.to_string(),
         hint: text.staff_extra_branches_hint.to_string(),
@@ -254,6 +259,9 @@ fn edit_template(
         home_branch_id,
         home_branches,
         extra_branches,
+        lang_value: String::new(),
+        lang_label: text_lang.0,
+        lang_help: text_lang.1,
     }
 }
 
@@ -305,6 +313,32 @@ pub struct StaffListQuery {
     pub q: Option<String>,
     /// "1" shows inactive accounts too.
     pub all: Option<String>,
+    /// The 1-based page (DV-14).
+    pub page: Option<i64>,
+}
+
+/// The staff list URL with the filters kept (DV-14).
+fn staff_href(query: &StaffListQuery, show_all: bool, page: i64) -> String {
+    let mut params: Vec<String> = Vec::new();
+    if let Some(term) = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+    {
+        params.push(format!("q={}", super::urlencoding_component(term)));
+    }
+    if show_all {
+        params.push("all=1".to_string());
+    }
+    if page > 1 {
+        params.push(format!("page={page}"));
+    }
+    if params.is_empty() {
+        "/admin/staff".to_string()
+    } else {
+        format!("/admin/staff?{}", params.join("&"))
+    }
 }
 
 pub async fn list(
@@ -324,6 +358,8 @@ pub async fn list(
                     rows,
                     show_all,
                     all_href,
+                    pager,
+                    text,
                     ..
                 } = template;
                 super::fragment_response(super::fragment(
@@ -331,6 +367,8 @@ pub async fn list(
                         rows,
                         show_all,
                         all_href,
+                        pager,
+                        text,
                     },
                 ))
             } else {
@@ -360,7 +398,8 @@ async fn build_list(
         .map(str::trim)
         .filter(|term| !term.is_empty())
         .map(str::to_lowercase);
-    let rows = accounts
+    let text = crate::session::staff_text(session).await;
+    let matching: Vec<_> = accounts
         .into_iter()
         .filter(|account| show_all || account.is_active)
         .filter(|account| match &term {
@@ -370,6 +409,23 @@ async fn build_list(
             }
             None => true,
         })
+        .collect();
+    // One page of the matching accounts (DV-14): the list
+    // is filtered first, so the pages count what matches.
+    let per_page = crate::config::CONFIG.staff_per_page;
+    let total = matching.len() as i64;
+    let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
+    let mut pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
+        staff_href(query, show_all, page)
+    });
+    pager.page_text = text
+        .items_page_text
+        .replacen("{}", &pager.current_page.to_string(), 1)
+        .replacen("{}", &pager.total_pages.to_string(), 1);
+    let rows = matching
+        .into_iter()
+        .skip(usize::try_from(offset).unwrap_or(0))
+        .take(usize::try_from(limit).unwrap_or(0))
         .map(|account| StaffRow {
             is_self: account.id == staff.id,
             state_label: if account.is_active {
@@ -398,7 +454,7 @@ async fn build_list(
         .collect();
     Ok(StaffListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
@@ -409,11 +465,9 @@ async fn build_list(
         rows,
         search_value: query.q.clone().unwrap_or_default(),
         show_all,
-        all_href: if show_all {
-            "/admin/staff".to_string()
-        } else {
-            "/admin/staff?all=1".to_string()
-        },
+        // The toggle keeps the search and goes back to page 1.
+        all_href: staff_href(query, !show_all, 1),
+        pager,
     })
 }
 
@@ -542,7 +596,7 @@ pub async fn edit_page(
     };
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let home_branches = active_branch_options(&pool).await;
-    render(edit_template(
+    let mut template = edit_template(
         &staff,
         "Edit Staff",
         format!("/admin/staff/{id}"),
@@ -562,7 +616,9 @@ pub async fn edit_page(
         home_branches,
         &assigned,
         crate::session::staff_text(&session).await,
-    ))
+    );
+    template.lang_value = target.lang.clone().unwrap_or_default();
+    render(template)
 }
 
 /// POST /admin/staff/{id} — applies one edit.
@@ -639,6 +695,9 @@ pub async fn update(
             if outcome.branches_changed {
                 effects.push("branches updated");
             }
+            if outcome.lang_changed {
+                effects.push("language updated");
+            }
             let detail = effects.join("; ");
             super::audit(
                 &pool,
@@ -689,6 +748,8 @@ pub async fn update(
                 &crate::services::staff_admin::submitted_extra_branches(&form.extra),
                 crate::session::staff_text(&session).await,
             );
+            let mut template = template;
+            template.lang_value = form.lang.clone().unwrap_or_default();
             if hx {
                 form_answer(&template, None)
             } else {

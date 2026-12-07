@@ -49,7 +49,7 @@
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <label>{{ text.pay_method_label }}
       <select name="method" data-styled-select>
         <option value="cash">{{ text.pay_method_cash }}</option>
@@ -193,12 +193,12 @@
   </form>
   <h3 class="admin-h3">Void this bill</h3>
   <p class="admin-note">Voiding refunds every refundable payment in full and marks the bill voided.</p>
-  <form method="post" action="/admin/billing/{{ session_id }}/void" class="admin-form" onsubmit="return confirm('Void this bill?')">
+  <form method="post" action="/admin/billing/{{ session_id }}/void" class="admin-form">
     <label>Reason <span class="badge-required">Required</span>
       <input type="text" name="reason" maxlength="200" aria-required="true">
     </label>
     <div class="admin-form-actions">
-      <button type="submit" class="secondary-button danger">Void bill</button>
+      <button type="submit" data-confirm="{{ text.confirm_void_bill }}" class="secondary-button danger">Void bill</button>
     </div>
   </form>
   {% else if !can_refund %}

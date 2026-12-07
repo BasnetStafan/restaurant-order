@@ -36,7 +36,7 @@
 | Call staff | ✅ Built | §5.2 | |
 | Request bill → frozen itemised bill | ✅ Built | §5.2 | Tax per rate shown |
 | Pay at register (intent shown to staff) | ✅ Built | §5.2 | The only dine-in payment path |
-| Pay by phone (KOMOJU), split by phone | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
+| Pay by phone (online payment), split by phone | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Takeout: cart, name + phone, pickup number | ✅ Built | §5.3 | `T-001…` per branch per business date |
 | Takeout: pay at pickup | ✅ Built | §5.3 | |
 | Takeout: online prepay + sweeper | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
@@ -55,13 +55,13 @@
 |---|---|---|---|
 | Single status machine + status history | ✅ Built | §6.2 | `order_status_events` |
 | Orders board (filters, search, pagination) | ✅ Built | §7.3 | |
-| Board tab counts over all results | 🟡 Gap | §7.3 | DV-8 |
+| Board tab counts over all results | 🟡 Gap | §7.3 | DV-8; built 2026-12-07, awaiting review |
 | Kitchen display (3 columns, ageing, urgent) | ✅ Built | §7.4 | |
 | Service view (pickup, serve, calls) | ✅ Built | §7.5 | |
 | Urgent priority | ✅ Built | §6.2 | |
 | Cancel with reason (placed, cooking) | ✅ Built | §6.2 | |
 | Cancel of served/ready restricted to comps | 🟡 Gap | §6.2 | DV-3; built 2026-12-06, awaiting review |
-| One status vocabulary | 🟡 Gap | §6.2 | DV-7 |
+| One status vocabulary | 🟡 Gap | §6.2 | DV-7; built 2026-12-07, awaiting review |
 | Payment-alerts panel | 🔴 Removing | §10 | DV-18; code removed 2026-12-06, awaiting review |
 | Staff calls expire at day end | 🟡 Gap | §4.3 | DV-6; built 2026-12-07 (day rollover), awaiting review |
 
@@ -71,13 +71,13 @@
 |---|---|---|---|
 | Counter entry: dine-in into the table session | ✅ Built | §7.6 | Same pipeline as phone orders |
 | Counter entry: takeout drafts, hold and recall | ✅ Built | §7.6 | |
-| Hold refuses an empty draft | 🟡 Gap | §7.6 | DV-10 |
+| Hold refuses an empty draft | 🟡 Gap | §7.6 | DV-10; built 2026-12-07, awaiting review |
 | Line discount, per-line eat-in/takeout, custom items | ✅ Built | §7.6 | The eat-in default changes with DV-2 |
-| Quick-cash keys add to tendered | 🟡 Gap | §7.6 | DV-11 |
+| Quick-cash keys add to tendered | 🟡 Gap | §7.6 | DV-11; built 2026-12-07, awaiting review |
 | Counter takeout: Pay now or Pay at pickup | 🔵 Planned | §7.6 | DV-19; built 2026-12-06, awaiting review |
 | Billing floor with arrangeable tiles | ✅ Built | §7.7 | |
-| Natural table sort | 🟡 Gap | §7.7 | DV-12 |
-| "Bill started" label for staff starts | 🟡 Gap | §7.7 | DV-13 |
+| Natural table sort | 🟡 Gap | §7.7 | DV-12; built 2026-12-07, awaiting review |
+| "Bill started" label for staff starts | 🟡 Gap | §7.7 | DV-13; built 2026-12-07, awaiting review |
 | Bill discount (yen / %, label) | ✅ Built | §8.3 | |
 | Counter payments: cash, external card | ✅ Built | §8.4 | |
 | Counter split payment (several parts per bill) | 🟡 Gap | §5.2 | DV-20; built 2026-12-06, awaiting review |
@@ -129,9 +129,9 @@
 | Branches: CRUD, switching | ✅ Built | §11 | |
 | Branch access by role | 🟡 Gap | §7.1 | DV-4; built 2026-12-07, awaiting review |
 | Staff accounts, 11 keys, 7 roles, guards | ✅ Built | §7.1 | |
-| Staff list pagination | 🟡 Gap | §7.13 | DV-14 |
+| Staff list pagination | 🟡 Gap | §7.13 | DV-14; built 2026-12-07, awaiting review |
 | Own password change, session revoke | ✅ Built | §7.1 | |
-| Staff UI in EN and JA | 🟡 Gap | §3.4 | DV-16; some English remains in JA mode |
+| Staff UI in EN and JA | 🟡 Gap | §3.4 | DV-16; D-8 strings swept 2026-12-07, awaiting review; English remains on pages outside that list |
 
 ## 7. Platform
 
@@ -143,7 +143,7 @@
 | CSRF, double-submit guard, IP allowlist, login throttle | ✅ Built | §12 | |
 | Template lint gate | ✅ Built | §14 | Uncommitted (usage hunt) |
 | Reconciliation suite | 🔵 Planned | §14 | `test_reconcile.sh` |
-| Source hygiene (no outside names) | 🟡 Gap | §3.4 | DV-17 |
+| Source hygiene (no outside names) | 🟡 Gap | §3.4 | DV-17; code, views, scripts and main docs done 2026-12-07, awaiting review; migrations and older workbooks keep history |
 | Dependency audit clean | 🟡 Gap | — | `cookie` and `url` advisories |
 | Operations runbook (install, backup, outage drills) | 🔵 Planned | — | Not yet written |
 | Cloud-hosted server | ⛔ Out | §16 | |

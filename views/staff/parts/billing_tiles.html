@@ -1,3 +1,4 @@
+<div class="billing-tiles-poll" hx-get="/admin/billing?view=tiles" hx-trigger="every 30s" data-poll hx-target="#billing-rows" hx-swap="innerHTML">
 <div class="billing-rearrange-bar" data-rearrange-bar hidden>
   <span class="billing-rearrange-hint">{{ text.billing_rearrange_hint }}</span>
   <button type="button" class="primary-button billing-rearrange-done" data-rearrange-done>{{ text.billing_rearrange_done }}</button>
@@ -19,4 +20,5 @@
   </div>
   {% endif %}
   {% endfor %}
+</div>
 </div>

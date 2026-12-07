@@ -193,18 +193,7 @@ fn options(values: Vec<(&str, &str)>, current: &str) -> Vec<SelectOption> {
 /// state reads one way across the chips, the row pills and
 /// the Status filter. Unknown codes fall back to the code.
 fn status_label(text: &crate::staff_text::StaffText, status: &str) -> String {
-    match status {
-        "placed" => text.dash_status_pending,
-        "cooking" => text.dash_status_preparing,
-        "ready" => text.dash_status_ready,
-        "served" => text.dash_status_served,
-        "picked_up" => text.dash_status_picked_up,
-        "awaiting_payment" => text.dash_status_awaiting,
-        "cancelled" => text.dash_status_cancelled,
-        "voided" => text.billing_state_voided,
-        other => return other.to_string(),
-    }
-    .to_string()
+    text.status_word(status).to_string()
 }
 
 /// Refuses an order-scoped handler when the order
@@ -364,12 +353,12 @@ async fn build_list(
             entered_by_label: row
                 .entered_by_name
                 .as_ref()
-                .map(|name| format!("Staff entry · {name}")),
+                .map(|name| text.fill(text.board_staff_entry, name)),
             id: row.id,
             kind_label: if row.kind == "dine_in" {
-                "Dine-in"
+                text.kds_dine_in
             } else {
-                "Takeout"
+                text.kds_takeout
             }
             .to_string(),
             place_label: row
@@ -390,7 +379,7 @@ async fn build_list(
             next: next_status(&row.kind, &row.status),
             can_cancel: can_cancel(&row.status),
             payment_label: match (row.kind.as_str(), row.payment_method.as_deref()) {
-                ("takeout", Some("pickup")) => Some("Pay at pickup".to_string()),
+                ("takeout", Some("pickup")) => Some(text.svc_pay_at_pickup.to_string()),
                 _ => None,
             },
             failed_jobs,
@@ -411,16 +400,24 @@ async fn build_list(
         });
     }
 
-    // Board tab counts over the rendered rows: All, the
-    // In flight membership (the row's own derivation) and
-    // the Printing problems membership (the row's failed
-    // print jobs — the same signal as its badge).
-    let tab_all_count = views.len();
-    let tab_inflight_count = views.iter().filter(|view| view.in_flight).count();
-    let tab_print_count = views
-        .iter()
-        .filter(|view| !view.failed_jobs.is_empty())
-        .count();
+    // Board tab counts over every matching order, not only
+    // the rendered page (DV-8): All is the pager's total;
+    // In flight and Printing problems use the rows' own
+    // rules (status, and a failed print job) in SQL.
+    let (tab_inflight_count, tab_print_count) = match order_repository::count_today_tabs(
+        pool,
+        branch_id,
+        query.kind.as_deref(),
+        query.status.as_deref(),
+        query.table_session,
+        query.q.as_deref(),
+    )
+    .await
+    {
+        Ok(counts) => counts,
+        Err(e) => return Err(super::server_error("board tab counts failed", &e)),
+    };
+    let tab_all_count = total;
 
     let failed_print_jobs = match print_job_repository::list_failed(pool, branch_id, 20).await {
         Ok(jobs) => jobs
@@ -518,7 +515,7 @@ async fn build_list(
     let change_label = text.billing_change.to_string();
     let status_options = {
         let mut status_options = options(
-            vec![("", "All statuses")],
+            vec![("", text.board_all_statuses)],
             query.status.as_deref().unwrap_or(""),
         );
         status_options.extend(
@@ -540,6 +537,14 @@ async fn build_list(
         );
         status_options
     };
+    let kind_options = options(
+        vec![
+            ("", text.board_all_kinds),
+            ("dine_in", text.kds_dine_in),
+            ("takeout", text.kds_takeout),
+        ],
+        query.kind.as_deref().unwrap_or(""),
+    );
     Ok(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         no_change_label,
@@ -552,14 +557,7 @@ async fn build_list(
         nav: "orders",
         branch_id,
         branches,
-        kind_options: options(
-            vec![
-                ("", "All kinds"),
-                ("dine_in", "Dine-in"),
-                ("takeout", "Takeout"),
-            ],
-            query.kind.as_deref().unwrap_or(""),
-        ),
+        kind_options,
         status_options,
         table_options,
         q_value: query.q.clone().unwrap_or_default(),
@@ -1099,9 +1097,9 @@ pub async fn cancel(
     // Design section 2.2's payment guards. The captured
     // payment refusal applies to every cancel: a captured
     // payment makes this a refund/void, never a cancel.
-    // The presented-KOMOJU refusal is scoped to the newly
+    // The presented-online refusal is scoped to the newly
     // cancellable served/ready states, exactly as section
-    // 2.2 scopes it: a KOMOJU payment already presented
+    // 2.2 scopes it: an online payment already presented
     // to a customer (it carries a hosted session) is left
     // to expire -- cancelling under a customer who may be
     // mid-payment on their phone is how double money
@@ -1317,6 +1315,14 @@ pub async fn reprint(
     }
     match crate::services::print_service::queue_reprint(&pool, job_id).await {
         Ok(new_id) => {
+            // DV-9: the copy points back at the original, so a
+            // printed copy resolves it.
+            if let Err(e) =
+                crate::repositories::print_job_repository::set_reprint_of(&pool, new_id, job_id)
+                    .await
+            {
+                tracing::warn!("reprint link failed: {e}");
+            }
             super::audit(
                 &pool,
                 Some(staff.id),
@@ -1330,6 +1336,72 @@ pub async fn reprint(
         }
         Err(crate::error::AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("reprint queue failed", &e),
+    }
+}
+
+/// The dismiss form (DV-9): a reason, plus the board's
+/// return filters.
+#[derive(Deserialize)]
+pub struct DismissForm {
+    /// Why the job is dismissed (required).
+    #[serde(default)]
+    pub reason: String,
+    /// The board filters to return to.
+    #[serde(flatten)]
+    pub ret: BoardReturn,
+}
+
+/// POST /admin/print-jobs/{id}/dismiss — takes a failed job
+/// off the Printing problems panel with a reason (DV-9).
+/// Without a reason it is refused. Audited.
+pub async fn dismiss_print_job(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path(job_id): Path<i64>,
+    Form(form): Form<DismissForm>,
+) -> Response {
+    if let Some(response) = board_gate(&pool, staff.id).await {
+        return response;
+    }
+    let hx = super::is_hx(&headers);
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    match crate::repositories::print_job_repository::find(&pool, job_id).await {
+        Ok(Some(job)) if job.branch_id == branch_id => {}
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("print job load failed", &e),
+    }
+    let reason = form.reason.trim();
+    if reason.is_empty() {
+        let text = crate::session::staff_text(&session).await;
+        return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
+            Some(text.print_dismiss_reason_required.to_string()),
+            &form.ret,
+        )
+        .await;
+    }
+    let reason: String = reason.chars().take(200).collect();
+    match crate::repositories::print_job_repository::dismiss(&pool, job_id, staff.id, &reason).await
+    {
+        Ok(true) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "print.dismiss",
+                Some("print_job"),
+                Some(job_id),
+                Some(&reason),
+            )
+            .await;
+            back(&pool, &session, &staff, hx, None, &form.ret).await
+        }
+        Ok(false) => back(&pool, &session, &staff, hx, None, &form.ret).await,
+        Err(e) => super::server_error("print job dismiss failed", &e),
     }
 }
 

@@ -2,6 +2,9 @@
 {% block title %}{{ t.menu_title }}{% endblock %}
 {% block content %}
 <h1>{{ t.menu_title }}</h1>
+{% if frozen %}
+<p class="form-notice menu-frozen" role="status">{{ frozen_message }}</p>
+{% endif %}
 {% if let Some(message) = flash %}
 <p class="flash-message" role="status">{{ message }}</p>
 {% endif %}

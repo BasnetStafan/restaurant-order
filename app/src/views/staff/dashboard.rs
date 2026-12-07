@@ -1,5 +1,5 @@
 //! Template structs for the staff dashboard (the admin
-//! home): the AirREGI-style tile menu, plus the shared
+//! home): the register-style tile menu, plus the shared
 //! recent-activity row.
 
 use askama::Template;
@@ -58,6 +58,8 @@ pub struct HomeTile {
 #[derive(Template)]
 #[template(path = "staff/pages/dashboard.html")]
 pub struct DashboardTemplate {
+    /// The account holds no permission (PD-5): Home says so.
+    pub no_areas: bool,
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
     /// The resolved staff strings (W3): the shared layout

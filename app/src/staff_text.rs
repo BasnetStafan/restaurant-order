@@ -370,6 +370,8 @@ pub struct StaffText {
     pub dash_status_awaiting: &'static str,
     /// Status: served (recent-orders rows).
     pub dash_status_served: &'static str,
+    /// Staff status word for a voided order (DV-7).
+    pub dash_status_voided: &'static str,
     /// Status: picked up (recent-orders rows).
     pub dash_status_picked_up: &'static str,
     /// Section: payments by method.
@@ -384,7 +386,7 @@ pub struct StaffText {
     pub dash_method_cash: &'static str,
     /// Method: card (external).
     pub dash_method_card: &'static str,
-    /// Method: KOMOJU.
+    /// Method: online payment.
     pub dash_method_komoju: &'static str,
     /// Empty state: no captured payments today.
     pub dash_no_payments: &'static str,
@@ -697,6 +699,8 @@ pub struct StaffText {
     pub billing_state_open: &'static str,
     /// Bill detail: session state label (bill requested).
     pub billing_state_bill_requested: &'static str,
+    /// Billing: staff started the bill (DV-13).
+    pub billing_state_bill_started: &'static str,
     /// Bill detail: session state label (settled).
     pub billing_state_closed: &'static str,
     /// Bill detail: session state label (voided).
@@ -808,6 +812,112 @@ pub struct StaffText {
     pub closing_open_bills_check: &'static str,
     /// Closing: refusal while open bills are unconfirmed (DV-6).
     pub closing_open_bills_unconfirmed: &'static str,
+    /// Register: Hold refused on an empty receipt (DV-10).
+    pub counter_hold_empty: &'static str,
+    /// Held receipts: the Delete button (PD-11).
+    pub drafts_delete: &'static str,
+    /// Held receipts: Delete confirmation (PD-11).
+    pub drafts_delete_confirm: &'static str,
+    /// Held receipts: after a delete (PD-11).
+    pub drafts_deleted: &'static str,
+    /// Closing: the Z-close confirmation (PD-16).
+    pub closing_close_confirm: &'static str,
+    /// Confirm: delete an option group (PD-16).
+    pub confirm_delete_option_group: &'static str,
+    /// Confirm: void a bill (PD-16).
+    pub confirm_void_bill: &'static str,
+    /// Confirm: delete a notice (PD-16).
+    pub confirm_delete_notice: &'static str,
+    /// Confirm: delete a page (PD-16).
+    pub confirm_delete_page: &'static str,
+    /// Payment keypad: set the amount due (DV-11).
+    pub pay_pad_exact: &'static str,
+    /// Payment keypad: clear to 0 (DV-11).
+    pub pay_pad_clear: &'static str,
+    /// Printing problems: the Dismiss button (DV-9).
+    pub print_dismiss: &'static str,
+    /// Printing problems: the dismiss reason field (DV-9).
+    pub print_dismiss_reason: &'static str,
+    /// Printing problems: dismiss refused without a reason (DV-9).
+    pub print_dismiss_reason_required: &'static str,
+    /// Home: the account holds no permission (PD-5).
+    pub home_no_areas: &'static str,
+    /// Billing: the guest chose to pay at the register (PD-14).
+    pub billing_tile_paying_at_register: &'static str,
+    /// QR sheet: page title.
+    pub qr_title: &'static str,
+    /// QR sheet: the print button.
+    pub qr_print: &'static str,
+    /// QR sheet: back to the tables list.
+    pub qr_back: &'static str,
+    /// QR sheet: the one-time display note.
+    pub qr_one_time_note: &'static str,
+    /// Shop profile: warning beside the business-day changeover (PD-26).
+    pub shop_day_start_warning: &'static str,
+    /// Item / category reports: the bill-discount row (PD-31).
+    pub report_bill_discounts_label: &'static str,
+    /// Item / category reports: net after bill discounts (PD-31).
+    pub report_net_after_bill_discounts: &'static str,
+    /// Staff form: the account language field (PD-33).
+    pub staff_lang_label: &'static str,
+    /// Staff form: the account language help (PD-33).
+    pub staff_lang_help: &'static str,
+    /// Orders board: the status filter's all option (DV-16).
+    pub board_all_statuses: &'static str,
+    /// Orders board: the kind filter's all option (DV-16).
+    pub board_all_kinds: &'static str,
+    /// Orders board: preparation time badge; {} is the duration (DV-16).
+    pub board_prep: &'static str,
+    /// Orders board: staff-entered badge; {} is the name (DV-16).
+    pub board_staff_entry: &'static str,
+    /// Confirm: delete an option value (DV-16).
+    pub confirm_delete_value: &'static str,
+    /// Confirm: cancel an order on the board (DV-16).
+    pub confirm_cancel_order: &'static str,
+    /// Confirm: detach an option group from an item (DV-16).
+    pub confirm_detach_group: &'static str,
+    /// Confirm: regenerate a table token; {} is the table (DV-16).
+    pub confirm_table_regenerate: &'static str,
+    /// Confirm: deactivate a table; {} is the table (DV-16).
+    pub confirm_table_deactivate: &'static str,
+    /// Billing: the tendered-amount keypad's accessible name (DV-16).
+    pub pay_pad_label: &'static str,
+    /// Counter entry: page title (DV-16).
+    pub ce_title: &'static str,
+    /// Counter entry: the custom item panel (DV-16).
+    pub ce_custom_item: &'static str,
+    /// Counter entry: custom item name (DV-16).
+    pub ce_custom_name: &'static str,
+    /// Counter entry: custom item price (DV-16).
+    pub ce_custom_price: &'static str,
+    /// Counter entry: custom item quantity (DV-16).
+    pub ce_custom_quantity: &'static str,
+    /// Counter entry: add the custom item (DV-16).
+    pub ce_custom_add: &'static str,
+    /// Counter entry: delete the slip (DV-16).
+    pub pos_delete_slip: &'static str,
+    /// Counter entry: hold the slip (DV-16).
+    pub pos_hold: &'static str,
+    /// Counter entry: place the order; the slip's pay choice decides payment (DV-16).
+    pub pos_place_order: &'static str,
+    /// Counter entry: no table chosen yet (DV-16).
+    pub pos_choose_table: &'static str,
+    /// Counter entry slip: the mode line (DV-16).
+    pub pos_mode_label: &'static str,
+    /// Counter entry slip: the tax context for new lines (DV-16).
+    pub pos_tax_new_lines: &'static str,
+    /// Counter entry slip: eat-in tax context (DV-16).
+    pub pos_eat_in: &'static str,
+    /// Counter entry slip: accessible name of the slip (DV-16).
+    pub pos_aria_current_order: &'static str,
+    /// Counter entry slip: a line's eat-in / takeout switch (DV-16).
+    pub pos_aria_line_tax: &'static str,
+    /// Counter entry slip: a line's discount kind (DV-16).
+    pub pos_aria_discount_kind: &'static str,
+    /// Counter entry slip: a line's discount value (DV-16).
+    pub pos_aria_discount_value: &'static str,
+    /// Counter entry slip: select a line for deletion (DV-16).
+    pub pos_aria_select_line: &'static str,
     /// Reports / closing: the voids line (DV-22).
     pub report_voids_label: &'static str,
     /// Reports: the count of void refunds recorded.
@@ -1200,21 +1310,22 @@ pub fn texts(locale: Locale) -> StaffText {
         dash_aov: p("Average order value", "平均注文額"),
         dash_payments_received: p("Payments received", "入金額"),
         dash_status_heading: p("Orders by status", "ステータス別の注文"),
-        dash_status_pending: p("Pending", "受付済み"),
-        dash_status_preparing: p("Preparing", "調理中"),
-        dash_status_ready: p("Ready", "提供待ち"),
+        dash_status_pending: p("Placed", "注文済"),
+        dash_status_preparing: p("Cooking", "調理中"),
+        dash_status_ready: p("Ready", "受取可"),
         dash_status_completed: p("Completed", "提供済み"),
-        dash_status_cancelled: p("Cancelled", "キャンセル"),
-        dash_status_awaiting: p("Awaiting payment", "支払い待ち"),
-        dash_status_served: p("Served", "提供済み"),
-        dash_status_picked_up: p("Picked up", "受取済み"),
+        dash_status_cancelled: p("Cancelled", "取消"),
+        dash_status_awaiting: p("Awaiting payment", "支払待ち"),
+        dash_status_served: p("Served", "提供済"),
+        dash_status_voided: p("Voided", "無効"),
+        dash_status_picked_up: p("Picked up", "受取済"),
         dash_methods_heading: p("Payments by method", "支払い方法別の入金"),
         dash_col_method: p("Method", "支払い方法"),
         dash_col_amount: p("Amount", "金額"),
         dash_col_payments: p("Payments", "件数"),
         dash_method_cash: p("Cash", "現金"),
         dash_method_card: p("Card (external)", "カード（外部）"),
-        dash_method_komoju: p("KOMOJU", "KOMOJU"),
+        dash_method_komoju: p("Online payment", "オンライン決済"),
         dash_no_payments: p(
             "No captured payments today.",
             "本日の入金はまだありません。",
@@ -1340,9 +1451,9 @@ pub fn texts(locale: Locale) -> StaffText {
             "その操作はあなたの担当範囲外です。キッチンとサービスの操作は、それぞれの担当が行います。",
         ),
         kds_title: p("Kitchen", "キッチン"),
-        kds_placed: p("Placed", "新規注文"),
+        kds_placed: p("Placed", "注文済"),
         kds_cooking: p("Cooking", "調理中"),
-        kds_ready: p("Ready", "提供待ち"),
+        kds_ready: p("Ready", "受取可"),
         kds_start_cooking: p("Start cooking", "調理開始"),
         kds_mark_ready: p("Mark ready", "提供準備完了"),
         kds_with_service: p("With service", "サービス対応中"),
@@ -1446,6 +1557,7 @@ pub fn texts(locale: Locale) -> StaffText {
             "Bill requested",
             "\u{304a}\u{4f1a}\u{8a08}\u{4f9d}\u{983c}",
         ),
+        billing_state_bill_started: p("Bill started", "会計開始"),
         billing_state_closed: p("Settled", "\u{7cbe}\u{7b97}\u{6e08}\u{307f}"),
         billing_state_voided: p("Voided", "\u{53d6}\u{6d88}\u{6e08}\u{307f}"),
         billing_no_change: p("No change", "お釣りなし"),
@@ -1606,6 +1718,95 @@ pub fn texts(locale: Locale) -> StaffText {
             "The day was not closed: bills are still open. Tick “I have checked the open bills” to close it anyway.",
             "精算していません。未会計の伝票があります。このまま精算する場合は「未会計の伝票を確認しました」にチェックを入れてください。",
         ),
+        counter_hold_empty: p(
+            "Nothing to hold — add items to the receipt first.",
+            "保留できません。先に商品を追加してください。",
+        ),
+        drafts_delete: p("Delete", "削除"),
+        drafts_delete_confirm: p(
+            "Delete this held receipt? Its items are discarded and nothing is charged.",
+            "この保留伝票を削除しますか？商品は破棄され、会計は発生しません。",
+        ),
+        drafts_deleted: p("Held receipt deleted.", "保留伝票を削除しました。"),
+        closing_close_confirm: p(
+            "Close this business day? This cannot be undone.",
+            "この営業日を精算しますか？元に戻せません。",
+        ),
+        confirm_delete_option_group: p(
+            "Delete this option group and all its values?",
+            "このオプショングループと、そのすべての選択肢を削除しますか？",
+        ),
+        confirm_void_bill: p("Void this bill?", "この会計を取り消しますか？"),
+        confirm_delete_notice: p("Delete this notice?", "このお知らせを削除しますか？"),
+        confirm_delete_page: p("Delete this page?", "このページを削除しますか？"),
+        pay_pad_exact: p("Exact", "ちょうど"),
+        pay_pad_clear: p("Clear", "クリア"),
+        print_dismiss: p("Dismiss", "対応済みにする"),
+        print_dismiss_reason: p("Reason (required)", "理由（必須）"),
+        print_dismiss_reason_required: p(
+            "Enter a reason to dismiss a printing problem.",
+            "対応済みにするには理由を入力してください。",
+        ),
+        home_no_areas: p(
+            "No areas have been granted to your account. Ask a manager.",
+            "このアカウントには利用できる機能がまだありません。管理者に依頼してください。",
+        ),
+        billing_tile_paying_at_register: p("Paying at register", "レジ支払い"),
+        qr_title: p("Table QR", "テーブルQR"),
+        qr_print: p("Print this sheet", "このシートを印刷"),
+        qr_back: p("Back to tables", "テーブル一覧へ戻る"),
+        qr_one_time_note: p(
+            "Opening this sheet consumed the URL's one-time display — it is not shown again. Regenerating the table's token replaces the URL, and every printed copy of this sheet stops working.",
+            "このシートを開いたため、URLの一度限りの表示は終了しました。再表示はされません。テーブルのトークンを再発行するとURLが変わり、印刷済みのシートはすべて使えなくなります。",
+        ),
+        shop_day_start_warning: p(
+            "Change this only after the day is closed. From then on, sales and register movements are dated by the new time, and the day-end tidy-up (empty tables, calls, carts, held receipts) runs at it.",
+            "変更は当日の締め後に行ってください。変更後は売上とレジの記録が新しい時刻で営業日に振り分けられ、日替わりの整理（空席の伝票・呼び出し・カート・保留伝票）もその時刻に行われます。",
+        ),
+        report_bill_discounts_label: p("Bill discounts", "会計値引き"),
+        report_net_after_bill_discounts: p("Net after bill discounts", "会計値引き後の純売上"),
+        staff_lang_label: p("Language", "表示言語"),
+        staff_lang_help: p(
+            "The language the admin screens use when this account signs in.",
+            "このアカウントでサインインしたときの管理画面の表示言語です。",
+        ),
+        board_all_statuses: p("All statuses", "すべての状態"),
+        board_all_kinds: p("All kinds", "すべての種別"),
+        board_prep: p("Prep {}", "調理 {}"),
+        board_staff_entry: p("Staff entry · {}", "スタッフ入力 · {}"),
+        confirm_delete_value: p("Delete this value?", "この選択肢を削除しますか？"),
+        confirm_cancel_order: p("Cancel this order?", "この注文を取り消しますか？"),
+        confirm_detach_group: p(
+            "Detach this group from the item? The group stays in the registry.",
+            "このオプショングループを商品から外しますか？グループ自体は残ります。",
+        ),
+        confirm_table_regenerate: p(
+            "Regenerate the token for {}? Every printed QR for this table stops working.",
+            "{}のトークンを再発行しますか？このテーブルの印刷済みQRはすべて使えなくなります。",
+        ),
+        confirm_table_deactivate: p(
+            "Deactivate {}? Its QR code stops working and the table cannot take orders until it is reactivated.",
+            "{}を無効にしますか？QRコードが使えなくなり、再び有効にするまで注文を受け付けません。",
+        ),
+        pay_pad_label: p("Tendered amount keypad", "預かり金額のテンキー"),
+        ce_title: p("Counter Order Entry", "カウンター注文入力"),
+        ce_custom_item: p("Custom item", "自由入力の商品"),
+        ce_custom_name: p("Name", "商品名"),
+        ce_custom_price: p("Price (incl. tax)", "価格（税込）"),
+        ce_custom_quantity: p("Quantity", "数量"),
+        ce_custom_add: p("Add custom item", "自由入力の商品を追加"),
+        pos_delete_slip: p("Delete slip", "伝票を削除"),
+        pos_hold: p("Hold", "保留"),
+        pos_place_order: p("Place order", "注文する"),
+        pos_choose_table: p("Choose a table first", "先にテーブルを選んでください"),
+        pos_mode_label: p("Mode", "区分"),
+        pos_tax_new_lines: p("Tax for new lines", "新しい明細の税区分"),
+        pos_eat_in: p("Eat-in", "店内飲食"),
+        pos_aria_current_order: p("Current order", "現在の注文"),
+        pos_aria_line_tax: p("Eat-in or takeout", "店内飲食かテイクアウトか"),
+        pos_aria_discount_kind: p("Discount kind", "値引きの種類"),
+        pos_aria_discount_value: p("Discount value", "値引きの値"),
+        pos_aria_select_line: p("Select line", "明細を選択"),
         report_voids_label: p("Voids", "取消"),
         report_voids_count_label: p("Voids recorded", "取消件数"),
         report_voids_note: p(
@@ -1722,6 +1923,49 @@ pub fn texts(locale: Locale) -> StaffText {
 /// keeps the format the dashboard has always shown;
 /// Japanese renders 年月日 with the weekday kanji (chrono's
 /// `%a` is English-only, so the kanji come from a table).
+/// The QR sheet's guest scan line in Japanese (PD-23). The
+/// sheet is printed for guests, so it carries both lines.
+pub const QR_SCAN_LINE_JA: &str =
+    "スマートフォンで読み取ると、このテーブルの注文ページが開きます。";
+/// The QR sheet's guest scan line in English (PD-23).
+pub const QR_SCAN_LINE_EN: &str = "Scan with your phone to open this table's ordering page.";
+
+impl StaffText {
+    /// A confirm text with the subject filled in (DV-16):
+    /// `template` holds one `{}`.
+    pub fn fill(&self, template: &str, subject: &str) -> String {
+        template.replacen("{}", subject, 1)
+    }
+
+    /// The staff label for a payment method code (DV-16):
+    /// never the raw code on screen.
+    pub fn method_word(&self, method: &str) -> &'static str {
+        match method {
+            "cash" => self.pay_method_cash,
+            "card_external" => self.pay_method_card,
+            "komoju" => self.dash_method_komoju,
+            _ => "-",
+        }
+    }
+
+    /// The one staff word for an order status (DV-7, spec
+    /// §6.2): the board, the dashboard and the KDS all read
+    /// it from here.
+    pub fn status_word(&self, status: &str) -> &'static str {
+        match status {
+            "placed" => self.dash_status_pending,
+            "cooking" => self.dash_status_preparing,
+            "ready" => self.dash_status_ready,
+            "served" => self.dash_status_served,
+            "picked_up" => self.dash_status_picked_up,
+            "cancelled" => self.dash_status_cancelled,
+            "voided" => self.dash_status_voided,
+            "awaiting_payment" => self.dash_status_awaiting,
+            _ => "—",
+        }
+    }
+}
+
 pub fn format_today(locale: Locale) -> String {
     format_date(locale, jst_today())
 }
@@ -1887,7 +2131,62 @@ mod tests {
             ja.closing_open_drafts,
             ja.closing_open_bills_check,
             ja.closing_open_bills_unconfirmed,
+            ja.counter_hold_empty,
+            ja.drafts_delete,
+            ja.drafts_delete_confirm,
+            ja.drafts_deleted,
+            ja.closing_close_confirm,
+            ja.confirm_delete_option_group,
+            ja.confirm_void_bill,
+            ja.confirm_delete_notice,
+            ja.confirm_delete_page,
+            ja.pay_pad_exact,
+            ja.pay_pad_clear,
+            ja.print_dismiss,
+            ja.print_dismiss_reason,
+            ja.print_dismiss_reason_required,
+            ja.home_no_areas,
+            ja.billing_tile_paying_at_register,
+            ja.qr_title,
+            ja.qr_print,
+            ja.qr_back,
+            ja.qr_one_time_note,
+            ja.shop_day_start_warning,
+            ja.report_bill_discounts_label,
+            ja.report_net_after_bill_discounts,
+            ja.staff_lang_label,
+            ja.staff_lang_help,
+            ja.board_all_statuses,
+            ja.board_all_kinds,
+            ja.board_prep,
+            ja.board_staff_entry,
+            ja.confirm_delete_value,
+            ja.confirm_cancel_order,
+            ja.confirm_detach_group,
+            ja.confirm_table_regenerate,
+            ja.confirm_table_deactivate,
+            ja.pay_pad_label,
+            ja.ce_title,
+            ja.ce_custom_item,
+            ja.ce_custom_name,
+            ja.ce_custom_price,
+            ja.ce_custom_quantity,
+            ja.ce_custom_add,
+            ja.pos_delete_slip,
+            ja.pos_hold,
+            ja.pos_place_order,
+            ja.pos_choose_table,
+            ja.pos_mode_label,
+            ja.pos_tax_new_lines,
+            ja.pos_eat_in,
+            ja.pos_aria_current_order,
+            ja.pos_aria_line_tax,
+            ja.pos_aria_discount_kind,
+            ja.pos_aria_discount_value,
+            ja.pos_aria_select_line,
             ja.report_voids_label,
+            ja.dash_status_voided,
+            ja.billing_state_bill_started,
             ja.report_voids_count_label,
             ja.report_voids_note,
             ja.pos_paid_notice,

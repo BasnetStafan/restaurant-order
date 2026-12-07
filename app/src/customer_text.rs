@@ -75,7 +75,7 @@ pub struct UiText {
     pub request_bill: &'static str,
     /// The freeze explanation under the request button.
     pub bill_freeze_note: &'static str,
-    /// The pay-at-the-counter explanation (no KOMOJU).
+    /// The pay-at-the-counter explanation (no online payment).
     pub counter_note: &'static str,
     /// The completion message on a closed bill.
     pub bill_complete: &'static str,
@@ -420,6 +420,9 @@ pub fn status_label(status: &str, en: bool) -> &'static str {
         ("picked_up", false) => "受取済み",
         ("cancelled", true) => "Cancelled",
         ("cancelled", false) => "キャンセル",
+        // A voided order reads as cancelled to the guest (DV-7).
+        ("voided", true) => "Cancelled",
+        ("voided", false) => "キャンセル",
         ("awaiting_payment", true) => "Awaiting payment",
         ("awaiting_payment", false) => "お支払い待ち",
         _ => "—",

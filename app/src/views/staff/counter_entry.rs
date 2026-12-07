@@ -278,6 +278,8 @@ pub struct PosActionbarTemplate {
     pub billing_href: Option<String>,
     /// The dine-in table carried through, when any.
     pub table_id: Option<i64>,
+    /// The resolved staff strings (DV-16).
+    pub text: crate::staff_text::StaffText,
 }
 
 /// The item sheet fragment (HTMX build): the register

@@ -1,5 +1,5 @@
 //! Template structs for the register cash/closing pages
-//! (AirREGI programme Phases 4-5).
+//! (register programme Phases 4-5).
 
 use askama::Template;
 

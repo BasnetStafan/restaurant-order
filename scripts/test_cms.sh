@@ -135,6 +135,21 @@ CODE=$(curl -s -o /tmp/t1_cms_info.html -w '%{http_code}' $BASE/info/$SLUG)
 if [ "$CODE" = "200" ] && grep -q "Edited body $RUN" /tmp/t1_cms_info.html; then
   ok "C-11 edited and republished body is what serves"
 else ng "C-11 edited body serves (code $CODE)"; fi
+echo "== SA-PD-09: one slug rule, 3 to 60 characters (PD-27)"
+newpage() { spost $JA /admin/content/pages /admin/content/pages/new \
+  --data-urlencode "slug=$1" --data-urlencode "title=T1 Slug $RUN" --data-urlencode "title_en=T1 Slug $RUN" \
+  --data-urlencode "body=x" --data-urlencode "body_en=x" >/dev/null; cp /tmp/t1_cms_sresp.html /tmp/t1_cms_slug_$2.html 2>/dev/null; }
+SL61=$(printf 'a%.0s' $(seq 1 61))
+newpage ab two; newpage abc three; newpage "$SL61" long
+N2=$(db1 "SELECT count(*) FROM content_pages WHERE slug = 'ab'")
+N3=$(db1 "SELECT count(*) FROM content_pages WHERE slug = 'abc'")
+N61=$(db1 "SELECT count(*) FROM content_pages WHERE slug = '$SL61'")
+MSG="Slug must be lowercase letters, digits and hyphens, 3 to 60 characters."
+if [ "$N2" = "0" ] && [ "$N3" = "1" ] && [ "$N61" = "0" ] && grep -q "$MSG" /tmp/t1_cms_slug_two.html; then
+  ok "SA-PD-09 'ab' refused with the 3-60 message, 'abc' accepted, a 61-character slug refused"
+else ng "SA-PD-09 slug rule (ab=$N2 abc=$N3 61=$N61)"; fi
+db "DELETE FROM content_pages WHERE slug = 'abc' AND title = 'T1 Slug $RUN'" >/dev/null
+
 spost $JA "/admin/content/pages/$PGID/delete" "/admin/content/pages" >/dev/null
 CODE=$(curl -s -o /dev/null -w '%{http_code}' $BASE/info/$SLUG)
 CODE2=$(curl -s -o /dev/null -w '%{http_code}' $BASE/info/t1-never-$RUN)
@@ -166,6 +181,9 @@ spost $JA /admin/content/shop /admin/content/shop \
 curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_shop17.html
 grep -q 'value="T1234567890123"' /tmp/t1_cms_shop17.html \
   && ok "C-17 the stored number is shown on the profile form" || ng "C-17 form shows the stored number"
+tr -d '\n' < /tmp/t1_cms_shop17.html | grep -q 'name="business_day_start"[^>]*>\s*<span class="admin-field-warning" role="note">Change this only after the day is closed.' \
+  && ok "SA-PD-08 the shop profile shows the business-day warning beside the changeover field" \
+  || ng "SA-PD-08 business-day warning"
 spost $JA /admin/content/shop /admin/content/shop \
   --data-urlencode "shop_name=T1 Bistro $RUN" --data-urlencode "phone=03-1111-2222" \
   --data-urlencode "address=x" --data-urlencode "opening_hours=x" \

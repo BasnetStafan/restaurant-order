@@ -44,6 +44,10 @@ pub struct StaffRowsTemplate {
     pub show_all: bool,
     /// The toggle link's href (flips `all`).
     pub all_href: String,
+    /// The pager (DV-14).
+    pub pager: crate::pagination::Pager,
+    /// The text catalogue (pager words).
+    pub text: crate::staff_text::StaffText,
 }
 
 /// One role option on the account form's role picker
@@ -180,6 +184,8 @@ pub struct StaffListTemplate {
     pub show_all: bool,
     /// The toggle link's href (flips `all`).
     pub all_href: String,
+    /// The pager (DV-14).
+    pub pager: crate::pagination::Pager,
 }
 
 /// The register/edit form. One struct for both, like the
@@ -244,6 +250,13 @@ pub struct StaffEditTemplate {
     pub form_ticket: String,
     /// The additional-branches fieldset (DV-4).
     pub extra_branches: ExtraBranches,
+    /// The account's stored language (PD-33): 'en' / 'ja',
+    /// empty for no stored preference (English).
+    pub lang_value: String,
+    /// The language field's label.
+    pub lang_label: &'static str,
+    /// The language field's help line.
+    pub lang_help: &'static str,
 }
 
 /// The staff register/edit form as a fragment (the
@@ -280,6 +293,13 @@ pub struct StaffFormTemplate {
     pub form_ticket: String,
     /// The additional-branches fieldset (DV-4).
     pub extra_branches: ExtraBranches,
+    /// The account's stored language (PD-33): 'en' / 'ja',
+    /// empty for no stored preference (English).
+    pub lang_value: String,
+    /// The language field's label.
+    pub lang_label: &'static str,
+    /// The language field's help line.
+    pub lang_help: &'static str,
 }
 
 impl StaffFormTemplate {
@@ -300,6 +320,9 @@ impl StaffFormTemplate {
             home_branches: page.home_branches.clone(),
             form_ticket: page.form_ticket.clone(),
             extra_branches: page.extra_branches.clone(),
+            lang_value: page.lang_value.clone(),
+            lang_label: page.lang_label,
+            lang_help: page.lang_help,
         }
     }
 }

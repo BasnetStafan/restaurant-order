@@ -995,7 +995,20 @@ button.danger,
 .admin-form .field-error,
 .admin-login-form .field-error {
     font-weight: 400;
-}.admin-field-help {
+}
+.admin-field-warning {
+    display: block;
+    margin-top: 0.3rem;
+    padding: 0.4rem 0.6rem;
+    border-left: 3px solid var(--gold);
+    border-radius: 0 var(--r-sm, 6px) var(--r-sm, 6px) 0;
+    background: var(--gold-tint);
+    color: var(--ink);
+    font-size: 0.85rem;
+    font-weight: 400;
+    line-height: 1.45;
+}
+.admin-field-help {
     color: var(--muted);
     font-size: 0.85rem;
     font-weight: 400;
@@ -1521,7 +1534,7 @@ button.danger,
 }
 /* ============================================================
    POS restyle (2026-12-02, Basnet's direction): the staff
-   surfaces take the AirREGI register mood — bright white and
+   surfaces take a register mood — bright white and
    light-grey surfaces, flat tiles, generous tap targets, one
    sky-blue accent, large legible money numerals. Visual
    inspiration only; no third-party branding or assets.
@@ -1790,7 +1803,7 @@ a.register-tile:hover {
 /* ============================================================
    Menu management restyle + SP (smartphone) staff layout
    (2026-12-02, Basnet's direction, following the POS restyle).
-   Menu screens take the AirREGI product-management mood:
+   Menu screens take a product-management mood:
    categories carry a colour — the same six-colour cycle, in
    the same display order, as the register tile top edges —
    prices read bold, and the tax class is a pill. The SP block
@@ -2102,6 +2115,16 @@ a.register-tile:hover {
     border-radius: 10px;
     cursor: pointer;
 }
+/* The quick-cash keys keep their amount on one line (DV-11). */
+.tender-numpad [data-pad-key^="+"] {
+    white-space: nowrap;
+    font-size: clamp(0.78rem, 3.4vw, 0.95rem);
+    padding-inline: 2px;
+}
+.tender-numpad .tender-numpad-exact {
+    grid-column: span 2;
+    background: var(--pos-accent-tint);
+}
 .tender-numpad button:hover {
     background: var(--tint);
 }
@@ -2181,7 +2204,7 @@ th:has(> .sr-only) {
 }
 
 /* ============================================================
-   Full AirREGI register (2026-12-02, Basnet's photo of the
+   Full register layout (2026-12-02, Basnet's photo of the
    reference order-entry screen): the counter register is
    rebuilt to that layout -- a slip panel on the left (receipt
    info / order list tabs, per-line quantity x price, per-line
@@ -3179,7 +3202,7 @@ th:has(> .sr-only) {
    RESKIN (2026-12-03): the back-office shell — white top
    header + light grouped side menu, one accent family
    (the register's blue) across every staff page. Basnet's
-   direction: the AirREGI back-office shape, our own name
+   direction: a back-office shape, our own name
    and icons. The POS palette classes extend to the full
    12-colour category palette.
    ============================================================ */

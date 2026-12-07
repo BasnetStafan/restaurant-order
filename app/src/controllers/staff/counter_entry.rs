@@ -10,7 +10,7 @@
 //! customer's phone sees, opened with
 //! `open_table_session`'s QR semantics) and places with
 //! `place_dine_in_order`; a takeout entry works on a
-//! register draft receipt (AirREGI hold/recall, design
+//! register draft receipt (register hold/recall, design
 //! section 1.2 — CartOwner::Draft) and places with
 //! `place_takeout_order_for_owner`.
 //! Pricing, tax, sold-out and bill-freeze rules are
@@ -711,6 +711,7 @@ fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
         text: template.text.clone(),
     };
     let actionbar = PosActionbarTemplate {
+        text: template.text.clone(),
         cart_empty: template.cart_empty,
         session_frozen: template.session_frozen,
         is_takeout: template.is_takeout,
@@ -2167,6 +2168,31 @@ pub async fn hold(
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let text = crate::session::staff_text(&session).await;
+    // DV-10: an empty receipt is refused before anything is
+    // resolved, so the refusal never creates a draft row.
+    let requested_lines = match form.draft_id {
+        Some(id) => match cart_repository::list_lines(&pool, &CartOwner::Draft(id)).await {
+            Ok(lines) => lines.len(),
+            Err(e) => return super::server_error("register cart load failed", &e),
+        },
+        None => 0,
+    };
+    let key_lines = match cart_repository::count_key_lines(&pool, &takeout_key(staff.id)).await {
+        Ok(count) => count,
+        Err(e) => return super::server_error("register cart load failed", &e),
+    };
+    if requested_lines == 0 && key_lines == 0 {
+        return Redirect::to(&home_href_d(
+            "takeout",
+            None,
+            form.draft_id,
+            Some(text.counter_hold_empty),
+            None,
+            None,
+        ))
+        .into_response();
+    }
     let draft_id = match resolve_takeout_draft(&pool, branch_id, staff.id, form.draft_id).await {
         Ok(id) => id,
         Err(e) => return super::server_error("register draft load failed", &e),
@@ -2180,7 +2206,7 @@ pub async fn hold(
             "takeout",
             None,
             Some(draft_id),
-            None,
+            Some(text.counter_hold_empty),
             None,
             None,
         ))
@@ -2208,6 +2234,46 @@ pub async fn hold(
             .into_response(),
         Err(e) => super::server_error("register draft create failed", &e),
     }
+}
+
+/// POST /admin/counter-entry/drafts/{id}/delete — deletes
+/// one held receipt from the held-receipts page (PD-11).
+/// A receipt of another branch reads as absent (W1). Held
+/// receipts are never money: payment happens only at
+/// placement. Audited.
+pub async fn delete_draft(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    match cart_repository::find_draft(&pool, id).await {
+        Ok(Some(draft)) if draft.branch_id == branch_id => {}
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("held receipt load failed", &e),
+    }
+    if let Err(e) = cart_repository::delete_draft(&pool, id).await {
+        return super::server_error("held receipt delete failed", &e);
+    }
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "counter_entry.draft_delete",
+        Some("register_draft"),
+        Some(id),
+        None,
+    )
+    .await;
+    let text = crate::session::staff_text(&session).await;
+    Redirect::to(&format!(
+        "/admin/counter-entry/drafts?msg={}",
+        super::urlencoding_component(text.drafts_deleted)
+    ))
+    .into_response()
 }
 
 /// POST /admin/counter-entry/discard — empties the

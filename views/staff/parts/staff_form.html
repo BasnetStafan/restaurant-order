@@ -54,6 +54,13 @@
       <span class="admin-field-help">The branch this account starts in when it signs in.</span>
       {% for e in errors %}{% if e.field == "home_branch_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <label>{{ lang_label }}
+      <select name="lang">
+        <option value="en"{% if lang_value != "ja" %} selected{% endif %}>English</option>
+        <option value="ja"{% if lang_value == "ja" %} selected{% endif %} lang="ja">日本語</option>
+      </select>
+      <span class="admin-field-help">{{ lang_help }}</span>
+    </label>
     {% if !extra_branches.rows.is_empty() %}
     <fieldset class="option-group" data-extra-branches>
       <legend>{{ extra_branches.label }}</legend>

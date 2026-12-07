@@ -17,8 +17,8 @@
 </div>
 {% endif %}
 {% if let Some(delete_url) = delete_action %}
-<form method="post" action="{{ delete_url }}" onsubmit="return confirm('Delete this option group and all its values?')">
-  <button type="submit" class="secondary-button danger">Delete this group</button>
+<form method="post" action="{{ delete_url }}">
+  <button type="submit" data-confirm="{{ text.confirm_delete_option_group }}" class="secondary-button danger">Delete this group</button>
 </form>
 {% endif %}
 {% endblock %}

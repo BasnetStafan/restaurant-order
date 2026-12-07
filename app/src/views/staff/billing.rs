@@ -258,7 +258,7 @@ impl BillingBodyTemplate {
 
 /// One payment on the billing detail's refund panel:
 /// its refundable remainder, or why it cannot be
-/// refunded (the KOMOJU guard renders disabled with its
+/// refunded (the online guard renders disabled with its
 /// reason, design section 2.3).
 #[derive(Debug, Clone)]
 pub struct RefundPaymentView {

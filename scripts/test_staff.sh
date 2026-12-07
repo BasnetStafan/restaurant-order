@@ -54,8 +54,9 @@ staff_edit() {
   local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_s_form.html | head -1 | sed 's/.*value="//;s/"$//')
   local ARGS=(--data-urlencode "display_name=$3" --data-urlencode "email=$4" --data-urlencode "$PWF=$5")
   [ "$6" = "1" ] && ARGS+=(--data-urlencode "is_active=1")
-  curl -s -b "$1" -c "$1" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$2 \
-    "${ARGS[@]}" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+  local J=$1 ID=$2; shift 6
+  curl -s -b "$J" -c "$J" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$ID \
+    "${ARGS[@]}" "$@" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }
 
 echo "== S-01/S-02: login form, CSRF"
@@ -120,6 +121,18 @@ staff_login $JB "$EMAIL_B" "$FIXPW2"
 can_reach $JB && ok "S-15 reactivated account can log in again" || ng "S-15 reactivated account can log in again"
 [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.activate' AND target_id = $BID")" -ge "1" ] \
   && ok "S-15 staff.activate audited" || ng "S-15 staff.activate audited"
+
+echo "== SA-PD-11: the account form sets the account's language (PD-33)"
+grep -q '<select name="lang">' /tmp/t1_s_form.html; HASSEL=$?
+staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 1 --data-urlencode "lang=ja" >/dev/null
+LANG_B=$(db1 "SELECT lang FROM staff WHERE id = $BID")
+staff_login $JB "$EMAIL_B" "$FIXPW2"
+curl -s -b $JB $BASE/admin -o /tmp/t1_s_pd11.html
+if [ "$HASSEL" = "0" ] && [ "$LANG_B" = "ja" ] && grep -q '<html lang="ja"' /tmp/t1_s_pd11.html \
+   && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.update' AND target_id = $BID AND detail LIKE '%language updated%'")" -ge 1 ]; then
+  ok "SA-PD-11 setting 日本語 on another account's form makes its next sign-in Japanese (audited)"
+else ng "SA-PD-11 account language (select $HASSEL, stored '$LANG_B')"; fi
+staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 1 --data-urlencode "lang=en" >/dev/null
 
 echo "== S-16/S-17: self-deactivation guard, bootstrap discipline"
 ADMIN_NAME=$(db1 "SELECT display_name FROM staff WHERE id = $ADMIN_ID")
@@ -206,6 +219,24 @@ can_reach $JT && ok "S-19 another account still logs in (pair isolation)" || ng 
 # Leave fixture C deactivated so later passes start tidy.
 staff_edit $JA "$CID" "T1 Staff C" "$EMAIL_C" "" 0 >/dev/null
 staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 0 >/dev/null
+
+echo "== SA-14-01: the staff list pages, keeping its filters (DV-14)"
+# 45 inactive, tagged accounts (they can never sign in): with
+# the search and "show inactive" both on, 45 rows at 20 per
+# page make 3 pages.
+PG="pg$(echo $RUN | tr -cd '0-9')"
+db "INSERT INTO staff (email, password_hash, display_name, is_active)
+    SELECT '$PG-' || g || '@example.com', 'x', 'PG Fixture ' || g, false FROM generate_series(1, 45) g" >/dev/null
+curl -s -b $JA "$BASE/admin/staff?q=$PG&all=1&page=3" | tr -d '\n' > /tmp/t1_staff_pg3.html
+curl -s -b $JA "$BASE/admin/staff?q=$PG&all=1" | tr -d '\n' > /tmp/t1_staff_pg1.html
+R3=$(grep -o "$PG-[0-9]*@example.com" /tmp/t1_staff_pg3.html | sort -u | wc -l)
+R1=$(grep -o "$PG-[0-9]*@example.com" /tmp/t1_staff_pg1.html | sort -u | wc -l)
+if [ "$R1" = "20" ] && [ "$R3" = "5" ] && grep -q "Page 3 of 3" /tmp/t1_staff_pg3.html \
+   && grep -Eq "href=\"/admin/staff\?q=$PG&(amp|#38);all=1&(amp|#38);page=2\"" /tmp/t1_staff_pg3.html \
+   && grep -Eq "href=\"/admin/staff\?q=$PG&(amp|#38);all=1&(amp|#38);page=2\"" /tmp/t1_staff_pg1.html; then
+  ok "SA-14-01 45 matching accounts: page 1 shows 20, page 3 shows 5 (Page 3 of 3); the pager links keep the search and the inactive toggle"
+else ng "SA-14-01 staff pages (page 1 rows $R1, page 3 rows $R3)"; fi
+db "DELETE FROM staff WHERE email LIKE '$PG-%@example.com' AND password_hash = 'x'" >/dev/null
 
 result
 [ "$FAIL" = "0" ]

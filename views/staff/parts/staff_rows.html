@@ -29,3 +29,10 @@
 </table>
 </div>
 {% endif %}
+{% if pager.total_pages > 1 %}
+<nav class="admin-pager">
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">← {{ text.items_pager_prev }}</a>{% endif %}
+  <span>{{ pager.page_text }}</span>
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.items_pager_next }} →</a>{% endif %}
+</nav>
+{% endif %}

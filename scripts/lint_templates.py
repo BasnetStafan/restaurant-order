@@ -14,6 +14,9 @@ G2  A template value interpolated inside an inline JS string
 G3  hx-disabled-elt="find ..." on a form whose submit button
     lives outside it (button form="<id>"): "find" searches
     inside the form only, so nothing disables in flight.
+G5  An inline confirm() in any on* handler: the shared
+    pattern is data-confirm on the submit button (plain forms)
+    or hx-confirm (htmx forms), with catalogue text (PD-16).
 G4  A catalogue string with two or more {} placeholders
     filled with String::replace("{}", ..): replace fills
     every slot with the first value. Use replacen(.., 1).
@@ -43,6 +46,9 @@ for path in TEMPLATES:
         if (form_id and form_id.group(1) in external_forms
                 and re.search(r'\bhx-disabled-elt="find\b', tag)):
             findings.append(f"G3 {rel}:{line} hx-disabled-elt=\"find ...\" but the submit button is outside the form")
+    for m in re.finditer(r'\bon[a-z]+="[^"]*\bconfirm\(', text):
+        line = text.count("\n", 0, m.start()) + 1
+        findings.append(f"G5 {rel}:{line} inline confirm() (use data-confirm or hx-confirm)")
     for m in re.finditer(r'\bon[a-z]+="[^"]*\'[^\'"]*\{\{[^"]*"', text):
         line = text.count("\n", 0, m.start()) + 1
         findings.append(f"G2 {rel}:{line} template value inside an inline JS string")
