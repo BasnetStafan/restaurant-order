@@ -9,7 +9,7 @@
 | **Approval** | Proposal Q1–Q7 approved by the owner 2026-12-06, all as recommended (decision record in the programme files; spec §17) |
 | **Specs** | `RESTAURANT_ORDER_SPEC.md` §5.2, §7.4, §7.5, §9, §17 · `docs/pages/README.md` §1.2 P6, §1.4 · `customer-dine-in.md` C-05…C-09 · `customer-takeout.md` C-14 · `staff-orders.md` S-05…S-07 · `staff-counter.md` S-08 · `staff-billing.md` S-12 · `staff-settings.md` S-40 |
 | **Money** | **No Wave 1 item changes a money, tax or permission rule.** C2, G4 and G6 only display amounts the server already computes and records. If a build step seems to need a money change, it stops and goes to the owner |
-| **Status** | Owner answered UQ-1…UQ-6 on 2026-12-07, all as recommended (§1). Batch A committed (7f5ebf9). Batch B built and verified, awaiting owner review (§12.4); C not started |
+| **Status** | Owner answered UQ-1…UQ-6 on 2026-12-07, all as recommended (§1). Batch A committed (7f5ebf9), Batch B committed (3e90f16), Batch C committed (944907c, with the browser-proof fixes after it; §12.7–12.9). Wave 1 is built |
 
 ---
 
@@ -477,9 +477,9 @@ Recorded for the owner; outside Wave 1 unless noted.
 
 | Batch | Built | Suites | Browser proof | Measures | Committed |
 |---|---|---|---|---|---|
-| A | 2026-12-07 (X2, K8, C2, C7, K7) | All green; see §12.1 | 390/768/1440 × EN/JA, §12.2 | K7: 2 taps at 390 and 1440 (target 2) | Not committed (awaiting owner review) |
-| B | 2026-12-07 (G1, G6, G7, G5, G4) | All green; see §12.4 | 390/768/1440 × EN/JA, §12.5 | — | Not committed (awaiting owner review) |
-| C | — | — | — | K1 notice time; M3 setup time | — |
+| A | 2026-12-07 (X2, K8, C2, C7, K7) | All green; see §12.1 | 390/768/1440 × EN/JA, §12.2 | K7: 2 taps at 390 and 1440 (target 2) | 7f5ebf9 |
+| B | 2026-12-07 (G1, G6, G7, G5, G4) | All green; see §12.4 | 390/768/1440 × EN/JA, §12.5 | — | 3e90f16 |
+| C | 2026-12-12 (K2, K4, K1, M3) | All green; see §12.7 | 390/768/1024×768/1440 × EN/JA × light/dark, §12.8 | K1: max 3.8 s over 5 runs (target 10 s). M3: 5.1 s by the rig (target 2 min; hand and real-printer runs owed) | 944907c + browser-proof fixes |
 
 ### 12.1 Batch A — per item
 
@@ -579,3 +579,36 @@ Evidence (outside the repo): `~/workspace/ux-wave1-2026-12-07/batchB/`.
 - DI-26 (dine_in) needs enough tables on branch 1 to paginate; straight after `cleanup_fixtures.sh` it can fail until a run adds tables (data-dependent, from before this batch).
 - The cart signature has no unit test of its own; UW1-10/11/12 cover it end to end.
 
+### 12.7 Batch C — per item
+
+| Item | Result | Checks |
+|---|---|---|
+| UX-K2 legibility + dark | Built. Line text 23px, options and notes 18px in both themes. Every line note is a boxed ⚠ row (2px `--danger` frame in light, `--gold` in dark). A ◐ Dark toggle (device only, `localStorage` `kds-dark`) is applied before first paint by one inline line, so there is no light flash. The kitchen-dark block is added to the theme file (UQ-2 (a)), which is canonical; admin.css carries a copy of the values | UW1-26, 28, 29 (browser), 27 (kitchen). UW1-43's deferred dark half is covered by UW1-29 |
+| UX-K4 bump targets | Built. On Placed and takeout Cooking cards the whole header is the submit button (≥ 64px: ▶ Start cooking / ✓ Mark ready). Dine-in Cooking and Ready cards keep a plain header with their chip. Mark urgent / Clear urgent and Reject… (reason required, as before) move into the ⋯ disclosure (UQ-6 (a), no undo). The menu closes on an outside tap or Esc, because an open menu holds the board's refresh | UW1-30…33 (kitchen + browser) |
+| UX-K1 alert sound + flash | Built. KDS Placed cards (never leftovers), S-07 open calls and pickup rows carry `data-alert-id`; the first render is the baseline. A new id flashes (3 marigold pulses, then an outline and a New tag for 10 s; with reduced motion, no pulse) and raises `timuru:alert`. With sound on it plays a 0.6 s two-tone Web Audio chime, once per refresh. Sound is off by default, saved per device (`kds-sound`, `service-sound`); after a reload the browser may block audio, and the button then turns amber with "Tap to allow sound" (UQ-5 (a): the flash is always on) | UW1-20 (kitchen + browser), 21…25 (browser), 25 markup (kitchen) |
+| UX-M3 test print | Built (UQ-4 (a)). Migration 54 adds the job kind `test`. `POST /admin/printers/test` and `GET /admin/printers/test/{id}` sit behind `settings`. Tests are queued under a branch+station advisory lock, one at a time per station. One attempt: `release_claim` fails a test on its first release. The worker fails a test still pending after 60 s ("No answer"), so a printer switched on later never prints a stale slip. `UNRESOLVED_FAILED` and the in-flight list exclude `test`; Reprint refuses it. Audited `print.test` (station and branch, never a credential). The slip: テスト印刷, the station, branch, JST time and channel, and 「この用紙が出れば設定は正常です」 | UW1-52…56, 58 (printer_settings), 57 (rbac), 53/54 (browser) |
+
+Suite counts (each standalone, own log, 2026-12-12):
+
+| Suite | Before | After |
+|---|---|---|
+| test_kitchen | 26 | 36 |
+| test_printer_settings | 12 | 21 |
+| test_rbac | 147 | 148 |
+| test_register | 35 | 39 (count from earlier work, all passing) |
+| all other suites | as §12.4 | unchanged, all passing |
+| check.sh | lint 0 | lint 0, 128 unit tests; `cargo audit`: 5 advisories in existing dependencies (cookie RUSTSEC-2026-0594, serde_json 0649/0650/0659, url 0592), published 20 Nov – 6 Dec. No dependency changed in this batch; an upgrade waits for the owner |
+
+### 12.8 Batch C — browser proof
+
+Rig: `~/workspace/ux-wave1-2026-12-12/batchC/` (setup.sh, guest.sh, proof.py; screenshots in `after/`). 64 checks OK, 0 NG, no console or page errors. S-06 at 390, 768, 1024×768 and 1440, EN and JA, light and dark, with no horizontal scroll. Dark contrast: line text 15.6:1, options 10.1:1, header button text 7.7:1, amber age 7.7:1, red age 6.5:1. The header is 64px at 1440 and 81–86px at 390. K1: five guest orders were alerted in 2.7–3.8 s with the chime played, the flash and the New tag. Opening the page with orders placed raised no alert, and a backdated leftover raised none. On S-07, a staff call alerted in 28.9 s and a takeout marked ready in 29.7 s (sound off: no chime). The tap-to-allow state was reproduced with the browser's default autoplay policy. S-40: Sending… → ✓ Printed at HH:MM on the kitchen station, Failed: … on a closed port, at three widths in both languages. The button stays disabled while a test is pending, and a second tap queues nothing.
+
+Known limits: the headless browser has no emoji font, so 🔕/🔔 draw as narrow boxes in the screenshots (real devices have the font). No physical printer: the real-hardware test print and the hand-stopwatch setup run are still owed at the shop.
+
+### 12.9 Batch C — judgment calls and review findings
+
+- Code review (`docs/CODE_REVIEW.md`): F2, F4, F5 and F6 fixed. F1 is not a defect (a dine-in Cooking card has no action, so its With service chip renders; UW1-32 asserts it). F3 accepted as designed. F4's guard matches a pending test of any age and a claimed one within 60 s. Matching a claim of any age would block the button for the whole CloudPRNT claim timeout.
+- F6 changed the S-06 page spec: the ⋯ panel is a disclosure with `role="group"`, not `aria-haspopup="menu"`, because its contents are forms and buttons.
+- Found by the browser proof, fixed after 944907c: (1) the test-print state line inherited the settings form's `hx-target`, so its first poll replaced the whole form. The form now has `hx-disinherit="*"`, and the line targets itself. (2) The page-wide in-flight bridge disabled Save for the poll and never restored it, because the polling line swaps itself out. A control declaring `hx-disabled-elt="this"` now disables only itself, and the poll line opts out (`data-inflight-skip`). (3) The header button measured 51px at 1440: the older `.kds-card button` 48px floor outranked it, and the selector is now `.kds-card .kds-head-button`. The suites could not see any of the three, which shows why the browser proof is required.
+- S-07's "To serve" section had the Ready bar; it now has the Cooking bar, as the page spec says.
+- The Printers page itself is still mostly English in JA (from before this batch; the full i18n sweep stays with UX-X1, Wave 3). The new test-print strings are catalogued EN+JA.

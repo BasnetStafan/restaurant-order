@@ -147,6 +147,17 @@ for jar in $JS $JO $JMG $JAD $JC $JK $JV $JU; do
 done
 # RB-10 is the staff/printers/branches tail of RB-03/RB-04 above.
 
+echo "== UW1-57: a test print needs settings"
+TBEFORE=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'test'")
+C_ADM=$(spost $JAD "/admin/printers/test" "/admin" --data-urlencode "station=kitchen")
+C_CASH=$(spost $JC "/admin/printers/test" "/admin" --data-urlencode "station=counter")
+C_KIT=$(spost $JK "/admin/printers/test" "/admin" --data-urlencode "station=kitchen")
+C_STATE=$(code -b $JC "$BASE/admin/printers/test/1")
+TAFTER=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'test'")
+if [ "$C_ADM$C_CASH$C_KIT$C_STATE" = "403403403403" ] && [ "$TBEFORE" = "$TAFTER" ]; then
+  ok "UW1-57 Administrator, Cashier and Kitchen (no settings) get 403 on the test post and state route; no test job queued"
+else ng "UW1-57 test print gate (adm $C_ADM cash $C_CASH kit $C_KIT state $C_STATE; jobs $TBEFORE -> $TAFTER)"; fi
+
 echo "== RB-13: nav visibility follows the gates"
 curl -s -b $JK $BASE/admin/orders -o /tmp/t1_rb_nav.html
 if grep -q 'href="/admin/orders"' /tmp/t1_rb_nav.html && ! grep -q 'href="/admin/billing"' /tmp/t1_rb_nav.html \

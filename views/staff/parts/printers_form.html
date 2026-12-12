@@ -13,7 +13,7 @@
   <p><code class="printer-url">{{ cloudprnt_url }}</code></p>
   <p class="admin-note">On each printer, enter the user name and credential of that station's own login (in its section below) when one is set, and the shared login otherwise. The printers poll this URL over HTTPS; the public deployment address replaces this host when the app runs on the VPS.</p>
 </section>
-<form method="post" action="/admin/printers" class="admin-form" hx-post="/admin/printers" hx-target="#printers-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+<form method="post" action="/admin/printers" class="admin-form" hx-post="/admin/printers" hx-target="#printers-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" hx-disinherit="*">
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ kitchen.title }}</h2>

@@ -5564,11 +5564,13 @@ summary.board-ghost::-webkit-details-marker { display: none; }
     flex: 0 0 auto;
 }
 
-/* ---- Bump targets (UX-K4): the header is the button ---- */
+/* ---- Bump targets (UX-K4): the header is the button ----
+   The selector carries .kds-card so it outranks the rush-surface
+   floor (.kds-card button, 48px) above. */
 .kds-head-form {
     margin: -12px -12px 0;
 }
-.kds-head-button {
+.kds-card .kds-head-button {
     display: flex;
     width: 100%;
     min-height: 64px;

@@ -1480,6 +1480,19 @@ document.addEventListener("click", (event) => {
         if (!elt || !elt.closest) {
             return;
         }
+        // A control that names itself (hx-disabled-elt="this",
+        // the Printers page's Test print) disables only itself.
+        if (elt.tagName !== "FORM" && elt.getAttribute("hx-disabled-elt") === "this") {
+            elt.disabled = true;
+            inFlightButtons.set(elt, [elt]);
+            return;
+        }
+        // A line that polls its own state inside a form (the test
+        // print result) is not a submission of that form, and it
+        // swaps itself out, so it could never restore the buttons.
+        if (elt.hasAttribute("data-inflight-skip")) {
+            return;
+        }
         const form = elt.tagName === "FORM" ? elt : elt.closest("form");
         if (!form || !form.hasAttribute("hx-disabled-elt")) {
             return;

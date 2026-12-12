@@ -1,1 +1,1 @@
-<span class="printer-test-state is-{{ state }}" data-test-job="{{ job_id }}"{% if pending %} data-test-pending hx-get="/admin/printers/test/{{ job_id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>{{ message }}</span>
+<span class="printer-test-state is-{{ state }}" data-test-job="{{ job_id }}"{% if pending %} data-test-pending data-inflight-skip hx-get="/admin/printers/test/{{ job_id }}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{% endif %}>{{ message }}</span>
