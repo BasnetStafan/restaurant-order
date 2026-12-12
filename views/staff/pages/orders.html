@@ -1,34 +1,34 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Orders{% endblock %}
+{% block title %}{{ text.ui_orders }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Today's Orders</h1>
-<p class="admin-note">The floor board for today: advance each order as the kitchen works it, and answer table calls from here. Cancelled orders stay on the board, marked.</p>
+<h1 class="admin-h1">{{ text.ui_today_s_orders }}</h1>
+<p class="admin-note">{{ text.ui_the_floor_board_for_today }}</p>
 <form method="get" action="/admin/orders" class="admin-filters" hx-get="/admin/orders" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">
-  <label>Kind
+  <label>{{ text.ui_kind }}
     <select name="kind">
       {% for option in kind_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
     </select>
   </label>
-  <label>Status
+  <label>{{ text.ui_status }}
     <select name="status">
       {% for option in status_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
     </select>
   </label>
-  <label>Table
+  <label>{{ text.ui_table }}
     <span class="admin-combobox" data-combobox>
         <span class="admin-combobox-control">
-          <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
-          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the list"><span aria-hidden="true">▾</span></button>
+          <input type="text" data-combobox-input placeholder="{{ text.ui_type_to_search_or_open }}" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.ui_open_the_list }}"><span aria-hidden="true">▾</span></button>
         </span>
         <select name="table_session" data-combobox-select>
       {% for option in table_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
     </select>
       </span>
   </label>
-  <label>Search
-    <input type="search" name="q" value="{{ q_value }}" placeholder="Pickup no., phone, order #">
+  <label>{{ text.ui_search }}
+    <input type="search" name="q" value="{{ q_value }}" placeholder="{{ text.ui_pickup_no_phone_order }}">
   </label>
-  <button type="submit" class="secondary-button">Filter</button>
+  <button type="submit" class="secondary-button">{{ text.ui_filter }}</button>
 </form>
 <div class="board-presets" role="group" aria-label="{{ text.board_preset_label }}" data-board-presets data-role-preset="{{ role_preset }}" data-empty-text="{{ text.board_preset_empty }}">
   <span class="board-presets-label" aria-hidden="true">{{ text.board_preset_label }}</span>

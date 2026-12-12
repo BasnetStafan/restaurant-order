@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ heading }} — TIMuRu Admin</title>
+<title>{{ text.fill1(text.ui_timuru_admin, heading) }}</title>
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
 </head>
@@ -11,7 +11,7 @@
 <main class="admin-error">
   <h1 class="admin-h1">{{ heading }}</h1>
   <p class="admin-note">{{ message }}</p>
-  <p><a class="primary-button" href="/admin">Back to the admin home</a></p>
+  <p><a class="primary-button" href="/admin">{{ text.ui_back_to_the_admin_home }}</a></p>
 </main>
 </body>
 </html>

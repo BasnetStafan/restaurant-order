@@ -1,7 +1,7 @@
 {% extends "customer/layouts/dinein.html" %}
 {% block title %}{{ name }}{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="breadcrumb">
+<nav class="breadcrumb" aria-label="{{ t.breadcrumb_label }}">
   <a href="/menu">{{ t.menu_title }}</a><span class="crumb-sep">›</span>
   <a href="/menu#cat-{{ category_id }}">{{ category_name }}</a><span class="crumb-sep">›</span>
   <span>{{ name }}</span>

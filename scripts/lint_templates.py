@@ -24,6 +24,13 @@ G6  Any confirm( call in our own JavaScript or templates
     (UX-X2, UW1-59): confirmations use the shared confirm
     sheet (data-confirm / hx-confirm plus the detail, action
     and tone attributes), never the browser's box.
+G7  Latin-letter words in visible template text or in a
+    user-facing attribute (placeholder, aria-label, title,
+    alt, the confirm-sheet texts ...), outside {{ }} and
+    {% %} (UX-X1, README section 1.6 T1): every string comes
+    from a text catalogue. Product and protocol names on the
+    copy guide's allowlist (docs/COPY_GUIDE.md section 5) and
+    the few format examples listed in G7_EXEMPT pass.
 """
 import pathlib, re, sys
 
@@ -81,6 +88,53 @@ if multi:
         for m in pattern.finditer(text):
             line = text.count("\n", 0, m.start()) + 1
             findings.append(f"G4 {path.relative_to(ROOT)}:{line} '{m.group(1)}' has 2+ placeholders; use replacen(.., 1)")
+
+# G7 (UX-X1): no hard-coded English in templates.
+G7_ALLOW = {"TIMuRu", "CloudPRNT", "Star", "mC", "Print", "TCP", "MAC", "IP", "QR", "CSV",
+            "PDF", "JST", "ID", "URL", "X", "Z", "EN", "JA"}
+# Whole values that are format examples or marks, not words:
+# the printer MAC example, the invoice-number example, the
+# login medallion's initial, the takeout pickup-number
+# example, and the language switch's own name for English.
+G7_EXEMPT = {"00:11:62:0D:82:98", "T1234567890123", "T", "T-001", "English"}
+G7_ATTRS = re.compile(r"^(placeholder|aria-label|title|alt|data-label|data-confirm(?!-tone$)[a-z-]*|"
+                      r"hx-confirm|data-[a-z-]*text[a-z-]*|data-[a-z-]*-label|data-[a-z-]*-template|"
+                      r"data-pad-[a-z]+)$")
+G7_JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+
+
+def g7_words(value):
+    import html as _html
+    plain = _html.unescape(G7_JINJA.sub(" ", value))
+    return [w for w in re.findall(r"[A-Za-z][A-Za-z'’-]*", plain) if w not in G7_ALLOW]
+
+
+for path in TEMPLATES:
+    if "assets" in path.parts:
+        continue
+    text = path.read_text(encoding="utf-8")
+    rel = path.relative_to(ROOT)
+    # Blank out script and style bodies and template comments,
+    # keeping offsets for line numbers.
+    masked = re.sub(r"(?is)<(script|style)\b.*?</\1>|\{#.*?#\}|<!--.*?-->",
+                    lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+    pos = 0
+    for m in re.finditer(r"<[A-Za-z/!](?:\{\{.*?\}\}|\{%.*?%\}|\"[^\"]*\"|'[^']*'|[^>])*>", masked, re.S):
+        between = masked[pos:m.start()]
+        stripped = G7_JINJA.sub(" ", between).strip()
+        if stripped and stripped not in G7_EXEMPT and g7_words(between):
+            line = text.count("\n", 0, pos + len(between) - len(between.lstrip())) + 1
+            findings.append(f"G7 {rel}:{line} hard-coded text {stripped[:60]!r} (use the catalogue)")
+        for am in re.finditer(r'\s([a-zA-Z][a-zA-Z0-9-]*)="([^"]*)"', m.group(0)):
+            name, value = am.group(1), am.group(2)
+            if G7_ATTRS.match(name) and value.strip() not in G7_EXEMPT and g7_words(value):
+                line = text.count("\n", 0, m.start()) + 1
+                findings.append(f"G7 {rel}:{line} hard-coded {name}={value[:60]!r} (use the catalogue)")
+        pos = m.end()
+    tail = masked[pos:]
+    if G7_JINJA.sub(" ", tail).strip() and g7_words(tail):
+        line = text.count("\n", 0, pos) + 1
+        findings.append(f"G7 {rel}:{line} hard-coded text at end of file (use the catalogue)")
 
 for f in findings:
     print(f)

@@ -1,9 +1,9 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Active Sessions{% endblock %}
+{% block title %}{{ text.ui_active_sessions }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="/admin/staff">← Back to staff accounts</a></p>
-<h1 class="admin-h1">Active Sessions</h1>
-<p class="admin-note">Every staff sign-in that is still live. Revoking a session signs that browser out on its next request — use it for a lost device or a member who has left. Customer sessions are not shown here.</p>
+<p class="admin-back"><a href="/admin/staff">{{ text.ui_back_to_staff_accounts }}</a></p>
+<h1 class="admin-h1">{{ text.ui_active_sessions }}</h1>
+<p class="admin-note">{{ text.ui_every_staff_sign_in_that }}</p>
 <div id="sessions-list">
 {% include "staff/parts/staff_sessions_list.html" %}
 </div>

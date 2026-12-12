@@ -1,19 +1,19 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}{{ name }} — Counter Entry{% endblock %}
+{% block title %}{{ text.fill1(text.ui_counter_entry, name) }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="{{ back_href }}">← Back to the register</a></p>
+<p class="admin-back"><a href="{{ back_href }}">{{ text.ui_back_to_the_register }}</a></p>
 <h1 class="admin-h1">{{ name }}</h1>
 <p class="detail-price">{{ price_text }}</p>
 {% if !description.is_empty() %}<p class="admin-note">{{ description }}</p>{% endif %}
-{% if let Some(text) = message %}
-<p class="admin-flash">{{ text }}</p>
+{% if let Some(note_text) = message %}
+<p class="admin-flash">{{ note_text }}</p>
 {% endif %}
 {% if sold_out %}
 <p><span class="admin-badge status-archived">{{ text.home_sold_out }}</span></p>
-<p class="admin-note">This item is sold out and cannot be added — the same rule as the customer's menu.</p>
+<p class="admin-note">{{ text.ui_this_item_is_sold_out }}</p>
 {% else if unavailable %}
 <p><span class="admin-badge status-archived">{{ text.menu_unavailable_badge }}</span></p>
-<p class="admin-note">This item is outside its availability window and cannot be added — the same rule as the customer's menu.</p>
+<p class="admin-note">{{ text.ui_this_item_is_outside_its }}</p>
 {% else %}
 <form method="post" action="/admin/counter-entry/item/{{ item_id }}/add" class="admin-form">
   <input type="hidden" name="mode" value="{{ mode }}">
@@ -39,20 +39,20 @@
   </fieldset>
   {% endfor %}
   <div class="qty-row">
-    <span class="qty-label">Quantity</span>
+    <span class="qty-label">{{ text.ui_quantity }}</span>
     <div class="qty-stepper">
       <button type="button" class="qty-step-btn" data-step="-1" aria-label="{{ text.register_qty_decrease_label }}">−</button>
       <input class="qty-input" type="text" autocomplete="off" name="quantity" value="1" min="1" max="20" inputmode="numeric" aria-label="{{ text.ce_custom_quantity }}">
       <button type="button" class="qty-step-btn" data-step="1" aria-label="{{ text.register_qty_increase_label }}">+</button>
     </div>
   </div>
-  <label>Note
+  <label>{{ text.ui_note }}
     <input type="text" name="note" maxlength="200" value="">
-    <span class="admin-field-help">Allergies or requests, as the customer states them.</span>
+    <span class="admin-field-help">{{ text.ui_allergies_or_requests_as_the }}</span>
   </label>
   <div class="admin-form-actions">
-    <button type="submit" class="primary-button">Add to order</button>
-    <a class="secondary-button" href="{{ back_href }}">Cancel</a>
+    <button type="submit" class="primary-button">{{ text.ui_add_to_order }}</button>
+    <a class="secondary-button" href="{{ back_href }}">{{ text.ui_cancel }}</a>
   </div>
 </form>
 {% endif %}

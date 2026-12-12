@@ -77,6 +77,8 @@ pub struct RegisterCashTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/cash_figures.html")]
 pub struct CashFiguresTemplate {
+    /// The resolved staff strings (UX-X1).
+    pub text: crate::staff_text::StaffText,
     /// Today's float as displayed; "Not set" when none.
     pub float_text: String,
     /// Cash sales so far today.
@@ -230,6 +232,8 @@ pub struct RegisterClosingTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/closing_summary.html")]
 pub struct ClosingSummaryTemplate {
+    /// The resolved staff strings (UX-X1).
+    pub text: crate::staff_text::StaffText,
     /// Whether no float was set for the viewed date.
     pub float_missing: bool,
     /// Opening float term.
@@ -269,6 +273,7 @@ impl ClosingSummaryTemplate {
     /// closing page.
     pub fn from_page(t: &RegisterClosingTemplate) -> Self {
         Self {
+            text: crate::staff_text::current(),
             float_missing: t.float_missing,
             float_text: t.float_text.clone(),
             cash_sales_text: t.cash_sales_text.clone(),

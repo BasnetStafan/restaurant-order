@@ -95,7 +95,10 @@ pub async fn plan_bulk(
                 Some(id)
             }
             _ => {
-                errors.push(FieldError::new("scope", "Choose an existing category."));
+                errors.push(FieldError::new(
+                    "scope",
+                    crate::staff_text::current().msg_choose_an_existing_category,
+                ));
                 None
             }
         },
@@ -103,7 +106,10 @@ pub async fn plan_bulk(
     let op = match form.op.trim() {
         "activate" | "deactivate" | "price" => form.op.trim().to_string(),
         _ => {
-            errors.push(FieldError::new("op", "Choose an operation."));
+            errors.push(FieldError::new(
+                "op",
+                crate::staff_text::current().msg_choose_an_operation,
+            ));
             "activate".to_string()
         }
     };
@@ -113,30 +119,39 @@ pub async fn plan_bulk(
         mode = match form.mode.trim() {
             "fixed" | "percent" => form.mode.trim().to_string(),
             _ => {
-                errors.push(FieldError::new("mode", "Choose an adjustment mode."));
+                errors.push(FieldError::new(
+                    "mode",
+                    crate::staff_text::current().msg_choose_an_adjustment_mode,
+                ));
                 "fixed".to_string()
             }
         };
         amount = match form.amount.trim().parse::<i64>() {
             Ok(value) => value,
             Err(_) => {
-                errors.push(FieldError::new("amount", "Amount must be a whole number."));
+                errors.push(FieldError::new(
+                    "amount",
+                    crate::staff_text::current().msg_amount_must_be_a_whole,
+                ));
                 0
             }
         };
         if amount == 0 {
-            errors.push(FieldError::new("amount", "Amount must not be zero."));
+            errors.push(FieldError::new(
+                "amount",
+                crate::staff_text::current().msg_amount_must_not_be_zero,
+            ));
         }
         if mode == "percent" && !(-99..=1000).contains(&amount) {
             errors.push(FieldError::new(
                 "amount",
-                "Percent must be between -99 and 1000.",
+                crate::staff_text::current().msg_percent_must_be_between_99,
             ));
         }
         if mode == "fixed" && !(-1_000_000..=1_000_000).contains(&amount) {
             errors.push(FieldError::new(
                 "amount",
-                "Amount must be between -1,000,000 and 1,000,000 yen.",
+                crate::staff_text::current().msg_amount_must_be_between_1,
             ));
         }
     }
@@ -464,7 +479,10 @@ fn parse_records_with_legacy(
             if found != header && !legacy_match {
                 report.errors.push(ImportLineError {
                     line: 1,
-                    message: format!("Header must be exactly: {}", header.join(",")),
+                    message: crate::staff_text::current().fill1(
+                        crate::staff_text::current().msg_header_must_be_exactly,
+                        header.join(","),
+                    ),
                 });
                 return Vec::new();
             }
@@ -472,7 +490,9 @@ fn parse_records_with_legacy(
         None => {
             report.errors.push(ImportLineError {
                 line: 1,
-                message: "The file is empty.".to_string(),
+                message: crate::staff_text::current()
+                    .msg_the_file_is_empty
+                    .to_string(),
             });
             return Vec::new();
         }
@@ -489,14 +509,18 @@ fn parse_records_with_legacy(
             }
             Err(e) => report.errors.push(ImportLineError {
                 line,
-                message: format!("Unreadable row: {e}"),
+                message: crate::staff_text::current()
+                    .fill1(crate::staff_text::current().msg_unreadable_row, e),
             }),
         }
     }
     if records.len() > MAX_IMPORT_ROWS {
         report.errors.push(ImportLineError {
             line: 1,
-            message: format!("Too many rows: at most {MAX_IMPORT_ROWS} data rows per file."),
+            message: crate::staff_text::current().fill1(
+                crate::staff_text::current().msg_too_many_rows_at_most,
+                MAX_IMPORT_ROWS,
+            ),
         });
     }
     records
@@ -674,7 +698,10 @@ pub async fn validate_items(
                     if !seen_ids.insert(id) {
                         report.errors.push(ImportLineError {
                             line: *line,
-                            message: format!("Item id {id} appears twice in the file."),
+                            message: crate::staff_text::current().fill1(
+                                crate::staff_text::current().msg_item_id_appears_twice_in,
+                                id,
+                            ),
                         });
                     }
                     match menu_repository::find_item_in_branch(pool, branch_id, id).await? {
@@ -682,7 +709,10 @@ pub async fn validate_items(
                         None => {
                             report.errors.push(ImportLineError {
                                 line: *line,
-                                message: format!("Item id {id} does not exist in this branch."),
+                                message: crate::staff_text::current().fill1(
+                                    crate::staff_text::current().msg_item_id_does_not_exist,
+                                    id,
+                                ),
                             });
                             None
                         }
@@ -809,7 +839,10 @@ pub async fn validate_categories(
                     if !seen_ids.insert(id) {
                         report.errors.push(ImportLineError {
                             line: *line,
-                            message: format!("Category id {id} appears twice in the file."),
+                            message: crate::staff_text::current().fill1(
+                                crate::staff_text::current().msg_category_id_appears_twice_in,
+                                id,
+                            ),
                         });
                     }
                     Some(id)
@@ -877,7 +910,9 @@ pub async fn validate_categories(
         if row.id == Some(parent_id) {
             report.errors.push(ImportLineError {
                 line,
-                message: "A category cannot be its own parent.".to_string(),
+                message: crate::staff_text::current()
+                    .msg_a_category_cannot_be_its
+                    .to_string(),
             });
             continue;
         }
@@ -888,7 +923,8 @@ pub async fn validate_categories(
             }),
             Some(Some(_)) => report.errors.push(ImportLineError {
                 line,
-                message: "Subcategories nest one level only: the parent must be top-level."
+                message: crate::staff_text::current()
+                    .msg_subcategories_nest_one_level_only_2
                     .to_string(),
             }),
             Some(None) => {}
@@ -903,7 +939,9 @@ pub async fn validate_categories(
             if has_children {
                 report.errors.push(ImportLineError {
                     line,
-                    message: "This category has subcategories and cannot become one.".to_string(),
+                    message: crate::staff_text::current()
+                        .msg_this_category_has_subcategories_and
+                        .to_string(),
                 });
             }
         }

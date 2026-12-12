@@ -609,6 +609,7 @@ mod tests {
             mac_from_page: false,
             format: PrinterFormat::StarPrnt,
             format_from_page: false,
+            paper_mm: 80,
             cloudprnt_username: None,
             cloudprnt_credential: None,
         };

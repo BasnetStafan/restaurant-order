@@ -3,13 +3,13 @@
 {% block content %}
 <h1 class="admin-h1">{{ heading }}</h1>
 <p class="admin-note">{{ message }}</p>
-<section class="admin-section" aria-label="Who can do this">
-  <h2 class="admin-h2">Who can do this</h2>
-  <p>This screen needs the <strong>{{ permission_label }}</strong> permission.</p>
+<section class="admin-section" aria-label="{{ text.ui_who_can_do_this }}">
+  <h2 class="admin-h2">{{ text.ui_who_can_do_this }}</h2>
+  <p>{{ text.ui_this_screen_needs_the }} <strong>{{ permission_label }}</strong> {{ text.ui_permission }}</p>
   {% if holders.is_empty() %}
-  <p class="form-error">No active account currently holds this permission. An account holding the settings permission can grant it under Staff Accounts → Edit → Permissions.</p>
+  <p class="form-error">{{ text.ui_no_active_account_currently_holds }}</p>
   {% else %}
-  <p>Ask one of these accounts — they hold it:</p>
+  <p>{{ text.ui_ask_one_of_these_accounts }}</p>
   <ul class="holder-list">
     {% for (name, email) in holders %}
     <li><strong>{{ name }}</strong> — {{ email }}</li>

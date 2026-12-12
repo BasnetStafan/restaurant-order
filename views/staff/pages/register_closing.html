@@ -1,23 +1,23 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Day Closing{% endblock %}
+{% block title %}{{ text.ui_day_closing }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Day Closing</h1>
-<p class="admin-note">Business day {{ business_date_text }}. {{ text.closing_intro }}</p>
+<h1 class="admin-h1">{{ text.ui_day_closing }}</h1>
+<p class="admin-note">{{ text.fill2(text.ui_business_day, business_date_text, text.closing_intro) }}</p>
 {% if let Some(message) = notice %}
 <p class="admin-flash">{{ message }}</p>
 {% endif %}
 <div id="hx-flash" aria-live="polite"></div>
 <form method="get" action="/admin/register/closing" class="admin-filters compact-filters">
-  <label><span class="sr-only">Business date</span>
+  <label><span class="sr-only">{{ text.ui_business_date }}</span>
     <input type="date" name="date" value="{{ business_date }}">
   </label>
-  <button type="submit" class="secondary-button">View date</button>
+  <button type="submit" class="secondary-button">{{ text.ui_view_date }}</button>
 </form>
 {% if !is_current %}
-<p class="admin-flash">This is a past business date — shown read-only. Checks and closes apply to the current business day only.</p>
+<p class="admin-flash">{{ text.ui_this_is_a_past_business }}</p>
 {% endif %}
 {% if is_closed %}
-<p class="admin-flash">This business day is already closed.</p>
+<p class="admin-flash">{{ text.ui_this_business_day_is_already_2 }}</p>
 {% endif %}
 {% include "staff/parts/closing_summary.html" %}
 {% if !open_bills.is_empty() || open_empty_sessions > 0 || open_drafts > 0 %}
@@ -55,40 +55,40 @@
 </section>
 {% endif %}
 {% if is_current && !is_closed %}
-<section class="admin-section" aria-label="Count and close">
-  <h2 class="admin-form-section-title">Count the drawer</h2>
-  <p class="admin-note">Count by denomination, or enter a single total instead — denominations win when both are filled. Expected {{ expected_text }}; the difference is counted minus expected.</p>
+<section class="admin-section" aria-label="{{ text.ui_count_and_close }}">
+  <h2 class="admin-form-section-title">{{ text.ui_count_the_drawer }}</h2>
+  <p class="admin-note">{{ text.fill1(text.ui_count_by_denomination_or_enter, expected_text) }}</p>
   <form method="post" action="/admin/register/closing/check" class="admin-form" id="closing-form" data-expected-yen="{{ expected_yen }}">
     <input type="hidden" name="business_date" value="{{ business_date }}">
     <div class="denom-grid">
     {% for row in denominations %}
-    <label>{{ row.label }} count
+    <label>{{ text.fill1(text.ui_count, row.label) }}
       <input type="text" name="count_{{ row.denom }}" inputmode="numeric" autocomplete="off">
     </label>
     {% endfor %}
     </div>
-    <label>Counted total (single-total alternative)
+    <label>{{ text.ui_counted_total_single_total_alternative }}
       <input type="text" name="counted_total" inputmode="numeric" autocomplete="off">
     </label>
-    <label>Note <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_note }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="note" maxlength="200">
     </label>
     <label class="admin-check">
-      <input type="checkbox" name="carry_forward" value="1"> Carry the counted amount forward as the next business day's float (close only)
+      <input type="checkbox" name="carry_forward" value="1"> {{ text.ui_carry_the_counted_amount_forward }}
     </label>
     {% if !open_bills.is_empty() %}
     <label class="admin-check">
       <input type="checkbox" name="open_bills_checked" value="1"> {{ text.closing_open_bills_check }}
     </label>
     {% endif %}
-    <p class="billing-change" id="closing-diff" aria-live="polite" hidden>Counted: <strong data-counted-amount></strong> · Difference: <strong data-diff-amount></strong></p>
+    <p class="billing-change" id="closing-diff" aria-live="polite" hidden>{{ text.ui_counted }} <strong data-counted-amount></strong> {{ text.ui_difference }} <strong data-diff-amount></strong></p>
     <div class="admin-form-actions">
-      <button type="submit" class="secondary-button" formaction="/admin/register/closing/check" hx-post="/admin/register/closing/check" hx-target="#closing-summary" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">Record check (X)</button>
-      <button type="submit" class="primary-button" formaction="/admin/register/closing/close" data-confirm="{{ text.closing_close_confirm }}" data-confirm-detail="{{ text.closing_close_confirm_detail }}" data-confirm-action="{{ text.closing_close_action }}" data-confirm-tone="danger">Close the day (Z)</button>
+      <button type="submit" class="secondary-button" formaction="/admin/register/closing/check" hx-post="/admin/register/closing/check" hx-target="#closing-summary" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{{ text.ui_record_check_x }}</button>
+      <button type="submit" class="primary-button" formaction="/admin/register/closing/close" data-confirm="{{ text.closing_close_confirm }}" data-confirm-detail="{{ text.closing_close_confirm_detail }}" data-confirm-action="{{ text.closing_close_action }}" data-confirm-tone="danger">{{ text.ui_close_the_day_z }}</button>
     </div>
   </form>
 </section>
 {% endif %}
 {% include "staff/parts/closing_history.html" %}
-<p class="admin-note"><a href="/admin/register/cash">← Back to register cash</a></p>
+<p class="admin-note"><a href="/admin/register/cash">{{ text.ui_back_to_register_cash }}</a></p>
 {% endblock %}

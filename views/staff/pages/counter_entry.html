@@ -7,55 +7,55 @@
   <a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">{{ text.kds_takeout }}</a>
 </div>
 {% if let Some(card) = change_card %}{{ card|safe }}{% endif %}
-{% if let Some(text) = placed_text %}
-<p class="admin-flash">{{ text }}</p>
+{% if let Some(note_text) = placed_text %}
+<p class="admin-flash">{{ note_text }}</p>
 {% endif %}
-{% if let Some(text) = message %}
-<p class="admin-flash">{{ text }}</p>
+{% if let Some(note_text) = message %}
+<p class="admin-flash">{{ note_text }}</p>
 {% endif %}
 <div id="hx-flash" aria-live="polite"></div>
 {% if !is_takeout %}
 <form method="get" action="/admin/counter-entry" class="admin-form register-table-form" data-autosubmit>
   <input type="hidden" name="mode" value="dine_in">
-  <label>Table
+  <label>{{ text.ui_table }}
     <span class="admin-combobox" data-combobox>
       <span class="admin-combobox-control">
-        <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
-        <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the list"><span aria-hidden="true">▾</span></button>
+        <input type="text" data-combobox-input placeholder="{{ text.ui_type_to_search_or_open }}" autocomplete="off">
+        <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.ui_open_the_list }}"><span aria-hidden="true">▾</span></button>
       </span>
       <select name="table_id" data-combobox-select>
-        <option value="">Choose a table…</option>
+        <option value="">{{ text.ui_choose_a_table }}</option>
         {% for option in table_options %}
         <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
         {% endfor %}
       </select>
     </span>
   </label>
-  <button type="submit" class="primary-button">Open register</button>
+  <button type="submit" class="primary-button">{{ text.ui_open_register }}</button>
 </form>
 {% if let Some(state) = session_state %}
-<p class="admin-note">Session: {{ state }}{% if session_frozen %} — ordering is closed while the bill is frozen, exactly as on the customer's phone. Unlock the bill on the Billing screen to enter more orders.{% endif %}</p>
+<p class="admin-note">{{ text.fill1(text.ui_session, state) }}{% if session_frozen %} {{ text.ui_ordering_is_closed_while_the }}{% endif %}</p>
 {% endif %}
 {% endif %}
 <div class="pos-header">
-  <a class="pos-header-back" href="/admin">‹ Admin home</a>
-  <span class="pos-header-title">Order entry</span>
-  <span class="pos-header-meta">In charge: {{ staff_name }}{% if is_takeout %} · <a id="receipts-link" href="/admin/counter-entry/drafts">Receipts ({{ receipts_count }})</a>{% endif %}</span>
+  <a class="pos-header-back" href="/admin">{{ text.ui_admin_home }}</a>
+  <span class="pos-header-title">{{ text.ui_order_entry }}</span>
+  <span class="pos-header-meta">{{ text.fill1(text.ui_in_charge, staff_name) }}{% if is_takeout %} · <a id="receipts-link" href="/admin/counter-entry/drafts">{{ text.fill1(text.ui_receipts, receipts_count) }}</a>{% endif %}</span>
 </div>
 <div class="pos-layout">
 {% include "staff/parts/slip.html" %}
-  <section class="pos-menu" aria-label="Menu">
+  <section class="pos-menu" aria-label="{{ text.ui_menu }}">
     <div class="pos-toolbar">
-      <span class="pos-segmented pos-modes" role="group" aria-label="Menu view">
-        <button type="button" class="pos-seg is-active" data-pos-mode="tile">Tile</button>
-        <button type="button" class="pos-seg" data-pos-mode="list">List</button>
-        <button type="button" class="pos-seg" data-pos-mode="search">Search</button>
-        <button type="button" class="pos-seg" data-pos-mode="custom">Custom item</button>
+      <span class="pos-segmented pos-modes" role="group" aria-label="{{ text.ui_menu_view }}">
+        <button type="button" class="pos-seg is-active" data-pos-mode="tile">{{ text.ui_tile }}</button>
+        <button type="button" class="pos-seg" data-pos-mode="list">{{ text.ui_list }}</button>
+        <button type="button" class="pos-seg" data-pos-mode="search">{{ text.ui_search }}</button>
+        <button type="button" class="pos-seg" data-pos-mode="custom">{{ text.ui_custom_item }}</button>
       </span>
-      <a class="pos-gear" href="/admin/items" aria-label="Menu settings">⚙</a>
+      <a class="pos-gear" href="/admin/items" aria-label="{{ text.ui_menu_settings }}">⚙</a>
     </div>
     <div class="pos-search-row" data-pos-search-row hidden>
-      <input type="search" data-pos-search placeholder="Search items…" aria-label="Search items">
+      <input type="search" data-pos-search placeholder="{{ text.ui_search_items }}" aria-label="{{ text.ui_search_items_2 }}">
     </div>
     <details class="pos-custom" id="pos-custom-panel">
       <summary>{{ text.ce_custom_item }}</summary>
@@ -106,7 +106,7 @@
         <div class="pos-list-row" data-name="{{ item.name }}">
           <span class="pos-list-name">{{ item.name }}</span>
           <span class="pos-list-price">{{ item.price_text }}</span>
-          {% if item.sold_out %}<span class="register-tile-badge">{{ text.home_sold_out }}</span>{% else if item.unavailable %}<span class="register-tile-badge">{{ text.menu_unavailable_badge }}</span>{% else if item.has_options %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-get="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-target="#item-sheet" hx-swap="innerHTML">Add</a>{% else %}<form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="pos-list-add-form" hx-post="/admin/counter-entry/item/{{ item.id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="mode" value="{{ mode }}">{% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}{% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}{% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}<input type="hidden" name="quantity" value="1"><button type="submit" class="secondary-button">Add</button></form>{% endif %}
+          {% if item.sold_out %}<span class="register-tile-badge">{{ text.home_sold_out }}</span>{% else if item.unavailable %}<span class="register-tile-badge">{{ text.menu_unavailable_badge }}</span>{% else if item.has_options %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-get="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-target="#item-sheet" hx-swap="innerHTML">{{ text.ui_add }}</a>{% else %}<form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="pos-list-add-form" hx-post="/admin/counter-entry/item/{{ item.id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="mode" value="{{ mode }}">{% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}{% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}{% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}<input type="hidden" name="quantity" value="1"><button type="submit" class="secondary-button">{{ text.ui_add }}</button></form>{% endif %}
         </div>
         {% endfor %}
       </div>

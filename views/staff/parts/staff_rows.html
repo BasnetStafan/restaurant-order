@@ -1,8 +1,8 @@
 <p class="billing-settled-toggle">
   {% if show_all %}
-  <a href="{{ all_href }}" hx-get="{{ all_href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">Hide inactive accounts</a>
+  <a href="{{ all_href }}" hx-get="{{ all_href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_hide_inactive_accounts }}</a>
   {% else %}
-  <a href="{{ all_href }}" hx-get="{{ all_href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">Show inactive accounts</a>
+  <a href="{{ all_href }}" hx-get="{{ all_href }}" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_show_inactive_accounts }}</a>
   {% endif %}
 </p>
 {% if rows.is_empty() %}
@@ -11,18 +11,18 @@
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack">
   <thead>
-    <tr><th>Name</th><th>Email</th><th>Status</th><th>Role</th><th>Permissions</th><th>Last login (JST)</th><th></th></tr>
+    <tr><th>{{ text.ui_name }}</th><th>{{ text.ui_email }}</th><th>{{ text.ui_status }}</th><th>{{ text.ui_role }}</th><th>{{ text.ui_permissions }}</th><th>{{ text.ui_last_login_jst }}</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td data-label="Name"><a href="/admin/staff/{{ row.id }}/edit">{{ row.display_name }}</a>{% if row.is_self %} (you){% endif %}</td>
-      <td data-label="Email">{{ row.email }}</td>
-      <td data-label="Status"><span class="admin-badge {{ row.state_class }}">{{ row.state_label }}</span></td>
-      <td data-label="Role">{{ row.role_label }}</td>
-      <td data-label="Permissions">{{ row.permissions_count }} — {{ row.permissions_label }}</td>
-      <td data-label="Last login (JST)">{{ row.last_login_text }}</td>
-      <td><a href="/admin/staff/{{ row.id }}/edit">Edit</a></td>
+      <td data-label="{{ text.ui_name }}"><a href="/admin/staff/{{ row.id }}/edit">{{ row.display_name }}</a>{% if row.is_self %} {{ text.ui_you }}{% endif %}</td>
+      <td data-label="{{ text.ui_email }}">{{ row.email }}</td>
+      <td data-label="{{ text.ui_status }}"><span class="admin-badge {{ row.state_class }}">{{ row.state_label }}</span></td>
+      <td data-label="{{ text.ui_role }}">{{ row.role_label }}</td>
+      <td data-label="{{ text.ui_permissions }}">{{ row.permissions_count }} — {{ row.permissions_label }}</td>
+      <td data-label="{{ text.ui_last_login_jst }}">{{ row.last_login_text }}</td>
+      <td><a href="/admin/staff/{{ row.id }}/edit">{{ text.ui_edit }}</a></td>
     </tr>
     {% endfor %}
   </tbody>

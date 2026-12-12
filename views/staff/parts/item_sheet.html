@@ -2,20 +2,20 @@
   <div class="item-sheet-panel" role="dialog" aria-modal="true" aria-label="{{ name }}">
     <div class="item-sheet-head">
       <h2>{{ name }}</h2>
-      <button type="button" class="item-sheet-close" data-sheet-close aria-label="Close">✕</button>
+      <button type="button" class="item-sheet-close" data-sheet-close aria-label="{{ text.ui_close }}">✕</button>
     </div>
     <p class="detail-price">{{ price_text }}</p>
     {% if !description.is_empty() %}<p class="admin-note">{{ description }}</p>{% endif %}
-    {% if let Some(text) = on_slip_text %}<p class="item-sheet-on-slip">{{ text }}</p>{% endif %}
-    {% if let Some(text) = message %}
-    <p class="admin-flash">{{ text }}</p>
+    {% if let Some(note_text) = on_slip_text %}<p class="item-sheet-on-slip">{{ note_text }}</p>{% endif %}
+    {% if let Some(note_text) = message %}
+    <p class="admin-flash">{{ note_text }}</p>
     {% endif %}
     {% if sold_out %}
     <p><span class="admin-badge status-archived">{{ text.home_sold_out }}</span></p>
-    <p class="admin-note">This item is sold out and cannot be added — the same rule as the customer's menu.</p>
+    <p class="admin-note">{{ text.ui_this_item_is_sold_out }}</p>
     {% else if unavailable %}
     <p><span class="admin-badge status-archived">{{ text.menu_unavailable_badge }}</span></p>
-    <p class="admin-note">This item is outside its availability window and cannot be added — the same rule as the customer's menu.</p>
+    <p class="admin-note">{{ text.ui_this_item_is_outside_its }}</p>
     {% else %}
     <form method="post" action="/admin/counter-entry/item/{{ item_id }}/add" class="admin-form" data-sheet-form data-base-yen="{{ price_yen }}" hx-post="/admin/counter-entry/item/{{ item_id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
       <input type="hidden" name="mode" value="{{ mode }}">
@@ -41,21 +41,21 @@
       </fieldset>
       {% endfor %}
       <div class="qty-row">
-        <span class="qty-label">Quantity</span>
+        <span class="qty-label">{{ text.ui_quantity }}</span>
         <div class="qty-stepper">
           <button type="button" class="qty-step-btn" data-step="-1" aria-label="{{ text.register_qty_decrease_label }}">−</button>
           <input class="qty-input" type="text" autocomplete="off" name="quantity" value="1" min="1" max="20" inputmode="numeric" aria-label="{{ text.ce_custom_quantity }}">
           <button type="button" class="qty-step-btn" data-step="1" aria-label="{{ text.register_qty_increase_label }}">+</button>
         </div>
       </div>
-      <label>Note
+      <label>{{ text.ui_note }}
         <input type="text" name="note" maxlength="200" value="">
-        <span class="admin-field-help">Allergies or requests, as the customer states them.</span>
+        <span class="admin-field-help">{{ text.ui_allergies_or_requests_as_the }}</span>
       </label>
-      <p class="item-sheet-total"><span>Total</span><strong data-sheet-total>{{ price_text }}</strong></p>
+      <p class="item-sheet-total"><span>{{ text.ui_total }}</span><strong data-sheet-total>{{ price_text }}</strong></p>
       <div class="admin-form-actions">
-        <button type="submit" class="primary-button">Add to order</button>
-        <button type="button" class="secondary-button" data-sheet-close>Cancel</button>
+        <button type="submit" class="primary-button">{{ text.ui_add_to_order }}</button>
+        <button type="button" class="secondary-button" data-sheet-close>{{ text.ui_cancel }}</button>
       </div>
     </form>
     {% endif %}

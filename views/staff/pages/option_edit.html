@@ -1,12 +1,12 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ heading }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="/admin/options">← Back to options</a></p>
+<p class="admin-back"><a href="/admin/options">{{ text.ui_back_to_options }}</a></p>
 <h1 class="admin-h1">{{ heading }}</h1>
-<p class="admin-note">A group is a single-choice question on the item page (size, spiciness, toppings). Its values are shared by every item the group is attached to — changing a value's name or price changes it on all of them for new orders; placed orders keep their snapshots.</p>
+<p class="admin-note">{{ text.ui_a_group_is_a_single }}</p>
 {% include "staff/parts/saved_flash.html" %}
-{% if let Some(text) = message %}
-<p class="admin-flash">{{ text }}</p>
+{% if let Some(note_text) = message %}
+<p class="admin-flash">{{ note_text }}</p>
 {% endif %}
 <div id="option-form-region">
 {% include "staff/parts/option_form.html" %}
@@ -18,7 +18,7 @@
 {% endif %}
 {% if let Some(delete_url) = delete_action %}
 <form method="post" action="{{ delete_url }}">
-  <button type="submit" data-confirm="{{ text.confirm_delete_option_group }}" data-confirm-detail="{{ text.confirm_delete_option_group_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" class="secondary-button danger">Delete this group</button>
+  <button type="submit" data-confirm="{{ text.confirm_delete_option_group }}" data-confirm-detail="{{ text.confirm_delete_option_group_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" class="secondary-button danger">{{ text.ui_delete_this_group }}</button>
 </form>
 {% endif %}
 {% endblock %}

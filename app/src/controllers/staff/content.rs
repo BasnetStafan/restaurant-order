@@ -137,7 +137,7 @@ async fn build_notice_edit(
     .await;
     Ok(notice_template(
         staff,
-        "Edit Notice",
+        crate::staff_text::current().msg_edit_notice,
         format!("/admin/content/notices/{id}"),
         saved,
         notice.title,
@@ -179,7 +179,7 @@ async fn build_page_edit(
             .await;
     Ok(page_template(
         staff,
-        "Edit Page",
+        crate::staff_text::current().msg_edit_page,
         format!("/admin/content/pages/{id}"),
         saved,
         page.slug,
@@ -218,9 +218,9 @@ async fn notice_rows_answer(pool: &PgPool, session: &Session) -> Response {
             },
             body: notice.body,
             state_label: if notice.is_published {
-                "Published"
+                crate::staff_text::current().msg_published
             } else {
-                "Hidden"
+                crate::staff_text::current().msg_hidden
             }
             .to_string(),
             state_class: if notice.is_published {
@@ -259,9 +259,9 @@ async fn page_rows_answer(pool: &PgPool, session: &Session) -> Response {
             title: page.title,
             url_path: format!("/info/{}", page.slug),
             state_label: if page.is_published {
-                "Published"
+                crate::staff_text::current().msg_published
             } else {
-                "Draft"
+                crate::staff_text::current().msg_draft
             }
             .to_string(),
             state_class: if page.is_published {
@@ -375,7 +375,7 @@ impl ShopSaveForm {
         chrono::NaiveTime::parse_from_str(self.business_day_start.trim(), "%H:%M").map_err(|_| {
             FieldError::new(
                 "business_day_start",
-                "Enter the business-day changeover time as HH:MM.",
+                crate::staff_text::current().msg_enter_the_business_day_changeover,
             )
         })
     }
@@ -405,7 +405,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Shop content is not permitted",
+            crate::staff_text::current().msg_shop_content_is_not_permitted,
             "Your staff account does not hold the shop content permission, \
              which these screens require. It can be granted by an account \
              that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -612,9 +612,9 @@ pub async fn notices_list(
             },
             body: notice.body,
             state_label: if notice.is_published {
-                "Published"
+                crate::staff_text::current().msg_published
             } else {
-                "Hidden"
+                crate::staff_text::current().msg_hidden
             }
             .to_string(),
             state_class: if notice.is_published {
@@ -699,7 +699,7 @@ pub async fn notice_new_page(
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     render(notice_template(
         &staff,
-        "New Notice",
+        crate::staff_text::current().msg_new_notice,
         "/admin/content/notices".to_string(),
         false,
         String::new(),
@@ -744,7 +744,7 @@ pub async fn notice_create(
         }
         Err(AppError::Validation(errors)) => render(notice_template(
             &staff,
-            "New Notice",
+            crate::staff_text::current().msg_new_notice,
             "/admin/content/notices".to_string(),
             false,
             form.title,
@@ -790,7 +790,7 @@ pub async fn notice_edit_page(
     .await;
     render(notice_template(
         &staff,
-        "Edit Notice",
+        crate::staff_text::current().msg_edit_notice,
         format!("/admin/content/notices/{id}"),
         query.saved.is_some(),
         notice.title,
@@ -858,7 +858,7 @@ pub async fn notice_update(
         Err(AppError::Validation(errors)) => {
             let template = notice_template(
                 &staff,
-                "Edit Notice",
+                crate::staff_text::current().msg_edit_notice,
                 format!("/admin/content/notices/{id}"),
                 false,
                 form.title,
@@ -963,9 +963,9 @@ pub async fn pages_list(
             title: page.title,
             url_path: format!("/info/{}", page.slug),
             state_label: if page.is_published {
-                "Published"
+                crate::staff_text::current().msg_published
             } else {
-                "Draft"
+                crate::staff_text::current().msg_draft
             }
             .to_string(),
             state_class: if page.is_published {
@@ -1049,7 +1049,7 @@ pub async fn page_new_page(
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     render(page_template(
         &staff,
-        "New Page",
+        crate::staff_text::current().msg_new_page,
         "/admin/content/pages".to_string(),
         false,
         String::new(),
@@ -1094,7 +1094,7 @@ pub async fn page_create(
         }
         Err(AppError::Validation(errors)) => render(page_template(
             &staff,
-            "New Page",
+            crate::staff_text::current().msg_new_page,
             "/admin/content/pages".to_string(),
             false,
             form.slug,
@@ -1140,7 +1140,7 @@ pub async fn page_edit_page(
     .await;
     render(page_template(
         &staff,
-        "Edit Page",
+        crate::staff_text::current().msg_edit_page,
         format!("/admin/content/pages/{id}"),
         query.saved.is_some(),
         page.slug,
@@ -1208,7 +1208,7 @@ pub async fn page_update(
         Err(AppError::Validation(errors)) => {
             let template = page_template(
                 &staff,
-                "Edit Page",
+                crate::staff_text::current().msg_edit_page,
                 format!("/admin/content/pages/{id}"),
                 false,
                 form.slug,

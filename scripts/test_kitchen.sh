@@ -115,9 +115,22 @@ if [ "$(status_of $OID1)" = "placed" ] && [ "$EV1" = "1" ] && [ "$NJ1" -ge 1 ]; 
   ok "K-01 placement writes the birth event (actor: customer) and still prints"
 else ng "K-01 birth event (status $(status_of $OID1) events $EV1 jobs $NJ1)"; fi
 curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds.html
-if grep -q "/admin/orders/$OID1/" /tmp/t1_k_kds.html && grep -q "K Ramen $RUN" /tmp/t1_k_kds.html && ! grep -q "K Cola $RUN" /tmp/t1_k_kds.html; then
-  ok "K-02 KDS shows the placed order with its kitchen line only"
+# The kitchen screen is English (owner decision 2026-12-12):
+# lines show the item's English name.
+if grep -q "/admin/orders/$OID1/" /tmp/t1_k_kds.html && grep -q "K Ramen EN $RUN" /tmp/t1_k_kds.html \
+   && ! grep -q "K Cola EN $RUN" /tmp/t1_k_kds.html && ! grep -q "K Cola $RUN" /tmp/t1_k_kds.html; then
+  ok "K-02 KDS shows the placed order with its kitchen line only, by its English name"
 else ng "K-02 KDS line filtering"; fi
+# K-37: a Japanese-language account still gets the English
+# kitchen screen, and an action sent from it answers in English.
+db "UPDATE staff SET lang = 'ja' WHERE id = $KID" >/dev/null
+curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_kds_ja.html
+if grep -q '<html lang="en"' /tmp/t1_k_kds_ja.html && grep -q "K Ramen EN $RUN" /tmp/t1_k_kds_ja.html \
+   && grep -q 'Start cooking' /tmp/t1_k_kds_ja.html && grep -q '>Takeout<' /tmp/t1_k_kds_ja.html \
+   && ! grep -q '調理開始\|注文済み\|>テイクアウト<\|>店内<\|新規' /tmp/t1_k_kds_ja.html; then
+  ok "K-37 a Japanese account's kitchen screen is English (labels and item names)"
+else ng "K-37 kitchen screen English for a JA account"; fi
+db "UPDATE staff SET lang = NULL WHERE id = $KID" >/dev/null
 
 echo "== K-03: the two gates"
 C1=$(code -b $JK $BASE/admin/service); C2=$(code -b $JV $BASE/admin/kitchen)

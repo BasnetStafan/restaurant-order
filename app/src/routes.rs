@@ -82,6 +82,49 @@ async fn top_not_found(uri: axum::http::Uri) -> axum::response::Response {
 /// pages (HTML) and the machine surface (the printer
 /// protocol — a separate router, never layered with
 /// this) pass through untouched.
+/// Whether a request belongs to the kitchen screen: the
+/// kitchen page itself, or an action sent from it (htmx
+/// names the page in HX-Current-URL; a plain form post in
+/// its Referer).
+fn from_kitchen_screen(req: &axum::extract::Request) -> bool {
+    let on_kitchen = |url: &str| {
+        let path = url
+            .split_once("://")
+            .map_or(url, |(_, rest)| rest.find('/').map_or("", |at| &rest[at..]));
+        path == "/admin/kitchen"
+            || path.starts_with("/admin/kitchen?")
+            || path.starts_with("/admin/kitchen/")
+    };
+    on_kitchen(req.uri().path())
+        || ["hx-current-url", "referer"].iter().any(|name| {
+            req.headers()
+                .get(*name)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(on_kitchen)
+        })
+}
+
+/// Puts the staff member's language in scope for the whole
+/// request (UX-X1): handler messages and error pages built
+/// without the session read it through
+/// `staff_text::current()`. The kitchen screen is English
+/// for everyone (owner decision 2026-12-12), so its page and
+/// the actions sent from it run in English.
+async fn staff_locale_scope(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let locale = if from_kitchen_screen(&req) {
+        crate::staff_text::Locale::En
+    } else {
+        match req.extensions().get::<tower_sessions::Session>() {
+            Some(session) => crate::session::staff_locale(session).await,
+            None => crate::staff_text::Locale::En,
+        }
+    };
+    crate::staff_text::with_request_locale(locale, next.run(req)).await
+}
+
 async fn error_backstop(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -555,7 +598,8 @@ pub fn create_router(
                 pool.clone(),
                 crate::csrf::protect,
             ))
-            .layer(axum::middleware::from_fn(error_backstop)),
+            .layer(axum::middleware::from_fn(error_backstop))
+            .layer(axum::middleware::from_fn(staff_locale_scope)),
         &pool,
         Surface::Staff,
     )

@@ -1090,6 +1090,1940 @@ pub struct StaffText {
     pub dash_active_staff: &'static str,
     /// Confirm sheet: the safe button (UX-X2).
     pub confirm_go_back: &'static str,
+    /// UX-X1: the 403 message for the kitchen display.
+    pub msg_kitchen_forbidden: &'static str,
+    /// UX-X1: the 403 message for the service view.
+    pub msg_service_forbidden: &'static str,
+    /// UX-M9: the card sales figure name.
+    pub report_card_sales: &'static str,
+    /// UX-M9: the ⓘ button's name; {} is the figure.
+    pub report_info_about: &'static str,
+    /// UX-M9: the gross sales note.
+    pub report_note_gross: &'static str,
+    /// UX-M9: the refunds note.
+    pub report_note_refunds: &'static str,
+    /// UX-M9: the voids note.
+    pub report_note_voids: &'static str,
+    /// UX-M9: the net sales note.
+    pub report_note_net: &'static str,
+    /// UX-M9: the average spend note.
+    pub report_note_average: &'static str,
+    /// UX-M9: the orders vs payments note.
+    pub report_note_ledgers: &'static str,
+    /// UX-M9: the payment method note.
+    pub report_note_methods: &'static str,
+    /// UX-M9: the tax by rate note.
+    pub report_note_tax: &'static str,
+    /// UX-M9: the order counts note.
+    pub report_note_orders: &'static str,
+    /// UX-M9: the register closing note.
+    pub report_note_closing: &'static str,
+    /// UX-M9: a closed date that still matches.
+    pub report_close_matches: &'static str,
+    /// UX-M9: a closed date with later changes.
+    pub report_close_changed: &'static str,
+    /// UX-M9: what to do about a change after the close.
+    pub report_close_changed_note: &'static str,
+    /// UX-M9: column, the figure.
+    pub report_close_col_figure: &'static str,
+    /// UX-M9: column, the certified value.
+    pub report_close_col_certified: &'static str,
+    /// UX-M9: column, the live value.
+    pub report_close_col_live: &'static str,
+    /// UX-M9: link to the audit log for the date.
+    pub report_close_audit_link: &'static str,
+    /// UX-M8 audit: the actor of an entry with no staff member.
+    pub audit_system: &'static str,
+    /// UX-M8 audit: a sentence followed by its stored detail.
+    pub audit_with_detail: &'static str,
+    /// UX-M8 audit: a quoted name.
+    pub audit_quote: &'static str,
+    /// UX-M8 audit: the separator between listed words.
+    pub audit_list_sep: &'static str,
+    /// UX-M8 audit: the item target by name.
+    pub audit_t_item: &'static str,
+    /// UX-M8 audit: the item target by number.
+    pub audit_t_item_id: &'static str,
+    /// UX-M8 audit: the category target by name.
+    pub audit_t_category: &'static str,
+    /// UX-M8 audit: the category target by number.
+    pub audit_t_category_id: &'static str,
+    /// UX-M8 audit: the table target by name.
+    pub audit_t_table: &'static str,
+    /// UX-M8 audit: the table target by number.
+    pub audit_t_table_id: &'static str,
+    /// UX-M8 audit: the bill target by name.
+    pub audit_t_bill: &'static str,
+    /// UX-M8 audit: the bill target by number.
+    pub audit_t_bill_id: &'static str,
+    /// UX-M8 audit: the staff target by name.
+    pub audit_t_staff: &'static str,
+    /// UX-M8 audit: the staff target by number.
+    pub audit_t_staff_id: &'static str,
+    /// UX-M8 audit: the branch target by name.
+    pub audit_t_branch: &'static str,
+    /// UX-M8 audit: the branch target by number.
+    pub audit_t_branch_id: &'static str,
+    /// UX-M8 audit: the group target by name.
+    pub audit_t_group: &'static str,
+    /// UX-M8 audit: the group target by number.
+    pub audit_t_group_id: &'static str,
+    /// UX-M8 audit: the notice target by name.
+    pub audit_t_notice: &'static str,
+    /// UX-M8 audit: the notice target by number.
+    pub audit_t_notice_id: &'static str,
+    /// UX-M8 audit: the page target by name.
+    pub audit_t_page: &'static str,
+    /// UX-M8 audit: the page target by number.
+    pub audit_t_page_id: &'static str,
+    /// UX-M8 audit: the held target by name.
+    pub audit_t_held: &'static str,
+    /// UX-M8 audit: the held target by number.
+    pub audit_t_held_id: &'static str,
+    /// UX-M8 audit: order #{}
+    pub audit_t_order: &'static str,
+    /// UX-M8 audit: print job #{}
+    pub audit_t_print_job: &'static str,
+    /// UX-M8 audit: call #{}
+    pub audit_t_call: &'static str,
+    /// UX-M8 audit: the call from Table {}
+    pub audit_t_call_table: &'static str,
+    /// UX-M8 audit: {1}, received {2}, change {3}
+    pub audit_pay_cash_detail: &'static str,
+    /// UX-M8 audit: expected {1}, counted {2}, difference {3}
+    pub audit_figures: &'static str,
+    /// UX-M8 audit: {1}% ({2})
+    pub audit_percent_yen: &'static str,
+    /// UX-M8 audit: set to {}
+    pub audit_stock_set: &'static str,
+    /// UX-M8 audit: +{1}, now {2}
+    pub audit_stock_added: &'static str,
+    /// UX-M8 audit: −{1}, now {2}
+    pub audit_stock_removed: &'static str,
+    /// UX-M8 audit: {1} wasted, now {2}
+    pub audit_stock_wasted: &'static str,
+    /// UX-M8 audit: “{1}” {2} ×{3}
+    pub audit_custom_item: &'static str,
+    /// UX-M8 audit: dine-in (10%)
+    pub audit_tax_eat_in: &'static str,
+    /// UX-M8 audit: takeout (8%)
+    pub audit_tax_takeout: &'static str,
+    /// UX-M8 audit: kitchen
+    pub audit_station_kitchen: &'static str,
+    /// UX-M8 audit: counter
+    pub audit_station_counter: &'static str,
+    /// UX-M8 audit: a staff change word (profile).
+    pub audit_staff_profile: &'static str,
+    /// UX-M8 audit: a staff change word (permissions).
+    pub audit_staff_permissions: &'static str,
+    /// UX-M8 audit: a staff change word (role).
+    pub audit_staff_role: &'static str,
+    /// UX-M8 audit: a staff change word (branches).
+    pub audit_staff_branches: &'static str,
+    /// UX-M8 audit: a staff change word (language).
+    pub audit_staff_language: &'static str,
+    /// UX-M8 audit: a staff change word (password reset).
+    pub audit_staff_password: &'static str,
+    /// UX-M8 audit: a staff change word (activated).
+    pub audit_staff_activated: &'static str,
+    /// UX-M8 audit: a staff change word (deactivated).
+    pub audit_staff_deactivated: &'static str,
+    /// UX-M8 audit: {1} took a cash payment on {2} — {3}
+    pub audit_s_pay_cash: &'static str,
+    /// UX-M8 audit: {1} took a card payment on {2} — {3}
+    pub audit_s_pay_card: &'static str,
+    /// UX-M8 audit: {1} set a bill discount on {2} — {3}
+    pub audit_s_bill_discount: &'static str,
+    /// UX-M8 audit: {1} cleared the bill discount on {2}
+    pub audit_s_bill_discount_cleared: &'static str,
+    /// UX-M8 audit: {1} set a line discount — {3}
+    pub audit_s_line_discount: &'static str,
+    /// UX-M8 audit: {1} cleared a line discount
+    pub audit_s_line_discount_cleared: &'static str,
+    /// UX-M8 audit: {1} started billing for {2}
+    pub audit_s_billing_start: &'static str,
+    /// UX-M8 audit: {1} unlocked {2}
+    pub audit_s_billing_unlock: &'static str,
+    /// UX-M8 audit: {1} closed {2} with nothing to pay
+    pub audit_s_billing_zero_close: &'static str,
+    /// UX-M8 audit: {1} added {2}
+    pub audit_s_added: &'static str,
+    /// UX-M8 audit: {1} updated {2}
+    pub audit_s_updated: &'static str,
+    /// UX-M8 audit: {1} deleted {2}
+    pub audit_s_deleted: &'static str,
+    /// UX-M8 audit: {1} activated {2}
+    pub audit_s_activated: &'static str,
+    /// UX-M8 audit: {1} deactivated {2}
+    pub audit_s_deactivated: &'static str,
+    /// UX-M8 audit: {1} was refused a switch to {2}
+    pub audit_s_switch_refused: &'static str,
+    /// UX-M8 audit: {2} expired at the day change
+    pub audit_s_call_expire: &'static str,
+    /// UX-M8 audit: {1} added the custom item {3} to a slip
+    pub audit_s_custom_item: &'static str,
+    /// UX-M8 audit: {1} discarded {2}
+    pub audit_s_draft_delete: &'static str,
+    /// UX-M8 audit: {1} held {2}
+    pub audit_s_hold: &'static str,
+    /// UX-M8 audit: {1} entered takeout {2}
+    pub audit_s_place_takeout: &'static str,
+    /// UX-M8 audit: {1} entered takeout {2}, paid at the counter
+    pub audit_s_place_takeout_paid: &'static str,
+    /// UX-M8 audit: {1} entered {2} for a table
+    pub audit_s_place_dine_in: &'static str,
+    /// UX-M8 audit: {1} entered {2}
+    pub audit_s_place: &'static str,
+    /// UX-M8 audit: The business day rolled over: {1} bills closed, {2} calls expired, {3} held rece
+    pub audit_s_day_rollover: &'static str,
+    /// UX-M8 audit: {1} imported items from CSV: {2} new, {3} updated
+    pub audit_s_csv_import_items: &'static str,
+    /// UX-M8 audit: {1} imported categories from CSV: {2} new, {3} updated
+    pub audit_s_csv_import_categories: &'static str,
+    /// UX-M8 audit: {1} activated {3} items at once
+    pub audit_s_bulk_activate: &'static str,
+    /// UX-M8 audit: {1} deactivated {3} items at once
+    pub audit_s_bulk_deactivate: &'static str,
+    /// UX-M8 audit: {1} changed the price of {3} items by {2}
+    pub audit_s_bulk_price: &'static str,
+    /// UX-M8 audit: {1} quick-registered {2}
+    pub audit_s_quick_register: &'static str,
+    /// UX-M8 audit: {1} uploaded a photo for {2}
+    pub audit_s_image: &'static str,
+    /// UX-M8 audit: {1} removed the photo of {2}
+    pub audit_s_image_remove: &'static str,
+    /// UX-M8 audit: {1} attached {3} to {2}
+    pub audit_s_option_attach: &'static str,
+    /// UX-M8 audit: {1} detached {3} from {2}
+    pub audit_s_option_detach: &'static str,
+    /// UX-M8 audit: {1} reordered the options of {2}
+    pub audit_s_option_reorder: &'static str,
+    /// UX-M8 audit: {1} made {3} required on {2}
+    pub audit_s_option_required: &'static str,
+    /// UX-M8 audit: {1} made {3} optional on {2}
+    pub audit_s_option_optional: &'static str,
+    /// UX-M8 audit: {1} marked {2} sold out
+    pub audit_s_sold_out: &'static str,
+    /// UX-M8 audit: {1} put {2} back on sale
+    pub audit_s_back_on_sale: &'static str,
+    /// UX-M8 audit: {1} adjusted the stock of {2} — {3}
+    pub audit_s_stock_adjust: &'static str,
+    /// UX-M8 audit: {1} added the choice {3} to {2}
+    pub audit_s_value_create: &'static str,
+    /// UX-M8 audit: {1} deleted a choice from {2}
+    pub audit_s_value_delete: &'static str,
+    /// UX-M8 audit: {1} moved {2} to {3}
+    pub audit_s_order_advance: &'static str,
+    /// UX-M8 audit: {1} cancelled {2}
+    pub audit_s_order_cancel: &'static str,
+    /// UX-M8 audit: {1} removed {2} from the bill
+    pub audit_s_order_comp: &'static str,
+    /// UX-M8 audit: {1} marked {2} urgent
+    pub audit_s_order_urgent: &'static str,
+    /// UX-M8 audit: {1} set {2} back to normal
+    pub audit_s_order_normal: &'static str,
+    /// UX-M8 audit: {1} changed a line's tax to {3}
+    pub audit_s_tax_kind: &'static str,
+    /// UX-M8 audit: {1} dismissed the failed {2}
+    pub audit_s_print_dismiss: &'static str,
+    /// UX-M8 audit: {1} saved the printer settings
+    pub audit_s_printers_save: &'static str,
+    /// UX-M8 audit: {1} reprinted {3}
+    pub audit_s_print_reprint: &'static str,
+    /// UX-M8 audit: {1} sent a test print to the {3} printer
+    pub audit_s_print_test: &'static str,
+    /// UX-M8 audit: {1} refunded {3} on {2}
+    pub audit_s_refund_return: &'static str,
+    /// UX-M8 audit: {1} voided {2}
+    pub audit_s_refund_void: &'static str,
+    /// UX-M8 audit: {1} put {3} into the drawer
+    pub audit_s_cash_in: &'static str,
+    /// UX-M8 audit: {1} took {3} out of the drawer
+    pub audit_s_cash_out: &'static str,
+    /// UX-M8 audit: {1} ran the check (X) for {2} — {3}
+    pub audit_s_register_check: &'static str,
+    /// UX-M8 audit: {1} closed the day (Z) for {2} — {3}
+    pub audit_s_register_close: &'static str,
+    /// UX-M8 audit: {1} opened the cash drawer
+    pub audit_s_drawer_open: &'static str,
+    /// UX-M8 audit: {1} set the opening float for {2} to {3}
+    pub audit_s_float_set: &'static str,
+    /// UX-M8 audit: {1} printed the closing report
+    pub audit_s_report_print: &'static str,
+    /// UX-M8 audit: {1} updated the shop profile
+    pub audit_s_shop_profile: &'static str,
+    /// UX-M8 audit: {1} updated {2} — {3}
+    pub audit_s_staff_update: &'static str,
+    /// UX-M8 audit: {1} reset the password of {2}
+    pub audit_s_password_reset: &'static str,
+    /// UX-M8 audit: {1} answered {2}
+    pub audit_s_call_resolve: &'static str,
+    /// UX-M8 audit: {1} registered {2}
+    pub audit_s_staff_create: &'static str,
+    /// UX-M8 audit: {1} signed in
+    pub audit_s_login: &'static str,
+    /// UX-M8 audit: {1} signed out
+    pub audit_s_logout: &'static str,
+    /// UX-M8 audit: Failed sign-in for {3}
+    pub audit_s_login_failed: &'static str,
+    /// UX-M8 audit: {1} changed their own password
+    pub audit_s_password_change: &'static str,
+    /// UX-M8 audit: {1} ended a session of {2}
+    pub audit_s_session_revoke: &'static str,
+    /// UX-M8 audit: {1} renamed a table to {3}
+    pub audit_s_table_rename: &'static str,
+    /// UX-M8 audit: {1} issued a new QR code for {2}
+    pub audit_s_token_regenerate: &'static str,
+    /// UX-X1: the combobox's empty list line.
+    pub js_no_matching_items: &'static str,
+    /// UX-X1: the styled select's filter field name.
+    pub js_filter_options: &'static str,
+    /// UX-X1: the audit log intro note.
+    pub ui_audit_intro: &'static str,
+    /// UX-X1 message: an order with a captured payment cannot be cancelled; {} is the order id.
+    pub msg_order_captured_no_cancel: &'static str,
+    /// UX-X1 message: a discount cannot change once a payment exists.
+    pub msg_discount_after_payment: &'static str,
+    /// UX-X1 message: Edit Staff
+    pub msg_edit_staff: &'static str,
+    /// UX-X1 message: Custom (individual permissions)
+    pub msg_custom_individual_permissions: &'static str,
+    /// UX-X1 message: Staff accounts are not permitted
+    pub msg_staff_accounts_are_not_permitted: &'static str,
+    /// UX-X1 message: Active
+    pub msg_active: &'static str,
+    /// UX-X1 message: Inactive
+    pub msg_inactive: &'static str,
+    /// UX-X1 message: Never
+    pub msg_never: &'static str,
+    /// UX-X1 message: Register Staff
+    pub msg_register_staff: &'static str,
+    /// UX-X1 message: Staff #{}
+    pub msg_staff: &'static str,
+    /// UX-X1 message: That session no longer exists.
+    pub msg_that_session_no_longer_exists: &'static str,
+    /// UX-X1 message: You cannot revoke your own current session. Use Log out instead.
+    pub msg_you_cannot_revoke_your_own: &'static str,
+    /// UX-X1 message: That session is not a staff session and cannot be revoked here.
+    pub msg_that_session_is_not_a: &'static str,
+    /// UX-X1 message: Session revoked.
+    pub msg_session_revoked: &'static str,
+    /// UX-X1 message: Orders
+    pub msg_orders: &'static str,
+    /// UX-X1 message: Billing
+    pub msg_billing: &'static str,
+    /// UX-X1 message: Counter entry
+    pub msg_counter_entry: &'static str,
+    /// UX-X1 message: Menu items
+    pub msg_menu_items: &'static str,
+    /// UX-X1 message: Categories
+    pub msg_categories: &'static str,
+    /// UX-X1 message: Register
+    pub msg_register: &'static str,
+    /// UX-X1 message: Staff accounts
+    pub msg_staff_accounts: &'static str,
+    /// UX-X1 message: Branches
+    pub msg_branches: &'static str,
+    /// UX-X1 message: Tables
+    pub msg_tables: &'static str,
+    /// UX-X1 message: Content pages
+    pub msg_content_pages: &'static str,
+    /// UX-X1 message: Printing
+    pub msg_printing: &'static str,
+    /// UX-X1 message: Anyone
+    pub msg_anyone: &'static str,
+    /// UX-X1 message: All actions
+    pub msg_all_actions: &'static str,
+    /// UX-X1 message: Billing is not permitted
+    pub msg_billing_is_not_permitted: &'static str,
+    /// UX-X1 message: Paying at register - {1} due at the register (chosen {2})
+    pub msg_paying_at_register_due_at: &'static str,
+    /// UX-X1 message: Paying at register (chosen {})
+    pub msg_paying_at_register_chosen: &'static str,
+    /// UX-X1 message: Only captured payments can be refunded.
+    pub msg_only_captured_payments_can_be: &'static str,
+    /// UX-X1 message: Fully refunded.
+    pub msg_fully_refunded: &'static str,
+    /// UX-X1 message: Tendered {}
+    pub msg_tendered: &'static str,
+    /// UX-X1 message:  · Change {}
+    pub msg_change: &'static str,
+    /// UX-X1 message: The receipt can be reprinted once the session is closed.
+    pub msg_the_receipt_can_be_reprinted: &'static str,
+    /// UX-X1 message: No receipt was printed for this session.
+    pub msg_no_receipt_was_printed_for: &'static str,
+    /// UX-X1 message: Receipt reprint queued at the counter printer.
+    pub msg_receipt_reprint_queued_at_the: &'static str,
+    /// UX-X1 message: Cash payment recorded. Change to return: {}
+    pub msg_cash_payment_recorded_change_to: &'static str,
+    /// UX-X1 message: Payment recorded.
+    pub msg_payment_recorded: &'static str,
+    /// UX-X1 message: Refunds need the register admin permission (Register closing, cash & refunds).
+    pub msg_refunds_need_the_register_admin: &'static str,
+    /// UX-X1 message: Discounts need the counter order entry permission.
+    pub msg_discounts_need_the_counter_order: &'static str,
+    /// UX-X1 message: Discount saved.
+    pub msg_discount_saved: &'static str,
+    /// UX-X1 message: Choose the payment the money goes back through.
+    pub msg_choose_the_payment_the_money: &'static str,
+    /// UX-X1 message: Branches are not permitted
+    pub msg_branches_are_not_permitted: &'static str,
+    /// UX-X1 message: Edit Branch
+    pub msg_edit_branch: &'static str,
+    /// UX-X1 message: New Branch
+    pub msg_new_branch: &'static str,
+    /// UX-X1 message: Menu management is not permitted
+    pub msg_menu_management_is_not_permitted: &'static str,
+    /// UX-X1 message: Edit Category
+    pub msg_edit_category: &'static str,
+    /// UX-X1 message: New Category
+    pub msg_new_category: &'static str,
+    /// UX-X1 message: Edit Notice
+    pub msg_edit_notice: &'static str,
+    /// UX-X1 message: Edit Page
+    pub msg_edit_page: &'static str,
+    /// UX-X1 message: Published
+    pub msg_published: &'static str,
+    /// UX-X1 message: Hidden
+    pub msg_hidden: &'static str,
+    /// UX-X1 message: Draft
+    pub msg_draft: &'static str,
+    /// UX-X1 message: Enter the business-day changeover time as HH:MM.
+    pub msg_enter_the_business_day_changeover: &'static str,
+    /// UX-X1 message: Shop content is not permitted
+    pub msg_shop_content_is_not_permitted: &'static str,
+    /// UX-X1 message: New Notice
+    pub msg_new_notice: &'static str,
+    /// UX-X1 message: New Page
+    pub msg_new_page: &'static str,
+    /// UX-X1 message: Counter entry is not permitted
+    pub msg_counter_entry_is_not_permitted: &'static str,
+    /// UX-X1 message: That item is not available (sold out or inactive).
+    pub msg_that_item_is_not_available: &'static str,
+    /// UX-X1 message: Choose one option in every option group.
+    pub msg_choose_one_option_in_every: &'static str,
+    /// UX-X1 message: Choose at least {1} options in “{2}”.
+    pub msg_choose_at_least_options_in: &'static str,
+    /// UX-X1 message: Choose no more than {1} options in “{2}”.
+    pub msg_choose_no_more_than_options: &'static str,
+    /// UX-X1 message: Quantity must be between 1 and 20.
+    pub msg_quantity_must_be_between_1: &'static str,
+    /// UX-X1 message: The order is empty — add at least one item first.
+    pub msg_the_order_is_empty_add: &'static str,
+    /// UX-X1 message: That table is not in use — choose another table.
+    pub msg_that_table_is_not_in: &'static str,
+    /// UX-X1 message: That table no longer exists — choose another table.
+    pub msg_that_table_no_longer_exists: &'static str,
+    /// UX-X1 message: Table {}
+    pub msg_table: &'static str,
+    /// UX-X1 message: Takeout order #{1} placed — pickup number {2}. It is on the orders board.
+    pub msg_takeout_order_placed_pickup_number: &'static str,
+    /// UX-X1 message: Order #{} placed. It is on the orders board.
+    pub msg_order_placed_it_is_on: &'static str,
+    /// UX-X1 message: Open
+    pub msg_open: &'static str,
+    /// UX-X1 message: Bill requested (frozen)
+    pub msg_bill_requested_frozen: &'static str,
+    /// UX-X1 message: Discount −{}
+    pub msg_discount: &'static str,
+    /// UX-X1 message: Reduced rate (8%) applies
+    pub msg_reduced_rate_8_applies: &'static str,
+    /// UX-X1 message: Standard rate (10%)
+    pub msg_standard_rate_10: &'static str,
+    /// UX-X1 message: Already on this slip: ×{}
+    pub msg_already_on_this_slip: &'static str,
+    /// UX-X1 message: Enter the customer's name (up to 50 characters).
+    pub msg_enter_the_customer_s_name: &'static str,
+    /// UX-X1 message: Enter a valid phone number (10–11 digits, starting with 0).
+    pub msg_enter_a_valid_phone_number: &'static str,
+    /// UX-X1 message: A percent discount must be between 1 and 100.
+    pub msg_a_percent_discount_must_be: &'static str,
+    /// UX-X1 message: Enter a discount value over 0, or leave the discount blank.
+    pub msg_enter_a_discount_value_over: &'static str,
+    /// UX-X1 message: That line is no longer in the cart.
+    pub msg_that_line_is_no_longer: &'static str,
+    /// UX-X1 message: Enter a yen discount over 0.
+    pub msg_enter_a_yen_discount_over: &'static str,
+    /// UX-X1 message: Enter a percent discount between 1 and 100.
+    pub msg_enter_a_percent_discount_between: &'static str,
+    /// UX-X1 message: Unknown discount kind.
+    pub msg_unknown_discount_kind: &'static str,
+    /// UX-X1 message: Unknown tax kind.
+    pub msg_unknown_tax_kind: &'static str,
+    /// UX-X1 message: Enter a name for the custom item (up to 50 characters).
+    pub msg_enter_a_name_for_the: &'static str,
+    /// UX-X1 message: Enter a price between ¥1 and ¥999,999.
+    pub msg_enter_a_price_between_1: &'static str,
+    /// UX-X1 message: Choose the tax class.
+    pub msg_choose_the_tax_class: &'static str,
+    /// UX-X1 message: Kitchen
+    pub msg_kitchen: &'static str,
+    /// UX-X1 message: Counter
+    pub msg_counter: &'static str,
+    /// UX-X1 message: None
+    pub msg_none: &'static str,
+    /// UX-X1 message: Popular
+    pub msg_popular: &'static str,
+    /// UX-X1 message: Recommended
+    pub msg_recommended: &'static str,
+    /// UX-X1 message: New Item
+    pub msg_new_item: &'static str,
+    /// UX-X1 message: Not tracked
+    pub msg_not_tracked: &'static str,
+    /// UX-X1 message: Edit Item
+    pub msg_edit_item: &'static str,
+    /// UX-X1 message: Choose a stock action.
+    pub msg_choose_a_stock_action: &'static str,
+    /// UX-X1 message: Quantity must be a whole number.
+    pub msg_quantity_must_be_a_whole: &'static str,
+    /// UX-X1 message: Kitchen display
+    pub msg_kitchen_display: &'static str,
+    /// UX-X1 message: Applied: {} item(s) changed.
+    pub msg_applied_item_s_changed: &'static str,
+    /// UX-X1 message: Activate items
+    pub msg_activate_items: &'static str,
+    /// UX-X1 message: Deactivate items
+    pub msg_deactivate_items: &'static str,
+    /// UX-X1 message: Adjust prices by {}%
+    pub msg_adjust_prices_by: &'static str,
+    /// UX-X1 message: Adjust prices by {} yen
+    pub msg_adjust_prices_by_yen: &'static str,
+    /// UX-X1 message: Applied: {} item(s) changed.
+    pub msg_applied_item_s_changed_2: &'static str,
+    /// UX-X1 message: Choose a CSV file.
+    pub msg_choose_a_csv_file: &'static str,
+    /// UX-X1 message: The file is too large (2 MB maximum).
+    pub msg_the_file_is_too_large: &'static str,
+    /// UX-X1 message: Multi
+    pub msg_multi: &'static str,
+    /// UX-X1 message: Single
+    pub msg_single: &'static str,
+    /// UX-X1 message: Edit Option Group
+    pub msg_edit_option_group: &'static str,
+    /// UX-X1 message: New Option Group
+    pub msg_new_option_group: &'static str,
+    /// UX-X1 message: Start cooking
+    pub msg_start_cooking: &'static str,
+    /// UX-X1 message: Mark served
+    pub msg_mark_served: &'static str,
+    /// UX-X1 message: Mark ready
+    pub msg_mark_ready: &'static str,
+    /// UX-X1 message: Mark picked up
+    pub msg_mark_picked_up: &'static str,
+    /// UX-X1 message: Advance
+    pub msg_advance: &'static str,
+    /// UX-X1 message: The orders board is not permitted
+    pub msg_the_orders_board_is_not: &'static str,
+    /// UX-X1 message: All tables
+    pub msg_all_tables: &'static str,
+    /// UX-X1 message: Table {}
+    pub msg_table_2: &'static str,
+    /// UX-X1 message: Order #{1} cannot move from {2} to {3}.
+    pub msg_order_cannot_move_from_to: &'static str,
+    /// UX-X1 message: Choose how the customer paid (cash or card) before marking the order picked up.
+    pub msg_choose_how_the_customer_paid: &'static str,
+    /// UX-X1 message: Enter the tendered amount for a cash pickup payment.
+    pub msg_enter_the_tendered_amount_for: &'static str,
+    /// UX-X1 message: Tendered {1} is short of the {2} due.
+    pub msg_tendered_is_short_of_the: &'static str,
+    /// UX-X1 message: Order #{1} has already moved from {2}; reload the board.
+    pub msg_order_has_already_moved_from: &'static str,
+    /// UX-X1 message: A cancellation needs a reason.
+    pub msg_a_cancellation_needs_a_reason: &'static str,
+    /// UX-X1 message: Order #{1} in status {2} cannot be cancelled.
+    pub msg_order_in_status_cannot_be: &'static str,
+    /// UX-X1 message: Order #{} is on a frozen bill; unlock the bill before cancelling it.
+    pub msg_order_is_on_a_frozen: &'static str,
+    /// UX-X1 message: Order #{} is on a closed bill and can no longer be cancelled.
+    pub msg_order_is_on_a_closed: &'static str,
+    /// UX-X1 message: That staff call is not on this board.
+    pub msg_that_staff_call_is_not: &'static str,
+    /// UX-X1 message: Unknown priority {}.
+    pub msg_unknown_priority: &'static str,
+    /// UX-X1 message: Order #{} no longer exists.
+    pub msg_order_no_longer_exists: &'static str,
+    /// UX-X1 message: Printer setup is not permitted
+    pub msg_printer_setup_is_not_permitted: &'static str,
+    /// UX-X1 message: Setup page
+    pub msg_setup_page: &'static str,
+    /// UX-X1 message: Config file
+    pub msg_config_file: &'static str,
+    /// UX-X1 message: TCP (the app pushes jobs to the printer)
+    pub msg_tcp_the_app_pushes_jobs: &'static str,
+    /// UX-X1 message: CloudPRNT (the printer polls the app)
+    pub msg_cloudprnt_the_printer_polls_the: &'static str,
+    /// UX-X1 message: ESC/POS (Epson TM series)
+    pub msg_esc_pos_epson_tm_series: &'static str,
+    /// UX-X1 message: StarPRNT (Star mC-Print series)
+    pub msg_starprnt_star_mc_print_series: &'static str,
+    /// UX-X1 message: This station has its own CloudPRNT login
+    pub msg_this_station_has_its_own: &'static str,
+    /// UX-X1 message: Station login half set — the shared login stays in force
+    pub msg_station_login_half_set_the: &'static str,
+    /// UX-X1 message: Uses the shared CloudPRNT login below
+    pub msg_uses_the_shared_cloudprnt_login: &'static str,
+    /// UX-X1 message: Set for this station (hidden — type a new one to replace it)
+    pub msg_set_for_this_station_hidden: &'static str,
+    /// UX-X1 message: Not set for this station
+    pub msg_not_set_for_this_station: &'static str,
+    /// UX-X1 message: Set on this page (hidden — type a new one to replace it)
+    pub msg_set_on_this_page_hidden: &'static str,
+    /// UX-X1 message: Set in the server environment (hidden)
+    pub msg_set_in_the_server_environment: &'static str,
+    /// UX-X1 message: Not set — CloudPRNT stays closed until one is
+    pub msg_not_set_cloudprnt_stays_closed: &'static str,
+    /// UX-X1 message: Kitchen printer
+    pub msg_kitchen_printer: &'static str,
+    /// UX-X1 message: Counter printer
+    pub msg_counter_printer: &'static str,
+    /// UX-X1 message: Register administration is not permitted
+    pub msg_register_administration_is_not_permitted: &'static str,
+    /// UX-X1 message: Enter the amount as a whole number of yen.
+    pub msg_enter_the_amount_as_a: &'static str,
+    /// UX-X1 message: The input was refused.
+    pub msg_the_input_was_refused: &'static str,
+    /// UX-X1 message: Not set
+    pub msg_not_set: &'static str,
+    /// UX-X1 message: Float
+    pub msg_float: &'static str,
+    /// UX-X1 message: Cash in
+    pub msg_cash_in: &'static str,
+    /// UX-X1 message: Cash out
+    pub msg_cash_out: &'static str,
+    /// UX-X1 message: Float saved.
+    pub msg_float_saved: &'static str,
+    /// UX-X1 message: Cash in recorded.
+    pub msg_cash_in_recorded: &'static str,
+    /// UX-X1 message: Cash out recorded.
+    pub msg_cash_out_recorded: &'static str,
+    /// UX-X1 message: Drawer kick queued.
+    pub msg_drawer_kick_queued: &'static str,
+    /// UX-X1 message: Denomination counts must be whole numbers.
+    pub msg_denomination_counts_must_be_whole: &'static str,
+    /// UX-X1 message: Denomination counts cannot be negative.
+    pub msg_denomination_counts_cannot_be_negative: &'static str,
+    /// UX-X1 message: Enter the counted amount — by denomination, or as a single total.
+    pub msg_enter_the_counted_amount_by: &'static str,
+    /// UX-X1 message: The business date is invalid.
+    pub msg_the_business_date_is_invalid: &'static str,
+    /// UX-X1 message: Close (Z)
+    pub msg_close_z: &'static str,
+    /// UX-X1 message: Check (X)
+    pub msg_check_x: &'static str,
+    /// UX-X1 message: Check recorded: expected {1}, counted {2}, difference {3}.
+    pub msg_check_recorded_expected_counted_difference: &'static str,
+    /// UX-X1 message: Day closed: expected {1}, counted {2}, difference {3}.
+    pub msg_day_closed_expected_counted_difference: &'static str,
+    /// UX-X1 message: That closing record is not on this page.
+    pub msg_that_closing_record_is_not: &'static str,
+    /// UX-X1 message: Report print queued.
+    pub msg_report_print_queued: &'static str,
+    /// UX-X1 message: Sales reports are not permitted
+    pub msg_sales_reports_are_not_permitted: &'static str,
+    /// UX-X1 message: Cash
+    pub msg_cash: &'static str,
+    /// UX-X1 message: Card (external)
+    pub msg_card_external: &'static str,
+    /// UX-X1 message: Online payment
+    pub msg_online_payment: &'static str,
+    /// UX-X1 message: Service
+    pub msg_service: &'static str,
+    /// UX-X1 message: Table management is not permitted
+    pub msg_table_management_is_not_permitted: &'static str,
+    /// UX-X1 message: This session is closed; its bill can no longer be discounted.
+    pub msg_this_session_is_closed_its: &'static str,
+    /// UX-X1 message: Enter a yen amount over 0, or a percent between 1 and 100.
+    pub msg_enter_a_yen_amount_over: &'static str,
+    /// UX-X1 message: This bill changed while you were editing it. Reload and try again.
+    pub msg_this_bill_changed_while_you: &'static str,
+    /// UX-X1 message: Session is not in bill_requested state.
+    pub msg_session_is_not_in_bill: &'static str,
+    /// UX-X1 message: Session is already closed.
+    pub msg_session_is_already_closed: &'static str,
+    /// UX-X1 message: Session is not awaiting payment.
+    pub msg_session_is_not_awaiting_payment: &'static str,
+    /// UX-X1 message: Unknown counter method.
+    pub msg_unknown_counter_method: &'static str,
+    /// UX-X1 message: Cash needs the tendered amount.
+    pub msg_cash_needs_the_tendered_amount: &'static str,
+    /// UX-X1 message: Branch name
+    pub msg_branch_name: &'static str,
+    /// UX-X1 message: English name
+    pub msg_english_name: &'static str,
+    /// UX-X1 message: Address
+    pub msg_address: &'static str,
+    /// UX-X1 message: Phone
+    pub msg_phone: &'static str,
+    /// UX-X1 message: Display order must be a whole number.
+    pub msg_display_order_must_be_a: &'static str,
+    /// UX-X1 message: The last active branch cannot be deactivated.
+    pub msg_the_last_active_branch_cannot: &'static str,
+    /// UX-X1 message: Available from
+    pub msg_available_from: &'static str,
+    /// UX-X1 message: Available to
+    pub msg_available_to: &'static str,
+    /// UX-X1 message: Available to must not be before available from.
+    pub msg_available_to_must_not_be: &'static str,
+    /// UX-X1 message: Start time
+    pub msg_start_time: &'static str,
+    /// UX-X1 message: End time
+    pub msg_end_time: &'static str,
+    /// UX-X1 message: Start and end times must differ; leave both blank for all day.
+    pub msg_start_and_end_times_must: &'static str,
+    /// UX-X1 message: Choose a colour from the palette.
+    pub msg_choose_a_colour_from_the: &'static str,
+    /// UX-X1 message: Name
+    pub msg_name: &'static str,
+    /// UX-X1 message: Short name
+    pub msg_short_name: &'static str,
+    /// UX-X1 message: Category code
+    pub msg_category_code: &'static str,
+    /// UX-X1 message: Choose an existing parent category.
+    pub msg_choose_an_existing_parent_category: &'static str,
+    /// UX-X1 message: A category cannot be its own parent.
+    pub msg_a_category_cannot_be_its: &'static str,
+    /// UX-X1 message: Subcategories nest one level only: choose a top-level category.
+    pub msg_subcategories_nest_one_level_only: &'static str,
+    /// UX-X1 message: This category has subcategories and cannot become one.
+    pub msg_this_category_has_subcategories_and: &'static str,
+    /// UX-X1 message: The uncategorised category cannot be edited.
+    pub msg_the_uncategorised_category_cannot_be: &'static str,
+    /// UX-X1 message: Choose an existing category.
+    pub msg_choose_an_existing_category: &'static str,
+    /// UX-X1 message: Description
+    pub msg_description: &'static str,
+    /// UX-X1 message: English description
+    pub msg_english_description: &'static str,
+    /// UX-X1 message: Price must be a whole number of yen (0 or more).
+    pub msg_price_must_be_a_whole: &'static str,
+    /// UX-X1 message: Choose a tax class.
+    pub msg_choose_a_tax_class: &'static str,
+    /// UX-X1 message: Choose a printer target.
+    pub msg_choose_a_printer_target: &'static str,
+    /// UX-X1 message: Choose a highlight.
+    pub msg_choose_a_highlight: &'static str,
+    /// UX-X1 message: Low-stock threshold
+    pub msg_low_stock_threshold: &'static str,
+    /// UX-X1 message: Initial stock
+    pub msg_initial_stock: &'static str,
+    /// UX-X1 message: Product code
+    pub msg_product_code: &'static str,
+    /// UX-X1 message: Barcode
+    pub msg_barcode: &'static str,
+    /// UX-X1 message: Cost price
+    pub msg_cost_price: &'static str,
+    /// UX-X1 message: Row {}
+    pub msg_row: &'static str,
+    /// UX-X1 message: Enter at least one item to register.
+    pub msg_enter_at_least_one_item: &'static str,
+    /// UX-X1 message: Shop name
+    pub msg_shop_name: &'static str,
+    /// UX-X1 message: Opening hours
+    pub msg_opening_hours: &'static str,
+    /// UX-X1 message: Enter the registration number as T followed by 13 digits, or leave it blank.
+    pub msg_enter_the_registration_number_as: &'static str,
+    /// UX-X1 message: Title
+    pub msg_title: &'static str,
+    /// UX-X1 message: Body
+    pub msg_body: &'static str,
+    /// UX-X1 message: English title
+    pub msg_english_title: &'static str,
+    /// UX-X1 message: English body
+    pub msg_english_body: &'static str,
+    /// UX-X1 message: Slug
+    pub msg_slug: &'static str,
+    /// UX-X1 message: Slug must be lowercase letters, digits and hyphens, 3 to 60 characters.
+    pub msg_slug_must_be_lowercase_letters: &'static str,
+    /// UX-X1 message: Another page already uses this slug.
+    pub msg_another_page_already_uses_this: &'static str,
+    /// UX-X1 message: Choose an operation.
+    pub msg_choose_an_operation: &'static str,
+    /// UX-X1 message: Choose an adjustment mode.
+    pub msg_choose_an_adjustment_mode: &'static str,
+    /// UX-X1 message: Amount must be a whole number.
+    pub msg_amount_must_be_a_whole: &'static str,
+    /// UX-X1 message: Amount must not be zero.
+    pub msg_amount_must_not_be_zero: &'static str,
+    /// UX-X1 message: Percent must be between -99 and 1000.
+    pub msg_percent_must_be_between_99: &'static str,
+    /// UX-X1 message: Amount must be between -1,000,000 and 1,000,000 yen.
+    pub msg_amount_must_be_between_1: &'static str,
+    /// UX-X1 message: Header must be exactly: {}
+    pub msg_header_must_be_exactly: &'static str,
+    /// UX-X1 message: The file is empty.
+    pub msg_the_file_is_empty: &'static str,
+    /// UX-X1 message: Unreadable row: {}
+    pub msg_unreadable_row: &'static str,
+    /// UX-X1 message: Too many rows: at most {} data rows per file.
+    pub msg_too_many_rows_at_most: &'static str,
+    /// UX-X1 message: Item id {} appears twice in the file.
+    pub msg_item_id_appears_twice_in: &'static str,
+    /// UX-X1 message: Item id {} does not exist in this branch.
+    pub msg_item_id_does_not_exist: &'static str,
+    /// UX-X1 message: Category id {} appears twice in the file.
+    pub msg_category_id_appears_twice_in: &'static str,
+    /// UX-X1 message: Subcategories nest one level only: the parent must be top-level.
+    pub msg_subcategories_nest_one_level_only_2: &'static str,
+    /// UX-X1 message: Name is required.
+    pub msg_name_is_required: &'static str,
+    /// UX-X1 message: Name must be 100 characters or fewer.
+    pub msg_name_must_be_100_characters: &'static str,
+    /// UX-X1 message: Choose a selection type.
+    pub msg_choose_a_selection_type: &'static str,
+    /// UX-X1 message: Minimum picks
+    pub msg_minimum_picks: &'static str,
+    /// UX-X1 message: Maximum picks
+    pub msg_maximum_picks: &'static str,
+    /// UX-X1 message: Minimum picks cannot be negative.
+    pub msg_minimum_picks_cannot_be_negative: &'static str,
+    /// UX-X1 message: Maximum picks must be at least 1.
+    pub msg_maximum_picks_must_be_at: &'static str,
+    /// UX-X1 message: Minimum picks cannot exceed maximum picks.
+    pub msg_minimum_picks_cannot_exceed_maximum: &'static str,
+    /// UX-X1 message: This group is attached to {} item(s). Detach it from every item before deleting it.
+    pub msg_this_group_is_attached_to: &'static str,
+    /// UX-X1 message: Price change must be a whole number of yen.
+    pub msg_price_change_must_be_a: &'static str,
+    /// UX-X1 message: This value is in a customer's cart right now and cannot be deleted.
+    pub msg_this_value_is_in_a: &'static str,
+    /// UX-X1 message: Choose a group to attach.
+    pub msg_choose_a_group_to_attach: &'static str,
+    /// UX-X1 message: That group is already attached to this item.
+    pub msg_that_group_is_already_attached: &'static str,
+    /// UX-X1 message: Channel must be TCP or CloudPRNT.
+    pub msg_channel_must_be_tcp_or: &'static str,
+    /// UX-X1 message: Host is required for TCP printing.
+    pub msg_host_is_required_for_tcp: &'static str,
+    /// UX-X1 message: Port must be a number between 1 and 65535.
+    pub msg_port_must_be_a_number: &'static str,
+    /// UX-X1 message: MAC address is not valid — use 12 hex digits, e.g. 00:11:62:0D:82:98.
+    pub msg_mac_address_is_not_valid: &'static str,
+    /// UX-X1 message: MAC address is required for CloudPRNT — it is how the printer is recognised.
+    pub msg_mac_address_is_required_for: &'static str,
+    /// UX-X1 message: Format must be ESC/POS or StarPRNT.
+    pub msg_format_must_be_esc_pos: &'static str,
+    /// UX-X1 message: Kitchen and counter printers must not share a MAC address — CloudPRNT routes by MAC.
+    pub msg_kitchen_and_counter_printers_must: &'static str,
+    /// UX-X1 message: Paid online — refunds for online payments are handled in the payment provider's dashboard,
+    pub msg_paid_online_refunds_for_online: &'static str,
+    /// UX-X1 message: A refund needs a reason.
+    pub msg_a_refund_needs_a_reason: &'static str,
+    /// UX-X1 message: Choose at least one line and quantity to return.
+    pub msg_choose_at_least_one_line: &'static str,
+    /// UX-X1 message: That business day is already closed; refunds for it are no longer accepted.
+    pub msg_that_business_day_is_already: &'static str,
+    /// UX-X1 message: Only a captured cash or card payment can be refunded.
+    pub msg_only_a_captured_cash_or: &'static str,
+    /// UX-X1 message: The payment has no bill to refund against.
+    pub msg_the_payment_has_no_bill: &'static str,
+    /// UX-X1 message: One of the returned lines no longer exists.
+    pub msg_one_of_the_returned_lines: &'static str,
+    /// UX-X1 message: One of the returned lines is not on this bill.
+    pub msg_one_of_the_returned_lines_2: &'static str,
+    /// UX-X1 message: A return quantity exceeds what is left of its line.
+    pub msg_a_return_quantity_exceeds_what: &'static str,
+    /// UX-X1 message: The return totals zero yen; nothing to refund.
+    pub msg_the_return_totals_zero_yen: &'static str,
+    /// UX-X1 message: The return of {1} yen exceeds this payment's refundable remainder of {2} yen; split it acr
+    pub msg_the_return_of_yen_exceeds: &'static str,
+    /// UX-X1 message: A void needs a reason.
+    pub msg_a_void_needs_a_reason: &'static str,
+    /// UX-X1 message: This bill has already been voided.
+    pub msg_this_bill_has_already_been: &'static str,
+    /// UX-X1 message: That business day is already closed.
+    pub msg_that_business_day_is_already_2: &'static str,
+    /// UX-X1 message: A reason is required for cash in/out.
+    pub msg_a_reason_is_required_for: &'static str,
+    /// UX-X1 message: The float cannot be negative.
+    pub msg_the_float_cannot_be_negative: &'static str,
+    /// UX-X1 message: The amount must be more than zero.
+    pub msg_the_amount_must_be_more: &'static str,
+    /// UX-X1 message: Only the current business day can be checked or closed.
+    pub msg_only_the_current_business_day: &'static str,
+    /// UX-X1 message: Business day {} is already closed — a day can be closed only once.
+    pub msg_business_day_is_already_closed: &'static str,
+    /// UX-X1 message: Carried forward from the {} closing
+    pub msg_carried_forward_from_the_closing: &'static str,
+    /// UX-X1 message: Choose a valid role.
+    pub msg_choose_a_valid_role: &'static str,
+    /// UX-X1 message: Display name is required.
+    pub msg_display_name_is_required: &'static str,
+    /// UX-X1 message: Display name must be 100 characters or fewer.
+    pub msg_display_name_must_be_100: &'static str,
+    /// UX-X1 message: Email is required.
+    pub msg_email_is_required: &'static str,
+    /// UX-X1 message: Enter a valid email address.
+    pub msg_enter_a_valid_email_address: &'static str,
+    /// UX-X1 message: Another staff account already uses this email.
+    pub msg_another_staff_account_already_uses: &'static str,
+    /// UX-X1 message: Choose the account's home branch.
+    pub msg_choose_the_account_s_home: &'static str,
+    /// UX-X1 message: Password must be at least 12 characters.
+    pub msg_password_must_be_at_least: &'static str,
+    /// UX-X1 message: You cannot deactivate your own account. Ask another staff member to do it.
+    pub msg_you_cannot_deactivate_your_own: &'static str,
+    /// UX-X1 message: The last active staff account cannot be deactivated.
+    pub msg_the_last_active_staff_account: &'static str,
+    /// UX-X1 message: The current password is not correct.
+    pub msg_the_current_password_is_not: &'static str,
+    /// UX-X1 message: The new password and its confirmation do not match.
+    pub msg_the_new_password_and_its: &'static str,
+    /// UX-X1 message: The new password must differ from the current one.
+    pub msg_the_new_password_must_differ: &'static str,
+    /// UX-X1 message: A stock adjustment needs a reason.
+    pub msg_a_stock_adjustment_needs_a: &'static str,
+    /// UX-X1 message: Quantity must be 0 or more.
+    pub msg_quantity_must_be_0_or: &'static str,
+    /// UX-X1 message: Quantity must be at least 1.
+    pub msg_quantity_must_be_at_least: &'static str,
+    /// UX-X1 message: This item is not tracked yet — set its stock level first.
+    pub msg_this_item_is_not_tracked: &'static str,
+    /// UX-X1 message: Only {1} in stock — cannot remove {2}.
+    pub msg_only_in_stock_cannot_remove: &'static str,
+    /// UX-X1 message: This item is not tracked — there is no stock to remove.
+    pub msg_this_item_is_not_tracked_2: &'static str,
+    /// UX-X1 message: Label is required.
+    pub msg_label_is_required: &'static str,
+    /// UX-X1 message: Label must be 50 characters or fewer.
+    pub msg_label_must_be_50_characters: &'static str,
+    /// UX-X1 message: Seats must be a whole number from 1 to 99, or blank.
+    pub msg_seats_must_be_a_whole: &'static str,
+    /// UX-X1 message: A table with this label already exists.
+    pub msg_a_table_with_this_label: &'static str,
+    /// UX-X1: register cash intro; {} is the business date.
+    pub ui_cash_intro: &'static str,
+    /// UX-X1: shop form invoice number help.
+    pub ui_invoice_number_help: &'static str,
+    /// UX-X1: shop form changeover help.
+    pub ui_changeover_help: &'static str,
+    /// UX-X1: the 500 page heading.
+    pub err_server_heading: &'static str,
+    /// UX-X1: the 500 page message.
+    pub err_server_message: &'static str,
+    /// UX-X1: the 404 page heading.
+    pub err_not_found_heading: &'static str,
+    /// UX-X1: the 404 page message.
+    pub err_not_found_message: &'static str,
+    /// UX-X1: Audit Log
+    pub ui_audit_log: &'static str,
+    /// UX-X1: Person
+    pub ui_person: &'static str,
+    /// UX-X1: Kind of action
+    pub ui_kind_of_action: &'static str,
+    /// UX-X1: Date
+    pub ui_date: &'static str,
+    /// UX-X1: Text
+    pub ui_text: &'static str,
+    /// UX-X1: Action or target kind
+    pub ui_action_or_target_kind: &'static str,
+    /// UX-X1: Filter
+    pub ui_filter: &'static str,
+    /// UX-X1: TEL {}
+    pub ui_tel: &'static str,
+    /// UX-X1: Billing
+    pub ui_billing: &'static str,
+    /// UX-X1: One row per live table session with something to settle. Open a session to freeze its bill
+    pub ui_one_row_per_live_table: &'static str,
+    /// UX-X1: Billing #{}
+    pub ui_billing_2: &'static str,
+    /// UX-X1: ← Back to billing list
+    pub ui_back_to_billing_list: &'static str,
+    /// UX-X1: Billing — Table {1} (session #{2})
+    pub ui_billing_table_session: &'static str,
+    /// UX-X1: Branches
+    pub ui_branches: &'static str,
+    /// UX-X1: New Branch
+    pub ui_new_branch: &'static str,
+    /// UX-X1: A branch is one physical location: its own tables, menu, register and reports. Staff work
+    pub ui_a_branch_is_one_physical: &'static str,
+    /// UX-X1: Branch saved.
+    pub ui_branch_saved: &'static str,
+    /// UX-X1: Showing every branch, including inactive ones.
+    pub ui_showing_every_branch_including_inactive: &'static str,
+    /// UX-X1: Show active branches only
+    pub ui_show_active_branches_only: &'static str,
+    /// UX-X1: Inactive branches are hidden.
+    pub ui_inactive_branches_are_hidden: &'static str,
+    /// UX-X1: Show all branches
+    pub ui_show_all_branches: &'static str,
+    /// UX-X1: Name
+    pub ui_name: &'static str,
+    /// UX-X1: English name
+    pub ui_english_name: &'static str,
+    /// UX-X1: Order
+    pub ui_order: &'static str,
+    /// UX-X1: Status
+    pub ui_status: &'static str,
+    /// UX-X1: Updated (JST)
+    pub ui_updated_jst: &'static str,
+    /// UX-X1: Current
+    pub ui_current: &'static str,
+    /// UX-X1: Edit
+    pub ui_edit: &'static str,
+    /// UX-X1: Categories
+    pub ui_categories: &'static str,
+    /// UX-X1: New Category
+    pub ui_new_category: &'static str,
+    /// UX-X1: ← Back to categories
+    pub ui_back_to_categories: &'static str,
+    /// UX-X1: Only active categories appear on the customer menu. The Japanese name is what customers se
+    pub ui_only_active_categories_appear_on: &'static str,
+    /// UX-X1: ← Back to content pages
+    pub ui_back_to_content_pages: &'static str,
+    /// UX-X1: Only published pages are visible to customers, at /info/ followed by the slug. Bodies are
+    pub ui_only_published_pages_are_visible: &'static str,
+    /// UX-X1: Content Pages
+    pub ui_content_pages: &'static str,
+    /// UX-X1: New Page
+    pub ui_new_page: &'static str,
+    /// UX-X1: Published pages appear on the customer surface at the address shown, linked from the foote
+    pub ui_published_pages_appear_on_the: &'static str,
+    /// UX-X1: Table
+    pub ui_table: &'static str,
+    /// UX-X1: Type to search, or open the list
+    pub ui_type_to_search_or_open: &'static str,
+    /// UX-X1: Open the list
+    pub ui_open_the_list: &'static str,
+    /// UX-X1: Choose a table…
+    pub ui_choose_a_table: &'static str,
+    /// UX-X1: Open register
+    pub ui_open_register: &'static str,
+    /// UX-X1: Session: {}
+    pub ui_session: &'static str,
+    /// UX-X1: — ordering is closed while the bill is frozen, exactly as on the customer's phone. Unlock
+    pub ui_ordering_is_closed_while_the: &'static str,
+    /// UX-X1: ‹ Admin home
+    pub ui_admin_home: &'static str,
+    /// UX-X1: Order entry
+    pub ui_order_entry: &'static str,
+    /// UX-X1: In charge: {}
+    pub ui_in_charge: &'static str,
+    /// UX-X1: Receipts ({})
+    pub ui_receipts: &'static str,
+    /// UX-X1: Menu
+    pub ui_menu: &'static str,
+    /// UX-X1: Menu view
+    pub ui_menu_view: &'static str,
+    /// UX-X1: Tile
+    pub ui_tile: &'static str,
+    /// UX-X1: List
+    pub ui_list: &'static str,
+    /// UX-X1: Search
+    pub ui_search: &'static str,
+    /// UX-X1: Custom item
+    pub ui_custom_item: &'static str,
+    /// UX-X1: Menu settings
+    pub ui_menu_settings: &'static str,
+    /// UX-X1: Search items…
+    pub ui_search_items: &'static str,
+    /// UX-X1: Search items
+    pub ui_search_items_2: &'static str,
+    /// UX-X1: Add
+    pub ui_add: &'static str,
+    /// UX-X1: {} — Counter Entry
+    pub ui_counter_entry: &'static str,
+    /// UX-X1: ← Back to the register
+    pub ui_back_to_the_register: &'static str,
+    /// UX-X1: This item is sold out and cannot be added — the same rule as the customer's menu.
+    pub ui_this_item_is_sold_out: &'static str,
+    /// UX-X1: This item is outside its availability window and cannot be added — the same rule as the cu
+    pub ui_this_item_is_outside_its: &'static str,
+    /// UX-X1: Quantity
+    pub ui_quantity: &'static str,
+    /// UX-X1: Note
+    pub ui_note: &'static str,
+    /// UX-X1: Allergies or requests, as the customer states them.
+    pub ui_allergies_or_requests_as_the: &'static str,
+    /// UX-X1: Add to order
+    pub ui_add_to_order: &'static str,
+    /// UX-X1: Cancel
+    pub ui_cancel: &'static str,
+    /// UX-X1: Held Receipts
+    pub ui_held_receipts: &'static str,
+    /// UX-X1: ← Back to counter entry
+    pub ui_back_to_counter_entry: &'static str,
+    /// UX-X1: Receipts held at the register. Any staff member with counter entry can recall any held rec
+    pub ui_receipts_held_at_the_register: &'static str,
+    /// UX-X1: Held receipts
+    pub ui_held_receipts_2: &'static str,
+    /// UX-X1: Receipt
+    pub ui_receipt: &'static str,
+    /// UX-X1: Created by
+    pub ui_created_by: &'static str,
+    /// UX-X1: Lines
+    pub ui_lines: &'static str,
+    /// UX-X1: Total
+    pub ui_total: &'static str,
+    /// UX-X1: Age
+    pub ui_age: &'static str,
+    /// UX-X1: Recall
+    pub ui_recall: &'static str,
+    /// UX-X1: {} — TIMuRu Admin
+    pub ui_timuru_admin: &'static str,
+    /// UX-X1: Back to the admin home
+    pub ui_back_to_the_admin_home: &'static str,
+    /// UX-X1: Who can do this
+    pub ui_who_can_do_this: &'static str,
+    /// UX-X1: This screen needs the
+    pub ui_this_screen_needs_the: &'static str,
+    /// UX-X1: permission.
+    pub ui_permission: &'static str,
+    /// UX-X1: No active account currently holds this permission. An account holding the settings permiss
+    pub ui_no_active_account_currently_holds: &'static str,
+    /// UX-X1: Ask one of these accounts — they hold it:
+    pub ui_ask_one_of_these_accounts: &'static str,
+    /// UX-X1: ← Back to items
+    pub ui_back_to_items: &'static str,
+    /// UX-X1: Prices are tax-included yen, exactly as the customer pays. The printer target decides whic
+    pub ui_prices_are_tax_included_yen: &'static str,
+    /// UX-X1: Item Options
+    pub ui_item_options: &'static str,
+    /// UX-X1: ← Back to the item
+    pub ui_back_to_the_item: &'static str,
+    /// UX-X1: Options — {}
+    pub ui_options: &'static str,
+    /// UX-X1: This item offers the option groups attached below, in order. Groups and their values are r
+    pub ui_this_item_offers_the_option: &'static str,
+    /// UX-X1: Options registry
+    pub ui_options_registry: &'static str,
+    /// UX-X1: and shared by every item that attaches them — edit them there, not here.
+    pub ui_and_shared_by_every_item: &'static str,
+    /// UX-X1: ← Back to bulk operations
+    pub ui_back_to_bulk_operations: &'static str,
+    /// UX-X1: Upload a CSV file in the export format (UTF-8 or Shift_JIS). The file is validated first a
+    pub ui_upload_a_csv_file_in: &'static str,
+    /// UX-X1: ← Back to import
+    pub ui_back_to_import: &'static str,
+    /// UX-X1: ← Back to notices
+    pub ui_back_to_notices: &'static str,
+    /// UX-X1: Only published notices appear on the customer menus. Turn publishing off to hide a notice
+    pub ui_only_published_notices_appear_on: &'static str,
+    /// UX-X1: Notices
+    pub ui_notices: &'static str,
+    /// UX-X1: New Notice
+    pub ui_new_notice: &'static str,
+    /// UX-X1: Published notices appear in the band at the top of the customer menu (dine-in and takeout)
+    pub ui_published_notices_appear_in_the: &'static str,
+    /// UX-X1: ← Back to options
+    pub ui_back_to_options: &'static str,
+    /// UX-X1: A group is a single-choice question on the item page (size, spiciness, toppings). Its valu
+    pub ui_a_group_is_a_single: &'static str,
+    /// UX-X1: Delete this group
+    pub ui_delete_this_group: &'static str,
+    /// UX-X1: Options
+    pub ui_options_2: &'static str,
+    /// UX-X1: New Option Group
+    pub ui_new_option_group: &'static str,
+    /// UX-X1: Option groups are registered once here, then attached to menu items from each item's Optio
+    pub ui_option_groups_are_registered_once: &'static str,
+    /// UX-X1: Group name
+    pub ui_group_name: &'static str,
+    /// UX-X1: Filter by name
+    pub ui_filter_by_name: &'static str,
+    /// UX-X1: Orders
+    pub ui_orders: &'static str,
+    /// UX-X1: Today's Orders
+    pub ui_today_s_orders: &'static str,
+    /// UX-X1: The floor board for today: advance each order as the kitchen works it, and answer table ca
+    pub ui_the_floor_board_for_today: &'static str,
+    /// UX-X1: Kind
+    pub ui_kind: &'static str,
+    /// UX-X1: Pickup no., phone, order #
+    pub ui_pickup_no_phone_order: &'static str,
+    /// UX-X1: Change password
+    pub ui_change_password: &'static str,
+    /// UX-X1: Your password
+    pub ui_your_password: &'static str,
+    /// UX-X1: Current password
+    pub ui_current_password: &'static str,
+    /// UX-X1: Required
+    pub ui_required: &'static str,
+    /// UX-X1: New password
+    pub ui_new_password: &'static str,
+    /// UX-X1: At least 12 characters, and different from the current one.
+    pub ui_at_least_12_characters_and: &'static str,
+    /// UX-X1: New password (again)
+    pub ui_new_password_again: &'static str,
+    /// UX-X1: Printer Setup
+    pub ui_printer_setup: &'static str,
+    /// UX-X1: Printer settings take effect on the next job or poll — no restart. Values saved here win o
+    pub ui_printer_settings_take_effect_on: &'static str,
+    /// UX-X1: Register Cash
+    pub ui_register_cash: &'static str,
+    /// UX-X1: This business day is already closed — no further cash movements can be recorded for it.
+    pub ui_this_business_day_is_already: &'static str,
+    /// UX-X1: Float
+    pub ui_float: &'static str,
+    /// UX-X1: Opening float
+    pub ui_opening_float: &'static str,
+    /// UX-X1: No float has been set for today yet — the expected amount above starts from zero until one
+    pub ui_no_float_has_been_set: &'static str,
+    /// UX-X1: Float amount (yen)
+    pub ui_float_amount_yen: &'static str,
+    /// UX-X1: Set float
+    pub ui_set_float: &'static str,
+    /// UX-X1: Open drawer
+    pub ui_open_drawer: &'static str,
+    /// UX-X1: Cash movement type
+    pub ui_cash_movement_type: &'static str,
+    /// UX-X1: Cash in
+    pub ui_cash_in: &'static str,
+    /// UX-X1: Cash out
+    pub ui_cash_out: &'static str,
+    /// UX-X1: Amount (yen)
+    pub ui_amount_yen: &'static str,
+    /// UX-X1: Reason
+    pub ui_reason: &'static str,
+    /// UX-X1: Record cash in
+    pub ui_record_cash_in: &'static str,
+    /// UX-X1: Record cash out
+    pub ui_record_cash_out: &'static str,
+    /// UX-X1: Go to day closing →
+    pub ui_go_to_day_closing: &'static str,
+    /// UX-X1: Day Closing
+    pub ui_day_closing: &'static str,
+    /// UX-X1: Business day {1}. {2}
+    pub ui_business_day: &'static str,
+    /// UX-X1: Business date
+    pub ui_business_date: &'static str,
+    /// UX-X1: View date
+    pub ui_view_date: &'static str,
+    /// UX-X1: This is a past business date — shown read-only. Checks and closes apply to the current bus
+    pub ui_this_is_a_past_business: &'static str,
+    /// UX-X1: This business day is already closed.
+    pub ui_this_business_day_is_already_2: &'static str,
+    /// UX-X1: Count and close
+    pub ui_count_and_close: &'static str,
+    /// UX-X1: Count the drawer
+    pub ui_count_the_drawer: &'static str,
+    /// UX-X1: Count by denomination, or enter a single total instead — denominations win when both are f
+    pub ui_count_by_denomination_or_enter: &'static str,
+    /// UX-X1: {} count
+    pub ui_count: &'static str,
+    /// UX-X1: Counted total (single-total alternative)
+    pub ui_counted_total_single_total_alternative: &'static str,
+    /// UX-X1: Optional
+    pub ui_optional: &'static str,
+    /// UX-X1: Carry the counted amount forward as the next business day's float (close only)
+    pub ui_carry_the_counted_amount_forward: &'static str,
+    /// UX-X1: Counted:
+    pub ui_counted: &'static str,
+    /// UX-X1: · Difference:
+    pub ui_difference: &'static str,
+    /// UX-X1: Record check (X)
+    pub ui_record_check_x: &'static str,
+    /// UX-X1: Close the day (Z)
+    pub ui_close_the_day_z: &'static str,
+    /// UX-X1: ← Back to register cash
+    pub ui_back_to_register_cash: &'static str,
+    /// UX-X1: Sales Report — Categories
+    pub ui_sales_report_categories: &'static str,
+    /// UX-X1: Sales by Category
+    pub ui_sales_by_category: &'static str,
+    /// UX-X1: Sales Report — Day
+    pub ui_sales_report_day: &'static str,
+    /// UX-X1: Sales Report
+    pub ui_sales_report: &'static str,
+    /// UX-X1: Sales Report — Items
+    pub ui_sales_report_items: &'static str,
+    /// UX-X1: Sales by Item
+    pub ui_sales_by_item: &'static str,
+    /// UX-X1: Sales Report — Daily List
+    pub ui_sales_report_daily_list: &'static str,
+    /// UX-X1: Daily Sales
+    pub ui_daily_sales: &'static str,
+    /// UX-X1: Shop Profile
+    pub ui_shop_profile: &'static str,
+    /// UX-X1: The shop's name and contact details as customers see them, in the footer of every customer
+    pub ui_the_shop_s_name_and: &'static str,
+    /// UX-X1: ← Back to staff accounts
+    pub ui_back_to_staff_accounts: &'static str,
+    /// UX-X1: Staff Accounts
+    pub ui_staff_accounts: &'static str,
+    /// UX-X1: Register Staff
+    pub ui_register_staff: &'static str,
+    /// UX-X1: Everyone who can sign in to this admin. Deactivating an account ends its access on its nex
+    pub ui_everyone_who_can_sign_in: &'static str,
+    /// UX-X1: Active Sessions
+    pub ui_active_sessions: &'static str,
+    /// UX-X1: — see who is signed in and revoke a session.
+    pub ui_see_who_is_signed_in: &'static str,
+    /// UX-X1: Name or email
+    pub ui_name_or_email: &'static str,
+    /// UX-X1: Search staff
+    pub ui_search_staff: &'static str,
+    /// UX-X1: Every staff sign-in that is still live. Revoking a session signs that browser out on its n
+    pub ui_every_staff_sign_in_that: &'static str,
+    /// UX-X1: Tables
+    pub ui_tables: &'static str,
+    /// UX-X1: Dining Tables
+    pub ui_dining_tables: &'static str,
+    /// UX-X1: Each table has one ordering URL, printed as the QR code on the table. The URL is shown onc
+    pub ui_each_table_has_one_ordering: &'static str,
+    /// UX-X1: Time (JST)
+    pub ui_time_jst: &'static str,
+    /// UX-X1: Staff
+    pub ui_staff: &'static str,
+    /// UX-X1: Action
+    pub ui_action: &'static str,
+    /// UX-X1: Target
+    pub ui_target: &'static str,
+    /// UX-X1: Detail
+    pub ui_detail: &'static str,
+    /// UX-X1: ← Previous
+    pub ui_previous: &'static str,
+    /// UX-X1: Next →
+    pub ui_next: &'static str,
+    /// UX-X1: Summary
+    pub ui_summary: &'static str,
+    /// UX-X1: Remaining
+    pub ui_remaining: &'static str,
+    /// UX-X1: Paid
+    pub ui_paid: &'static str,
+    /// UX-X1: Go to payment ↓
+    pub ui_go_to_payment: &'static str,
+    /// UX-X1: State
+    pub ui_state: &'static str,
+    /// UX-X1: Bill discount
+    pub ui_bill_discount: &'static str,
+    /// UX-X1: {} items
+    pub ui_items: &'static str,
+    /// UX-X1: {1} (tax included: {2})
+    pub ui_tax_included: &'static str,
+    /// UX-X1: Tendered
+    pub ui_tendered: &'static str,
+    /// UX-X1: Close session
+    pub ui_close_session: &'static str,
+    /// UX-X1: Nothing is due on this bill. Close the session explicitly — no payment is recorded.
+    pub ui_nothing_is_due_on_this: &'static str,
+    /// UX-X1: Close session (nothing to pay)
+    pub ui_close_session_nothing_to_pay: &'static str,
+    /// UX-X1: Counter payment
+    pub ui_counter_payment: &'static str,
+    /// UX-X1: The rest of this bill is being paid by phone; there is nothing for the counter to collect
+    pub ui_the_rest_of_this_bill: &'static str,
+    /// UX-X1: Unlock (back to ordering)
+    pub ui_unlock_back_to_ordering: &'static str,
+    /// UX-X1: Items
+    pub ui_items_2: &'static str,
+    /// UX-X1: Item
+    pub ui_item: &'static str,
+    /// UX-X1: Payments
+    pub ui_payments: &'static str,
+    /// UX-X1: Method
+    pub ui_method: &'static str,
+    /// UX-X1: Amount
+    pub ui_amount: &'static str,
+    /// UX-X1: Refunds
+    pub ui_refunds: &'static str,
+    /// UX-X1: Payment
+    pub ui_payment: &'static str,
+    /// UX-X1: Refundable
+    pub ui_refundable: &'static str,
+    /// UX-X1: Item return
+    pub ui_item_return: &'static str,
+    /// UX-X1: Refund through payment
+    pub ui_refund_through_payment: &'static str,
+    /// UX-X1: #{1} {2} — refundable {3}
+    pub ui_refundable_2: &'static str,
+    /// UX-X1: {1} (up to {2})
+    pub ui_up_to: &'static str,
+    /// UX-X1: Record return & print refund slip
+    pub ui_record_return_print_refund_slip: &'static str,
+    /// UX-X1: Void this bill
+    pub ui_void_this_bill: &'static str,
+    /// UX-X1: Voiding refunds every refundable payment in full and marks the bill voided.
+    pub ui_voiding_refunds_every_refundable_payment: &'static str,
+    /// UX-X1: Void bill
+    pub ui_void_bill: &'static str,
+    /// UX-X1: Refunds and voids need the register admin permission.
+    pub ui_refunds_and_voids_need_the: &'static str,
+    /// UX-X1: Actions
+    pub ui_actions: &'static str,
+    /// UX-X1: Start billing (freeze ordering)
+    pub ui_start_billing_freeze_ordering: &'static str,
+    /// UX-X1: Session closed.
+    pub ui_session_closed: &'static str,
+    /// UX-X1: Reprint receipt
+    pub ui_reprint_receipt: &'static str,
+    /// UX-X1: Hide settled sessions
+    pub ui_hide_settled_sessions: &'static str,
+    /// UX-X1: Show settled (closed today)
+    pub ui_show_settled_closed_today: &'static str,
+    /// UX-X1: Session
+    pub ui_session_2: &'static str,
+    /// UX-X1: Open
+    pub ui_open: &'static str,
+    /// UX-X1: Branch details
+    pub ui_branch_details: &'static str,
+    /// UX-X1: Branch name
+    pub ui_branch_name: &'static str,
+    /// UX-X1: Address
+    pub ui_address: &'static str,
+    /// UX-X1: Phone
+    pub ui_phone: &'static str,
+    /// UX-X1: Display order
+    pub ui_display_order: &'static str,
+    /// UX-X1: Branches are listed in this order in the switcher.
+    pub ui_branches_are_listed_in_this: &'static str,
+    /// UX-X1: Save
+    pub ui_save: &'static str,
+    /// UX-X1: Back to branches
+    pub ui_back_to_branches: &'static str,
+    /// UX-X1: Branch status
+    pub ui_branch_status: &'static str,
+    /// UX-X1: This branch is active. Deactivating it hides its tables from customers and removes it from
+    pub ui_this_branch_is_active_deactivating: &'static str,
+    /// UX-X1: Deactivate branch
+    pub ui_deactivate_branch: &'static str,
+    /// UX-X1: This branch is inactive: its tables refuse new customer sessions and it does not appear in
+    pub ui_this_branch_is_inactive_its: &'static str,
+    /// UX-X1: Activate branch
+    pub ui_activate_branch: &'static str,
+    /// UX-X1: Now
+    pub ui_now: &'static str,
+    /// UX-X1: After
+    pub ui_after: &'static str,
+    /// UX-X1: Resulting prices: {1} – {2}
+    pub ui_resulting_prices: &'static str,
+    /// UX-X1: {} item(s) would drop below ¥0. Lower the adjustment or narrow the scope.
+    pub ui_item_s_would_drop_below: &'static str,
+    /// UX-X1: For price adjustments: a signed amount, e.g. 100 or -10. Percent rounds half-up to whole y
+    pub ui_for_price_adjustments_a_signed: &'static str,
+    /// UX-X1: Expected drawer
+    pub ui_expected_drawer: &'static str,
+    /// UX-X1: Expected in drawer
+    pub ui_expected_in_drawer: &'static str,
+    /// UX-X1: Cash sales
+    pub ui_cash_sales: &'static str,
+    /// UX-X1: Cash refunds
+    pub ui_cash_refunds: &'static str,
+    /// UX-X1: Today's movements
+    pub ui_today_s_movements: &'static str,
+    /// UX-X1: Time
+    pub ui_time: &'static str,
+    /// UX-X1: Move up
+    pub ui_move_up: &'static str,
+    /// UX-X1: Move down
+    pub ui_move_down: &'static str,
+    /// UX-X1: Basics
+    pub ui_basics: &'static str,
+    /// UX-X1: Japanese name
+    pub ui_japanese_name: &'static str,
+    /// UX-X1: The category heading on the menu board.
+    pub ui_the_category_heading_on_the: &'static str,
+    /// UX-X1: Shown on the English menu; the Japanese name is used when this is blank.
+    pub ui_shown_on_the_english_menu: &'static str,
+    /// UX-X1: Display
+    pub ui_display: &'static str,
+    /// UX-X1: Categories appear in ascending order on the menu.
+    pub ui_categories_appear_in_ascending_order: &'static str,
+    /// UX-X1: {}: this category has subcategories, so it stays top-level.
+    pub ui_this_category_has_subcategories_so: &'static str,
+    /// UX-X1: Active (shown on the menu)
+    pub ui_active_shown_on_the_menu: &'static str,
+    /// UX-X1: Unsaved changes
+    pub ui_unsaved_changes: &'static str,
+    /// UX-X1: Checks and closes
+    pub ui_checks_and_closes: &'static str,
+    /// UX-X1: Checks and closes for this date
+    pub ui_checks_and_closes_for_this: &'static str,
+    /// UX-X1: Expected
+    pub ui_expected: &'static str,
+    /// UX-X1: Counted
+    pub ui_counted_2: &'static str,
+    /// UX-X1: Difference
+    pub ui_difference_2: &'static str,
+    /// UX-X1: Denominations
+    pub ui_denominations: &'static str,
+    /// UX-X1: Print report
+    pub ui_print_report: &'static str,
+    /// UX-X1: Day summary
+    pub ui_day_summary: &'static str,
+    /// UX-X1: No opening float was set for this date — the expected amount counts it as zero.
+    pub ui_no_opening_float_was_set: &'static str,
+    /// UX-X1: Card sales (not drawer money)
+    pub ui_card_sales_not_drawer_money: &'static str,
+    /// UX-X1: Online payment sales (not drawer money)
+    pub ui_online_payment_sales_not_drawer: &'static str,
+    /// UX-X1: Gross sales
+    pub ui_gross_sales: &'static str,
+    /// UX-X1: Refunds (all methods)
+    pub ui_refunds_all_methods: &'static str,
+    /// UX-X1: Net sales
+    pub ui_net_sales: &'static str,
+    /// UX-X1: Tax rate
+    pub ui_tax_rate: &'static str,
+    /// UX-X1: Post-discount base
+    pub ui_post_discount_base: &'static str,
+    /// UX-X1: Tax included
+    pub ui_tax_included_2: &'static str,
+    /// UX-X1: By
+    pub ui_by: &'static str,
+    /// UX-X1: All held receipts
+    pub ui_all_held_receipts: &'static str,
+    /// UX-X1: Line
+    pub ui_line: &'static str,
+    /// UX-X1: Error
+    pub ui_error: &'static str,
+    /// UX-X1: Category
+    pub ui_category: &'static str,
+    /// UX-X1: The dish name on the menu card, tickets and receipts.
+    pub ui_the_dish_name_on_the: &'static str,
+    /// UX-X1: Japanese description
+    pub ui_japanese_description: &'static str,
+    /// UX-X1: English description
+    pub ui_english_description: &'static str,
+    /// UX-X1: Price and printing
+    pub ui_price_and_printing: &'static str,
+    /// UX-X1: Price (yen, tax included)
+    pub ui_price_yen_tax_included: &'static str,
+    /// UX-X1: Printer target
+    pub ui_printer_target: &'static str,
+    /// UX-X1: Kitchen for food, counter for drinks and counter-served items.
+    pub ui_kitchen_for_food_counter_for: &'static str,
+    /// UX-X1: Highlight (menu card badge)
+    pub ui_highlight_menu_card_badge: &'static str,
+    /// UX-X1: Badges ride on the card photo on the customer menu.
+    pub ui_badges_ride_on_the_card: &'static str,
+    /// UX-X1: Items appear in ascending order inside their category.
+    pub ui_items_appear_in_ascending_order: &'static str,
+    /// UX-X1: Stock
+    pub ui_stock: &'static str,
+    /// UX-X1: Stock counting is optional: leave the count untracked and the item sells until you mark it
+    pub ui_stock_counting_is_optional_leave: &'static str,
+    /// UX-X1: Low-stock threshold
+    pub ui_low_stock_threshold: &'static str,
+    /// UX-X1: Staff see a Low badge at or below this count. Blank = no warning.
+    pub ui_staff_see_a_low_badge: &'static str,
+    /// UX-X1: Initial stock
+    pub ui_initial_stock: &'static str,
+    /// UX-X1: Start counting from this many. Blank = not tracked.
+    pub ui_start_counting_from_this_many: &'static str,
+    /// UX-X1: Item image
+    pub ui_item_image: &'static str,
+    /// UX-X1: Remove image
+    pub ui_remove_image: &'static str,
+    /// UX-X1: Upload a new image (PNG, JPEG, WebP or GIF, up to 20 MB)
+    pub ui_upload_a_new_image_png: &'static str,
+    /// UX-X1: Upload image
+    pub ui_upload_image: &'static str,
+    /// UX-X1: Group
+    pub ui_group: &'static str,
+    /// UX-X1: Values
+    pub ui_values: &'static str,
+    /// UX-X1: Display order for {}
+    pub ui_display_order_for: &'static str,
+    /// UX-X1: Save order
+    pub ui_save_order: &'static str,
+    /// UX-X1: Detach
+    pub ui_detach: &'static str,
+    /// UX-X1: Attach a registered group
+    pub ui_attach_a_registered_group: &'static str,
+    /// UX-X1: Every registered group is already attached to this item. Register more groups in the
+    pub ui_every_registered_group_is_already: &'static str,
+    /// UX-X1: Option group
+    pub ui_option_group: &'static str,
+    /// UX-X1: Open the group list
+    pub ui_open_the_group_list: &'static str,
+    /// UX-X1: Select a group
+    pub ui_select_a_group: &'static str,
+    /// UX-X1: Where the group appears among this item's groups; lower comes first.
+    pub ui_where_the_group_appears_among: &'static str,
+    /// UX-X1: Attach
+    pub ui_attach: &'static str,
+    /// UX-X1: Close
+    pub ui_close: &'static str,
+    /// UX-X1: Stock adjustment
+    pub ui_stock_adjustment: &'static str,
+    /// UX-X1: Current stock:
+    pub ui_current_stock: &'static str,
+    /// UX-X1: Set
+    pub ui_set: &'static str,
+    /// UX-X1: Subtract
+    pub ui_subtract: &'static str,
+    /// UX-X1: Waste
+    pub ui_waste: &'static str,
+    /// UX-X1: Stop tracking
+    pub ui_stop_tracking: &'static str,
+    /// UX-X1: Adjust stock
+    pub ui_adjust_stock: &'static str,
+    /// UX-X1: Adjustments apply at once and are recorded in the stock history and the audit log. Saving
+    pub ui_adjustments_apply_at_once_and: &'static str,
+    /// UX-X1: Japanese
+    pub ui_japanese: &'static str,
+    /// UX-X1: Title
+    pub ui_title: &'static str,
+    /// UX-X1: Body
+    pub ui_body: &'static str,
+    /// UX-X1: English (optional)
+    pub ui_english_optional: &'static str,
+    /// UX-X1: English title
+    pub ui_english_title: &'static str,
+    /// UX-X1: English body
+    pub ui_english_body: &'static str,
+    /// UX-X1: Shown on the English menu; the Japanese body is used when this is blank.
+    pub ui_shown_on_the_english_menu_2: &'static str,
+    /// UX-X1: Notices appear in ascending order in the band.
+    pub ui_notices_appear_in_ascending_order: &'static str,
+    /// UX-X1: Published (shown on the menus)
+    pub ui_published_shown_on_the_menus: &'static str,
+    /// UX-X1: Delete this notice
+    pub ui_delete_this_notice: &'static str,
+    /// UX-X1: Delete
+    pub ui_delete: &'static str,
+    /// UX-X1: Shown when a customer switches the menu to English; the Japanese name is used when blank.
+    pub ui_shown_when_a_customer_switches: &'static str,
+    /// UX-X1: Value
+    pub ui_value: &'static str,
+    /// UX-X1: Price change
+    pub ui_price_change: &'static str,
+    /// UX-X1: Value name (Japanese)
+    pub ui_value_name_japanese: &'static str,
+    /// UX-X1: Price change (yen)
+    pub ui_price_change_yen: &'static str,
+    /// UX-X1: Added to the item price when this value is chosen. Blank means no change; negative values
+    pub ui_added_to_the_item_price: &'static str,
+    /// UX-X1: Add value
+    pub ui_add_value: &'static str,
+    /// UX-X1: Selection
+    pub ui_selection: &'static str,
+    /// UX-X1: Attached to
+    pub ui_attached_to: &'static str,
+    /// UX-X1: {} item(s)
+    pub ui_item_s: &'static str,
+    /// UX-X1: Order status counts
+    pub ui_order_status_counts: &'static str,
+    /// UX-X1: Staff calls
+    pub ui_staff_calls: &'static str,
+    /// UX-X1: Called at
+    pub ui_called_at: &'static str,
+    /// UX-X1: On my way
+    pub ui_on_my_way: &'static str,
+    /// UX-X1: Place
+    pub ui_place: &'static str,
+    /// UX-X1: Advance
+    pub ui_advance: &'static str,
+    /// UX-X1: print failed
+    pub ui_print_failed: &'static str,
+    /// UX-X1: Reprint #{}
+    pub ui_reprint: &'static str,
+    /// UX-X1: Pickup payment method
+    pub ui_pickup_payment_method: &'static str,
+    /// UX-X1: Cash
+    pub ui_cash: &'static str,
+    /// UX-X1: Card (external terminal)
+    pub ui_card_external_terminal: &'static str,
+    /// UX-X1: Tendered (cash)
+    pub ui_tendered_cash: &'static str,
+    /// UX-X1: Change to return:
+    pub ui_change_to_return: &'static str,
+    /// UX-X1: Clear urgent
+    pub ui_clear_urgent: &'static str,
+    /// UX-X1: Mark urgent
+    pub ui_mark_urgent: &'static str,
+    /// UX-X1: Slug
+    pub ui_slug: &'static str,
+    /// UX-X1: The page address is /info/ plus this slug: lowercase letters, digits and hyphens, 3 to 60
+    pub ui_the_page_address_is_info: &'static str,
+    /// UX-X1: Shown on the English customer surface; the Japanese text is used when this is blank.
+    pub ui_shown_on_the_english_customer: &'static str,
+    /// UX-X1: Published (visible to customers)
+    pub ui_published_visible_to_customers: &'static str,
+    /// UX-X1: Delete this page
+    pub ui_delete_this_page: &'static str,
+    /// UX-X1: Customer address
+    pub ui_customer_address: &'static str,
+    /// UX-X1: The settings were not saved — fix the fields marked below. The previous values are unchang
+    pub ui_the_settings_were_not_saved: &'static str,
+    /// UX-X1: CloudPRNT connection
+    pub ui_cloudprnt_connection: &'static str,
+    /// UX-X1: On each Star mC-Print printer's own web page, set the CloudPRNT server URL to:
+    pub ui_on_each_star_mc_print: &'static str,
+    /// UX-X1: On each printer, enter the user name and credential of that station's own login (in its se
+    pub ui_on_each_printer_enter_the: &'static str,
+    /// UX-X1: Channel
+    pub ui_channel: &'static str,
+    /// UX-X1: Currently: {}
+    pub ui_currently: &'static str,
+    /// UX-X1: Host (TCP)
+    pub ui_host_tcp: &'static str,
+    /// UX-X1: Port (TCP)
+    pub ui_port_tcp: &'static str,
+    /// UX-X1: MAC address (CloudPRNT)
+    pub ui_mac_address_cloudprnt: &'static str,
+    /// UX-X1: Any spelling is accepted (colons, dashes, dots, any case); it is stored in one canonical f
+    pub ui_any_spelling_is_accepted_colons: &'static str,
+    /// UX-X1: Format
+    pub ui_format: &'static str,
+    /// UX-X1: CloudPRNT user name for this station (optional)
+    pub ui_cloudprnt_user_name_for_this: &'static str,
+    /// UX-X1: Give this station its own CloudPRNT login and its polls answer to it alone — the other sta
+    pub ui_give_this_station_its_own: &'static str,
+    /// UX-X1: CloudPRNT credential for this station
+    pub ui_cloudprnt_credential_for_this_station: &'static str,
+    /// UX-X1: Leave blank to keep the current one
+    pub ui_leave_blank_to_keep_the: &'static str,
+    /// UX-X1: {}. It is never shown back.
+    pub ui_it_is_never_shown_back: &'static str,
+    /// UX-X1: Must differ from the kitchen printer's MAC — CloudPRNT routes by MAC.
+    pub ui_must_differ_from_the_kitchen: &'static str,
+    /// UX-X1: Shared CloudPRNT credentials
+    pub ui_shared_cloudprnt_credentials: &'static str,
+    /// UX-X1: The fallback login: it authenticates any station that has no login of its own. Once both s
+    pub ui_the_fallback_login_it_authenticates: &'static str,
+    /// UX-X1: User name
+    pub ui_user_name: &'static str,
+    /// UX-X1: Credential
+    pub ui_credential: &'static str,
+    /// UX-X1: Save printer settings
+    pub ui_save_printer_settings: &'static str,
+    /// UX-X1: Sales reports
+    pub ui_sales_reports: &'static str,
+    /// UX-X1: Day
+    pub ui_day: &'static str,
+    /// UX-X1: Daily list
+    pub ui_daily_list: &'static str,
+    /// UX-X1: The item sales rolled up by menu category.
+    pub ui_the_item_sales_rolled_up: &'static str,
+    /// UX-X1: Sort
+    pub ui_sort: &'static str,
+    /// UX-X1: Best first
+    pub ui_best_first: &'static str,
+    /// UX-X1: Worst first
+    pub ui_worst_first: &'static str,
+    /// UX-X1: From
+    pub ui_from: &'static str,
+    /// UX-X1: To
+    pub ui_to: &'static str,
+    /// UX-X1: Show
+    pub ui_show: &'static str,
+    /// UX-X1: Qty sold
+    pub ui_qty_sold: &'static str,
+    /// UX-X1: Returned
+    pub ui_returned: &'static str,
+    /// UX-X1: Gross
+    pub ui_gross: &'static str,
+    /// UX-X1: Item discounts
+    pub ui_item_discounts: &'static str,
+    /// UX-X1: Returns
+    pub ui_returns: &'static str,
+    /// UX-X1: Net
+    pub ui_net: &'static str,
+    /// UX-X1: One business date, two ledgers: what was sold (orders, after discounts) and how it was pai
+    pub ui_one_business_date_two_ledgers: &'static str,
+    /// UX-X1: ← Prev
+    pub ui_prev: &'static str,
+    /// UX-X1: Closed (Z).
+    pub ui_closed_z: &'static str,
+    /// UX-X1: The headline figures below are the values frozen on the closing record; the detail tables
+    pub ui_the_headline_figures_below_are: &'static str,
+    /// UX-X1: Headline figures
+    pub ui_headline_figures: &'static str,
+    /// UX-X1: Average spend / order
+    pub ui_average_spend_order: &'static str,
+    /// UX-X1: The two ledgers
+    pub ui_the_two_ledgers: &'static str,
+    /// UX-X1: Orders vs payments
+    pub ui_orders_vs_payments: &'static str,
+    /// UX-X1: Sales from orders (after discounts)
+    pub ui_sales_from_orders_after_discounts: &'static str,
+    /// UX-X1: Captured payments
+    pub ui_captured_payments: &'static str,
+    /// UX-X1: Discounts given (items + order bills)
+    pub ui_discounts_given_items_order_bills: &'static str,
+    /// UX-X1: Sales by payment method
+    pub ui_sales_by_payment_method: &'static str,
+    /// UX-X1: Tax by rate
+    pub ui_tax_by_rate: &'static str,
+    /// UX-X1: Post-discount bases (bill discounts as saved on each bill); refunds subtracted per returne
+    pub ui_post_discount_bases_bill_discounts: &'static str,
+    /// UX-X1: Rate
+    pub ui_rate: &'static str,
+    /// UX-X1: Base (tax incl.)
+    pub ui_base_tax_incl: &'static str,
+    /// UX-X1: Tax (sum of receipts)
+    pub ui_tax_sum_of_receipts: &'static str,
+    /// UX-X1: Order counts
+    pub ui_order_counts: &'static str,
+    /// UX-X1: Orders placed
+    pub ui_orders_placed: &'static str,
+    /// UX-X1: Dine-in
+    pub ui_dine_in: &'static str,
+    /// UX-X1: Takeout
+    pub ui_takeout: &'static str,
+    /// UX-X1: Counter-entered
+    pub ui_counter_entered: &'static str,
+    /// UX-X1: Refunds recorded
+    pub ui_refunds_recorded: &'static str,
+    /// UX-X1: Register closing
+    pub ui_register_closing: &'static str,
+    /// UX-X1: Per menu item over the period: quantity sold, gross, item discounts, returns and net. Bill
+    pub ui_per_menu_item_over_the: &'static str,
+    /// UX-X1: Best sellers first
+    pub ui_best_sellers_first: &'static str,
+    /// UX-X1: Worst sellers first
+    pub ui_worst_sellers_first: &'static str,
+    /// UX-X1: Net sales per business date. Open a date for its day view.
+    pub ui_net_sales_per_business_date: &'static str,
+    /// UX-X1: Shop information
+    pub ui_shop_information: &'static str,
+    /// UX-X1: Shop name
+    pub ui_shop_name: &'static str,
+    /// UX-X1: Contact and hours
+    pub ui_contact_and_hours: &'static str,
+    /// UX-X1: Opening hours
+    pub ui_opening_hours: &'static str,
+    /// UX-X1: For example: 11:00–22:00 (last order 21:30), closed Tuesdays.
+    pub ui_for_example_11_00_22: &'static str,
+    /// UX-X1: Invoice registration number
+    pub ui_invoice_registration_number: &'static str,
+    /// UX-X1: Business-day changeover time
+    pub ui_business_day_changeover_time: &'static str,
+    /// UX-X1: Branches: this profile belongs to the branch you are working in. Manage the shop's branche
+    pub ui_branches_this_profile_belongs_to: &'static str,
+    /// UX-X1: page.
+    pub ui_page: &'static str,
+    /// UX-X1: Receipt info
+    pub ui_receipt_info: &'static str,
+    /// UX-X1: Order list
+    pub ui_order_list: &'static str,
+    /// UX-X1: New receipt
+    pub ui_new_receipt: &'static str,
+    /// UX-X1: Not chosen
+    pub ui_not_chosen: &'static str,
+    /// UX-X1: Opened
+    pub ui_opened: &'static str,
+    /// UX-X1: In charge
+    pub ui_in_charge_2: &'static str,
+    /// UX-X1: Separate accounting
+    pub ui_separate_accounting: &'static str,
+    /// UX-X1: Custom
+    pub ui_custom: &'static str,
+    /// UX-X1: Unavailable now (sold out or inactive)
+    pub ui_unavailable_now_sold_out_or: &'static str,
+    /// UX-X1: Update
+    pub ui_update: &'static str,
+    /// UX-X1: Remove
+    pub ui_remove: &'static str,
+    /// UX-X1: {} each
+    pub ui_each: &'static str,
+    /// UX-X1: Discount
+    pub ui_discount: &'static str,
+    /// UX-X1: No discount
+    pub ui_no_discount: &'static str,
+    /// UX-X1: ¥ off
+    pub ui_off: &'static str,
+    /// UX-X1: % off
+    pub ui_off_2: &'static str,
+    /// UX-X1: Set discount
+    pub ui_set_discount: &'static str,
+    /// UX-X1: {1} items: {2} (incl. tax {3})
+    pub ui_items_incl_tax: &'static str,
+    /// UX-X1: (incl. tax)
+    pub ui_incl_tax: &'static str,
+    /// UX-X1: Customer name
+    pub ui_customer_name: &'static str,
+    /// UX-X1: Ask the customer and type it as stated; it is printed on the ticket and shown on the order
+    pub ui_ask_the_customer_and_type: &'static str,
+    /// UX-X1: Bill discount kind
+    pub ui_bill_discount_kind: &'static str,
+    /// UX-X1: No bill discount
+    pub ui_no_bill_discount: &'static str,
+    /// UX-X1: ¥ off the bill
+    pub ui_off_the_bill: &'static str,
+    /// UX-X1: % off the bill
+    pub ui_off_the_bill_2: &'static str,
+    /// UX-X1: Bill discount value
+    pub ui_bill_discount_value: &'static str,
+    /// UX-X1: Bill discount label
+    pub ui_bill_discount_label: &'static str,
+    /// UX-X1: e.g. coupon name
+    pub ui_e_g_coupon_name: &'static str,
+    /// UX-X1: Hold label
+    pub ui_hold_label: &'static str,
+    /// UX-X1: e.g. customer name
+    pub ui_e_g_customer_name: &'static str,
+    /// UX-X1: Account
+    pub ui_account: &'static str,
+    /// UX-X1: Display name
+    pub ui_display_name: &'static str,
+    /// UX-X1: Email
+    pub ui_email: &'static str,
+    /// UX-X1: The sign-in address. Changing it signs the account out everywhere.
+    pub ui_the_sign_in_address_changing: &'static str,
+    /// UX-X1: Password
+    pub ui_password: &'static str,
+    /// UX-X1: Leave blank to keep the current password. A new password signs the account out everywhere.
+    pub ui_leave_blank_to_keep_the_2: &'static str,
+    /// UX-X1: At least 12 characters. The account is active as soon as it is registered.
+    pub ui_at_least_12_characters_the: &'static str,
+    /// UX-X1: Role
+    pub ui_role: &'static str,
+    /// UX-X1: Choosing a role applies its permission bundle when you save. Custom keeps the ticked permi
+    pub ui_choosing_a_role_applies_its: &'static str,
+    /// UX-X1: Permissions
+    pub ui_permissions: &'static str,
+    /// UX-X1: Permissions are granted per account and take effect on the account's next request — revoki
+    pub ui_permissions_are_granted_per_account: &'static str,
+    /// UX-X1: Access
+    pub ui_access: &'static str,
+    /// UX-X1: Home branch
+    pub ui_home_branch: &'static str,
+    /// UX-X1: The branch this account starts in when it signs in.
+    pub ui_the_branch_this_account_starts: &'static str,
+    /// UX-X1: English
+    pub ui_english: &'static str,
+    /// UX-X1: Active (can sign in)
+    pub ui_active_can_sign_in: &'static str,
+    /// UX-X1: You cannot deactivate your own account, and the last active account cannot be deactivated.
+    pub ui_you_cannot_deactivate_your_own: &'static str,
+    /// UX-X1: Hide inactive accounts
+    pub ui_hide_inactive_accounts: &'static str,
+    /// UX-X1: Show inactive accounts
+    pub ui_show_inactive_accounts: &'static str,
+    /// UX-X1: Last login (JST)
+    pub ui_last_login_jst: &'static str,
+    /// UX-X1: (you)
+    pub ui_you: &'static str,
+    /// UX-X1: Staff member
+    pub ui_staff_member: &'static str,
+    /// UX-X1: Expires (JST)
+    pub ui_expires_jst: &'static str,
+    /// UX-X1: — this session
+    pub ui_this_session: &'static str,
+    /// UX-X1: Current session
+    pub ui_current_session: &'static str,
+    /// UX-X1: Revoke
+    pub ui_revoke: &'static str,
+    /// UX-X1: Ordering URL for {} (shown once — print it for the QR code now):
+    pub ui_ordering_url_for_shown_once: &'static str,
+    /// UX-X1: Open the printable QR sheet
+    pub ui_open_the_printable_qr_sheet: &'static str,
+    /// UX-X1: — opening it ends this one-time display. It works on this server's address. It will not be
+    pub ui_opening_it_ends_this_one: &'static str,
+    /// UX-X1: Table label
+    pub ui_table_label: &'static str,
+    /// UX-X1: Regenerate token
+    pub ui_regenerate_token: &'static str,
+    /// UX-X1: Deactivate
+    pub ui_deactivate: &'static str,
+    /// UX-X1: Activate
+    pub ui_activate: &'static str,
+    /// UX-X1: New table
+    pub ui_new_table: &'static str,
+    /// UX-X1: The name staff and customers see for the table, for example T1 or Counter 2.
+    pub ui_the_name_staff_and_customers: &'static str,
+    /// UX-X1: Add table
+    pub ui_add_table: &'static str,
+    /// UX-X1: Label
+    pub ui_label: &'static str,
+    /// UX-X1: Rename
+    pub ui_rename: &'static str,
+    /// UX-X1: Token
+    pub ui_token: &'static str,
+    /// UX-X1: Activation
+    pub ui_activation: &'static str,
     /// Sold-outs list: title and the Items page button (UX-M6, UQ2-5).
     pub soldouts_title: &'static str,
     /// Sold-outs list: what it does (UX-M6).
@@ -1371,6 +3305,32 @@ pub struct StaffText {
     pub printers_test_no_answer: &'static str,
 }
 
+tokio::task_local! {
+    /// The staff language of the request being handled, set
+    /// once per staff request by the routes' locale scope
+    /// (UX-X1), so error pages and handler messages built
+    /// away from the session still speak the member's
+    /// language.
+    static REQUEST_LOCALE: Locale;
+}
+
+/// Runs a staff request's handling with its language in
+/// scope (UX-X1).
+pub async fn with_request_locale<F: std::future::Future>(locale: Locale, work: F) -> F::Output {
+    REQUEST_LOCALE.scope(locale, work).await
+}
+
+/// The staff strings for the request being handled: the
+/// member's language inside a staff request, English
+/// outside one (UX-X1).
+pub fn current() -> StaffText {
+    texts(
+        REQUEST_LOCALE
+            .try_with(|locale| *locale)
+            .unwrap_or(Locale::En),
+    )
+}
+
 /// Resolves the string set for the locale.
 pub fn texts(locale: Locale) -> StaffText {
     let p = |en: &'static str, ja: &'static str| pick(en, ja, locale);
@@ -1420,7 +3380,7 @@ pub fn texts(locale: Locale) -> StaffText {
         nav_printers: p("Printers", "プリンター"),
         nav_heading_register: p("Register", "レジ"),
         nav_heading_sales: p("Sales", "売上"),
-        nav_heading_products: p("Products", "商品"),
+        nav_heading_products: p("Products", "商品管理"),
         nav_heading_settings: p("Settings", "設定"),
         nav_menu_home: p("Menu", "メニュー"),
         nav_held: p("Held Receipts", "一時保存伝票"),
@@ -1507,7 +3467,7 @@ pub fn texts(locale: Locale) -> StaffText {
         tile_cash_label: p("Register cash", "レジ現金"),
         tile_cash_desc: p(
             "Float, cash in and out, and the drawer.",
-            "つり銭準備金、入出金、ドロアの操作を行います。",
+            "釣銭準備金、入出金、ドロワーの操作を行います。",
         ),
         tile_closing_label: p("Checks & closing", "点検・精算"),
         tile_closing_desc: p(
@@ -1591,15 +3551,15 @@ pub fn texts(locale: Locale) -> StaffText {
         dash_aov: p("Average order value", "平均注文額"),
         dash_payments_received: p("Payments received", "入金額"),
         dash_status_heading: p("Orders by status", "ステータス別の注文"),
-        dash_status_pending: p("Placed", "注文済"),
+        dash_status_pending: p("Placed", "注文済み"),
         dash_status_preparing: p("Cooking", "調理中"),
         dash_status_ready: p("Ready", "受取可"),
         dash_status_completed: p("Completed", "提供済み"),
-        dash_status_cancelled: p("Cancelled", "取消"),
+        dash_status_cancelled: p("Cancelled", "キャンセル済み"),
         dash_status_awaiting: p("Awaiting payment", "支払待ち"),
-        dash_status_served: p("Served", "提供済"),
-        dash_status_voided: p("Voided", "無効"),
-        dash_status_picked_up: p("Picked up", "受取済"),
+        dash_status_served: p("Served", "提供済み"),
+        dash_status_voided: p("Voided", "取消済み"),
+        dash_status_picked_up: p("Picked up", "受取済み"),
         dash_methods_heading: p("Payments by method", "支払い方法別の入金"),
         dash_col_method: p("Method", "支払い方法"),
         dash_col_amount: p("Amount", "金額"),
@@ -1657,7 +3617,7 @@ pub fn texts(locale: Locale) -> StaffText {
             "Your staff account does not hold the sales reports permission, which this page requires. It can be granted by an account that holds the settings permission (Staff Accounts → Edit → Permissions).",
             "このページには売上レポート権限が必要です。設定権限を持つアカウントが、スタッフアカウントの編集画面で権限を付与できます。",
         ),
-        menu_parent_category: p("Parent category", "親カテゴリ"),
+        menu_parent_category: p("Parent category", "親カテゴリー"),
         menu_no_parent: p(
             "\u{2014} Top level \u{2014}",
             "\u{2014} トップレベル \u{2014}",
@@ -1700,10 +3660,10 @@ pub fn texts(locale: Locale) -> StaffText {
         menu_bulk_count_label: p("Affected items", "対象商品"),
         menu_import_title: p("CSV import", "CSVインポート"),
         menu_export_items: p("Export items (CSV)", "商品CSVをダウンロード"),
-        menu_export_categories: p("Export categories (CSV)", "カテゴリCSVをダウンロード"),
+        menu_export_categories: p("Export categories (CSV)", "カテゴリーCSVをダウンロード"),
         menu_import_kind: p("File type", "ファイル種別"),
         menu_import_kind_items: p("Items", "商品"),
-        menu_import_kind_categories: p("Categories", "カテゴリ"),
+        menu_import_kind_categories: p("Categories", "カテゴリー"),
         menu_import_file: p("CSV file", "CSVファイル"),
         menu_import_upload_button: p("Upload & validate", "アップロードして検証"),
         menu_import_apply_button: p("Apply import", "インポートを実行"),
@@ -1732,7 +3692,7 @@ pub fn texts(locale: Locale) -> StaffText {
             "その操作はあなたの担当範囲外です。キッチンとサービスの操作は、それぞれの担当が行います。",
         ),
         kds_title: p("Kitchen", "キッチン"),
-        kds_placed: p("Placed", "注文済"),
+        kds_placed: p("Placed", "注文済み"),
         kds_cooking: p("Cooking", "調理中"),
         kds_ready: p("Ready", "受取可"),
         kds_start_cooking: p("Start cooking", "調理開始"),
@@ -2189,6 +4149,2014 @@ pub fn texts(locale: Locale) -> StaffText {
             "\u{7a3c}\u{50cd}\u{30b9}\u{30bf}\u{30c3}\u{30d5}",
         ),
         confirm_go_back: p("Go back", "戻る"),
+        msg_kitchen_forbidden: p(
+            "The kitchen display needs the kitchen permission (Kitchen display). It can be granted by an account that holds the settings permission (Settings & staff accounts).",
+            "キッチン画面にはキッチンの権限（キッチン画面）が必要です。設定の権限（設定・スタッフアカウント）を持つアカウントが付与できます。",
+        ),
+        msg_service_forbidden: p(
+            "The service view needs the service permission (Service (floor)). It can be granted by an account that holds the settings permission (Settings & staff accounts).",
+            "サービス画面にはサービスの権限（サービス（フロア））が必要です。設定の権限（設定・スタッフアカウント）を持つアカウントが付与できます。",
+        ),
+        report_card_sales: p("Card sales", "カード売上"),
+        report_info_about: p("About {}", "{}について"),
+        report_note_gross: p(
+            "Sales from orders after every discount, item and bill. Cancelled and voided orders are left out. On a closed date this is the figure the close certified.",
+            "商品と伝票のすべての割引を引いた後の注文の売上です。キャンセルと取消の注文は含みません。精算済みの日は、精算で確定した金額です。",
+        ),
+        report_note_refunds: p(
+            "Returns refunded on this business date, all payment methods. Voided bills are not in this figure: they are shown on their own line.",
+            "この営業日に返金した返品の合計です（すべての支払方法）。取消した伝票はここに含まず、別の行に表示します。",
+        ),
+        report_note_voids: p(
+            "Bills voided on this date. Their orders already left sales, so this figure is shown for reference and not subtracted again.",
+            "この日に取り消した伝票です。その注文はすでに売上から除かれているため、参考として表示し、重ねて差し引くことはしません。",
+        ),
+        report_note_net: p(
+            "Gross sales minus refunds.",
+            "総売上から返金を引いた金額です。",
+        ),
+        report_note_average: p(
+            "Sales from orders divided by the number of orders placed on this date.",
+            "注文の売上を、この日の注文数で割った金額です。",
+        ),
+        report_note_ledgers: p(
+            "Sales from orders compared with the payments taken. A difference usually means a bill is still open or a payment has not been taken yet.",
+            "注文の売上と受け取った支払いを比べます。差がある場合、多くは会計中の伝票か、まだ受け取っていない支払いがあります。",
+        ),
+        report_note_methods: p(
+            "Payments taken, by method. On a closed date, the amounts the close certified.",
+            "受け取った支払いを支払方法ごとに表示します。精算済みの日は、精算で確定した金額です。",
+        ),
+        report_note_tax: p(
+            "The tax-included base per rate after discounts, and the tax added up from the receipts, so it matches what the receipts print.",
+            "割引後の税率ごとの税込金額と、レシートごとの消費税の合計です。レシートに印字した金額と一致します。",
+        ),
+        report_note_orders: p(
+            "Orders placed on this business date: dine-in, takeout, and how many were entered at the counter.",
+            "この営業日の注文数です。店内、テイクアウト、カウンターで入力した数を表示します。",
+        ),
+        report_note_closing: p(
+            "The checks (X) and the close (Z) recorded for this date, with the drawer counted against what was expected.",
+            "この日に記録した点検（X）と精算（Z）です。ドロワーの実際の金額と想定の金額を比べます。",
+        ),
+        report_close_matches: p("Matches the closing", "精算と一致"),
+        report_close_changed: p("Changed after the close", "精算後に変更あり"),
+        report_close_changed_note: p(
+            "The headline figures stay as the close certified them. A difference is a fault to look into: the audit log for this date shows what changed.",
+            "見出しの金額は精算で確定した金額のままです。差は調べるべき問題です。この日の監査ログで何が変わったかを確認してください。",
+        ),
+        report_close_col_figure: p("Figure", "項目"),
+        report_close_col_certified: p("At the close", "精算時"),
+        report_close_col_live: p("Now", "現在"),
+        report_close_audit_link: p("Open the audit log for this date", "この日の監査ログを開く"),
+        audit_system: p("System", "システム"),
+        audit_with_detail: p("{1} — {2}", "{1} — {2}"),
+        audit_quote: p("“{}”", "「{}」"),
+        audit_list_sep: p(", ", "、"),
+        audit_t_item: p("item “{}”", "商品「{}」"),
+        audit_t_item_id: p("item #{}", "商品 #{}"),
+        audit_t_category: p("category “{}”", "カテゴリー「{}」"),
+        audit_t_category_id: p("category #{}", "カテゴリー #{}"),
+        audit_t_table: p("Table {}", "テーブル {}"),
+        audit_t_table_id: p("table #{}", "テーブル #{}"),
+        audit_t_bill: p("the bill of Table {}", "テーブル {} の伝票"),
+        audit_t_bill_id: p("bill #{}", "伝票 #{}"),
+        audit_t_staff: p("“{}”", "「{}」"),
+        audit_t_staff_id: p("staff member #{}", "スタッフ #{}"),
+        audit_t_branch: p("branch “{}”", "店舗「{}」"),
+        audit_t_branch_id: p("branch #{}", "店舗 #{}"),
+        audit_t_group: p("option group “{}”", "オプショングループ「{}」"),
+        audit_t_group_id: p("option group #{}", "オプショングループ #{}"),
+        audit_t_notice: p("notice “{}”", "お知らせ「{}」"),
+        audit_t_notice_id: p("notice #{}", "お知らせ #{}"),
+        audit_t_page: p("page “{}”", "ページ「{}」"),
+        audit_t_page_id: p("page #{}", "ページ #{}"),
+        audit_t_held: p("held receipt “{}”", "一時保存伝票「{}」"),
+        audit_t_held_id: p("held receipt #{}", "一時保存伝票 #{}"),
+        audit_t_order: p("order #{}", "注文 #{}"),
+        audit_t_print_job: p("print job #{}", "印刷ジョブ #{}"),
+        audit_t_call: p("call #{}", "呼び出し #{}"),
+        audit_t_call_table: p("the call from Table {}", "テーブル {} の呼び出し"),
+        audit_pay_cash_detail: p(
+            "{1}, received {2}, change {3}",
+            "{1}（お預かり {2}、お釣り {3}）",
+        ),
+        audit_figures: p(
+            "expected {1}, counted {2}, difference {3}",
+            "想定 {1}、実際 {2}、差額 {3}",
+        ),
+        audit_percent_yen: p("{1}% ({2})", "{1}%（{2}）"),
+        audit_stock_set: p("set to {}", "{}に設定"),
+        audit_stock_added: p("+{1}, now {2}", "+{1}（現在 {2}）"),
+        audit_stock_removed: p("−{1}, now {2}", "−{1}（現在 {2}）"),
+        audit_stock_wasted: p("{1} wasted, now {2}", "廃棄 {1}（現在 {2}）"),
+        audit_custom_item: p("“{1}” {2} ×{3}", "「{1}」{2} ×{3}"),
+        audit_tax_eat_in: p("dine-in (10%)", "店内（10%）"),
+        audit_tax_takeout: p("takeout (8%)", "テイクアウト（8%）"),
+        audit_station_kitchen: p("kitchen", "キッチン"),
+        audit_station_counter: p("counter", "カウンター"),
+        audit_staff_profile: p("profile", "プロフィール"),
+        audit_staff_permissions: p("permissions", "権限"),
+        audit_staff_role: p("role", "役割"),
+        audit_staff_branches: p("branches", "店舗"),
+        audit_staff_language: p("language", "言語"),
+        audit_staff_password: p("password reset", "パスワード再設定"),
+        audit_staff_activated: p("activated", "有効化"),
+        audit_staff_deactivated: p("deactivated", "無効化"),
+        audit_s_pay_cash: p(
+            "{1} took a cash payment on {2} — {3}",
+            "{1}が{2}で現金の支払いを受けました — {3}",
+        ),
+        audit_s_pay_card: p(
+            "{1} took a card payment on {2} — {3}",
+            "{1}が{2}でカードの支払いを受けました — {3}",
+        ),
+        audit_s_bill_discount: p(
+            "{1} set a bill discount on {2} — {3}",
+            "{1}が{2}に伝票割引を設定しました — {3}",
+        ),
+        audit_s_bill_discount_cleared: p(
+            "{1} cleared the bill discount on {2}",
+            "{1}が{2}の伝票割引を解除しました",
+        ),
+        audit_s_line_discount: p(
+            "{1} set a line discount — {3}",
+            "{1}が明細に割引を設定しました — {3}",
+        ),
+        audit_s_line_discount_cleared: p(
+            "{1} cleared a line discount",
+            "{1}が明細の割引を解除しました",
+        ),
+        audit_s_billing_start: p(
+            "{1} started billing for {2}",
+            "{1}が{2}の会計を開始しました",
+        ),
+        audit_s_billing_unlock: p("{1} unlocked {2}", "{1}が{2}の確定を解除しました"),
+        audit_s_billing_zero_close: p(
+            "{1} closed {2} with nothing to pay",
+            "{1}が{2}を支払いなしで終了しました",
+        ),
+        audit_s_added: p("{1} added {2}", "{1}が{2}を追加しました"),
+        audit_s_updated: p("{1} updated {2}", "{1}が{2}を更新しました"),
+        audit_s_deleted: p("{1} deleted {2}", "{1}が{2}を削除しました"),
+        audit_s_activated: p("{1} activated {2}", "{1}が{2}を有効にしました"),
+        audit_s_deactivated: p("{1} deactivated {2}", "{1}が{2}を無効にしました"),
+        audit_s_switch_refused: p(
+            "{1} was refused a switch to {2}",
+            "{1}の{2}への切り替えは拒否されました",
+        ),
+        audit_s_call_expire: p(
+            "{2} expired at the day change",
+            "{2}が日付の切り替えで期限切れになりました",
+        ),
+        audit_s_custom_item: p(
+            "{1} added the custom item {3} to a slip",
+            "{1}が自由入力の商品{3}を伝票に追加しました",
+        ),
+        audit_s_draft_delete: p("{1} discarded {2}", "{1}が{2}を破棄しました"),
+        audit_s_hold: p("{1} held {2}", "{1}が{2}を一時保存しました"),
+        audit_s_place_takeout: p(
+            "{1} entered takeout {2}",
+            "{1}がテイクアウトの{2}を入力しました",
+        ),
+        audit_s_place_takeout_paid: p(
+            "{1} entered takeout {2}, paid at the counter",
+            "{1}がテイクアウトの{2}を入力し、カウンターで支払いを受けました",
+        ),
+        audit_s_place_dine_in: p(
+            "{1} entered {2} for a table",
+            "{1}がテーブルの{2}を入力しました",
+        ),
+        audit_s_place: p("{1} entered {2}", "{1}が{2}を入力しました"),
+        audit_s_day_rollover: p(
+            "The business day rolled over: {1} bills closed, {2} calls expired, {3} held receipts cleared",
+            "営業日が切り替わりました：終了した伝票 {1}件、期限切れの呼び出し {2}件、削除した一時保存伝票 {3}件",
+        ),
+        audit_s_csv_import_items: p(
+            "{1} imported items from CSV: {2} new, {3} updated",
+            "{1}がCSVから商品を取り込みました：新規 {2}件、更新 {3}件",
+        ),
+        audit_s_csv_import_categories: p(
+            "{1} imported categories from CSV: {2} new, {3} updated",
+            "{1}がCSVからカテゴリーを取り込みました：新規 {2}件、更新 {3}件",
+        ),
+        audit_s_bulk_activate: p(
+            "{1} activated {3} items at once",
+            "{1}が商品{3}件をまとめて有効にしました",
+        ),
+        audit_s_bulk_deactivate: p(
+            "{1} deactivated {3} items at once",
+            "{1}が商品{3}件をまとめて無効にしました",
+        ),
+        audit_s_bulk_price: p(
+            "{1} changed the price of {3} items by {2}",
+            "{1}が商品{3}件の価格を{2}変更しました",
+        ),
+        audit_s_quick_register: p("{1} quick-registered {2}", "{1}が{2}をクイック登録しました"),
+        audit_s_image: p(
+            "{1} uploaded a photo for {2}",
+            "{1}が{2}の写真をアップロードしました",
+        ),
+        audit_s_image_remove: p(
+            "{1} removed the photo of {2}",
+            "{1}が{2}の写真を削除しました",
+        ),
+        audit_s_option_attach: p("{1} attached {3} to {2}", "{1}が{2}に{3}を設定しました"),
+        audit_s_option_detach: p("{1} detached {3} from {2}", "{1}が{2}から{3}を外しました"),
+        audit_s_option_reorder: p(
+            "{1} reordered the options of {2}",
+            "{1}が{2}のオプションの順番を変更しました",
+        ),
+        audit_s_option_required: p(
+            "{1} made {3} required on {2}",
+            "{1}が{2}の{3}を必須にしました",
+        ),
+        audit_s_option_optional: p(
+            "{1} made {3} optional on {2}",
+            "{1}が{2}の{3}を任意にしました",
+        ),
+        audit_s_sold_out: p("{1} marked {2} sold out", "{1}が{2}を品切れにしました"),
+        audit_s_back_on_sale: p("{1} put {2} back on sale", "{1}が{2}の販売を再開しました"),
+        audit_s_stock_adjust: p(
+            "{1} adjusted the stock of {2} — {3}",
+            "{1}が{2}の在庫を調整しました — {3}",
+        ),
+        audit_s_value_create: p(
+            "{1} added the choice {3} to {2}",
+            "{1}が{2}に選択肢{3}を追加しました",
+        ),
+        audit_s_value_delete: p(
+            "{1} deleted a choice from {2}",
+            "{1}が{2}の選択肢を削除しました",
+        ),
+        audit_s_order_advance: p("{1} moved {2} to {3}", "{1}が{2}を「{3}」にしました"),
+        audit_s_order_cancel: p("{1} cancelled {2}", "{1}が{2}をキャンセルしました"),
+        audit_s_order_comp: p(
+            "{1} removed {2} from the bill",
+            "{1}が{2}を会計から除外しました",
+        ),
+        audit_s_order_urgent: p("{1} marked {2} urgent", "{1}が{2}を急ぎにしました"),
+        audit_s_order_normal: p("{1} set {2} back to normal", "{1}が{2}を通常に戻しました"),
+        audit_s_tax_kind: p(
+            "{1} changed a line's tax to {3}",
+            "{1}が明細の税区分を{3}に変更しました",
+        ),
+        audit_s_print_dismiss: p(
+            "{1} dismissed the failed {2}",
+            "{1}が失敗した{2}を片付けました",
+        ),
+        audit_s_printers_save: p(
+            "{1} saved the printer settings",
+            "{1}がプリンター設定を保存しました",
+        ),
+        audit_s_print_reprint: p("{1} reprinted {3}", "{1}が{3}を再印刷しました"),
+        audit_s_print_test: p(
+            "{1} sent a test print to the {3} printer",
+            "{1}が{3}プリンターにテスト印刷を送りました",
+        ),
+        audit_s_refund_return: p("{1} refunded {3} on {2}", "{1}が{2}で{3}を返金しました"),
+        audit_s_refund_void: p("{1} voided {2}", "{1}が{2}を取り消しました"),
+        audit_s_cash_in: p(
+            "{1} put {3} into the drawer",
+            "{1}がドロワーに{3}を入金しました",
+        ),
+        audit_s_cash_out: p(
+            "{1} took {3} out of the drawer",
+            "{1}がドロワーから{3}を出金しました",
+        ),
+        audit_s_register_check: p(
+            "{1} ran the check (X) for {2} — {3}",
+            "{1}が{2}の点検（X）を行いました — {3}",
+        ),
+        audit_s_register_close: p(
+            "{1} closed the day (Z) for {2} — {3}",
+            "{1}が{2}の精算（Z）を行いました — {3}",
+        ),
+        audit_s_drawer_open: p("{1} opened the cash drawer", "{1}がドロワーを開きました"),
+        audit_s_float_set: p(
+            "{1} set the opening float for {2} to {3}",
+            "{1}が{2}の釣銭準備金を{3}に設定しました",
+        ),
+        audit_s_report_print: p(
+            "{1} printed the closing report",
+            "{1}が精算レポートを印刷しました",
+        ),
+        audit_s_shop_profile: p(
+            "{1} updated the shop profile",
+            "{1}が店舗情報を更新しました",
+        ),
+        audit_s_staff_update: p("{1} updated {2} — {3}", "{1}が{2}を更新しました — {3}"),
+        audit_s_password_reset: p(
+            "{1} reset the password of {2}",
+            "{1}が{2}のパスワードを再設定しました",
+        ),
+        audit_s_call_resolve: p("{1} answered {2}", "{1}が{2}に対応しました"),
+        audit_s_staff_create: p("{1} registered {2}", "{1}が{2}を登録しました"),
+        audit_s_login: p("{1} signed in", "{1}がサインインしました"),
+        audit_s_logout: p("{1} signed out", "{1}がサインアウトしました"),
+        audit_s_login_failed: p("Failed sign-in for {3}", "{3} のサインインに失敗しました"),
+        audit_s_password_change: p(
+            "{1} changed their own password",
+            "{1}が自分のパスワードを変更しました",
+        ),
+        audit_s_session_revoke: p(
+            "{1} ended a session of {2}",
+            "{1}が{2}のセッションを終了しました",
+        ),
+        audit_s_table_rename: p(
+            "{1} renamed a table to {3}",
+            "{1}がテーブルの名前を{3}に変更しました",
+        ),
+        audit_s_token_regenerate: p(
+            "{1} issued a new QR code for {2}",
+            "{1}が{2}のQRコードを再発行しました",
+        ),
+        js_no_matching_items: p("No matching items", "一致する項目がありません"),
+        js_filter_options: p("Filter options", "選択肢を絞り込む"),
+        ui_audit_intro: p(
+            "Every recorded staff action, newest first. The dashboard shows the latest few; this page is the full record. Filter by person, kind of action, date or text. The small line under each entry is the technical record that the text filter searches.",
+            "記録されたスタッフ操作を新しい順に表示します。ダッシュボードには最新の数件、このページにはすべての記録があります。担当者・操作の種類・日付・文字で絞り込めます。各行の下の小さな行は技術的な記録で、文字での絞り込みはここを検索します。",
+        ),
+        msg_order_captured_no_cancel: p(
+            "Order #{} has a captured payment; it can no longer be cancelled. Use a refund or a whole-bill void instead.",
+            "注文 #{} は支払いを受領済みのため、キャンセルできません。代わりに返金か伝票全体の取消を使ってください。",
+        ),
+        msg_discount_after_payment: p(
+            "A discount cannot be applied or changed after a payment has been made or started. Unlock the bill first, adjust the discount, then request the bill again.",
+            "支払いが行われた後、または始まった後は、割引を設定・変更できません。先に伝票の確定を解除して割引を調整し、もう一度会計を依頼してください。",
+        ),
+        msg_edit_staff: p("Edit Staff", "スタッフの編集"),
+        msg_custom_individual_permissions: p(
+            "Custom (individual permissions)",
+            "カスタム（個別の権限）",
+        ),
+        msg_staff_accounts_are_not_permitted: p(
+            "Staff accounts are not permitted",
+            "スタッフアカウントの管理は許可されていません",
+        ),
+        msg_active: p("Active", "有効"),
+        msg_inactive: p("Inactive", "無効"),
+        msg_never: p("Never", "なし"),
+        msg_register_staff: p("Register Staff", "スタッフを登録"),
+        msg_staff: p("Staff #{}", "スタッフ #{}"),
+        msg_that_session_no_longer_exists: p(
+            "That session no longer exists.",
+            "そのセッションはすでに存在しません。",
+        ),
+        msg_you_cannot_revoke_your_own: p(
+            "You cannot revoke your own current session. Use Log out instead.",
+            "現在使っている自分のセッションは取り消せません。ログアウトを使ってください。",
+        ),
+        msg_that_session_is_not_a: p(
+            "That session is not a staff session and cannot be revoked here.",
+            "そのセッションはスタッフのセッションではないため、ここでは取り消せません。",
+        ),
+        msg_session_revoked: p("Session revoked.", "セッションを取り消しました。"),
+        msg_orders: p("Orders", "注文"),
+        msg_billing: p("Billing", "会計"),
+        msg_counter_entry: p("Counter entry", "注文入力"),
+        msg_menu_items: p("Menu items", "商品"),
+        msg_categories: p("Categories", "カテゴリー"),
+        msg_register: p("Register", "レジ"),
+        msg_staff_accounts: p("Staff accounts", "スタッフアカウント"),
+        msg_branches: p("Branches", "店舗"),
+        msg_tables: p("Tables", "テーブル"),
+        msg_content_pages: p("Content pages", "ページ"),
+        msg_printing: p("Printing", "印刷"),
+        msg_anyone: p("Anyone", "全員"),
+        msg_all_actions: p("All actions", "すべての操作"),
+        msg_billing_is_not_permitted: p("Billing is not permitted", "会計は許可されていません"),
+        msg_paying_at_register_due_at: p(
+            "Paying at register - {1} due at the register (chosen {2})",
+            "レジで支払い — レジでの請求額 {1}（{2}に選択）",
+        ),
+        msg_paying_at_register_chosen: p(
+            "Paying at register (chosen {})",
+            "レジで支払い（{}に選択）",
+        ),
+        msg_only_captured_payments_can_be: p(
+            "Only captured payments can be refunded.",
+            "返金できるのは受領済みの支払いだけです。",
+        ),
+        msg_fully_refunded: p("Fully refunded.", "全額返金済みです。"),
+        msg_tendered: p("Tendered {}", "お預かり {}"),
+        msg_change: p(" · Change {}", "・お釣り {}"),
+        msg_the_receipt_can_be_reprinted: p(
+            "The receipt can be reprinted once the session is closed.",
+            "レシートはセッションを終了した後に再印刷できます。",
+        ),
+        msg_no_receipt_was_printed_for: p(
+            "No receipt was printed for this session.",
+            "このセッションではレシートが印刷されていません。",
+        ),
+        msg_receipt_reprint_queued_at_the: p(
+            "Receipt reprint queued at the counter printer.",
+            "カウンタープリンターにレシートの再印刷を送りました。",
+        ),
+        msg_cash_payment_recorded_change_to: p(
+            "Cash payment recorded. Change to return: {}",
+            "現金の支払いを記録しました。お返しするお釣り：{}",
+        ),
+        msg_payment_recorded: p("Payment recorded.", "支払いを記録しました。"),
+        msg_refunds_need_the_register_admin: p(
+            "Refunds need the register admin permission (Register closing, cash & refunds).",
+            "返金には、レジ管理の権限（点検・精算、現金、返金）が必要です。",
+        ),
+        msg_discounts_need_the_counter_order: p(
+            "Discounts need the counter order entry permission.",
+            "割引には、注文入力の権限が必要です。",
+        ),
+        msg_discount_saved: p("Discount saved.", "割引を保存しました。"),
+        msg_choose_the_payment_the_money: p(
+            "Choose the payment the money goes back through.",
+            "返金する支払いを選んでください。",
+        ),
+        msg_branches_are_not_permitted: p(
+            "Branches are not permitted",
+            "店舗の管理は許可されていません",
+        ),
+        msg_edit_branch: p("Edit Branch", "店舗の編集"),
+        msg_new_branch: p("New Branch", "新しい店舗"),
+        msg_menu_management_is_not_permitted: p(
+            "Menu management is not permitted",
+            "メニューの管理は許可されていません",
+        ),
+        msg_edit_category: p("Edit Category", "カテゴリーの編集"),
+        msg_new_category: p("New Category", "新しいカテゴリー"),
+        msg_edit_notice: p("Edit Notice", "お知らせの編集"),
+        msg_edit_page: p("Edit Page", "ページの編集"),
+        msg_published: p("Published", "公開"),
+        msg_hidden: p("Hidden", "非公開"),
+        msg_draft: p("Draft", "下書き"),
+        msg_enter_the_business_day_changeover: p(
+            "Enter the business-day changeover time as HH:MM.",
+            "営業日の切り替え時刻は HH:MM の形で入力してください。",
+        ),
+        msg_shop_content_is_not_permitted: p(
+            "Shop content is not permitted",
+            "店舗コンテンツの管理は許可されていません",
+        ),
+        msg_new_notice: p("New Notice", "新しいお知らせ"),
+        msg_new_page: p("New Page", "新しいページ"),
+        msg_counter_entry_is_not_permitted: p(
+            "Counter entry is not permitted",
+            "注文入力は許可されていません",
+        ),
+        msg_that_item_is_not_available: p(
+            "That item is not available (sold out or inactive).",
+            "その商品は販売できません（品切れまたは無効）。",
+        ),
+        msg_choose_one_option_in_every: p(
+            "Choose one option in every option group.",
+            "すべてのオプショングループで1つずつ選んでください。",
+        ),
+        msg_choose_at_least_options_in: p(
+            "Choose at least {1} options in “{2}”.",
+            "「{2}」は{1}個以上選んでください。",
+        ),
+        msg_choose_no_more_than_options: p(
+            "Choose no more than {1} options in “{2}”.",
+            "「{2}」は{1}個以内で選んでください。",
+        ),
+        msg_quantity_must_be_between_1: p(
+            "Quantity must be between 1 and 20.",
+            "数量は1〜20で入力してください。",
+        ),
+        msg_the_order_is_empty_add: p(
+            "The order is empty — add at least one item first.",
+            "注文が空です。先に商品を1つ以上追加してください。",
+        ),
+        msg_that_table_is_not_in: p(
+            "That table is not in use — choose another table.",
+            "そのテーブルは使用中ではありません。別のテーブルを選んでください。",
+        ),
+        msg_that_table_no_longer_exists: p(
+            "That table no longer exists — choose another table.",
+            "そのテーブルはすでに存在しません。別のテーブルを選んでください。",
+        ),
+        msg_table: p("Table {}", "テーブル {}"),
+        msg_takeout_order_placed_pickup_number: p(
+            "Takeout order #{1} placed — pickup number {2}. It is on the orders board.",
+            "テイクアウト注文 #{1} を確定しました。受取番号は {2} です。注文ボードに表示されています。",
+        ),
+        msg_order_placed_it_is_on: p(
+            "Order #{} placed. It is on the orders board.",
+            "注文 #{} を確定しました。注文ボードに表示されています。",
+        ),
+        msg_open: p("Open", "受付中"),
+        msg_bill_requested_frozen: p("Bill requested (frozen)", "会計待ち（確定中）"),
+        msg_discount: p("Discount −{}", "割引 −{}"),
+        msg_reduced_rate_8_applies: p("Reduced rate (8%) applies", "軽減税率（8%）対象"),
+        msg_standard_rate_10: p("Standard rate (10%)", "標準税率（10%）"),
+        msg_already_on_this_slip: p("Already on this slip: ×{}", "この伝票にすでにあります：×{}"),
+        msg_enter_the_customer_s_name: p(
+            "Enter the customer's name (up to 50 characters).",
+            "お客様のお名前を入力してください（50文字まで）。",
+        ),
+        msg_enter_a_valid_phone_number: p(
+            "Enter a valid phone number (10–11 digits, starting with 0).",
+            "正しい電話番号を入力してください（0から始まる10〜11桁）。",
+        ),
+        msg_a_percent_discount_must_be: p(
+            "A percent discount must be between 1 and 100.",
+            "割合の割引は1〜100で入力してください。",
+        ),
+        msg_enter_a_discount_value_over: p(
+            "Enter a discount value over 0, or leave the discount blank.",
+            "0より大きい割引額を入力するか、割引を空欄にしてください。",
+        ),
+        msg_that_line_is_no_longer: p(
+            "That line is no longer in the cart.",
+            "その明細はすでにカートにありません。",
+        ),
+        msg_enter_a_yen_discount_over: p(
+            "Enter a yen discount over 0.",
+            "0より大きい円引きの額を入力してください。",
+        ),
+        msg_enter_a_percent_discount_between: p(
+            "Enter a percent discount between 1 and 100.",
+            "1〜100の割引率を入力してください。",
+        ),
+        msg_unknown_discount_kind: p("Unknown discount kind.", "不明な割引の種類です。"),
+        msg_unknown_tax_kind: p("Unknown tax kind.", "不明な税区分です。"),
+        msg_enter_a_name_for_the: p(
+            "Enter a name for the custom item (up to 50 characters).",
+            "自由入力の商品名を入力してください（50文字まで）。",
+        ),
+        msg_enter_a_price_between_1: p(
+            "Enter a price between ¥1 and ¥999,999.",
+            "価格は¥1〜¥999,999で入力してください。",
+        ),
+        msg_choose_the_tax_class: p("Choose the tax class.", "税区分を選んでください。"),
+        msg_kitchen: p("Kitchen", "キッチン"),
+        msg_counter: p("Counter", "カウンター"),
+        msg_none: p("None", "なし"),
+        msg_popular: p("Popular", "人気"),
+        msg_recommended: p("Recommended", "おすすめ"),
+        msg_new_item: p("New Item", "新しい商品"),
+        msg_not_tracked: p("Not tracked", "管理しない"),
+        msg_edit_item: p("Edit Item", "商品の編集"),
+        msg_choose_a_stock_action: p("Choose a stock action.", "在庫の操作を選んでください。"),
+        msg_quantity_must_be_a_whole: p(
+            "Quantity must be a whole number.",
+            "数量は整数で入力してください。",
+        ),
+        msg_kitchen_display: p("Kitchen display", "キッチン画面"),
+        msg_applied_item_s_changed: p(
+            "Applied: {} item(s) changed.",
+            "反映しました：{}件の商品を変更しました。",
+        ),
+        msg_activate_items: p("Activate items", "商品を有効にする"),
+        msg_deactivate_items: p("Deactivate items", "商品を無効にする"),
+        msg_adjust_prices_by: p("Adjust prices by {}%", "価格を{}%調整"),
+        msg_adjust_prices_by_yen: p("Adjust prices by {} yen", "価格を{}円調整"),
+        msg_applied_item_s_changed_2: p(
+            "Applied: {} item(s) changed.",
+            "反映しました：{}件の商品を変更しました。",
+        ),
+        msg_choose_a_csv_file: p("Choose a CSV file.", "CSV ファイルを選んでください。"),
+        msg_the_file_is_too_large: p(
+            "The file is too large (2 MB maximum).",
+            "ファイルが大きすぎます（最大 2 MB）。",
+        ),
+        msg_multi: p("Multi", "複数選択"),
+        msg_single: p("Single", "1つだけ選択"),
+        msg_edit_option_group: p("Edit Option Group", "オプショングループの編集"),
+        msg_new_option_group: p("New Option Group", "新しいオプショングループ"),
+        msg_start_cooking: p("Start cooking", "調理を開始"),
+        msg_mark_served: p("Mark served", "提供済みにする"),
+        msg_mark_ready: p("Mark ready", "受取可にする"),
+        msg_mark_picked_up: p("Mark picked up", "受取済みにする"),
+        msg_advance: p("Advance", "進める"),
+        msg_the_orders_board_is_not: p(
+            "The orders board is not permitted",
+            "注文ボードは許可されていません",
+        ),
+        msg_all_tables: p("All tables", "すべてのテーブル"),
+        msg_table_2: p("Table {}", "テーブル {}"),
+        msg_order_cannot_move_from_to: p(
+            "Order #{1} cannot move from {2} to {3}.",
+            "注文 #{1} は「{2}」から「{3}」に進められません。",
+        ),
+        msg_choose_how_the_customer_paid: p(
+            "Choose how the customer paid (cash or card) before marking the order picked up.",
+            "受取済みにする前に、お客様の支払方法（現金またはカード）を選んでください。",
+        ),
+        msg_enter_the_tendered_amount_for: p(
+            "Enter the tendered amount for a cash pickup payment.",
+            "受け取り時の現金払いのお預かり金額を入力してください。",
+        ),
+        msg_tendered_is_short_of_the: p(
+            "Tendered {1} is short of the {2} due.",
+            "お預かり {1} では請求額 {2} に足りません。",
+        ),
+        msg_order_has_already_moved_from: p(
+            "Order #{1} has already moved from {2}; reload the board.",
+            "注文 #{1} はすでに「{2}」から進んでいます。ボードを再読み込みしてください。",
+        ),
+        msg_a_cancellation_needs_a_reason: p(
+            "A cancellation needs a reason.",
+            "キャンセルには理由が必要です。",
+        ),
+        msg_order_in_status_cannot_be: p(
+            "Order #{1} in status {2} cannot be cancelled.",
+            "注文 #{1} は「{2}」の状態のためキャンセルできません。",
+        ),
+        msg_order_is_on_a_frozen: p(
+            "Order #{} is on a frozen bill; unlock the bill before cancelling it.",
+            "注文 #{} は確定中の伝票にあります。キャンセルする前に伝票の確定を解除してください。",
+        ),
+        msg_order_is_on_a_closed: p(
+            "Order #{} is on a closed bill and can no longer be cancelled.",
+            "注文 #{} は終了した伝票にあるため、キャンセルできません。",
+        ),
+        msg_that_staff_call_is_not: p(
+            "That staff call is not on this board.",
+            "その呼び出しはこのボードにありません。",
+        ),
+        msg_unknown_priority: p("Unknown priority {}.", "不明な優先度です：{}。"),
+        msg_order_no_longer_exists: p(
+            "Order #{} no longer exists.",
+            "注文 #{} はすでに存在しません。",
+        ),
+        msg_printer_setup_is_not_permitted: p(
+            "Printer setup is not permitted",
+            "プリンター設定は許可されていません",
+        ),
+        msg_setup_page: p("Setup page", "設定ページ"),
+        msg_config_file: p("Config file", "設定ファイル"),
+        msg_tcp_the_app_pushes_jobs: p(
+            "TCP (the app pushes jobs to the printer)",
+            "TCP（アプリからプリンターへ送信）",
+        ),
+        msg_cloudprnt_the_printer_polls_the: p(
+            "CloudPRNT (the printer polls the app)",
+            "CloudPRNT（プリンターがアプリに問い合わせ）",
+        ),
+        msg_esc_pos_epson_tm_series: p("ESC/POS (Epson TM series)", "ESC/POS（Epson TM シリーズ）"),
+        msg_starprnt_star_mc_print_series: p(
+            "StarPRNT (Star mC-Print series)",
+            "StarPRNT（Star mC-Print シリーズ）",
+        ),
+        msg_this_station_has_its_own: p(
+            "This station has its own CloudPRNT login",
+            "この送り先には専用の CloudPRNT ログインがあります",
+        ),
+        msg_station_login_half_set_the: p(
+            "Station login half set — the shared login stays in force",
+            "送り先のログインが一部だけ設定されています。共通のログインを使い続けます",
+        ),
+        msg_uses_the_shared_cloudprnt_login: p(
+            "Uses the shared CloudPRNT login below",
+            "下の共通の CloudPRNT ログインを使います",
+        ),
+        msg_set_for_this_station_hidden: p(
+            "Set for this station (hidden — type a new one to replace it)",
+            "この送り先に設定済み（非表示。置き換えるには新しい値を入力）",
+        ),
+        msg_not_set_for_this_station: p("Not set for this station", "この送り先には未設定"),
+        msg_set_on_this_page_hidden: p(
+            "Set on this page (hidden — type a new one to replace it)",
+            "このページで設定済み（非表示。置き換えるには新しい値を入力）",
+        ),
+        msg_set_in_the_server_environment: p(
+            "Set in the server environment (hidden)",
+            "サーバーの環境で設定済み（非表示）",
+        ),
+        msg_not_set_cloudprnt_stays_closed: p(
+            "Not set — CloudPRNT stays closed until one is",
+            "未設定。設定するまで CloudPRNT は使えません",
+        ),
+        msg_kitchen_printer: p("Kitchen printer", "キッチンプリンター"),
+        msg_counter_printer: p("Counter printer", "カウンタープリンター"),
+        msg_register_administration_is_not_permitted: p(
+            "Register administration is not permitted",
+            "レジ管理は許可されていません",
+        ),
+        msg_enter_the_amount_as_a: p(
+            "Enter the amount as a whole number of yen.",
+            "金額は円の整数で入力してください。",
+        ),
+        msg_the_input_was_refused: p("The input was refused.", "入力を受け付けられませんでした。"),
+        msg_not_set: p("Not set", "未設定"),
+        msg_float: p("Float", "釣銭準備金"),
+        msg_cash_in: p("Cash in", "入金"),
+        msg_cash_out: p("Cash out", "出金"),
+        msg_float_saved: p("Float saved.", "釣銭準備金を保存しました。"),
+        msg_cash_in_recorded: p("Cash in recorded.", "入金を記録しました。"),
+        msg_cash_out_recorded: p("Cash out recorded.", "出金を記録しました。"),
+        msg_drawer_kick_queued: p("Drawer kick queued.", "ドロワーを開く指示を送りました。"),
+        msg_denomination_counts_must_be_whole: p(
+            "Denomination counts must be whole numbers.",
+            "金種の枚数は整数で入力してください。",
+        ),
+        msg_denomination_counts_cannot_be_negative: p(
+            "Denomination counts cannot be negative.",
+            "金種の枚数にマイナスは入力できません。",
+        ),
+        msg_enter_the_counted_amount_by: p(
+            "Enter the counted amount — by denomination, or as a single total.",
+            "数えた金額を、金種ごとまたは合計で入力してください。",
+        ),
+        msg_the_business_date_is_invalid: p(
+            "The business date is invalid.",
+            "営業日が正しくありません。",
+        ),
+        msg_close_z: p("Close (Z)", "精算（Z）"),
+        msg_check_x: p("Check (X)", "点検（X）"),
+        msg_check_recorded_expected_counted_difference: p(
+            "Check recorded: expected {1}, counted {2}, difference {3}.",
+            "点検を記録しました：想定 {1}、実際 {2}、差額 {3}。",
+        ),
+        msg_day_closed_expected_counted_difference: p(
+            "Day closed: expected {1}, counted {2}, difference {3}.",
+            "本日を精算しました：想定 {1}、実際 {2}、差額 {3}。",
+        ),
+        msg_that_closing_record_is_not: p(
+            "That closing record is not on this page.",
+            "その精算記録はこのページにありません。",
+        ),
+        msg_report_print_queued: p("Report print queued.", "レポートの印刷を送りました。"),
+        msg_sales_reports_are_not_permitted: p(
+            "Sales reports are not permitted",
+            "売上レポートは許可されていません",
+        ),
+        msg_cash: p("Cash", "現金"),
+        msg_card_external: p("Card (external)", "カード（外部端末）"),
+        msg_online_payment: p("Online payment", "オンライン決済"),
+        msg_service: p("Service", "サービス"),
+        msg_table_management_is_not_permitted: p(
+            "Table management is not permitted",
+            "テーブルの管理は許可されていません",
+        ),
+        msg_this_session_is_closed_its: p(
+            "This session is closed; its bill can no longer be discounted.",
+            "このセッションは終了しているため、割引できません。",
+        ),
+        msg_enter_a_yen_amount_over: p(
+            "Enter a yen amount over 0, or a percent between 1 and 100.",
+            "0より大きい円引きの額か、1〜100の割引率を入力してください。",
+        ),
+        msg_this_bill_changed_while_you: p(
+            "This bill changed while you were editing it. Reload and try again.",
+            "編集中にこの伝票が変更されました。再読み込みしてからやり直してください。",
+        ),
+        msg_session_is_not_in_bill: p(
+            "Session is not in bill_requested state.",
+            "このセッションは会計待ちではありません。",
+        ),
+        msg_session_is_already_closed: p(
+            "Session is already closed.",
+            "このセッションはすでに終了しています。",
+        ),
+        msg_session_is_not_awaiting_payment: p(
+            "Session is not awaiting payment.",
+            "このセッションは支払い待ちではありません。",
+        ),
+        msg_unknown_counter_method: p("Unknown counter method.", "不明な支払方法です。"),
+        msg_cash_needs_the_tendered_amount: p(
+            "Cash needs the tendered amount.",
+            "現金ではお預かり金額が必要です。",
+        ),
+        msg_branch_name: p("Branch name", "店舗名"),
+        msg_english_name: p("English name", "英語名"),
+        msg_address: p("Address", "住所"),
+        msg_phone: p("Phone", "電話番号"),
+        msg_display_order_must_be_a: p(
+            "Display order must be a whole number.",
+            "表示順は整数で入力してください。",
+        ),
+        msg_the_last_active_branch_cannot: p(
+            "The last active branch cannot be deactivated.",
+            "最後の1つの有効な店舗は無効にできません。",
+        ),
+        msg_available_from: p("Available from", "販売開始日"),
+        msg_available_to: p("Available to", "販売終了日"),
+        msg_available_to_must_not_be: p(
+            "Available to must not be before available from.",
+            "販売終了日は販売開始日より前にできません。",
+        ),
+        msg_start_time: p("Start time", "開始時刻"),
+        msg_end_time: p("End time", "終了時刻"),
+        msg_start_and_end_times_must: p(
+            "Start and end times must differ; leave both blank for all day.",
+            "開始時刻と終了時刻は別の時刻にしてください。終日販売する場合は両方を空欄にしてください。",
+        ),
+        msg_choose_a_colour_from_the: p(
+            "Choose a colour from the palette.",
+            "パレットから色を選んでください。",
+        ),
+        msg_name: p("Name", "名前"),
+        msg_short_name: p("Short name", "短縮名"),
+        msg_category_code: p("Category code", "カテゴリーコード"),
+        msg_choose_an_existing_parent_category: p(
+            "Choose an existing parent category.",
+            "既存の親カテゴリーを選んでください。",
+        ),
+        msg_a_category_cannot_be_its: p(
+            "A category cannot be its own parent.",
+            "カテゴリーを自分自身の親にはできません。",
+        ),
+        msg_subcategories_nest_one_level_only: p(
+            "Subcategories nest one level only: choose a top-level category.",
+            "サブカテゴリーは1段階までです。最上位のカテゴリーを選んでください。",
+        ),
+        msg_this_category_has_subcategories_and: p(
+            "This category has subcategories and cannot become one.",
+            "このカテゴリーにはサブカテゴリーがあるため、サブカテゴリーにはできません。",
+        ),
+        msg_the_uncategorised_category_cannot_be: p(
+            "The uncategorised category cannot be edited.",
+            "未分類のカテゴリーは編集できません。",
+        ),
+        msg_choose_an_existing_category: p(
+            "Choose an existing category.",
+            "既存のカテゴリーを選んでください。",
+        ),
+        msg_description: p("Description", "説明"),
+        msg_english_description: p("English description", "英語の説明"),
+        msg_price_must_be_a_whole: p(
+            "Price must be a whole number of yen (0 or more).",
+            "価格は円の整数（0以上）で入力してください。",
+        ),
+        msg_choose_a_tax_class: p("Choose a tax class.", "税区分を選んでください。"),
+        msg_choose_a_printer_target: p(
+            "Choose a printer target.",
+            "プリンターの送り先を選んでください。",
+        ),
+        msg_choose_a_highlight: p("Choose a highlight.", "おすすめ表示を選んでください。"),
+        msg_low_stock_threshold: p("Low-stock threshold", "在庫少の基準"),
+        msg_initial_stock: p("Initial stock", "初期在庫"),
+        msg_product_code: p("Product code", "商品コード"),
+        msg_barcode: p("Barcode", "バーコード"),
+        msg_cost_price: p("Cost price", "原価"),
+        msg_row: p("Row {}", "{}行目"),
+        msg_enter_at_least_one_item: p(
+            "Enter at least one item to register.",
+            "登録する商品を1つ以上入力してください。",
+        ),
+        msg_shop_name: p("Shop name", "店名"),
+        msg_opening_hours: p("Opening hours", "営業時間"),
+        msg_enter_the_registration_number_as: p(
+            "Enter the registration number as T followed by 13 digits, or leave it blank.",
+            "登録番号は T と13桁の数字で入力するか、空欄にしてください。",
+        ),
+        msg_title: p("Title", "タイトル"),
+        msg_body: p("Body", "本文"),
+        msg_english_title: p("English title", "英語のタイトル"),
+        msg_english_body: p("English body", "英語の本文"),
+        msg_slug: p("Slug", "スラッグ"),
+        msg_slug_must_be_lowercase_letters: p(
+            "Slug must be lowercase letters, digits and hyphens, 3 to 60 characters.",
+            "スラッグは小文字の英字・数字・ハイフンで3〜60文字にしてください。",
+        ),
+        msg_another_page_already_uses_this: p(
+            "Another page already uses this slug.",
+            "このスラッグはほかのページで使われています。",
+        ),
+        msg_choose_an_operation: p("Choose an operation.", "操作を選んでください。"),
+        msg_choose_an_adjustment_mode: p(
+            "Choose an adjustment mode.",
+            "調整の方法を選んでください。",
+        ),
+        msg_amount_must_be_a_whole: p(
+            "Amount must be a whole number.",
+            "金額は整数で入力してください。",
+        ),
+        msg_amount_must_not_be_zero: p("Amount must not be zero.", "金額に0は使えません。"),
+        msg_percent_must_be_between_99: p(
+            "Percent must be between -99 and 1000.",
+            "割合は-99〜1000で入力してください。",
+        ),
+        msg_amount_must_be_between_1: p(
+            "Amount must be between -1,000,000 and 1,000,000 yen.",
+            "金額は-1,000,000〜1,000,000円で入力してください。",
+        ),
+        msg_header_must_be_exactly: p(
+            "Header must be exactly: {}",
+            "見出し行は次のとおりにしてください：{}",
+        ),
+        msg_the_file_is_empty: p("The file is empty.", "ファイルが空です。"),
+        msg_unreadable_row: p("Unreadable row: {}", "読み取れない行です：{}"),
+        msg_too_many_rows_at_most: p(
+            "Too many rows: at most {} data rows per file.",
+            "行が多すぎます。1ファイルのデータ行は最大{}行です。",
+        ),
+        msg_item_id_appears_twice_in: p(
+            "Item id {} appears twice in the file.",
+            "商品 ID {} がファイル内に2回あります。",
+        ),
+        msg_item_id_does_not_exist: p(
+            "Item id {} does not exist in this branch.",
+            "商品 ID {} はこの店舗にありません。",
+        ),
+        msg_category_id_appears_twice_in: p(
+            "Category id {} appears twice in the file.",
+            "カテゴリー ID {} がファイル内に2回あります。",
+        ),
+        msg_subcategories_nest_one_level_only_2: p(
+            "Subcategories nest one level only: the parent must be top-level.",
+            "サブカテゴリーは1段階までです。親は最上位のカテゴリーにしてください。",
+        ),
+        msg_name_is_required: p("Name is required.", "名前は必須です。"),
+        msg_name_must_be_100_characters: p(
+            "Name must be 100 characters or fewer.",
+            "名前は100文字以内にしてください。",
+        ),
+        msg_choose_a_selection_type: p("Choose a selection type.", "選択方式を選んでください。"),
+        msg_minimum_picks: p("Minimum picks", "最少選択数"),
+        msg_maximum_picks: p("Maximum picks", "最大選択数"),
+        msg_minimum_picks_cannot_be_negative: p(
+            "Minimum picks cannot be negative.",
+            "最少選択数にマイナスは使えません。",
+        ),
+        msg_maximum_picks_must_be_at: p(
+            "Maximum picks must be at least 1.",
+            "最大選択数は1以上にしてください。",
+        ),
+        msg_minimum_picks_cannot_exceed_maximum: p(
+            "Minimum picks cannot exceed maximum picks.",
+            "最少選択数は最大選択数以下にしてください。",
+        ),
+        msg_this_group_is_attached_to: p(
+            "This group is attached to {} item(s). Detach it from every item before deleting it.",
+            "このグループは{}件の商品に設定されています。削除する前に、すべての商品から外してください。",
+        ),
+        msg_price_change_must_be_a: p(
+            "Price change must be a whole number of yen.",
+            "価格の変化は円の整数で入力してください。",
+        ),
+        msg_this_value_is_in_a: p(
+            "This value is in a customer's cart right now and cannot be deleted.",
+            "この選択肢は今お客様のカートに入っているため、削除できません。",
+        ),
+        msg_choose_a_group_to_attach: p(
+            "Choose a group to attach.",
+            "設定するグループを選んでください。",
+        ),
+        msg_that_group_is_already_attached: p(
+            "That group is already attached to this item.",
+            "そのグループはすでにこの商品に設定されています。",
+        ),
+        msg_channel_must_be_tcp_or: p(
+            "Channel must be TCP or CloudPRNT.",
+            "接続方式は TCP または CloudPRNT にしてください。",
+        ),
+        msg_host_is_required_for_tcp: p(
+            "Host is required for TCP printing.",
+            "TCP で印刷するにはホストが必要です。",
+        ),
+        msg_port_must_be_a_number: p(
+            "Port must be a number between 1 and 65535.",
+            "ポートは1〜65535の数字にしてください。",
+        ),
+        msg_mac_address_is_not_valid: p(
+            "MAC address is not valid — use 12 hex digits, e.g. 00:11:62:0D:82:98.",
+            "MAC アドレスが正しくありません。16進数12桁で入力してください（例：00:11:62:0D:82:98）。",
+        ),
+        msg_mac_address_is_required_for: p(
+            "MAC address is required for CloudPRNT — it is how the printer is recognised.",
+            "CloudPRNT には MAC アドレスが必要です。プリンターを見分けるために使います。",
+        ),
+        msg_format_must_be_esc_pos: p(
+            "Format must be ESC/POS or StarPRNT.",
+            "印字形式は ESC/POS または StarPRNT にしてください。",
+        ),
+        msg_kitchen_and_counter_printers_must: p(
+            "Kitchen and counter printers must not share a MAC address — CloudPRNT routes by MAC.",
+            "キッチンとカウンターのプリンターに同じ MAC アドレスは使えません。CloudPRNT は MAC で送り先を決めます。",
+        ),
+        msg_paid_online_refunds_for_online: p(
+            "Paid online — refunds for online payments are handled in the payment provider's dashboard, not in this app.",
+            "オンラインで支払い済みです。オンライン決済の返金は決済事業者の管理画面で行い、このアプリでは行いません。",
+        ),
+        msg_a_refund_needs_a_reason: p("A refund needs a reason.", "返金には理由が必要です。"),
+        msg_choose_at_least_one_line: p(
+            "Choose at least one line and quantity to return.",
+            "返品する明細と数量を1つ以上選んでください。",
+        ),
+        msg_that_business_day_is_already: p(
+            "That business day is already closed; refunds for it are no longer accepted.",
+            "その営業日はすでに精算済みのため、返金を受け付けられません。",
+        ),
+        msg_only_a_captured_cash_or: p(
+            "Only a captured cash or card payment can be refunded.",
+            "返金できるのは、受領済みの現金またはカードの支払いだけです。",
+        ),
+        msg_the_payment_has_no_bill: p(
+            "The payment has no bill to refund against.",
+            "この支払いには返金の対象となる伝票がありません。",
+        ),
+        msg_one_of_the_returned_lines: p(
+            "One of the returned lines no longer exists.",
+            "返品する明細の1つがすでに存在しません。",
+        ),
+        msg_one_of_the_returned_lines_2: p(
+            "One of the returned lines is not on this bill.",
+            "返品する明細の1つがこの伝票にありません。",
+        ),
+        msg_a_return_quantity_exceeds_what: p(
+            "A return quantity exceeds what is left of its line.",
+            "返品数が、その明細の残りの数を超えています。",
+        ),
+        msg_the_return_totals_zero_yen: p(
+            "The return totals zero yen; nothing to refund.",
+            "返品の合計が0円のため、返金するものがありません。",
+        ),
+        msg_the_return_of_yen_exceeds: p(
+            "The return of {1} yen exceeds this payment's refundable remainder of {2} yen; split it across payments.",
+            "返品の{1}円は、この支払いの返金可能な残額{2}円を超えています。複数の支払いに分けてください。",
+        ),
+        msg_a_void_needs_a_reason: p("A void needs a reason.", "取消には理由が必要です。"),
+        msg_this_bill_has_already_been: p(
+            "This bill has already been voided.",
+            "この伝票はすでに取消済みです。",
+        ),
+        msg_that_business_day_is_already_2: p(
+            "That business day is already closed.",
+            "その営業日はすでに精算済みです。",
+        ),
+        msg_a_reason_is_required_for: p(
+            "A reason is required for cash in/out.",
+            "入出金には理由が必要です。",
+        ),
+        msg_the_float_cannot_be_negative: p(
+            "The float cannot be negative.",
+            "釣銭準備金にマイナスは使えません。",
+        ),
+        msg_the_amount_must_be_more: p(
+            "The amount must be more than zero.",
+            "金額は0より大きくしてください。",
+        ),
+        msg_only_the_current_business_day: p(
+            "Only the current business day can be checked or closed.",
+            "点検と精算は当日の営業日にだけ行えます。",
+        ),
+        msg_business_day_is_already_closed: p(
+            "Business day {} is already closed — a day can be closed only once.",
+            "営業日 {} はすでに精算済みです。精算は1日1回だけです。",
+        ),
+        msg_carried_forward_from_the_closing: p(
+            "Carried forward from the {} closing",
+            "{} の精算から引き継ぎ",
+        ),
+        msg_choose_a_valid_role: p("Choose a valid role.", "正しい役割を選んでください。"),
+        msg_display_name_is_required: p("Display name is required.", "表示名は必須です。"),
+        msg_display_name_must_be_100: p(
+            "Display name must be 100 characters or fewer.",
+            "表示名は100文字以内にしてください。",
+        ),
+        msg_email_is_required: p("Email is required.", "メールアドレスは必須です。"),
+        msg_enter_a_valid_email_address: p(
+            "Enter a valid email address.",
+            "正しいメールアドレスを入力してください。",
+        ),
+        msg_another_staff_account_already_uses: p(
+            "Another staff account already uses this email.",
+            "このメールアドレスはほかのスタッフアカウントで使われています。",
+        ),
+        msg_choose_the_account_s_home: p(
+            "Choose the account's home branch.",
+            "アカウントの所属店舗を選んでください。",
+        ),
+        msg_password_must_be_at_least: p(
+            "Password must be at least 12 characters.",
+            "パスワードは12文字以上にしてください。",
+        ),
+        msg_you_cannot_deactivate_your_own: p(
+            "You cannot deactivate your own account. Ask another staff member to do it.",
+            "自分のアカウントは無効にできません。ほかのスタッフに依頼してください。",
+        ),
+        msg_the_last_active_staff_account: p(
+            "The last active staff account cannot be deactivated.",
+            "最後の1つの有効なスタッフアカウントは無効にできません。",
+        ),
+        msg_the_current_password_is_not: p(
+            "The current password is not correct.",
+            "現在のパスワードが正しくありません。",
+        ),
+        msg_the_new_password_and_its: p(
+            "The new password and its confirmation do not match.",
+            "新しいパスワードと確認用のパスワードが一致しません。",
+        ),
+        msg_the_new_password_must_differ: p(
+            "The new password must differ from the current one.",
+            "新しいパスワードは現在のものと別にしてください。",
+        ),
+        msg_a_stock_adjustment_needs_a: p(
+            "A stock adjustment needs a reason.",
+            "在庫の調整には理由が必要です。",
+        ),
+        msg_quantity_must_be_0_or: p("Quantity must be 0 or more.", "数量は0以上にしてください。"),
+        msg_quantity_must_be_at_least: p(
+            "Quantity must be at least 1.",
+            "数量は1以上にしてください。",
+        ),
+        msg_this_item_is_not_tracked: p(
+            "This item is not tracked yet — set its stock level first.",
+            "この商品はまだ在庫を管理していません。先に在庫数を設定してください。",
+        ),
+        msg_only_in_stock_cannot_remove: p(
+            "Only {1} in stock — cannot remove {2}.",
+            "在庫は{1}しかないため、{2}を差し引けません。",
+        ),
+        msg_this_item_is_not_tracked_2: p(
+            "This item is not tracked — there is no stock to remove.",
+            "この商品は在庫を管理していないため、差し引く在庫がありません。",
+        ),
+        msg_label_is_required: p("Label is required.", "名前は必須です。"),
+        msg_label_must_be_50_characters: p(
+            "Label must be 50 characters or fewer.",
+            "名前は50文字以内にしてください。",
+        ),
+        msg_seats_must_be_a_whole: p(
+            "Seats must be a whole number from 1 to 99, or blank.",
+            "席数は1〜99の整数で入力するか、空欄にしてください。",
+        ),
+        msg_a_table_with_this_label: p(
+            "A table with this label already exists.",
+            "同じ名前のテーブルがすでにあります。",
+        ),
+        ui_cash_intro: p(
+            "Business day {}. Set the opening float, record cash in and out with a reason, and watch the expected drawer amount build up live. Movements are append-only: correct a mistake with an opposite movement and a reason saying so.",
+            "営業日 {}。釣銭準備金を設定し、現金の入出金を理由とともに記録すると、ドロワーの想定金額がその場で積み上がります。記録は追記のみです。間違いは、逆の入出金とその理由で訂正してください。",
+        ),
+        ui_invoice_number_help: p(
+            "The qualified-invoice registration number: T followed by 13 digits. Printed on receipts when set; leave blank if the shop is not a registered issuer.",
+            "適格請求書の登録番号です（T と13桁の数字）。設定するとレシートに印刷します。登録事業者でない場合は空欄にしてください。",
+        ),
+        ui_changeover_help: p(
+            "The time of day the business date rolls over: sales and register movements before this time count to the previous business day. 00:00 means the plain calendar date.",
+            "営業日が切り替わる時刻です。この時刻より前の売上やレジの入出金は前の営業日に計上します。00:00 は暦どおりの日付です。",
+        ),
+        err_server_heading: p("Something went wrong", "問題が発生しました"),
+        err_server_message: p(
+            "The action could not be completed. Please try again; if it keeps happening, note the time and what you were doing.",
+            "操作を完了できませんでした。もう一度お試しください。繰り返し起きる場合は、時刻と行っていた操作を控えてください。",
+        ),
+        err_not_found_heading: p("Page not found", "ページが見つかりません"),
+        err_not_found_message: p(
+            "That page or record does not exist — it may have been removed, or the address is mistyped.",
+            "そのページまたはデータは存在しません。削除されたか、アドレスが間違っている可能性があります。",
+        ),
+        ui_audit_log: p("Audit Log", "監査ログ"),
+        ui_person: p("Person", "担当者"),
+        ui_kind_of_action: p("Kind of action", "操作の種類"),
+        ui_date: p("Date", "日付"),
+        ui_text: p("Text", "テキスト"),
+        ui_action_or_target_kind: p("Action or target kind", "操作名または対象の種類"),
+        ui_filter: p("Filter", "絞り込む"),
+        ui_tel: p("TEL {}", "TEL {}"),
+        ui_billing: p("Billing", "会計"),
+        ui_one_row_per_live_table: p(
+            "One row per live table session with something to settle. Open a session to freeze its bill, record a counter payment, or unlock it back to ordering.",
+            "精算が必要なテーブルセッションを1行ずつ表示します。セッションを開くと伝票を確定し、カウンターでの支払いを記録するか、注文受付に戻すことができます。",
+        ),
+        ui_billing_2: p("Billing #{}", "会計 #{}"),
+        ui_back_to_billing_list: p("← Back to billing list", "← 会計一覧に戻る"),
+        ui_billing_table_session: p(
+            "Billing — Table {1} (session #{2})",
+            "会計 — テーブル {1}（セッション #{2}）",
+        ),
+        ui_branches: p("Branches", "店舗"),
+        ui_new_branch: p("New Branch", "新しい店舗"),
+        ui_a_branch_is_one_physical: p(
+            "A branch is one physical location: its own tables, menu, register and reports. Staff work in one branch at a time and can switch from the sidebar when the shop has more than one active branch.",
+            "店舗は1つの実店舗を表し、テーブル・メニュー・レジ・レポートをそれぞれ持ちます。スタッフは一度に1店舗で作業し、有効な店舗が複数あるときはサイドバーから切り替えられます。",
+        ),
+        ui_branch_saved: p("Branch saved.", "店舗を保存しました。"),
+        ui_showing_every_branch_including_inactive: p(
+            "Showing every branch, including inactive ones.",
+            "無効な店舗を含め、すべての店舗を表示しています。",
+        ),
+        ui_show_active_branches_only: p("Show active branches only", "有効な店舗のみ表示"),
+        ui_inactive_branches_are_hidden: p(
+            "Inactive branches are hidden.",
+            "無効な店舗は非表示です。",
+        ),
+        ui_show_all_branches: p("Show all branches", "すべての店舗を表示"),
+        ui_name: p("Name", "名前"),
+        ui_english_name: p("English name", "英語名"),
+        ui_order: p("Order", "表示順"),
+        ui_status: p("Status", "状態"),
+        ui_updated_jst: p("Updated (JST)", "更新日時（JST）"),
+        ui_current: p("Current", "選択中"),
+        ui_edit: p("Edit", "編集"),
+        ui_categories: p("Categories", "カテゴリー"),
+        ui_new_category: p("New Category", "新しいカテゴリー"),
+        ui_back_to_categories: p("← Back to categories", "← カテゴリー一覧に戻る"),
+        ui_only_active_categories_appear_on: p(
+            "Only active categories appear on the customer menu. The Japanese name is what customers see by default; the English name shows when a customer switches the menu to English.",
+            "有効なカテゴリーだけがお客様のメニューに表示されます。お客様には日本語名が表示され、メニューを英語に切り替えると英語名が表示されます。",
+        ),
+        ui_back_to_content_pages: p("← Back to content pages", "← ページ一覧に戻る"),
+        ui_only_published_pages_are_visible: p(
+            "Only published pages are visible to customers, at /info/ followed by the slug. Bodies are plain text — a blank line starts a new paragraph; line breaks and tags are shown as typed, never interpreted.",
+            "公開中のページだけがお客様に表示されます（/info/ の後にスラッグを付けたアドレス）。本文はプレーンテキストです。空行で段落が変わり、改行やタグは入力したとおりに表示され、解釈されません。",
+        ),
+        ui_content_pages: p("Content Pages", "ページ"),
+        ui_new_page: p("New Page", "新しいページ"),
+        ui_published_pages_appear_on_the: p(
+            "Published pages appear on the customer surface at the address shown, linked from the footer of the customer pages. Bodies are plain text — a blank line starts a new paragraph, and anything typed is shown as-is, never interpreted as markup.",
+            "公開中のページは、表示されているアドレスでお客様向け画面に表示され、お客様ページのフッターからリンクされます。本文はプレーンテキストです。空行で段落が変わり、入力した内容はマークアップとして解釈されず、そのまま表示されます。",
+        ),
+        ui_table: p("Table", "テーブル"),
+        ui_type_to_search_or_open: p(
+            "Type to search, or open the list",
+            "入力して検索、または一覧を開く",
+        ),
+        ui_open_the_list: p("Open the list", "一覧を開く"),
+        ui_choose_a_table: p("Choose a table…", "テーブルを選択…"),
+        ui_open_register: p("Open register", "レジを開く"),
+        ui_session: p("Session: {}", "セッション：{}"),
+        ui_ordering_is_closed_while_the: p(
+            "— ordering is closed while the bill is frozen, exactly as on the customer's phone. Unlock the bill on the Billing screen to enter more orders.",
+            "— 伝票の確定中は、お客様のスマートフォンと同じく注文を受け付けません。追加の注文を入力するには、会計画面で伝票の確定を解除してください。",
+        ),
+        ui_admin_home: p("‹ Admin home", "‹ 管理ホーム"),
+        ui_order_entry: p("Order entry", "注文入力"),
+        ui_in_charge: p("In charge: {}", "担当：{}"),
+        ui_receipts: p("Receipts ({})", "伝票（{}）"),
+        ui_menu: p("Menu", "メニュー"),
+        ui_menu_view: p("Menu view", "メニューの表示"),
+        ui_tile: p("Tile", "タイル"),
+        ui_list: p("List", "リスト"),
+        ui_search: p("Search", "検索"),
+        ui_custom_item: p("Custom item", "自由入力の商品"),
+        ui_menu_settings: p("Menu settings", "メニューの設定"),
+        ui_search_items: p("Search items…", "商品を検索…"),
+        ui_search_items_2: p("Search items", "商品を検索"),
+        ui_add: p("Add", "追加"),
+        ui_counter_entry: p("{} — Counter Entry", "{} — 注文入力"),
+        ui_back_to_the_register: p("← Back to the register", "← レジに戻る"),
+        ui_this_item_is_sold_out: p(
+            "This item is sold out and cannot be added — the same rule as the customer's menu.",
+            "この商品は品切れのため追加できません（お客様のメニューと同じルールです）。",
+        ),
+        ui_this_item_is_outside_its: p(
+            "This item is outside its availability window and cannot be added — the same rule as the customer's menu.",
+            "この商品は提供時間外のため追加できません（お客様のメニューと同じルールです）。",
+        ),
+        ui_quantity: p("Quantity", "数量"),
+        ui_note: p("Note", "メモ"),
+        ui_allergies_or_requests_as_the: p(
+            "Allergies or requests, as the customer states them.",
+            "アレルギーやご要望を、お客様の言葉どおりに入力します。",
+        ),
+        ui_add_to_order: p("Add to order", "注文に追加"),
+        ui_cancel: p("Cancel", "キャンセル"),
+        ui_held_receipts: p("Held Receipts", "一時保存伝票"),
+        ui_back_to_counter_entry: p("← Back to counter entry", "← 注文入力に戻る"),
+        ui_receipts_held_at_the_register: p(
+            "Receipts held at the register. Any staff member with counter entry can recall any held receipt — the creator is shown so a receipt is never anonymous. Placing or discarding a receipt removes it from this list.",
+            "レジで一時保存した伝票です。注文入力の権限があるスタッフは誰でも呼び出せます。作成者が表示されるため、伝票が匿名になることはありません。注文を確定するか破棄すると、この一覧から消えます。",
+        ),
+        ui_held_receipts_2: p("Held receipts", "一時保存伝票"),
+        ui_receipt: p("Receipt", "伝票"),
+        ui_created_by: p("Created by", "作成者"),
+        ui_lines: p("Lines", "明細数"),
+        ui_total: p("Total", "合計"),
+        ui_age: p("Age", "経過時間"),
+        ui_recall: p("Recall", "呼び出す"),
+        ui_timuru_admin: p("{} — TIMuRu Admin", "{} — TIMuRu 管理画面"),
+        ui_back_to_the_admin_home: p("Back to the admin home", "管理ホームに戻る"),
+        ui_who_can_do_this: p("Who can do this", "この操作ができるアカウント"),
+        ui_this_screen_needs_the: p("This screen needs the", "この画面には"),
+        ui_permission: p("permission.", "の権限が必要です。"),
+        ui_no_active_account_currently_holds: p(
+            "No active account currently holds this permission. An account holding the settings permission can grant it under Staff Accounts → Edit → Permissions.",
+            "現在、この権限を持つ有効なアカウントはありません。設定の権限を持つアカウントが、スタッフアカウント → 編集 → 権限 で付与できます。",
+        ),
+        ui_ask_one_of_these_accounts: p(
+            "Ask one of these accounts — they hold it:",
+            "次のアカウントが権限を持っています。依頼してください：",
+        ),
+        ui_back_to_items: p("← Back to items", "← 商品一覧に戻る"),
+        ui_prices_are_tax_included_yen: p(
+            "Prices are tax-included yen, exactly as the customer pays. The printer target decides which printer the order ticket goes to when this item is ordered.",
+            "価格は税込の円で、お客様のお支払い額そのものです。プリンターの送り先は、この商品が注文されたときに注文伝票を印刷するプリンターを決めます。",
+        ),
+        ui_item_options: p("Item Options", "商品のオプション"),
+        ui_back_to_the_item: p("← Back to the item", "← 商品に戻る"),
+        ui_options: p("Options — {}", "オプション — {}"),
+        ui_this_item_offers_the_option: p(
+            "This item offers the option groups attached below, in order. Groups and their values are registered once in the",
+            "この商品は、下に設定したオプショングループを順に表示します。グループとその選択肢は",
+        ),
+        ui_options_registry: p("Options registry", "オプション一覧"),
+        ui_and_shared_by_every_item: p(
+            "and shared by every item that attaches them — edit them there, not here.",
+            "で一度だけ登録し、設定したすべての商品で共有します。編集はここではなく、そちらで行ってください。",
+        ),
+        ui_back_to_bulk_operations: p("← Back to bulk operations", "← 一括操作に戻る"),
+        ui_upload_a_csv_file_in: p(
+            "Upload a CSV file in the export format (UTF-8 or Shift_JIS). The file is validated first and nothing is written until you confirm on the preview page; a file with any error applies nothing.",
+            "エクスポートと同じ形式の CSV ファイル（UTF-8 または Shift_JIS）をアップロードします。まずファイルを検証し、プレビュー画面で確定するまで何も書き込みません。エラーが1つでもあるファイルは何も反映しません。",
+        ),
+        ui_back_to_import: p("← Back to import", "← 取り込みに戻る"),
+        ui_back_to_notices: p("← Back to notices", "← お知らせ一覧に戻る"),
+        ui_only_published_notices_appear_on: p(
+            "Only published notices appear on the customer menus. Turn publishing off to hide a notice without deleting it. Bodies are plain text — line breaks and tags are shown as typed, never interpreted.",
+            "公開中のお知らせだけがお客様のメニューに表示されます。削除せずに隠すには、公開をオフにしてください。本文はプレーンテキストです。改行やタグは入力したとおりに表示され、解釈されません。",
+        ),
+        ui_notices: p("Notices", "お知らせ"),
+        ui_new_notice: p("New Notice", "新しいお知らせ"),
+        ui_published_notices_appear_in_the: p(
+            "Published notices appear in the band at the top of the customer menu (dine-in and takeout), in display order. While at least one notice is published, it replaces the announcement text from the server configuration. English text shows when a customer switches the menu to English; a notice without English text falls back to its Japanese text.",
+            "公開中のお知らせは、お客様のメニュー（店内・テイクアウト）上部の帯に表示順で表示されます。公開中のお知らせが1件以上あると、サーバー設定のお知らせ文の代わりに表示されます。メニューを英語に切り替えると英語の文が表示され、英語の文がないお知らせは日本語の文が表示されます。",
+        ),
+        ui_back_to_options: p("← Back to options", "← オプション一覧に戻る"),
+        ui_a_group_is_a_single: p(
+            "A group is a single-choice question on the item page (size, spiciness, toppings). Its values are shared by every item the group is attached to — changing a value's name or price changes it on all of them for new orders; placed orders keep their snapshots.",
+            "グループは商品ページで1つを選ぶ質問です（サイズ、辛さ、トッピングなど）。選択肢は、そのグループを設定したすべての商品で共有されます。選択肢の名前や価格を変えると、今後の注文ではすべての商品で変わります。確定済みの注文は当時の内容のままです。",
+        ),
+        ui_delete_this_group: p("Delete this group", "このグループを削除"),
+        ui_options_2: p("Options", "オプション"),
+        ui_new_option_group: p("New Option Group", "新しいオプショングループ"),
+        ui_option_groups_are_registered_once: p(
+            "Option groups are registered once here, then attached to menu items from each item's Options page. A group attached to an item offers its values on the item's customer page; the customer picks exactly one value per group. Renaming a group is safe — carts and orders keep the name they were placed with.",
+            "オプショングループはここで一度だけ登録し、各商品のオプションページから商品に設定します。商品に設定したグループは、その商品のお客様ページで選択肢を表示し、お客様はグループごとに1つだけ選びます。グループ名を変えても安全です。カートや注文は確定時の名前を保ちます。",
+        ),
+        ui_group_name: p("Group name", "グループ名"),
+        ui_filter_by_name: p("Filter by name", "名前で絞り込む"),
+        ui_orders: p("Orders", "注文"),
+        ui_today_s_orders: p("Today's Orders", "本日の注文"),
+        ui_the_floor_board_for_today: p(
+            "The floor board for today: advance each order as the kitchen works it, and answer table calls from here. Cancelled orders stay on the board, marked.",
+            "本日の注文ボードです。キッチンの進み具合に合わせて注文を進め、テーブルからの呼び出しにもここで対応します。キャンセルした注文も印を付けてボードに残ります。",
+        ),
+        ui_kind: p("Kind", "種類"),
+        ui_pickup_no_phone_order: p("Pickup no., phone, order #", "受取番号・電話番号・注文番号"),
+        ui_change_password: p("Change password", "パスワードの変更"),
+        ui_your_password: p("Your password", "あなたのパスワード"),
+        ui_current_password: p("Current password", "現在のパスワード"),
+        ui_required: p("Required", "必須"),
+        ui_new_password: p("New password", "新しいパスワード"),
+        ui_at_least_12_characters_and: p(
+            "At least 12 characters, and different from the current one.",
+            "12文字以上で、現在のパスワードとは異なるものにしてください。",
+        ),
+        ui_new_password_again: p("New password (again)", "新しいパスワード（確認）"),
+        ui_printer_setup: p("Printer Setup", "プリンター設定"),
+        ui_printer_settings_take_effect_on: p(
+            "Printer settings take effect on the next job or poll — no restart. Values saved here win over the server config file; anything never saved here keeps using the config file, exactly as before this page existed. Each value shows where it currently comes from.",
+            "プリンター設定は、次の印刷または問い合わせから反映されます（再起動は不要です）。ここで保存した値はサーバー設定ファイルより優先されます。ここで一度も保存していない項目は、このページができる前と同じく設定ファイルの値を使います。各項目には、現在の値の出どころを表示しています。",
+        ),
+        ui_register_cash: p("Register Cash", "レジ現金"),
+        ui_this_business_day_is_already: p(
+            "This business day is already closed — no further cash movements can be recorded for it.",
+            "この営業日はすでに精算済みのため、現金の入出金を記録できません。",
+        ),
+        ui_float: p("Float", "釣銭準備金"),
+        ui_opening_float: p("Opening float", "釣銭準備金"),
+        ui_no_float_has_been_set: p(
+            "No float has been set for today yet — the expected amount above starts from zero until one is.",
+            "本日の釣銭準備金はまだ設定されていません。設定するまで、上の想定金額は0円から始まります。",
+        ),
+        ui_float_amount_yen: p("Float amount (yen)", "釣銭準備金（円）"),
+        ui_set_float: p("Set float", "釣銭準備金を設定"),
+        ui_open_drawer: p("Open drawer", "ドロワーを開く"),
+        ui_cash_movement_type: p("Cash movement type", "入出金の種類"),
+        ui_cash_in: p("Cash in", "入金"),
+        ui_cash_out: p("Cash out", "出金"),
+        ui_amount_yen: p("Amount (yen)", "金額（円）"),
+        ui_reason: p("Reason", "理由"),
+        ui_record_cash_in: p("Record cash in", "入金を記録"),
+        ui_record_cash_out: p("Record cash out", "出金を記録"),
+        ui_go_to_day_closing: p("Go to day closing →", "点検・精算へ →"),
+        ui_day_closing: p("Day Closing", "点検・精算"),
+        ui_business_day: p("Business day {1}. {2}", "営業日 {1}。{2}"),
+        ui_business_date: p("Business date", "営業日"),
+        ui_view_date: p("View date", "表示する日付"),
+        ui_this_is_a_past_business: p(
+            "This is a past business date — shown read-only. Checks and closes apply to the current business day only.",
+            "過去の営業日のため、閲覧のみです。点検と精算は当日の営業日にだけ行えます。",
+        ),
+        ui_this_business_day_is_already_2: p(
+            "This business day is already closed.",
+            "この営業日はすでに精算済みです。",
+        ),
+        ui_count_and_close: p("Count and close", "数えて精算"),
+        ui_count_the_drawer: p("Count the drawer", "ドロワーの現金を数える"),
+        ui_count_by_denomination_or_enter: p(
+            "Count by denomination, or enter a single total instead — denominations win when both are filled. Expected {}; the difference is counted minus expected.",
+            "金種ごとに数えるか、合計額を1つ入力します。両方入力した場合は金種の入力が優先されます。想定金額は {} で、差額は「実際の金額 − 想定金額」です。",
+        ),
+        ui_count: p("{} count", "{} の枚数"),
+        ui_counted_total_single_total_alternative: p(
+            "Counted total (single-total alternative)",
+            "実際の合計額（合計で入力する場合）",
+        ),
+        ui_optional: p("Optional", "任意"),
+        ui_carry_the_counted_amount_forward: p(
+            "Carry the counted amount forward as the next business day's float (close only)",
+            "数えた金額を翌営業日の釣銭準備金として引き継ぐ（精算時のみ）",
+        ),
+        ui_counted: p("Counted:", "実際の金額："),
+        ui_difference: p("· Difference:", "・差額："),
+        ui_record_check_x: p("Record check (X)", "点検を記録（X）"),
+        ui_close_the_day_z: p("Close the day (Z)", "本日を精算（Z）"),
+        ui_back_to_register_cash: p("← Back to register cash", "← レジ現金に戻る"),
+        ui_sales_report_categories: p("Sales Report — Categories", "売上レポート — カテゴリー"),
+        ui_sales_by_category: p("Sales by Category", "カテゴリー別の売上"),
+        ui_sales_report_day: p("Sales Report — Day", "売上レポート — 日次"),
+        ui_sales_report: p("Sales Report", "売上レポート"),
+        ui_sales_report_items: p("Sales Report — Items", "売上レポート — 商品"),
+        ui_sales_by_item: p("Sales by Item", "商品別の売上"),
+        ui_sales_report_daily_list: p("Sales Report — Daily List", "売上レポート — 日別一覧"),
+        ui_daily_sales: p("Daily Sales", "日別の売上"),
+        ui_shop_profile: p("Shop Profile", "店舗情報"),
+        ui_the_shop_s_name_and: p(
+            "The shop's name and contact details as customers see them, in the footer of every customer page. Saving takes effect the next time a page is displayed. The address and phone also print on receipts, under the shop name. Everything is shown exactly as typed (HTML tags are not interpreted).",
+            "お客様に表示される店名と連絡先で、すべてのお客様ページのフッターに表示されます。保存すると、次にページを表示したときから反映されます。住所と電話番号はレシートの店名の下にも印刷されます。すべて入力したとおりに表示されます（HTML タグは解釈されません）。",
+        ),
+        ui_back_to_staff_accounts: p("← Back to staff accounts", "← スタッフアカウント一覧に戻る"),
+        ui_staff_accounts: p("Staff Accounts", "スタッフアカウント"),
+        ui_register_staff: p("Register Staff", "スタッフを登録"),
+        ui_everyone_who_can_sign_in: p(
+            "Everyone who can sign in to this admin. Deactivating an account ends its access on its next request — there is no delete, so an account (including the first one created at setup) can always be brought back by reactivating it.",
+            "この管理画面にログインできる全員です。アカウントを無効にすると、次の操作からアクセスできなくなります。削除はないため、どのアカウント（初期設定で作成した最初のアカウントを含む）も、有効に戻せば再び使えます。",
+        ),
+        ui_active_sessions: p("Active Sessions", "ログインセッション"),
+        ui_see_who_is_signed_in: p(
+            "— see who is signed in and revoke a session.",
+            "— ログイン中のスタッフを確認し、セッションを取り消せます。",
+        ),
+        ui_name_or_email: p("Name or email", "名前またはメールアドレス"),
+        ui_search_staff: p("Search staff", "スタッフを検索"),
+        ui_every_staff_sign_in_that: p(
+            "Every staff sign-in that is still live. Revoking a session signs that browser out on its next request — use it for a lost device or a member who has left. Customer sessions are not shown here.",
+            "現在有効なスタッフのログインです。セッションを取り消すと、そのブラウザは次の操作でログアウトされます。端末をなくしたときや、退職したスタッフがいるときに使います。お客様のセッションはここには表示されません。",
+        ),
+        ui_tables: p("Tables", "テーブル"),
+        ui_dining_tables: p("Dining Tables", "テーブル"),
+        ui_each_table_has_one_ordering: p(
+            "Each table has one ordering URL, printed as the QR code on the table. The URL is shown once when a table is created or its token is regenerated — on this page until you open its printable QR sheet — and the server keeps only a hash of it.",
+            "テーブルごとに注文用の URL が1つあり、テーブルの QR コードとして印刷します。URL はテーブルを作成したときやトークンを再発行したときに一度だけ表示され（印刷用の QR シートを開くまでこのページに表示されます）、サーバーにはそのハッシュだけが保存されます。",
+        ),
+        ui_time_jst: p("Time (JST)", "日時（JST）"),
+        ui_staff: p("Staff", "スタッフ"),
+        ui_action: p("Action", "操作"),
+        ui_target: p("Target", "対象"),
+        ui_detail: p("Detail", "詳細"),
+        ui_previous: p("← Previous", "← 前へ"),
+        ui_next: p("Next →", "次へ →"),
+        ui_summary: p("Summary", "概要"),
+        ui_remaining: p("Remaining", "残額"),
+        ui_paid: p("Paid", "支払済み"),
+        ui_go_to_payment: p("Go to payment ↓", "支払いへ ↓"),
+        ui_state: p("State", "状態"),
+        ui_bill_discount: p("Bill discount", "伝票の割引"),
+        ui_items: p("{} items", "商品 {}点"),
+        ui_tax_included: p("{1} (tax included: {2})", "{1}（うち税 {2}）"),
+        ui_tendered: p("Tendered", "お預かり"),
+        ui_close_session: p("Close session", "セッションを終了"),
+        ui_nothing_is_due_on_this: p(
+            "Nothing is due on this bill. Close the session explicitly — no payment is recorded.",
+            "この伝票には支払う金額がありません。セッションを明示的に終了してください。支払いは記録されません。",
+        ),
+        ui_close_session_nothing_to_pay: p(
+            "Close session (nothing to pay)",
+            "セッションを終了（支払いなし）",
+        ),
+        ui_counter_payment: p("Counter payment", "カウンターでの支払い"),
+        ui_the_rest_of_this_bill: p(
+            "The rest of this bill is being paid by phone; there is nothing for the counter to collect right now.",
+            "この伝票の残りはスマートフォンで支払い中のため、今カウンターで受け取る金額はありません。",
+        ),
+        ui_unlock_back_to_ordering: p("Unlock (back to ordering)", "確定を解除（注文受付に戻す）"),
+        ui_items_2: p("Items", "商品"),
+        ui_item: p("Item", "商品"),
+        ui_payments: p("Payments", "支払い"),
+        ui_method: p("Method", "支払方法"),
+        ui_amount: p("Amount", "金額"),
+        ui_refunds: p("Refunds", "返金"),
+        ui_payment: p("Payment", "支払い"),
+        ui_refundable: p("Refundable", "返金可能額"),
+        ui_item_return: p("Item return", "商品の返品"),
+        ui_refund_through_payment: p("Refund through payment", "返金する支払い"),
+        ui_refundable_2: p("#{1} {2} — refundable {3}", "#{1} {2} — 返金可能額 {3}"),
+        ui_up_to: p("{1} (up to {2})", "{1}（最大 {2}）"),
+        ui_record_return_print_refund_slip: p(
+            "Record return & print refund slip",
+            "返品を記録して返金票を印刷",
+        ),
+        ui_void_this_bill: p("Void this bill", "この伝票を取り消す"),
+        ui_voiding_refunds_every_refundable_payment: p(
+            "Voiding refunds every refundable payment in full and marks the bill voided.",
+            "取り消すと、返金可能な支払いをすべて全額返金し、伝票を取消済みにします。",
+        ),
+        ui_void_bill: p("Void bill", "伝票を取り消す"),
+        ui_refunds_and_voids_need_the: p(
+            "Refunds and voids need the register admin permission.",
+            "返金と取消には、レジ管理の権限が必要です。",
+        ),
+        ui_actions: p("Actions", "操作"),
+        ui_start_billing_freeze_ordering: p(
+            "Start billing (freeze ordering)",
+            "会計を開始（注文受付を停止）",
+        ),
+        ui_session_closed: p("Session closed.", "セッションを終了しました。"),
+        ui_reprint_receipt: p("Reprint receipt", "レシートを再印刷"),
+        ui_hide_settled_sessions: p("Hide settled sessions", "精算済みのセッションを隠す"),
+        ui_show_settled_closed_today: p(
+            "Show settled (closed today)",
+            "精算済み（本日終了分）を表示",
+        ),
+        ui_session_2: p("Session", "セッション"),
+        ui_open: p("Open", "開く"),
+        ui_branch_details: p("Branch details", "店舗の詳細"),
+        ui_branch_name: p("Branch name", "店舗名"),
+        ui_address: p("Address", "住所"),
+        ui_phone: p("Phone", "電話番号"),
+        ui_display_order: p("Display order", "表示順"),
+        ui_branches_are_listed_in_this: p(
+            "Branches are listed in this order in the switcher.",
+            "店舗の切り替えには、この順で表示されます。",
+        ),
+        ui_save: p("Save", "保存"),
+        ui_back_to_branches: p("Back to branches", "店舗一覧に戻る"),
+        ui_branch_status: p("Branch status", "店舗の状態"),
+        ui_this_branch_is_active_deactivating: p(
+            "This branch is active. Deactivating it hides its tables from customers and removes it from the branch switcher; its data stays.",
+            "この店舗は有効です。無効にすると、お客様にはテーブルが表示されなくなり、店舗の切り替えからも外れます。データは残ります。",
+        ),
+        ui_deactivate_branch: p("Deactivate branch", "店舗を無効にする"),
+        ui_this_branch_is_inactive_its: p(
+            "This branch is inactive: its tables refuse new customer sessions and it does not appear in the branch switcher.",
+            "この店舗は無効です。テーブルでは新しいお客様のセッションを受け付けず、店舗の切り替えにも表示されません。",
+        ),
+        ui_activate_branch: p("Activate branch", "店舗を有効にする"),
+        ui_now: p("Now", "現在"),
+        ui_after: p("After", "変更後"),
+        ui_resulting_prices: p("Resulting prices: {1} – {2}", "変更後の価格：{1} – {2}"),
+        ui_item_s_would_drop_below: p(
+            "{} item(s) would drop below ¥0. Lower the adjustment or narrow the scope.",
+            "{}件の商品が¥0未満になります。調整額を下げるか、対象を絞ってください。",
+        ),
+        ui_for_price_adjustments_a_signed: p(
+            "For price adjustments: a signed amount, e.g. 100 or -10. Percent rounds half-up to whole yen.",
+            "価格の調整：符号付きの金額で入力します（例：100、-10）。パーセントは円未満を四捨五入します。",
+        ),
+        ui_expected_drawer: p("Expected drawer", "ドロワーの想定金額"),
+        ui_expected_in_drawer: p("Expected in drawer", "ドロワーの想定金額"),
+        ui_cash_sales: p("Cash sales", "現金売上"),
+        ui_cash_refunds: p("Cash refunds", "現金での返金"),
+        ui_today_s_movements: p("Today's movements", "本日の入出金"),
+        ui_time: p("Time", "時刻"),
+        ui_move_up: p("Move up", "上へ"),
+        ui_move_down: p("Move down", "下へ"),
+        ui_basics: p("Basics", "基本情報"),
+        ui_japanese_name: p("Japanese name", "日本語名"),
+        ui_the_category_heading_on_the: p(
+            "The category heading on the menu board.",
+            "メニューに表示するカテゴリーの見出しです。",
+        ),
+        ui_shown_on_the_english_menu: p(
+            "Shown on the English menu; the Japanese name is used when this is blank.",
+            "英語メニューに表示します。空欄のときは日本語名を使います。",
+        ),
+        ui_display: p("Display", "表示"),
+        ui_categories_appear_in_ascending_order: p(
+            "Categories appear in ascending order on the menu.",
+            "カテゴリーはメニューに表示順の小さい順で表示されます。",
+        ),
+        ui_this_category_has_subcategories_so: p(
+            "{}: this category has subcategories, so it stays top-level.",
+            "{}：このカテゴリーにはサブカテゴリーがあるため、最上位のままです。",
+        ),
+        ui_active_shown_on_the_menu: p("Active (shown on the menu)", "有効（メニューに表示）"),
+        ui_unsaved_changes: p("Unsaved changes", "未保存の変更があります"),
+        ui_checks_and_closes: p("Checks and closes", "点検と精算"),
+        ui_checks_and_closes_for_this: p("Checks and closes for this date", "この日の点検と精算"),
+        ui_expected: p("Expected", "想定"),
+        ui_counted_2: p("Counted", "実際"),
+        ui_difference_2: p("Difference", "差額"),
+        ui_denominations: p("Denominations", "金種"),
+        ui_print_report: p("Print report", "レポートを印刷"),
+        ui_day_summary: p("Day summary", "本日の概要"),
+        ui_no_opening_float_was_set: p(
+            "No opening float was set for this date — the expected amount counts it as zero.",
+            "この日の釣銭準備金は設定されていません。想定金額では0円として計算します。",
+        ),
+        ui_card_sales_not_drawer_money: p(
+            "Card sales (not drawer money)",
+            "カード売上（ドロワー外）",
+        ),
+        ui_online_payment_sales_not_drawer: p(
+            "Online payment sales (not drawer money)",
+            "オンライン決済の売上（ドロワー外）",
+        ),
+        ui_gross_sales: p("Gross sales", "総売上"),
+        ui_refunds_all_methods: p("Refunds (all methods)", "返金（すべての支払方法）"),
+        ui_net_sales: p("Net sales", "純売上"),
+        ui_tax_rate: p("Tax rate", "税率"),
+        ui_post_discount_base: p("Post-discount base", "割引後の対象額"),
+        ui_tax_included_2: p("Tax included", "うち税"),
+        ui_by: p("By", "作成者"),
+        ui_all_held_receipts: p("All held receipts", "一時保存伝票をすべて表示"),
+        ui_line: p("Line", "行"),
+        ui_error: p("Error", "エラー"),
+        ui_category: p("Category", "カテゴリー"),
+        ui_the_dish_name_on_the: p(
+            "The dish name on the menu card, tickets and receipts.",
+            "メニューカード・注文伝票・レシートに表示する料理名です。",
+        ),
+        ui_japanese_description: p("Japanese description", "日本語の説明"),
+        ui_english_description: p("English description", "英語の説明"),
+        ui_price_and_printing: p("Price and printing", "価格と印刷"),
+        ui_price_yen_tax_included: p("Price (yen, tax included)", "価格（円・税込）"),
+        ui_printer_target: p("Printer target", "プリンターの送り先"),
+        ui_kitchen_for_food_counter_for: p(
+            "Kitchen for food, counter for drinks and counter-served items.",
+            "料理はキッチン、ドリンクやカウンターで出す商品はカウンターを選びます。",
+        ),
+        ui_highlight_menu_card_badge: p(
+            "Highlight (menu card badge)",
+            "おすすめ表示（メニューカードのバッジ）",
+        ),
+        ui_badges_ride_on_the_card: p(
+            "Badges ride on the card photo on the customer menu.",
+            "バッジはお客様メニューのカード写真の上に表示されます。",
+        ),
+        ui_items_appear_in_ascending_order: p(
+            "Items appear in ascending order inside their category.",
+            "商品はカテゴリー内で表示順の小さい順に表示されます。",
+        ),
+        ui_stock: p("Stock", "在庫"),
+        ui_stock_counting_is_optional_leave: p(
+            "Stock counting is optional: leave the count untracked and the item sells until you mark it sold out. A tracked item sells out automatically at zero, and every order takes its quantity off the count.",
+            "在庫の管理は任意です。数を管理しない場合は、品切れにするまで販売を続けます。数を管理する商品は0になると自動で品切れになり、注文ごとに数量が差し引かれます。",
+        ),
+        ui_low_stock_threshold: p("Low-stock threshold", "在庫少の基準"),
+        ui_staff_see_a_low_badge: p(
+            "Staff see a Low badge at or below this count. Blank = no warning.",
+            "この数以下になると、スタッフ画面に「残りわずか」のバッジが出ます。空欄は警告なしです。",
+        ),
+        ui_initial_stock: p("Initial stock", "初期在庫"),
+        ui_start_counting_from_this_many: p(
+            "Start counting from this many. Blank = not tracked.",
+            "この数から数え始めます。空欄は在庫を管理しません。",
+        ),
+        ui_item_image: p("Item image", "商品の画像"),
+        ui_remove_image: p("Remove image", "画像を削除"),
+        ui_upload_a_new_image_png: p(
+            "Upload a new image (PNG, JPEG, WebP or GIF, up to 20 MB)",
+            "新しい画像をアップロード（PNG・JPEG・WebP・GIF、20 MB まで）",
+        ),
+        ui_upload_image: p("Upload image", "画像をアップロード"),
+        ui_group: p("Group", "グループ"),
+        ui_values: p("Values", "選択肢"),
+        ui_display_order_for: p("Display order for {}", "{} の表示順"),
+        ui_save_order: p("Save order", "順番を保存"),
+        ui_detach: p("Detach", "外す"),
+        ui_attach_a_registered_group: p("Attach a registered group", "登録済みのグループを設定"),
+        ui_every_registered_group_is_already: p(
+            "Every registered group is already attached to this item. Register more groups in the",
+            "登録済みのグループはすべてこの商品に設定済みです。新しいグループは次の場所で登録してください：",
+        ),
+        ui_option_group: p("Option group", "オプショングループ"),
+        ui_open_the_group_list: p("Open the group list", "グループの一覧を開く"),
+        ui_select_a_group: p("Select a group", "グループを選択"),
+        ui_where_the_group_appears_among: p(
+            "Where the group appears among this item's groups; lower comes first.",
+            "この商品のグループの中での表示位置です。小さいほど先に表示されます。",
+        ),
+        ui_attach: p("Attach", "設定"),
+        ui_close: p("Close", "閉じる"),
+        ui_stock_adjustment: p("Stock adjustment", "在庫の調整"),
+        ui_current_stock: p("Current stock:", "現在の在庫："),
+        ui_set: p("Set", "数を設定"),
+        ui_subtract: p("Subtract", "差し引く"),
+        ui_waste: p("Waste", "廃棄"),
+        ui_stop_tracking: p("Stop tracking", "在庫管理をやめる"),
+        ui_adjust_stock: p("Adjust stock", "在庫を調整"),
+        ui_adjustments_apply_at_once_and: p(
+            "Adjustments apply at once and are recorded in the stock history and the audit log. Saving the form above never changes the count.",
+            "調整はすぐに反映され、在庫履歴と監査ログに記録されます。上のフォームを保存しても在庫数は変わりません。",
+        ),
+        ui_japanese: p("Japanese", "日本語"),
+        ui_title: p("Title", "タイトル"),
+        ui_body: p("Body", "本文"),
+        ui_english_optional: p("English (optional)", "英語（任意）"),
+        ui_english_title: p("English title", "英語のタイトル"),
+        ui_english_body: p("English body", "英語の本文"),
+        ui_shown_on_the_english_menu_2: p(
+            "Shown on the English menu; the Japanese body is used when this is blank.",
+            "英語メニューに表示します。空欄のときは日本語の本文を使います。",
+        ),
+        ui_notices_appear_in_ascending_order: p(
+            "Notices appear in ascending order in the band.",
+            "お知らせは帯の中に表示順の小さい順で表示されます。",
+        ),
+        ui_published_shown_on_the_menus: p(
+            "Published (shown on the menus)",
+            "公開（メニューに表示）",
+        ),
+        ui_delete_this_notice: p("Delete this notice", "このお知らせを削除"),
+        ui_delete: p("Delete", "削除"),
+        ui_shown_when_a_customer_switches: p(
+            "Shown when a customer switches the menu to English; the Japanese name is used when blank.",
+            "メニューを英語に切り替えたときに表示します。空欄のときは日本語名を使います。",
+        ),
+        ui_value: p("Value", "選択肢"),
+        ui_price_change: p("Price change", "価格の変化"),
+        ui_value_name_japanese: p("Value name (Japanese)", "選択肢の名前（日本語）"),
+        ui_price_change_yen: p("Price change (yen)", "価格の変化（円）"),
+        ui_added_to_the_item_price: p(
+            "Added to the item price when this value is chosen. Blank means no change; negative values are allowed.",
+            "この選択肢を選ぶと商品価格に加算されます。空欄は変化なしで、マイナスの値も入力できます。",
+        ),
+        ui_add_value: p("Add value", "選択肢を追加"),
+        ui_selection: p("Selection", "選択方式"),
+        ui_attached_to: p("Attached to", "設定先"),
+        ui_item_s: p("{} item(s)", "商品 {}点"),
+        ui_order_status_counts: p("Order status counts", "状態別の注文数"),
+        ui_staff_calls: p("Staff calls", "スタッフ呼び出し"),
+        ui_called_at: p("Called at", "呼び出し時刻"),
+        ui_on_my_way: p("On my way", "対応中"),
+        ui_place: p("Place", "場所"),
+        ui_advance: p("Advance", "進める"),
+        ui_print_failed: p("print failed", "印刷失敗"),
+        ui_reprint: p("Reprint #{}", "#{} を再印刷"),
+        ui_pickup_payment_method: p("Pickup payment method", "受け取り時の支払方法"),
+        ui_cash: p("Cash", "現金"),
+        ui_card_external_terminal: p("Card (external terminal)", "カード（外部端末）"),
+        ui_tendered_cash: p("Tendered (cash)", "お預かり（現金）"),
+        ui_change_to_return: p("Change to return:", "お返しするお釣り："),
+        ui_clear_urgent: p("Clear urgent", "急ぎを解除"),
+        ui_mark_urgent: p("Mark urgent", "急ぎにする"),
+        ui_slug: p("Slug", "スラッグ"),
+        ui_the_page_address_is_info: p(
+            "The page address is /info/ plus this slug: lowercase letters, digits and hyphens, 3 to 60 characters. Changing the slug of a published page breaks links already shared.",
+            "ページのアドレスは /info/ にこのスラッグを付けたものです。小文字の英字・数字・ハイフンで3〜60文字です。公開済みページのスラッグを変えると、共有済みのリンクが使えなくなります。",
+        ),
+        ui_shown_on_the_english_customer: p(
+            "Shown on the English customer surface; the Japanese text is used when this is blank.",
+            "英語のお客様画面に表示します。空欄のときは日本語の文を使います。",
+        ),
+        ui_published_visible_to_customers: p(
+            "Published (visible to customers)",
+            "公開（お客様に表示）",
+        ),
+        ui_delete_this_page: p("Delete this page", "このページを削除"),
+        ui_customer_address: p("Customer address", "お客様向けアドレス"),
+        ui_the_settings_were_not_saved: p(
+            "The settings were not saved — fix the fields marked below. The previous values are unchanged.",
+            "設定は保存されていません。下の印の付いた項目を直してください。以前の値は変わっていません。",
+        ),
+        ui_cloudprnt_connection: p("CloudPRNT connection", "CloudPRNT の接続"),
+        ui_on_each_star_mc_print: p(
+            "On each Star mC-Print printer's own web page, set the CloudPRNT server URL to:",
+            "各 Star mC-Print プリンターの設定ページで、CloudPRNT のサーバー URL を次のように設定します：",
+        ),
+        ui_on_each_printer_enter_the: p(
+            "On each printer, enter the user name and credential of that station's own login (in its section below) when one is set, and the shared login otherwise. The printers poll this URL over HTTPS; the public deployment address replaces this host when the app runs on the VPS.",
+            "各プリンターには、その送り先専用のログイン（下の各欄）が設定されていればそのユーザー名と認証情報を、なければ共通のログインを入力します。プリンターは HTTPS でこの URL に問い合わせます。アプリを VPS で動かす場合は、このホストの代わりに公開アドレスを使います。",
+        ),
+        ui_channel: p("Channel", "接続方式"),
+        ui_currently: p("Currently: {}", "現在の値：{}"),
+        ui_host_tcp: p("Host (TCP)", "ホスト（TCP）"),
+        ui_port_tcp: p("Port (TCP)", "ポート（TCP）"),
+        ui_mac_address_cloudprnt: p("MAC address (CloudPRNT)", "MAC アドレス（CloudPRNT）"),
+        ui_any_spelling_is_accepted_colons: p(
+            "Any spelling is accepted (colons, dashes, dots, any case); it is stored in one canonical form.",
+            "表記は問いません（コロン・ハイフン・ドット、大文字・小文字）。1つの形式に揃えて保存します。",
+        ),
+        ui_format: p("Format", "印字形式"),
+        ui_cloudprnt_user_name_for_this: p(
+            "CloudPRNT user name for this station (optional)",
+            "この送り先の CloudPRNT ユーザー名（任意）",
+        ),
+        ui_give_this_station_its_own: p(
+            "Give this station its own CloudPRNT login and its polls answer to it alone — the other station's credential, and the shared one below, stop working for this station's MAC. Clear the user name to go back to the shared login.",
+            "この送り先に専用の CloudPRNT ログインを設定すると、問い合わせにはそのログインだけが使えます。もう一方の送り先の認証情報や下の共通のログインは、この送り先の MAC では使えなくなります。共通のログインに戻すには、ユーザー名を空にしてください。",
+        ),
+        ui_cloudprnt_credential_for_this_station: p(
+            "CloudPRNT credential for this station",
+            "この送り先の CloudPRNT 認証情報",
+        ),
+        ui_leave_blank_to_keep_the: p(
+            "Leave blank to keep the current one",
+            "空欄のままにすると現在の値を保ちます",
+        ),
+        ui_it_is_never_shown_back: p(
+            "{}. It is never shown back.",
+            "{}。保存後は表示されません。",
+        ),
+        ui_must_differ_from_the_kitchen: p(
+            "Must differ from the kitchen printer's MAC — CloudPRNT routes by MAC.",
+            "キッチンプリンターとは異なる MAC にしてください。CloudPRNT は MAC で送り先を決めます。",
+        ),
+        ui_shared_cloudprnt_credentials: p(
+            "Shared CloudPRNT credentials",
+            "共通の CloudPRNT 認証情報",
+        ),
+        ui_the_fallback_login_it_authenticates: p(
+            "The fallback login: it authenticates any station that has no login of its own. Once both stations have their own, this shared pair authenticates nothing.",
+            "専用のログインがない送り先を認証する予備のログインです。両方の送り先に専用のログインを設定すると、この共通のログインは使われなくなります。",
+        ),
+        ui_user_name: p("User name", "ユーザー名"),
+        ui_credential: p("Credential", "認証情報"),
+        ui_save_printer_settings: p("Save printer settings", "プリンター設定を保存"),
+        ui_sales_reports: p("Sales reports", "売上レポート"),
+        ui_day: p("Day", "日次"),
+        ui_daily_list: p("Daily list", "日別一覧"),
+        ui_the_item_sales_rolled_up: p(
+            "The item sales rolled up by menu category.",
+            "商品の売上をメニューのカテゴリー別に集計します。",
+        ),
+        ui_sort: p("Sort", "並べ替え"),
+        ui_best_first: p("Best first", "売上の多い順"),
+        ui_worst_first: p("Worst first", "売上の少ない順"),
+        ui_from: p("From", "開始日"),
+        ui_to: p("To", "終了日"),
+        ui_show: p("Show", "表示"),
+        ui_qty_sold: p("Qty sold", "販売数"),
+        ui_returned: p("Returned", "返品数"),
+        ui_gross: p("Gross", "総額"),
+        ui_item_discounts: p("Item discounts", "商品割引"),
+        ui_returns: p("Returns", "返品"),
+        ui_net: p("Net", "純額"),
+        ui_one_business_date_two_ledgers: p(
+            "One business date, two ledgers: what was sold (orders, after discounts) and how it was paid (captured payments). The two totals differ while bills are still open.",
+            "1つの営業日を2つの帳簿で表示します。売れたもの（注文・割引後）と、その支払い（受領済みの支払い）です。会計中の伝票がある間は、2つの合計が一致しません。",
+        ),
+        ui_prev: p("← Prev", "← 前日"),
+        ui_closed_z: p("Closed (Z).", "精算済み（Z）。"),
+        ui_the_headline_figures_below_are: p(
+            "The headline figures below are the values frozen on the closing record; the detail tables are live.",
+            "下の主要な数値は精算時に確定した値です。明細の表は現在の値です。",
+        ),
+        ui_headline_figures: p("Headline figures", "主要な数値"),
+        ui_average_spend_order: p("Average spend / order", "注文あたりの平均単価"),
+        ui_the_two_ledgers: p("The two ledgers", "2つの帳簿"),
+        ui_orders_vs_payments: p("Orders vs payments", "注文と支払いの照合"),
+        ui_sales_from_orders_after_discounts: p(
+            "Sales from orders (after discounts)",
+            "注文の売上（割引後）",
+        ),
+        ui_captured_payments: p("Captured payments", "受領済みの支払い"),
+        ui_discounts_given_items_order_bills: p(
+            "Discounts given (items + order bills)",
+            "割引額（商品＋伝票）",
+        ),
+        ui_sales_by_payment_method: p("Sales by payment method", "支払方法別の売上"),
+        ui_tax_by_rate: p("Tax by rate", "税率別の税額"),
+        ui_post_discount_bases_bill_discounts: p(
+            "Post-discount bases (bill discounts as saved on each bill); refunds subtracted per returned line's rate. Tax is the sum of the receipts: extracted once per bill and rate, then added up. A closed date shows the figures its close certified.",
+            "割引後の対象額です（伝票の割引は各伝票に保存されたとおり）。返金は返品した明細の税率ごとに差し引きます。税額はレシートの合計で、伝票と税率ごとに一度ずつ計算してから合計します。精算済みの日は、精算で確定した数値を表示します。",
+        ),
+        ui_rate: p("Rate", "税率"),
+        ui_base_tax_incl: p("Base (tax incl.)", "対象額（税込）"),
+        ui_tax_sum_of_receipts: p("Tax (sum of receipts)", "税額（レシートの合計）"),
+        ui_order_counts: p("Order counts", "注文数"),
+        ui_orders_placed: p("Orders placed", "注文数"),
+        ui_dine_in: p("Dine-in", "店内"),
+        ui_takeout: p("Takeout", "テイクアウト"),
+        ui_counter_entered: p("Counter-entered", "カウンター入力"),
+        ui_refunds_recorded: p("Refunds recorded", "記録された返金"),
+        ui_register_closing: p("Register closing", "レジの精算"),
+        ui_per_menu_item_over_the: p(
+            "Per menu item over the period: quantity sold, gross, item discounts, returns and net. Bill-level discounts are not attributed to items.",
+            "期間内のメニュー商品ごとの販売数・総額・商品割引・返品・純額です。伝票全体の割引は商品に割り振りません。",
+        ),
+        ui_best_sellers_first: p("Best sellers first", "よく売れた順"),
+        ui_worst_sellers_first: p("Worst sellers first", "売れなかった順"),
+        ui_net_sales_per_business_date: p(
+            "Net sales per business date. Open a date for its day view.",
+            "営業日ごとの純売上です。日付を開くとその日の詳細を表示します。",
+        ),
+        ui_shop_information: p("Shop information", "店舗の基本情報"),
+        ui_shop_name: p("Shop name", "店名"),
+        ui_contact_and_hours: p("Contact and hours", "連絡先と営業時間"),
+        ui_opening_hours: p("Opening hours", "営業時間"),
+        ui_for_example_11_00_22: p(
+            "For example: 11:00–22:00 (last order 21:30), closed Tuesdays.",
+            "例：11:00–22:00（ラストオーダー 21:30）、火曜定休",
+        ),
+        ui_invoice_registration_number: p(
+            "Invoice registration number",
+            "適格請求書発行事業者の登録番号",
+        ),
+        ui_business_day_changeover_time: p("Business-day changeover time", "営業日の切り替え時刻"),
+        ui_branches_this_profile_belongs_to: p(
+            "Branches: this profile belongs to the branch you are working in. Manage the shop's branches on the",
+            "店舗：この店舗情報は作業中の店舗のものです。店舗の管理は",
+        ),
+        ui_page: p("page.", "ページで行います。"),
+        ui_receipt_info: p("Receipt info", "伝票情報"),
+        ui_order_list: p("Order list", "注文一覧"),
+        ui_new_receipt: p("New receipt", "新しい伝票"),
+        ui_not_chosen: p("Not chosen", "未選択"),
+        ui_opened: p("Opened", "開始"),
+        ui_in_charge_2: p("In charge", "担当"),
+        ui_separate_accounting: p("Separate accounting", "個別会計"),
+        ui_custom: p("Custom", "自由入力"),
+        ui_unavailable_now_sold_out_or: p(
+            "Unavailable now (sold out or inactive)",
+            "現在販売できません（品切れまたは無効）",
+        ),
+        ui_update: p("Update", "更新"),
+        ui_remove: p("Remove", "削除"),
+        ui_each: p("{} each", "単価 {}"),
+        ui_discount: p("Discount", "割引"),
+        ui_no_discount: p("No discount", "割引なし"),
+        ui_off: p("¥ off", "円引き"),
+        ui_off_2: p("% off", "％引き"),
+        ui_set_discount: p("Set discount", "割引を設定"),
+        ui_items_incl_tax: p(
+            "{1} items: {2} (incl. tax {3})",
+            "商品 {1}点：{2}（うち税 {3}）",
+        ),
+        ui_incl_tax: p("(incl. tax)", "（税込）"),
+        ui_customer_name: p("Customer name", "お客様のお名前"),
+        ui_ask_the_customer_and_type: p(
+            "Ask the customer and type it as stated; it is printed on the ticket and shown on the orders board.",
+            "お客様に伺い、おっしゃったとおりに入力します。注文伝票に印刷され、注文ボードに表示されます。",
+        ),
+        ui_bill_discount_kind: p("Bill discount kind", "伝票の割引の種類"),
+        ui_no_bill_discount: p("No bill discount", "伝票の割引なし"),
+        ui_off_the_bill: p("¥ off the bill", "伝票から円引き"),
+        ui_off_the_bill_2: p("% off the bill", "伝票から％引き"),
+        ui_bill_discount_value: p("Bill discount value", "伝票の割引の値"),
+        ui_bill_discount_label: p("Bill discount label", "伝票の割引の名前"),
+        ui_e_g_coupon_name: p("e.g. coupon name", "例：クーポン名"),
+        ui_hold_label: p("Hold label", "一時保存の名前"),
+        ui_e_g_customer_name: p("e.g. customer name", "例：お客様のお名前"),
+        ui_account: p("Account", "アカウント"),
+        ui_display_name: p("Display name", "表示名"),
+        ui_email: p("Email", "メールアドレス"),
+        ui_the_sign_in_address_changing: p(
+            "The sign-in address. Changing it signs the account out everywhere.",
+            "ログインに使うアドレスです。変更すると、すべての端末でログアウトします。",
+        ),
+        ui_password: p("Password", "パスワード"),
+        ui_leave_blank_to_keep_the_2: p(
+            "Leave blank to keep the current password. A new password signs the account out everywhere.",
+            "空欄のままにすると現在のパスワードを保ちます。新しいパスワードにすると、すべての端末でログアウトします。",
+        ),
+        ui_at_least_12_characters_the: p(
+            "At least 12 characters. The account is active as soon as it is registered.",
+            "12文字以上。登録するとすぐにアカウントが有効になります。",
+        ),
+        ui_role: p("Role", "役割"),
+        ui_choosing_a_role_applies_its: p(
+            "Choosing a role applies its permission bundle when you save. Custom keeps the ticked permissions below.",
+            "役割を選ぶと、保存時にその役割の権限一式を設定します。カスタムは下でチェックした権限を保ちます。",
+        ),
+        ui_permissions: p("Permissions", "権限"),
+        ui_permissions_are_granted_per_account: p(
+            "Permissions are granted per account and take effect on the account's next request — revoking one closes the screen immediately, with no need to sign out. An account with nothing ticked can still open the dashboard and the audit log.",
+            "権限はアカウントごとに付与し、そのアカウントの次の操作から反映されます。権限を外すと、ログアウトしなくてもその画面はすぐに閉じます。何もチェックしていないアカウントでも、ダッシュボードと監査ログは開けます。",
+        ),
+        ui_access: p("Access", "利用できる店舗"),
+        ui_home_branch: p("Home branch", "所属店舗"),
+        ui_the_branch_this_account_starts: p(
+            "The branch this account starts in when it signs in.",
+            "ログインしたときに最初に開く店舗です。",
+        ),
+        ui_english: p("English", "英語"),
+        ui_active_can_sign_in: p("Active (can sign in)", "有効（ログインできる）"),
+        ui_you_cannot_deactivate_your_own: p(
+            "You cannot deactivate your own account, and the last active account cannot be deactivated. At least one active account must keep the settings permission.",
+            "自分のアカウントと、最後の1つの有効なアカウントは無効にできません。設定の権限を持つ有効なアカウントが、少なくとも1つ必要です。",
+        ),
+        ui_hide_inactive_accounts: p("Hide inactive accounts", "無効なアカウントを隠す"),
+        ui_show_inactive_accounts: p("Show inactive accounts", "無効なアカウントを表示"),
+        ui_last_login_jst: p("Last login (JST)", "最終ログイン（JST）"),
+        ui_you: p("(you)", "（あなた）"),
+        ui_staff_member: p("Staff member", "スタッフ"),
+        ui_expires_jst: p("Expires (JST)", "有効期限（JST）"),
+        ui_this_session: p("— this session", "— このセッション"),
+        ui_current_session: p("Current session", "現在のセッション"),
+        ui_revoke: p("Revoke", "取り消す"),
+        ui_ordering_url_for_shown_once: p(
+            "Ordering URL for {} (shown once — print it for the QR code now):",
+            "{} の注文用 URL（一度だけ表示します。今すぐ QR コード用に印刷してください）：",
+        ),
+        ui_open_the_printable_qr_sheet: p(
+            "Open the printable QR sheet",
+            "印刷用の QR シートを開く",
+        ),
+        ui_opening_it_ends_this_one: p(
+            "— opening it ends this one-time display. It works on this server's address. It will not be shown again after that; regenerating the token replaces it.",
+            "— 開くと、この一度だけの表示は終わります。このサーバーのアドレスで使えます。その後は再表示されません。トークンを再発行すると置き換わります。",
+        ),
+        ui_table_label: p("Table label", "テーブル名"),
+        ui_regenerate_token: p("Regenerate token", "トークンを再発行"),
+        ui_deactivate: p("Deactivate", "無効にする"),
+        ui_activate: p("Activate", "有効にする"),
+        ui_new_table: p("New table", "新しいテーブル"),
+        ui_the_name_staff_and_customers: p(
+            "The name staff and customers see for the table, for example T1 or Counter 2.",
+            "スタッフとお客様に表示するテーブルの名前です（例：T1、カウンター2）。",
+        ),
+        ui_add_table: p("Add table", "テーブルを追加"),
+        ui_label: p("Label", "名前"),
+        ui_rename: p("Rename", "名前を変更"),
+        ui_token: p("Token", "トークン"),
+        ui_activation: p("Activation", "有効・無効"),
         soldouts_title: p("Sold-outs", "品切れ"),
         soldouts_intro: p(
             "Tick what is sold out and save once. Every change is recorded, as with the single button.",
@@ -2345,7 +6313,7 @@ pub fn texts(locale: Locale) -> StaffText {
         closing_close_action: p("Close the day", "精算する"),
         confirm_delete_category: p(
             "Delete the category \"{}\"?",
-            "カテゴリ「{}」を削除しますか？",
+            "カテゴリー「{}」を削除しますか？",
         ),
         confirm_delete_category_detail: p(
             "Saving the sheet applies it.",
@@ -2470,6 +6438,40 @@ impl StaffText {
     /// `template` holds one `{}`.
     pub fn fill(&self, template: &str, subject: &str) -> String {
         template.replacen("{}", subject, 1)
+    }
+
+    /// Fills the single `{}` slot of a catalogue string with
+    /// any displayable value (UX-X1 template strings).
+    pub fn fill1(&self, template: &str, a: impl std::fmt::Display) -> String {
+        template.replacen("{}", &a.to_string(), 1)
+    }
+
+    /// Fills the numbered slots `{1}` and `{2}` of a
+    /// catalogue string. Numbered slots let the Japanese
+    /// string put the values in its own order (UX-X1).
+    pub fn fill2(
+        &self,
+        template: &str,
+        a: impl std::fmt::Display,
+        b: impl std::fmt::Display,
+    ) -> String {
+        template
+            .replace("{1}", &a.to_string())
+            .replace("{2}", &b.to_string())
+    }
+
+    /// Fills the numbered slots `{1}`, `{2}` and `{3}` (UX-X1).
+    pub fn fill3(
+        &self,
+        template: &str,
+        a: impl std::fmt::Display,
+        b: impl std::fmt::Display,
+        c: impl std::fmt::Display,
+    ) -> String {
+        template
+            .replace("{1}", &a.to_string())
+            .replace("{2}", &b.to_string())
+            .replace("{3}", &c.to_string())
     }
 
     /// The staff label for a payment method code (DV-16):
@@ -2876,6 +6878,973 @@ mod tests {
             ja.login_password,
             ja.login_required,
             ja.confirm_go_back,
+            ja.msg_kitchen_forbidden,
+            ja.msg_service_forbidden,
+            ja.report_card_sales,
+            ja.report_info_about,
+            ja.report_note_gross,
+            ja.report_note_refunds,
+            ja.report_note_voids,
+            ja.report_note_net,
+            ja.report_note_average,
+            ja.report_note_ledgers,
+            ja.report_note_methods,
+            ja.report_note_tax,
+            ja.report_note_orders,
+            ja.report_note_closing,
+            ja.report_close_matches,
+            ja.report_close_changed,
+            ja.report_close_changed_note,
+            ja.report_close_col_figure,
+            ja.report_close_col_certified,
+            ja.report_close_col_live,
+            ja.report_close_audit_link,
+            ja.audit_system,
+            ja.audit_with_detail,
+            ja.audit_quote,
+            ja.audit_list_sep,
+            ja.audit_t_item,
+            ja.audit_t_item_id,
+            ja.audit_t_category,
+            ja.audit_t_category_id,
+            ja.audit_t_table,
+            ja.audit_t_table_id,
+            ja.audit_t_bill,
+            ja.audit_t_bill_id,
+            ja.audit_t_staff,
+            ja.audit_t_staff_id,
+            ja.audit_t_branch,
+            ja.audit_t_branch_id,
+            ja.audit_t_group,
+            ja.audit_t_group_id,
+            ja.audit_t_notice,
+            ja.audit_t_notice_id,
+            ja.audit_t_page,
+            ja.audit_t_page_id,
+            ja.audit_t_held,
+            ja.audit_t_held_id,
+            ja.audit_t_order,
+            ja.audit_t_print_job,
+            ja.audit_t_call,
+            ja.audit_t_call_table,
+            ja.audit_pay_cash_detail,
+            ja.audit_figures,
+            ja.audit_percent_yen,
+            ja.audit_stock_set,
+            ja.audit_stock_added,
+            ja.audit_stock_removed,
+            ja.audit_stock_wasted,
+            ja.audit_custom_item,
+            ja.audit_tax_eat_in,
+            ja.audit_tax_takeout,
+            ja.audit_station_kitchen,
+            ja.audit_station_counter,
+            ja.audit_staff_profile,
+            ja.audit_staff_permissions,
+            ja.audit_staff_role,
+            ja.audit_staff_branches,
+            ja.audit_staff_language,
+            ja.audit_staff_password,
+            ja.audit_staff_activated,
+            ja.audit_staff_deactivated,
+            ja.audit_s_pay_cash,
+            ja.audit_s_pay_card,
+            ja.audit_s_bill_discount,
+            ja.audit_s_bill_discount_cleared,
+            ja.audit_s_line_discount,
+            ja.audit_s_line_discount_cleared,
+            ja.audit_s_billing_start,
+            ja.audit_s_billing_unlock,
+            ja.audit_s_billing_zero_close,
+            ja.audit_s_added,
+            ja.audit_s_updated,
+            ja.audit_s_deleted,
+            ja.audit_s_activated,
+            ja.audit_s_deactivated,
+            ja.audit_s_switch_refused,
+            ja.audit_s_call_expire,
+            ja.audit_s_custom_item,
+            ja.audit_s_draft_delete,
+            ja.audit_s_hold,
+            ja.audit_s_place_takeout,
+            ja.audit_s_place_takeout_paid,
+            ja.audit_s_place_dine_in,
+            ja.audit_s_place,
+            ja.audit_s_day_rollover,
+            ja.audit_s_csv_import_items,
+            ja.audit_s_csv_import_categories,
+            ja.audit_s_bulk_activate,
+            ja.audit_s_bulk_deactivate,
+            ja.audit_s_bulk_price,
+            ja.audit_s_quick_register,
+            ja.audit_s_image,
+            ja.audit_s_image_remove,
+            ja.audit_s_option_attach,
+            ja.audit_s_option_detach,
+            ja.audit_s_option_reorder,
+            ja.audit_s_option_required,
+            ja.audit_s_option_optional,
+            ja.audit_s_sold_out,
+            ja.audit_s_back_on_sale,
+            ja.audit_s_stock_adjust,
+            ja.audit_s_value_create,
+            ja.audit_s_value_delete,
+            ja.audit_s_order_advance,
+            ja.audit_s_order_cancel,
+            ja.audit_s_order_comp,
+            ja.audit_s_order_urgent,
+            ja.audit_s_order_normal,
+            ja.audit_s_tax_kind,
+            ja.audit_s_print_dismiss,
+            ja.audit_s_printers_save,
+            ja.audit_s_print_reprint,
+            ja.audit_s_print_test,
+            ja.audit_s_refund_return,
+            ja.audit_s_refund_void,
+            ja.audit_s_cash_in,
+            ja.audit_s_cash_out,
+            ja.audit_s_register_check,
+            ja.audit_s_register_close,
+            ja.audit_s_drawer_open,
+            ja.audit_s_float_set,
+            ja.audit_s_report_print,
+            ja.audit_s_shop_profile,
+            ja.audit_s_staff_update,
+            ja.audit_s_password_reset,
+            ja.audit_s_call_resolve,
+            ja.audit_s_staff_create,
+            ja.audit_s_login,
+            ja.audit_s_logout,
+            ja.audit_s_login_failed,
+            ja.audit_s_password_change,
+            ja.audit_s_session_revoke,
+            ja.audit_s_table_rename,
+            ja.audit_s_token_regenerate,
+            ja.js_no_matching_items,
+            ja.js_filter_options,
+            ja.ui_audit_intro,
+            ja.msg_order_captured_no_cancel,
+            ja.msg_discount_after_payment,
+            ja.msg_edit_staff,
+            ja.msg_custom_individual_permissions,
+            ja.msg_staff_accounts_are_not_permitted,
+            ja.msg_active,
+            ja.msg_inactive,
+            ja.msg_never,
+            ja.msg_register_staff,
+            ja.msg_staff,
+            ja.msg_that_session_no_longer_exists,
+            ja.msg_you_cannot_revoke_your_own,
+            ja.msg_that_session_is_not_a,
+            ja.msg_session_revoked,
+            ja.msg_orders,
+            ja.msg_billing,
+            ja.msg_counter_entry,
+            ja.msg_menu_items,
+            ja.msg_categories,
+            ja.msg_register,
+            ja.msg_staff_accounts,
+            ja.msg_branches,
+            ja.msg_tables,
+            ja.msg_content_pages,
+            ja.msg_printing,
+            ja.msg_anyone,
+            ja.msg_all_actions,
+            ja.msg_billing_is_not_permitted,
+            ja.msg_paying_at_register_due_at,
+            ja.msg_paying_at_register_chosen,
+            ja.msg_only_captured_payments_can_be,
+            ja.msg_fully_refunded,
+            ja.msg_tendered,
+            ja.msg_change,
+            ja.msg_the_receipt_can_be_reprinted,
+            ja.msg_no_receipt_was_printed_for,
+            ja.msg_receipt_reprint_queued_at_the,
+            ja.msg_cash_payment_recorded_change_to,
+            ja.msg_payment_recorded,
+            ja.msg_refunds_need_the_register_admin,
+            ja.msg_discounts_need_the_counter_order,
+            ja.msg_discount_saved,
+            ja.msg_choose_the_payment_the_money,
+            ja.msg_branches_are_not_permitted,
+            ja.msg_edit_branch,
+            ja.msg_new_branch,
+            ja.msg_menu_management_is_not_permitted,
+            ja.msg_edit_category,
+            ja.msg_new_category,
+            ja.msg_edit_notice,
+            ja.msg_edit_page,
+            ja.msg_published,
+            ja.msg_hidden,
+            ja.msg_draft,
+            ja.msg_enter_the_business_day_changeover,
+            ja.msg_shop_content_is_not_permitted,
+            ja.msg_new_notice,
+            ja.msg_new_page,
+            ja.msg_counter_entry_is_not_permitted,
+            ja.msg_that_item_is_not_available,
+            ja.msg_choose_one_option_in_every,
+            ja.msg_choose_at_least_options_in,
+            ja.msg_choose_no_more_than_options,
+            ja.msg_quantity_must_be_between_1,
+            ja.msg_the_order_is_empty_add,
+            ja.msg_that_table_is_not_in,
+            ja.msg_that_table_no_longer_exists,
+            ja.msg_table,
+            ja.msg_takeout_order_placed_pickup_number,
+            ja.msg_order_placed_it_is_on,
+            ja.msg_open,
+            ja.msg_bill_requested_frozen,
+            ja.msg_discount,
+            ja.msg_reduced_rate_8_applies,
+            ja.msg_standard_rate_10,
+            ja.msg_already_on_this_slip,
+            ja.msg_enter_the_customer_s_name,
+            ja.msg_enter_a_valid_phone_number,
+            ja.msg_a_percent_discount_must_be,
+            ja.msg_enter_a_discount_value_over,
+            ja.msg_that_line_is_no_longer,
+            ja.msg_enter_a_yen_discount_over,
+            ja.msg_enter_a_percent_discount_between,
+            ja.msg_unknown_discount_kind,
+            ja.msg_unknown_tax_kind,
+            ja.msg_enter_a_name_for_the,
+            ja.msg_enter_a_price_between_1,
+            ja.msg_choose_the_tax_class,
+            ja.msg_kitchen,
+            ja.msg_counter,
+            ja.msg_none,
+            ja.msg_popular,
+            ja.msg_recommended,
+            ja.msg_new_item,
+            ja.msg_not_tracked,
+            ja.msg_edit_item,
+            ja.msg_choose_a_stock_action,
+            ja.msg_quantity_must_be_a_whole,
+            ja.msg_kitchen_display,
+            ja.msg_applied_item_s_changed,
+            ja.msg_activate_items,
+            ja.msg_deactivate_items,
+            ja.msg_adjust_prices_by,
+            ja.msg_adjust_prices_by_yen,
+            ja.msg_applied_item_s_changed_2,
+            ja.msg_choose_a_csv_file,
+            ja.msg_the_file_is_too_large,
+            ja.msg_multi,
+            ja.msg_single,
+            ja.msg_edit_option_group,
+            ja.msg_new_option_group,
+            ja.msg_start_cooking,
+            ja.msg_mark_served,
+            ja.msg_mark_ready,
+            ja.msg_mark_picked_up,
+            ja.msg_advance,
+            ja.msg_the_orders_board_is_not,
+            ja.msg_all_tables,
+            ja.msg_table_2,
+            ja.msg_order_cannot_move_from_to,
+            ja.msg_choose_how_the_customer_paid,
+            ja.msg_enter_the_tendered_amount_for,
+            ja.msg_tendered_is_short_of_the,
+            ja.msg_order_has_already_moved_from,
+            ja.msg_a_cancellation_needs_a_reason,
+            ja.msg_order_in_status_cannot_be,
+            ja.msg_order_is_on_a_frozen,
+            ja.msg_order_is_on_a_closed,
+            ja.msg_that_staff_call_is_not,
+            ja.msg_unknown_priority,
+            ja.msg_order_no_longer_exists,
+            ja.msg_printer_setup_is_not_permitted,
+            ja.msg_setup_page,
+            ja.msg_config_file,
+            ja.msg_tcp_the_app_pushes_jobs,
+            ja.msg_cloudprnt_the_printer_polls_the,
+            ja.msg_esc_pos_epson_tm_series,
+            ja.msg_starprnt_star_mc_print_series,
+            ja.msg_this_station_has_its_own,
+            ja.msg_station_login_half_set_the,
+            ja.msg_uses_the_shared_cloudprnt_login,
+            ja.msg_set_for_this_station_hidden,
+            ja.msg_not_set_for_this_station,
+            ja.msg_set_on_this_page_hidden,
+            ja.msg_set_in_the_server_environment,
+            ja.msg_not_set_cloudprnt_stays_closed,
+            ja.msg_kitchen_printer,
+            ja.msg_counter_printer,
+            ja.msg_register_administration_is_not_permitted,
+            ja.msg_enter_the_amount_as_a,
+            ja.msg_the_input_was_refused,
+            ja.msg_not_set,
+            ja.msg_float,
+            ja.msg_cash_in,
+            ja.msg_cash_out,
+            ja.msg_float_saved,
+            ja.msg_cash_in_recorded,
+            ja.msg_cash_out_recorded,
+            ja.msg_drawer_kick_queued,
+            ja.msg_denomination_counts_must_be_whole,
+            ja.msg_denomination_counts_cannot_be_negative,
+            ja.msg_enter_the_counted_amount_by,
+            ja.msg_the_business_date_is_invalid,
+            ja.msg_close_z,
+            ja.msg_check_x,
+            ja.msg_check_recorded_expected_counted_difference,
+            ja.msg_day_closed_expected_counted_difference,
+            ja.msg_that_closing_record_is_not,
+            ja.msg_report_print_queued,
+            ja.msg_sales_reports_are_not_permitted,
+            ja.msg_cash,
+            ja.msg_card_external,
+            ja.msg_online_payment,
+            ja.msg_service,
+            ja.msg_table_management_is_not_permitted,
+            ja.msg_this_session_is_closed_its,
+            ja.msg_enter_a_yen_amount_over,
+            ja.msg_this_bill_changed_while_you,
+            ja.msg_session_is_not_in_bill,
+            ja.msg_session_is_already_closed,
+            ja.msg_session_is_not_awaiting_payment,
+            ja.msg_unknown_counter_method,
+            ja.msg_cash_needs_the_tendered_amount,
+            ja.msg_branch_name,
+            ja.msg_english_name,
+            ja.msg_address,
+            ja.msg_phone,
+            ja.msg_display_order_must_be_a,
+            ja.msg_the_last_active_branch_cannot,
+            ja.msg_available_from,
+            ja.msg_available_to,
+            ja.msg_available_to_must_not_be,
+            ja.msg_start_time,
+            ja.msg_end_time,
+            ja.msg_start_and_end_times_must,
+            ja.msg_choose_a_colour_from_the,
+            ja.msg_name,
+            ja.msg_short_name,
+            ja.msg_category_code,
+            ja.msg_choose_an_existing_parent_category,
+            ja.msg_a_category_cannot_be_its,
+            ja.msg_subcategories_nest_one_level_only,
+            ja.msg_this_category_has_subcategories_and,
+            ja.msg_the_uncategorised_category_cannot_be,
+            ja.msg_choose_an_existing_category,
+            ja.msg_description,
+            ja.msg_english_description,
+            ja.msg_price_must_be_a_whole,
+            ja.msg_choose_a_tax_class,
+            ja.msg_choose_a_printer_target,
+            ja.msg_choose_a_highlight,
+            ja.msg_low_stock_threshold,
+            ja.msg_initial_stock,
+            ja.msg_product_code,
+            ja.msg_barcode,
+            ja.msg_cost_price,
+            ja.msg_row,
+            ja.msg_enter_at_least_one_item,
+            ja.msg_shop_name,
+            ja.msg_opening_hours,
+            ja.msg_enter_the_registration_number_as,
+            ja.msg_title,
+            ja.msg_body,
+            ja.msg_english_title,
+            ja.msg_english_body,
+            ja.msg_slug,
+            ja.msg_slug_must_be_lowercase_letters,
+            ja.msg_another_page_already_uses_this,
+            ja.msg_choose_an_operation,
+            ja.msg_choose_an_adjustment_mode,
+            ja.msg_amount_must_be_a_whole,
+            ja.msg_amount_must_not_be_zero,
+            ja.msg_percent_must_be_between_99,
+            ja.msg_amount_must_be_between_1,
+            ja.msg_header_must_be_exactly,
+            ja.msg_the_file_is_empty,
+            ja.msg_unreadable_row,
+            ja.msg_too_many_rows_at_most,
+            ja.msg_item_id_appears_twice_in,
+            ja.msg_item_id_does_not_exist,
+            ja.msg_category_id_appears_twice_in,
+            ja.msg_subcategories_nest_one_level_only_2,
+            ja.msg_name_is_required,
+            ja.msg_name_must_be_100_characters,
+            ja.msg_choose_a_selection_type,
+            ja.msg_minimum_picks,
+            ja.msg_maximum_picks,
+            ja.msg_minimum_picks_cannot_be_negative,
+            ja.msg_maximum_picks_must_be_at,
+            ja.msg_minimum_picks_cannot_exceed_maximum,
+            ja.msg_this_group_is_attached_to,
+            ja.msg_price_change_must_be_a,
+            ja.msg_this_value_is_in_a,
+            ja.msg_choose_a_group_to_attach,
+            ja.msg_that_group_is_already_attached,
+            ja.msg_channel_must_be_tcp_or,
+            ja.msg_host_is_required_for_tcp,
+            ja.msg_port_must_be_a_number,
+            ja.msg_mac_address_is_not_valid,
+            ja.msg_mac_address_is_required_for,
+            ja.msg_format_must_be_esc_pos,
+            ja.msg_kitchen_and_counter_printers_must,
+            ja.msg_paid_online_refunds_for_online,
+            ja.msg_a_refund_needs_a_reason,
+            ja.msg_choose_at_least_one_line,
+            ja.msg_that_business_day_is_already,
+            ja.msg_only_a_captured_cash_or,
+            ja.msg_the_payment_has_no_bill,
+            ja.msg_one_of_the_returned_lines,
+            ja.msg_one_of_the_returned_lines_2,
+            ja.msg_a_return_quantity_exceeds_what,
+            ja.msg_the_return_totals_zero_yen,
+            ja.msg_the_return_of_yen_exceeds,
+            ja.msg_a_void_needs_a_reason,
+            ja.msg_this_bill_has_already_been,
+            ja.msg_that_business_day_is_already_2,
+            ja.msg_a_reason_is_required_for,
+            ja.msg_the_float_cannot_be_negative,
+            ja.msg_the_amount_must_be_more,
+            ja.msg_only_the_current_business_day,
+            ja.msg_business_day_is_already_closed,
+            ja.msg_carried_forward_from_the_closing,
+            ja.msg_choose_a_valid_role,
+            ja.msg_display_name_is_required,
+            ja.msg_display_name_must_be_100,
+            ja.msg_email_is_required,
+            ja.msg_enter_a_valid_email_address,
+            ja.msg_another_staff_account_already_uses,
+            ja.msg_choose_the_account_s_home,
+            ja.msg_password_must_be_at_least,
+            ja.msg_you_cannot_deactivate_your_own,
+            ja.msg_the_last_active_staff_account,
+            ja.msg_the_current_password_is_not,
+            ja.msg_the_new_password_and_its,
+            ja.msg_the_new_password_must_differ,
+            ja.msg_a_stock_adjustment_needs_a,
+            ja.msg_quantity_must_be_0_or,
+            ja.msg_quantity_must_be_at_least,
+            ja.msg_this_item_is_not_tracked,
+            ja.msg_only_in_stock_cannot_remove,
+            ja.msg_this_item_is_not_tracked_2,
+            ja.msg_label_is_required,
+            ja.msg_label_must_be_50_characters,
+            ja.msg_seats_must_be_a_whole,
+            ja.msg_a_table_with_this_label,
+            ja.ui_cash_intro,
+            ja.ui_invoice_number_help,
+            ja.ui_changeover_help,
+            ja.err_server_heading,
+            ja.err_server_message,
+            ja.err_not_found_heading,
+            ja.err_not_found_message,
+            ja.ui_audit_log,
+            ja.ui_person,
+            ja.ui_kind_of_action,
+            ja.ui_date,
+            ja.ui_text,
+            ja.ui_action_or_target_kind,
+            ja.ui_filter,
+            ja.ui_tel,
+            ja.ui_billing,
+            ja.ui_one_row_per_live_table,
+            ja.ui_billing_2,
+            ja.ui_back_to_billing_list,
+            ja.ui_billing_table_session,
+            ja.ui_branches,
+            ja.ui_new_branch,
+            ja.ui_a_branch_is_one_physical,
+            ja.ui_branch_saved,
+            ja.ui_showing_every_branch_including_inactive,
+            ja.ui_show_active_branches_only,
+            ja.ui_inactive_branches_are_hidden,
+            ja.ui_show_all_branches,
+            ja.ui_name,
+            ja.ui_english_name,
+            ja.ui_order,
+            ja.ui_status,
+            ja.ui_updated_jst,
+            ja.ui_current,
+            ja.ui_edit,
+            ja.ui_categories,
+            ja.ui_new_category,
+            ja.ui_back_to_categories,
+            ja.ui_only_active_categories_appear_on,
+            ja.ui_back_to_content_pages,
+            ja.ui_only_published_pages_are_visible,
+            ja.ui_content_pages,
+            ja.ui_new_page,
+            ja.ui_published_pages_appear_on_the,
+            ja.ui_table,
+            ja.ui_type_to_search_or_open,
+            ja.ui_open_the_list,
+            ja.ui_choose_a_table,
+            ja.ui_open_register,
+            ja.ui_session,
+            ja.ui_ordering_is_closed_while_the,
+            ja.ui_admin_home,
+            ja.ui_order_entry,
+            ja.ui_in_charge,
+            ja.ui_receipts,
+            ja.ui_menu,
+            ja.ui_menu_view,
+            ja.ui_tile,
+            ja.ui_list,
+            ja.ui_search,
+            ja.ui_custom_item,
+            ja.ui_menu_settings,
+            ja.ui_search_items,
+            ja.ui_search_items_2,
+            ja.ui_add,
+            ja.ui_counter_entry,
+            ja.ui_back_to_the_register,
+            ja.ui_this_item_is_sold_out,
+            ja.ui_this_item_is_outside_its,
+            ja.ui_quantity,
+            ja.ui_note,
+            ja.ui_allergies_or_requests_as_the,
+            ja.ui_add_to_order,
+            ja.ui_cancel,
+            ja.ui_held_receipts,
+            ja.ui_back_to_counter_entry,
+            ja.ui_receipts_held_at_the_register,
+            ja.ui_held_receipts_2,
+            ja.ui_receipt,
+            ja.ui_created_by,
+            ja.ui_lines,
+            ja.ui_total,
+            ja.ui_age,
+            ja.ui_recall,
+            ja.ui_timuru_admin,
+            ja.ui_back_to_the_admin_home,
+            ja.ui_who_can_do_this,
+            ja.ui_this_screen_needs_the,
+            ja.ui_permission,
+            ja.ui_no_active_account_currently_holds,
+            ja.ui_ask_one_of_these_accounts,
+            ja.ui_back_to_items,
+            ja.ui_prices_are_tax_included_yen,
+            ja.ui_item_options,
+            ja.ui_back_to_the_item,
+            ja.ui_options,
+            ja.ui_this_item_offers_the_option,
+            ja.ui_options_registry,
+            ja.ui_and_shared_by_every_item,
+            ja.ui_back_to_bulk_operations,
+            ja.ui_upload_a_csv_file_in,
+            ja.ui_back_to_import,
+            ja.ui_back_to_notices,
+            ja.ui_only_published_notices_appear_on,
+            ja.ui_notices,
+            ja.ui_new_notice,
+            ja.ui_published_notices_appear_in_the,
+            ja.ui_back_to_options,
+            ja.ui_a_group_is_a_single,
+            ja.ui_delete_this_group,
+            ja.ui_options_2,
+            ja.ui_new_option_group,
+            ja.ui_option_groups_are_registered_once,
+            ja.ui_group_name,
+            ja.ui_filter_by_name,
+            ja.ui_orders,
+            ja.ui_today_s_orders,
+            ja.ui_the_floor_board_for_today,
+            ja.ui_kind,
+            ja.ui_pickup_no_phone_order,
+            ja.ui_change_password,
+            ja.ui_your_password,
+            ja.ui_current_password,
+            ja.ui_required,
+            ja.ui_new_password,
+            ja.ui_at_least_12_characters_and,
+            ja.ui_new_password_again,
+            ja.ui_printer_setup,
+            ja.ui_printer_settings_take_effect_on,
+            ja.ui_register_cash,
+            ja.ui_this_business_day_is_already,
+            ja.ui_float,
+            ja.ui_opening_float,
+            ja.ui_no_float_has_been_set,
+            ja.ui_float_amount_yen,
+            ja.ui_set_float,
+            ja.ui_open_drawer,
+            ja.ui_cash_movement_type,
+            ja.ui_cash_in,
+            ja.ui_cash_out,
+            ja.ui_amount_yen,
+            ja.ui_reason,
+            ja.ui_record_cash_in,
+            ja.ui_record_cash_out,
+            ja.ui_go_to_day_closing,
+            ja.ui_day_closing,
+            ja.ui_business_day,
+            ja.ui_business_date,
+            ja.ui_view_date,
+            ja.ui_this_is_a_past_business,
+            ja.ui_this_business_day_is_already_2,
+            ja.ui_count_and_close,
+            ja.ui_count_the_drawer,
+            ja.ui_count_by_denomination_or_enter,
+            ja.ui_count,
+            ja.ui_counted_total_single_total_alternative,
+            ja.ui_optional,
+            ja.ui_carry_the_counted_amount_forward,
+            ja.ui_counted,
+            ja.ui_difference,
+            ja.ui_record_check_x,
+            ja.ui_close_the_day_z,
+            ja.ui_back_to_register_cash,
+            ja.ui_sales_report_categories,
+            ja.ui_sales_by_category,
+            ja.ui_sales_report_day,
+            ja.ui_sales_report,
+            ja.ui_sales_report_items,
+            ja.ui_sales_by_item,
+            ja.ui_sales_report_daily_list,
+            ja.ui_daily_sales,
+            ja.ui_shop_profile,
+            ja.ui_the_shop_s_name_and,
+            ja.ui_back_to_staff_accounts,
+            ja.ui_staff_accounts,
+            ja.ui_register_staff,
+            ja.ui_everyone_who_can_sign_in,
+            ja.ui_active_sessions,
+            ja.ui_see_who_is_signed_in,
+            ja.ui_name_or_email,
+            ja.ui_search_staff,
+            ja.ui_every_staff_sign_in_that,
+            ja.ui_tables,
+            ja.ui_dining_tables,
+            ja.ui_each_table_has_one_ordering,
+            ja.ui_time_jst,
+            ja.ui_staff,
+            ja.ui_action,
+            ja.ui_target,
+            ja.ui_detail,
+            ja.ui_previous,
+            ja.ui_next,
+            ja.ui_summary,
+            ja.ui_remaining,
+            ja.ui_paid,
+            ja.ui_go_to_payment,
+            ja.ui_state,
+            ja.ui_bill_discount,
+            ja.ui_items,
+            ja.ui_tax_included,
+            ja.ui_tendered,
+            ja.ui_close_session,
+            ja.ui_nothing_is_due_on_this,
+            ja.ui_close_session_nothing_to_pay,
+            ja.ui_counter_payment,
+            ja.ui_the_rest_of_this_bill,
+            ja.ui_unlock_back_to_ordering,
+            ja.ui_items_2,
+            ja.ui_item,
+            ja.ui_payments,
+            ja.ui_method,
+            ja.ui_amount,
+            ja.ui_refunds,
+            ja.ui_payment,
+            ja.ui_refundable,
+            ja.ui_item_return,
+            ja.ui_refund_through_payment,
+            ja.ui_refundable_2,
+            ja.ui_up_to,
+            ja.ui_record_return_print_refund_slip,
+            ja.ui_void_this_bill,
+            ja.ui_voiding_refunds_every_refundable_payment,
+            ja.ui_void_bill,
+            ja.ui_refunds_and_voids_need_the,
+            ja.ui_actions,
+            ja.ui_start_billing_freeze_ordering,
+            ja.ui_session_closed,
+            ja.ui_reprint_receipt,
+            ja.ui_hide_settled_sessions,
+            ja.ui_show_settled_closed_today,
+            ja.ui_session_2,
+            ja.ui_open,
+            ja.ui_branch_details,
+            ja.ui_branch_name,
+            ja.ui_address,
+            ja.ui_phone,
+            ja.ui_display_order,
+            ja.ui_branches_are_listed_in_this,
+            ja.ui_save,
+            ja.ui_back_to_branches,
+            ja.ui_branch_status,
+            ja.ui_this_branch_is_active_deactivating,
+            ja.ui_deactivate_branch,
+            ja.ui_this_branch_is_inactive_its,
+            ja.ui_activate_branch,
+            ja.ui_now,
+            ja.ui_after,
+            ja.ui_resulting_prices,
+            ja.ui_item_s_would_drop_below,
+            ja.ui_for_price_adjustments_a_signed,
+            ja.ui_expected_drawer,
+            ja.ui_expected_in_drawer,
+            ja.ui_cash_sales,
+            ja.ui_cash_refunds,
+            ja.ui_today_s_movements,
+            ja.ui_time,
+            ja.ui_move_up,
+            ja.ui_move_down,
+            ja.ui_basics,
+            ja.ui_japanese_name,
+            ja.ui_the_category_heading_on_the,
+            ja.ui_shown_on_the_english_menu,
+            ja.ui_display,
+            ja.ui_categories_appear_in_ascending_order,
+            ja.ui_this_category_has_subcategories_so,
+            ja.ui_active_shown_on_the_menu,
+            ja.ui_unsaved_changes,
+            ja.ui_checks_and_closes,
+            ja.ui_checks_and_closes_for_this,
+            ja.ui_expected,
+            ja.ui_counted_2,
+            ja.ui_difference_2,
+            ja.ui_denominations,
+            ja.ui_print_report,
+            ja.ui_day_summary,
+            ja.ui_no_opening_float_was_set,
+            ja.ui_card_sales_not_drawer_money,
+            ja.ui_online_payment_sales_not_drawer,
+            ja.ui_gross_sales,
+            ja.ui_refunds_all_methods,
+            ja.ui_net_sales,
+            ja.ui_tax_rate,
+            ja.ui_post_discount_base,
+            ja.ui_tax_included_2,
+            ja.ui_by,
+            ja.ui_all_held_receipts,
+            ja.ui_line,
+            ja.ui_error,
+            ja.ui_category,
+            ja.ui_the_dish_name_on_the,
+            ja.ui_japanese_description,
+            ja.ui_english_description,
+            ja.ui_price_and_printing,
+            ja.ui_price_yen_tax_included,
+            ja.ui_printer_target,
+            ja.ui_kitchen_for_food_counter_for,
+            ja.ui_highlight_menu_card_badge,
+            ja.ui_badges_ride_on_the_card,
+            ja.ui_items_appear_in_ascending_order,
+            ja.ui_stock,
+            ja.ui_stock_counting_is_optional_leave,
+            ja.ui_low_stock_threshold,
+            ja.ui_staff_see_a_low_badge,
+            ja.ui_initial_stock,
+            ja.ui_start_counting_from_this_many,
+            ja.ui_item_image,
+            ja.ui_remove_image,
+            ja.ui_upload_a_new_image_png,
+            ja.ui_upload_image,
+            ja.ui_group,
+            ja.ui_values,
+            ja.ui_display_order_for,
+            ja.ui_save_order,
+            ja.ui_detach,
+            ja.ui_attach_a_registered_group,
+            ja.ui_every_registered_group_is_already,
+            ja.ui_option_group,
+            ja.ui_open_the_group_list,
+            ja.ui_select_a_group,
+            ja.ui_where_the_group_appears_among,
+            ja.ui_attach,
+            ja.ui_close,
+            ja.ui_stock_adjustment,
+            ja.ui_current_stock,
+            ja.ui_set,
+            ja.ui_subtract,
+            ja.ui_waste,
+            ja.ui_stop_tracking,
+            ja.ui_adjust_stock,
+            ja.ui_adjustments_apply_at_once_and,
+            ja.ui_japanese,
+            ja.ui_title,
+            ja.ui_body,
+            ja.ui_english_optional,
+            ja.ui_english_title,
+            ja.ui_english_body,
+            ja.ui_shown_on_the_english_menu_2,
+            ja.ui_notices_appear_in_ascending_order,
+            ja.ui_published_shown_on_the_menus,
+            ja.ui_delete_this_notice,
+            ja.ui_delete,
+            ja.ui_shown_when_a_customer_switches,
+            ja.ui_value,
+            ja.ui_price_change,
+            ja.ui_value_name_japanese,
+            ja.ui_price_change_yen,
+            ja.ui_added_to_the_item_price,
+            ja.ui_add_value,
+            ja.ui_selection,
+            ja.ui_attached_to,
+            ja.ui_item_s,
+            ja.ui_order_status_counts,
+            ja.ui_staff_calls,
+            ja.ui_called_at,
+            ja.ui_on_my_way,
+            ja.ui_place,
+            ja.ui_advance,
+            ja.ui_print_failed,
+            ja.ui_reprint,
+            ja.ui_pickup_payment_method,
+            ja.ui_cash,
+            ja.ui_card_external_terminal,
+            ja.ui_tendered_cash,
+            ja.ui_change_to_return,
+            ja.ui_clear_urgent,
+            ja.ui_mark_urgent,
+            ja.ui_slug,
+            ja.ui_the_page_address_is_info,
+            ja.ui_shown_on_the_english_customer,
+            ja.ui_published_visible_to_customers,
+            ja.ui_delete_this_page,
+            ja.ui_customer_address,
+            ja.ui_the_settings_were_not_saved,
+            ja.ui_cloudprnt_connection,
+            ja.ui_on_each_star_mc_print,
+            ja.ui_on_each_printer_enter_the,
+            ja.ui_channel,
+            ja.ui_currently,
+            ja.ui_host_tcp,
+            ja.ui_port_tcp,
+            ja.ui_mac_address_cloudprnt,
+            ja.ui_any_spelling_is_accepted_colons,
+            ja.ui_format,
+            ja.ui_cloudprnt_user_name_for_this,
+            ja.ui_give_this_station_its_own,
+            ja.ui_cloudprnt_credential_for_this_station,
+            ja.ui_leave_blank_to_keep_the,
+            ja.ui_it_is_never_shown_back,
+            ja.ui_must_differ_from_the_kitchen,
+            ja.ui_shared_cloudprnt_credentials,
+            ja.ui_the_fallback_login_it_authenticates,
+            ja.ui_user_name,
+            ja.ui_credential,
+            ja.ui_save_printer_settings,
+            ja.ui_sales_reports,
+            ja.ui_day,
+            ja.ui_daily_list,
+            ja.ui_the_item_sales_rolled_up,
+            ja.ui_sort,
+            ja.ui_best_first,
+            ja.ui_worst_first,
+            ja.ui_from,
+            ja.ui_to,
+            ja.ui_show,
+            ja.ui_qty_sold,
+            ja.ui_returned,
+            ja.ui_gross,
+            ja.ui_item_discounts,
+            ja.ui_returns,
+            ja.ui_net,
+            ja.ui_one_business_date_two_ledgers,
+            ja.ui_prev,
+            ja.ui_closed_z,
+            ja.ui_the_headline_figures_below_are,
+            ja.ui_headline_figures,
+            ja.ui_average_spend_order,
+            ja.ui_the_two_ledgers,
+            ja.ui_orders_vs_payments,
+            ja.ui_sales_from_orders_after_discounts,
+            ja.ui_captured_payments,
+            ja.ui_discounts_given_items_order_bills,
+            ja.ui_sales_by_payment_method,
+            ja.ui_tax_by_rate,
+            ja.ui_post_discount_bases_bill_discounts,
+            ja.ui_rate,
+            ja.ui_base_tax_incl,
+            ja.ui_tax_sum_of_receipts,
+            ja.ui_order_counts,
+            ja.ui_orders_placed,
+            ja.ui_dine_in,
+            ja.ui_takeout,
+            ja.ui_counter_entered,
+            ja.ui_refunds_recorded,
+            ja.ui_register_closing,
+            ja.ui_per_menu_item_over_the,
+            ja.ui_best_sellers_first,
+            ja.ui_worst_sellers_first,
+            ja.ui_net_sales_per_business_date,
+            ja.ui_shop_information,
+            ja.ui_shop_name,
+            ja.ui_contact_and_hours,
+            ja.ui_opening_hours,
+            ja.ui_for_example_11_00_22,
+            ja.ui_invoice_registration_number,
+            ja.ui_business_day_changeover_time,
+            ja.ui_branches_this_profile_belongs_to,
+            ja.ui_page,
+            ja.ui_receipt_info,
+            ja.ui_order_list,
+            ja.ui_new_receipt,
+            ja.ui_not_chosen,
+            ja.ui_opened,
+            ja.ui_in_charge_2,
+            ja.ui_separate_accounting,
+            ja.ui_custom,
+            ja.ui_unavailable_now_sold_out_or,
+            ja.ui_update,
+            ja.ui_remove,
+            ja.ui_each,
+            ja.ui_discount,
+            ja.ui_no_discount,
+            ja.ui_off,
+            ja.ui_off_2,
+            ja.ui_set_discount,
+            ja.ui_items_incl_tax,
+            ja.ui_incl_tax,
+            ja.ui_customer_name,
+            ja.ui_ask_the_customer_and_type,
+            ja.ui_bill_discount_kind,
+            ja.ui_no_bill_discount,
+            ja.ui_off_the_bill,
+            ja.ui_off_the_bill_2,
+            ja.ui_bill_discount_value,
+            ja.ui_bill_discount_label,
+            ja.ui_e_g_coupon_name,
+            ja.ui_hold_label,
+            ja.ui_e_g_customer_name,
+            ja.ui_account,
+            ja.ui_display_name,
+            ja.ui_email,
+            ja.ui_the_sign_in_address_changing,
+            ja.ui_password,
+            ja.ui_leave_blank_to_keep_the_2,
+            ja.ui_at_least_12_characters_the,
+            ja.ui_role,
+            ja.ui_choosing_a_role_applies_its,
+            ja.ui_permissions,
+            ja.ui_permissions_are_granted_per_account,
+            ja.ui_access,
+            ja.ui_home_branch,
+            ja.ui_the_branch_this_account_starts,
+            ja.ui_english,
+            ja.ui_active_can_sign_in,
+            ja.ui_you_cannot_deactivate_your_own,
+            ja.ui_hide_inactive_accounts,
+            ja.ui_show_inactive_accounts,
+            ja.ui_last_login_jst,
+            ja.ui_you,
+            ja.ui_staff_member,
+            ja.ui_expires_jst,
+            ja.ui_this_session,
+            ja.ui_current_session,
+            ja.ui_revoke,
+            ja.ui_ordering_url_for_shown_once,
+            ja.ui_open_the_printable_qr_sheet,
+            ja.ui_opening_it_ends_this_one,
+            ja.ui_table_label,
+            ja.ui_regenerate_token,
+            ja.ui_deactivate,
+            ja.ui_activate,
+            ja.ui_new_table,
+            ja.ui_the_name_staff_and_customers,
+            ja.ui_add_table,
+            ja.ui_label,
+            ja.ui_rename,
+            ja.ui_token,
+            ja.ui_activation,
             ja.soldouts_title,
             ja.soldouts_intro,
             ja.soldouts_filter,

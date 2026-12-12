@@ -1,12 +1,12 @@
-<section class="admin-section" id="closing-history" aria-label="Checks and closes" hx-swap-oob="true">
-  <h2 class="admin-form-section-title">Checks and closes for this date</h2>
+<section class="admin-section" id="closing-history" aria-label="{{ text.ui_checks_and_closes }}" hx-swap-oob="true">
+  <h2 class="admin-form-section-title">{{ text.ui_checks_and_closes_for_this }}</h2>
   {% if closings.is_empty() %}
   <p class="admin-empty">{{ text.empty_closing_history }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
     <thead>
-      <tr><th>Time</th><th>Kind</th><th>Expected</th><th>Counted</th><th>Difference</th><th>Staff</th><th>Denominations</th><th>Note</th><th></th></tr>
+      <tr><th>{{ text.ui_time }}</th><th>{{ text.ui_kind }}</th><th>{{ text.ui_expected }}</th><th>{{ text.ui_counted_2 }}</th><th>{{ text.ui_difference_2 }}</th><th>{{ text.ui_staff }}</th><th>{{ text.ui_denominations }}</th><th>{{ text.ui_note }}</th><th></th></tr>
     </thead>
     <tbody>
       {% for row in closings %}
@@ -21,7 +21,7 @@
         <td>{{ row.note_text }}</td>
         <td>
           <form method="post" action="/admin/register/closing/{{ row.id }}/print" hx-post="/admin/register/closing/{{ row.id }}/print" hx-swap="none" hx-disabled-elt="button[type=submit]">
-            <button type="submit" class="secondary-button">Print report</button>
+            <button type="submit" class="secondary-button">{{ text.ui_print_report }}</button>
           </form>
         </td>
       </tr>

@@ -1,11 +1,11 @@
 {% if let Some(message) = page_error %}
-<p class="form-error">{{ message }}</p>
+<p class="form-error" role="alert">{{ message }}</p>
 {% endif %}
 <p class="billing-settled-toggle">
   {% if show_settled %}
-  <a href="{{ settled_href }}" hx-get="{{ settled_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">Hide settled sessions</a>
+  <a href="{{ settled_href }}" hx-get="{{ settled_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_hide_settled_sessions }}</a>
   {% else %}
-  <a href="{{ settled_href }}" hx-get="{{ settled_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">Show settled (closed today)</a>
+  <a href="{{ settled_href }}" hx-get="{{ settled_href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_show_settled_closed_today }}</a>
   {% endif %}
 </p>
 {% if rows.is_empty() %}
@@ -14,18 +14,18 @@
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack sp-billing">
   <thead>
-    <tr><th>Session</th><th>Table</th><th>State</th><th>Total</th><th>Paid</th><th>Remaining</th><th></th></tr>
+    <tr><th>{{ text.ui_session_2 }}</th><th>{{ text.ui_table }}</th><th>{{ text.ui_state }}</th><th>{{ text.ui_total }}</th><th>{{ text.ui_paid }}</th><th>{{ text.ui_remaining }}</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td data-label="Session">#{{ row.session_id }}</td>
-      <td data-label="Table"><span class="bill-session-no">#{{ row.session_id }}</span>{{ row.table_label }}</td>
-      <td data-label="State">{% if row.bill_requested %}<strong>{{ row.state }}</strong>{% if let Some(elapsed) = row.elapsed_text %} <span class="admin-badge pay-awaiting">{{ elapsed }}</span>{% endif %}{% else %}<span class="admin-badge {{ row.state_class }}">{{ row.state }}</span>{% endif %}{% if !row.register_note.is_empty() %} <span class="admin-badge">{{ row.register_note }}</span>{% endif %}</td>
-      <td class="num" data-label="Total">{{ row.total_text }}</td>
-      <td class="num" data-label="Paid">{{ row.paid_text }}</td>
-      <td class="num sp-lead" data-label="Remaining">{{ row.remaining_text }}</td>
-      <td><a href="/admin/billing/{{ row.session_id }}">Open</a></td>
+      <td data-label="{{ text.ui_session_2 }}">#{{ row.session_id }}</td>
+      <td data-label="{{ text.ui_table }}"><span class="bill-session-no">#{{ row.session_id }}</span>{{ row.table_label }}</td>
+      <td data-label="{{ text.ui_state }}">{% if row.bill_requested %}<strong>{{ row.state }}</strong>{% if let Some(elapsed) = row.elapsed_text %} <span class="admin-badge pay-awaiting">{{ elapsed }}</span>{% endif %}{% else %}<span class="admin-badge {{ row.state_class }}">{{ row.state }}</span>{% endif %}{% if !row.register_note.is_empty() %} <span class="admin-badge">{{ row.register_note }}</span>{% endif %}</td>
+      <td class="num" data-label="{{ text.ui_total }}">{{ row.total_text }}</td>
+      <td class="num" data-label="{{ text.ui_paid }}">{{ row.paid_text }}</td>
+      <td class="num sp-lead" data-label="{{ text.ui_remaining }}">{{ row.remaining_text }}</td>
+      <td><a href="/admin/billing/{{ row.session_id }}">{{ text.ui_open }}</a></td>
     </tr>
     {% endfor %}
   </tbody>
@@ -34,8 +34,8 @@
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">
-  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">← Previous</a>{% endif %}
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_previous }}</a>{% endif %}
   <span>{{ pager.page_text }}</span>
-  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">Next →</a>{% endif %}
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#billing-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_next }}</a>{% endif %}
 </nav>
 {% endif %}

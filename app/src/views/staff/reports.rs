@@ -46,9 +46,9 @@ impl MethodRow {
 /// The staff-facing label for a payment method code.
 pub fn method_label(method: &str) -> String {
     match method {
-        "cash" => "Cash".to_string(),
-        "card_external" => "Card (external)".to_string(),
-        "komoju" => "Online payment".to_string(),
+        "cash" => crate::staff_text::current().msg_cash.to_string(),
+        "card_external" => crate::staff_text::current().msg_card_external.to_string(),
+        "komoju" => crate::staff_text::current().msg_online_payment.to_string(),
         other => other.to_string(),
     }
 }
@@ -95,9 +95,9 @@ impl ClosingRowView {
     pub fn from_closing(row: &repo::ClosingRow) -> Self {
         Self {
             kind_text: if row.kind == "close" {
-                "Close (Z)".to_string()
+                crate::staff_text::current().msg_close_z.to_string()
             } else {
-                "Check (X)".to_string()
+                crate::staff_text::current().msg_check_x.to_string()
             },
             time_text: crate::views::staff::jst_text(row.created_at),
             staff_name: row.staff_name.clone().unwrap_or_else(|| "-".to_string()),
@@ -175,6 +175,9 @@ pub struct ReportsDayTemplate {
     pub voids: Option<VoidsLine>,
     /// Average spend per order (orders ledger), formatted.
     pub average_spend_text: String,
+    /// The closed date's comparison with a live recount
+    /// (UX-M9); `None` on a date with no close.
+    pub closing_check: Option<ClosingCheck>,
     /// Closing/check rows of the day, newest first.
     pub closing_rows: Vec<ClosingRowView>,
     /// The report tab hrefs (HTMX build).
@@ -495,6 +498,29 @@ pub fn voids_line(
     })
 }
 
+/// One figure that moved after the close (UX-M9).
+#[derive(Clone)]
+pub struct ClosingDiffRow {
+    /// The figure's name.
+    pub label: String,
+    /// The value the close certified, formatted.
+    pub certified_text: String,
+    /// The live recount, formatted.
+    pub live_text: String,
+    /// Live minus certified, formatted with its sign.
+    pub difference_text: String,
+}
+
+/// How a closed date compares with a live recount (UX-M9,
+/// UQ3-6): no rows means it still matches the close.
+#[derive(Clone)]
+pub struct ClosingCheck {
+    /// The figures that differ; empty when all match.
+    pub rows: Vec<ClosingDiffRow>,
+    /// The audit log filtered to the date.
+    pub audit_href: String,
+}
+
 /// The day report's body (HTMX build): tab bar, date
 /// form and every section below the page head.
 #[derive(Template)]
@@ -542,6 +568,9 @@ pub struct ReportsDayBodyTemplate {
     pub voids: Option<VoidsLine>,
     /// Average spend, formatted.
     pub average_spend_text: String,
+    /// The closed date's comparison with a live recount
+    /// (UX-M9); `None` on a date with no close.
+    pub closing_check: Option<ClosingCheck>,
     /// The date's closing records.
     pub closing_rows: Vec<ClosingRowView>,
     /// Tab hrefs.

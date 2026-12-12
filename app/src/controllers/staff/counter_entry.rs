@@ -66,7 +66,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Counter entry is not permitted",
+            crate::staff_text::current().msg_counter_entry_is_not_permitted,
             "Your staff account does not hold the counter order entry permission. \
              It can be granted on your account page (Staff Accounts → Edit → Permissions).",
         )),
@@ -116,28 +116,42 @@ fn staff_message(message: &str) -> String {
          Unlock the bill on the Billing screen to enter orders again."
             .to_string()
     } else if message.contains(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE) {
-        "That item is not available (sold out or inactive).".to_string()
+        crate::staff_text::current()
+            .msg_that_item_is_not_available
+            .to_string()
     } else if message == CUSTOMER_OPTION_REQUIRED_MESSAGE {
-        "Choose one option in every option group.".to_string()
+        crate::staff_text::current()
+            .msg_choose_one_option_in_every
+            .to_string()
     } else if let Some((name, bound, kind)) = crate::messages::parse_option_limit_message(message) {
         // W5: the composed multi-select limit refusals,
         // restated in staff wording with the group name.
         match kind {
             crate::messages::OptionLimitKind::Min => {
-                format!("Choose at least {bound} options in \u{201c}{name}\u{201d}.")
+                let text = crate::staff_text::current();
+                text.fill2(text.msg_choose_at_least_options_in, bound, name)
             }
             crate::messages::OptionLimitKind::Max => {
-                format!("Choose no more than {bound} options in \u{201c}{name}\u{201d}.")
+                let text = crate::staff_text::current();
+                text.fill2(text.msg_choose_no_more_than_options, bound, name)
             }
         }
     } else if message == CUSTOMER_QUANTITY_RANGE_MESSAGE {
-        "Quantity must be between 1 and 20.".to_string()
+        crate::staff_text::current()
+            .msg_quantity_must_be_between_1
+            .to_string()
     } else if message == CUSTOMER_CART_EMPTY_MESSAGE {
-        "The order is empty — add at least one item first.".to_string()
+        crate::staff_text::current()
+            .msg_the_order_is_empty_add
+            .to_string()
     } else if message == CUSTOMER_TABLE_INACTIVE_MESSAGE {
-        "That table is not in use — choose another table.".to_string()
+        crate::staff_text::current()
+            .msg_that_table_is_not_in
+            .to_string()
     } else if message == CUSTOMER_TABLE_NOT_FOUND_MESSAGE {
-        "That table no longer exists — choose another table.".to_string()
+        crate::staff_text::current()
+            .msg_that_table_no_longer_exists
+            .to_string()
     } else {
         message.to_string()
     }
@@ -504,7 +518,8 @@ async fn build_home(
         .filter(|table| table.is_active)
         .map(|table| SelectOption {
             value: table.id.to_string(),
-            label: format!("Table {}", table.label),
+            label: crate::staff_text::current()
+                .fill1(crate::staff_text::current().msg_table, &table.label),
             selected: query.table_id == Some(table.id),
         })
         .collect();
@@ -527,17 +542,23 @@ async fn build_home(
         tables
             .iter()
             .find(|table| table.id == table_id)
-            .map(|table| format!("Table {}", table.label))
+            .map(|table| {
+                crate::staff_text::current()
+                    .fill1(crate::staff_text::current().msg_table, &table.label)
+            })
     });
     let billing_href = session
         .as_ref()
         .map(|session| format!("/admin/billing/{}", session.id));
     let session_opened_text = session.as_ref().map(|session| jst_text(session.opened_at));
     let mut placed_text = query.placed.map(|id| match &query.pickup {
-        Some(pickup) => format!(
-            "Takeout order #{id} placed — pickup number {pickup}. It is on the orders board."
+        Some(pickup) => crate::staff_text::current().fill2(
+            crate::staff_text::current().msg_takeout_order_placed_pickup_number,
+            id,
+            pickup,
         ),
-        None => format!("Order #{id} placed. It is on the orders board."),
+        None => crate::staff_text::current()
+            .fill1(crate::staff_text::current().msg_order_placed_it_is_on, id),
     });
     // DV-19: a Pay-now order says what was taken and the
     // change to hand back; a cash one also shows the change
@@ -598,8 +619,10 @@ async fn build_home(
         table_options,
         table_id: query.table_id,
         session_state: session.as_ref().map(|s| match s.status.as_str() {
-            "open" => "Open".to_string(),
-            "bill_requested" => "Bill requested (frozen)".to_string(),
+            "open" => crate::staff_text::current().msg_open.to_string(),
+            "bill_requested" => crate::staff_text::current()
+                .msg_bill_requested_frozen
+                .to_string(),
             other => other.to_string(),
         }),
         session_frozen: session
@@ -636,7 +659,10 @@ async fn build_home(
                             line.line.discount_value.unwrap_or_default(),
                             display_price(line.line.discount_yen)
                         ),
-                        _ => format!("Discount −{}", display_price(line.line.discount_yen)),
+                        _ => crate::staff_text::current().fill1(
+                            crate::staff_text::current().msg_discount,
+                            display_price(line.line.discount_yen),
+                        ),
                     })
                 } else {
                     None
@@ -651,8 +677,12 @@ async fn build_home(
                 is_custom: line.is_custom(),
                 tax_kind: line.line.mode.clone(),
                 tax_note: match line.effective_tax_rate() {
-                    8 => "Reduced rate (8%) applies".to_string(),
-                    10 => "Standard rate (10%)".to_string(),
+                    8 => crate::staff_text::current()
+                        .msg_reduced_rate_8_applies
+                        .to_string(),
+                    10 => crate::staff_text::current()
+                        .msg_standard_rate_10
+                        .to_string(),
                     _ => String::new(),
                 },
                 created_text: line
@@ -1075,7 +1105,10 @@ pub async fn item_page(
                         .sum::<i32>()
                 })
                 .filter(|count| *count > 0)
-                .map(|count| format!("Already on this slip: \u{00d7}{count}")),
+                .map(|count| {
+                    crate::staff_text::current()
+                        .fill1(crate::staff_text::current().msg_already_on_this_slip, count)
+                }),
             _ => None,
         };
         return super::fragment_response(super::fragment(ItemSheetTemplate {
@@ -1410,7 +1443,9 @@ pub async fn place(
         let typed_phone = form.phone.as_deref().unwrap_or("");
         let name = typed_name.trim().to_string();
         if name.is_empty() || name.chars().count() > 50 {
-            let msg = "Enter the customer's name (up to 50 characters).".to_string();
+            let msg = crate::staff_text::current()
+                .msg_enter_the_customer_s_name
+                .to_string();
             if hx {
                 return place_answer(
                     &pool,
@@ -1423,7 +1458,7 @@ pub async fn place(
                 .await;
             }
             return Redirect::to(&takeout_retry_href(
-                "Enter the customer's name (up to 50 characters).",
+                crate::staff_text::current().msg_enter_the_customer_s_name,
                 typed_name,
                 typed_phone,
                 form.draft_id,
@@ -1432,7 +1467,9 @@ pub async fn place(
         }
         let Some(phone) = crate::controllers::customer::takeout::normalise_phone(typed_phone)
         else {
-            let msg = "Enter a valid phone number (10–11 digits, starting with 0).".to_string();
+            let msg = crate::staff_text::current()
+                .msg_enter_a_valid_phone_number
+                .to_string();
             if hx {
                 return place_answer(
                     &pool,
@@ -1445,7 +1482,7 @@ pub async fn place(
                 .await;
             }
             return Redirect::to(&takeout_retry_href(
-                "Enter a valid phone number (10–11 digits, starting with 0).",
+                crate::staff_text::current().msg_enter_a_valid_phone_number,
                 typed_name,
                 typed_phone,
                 form.draft_id,
@@ -1472,7 +1509,9 @@ pub async fn place(
         let bill_discount = match (discount_kind, form.bill_discount_value) {
             (Some(kind @ ("yen" | "percent")), Some(value)) if value > 0 => {
                 if kind == "percent" && !(1..=100).contains(&value) {
-                    let msg = "A percent discount must be between 1 and 100.".to_string();
+                    let msg = crate::staff_text::current()
+                        .msg_a_percent_discount_must_be
+                        .to_string();
                     if hx {
                         return place_answer(
                             &pool,
@@ -1485,7 +1524,7 @@ pub async fn place(
                         .await;
                     }
                     return Redirect::to(&takeout_retry_href(
-                        "A percent discount must be between 1 and 100.",
+                        crate::staff_text::current().msg_a_percent_discount_must_be,
                         typed_name,
                         typed_phone,
                         Some(draft_id),
@@ -1504,7 +1543,9 @@ pub async fn place(
                 })
             }
             (Some(_), _) => {
-                let msg = "Enter a discount value over 0, or leave the discount blank.".to_string();
+                let msg = crate::staff_text::current()
+                    .msg_enter_a_discount_value_over
+                    .to_string();
                 if hx {
                     return place_answer(
                         &pool,
@@ -1517,7 +1558,7 @@ pub async fn place(
                     .await;
                 }
                 return Redirect::to(&takeout_retry_href(
-                    "Enter a discount value over 0, or leave the discount blank.",
+                    crate::staff_text::current().msg_enter_a_discount_value_over,
                     typed_name,
                     typed_phone,
                     Some(draft_id),
@@ -2014,7 +2055,7 @@ pub async fn line_discount(
                 mode,
                 form.table_id,
                 draft_id,
-                Some("That line is no longer in the cart."),
+                Some(crate::staff_text::current().msg_that_line_is_no_longer),
                 None,
                 None,
             );
@@ -2027,7 +2068,11 @@ pub async fn line_discount(
                     form.table_id,
                     draft_id,
                     valid_tax_context(form.tax_context.as_deref()),
-                    Some("That line is no longer in the cart.".to_string()),
+                    Some(
+                        crate::staff_text::current()
+                            .msg_that_line_is_no_longer
+                            .to_string(),
+                    ),
                     None,
                     href,
                 )
@@ -2050,7 +2095,7 @@ pub async fn line_discount(
                         mode,
                         form.table_id,
                         draft_id,
-                        Some("Enter a yen discount over 0."),
+                        Some(crate::staff_text::current().msg_enter_a_yen_discount_over),
                         None,
                         None,
                     );
@@ -2063,7 +2108,11 @@ pub async fn line_discount(
                             form.table_id,
                             draft_id,
                             valid_tax_context(form.tax_context.as_deref()),
-                            Some("Enter a yen discount over 0.".to_string()),
+                            Some(
+                                crate::staff_text::current()
+                                    .msg_enter_a_yen_discount_over
+                                    .to_string(),
+                            ),
                             None,
                             href,
                         )
@@ -2088,7 +2137,7 @@ pub async fn line_discount(
                         mode,
                         form.table_id,
                         draft_id,
-                        Some("Enter a percent discount between 1 and 100."),
+                        Some(crate::staff_text::current().msg_enter_a_percent_discount_between),
                         None,
                         None,
                     );
@@ -2101,7 +2150,11 @@ pub async fn line_discount(
                             form.table_id,
                             draft_id,
                             valid_tax_context(form.tax_context.as_deref()),
-                            Some("Enter a percent discount between 1 and 100.".to_string()),
+                            Some(
+                                crate::staff_text::current()
+                                    .msg_enter_a_percent_discount_between
+                                    .to_string(),
+                            ),
                             None,
                             href,
                         )
@@ -2121,7 +2174,7 @@ pub async fn line_discount(
                 mode,
                 form.table_id,
                 draft_id,
-                Some("Unknown discount kind."),
+                Some(crate::staff_text::current().msg_unknown_discount_kind),
                 None,
                 None,
             );
@@ -2134,7 +2187,11 @@ pub async fn line_discount(
                     form.table_id,
                     draft_id,
                     valid_tax_context(form.tax_context.as_deref()),
-                    Some("Unknown discount kind.".to_string()),
+                    Some(
+                        crate::staff_text::current()
+                            .msg_unknown_discount_kind
+                            .to_string(),
+                    ),
                     None,
                     href,
                 )
@@ -2452,7 +2509,7 @@ pub async fn line_tax_kind(
                 mode,
                 form.table_id,
                 form.draft_id,
-                Some("Unknown tax kind."),
+                Some(crate::staff_text::current().msg_unknown_tax_kind),
                 None,
                 None,
             ),
@@ -2621,21 +2678,21 @@ pub async fn custom_item(
         .map(str::trim)
         .filter(|name| !name.is_empty() && name.chars().count() <= 50);
     let Some(name) = name else {
-        return refuse("Enter a name for the custom item (up to 50 characters).");
+        return refuse(crate::staff_text::current().msg_enter_a_name_for_the);
     };
     let Some(price_yen) = form.price_yen.filter(|price| (1..=999_999).contains(price)) else {
-        return refuse("Enter a price between \u{00a5}1 and \u{00a5}999,999.");
+        return refuse(crate::staff_text::current().msg_enter_a_price_between_1);
     };
     let Some(tax_class) = form
         .tax_class
         .as_deref()
         .and_then(crate::models::tax::parse_class)
     else {
-        return refuse("Choose the tax class.");
+        return refuse(crate::staff_text::current().msg_choose_the_tax_class);
     };
     let quantity = form.quantity.unwrap_or(1);
     if !(1..=cart_repository::MAX_LINE_QUANTITY).contains(&quantity) {
-        return refuse("Quantity must be between 1 and 20.");
+        return refuse(crate::staff_text::current().msg_quantity_must_be_between_1);
     }
     let (owner, session, draft_id) = match resolve_owner(
         &pool,

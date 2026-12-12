@@ -277,6 +277,42 @@ is in its area file and the workbook. A list the user cannot
 fill (permission or nothing to do) says only what is
 missing.
 
+### 1.6 Shared rules 🟣 (UX Wave 3)
+
+Approved for build 2026-12-12 (spec §17); owner questions
+UQ3-1…UQ3-7 in `docs/workbooks/WORKBOOK_UX_WAVE3.md` are
+answered before anything here is built. 🟣 marks Wave 3
+additions in the area files. No Wave 3 item changes a money,
+tax or permission rule.
+
+#### Every staff string from the catalogue (UX-X1)
+
+| # | Rule |
+|---|---|
+| T1 | Every text a staff member can see or hear comes from `staff_text.rs` in both languages: headings, labels, notes, placeholders, `aria-label`, `title`, table headers and `data-label`, confirm texts, empty states, toasts, refusals and errors sent from handlers and services, and the error pages |
+| T2 | Template lint **G7** (`scripts/lint_templates.py`, run by `check.sh`) fails on Latin-letter text in a staff template's text nodes or user-facing attributes, outside `{{ }}`. Allowed: the words in `docs/COPY_GUIDE.md` §5, and a template value. The guest templates get the same rule |
+| T3 | Data stays as entered: menu names, table labels, staff names, notes and reasons are shown as typed, in whatever language they were typed |
+| T4 | Wording follows `docs/COPY_GUIDE.md`; one term per thing (its §4 glossary) |
+| T5 | CSV exports: see UQ3-7 |
+
+#### Accessibility (UX-X5)
+
+| # | Rule |
+|---|---|
+| A1 | Text meets WCAG AA contrast against its own background: 4.5:1, or 3:1 for large text (≥ 24px, or ≥ 18.66px bold). Measured in the browser on every staff page, light and the kitchen dark theme |
+| A2 | The boundary of a text field, select or checkbox meets 3:1 against its surroundings (UQ3-4 (a): `--field-border` #A0888A, 3.19:1 on the surface; before, 1.38:1) |
+| A3 | Every link, button and field shows a visible focus ring with the keyboard (`:focus-visible`), ≥ 2px, meeting 3:1 |
+| A4 | Totals and results that change without a page load are announced: `aria-live="polite"` on the slip total, To collect, the change box, the toast host and the Home badges; refusals use `role="alert"` |
+| A5 | Every field has a programmatic label; icon-only buttons have an `aria-label` from the catalogue |
+| A6 | Colour is never the only signal: a status chip, a failed print and a short tender also carry a word or icon |
+
+#### Copy guide (UX-X8)
+
+`docs/COPY_GUIDE.md`: voice per reader, shared rules,
+Japanese rules, glossary and the words that stay in Latin
+letters. Every new or changed string follows it; the X1
+sweep applies it to existing ones.
+
 ## 2. Detail spec template
 
 Every page in the area files follows this order:

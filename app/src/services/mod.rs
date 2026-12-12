@@ -1,6 +1,7 @@
 //! Business services: controllers call services, services call
 //! repositories.
 
+pub mod audit_text;
 pub mod billing_service;
 pub mod branch_admin;
 pub mod catalog_admin;

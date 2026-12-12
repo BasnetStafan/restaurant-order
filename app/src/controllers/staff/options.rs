@@ -144,7 +144,7 @@ async fn build_registry(
         rows.push(RegistryRow {
             updated_text: jst_text(group.updated_at),
             rules_label: if group.is_multi() {
-                let mut label = "Multi".to_string();
+                let mut label = crate::staff_text::current().msg_multi.to_string();
                 if let (Some(min), Some(max)) = (group.min_select, group.max_select) {
                     label.push_str(&format!(" {min}\u{2013}{max}"));
                 } else if let Some(min) = group.min_select {
@@ -154,7 +154,7 @@ async fn build_registry(
                 }
                 label
             } else {
-                "Single".to_string()
+                crate::staff_text::current().msg_single.to_string()
             },
             values_summary: values_summary(&summaries, group.id),
             attachment_count: *counts.get(&group.id).unwrap_or(&0),
@@ -202,7 +202,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Menu management is not permitted",
+            crate::staff_text::current().msg_menu_management_is_not_permitted,
             "Your staff account does not hold the menu management permission, \
              which these screens require. It can be granted by an account \
              that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -313,9 +313,9 @@ async fn group_edit_template(
                 delta_text: delta_text(value.price_delta_yen),
                 display_order: value.display_order,
                 status_label: if value.is_active {
-                    "Active"
+                    crate::staff_text::current().msg_active
                 } else {
-                    "Inactive"
+                    crate::staff_text::current().msg_inactive
                 }
                 .to_string(),
             })
@@ -334,9 +334,9 @@ async fn group_edit_template(
         branch_id,
         branches,
         heading: if group_id.is_some() {
-            "Edit Option Group"
+            crate::staff_text::current().msg_edit_option_group
         } else {
-            "New Option Group"
+            crate::staff_text::current().msg_new_option_group
         }
         .to_string(),
         action: match group_id {
@@ -383,7 +383,9 @@ pub async fn registry_new_page(
         nav: "options",
         branch_id,
         branches,
-        heading: "New Option Group".to_string(),
+        heading: crate::staff_text::current()
+            .msg_new_option_group
+            .to_string(),
         action: "/admin/options".to_string(),
         saved: false,
         name: String::new(),

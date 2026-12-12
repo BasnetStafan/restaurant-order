@@ -4,7 +4,7 @@
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack sp-wide sp-tables">
   <thead>
-    <tr><th>Label</th><th>{{ text.table_seats_label }}</th><th>Status</th><th>Updated (JST)</th><th>Rename</th><th>Token</th><th>Activation</th></tr>
+    <tr><th>{{ text.ui_label }}</th><th>{{ text.table_seats_label }}</th><th>{{ text.ui_status }}</th><th>{{ text.ui_updated_jst }}</th><th>{{ text.ui_rename }}</th><th>{{ text.ui_token }}</th><th>{{ text.ui_activation }}</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
@@ -16,8 +16,8 @@
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">
-  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">← Previous</a>{% endif %}
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}">{{ text.ui_previous }}</a>{% endif %}
   <span>{{ pager.page_text }}</span>
-  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">Next →</a>{% endif %}
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}">{{ text.ui_next }}</a>{% endif %}
 </nav>
 {% endif %}

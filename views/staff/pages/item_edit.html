@@ -1,9 +1,9 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ heading }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="/admin/items">← Back to items</a></p>
+<p class="admin-back"><a href="/admin/items">{{ text.ui_back_to_items }}</a></p>
 <h1 class="admin-h1">{{ heading }}</h1>
-<p class="admin-note">Prices are tax-included yen, exactly as the customer pays. The printer target decides which printer the order ticket goes to when this item is ordered.</p>
+<p class="admin-note">{{ text.ui_prices_are_tax_included_yen }}</p>
 {% include "staff/parts/saved_flash.html" %}
 <div id="hx-flash" aria-live="polite"></div>
 {% if let Some(message) = stale_message %}

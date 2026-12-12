@@ -383,7 +383,9 @@ pub async fn set_session_bill_discount(
         "open" | "bill_requested" => {}
         _ => {
             return Err(AppError::Conflict(
-                "This session is closed; its bill can no longer be discounted.".to_string(),
+                crate::staff_text::current()
+                    .msg_this_session_is_closed_its
+                    .to_string(),
             ));
         }
     }
@@ -393,7 +395,9 @@ pub async fn set_session_bill_discount(
             "percent" if (1..=100).contains(&input.value) => {}
             _ => {
                 return Err(AppError::Conflict(
-                    "Enter a yen amount over 0, or a percent between 1 and 100.".to_string(),
+                    crate::staff_text::current()
+                        .msg_enter_a_yen_amount_over
+                        .to_string(),
                 ));
             }
         }
@@ -406,7 +410,9 @@ pub async fn set_session_bill_discount(
         .ok_or(AppError::NotFound)?;
     if locked_status != session.status {
         return Err(AppError::Conflict(
-            "This bill changed while you were editing it. Reload and try again.".to_string(),
+            crate::staff_text::current()
+                .msg_this_bill_changed_while_you
+                .to_string(),
         ));
     }
     if session.status == "bill_requested" {
@@ -419,7 +425,8 @@ pub async fn set_session_bill_discount(
         let has_pending = payments.iter().any(|p| p.status == "pending");
         if paid > 0 || has_pending {
             return Err(AppError::Conflict(
-                "A discount cannot be applied or changed after a payment has been                  made or started. Unlock the bill first, adjust the discount,                  then request the bill again."
+                crate::staff_text::current()
+                    .msg_discount_after_payment
                     .to_string(),
             ));
         }
@@ -524,7 +531,9 @@ async fn refreeze_in_tx(
     .await?;
     if affected == 0 {
         return Err(AppError::Conflict(
-            "Session is not in bill_requested state.".to_string(),
+            crate::staff_text::current()
+                .msg_session_is_not_in_bill
+                .to_string(),
         ));
     }
     Ok(resolved)
@@ -747,7 +756,9 @@ pub async fn unlock_bill(pool: &PgPool, table_session_id: i64) -> Result<(), App
     if affected == 0 {
         tx.rollback().await?;
         return Err(AppError::Conflict(
-            "Session is not in bill_requested state.".to_string(),
+            crate::staff_text::current()
+                .msg_session_is_not_in_bill
+                .to_string(),
         ));
     }
     crate::services::discount_shares::clear_for_session_in_tx(&mut tx, table_session_id).await?;
@@ -800,17 +811,29 @@ pub async fn record_counter_payment(
     match session.status.as_str() {
         "bill_requested" => {}
         "closed" => {
-            return Err(AppError::Conflict("Session is already closed.".to_string()));
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_session_is_already_closed
+                    .to_string(),
+            ));
         }
         _ => {
             return Err(AppError::Conflict(
-                "Session is not awaiting payment.".to_string(),
+                crate::staff_text::current()
+                    .msg_session_is_not_awaiting_payment
+                    .to_string(),
             ));
         }
     }
     match method {
         "cash" | "card_external" => {}
-        _ => return Err(AppError::Conflict("Unknown counter method.".to_string())),
+        _ => {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_unknown_counter_method
+                    .to_string(),
+            ));
+        }
     }
 
     let mut tx = pool.begin().await?;
@@ -819,7 +842,9 @@ pub async fn record_counter_payment(
         .ok_or(AppError::NotFound)?;
     if locked.status != "bill_requested" {
         return Err(AppError::Conflict(
-            "Session is not awaiting payment.".to_string(),
+            crate::staff_text::current()
+                .msg_session_is_not_awaiting_payment
+                .to_string(),
         ));
     }
     let total = match locked.frozen_total_yen {
@@ -859,13 +884,22 @@ pub async fn record_counter_payment(
     }
     let (tendered, change) = match method {
         "cash" => {
-            let tendered = tendered_yen
-                .ok_or_else(|| AppError::Conflict("Cash needs the tendered amount.".to_string()))?;
+            let tendered = tendered_yen.ok_or_else(|| {
+                AppError::Conflict(
+                    crate::staff_text::current()
+                        .msg_cash_needs_the_tendered_amount
+                        .to_string(),
+                )
+            })?;
             if tendered < amount {
-                return Err(AppError::Conflict(format!(
-                    "Tendered {tendered} is short of the {} due.",
-                    amount
-                )));
+                return Err(AppError::Conflict({
+                    let text = crate::staff_text::current();
+                    text.fill2(
+                        text.msg_tendered_is_short_of_the,
+                        crate::pricing::display_price(tendered),
+                        crate::pricing::display_price(amount),
+                    )
+                }));
             }
             (Some(tendered), Some(tendered - amount))
         }

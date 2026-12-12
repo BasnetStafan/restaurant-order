@@ -1,9 +1,9 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Item Options{% endblock %}
+{% block title %}{{ text.ui_item_options }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="/admin/items/{{ item_id }}/edit">← Back to the item</a></p>
-<h1 class="admin-h1">Options — {{ item_name }}</h1>
-<p class="admin-note">This item offers the option groups attached below, in order. Groups and their values are registered once in the <a href="/admin/options">Options registry</a> and shared by every item that attaches them — edit them there, not here.</p>
+<p class="admin-back"><a href="/admin/items/{{ item_id }}/edit">{{ text.ui_back_to_the_item }}</a></p>
+<h1 class="admin-h1">{{ text.fill1(text.ui_options, item_name) }}</h1>
+<p class="admin-note">{{ text.ui_this_item_offers_the_option }} <a href="/admin/options">{{ text.ui_options_registry }}</a> {{ text.ui_and_shared_by_every_item }}</p>
 <div id="hx-flash" aria-live="polite"></div>
 <div id="item-options-body">
 {% include "staff/parts/item_options_body.html" %}

@@ -1,5 +1,5 @@
-{% if let Some(text) = message %}
-<p class="admin-flash">{{ text }}</p>
+{% if let Some(note_text) = message %}
+<p class="admin-flash">{{ note_text }}</p>
 {% endif %}
 {% if rows.is_empty() %}
 <p class="admin-empty">{{ text.empty_staff_sessions }}</p>
@@ -7,20 +7,20 @@
 <div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
-    <tr><th>Staff member</th><th>Expires (JST)</th><th></th></tr>
+    <tr><th>{{ text.ui_staff_member }}</th><th>{{ text.ui_expires_jst }}</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td>{{ row.staff_label }}{% if row.email != "" %} ({{ row.email }}){% endif %}{% if row.is_current %} — this session{% endif %}</td>
+      <td>{{ row.staff_label }}{% if row.email != "" %} ({{ row.email }}){% endif %}{% if row.is_current %} {{ text.ui_this_session }}{% endif %}</td>
       <td>{{ row.expires_text }}</td>
       <td>
         {% if row.is_current %}
-        <span class="admin-note">Current session</span>
+        <span class="admin-note">{{ text.ui_current_session }}</span>
         {% else %}
         <form method="post" action="/admin/staff/sessions/revoke" hx-post="/admin/staff/sessions/revoke" hx-target="#sessions-list" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
           <input type="hidden" name="session_id" value="{{ row.session_id }}">
-          <button type="submit" class="secondary-button">Revoke</button>
+          <button type="submit" class="secondary-button">{{ text.ui_revoke }}</button>
         </form>
         {% endif %}
       </td>

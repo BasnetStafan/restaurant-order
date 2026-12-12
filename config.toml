@@ -31,6 +31,10 @@ kitchen_printer_channel = "tcp"
 counter_printer_channel = "tcp"
 kitchen_printer_mac = ""
 counter_printer_mac = ""
+# Paper width per station in millimetres: 80 (48 columns, the
+# default) or 58 (32 columns). The order slip is laid out to it.
+kitchen_printer_paper_mm = 80
+counter_printer_paper_mm = 80
 # Seconds a CloudPRNT job offer may sit unconfirmed before the
 # job returns to the queue as a failed attempt.
 cloudprnt_claim_timeout_secs = 600

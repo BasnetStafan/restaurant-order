@@ -37,7 +37,7 @@
     </fieldset>
     <label>{{ text.menu_bulk_amount }}
       <input type="text" name="amount" value="{{ amount_value }}" inputmode="numeric">
-      <span class="admin-field-help">For price adjustments: a signed amount, e.g. 100 or -10. Percent rounds half-up to whole yen.</span>
+      <span class="admin-field-help">{{ text.ui_for_price_adjustments_a_signed }}</span>
       {% for e in errors %}{% if e.field == "amount" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>

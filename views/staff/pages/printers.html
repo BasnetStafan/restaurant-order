@@ -1,8 +1,8 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Printer Setup{% endblock %}
+{% block title %}{{ text.ui_printer_setup }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Printer Setup</h1>
-<p class="admin-note">Printer settings take effect on the next job or poll — no restart. Values saved here win over the server config file; anything never saved here keeps using the config file, exactly as before this page existed. Each value shows where it currently comes from.</p>
+<h1 class="admin-h1">{{ text.ui_printer_setup }}</h1>
+<p class="admin-note">{{ text.ui_printer_settings_take_effect_on }}</p>
 <div id="printers-form-region">
 {% include "staff/parts/printers_form.html" %}
 </div>

@@ -48,7 +48,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_SETTINGS).await {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Printer setup is not permitted",
+            crate::staff_text::current().msg_printer_setup_is_not_permitted,
             "Your staff account does not hold the settings permission. \
              It can be granted on your account page (Staff Accounts → Edit → Permissions).",
         )),
@@ -59,9 +59,9 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
 /// "Setup page" / "Config file" for a field's source.
 fn source(from_page: bool) -> String {
     if from_page {
-        "Setup page".to_string()
+        crate::staff_text::current().msg_setup_page.to_string()
     } else {
-        "Config file".to_string()
+        crate::staff_text::current().msg_config_file.to_string()
     }
 }
 
@@ -70,12 +70,16 @@ fn channel_options(channel: PrinterChannel) -> Vec<SelectOption> {
     vec![
         SelectOption {
             value: "tcp".to_string(),
-            label: "TCP (the app pushes jobs to the printer)".to_string(),
+            label: crate::staff_text::current()
+                .msg_tcp_the_app_pushes_jobs
+                .to_string(),
             selected: channel == PrinterChannel::Tcp,
         },
         SelectOption {
             value: "cloudprnt".to_string(),
-            label: "CloudPRNT (the printer polls the app)".to_string(),
+            label: crate::staff_text::current()
+                .msg_cloudprnt_the_printer_polls_the
+                .to_string(),
             selected: channel == PrinterChannel::CloudPrnt,
         },
     ]
@@ -86,12 +90,16 @@ fn format_options(format: PrinterFormat) -> Vec<SelectOption> {
     vec![
         SelectOption {
             value: "escpos".to_string(),
-            label: "ESC/POS (Epson TM series)".to_string(),
+            label: crate::staff_text::current()
+                .msg_esc_pos_epson_tm_series
+                .to_string(),
             selected: format == PrinterFormat::EscPos,
         },
         SelectOption {
             value: "starprnt".to_string(),
-            label: "StarPRNT (Star mC-Print series)".to_string(),
+            label: crate::staff_text::current()
+                .msg_starprnt_star_mc_print_series
+                .to_string(),
             selected: format == PrinterFormat::StarPrnt,
         },
     ]
@@ -116,15 +124,25 @@ fn station_view(title: &str, prefix: &str, station: &StationEffective) -> Statio
         auth_state: if station.cloudprnt_username.is_some()
             && station.cloudprnt_credential.is_some()
         {
-            "This station has its own CloudPRNT login".to_string()
+            crate::staff_text::current()
+                .msg_this_station_has_its_own
+                .to_string()
         } else if station.cloudprnt_username.is_some() || station.cloudprnt_credential.is_some() {
-            "Station login half set — the shared login stays in force".to_string()
+            crate::staff_text::current()
+                .msg_station_login_half_set_the
+                .to_string()
         } else {
-            "Uses the shared CloudPRNT login below".to_string()
+            crate::staff_text::current()
+                .msg_uses_the_shared_cloudprnt_login
+                .to_string()
         },
         auth_credential_state: match &station.cloudprnt_credential {
-            Some(_) => "Set for this station (hidden — type a new one to replace it)".to_string(),
-            None => "Not set for this station".to_string(),
+            Some(_) => crate::staff_text::current()
+                .msg_set_for_this_station_hidden
+                .to_string(),
+            None => crate::staff_text::current()
+                .msg_not_set_for_this_station
+                .to_string(),
         },
     }
 }
@@ -181,14 +199,14 @@ fn station_pair_errors(
             &form.kitchen_cloudprnt_credential,
             &effective.kitchen.cloudprnt_credential,
             "kitchen_cloudprnt_credential",
-            "Kitchen",
+            crate::staff_text::current().msg_kitchen,
         ),
         (
             &values.counter_cloudprnt_username,
             &form.counter_cloudprnt_credential,
             &effective.counter.cloudprnt_credential,
             "counter_cloudprnt_credential",
-            "Counter",
+            crate::staff_text::current().msg_counter,
         ),
     ] {
         if username.is_some() && typed.trim().is_empty() && stored.is_none() {
@@ -312,11 +330,15 @@ fn build_page(
         cloudprnt_username: username,
         username_source: source(effective.username_from_page),
         credential_state: match &effective.cloudprnt_credential {
-            Some(_) if effective.credential_from_page => {
-                "Set on this page (hidden — type a new one to replace it)".to_string()
-            }
-            Some(_) => "Set in the server environment (hidden)".to_string(),
-            None => "Not set — CloudPRNT stays closed until one is".to_string(),
+            Some(_) if effective.credential_from_page => crate::staff_text::current()
+                .msg_set_on_this_page_hidden
+                .to_string(),
+            Some(_) => crate::staff_text::current()
+                .msg_set_in_the_server_environment
+                .to_string(),
+            None => crate::staff_text::current()
+                .msg_not_set_cloudprnt_stays_closed
+                .to_string(),
         },
         cloudprnt_url: cloudprnt_url(headers),
         form_ticket,
@@ -381,8 +403,16 @@ async fn build_stale(
         staff,
         headers,
         &effective,
-        station_view("Kitchen printer", "kitchen", &effective.kitchen),
-        station_view("Counter printer", "counter", &effective.counter),
+        station_view(
+            crate::staff_text::current().msg_kitchen_printer,
+            "kitchen",
+            &effective.kitchen,
+        ),
+        station_view(
+            crate::staff_text::current().msg_counter_printer,
+            "counter",
+            &effective.counter,
+        ),
         effective.cloudprnt_username.clone().unwrap_or_default(),
         false,
         Vec::new(),
@@ -408,8 +438,16 @@ async fn build_saved(
         staff,
         headers,
         &effective,
-        station_view("Kitchen printer", "kitchen", &effective.kitchen),
-        station_view("Counter printer", "counter", &effective.counter),
+        station_view(
+            crate::staff_text::current().msg_kitchen_printer,
+            "kitchen",
+            &effective.kitchen,
+        ),
+        station_view(
+            crate::staff_text::current().msg_counter_printer,
+            "counter",
+            &effective.counter,
+        ),
         effective.cloudprnt_username.clone().unwrap_or_default(),
         true,
         Vec::new(),
@@ -438,14 +476,14 @@ async fn build_form_error(
         headers,
         effective,
         station_view_echo(
-            "Kitchen printer",
+            crate::staff_text::current().msg_kitchen_printer,
             "kitchen",
             &form.kitchen,
             &form.kitchen_cloudprnt_username,
             &effective.kitchen,
         ),
         station_view_echo(
-            "Counter printer",
+            crate::staff_text::current().msg_counter_printer,
             "counter",
             &form.counter,
             &form.counter_cloudprnt_username,
@@ -495,8 +533,16 @@ pub async fn show(
         &staff,
         &headers,
         &effective,
-        station_view("Kitchen printer", "kitchen", &effective.kitchen),
-        station_view("Counter printer", "counter", &effective.counter),
+        station_view(
+            crate::staff_text::current().msg_kitchen_printer,
+            "kitchen",
+            &effective.kitchen,
+        ),
+        station_view(
+            crate::staff_text::current().msg_counter_printer,
+            "counter",
+            &effective.counter,
+        ),
         effective.cloudprnt_username.clone().unwrap_or_default(),
         query.saved.is_some(),
         Vec::new(),

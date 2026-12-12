@@ -1,7 +1,7 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ text.menu_import_title }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="/admin/items/import">← Back to import</a></p>
+<p class="admin-back"><a href="/admin/items/import">{{ text.ui_back_to_import }}</a></p>
 <h1 class="admin-h1">{{ text.menu_import_title }} — {{ kind_label }}</h1>
 <div id="import-preview-body">
 {% include "staff/parts/import_preview_body.html" %}

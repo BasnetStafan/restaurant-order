@@ -64,12 +64,16 @@ pub async fn adjust_stock(
     let reason = reason.trim();
     if reason.is_empty() {
         return Err(AppError::Conflict(
-            "A stock adjustment needs a reason.".to_string(),
+            crate::staff_text::current()
+                .msg_a_stock_adjustment_needs_a
+                .to_string(),
         ));
     }
     if action != StockAction::Stop && quantity < 0 {
         return Err(AppError::Conflict(
-            "Quantity must be 0 or more.".to_string(),
+            crate::staff_text::current()
+                .msg_quantity_must_be_0_or
+                .to_string(),
         ));
     }
     if matches!(
@@ -78,7 +82,9 @@ pub async fn adjust_stock(
     ) && quantity == 0
     {
         return Err(AppError::Conflict(
-            "Quantity must be at least 1.".to_string(),
+            crate::staff_text::current()
+                .msg_quantity_must_be_at_least
+                .to_string(),
         ));
     }
     let mut tx = pool.begin().await?;
@@ -98,7 +104,9 @@ pub async fn adjust_stock(
             Some(level) => (Some(level + quantity), quantity, "adjust"),
             None => {
                 return Err(AppError::Conflict(
-                    "This item is not tracked yet — set its stock level first.".to_string(),
+                    crate::staff_text::current()
+                        .msg_this_item_is_not_tracked
+                        .to_string(),
                 ));
             }
         },
@@ -113,14 +121,17 @@ pub async fn adjust_stock(
                 },
             ),
             Some(_) => {
-                return Err(AppError::Conflict(format!(
-                    "Only {} in stock — cannot remove {quantity}.",
-                    current.unwrap_or(0)
+                return Err(AppError::Conflict(crate::staff_text::current().fill2(
+                    crate::staff_text::current().msg_only_in_stock_cannot_remove,
+                    current.unwrap_or(0),
+                    quantity,
                 )));
             }
             None => {
                 return Err(AppError::Conflict(
-                    "This item is not tracked — there is no stock to remove.".to_string(),
+                    crate::staff_text::current()
+                        .msg_this_item_is_not_tracked_2
+                        .to_string(),
                 ));
             }
         },

@@ -109,7 +109,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Sales reports are not permitted",
+            crate::staff_text::current().msg_sales_reports_are_not_permitted,
             "Your staff account does not hold the sales reports permission, \
              which these screens require. It can be granted by an account \
              that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -207,6 +207,7 @@ pub async fn day(
                     refund_count,
                     voids,
                     average_spend_text,
+                    closing_check,
                     closing_rows,
                     tab_day_href,
                     tab_items_href,
@@ -238,6 +239,7 @@ pub async fn day(
                         refund_count,
                         voids,
                         average_spend_text,
+                        closing_check,
                         closing_rows,
                         tab_day_href,
                         tab_items_href,
@@ -321,14 +323,20 @@ async fn build_day(
     let (gross_yen, refunds_yen, method_rows) = match close_row {
         Some(close) => (close.gross_sales_yen, close.refunds_yen, {
             let mut rows = vec![
-                MethodRow::from_closing("Cash", close.cash_sales_yen),
-                MethodRow::from_closing("Card (external)", close.card_sales_yen),
+                MethodRow::from_closing(
+                    crate::staff_text::current().msg_cash,
+                    close.cash_sales_yen,
+                ),
+                MethodRow::from_closing(
+                    crate::staff_text::current().msg_card_external,
+                    close.card_sales_yen,
+                ),
             ];
             // Online payment was removed (DV-18); its row
             // stays only for a date that has such sales.
             if close.komoju_sales_yen != 0 {
                 rows.push(MethodRow::from_closing(
-                    "Online payment",
+                    crate::staff_text::current().msg_online_payment,
                     close.komoju_sales_yen,
                 ));
             }
@@ -354,6 +362,63 @@ async fn build_day(
         Some(close) => close.cash_sales_yen + close.card_sales_yen + close.komoju_sales_yen,
         None => methods.iter().map(|row| row.amount_yen).sum(),
     };
+    // UX-M9 (UQ3-6): a closed date is recounted live with the
+    // closing's own formula; any figure that moved since the
+    // close is listed beside the certified headline.
+    let closing_check = match close_row {
+        Some(close) => {
+            let live = match crate::services::register_service::daily_summary(pool, branch_id, date)
+                .await
+            {
+                Ok(summary) => summary,
+                Err(e) => return Err(super::server_error("report recount failed", &e)),
+            };
+            // A date closed before DV-22 certified refunds with
+            // its voids in them; either reading matches.
+            let refunds_match = close.refunds_yen == live.refunds_yen
+                || close.refunds_yen == live.refunds_yen + live.voids_yen;
+            let mut rows = Vec::new();
+            let mut compare = |label: &str, certified: i64, now: i64, same: bool| {
+                if !same {
+                    rows.push(crate::views::staff::reports::ClosingDiffRow {
+                        label: label.to_string(),
+                        certified_text: display_price(certified),
+                        live_text: display_price(now),
+                        difference_text: display_price(now - certified),
+                    });
+                }
+            };
+            compare(
+                text.ui_gross_sales,
+                close.gross_sales_yen,
+                live.gross_sales_yen,
+                close.gross_sales_yen == live.gross_sales_yen,
+            );
+            compare(
+                text.ui_refunds,
+                close.refunds_yen,
+                live.refunds_yen,
+                refunds_match,
+            );
+            compare(
+                text.ui_cash_sales,
+                close.cash_sales_yen,
+                live.cash_sales_yen,
+                close.cash_sales_yen == live.cash_sales_yen,
+            );
+            compare(
+                text.report_card_sales,
+                close.card_sales_yen,
+                live.card_sales_yen,
+                close.card_sales_yen == live.card_sales_yen,
+            );
+            Some(crate::views::staff::reports::ClosingCheck {
+                rows,
+                audit_href: format!("/admin/audit?date={}", date.format("%Y-%m-%d")),
+            })
+        }
+        None => None,
+    };
     let average_spend = if orders.order_count > 0 {
         orders.orders_net_yen / orders.order_count
     } else {
@@ -371,7 +436,10 @@ async fn build_day(
         branch_id,
         branches,
         date_value: date.format("%Y-%m-%d").to_string(),
-        date_text: date.format("%A, %B %-d, %Y").to_string(),
+        date_text: crate::staff_text::format_date(
+            crate::session::staff_locale(session).await,
+            date,
+        ),
         prev_date: date
             .checked_sub_days(Days::new(1))
             .unwrap_or(date)
@@ -398,6 +466,7 @@ async fn build_day(
         refund_count: refunds.refund_count,
         voids,
         average_spend_text: display_price(average_spend),
+        closing_check,
         closing_rows: closings.iter().map(ClosingRowView::from_closing).collect(),
         tab_day_href: format!("/admin/reports?date={}", date.format("%Y-%m-%d")),
         tab_items_href: format!("/admin/reports/items?date={}", date.format("%Y-%m-%d")),

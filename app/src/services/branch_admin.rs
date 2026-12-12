@@ -137,10 +137,34 @@ async fn branch_input(
     text: &crate::staff_text::StaffText,
 ) -> Result<BranchInput, AppError> {
     let mut errors = Vec::new();
-    let name = required_text(&mut errors, "name", "Branch name", &form.name, 100);
-    let name_en = optional_text(&mut errors, "name_en", "English name", &form.name_en, 100);
-    let address = optional_text(&mut errors, "address", "Address", &form.address, 200);
-    let phone = optional_text(&mut errors, "phone", "Phone", &form.phone, 50);
+    let name = required_text(
+        &mut errors,
+        "name",
+        crate::staff_text::current().msg_branch_name,
+        &form.name,
+        100,
+    );
+    let name_en = optional_text(
+        &mut errors,
+        "name_en",
+        crate::staff_text::current().msg_english_name,
+        &form.name_en,
+        100,
+    );
+    let address = optional_text(
+        &mut errors,
+        "address",
+        crate::staff_text::current().msg_address,
+        &form.address,
+        200,
+    );
+    let phone = optional_text(
+        &mut errors,
+        "phone",
+        crate::staff_text::current().msg_phone,
+        &form.phone,
+        50,
+    );
     let display_order = match form.display_order.trim() {
         "" => 0,
         raw => match raw.parse::<i32>() {
@@ -148,7 +172,7 @@ async fn branch_input(
             Err(_) => {
                 errors.push(FieldError::new(
                     "display_order",
-                    "Display order must be a whole number.",
+                    crate::staff_text::current().msg_display_order_must_be_a,
                 ));
                 0
             }
@@ -242,7 +266,9 @@ pub async fn set_branch_active(
         .ok_or(AppError::NotFound)?;
     if !active && branch.is_active && branch_repository::count_active(pool).await? <= 1 {
         return Err(AppError::Conflict(
-            "The last active branch cannot be deactivated.".to_string(),
+            crate::staff_text::current()
+                .msg_the_last_active_branch_cannot
+                .to_string(),
         ));
     }
     branch_repository::set_branch_active(pool, id, active, staff_id).await?;

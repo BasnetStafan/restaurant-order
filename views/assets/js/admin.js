@@ -571,7 +571,9 @@ window.addEventListener("pageshow", (event) => {
             }
             if (button.classList.contains("admin-nav-toggle")) {
                 button.setAttribute("aria-expanded", collapsed ? "false" : "true");
-                button.textContent = collapsed ? "Open menu" : "Close menu";
+                button.textContent = collapsed
+                    ? document.body.dataset.textOpenMenu || "Open menu"
+                    : document.body.dataset.textCloseMenu || "Close menu";
             }
         });
     };
@@ -811,7 +813,7 @@ window.addEventListener("pageshow", (event) => {
             if (!items.length) {
                 const li = document.createElement("li");
                 li.className = "admin-combobox-empty";
-                li.textContent = "No matching items";
+                li.textContent = document.body.dataset.textNoMatches || "No matching items";
                 list.appendChild(li);
                 return;
             }
@@ -1236,7 +1238,7 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     bar.className = "register-sp-bar";
     bar.href = "#current-order";
     const label = document.createElement("span");
-    label.textContent = "Current order";
+    label.textContent = document.body.dataset.textCurrentOrder || "Current order";
     const amount = document.createElement("strong");
     amount.textContent = total.textContent.replace(/^Total\s*/, "");
     bar.append(label, amount);
@@ -2326,7 +2328,7 @@ document.addEventListener("change", (event) => {
                 const filter = document.createElement("input");
                 filter.type = "text";
                 filter.className = "styled-select-filter-input";
-                filter.setAttribute("aria-label", "Filter options");
+                filter.setAttribute("aria-label", document.body.dataset.textFilterOptions || "Filter options");
                 filter.setAttribute("autocomplete", "off");
                 filter.addEventListener("input", () => {
                     const q = filter.value.trim().toLowerCase();
@@ -3178,4 +3180,100 @@ document.body.addEventListener("htmx:afterSettle", () => {
         });
     }
     count();
+})();
+
+// UX-X5 (README section 1.6 A4): the order-entry slip and the
+// Home tiles are swapped whole (outerHTML), and a live region
+// that is itself replaced is never announced. One persistent
+// polite region in the layout reads the change instead: the
+// slip's new total, or the Home badges when any of them moved.
+(function () {
+    const live = document.getElementById("a11y-live");
+    if (!live) {
+        return;
+    }
+    const clean = (text) => text.replace(/\s+/g, " ").trim();
+    const homeSummary = () => {
+        const parts = [];
+        document.querySelectorAll("#home-groups .home-op").forEach((tile) => {
+            const badge = tile.querySelector(".home-op-badge");
+            const label = tile.querySelector(".home-op-label");
+            if (badge && label) {
+                parts.push(clean(label.textContent) + " " + clean(badge.textContent).replace(/^,\s*/, ""));
+            }
+        });
+        return parts.join(", ");
+    };
+    const slipSummary = () => {
+        const total = document.querySelector("#current-order .pos-slip-total");
+        return total ? (document.body.dataset.textTotal || "Total") + " " + clean(total.textContent) : "";
+    };
+    let lastHome = homeSummary();
+    let lastSlip = slipSummary();
+    const say = (text) => {
+        live.textContent = "";
+        window.setTimeout(() => {
+            live.textContent = text;
+        }, 50);
+    };
+    document.body.addEventListener("htmx:afterSwap", () => {
+        const home = homeSummary();
+        if (home !== lastHome) {
+            lastHome = home;
+            if (home) {
+                say(home);
+            }
+        }
+        const slip = slipSummary();
+        if (slip !== lastSlip) {
+            lastSlip = slip;
+            if (slip) {
+                say(slip);
+            }
+        }
+    });
+})();
+
+
+// UX-M9: the ⓘ notes on the Day report. A tap or Enter on
+// the button opens its note and closes any other; a second
+// tap or Esc closes it. Delegated, so notes inside a swapped
+// report body work without rebinding.
+(function () {
+    const closeAll = (except) => {
+        document.querySelectorAll("[data-info-tip][aria-expanded='true']").forEach((button) => {
+            if (button === except) {
+                return;
+            }
+            button.setAttribute("aria-expanded", "false");
+            const note = document.getElementById(button.getAttribute("aria-controls"));
+            if (note) {
+                note.hidden = true;
+            }
+        });
+    };
+    document.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-info-tip]");
+        if (!button) {
+            return;
+        }
+        const note = document.getElementById(button.getAttribute("aria-controls"));
+        if (!note) {
+            return;
+        }
+        const open = button.getAttribute("aria-expanded") !== "true";
+        closeAll(button);
+        button.setAttribute("aria-expanded", open ? "true" : "false");
+        note.hidden = !open;
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") {
+            return;
+        }
+        const open = document.querySelector("[data-info-tip][aria-expanded='true']");
+        if (open) {
+            closeAll(null);
+            open.focus();
+        }
+    });
 })();

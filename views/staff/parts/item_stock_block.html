@@ -1,29 +1,29 @@
 <section class="admin-section">
-  <h2 class="admin-h2">Stock adjustment</h2>
+  <h2 class="admin-h2">{{ text.ui_stock_adjustment }}</h2>
   {% if let Some(message) = stock_error %}
   <p class="form-error" role="alert">{{ message }}</p>
   {% endif %}
   {% if let Some(current) = stock_current_text %}
-  <p class="admin-note">Current stock: <strong>{{ current }}</strong></p>
+  <p class="admin-note">{{ text.ui_current_stock }} <strong>{{ current }}</strong></p>
   {% endif %}
   <form method="post" action="/admin/items/{{ item_id }}/stock" class="stock-adjust-form" hx-post="/admin/items/{{ item_id }}/stock" hx-target="#item-stock-block" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <input type="hidden" name="from" value="edit">
-    <label>Action
+    <label>{{ text.ui_action }}
       <select name="action">
-        <option value="add">Add</option>
-        <option value="set">Set</option>
-        <option value="subtract">Subtract</option>
-        <option value="waste">Waste</option>
-        <option value="stop">Stop tracking</option>
+        <option value="add">{{ text.ui_add }}</option>
+        <option value="set">{{ text.ui_set }}</option>
+        <option value="subtract">{{ text.ui_subtract }}</option>
+        <option value="waste">{{ text.ui_waste }}</option>
+        <option value="stop">{{ text.ui_stop_tracking }}</option>
       </select>
     </label>
-    <label>Quantity
+    <label>{{ text.ui_quantity }}
       <input type="text" autocomplete="off" inputmode="numeric" name="quantity" min="0" step="1">
     </label>
-    <label>Reason
-      <input type="text" name="reason" placeholder="Required" required>
+    <label>{{ text.ui_reason }}
+      <input type="text" name="reason" placeholder="{{ text.ui_required }}" required>
     </label>
-    <button type="submit" class="secondary-button">Adjust stock</button>
+    <button type="submit" class="secondary-button">{{ text.ui_adjust_stock }}</button>
   </form>
-  <p class="admin-field-help">Adjustments apply at once and are recorded in the stock history and the audit log. Saving the form above never changes the count.</p>
+  <p class="admin-field-help">{{ text.ui_adjustments_apply_at_once_and }}</p>
 </section>

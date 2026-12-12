@@ -1,12 +1,12 @@
 <form method="post" action="{{ action }}" class="admin-form price-change-form" data-unsaved-guard data-confirm-price="{{ text.confirm_price_change }}" data-confirm-price-detail="{{ text.confirm_price_change_detail }}" data-confirm-price-action="{{ text.confirm_price_change_action }}" data-original-price="{{ price_yen }}"{% if item_id.is_some() %} hx-post="{{ action }}" hx-target="#item-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Basics</h2>
-    <label>Category <span class="badge-required">Required</span>
+    <h2 class="admin-form-section-title">{{ text.ui_basics }}</h2>
+    <label>{{ text.ui_category }} <span class="badge-required">{{ text.ui_required }}</span>
       <span class="admin-combobox" data-combobox>
       <span class="admin-combobox-control">
-        <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
-        <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the list"><span aria-hidden="true">▾</span></button>
+        <input type="text" data-combobox-input placeholder="{{ text.ui_type_to_search_or_open }}" autocomplete="off">
+        <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.ui_open_the_list }}"><span aria-hidden="true">▾</span></button>
       </span>
       <select name="category_id" data-combobox-select aria-required="true">
         {% for option in category_options %}
@@ -16,44 +16,44 @@
     </span>
       {% for e in errors %}{% if e.field == "category_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Japanese name <span class="badge-required">Required</span>
+    <label>{{ text.ui_japanese_name }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="name" value="{{ name }}" aria-required="true">
-      <span class="admin-field-help">The dish name on the menu card, tickets and receipts.</span>
+      <span class="admin-field-help">{{ text.ui_the_dish_name_on_the }}</span>
       {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>English name <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_english_name }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="name_en" value="{{ name_en }}">
-      <span class="admin-field-help">Shown on the English menu; the Japanese name is used when this is blank.</span>
+      <span class="admin-field-help">{{ text.ui_shown_on_the_english_menu }}</span>
       {% for e in errors %}{% if e.field == "name_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Japanese description <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_japanese_description }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <textarea name="description" rows="3">{{ description }}</textarea>
       {% for e in errors %}{% if e.field == "description" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>English description <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_english_description }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <textarea name="description_en" rows="3">{{ description_en }}</textarea>
       {% for e in errors %}{% if e.field == "description_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Price and printing</h2>
-    <label>Price (yen, tax included) <span class="badge-required">Required</span>
+    <h2 class="admin-form-section-title">{{ text.ui_price_and_printing }}</h2>
+    <label>{{ text.ui_price_yen_tax_included }} <span class="badge-required">{{ text.ui_required }}</span>
       <input data-yen type="text" name="price_yen" value="{{ price_yen }}" inputmode="numeric" aria-required="true">
       {% for e in errors %}{% if e.field == "price_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>{{ text.item_cost_price }} <span class="badge-optional">Optional</span>
+    <label>{{ text.item_cost_price }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input data-yen type="text" name="cost_price_yen" value="{{ cost_price_value }}" inputmode="numeric">
       {% for e in errors %}{% if e.field == "cost_price_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>{{ text.item_code }} <span class="badge-optional">Optional</span>
+    <label>{{ text.item_code }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="code" value="{{ code_value }}">
       {% for e in errors %}{% if e.field == "code" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>{{ text.item_barcode }} <span class="badge-optional">Optional</span>
+    <label>{{ text.item_barcode }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="barcode" value="{{ barcode_value }}">
       {% for e in errors %}{% if e.field == "barcode" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>{{ text.tax_class_label }} <span class="badge-required">Required</span>
+    <label>{{ text.tax_class_label }} <span class="badge-required">{{ text.ui_required }}</span>
       <select name="tax_class">
         {% for option in tax_options %}
         <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
@@ -61,37 +61,37 @@
       </select>
       {% for e in errors %}{% if e.field == "tax_class" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Printer target <span class="badge-required">Required</span>
+    <label>{{ text.ui_printer_target }} <span class="badge-required">{{ text.ui_required }}</span>
       <select name="printer_target">
         {% for option in printer_options %}
         <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
         {% endfor %}
       </select>
-      <span class="admin-field-help">Kitchen for food, counter for drinks and counter-served items.</span>
+      <span class="admin-field-help">{{ text.ui_kitchen_for_food_counter_for }}</span>
       {% for e in errors %}{% if e.field == "printer_target" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Display</h2>
-    <label>Highlight (menu card badge) <span class="badge-optional">Optional</span>
+    <h2 class="admin-form-section-title">{{ text.ui_display }}</h2>
+    <label>{{ text.ui_highlight_menu_card_badge }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <select name="highlight">
         {% for option in highlight_options %}
         <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
         {% endfor %}
       </select>
-      <span class="admin-field-help">Badges ride on the card photo on the customer menu.</span>
+      <span class="admin-field-help">{{ text.ui_badges_ride_on_the_card }}</span>
       {% for e in errors %}{% if e.field == "highlight" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Display order <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_display_order }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="display_order" value="{{ display_order }}" inputmode="numeric">
-      <span class="admin-field-help">Items appear in ascending order inside their category.</span>
+      <span class="admin-field-help">{{ text.ui_items_appear_in_ascending_order }}</span>
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label class="admin-check">
       <input type="checkbox" name="is_sold_out" value="1"{% if is_sold_out %} checked{% endif %}> {{ text.home_sold_out }}
     </label>
     <label class="admin-check">
-      <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> Active (shown on the menu)
+      <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> {{ text.ui_active_shown_on_the_menu }}
     </label>
   </section>
   <section class="admin-form-section">
@@ -123,24 +123,24 @@
     </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Stock</h2>
-    <p class="admin-field-help">Stock counting is optional: leave the count untracked and the item sells until you mark it sold out. A tracked item sells out automatically at zero, and every order takes its quantity off the count.</p>
-    <label>Low-stock threshold <span class="badge-optional">Optional</span>
+    <h2 class="admin-form-section-title">{{ text.ui_stock }}</h2>
+    <p class="admin-field-help">{{ text.ui_stock_counting_is_optional_leave }}</p>
+    <label>{{ text.ui_low_stock_threshold }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" autocomplete="off" inputmode="numeric" name="low_stock_threshold" min="0" step="1" value="{{ stock_threshold_value }}">
-      <span class="admin-field-help">Staff see a Low badge at or below this count. Blank = no warning.</span>
+      <span class="admin-field-help">{{ text.ui_staff_see_a_low_badge }}</span>
       {% for e in errors %}{% if e.field == "low_stock_threshold" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     {% if item_id.is_none() %}
-    <label>Initial stock <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_initial_stock }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" autocomplete="off" inputmode="numeric" name="initial_stock" min="0" step="1" value="{{ initial_stock_value }}">
-      <span class="admin-field-help">Start counting from this many. Blank = not tracked.</span>
+      <span class="admin-field-help">{{ text.ui_start_counting_from_this_many }}</span>
       {% for e in errors %}{% if e.field == "initial_stock" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     {% endif %}
   </section>
   <div class="admin-form-actions sticky-save">
-    <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
-    <button type="submit" class="primary-button">Save</button>
-    <a class="secondary-button" href="/admin/items">Cancel</a>
+    <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>
+    <button type="submit" class="primary-button">{{ text.ui_save }}</button>
+    <a class="secondary-button" href="/admin/items">{{ text.ui_cancel }}</a>
   </div>
 </form>

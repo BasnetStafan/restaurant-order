@@ -4,18 +4,18 @@
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack">
   <thead>
-    <tr><th>Group</th><th>English name</th><th>Values</th><th>Selection</th><th>Attached to</th><th>Updated (JST)</th><th></th></tr>
+    <tr><th>{{ text.ui_group }}</th><th>{{ text.ui_english_name }}</th><th>{{ text.ui_values }}</th><th>{{ text.ui_selection }}</th><th>{{ text.ui_attached_to }}</th><th>{{ text.ui_updated_jst }}</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td data-label="Group"><a href="/admin/options/{{ row.id }}/edit">{{ row.name }}</a></td>
-      <td data-label="English name">{{ row.name_en }}</td>
-      <td data-label="Values">{{ row.values_summary }}</td>
-      <td data-label="Selection">{{ row.rules_label }}</td>
-      <td class="num" data-label="Attached to">{{ row.attachment_count }} item(s)</td>
-      <td data-label="Updated (JST)">{{ row.updated_text }}</td>
-      <td><a href="/admin/options/{{ row.id }}/edit">Edit</a></td>
+      <td data-label="{{ text.ui_group }}"><a href="/admin/options/{{ row.id }}/edit">{{ row.name }}</a></td>
+      <td data-label="{{ text.ui_english_name }}">{{ row.name_en }}</td>
+      <td data-label="{{ text.ui_values }}">{{ row.values_summary }}</td>
+      <td data-label="{{ text.ui_selection }}">{{ row.rules_label }}</td>
+      <td class="num" data-label="{{ text.ui_attached_to }}">{{ text.fill1(text.ui_item_s, row.attachment_count) }}</td>
+      <td data-label="{{ text.ui_updated_jst }}">{{ row.updated_text }}</td>
+      <td><a href="/admin/options/{{ row.id }}/edit">{{ text.ui_edit }}</a></td>
     </tr>
     {% endfor %}
   </tbody>

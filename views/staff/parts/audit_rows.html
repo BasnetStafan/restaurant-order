@@ -2,18 +2,22 @@
 <p class="admin-empty">{{ text.empty_audit }}</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
-<table class="admin-table sp-stack">
+<table class="admin-table sp-stack audit-table">
   <thead>
-    <tr><th>Time (JST)</th><th>Staff</th><th>Action</th><th>Target</th><th>Detail</th></tr>
+    <tr><th>{{ text.ui_time_jst }}</th><th>{{ text.ui_action }}</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td data-label="Time (JST)">{{ row.time_text }}</td>
-      <td data-label="Staff">{{ row.staff_name }}</td>
-      <td data-label="Action">{{ row.action }}</td>
-      <td data-label="Target">{{ row.target_text }}</td>
-      <td data-label="Detail">{{ row.detail }}</td>
+      <td data-label="{{ text.ui_time_jst }}" class="audit-time">{{ row.time_text }}</td>
+      <td data-label="{{ text.ui_action }}">
+        {% if let Some(line) = row.sentence %}
+        <span class="audit-sentence">{{ line }}</span>
+        {% else %}
+        <span class="audit-sentence audit-fallback">{{ row.staff_name }}{% if !row.detail.is_empty() %} — {{ row.detail }}{% endif %}</span>
+        {% endif %}
+        <span class="audit-code">{{ row.code_text }}</span>
+      </td>
     </tr>
     {% endfor %}
   </tbody>
@@ -21,9 +25,9 @@
 </div>
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">
-  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#audit-rows" hx-swap="innerHTML" hx-push-url="true">← Previous</a>{% endif %}
+  {% if let Some(href) = pager.prev_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#audit-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_previous }}</a>{% endif %}
   <span>{{ pager.page_text }}</span>
-  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#audit-rows" hx-swap="innerHTML" hx-push-url="true">Next →</a>{% endif %}
+  {% if let Some(href) = pager.next_href %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#audit-rows" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_next }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endif %}

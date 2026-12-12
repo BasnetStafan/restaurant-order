@@ -1,8 +1,8 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Billing{% endblock %}
+{% block title %}{{ text.ui_billing }}{% endblock %}
 {% block content %}
 <h1 class="admin-h1">{{ text.nav_billing }}</h1>
-<p class="admin-note">One row per live table session with something to settle. Open a session to freeze its bill, record a counter payment, or unlock it back to ordering.</p>
+<p class="admin-note">{{ text.ui_one_row_per_live_table }}</p>
 <div class="admin-cards">
   <div class="admin-stat-card">
     <p class="admin-stat-label">{{ text.bill_open_balance }}</p>

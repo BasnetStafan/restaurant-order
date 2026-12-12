@@ -1,8 +1,8 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Shop Profile{% endblock %}
+{% block title %}{{ text.ui_shop_profile }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Shop Profile</h1>
-<p class="admin-note">The shop's name and contact details as customers see them, in the footer of every customer page. Saving takes effect the next time a page is displayed. The address and phone also print on receipts, under the shop name. Everything is shown exactly as typed (HTML tags are not interpreted).</p>
+<h1 class="admin-h1">{{ text.ui_shop_profile }}</h1>
+<p class="admin-note">{{ text.ui_the_shop_s_name_and }}</p>
 <div id="hx-flash" aria-live="polite"></div>
 <div id="shop-form-region">
 {% include "staff/parts/shop_form.html" %}

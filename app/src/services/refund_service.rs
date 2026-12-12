@@ -31,11 +31,6 @@ use crate::models::ordering::{Payment, PrintJob};
 use crate::models::tax::{TaxRounding, tax_from_inclusive};
 use crate::repositories::{order_repository, payment_repository, refund_repository};
 
-/// The online-payment refund guard message (design section 2.3):
-/// shown disabled on the billing page and returned by the
-/// service for any direct attempt.
-pub const ONLINE_REFUND_MESSAGE: &str = "Paid online — refunds for online payments are handled in the payment provider's dashboard, not in this app.";
-
 /// Who a refund belongs to: the mirror of its payment's
 /// owner (exactly one of the two, as on the refunds row).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,11 +115,17 @@ pub async fn create_item_return(
 ) -> Result<i64, AppError> {
     let reason = reason.trim();
     if reason.is_empty() {
-        return Err(AppError::Conflict("A refund needs a reason.".to_string()));
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_a_refund_needs_a_reason
+                .to_string(),
+        ));
     }
     if lines.is_empty() || lines.iter().any(|line| line.quantity <= 0) {
         return Err(AppError::Conflict(
-            "Choose at least one line and quantity to return.".to_string(),
+            crate::staff_text::current()
+                .msg_choose_at_least_one_line
+                .to_string(),
         ));
     }
     // Refunds belong to the shop's business day (the
@@ -146,16 +147,23 @@ pub async fn create_item_return(
             .0;
     if refund_repository::date_is_closed_in_tx(&mut tx, payment.branch_id, business_date).await? {
         return Err(AppError::Conflict(
-            "That business day is already closed; refunds for it are no longer accepted."
+            crate::staff_text::current()
+                .msg_that_business_day_is_already
                 .to_string(),
         ));
     }
     if payment.method == "komoju" {
-        return Err(AppError::Conflict(ONLINE_REFUND_MESSAGE.to_string()));
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_paid_online_refunds_for_online
+                .to_string(),
+        ));
     }
     if !payment_is_refundable(&payment) {
         return Err(AppError::Conflict(
-            "Only a captured cash or card payment can be refunded.".to_string(),
+            crate::staff_text::current()
+                .msg_only_a_captured_cash_or
+                .to_string(),
         ));
     }
     let owner = match (payment.order_id, payment.table_session_id) {
@@ -163,7 +171,9 @@ pub async fn create_item_return(
         (None, Some(session_id)) => RefundOwner::Session(session_id),
         _ => {
             return Err(AppError::Conflict(
-                "The payment has no bill to refund against.".to_string(),
+                crate::staff_text::current()
+                    .msg_the_payment_has_no_bill
+                    .to_string(),
             ));
         }
     };
@@ -184,7 +194,9 @@ pub async fn create_item_return(
         .await?;
         let Some((order_id, line_qty, line_total)) = row else {
             return Err(AppError::Conflict(
-                "One of the returned lines no longer exists.".to_string(),
+                crate::staff_text::current()
+                    .msg_one_of_the_returned_lines
+                    .to_string(),
             ));
         };
         let belongs = match owner {
@@ -200,7 +212,9 @@ pub async fn create_item_return(
         };
         if !belongs {
             return Err(AppError::Conflict(
-                "One of the returned lines is not on this bill.".to_string(),
+                crate::staff_text::current()
+                    .msg_one_of_the_returned_lines_2
+                    .to_string(),
             ));
         }
         let refunded_qty =
@@ -209,7 +223,9 @@ pub async fn create_item_return(
             refund_repository::refunded_amount_in_tx(&mut tx, line.order_item_id).await?;
         if i64::from(line.quantity) > i64::from(line_qty) - refunded_qty {
             return Err(AppError::Conflict(
-                "A return quantity exceeds what is left of its line.".to_string(),
+                crate::staff_text::current()
+                    .msg_a_return_quantity_exceeds_what
+                    .to_string(),
             ));
         }
         let amount = return_amount(
@@ -224,12 +240,16 @@ pub async fn create_item_return(
     }
     if total <= 0 {
         return Err(AppError::Conflict(
-            "The return totals zero yen; nothing to refund.".to_string(),
+            crate::staff_text::current()
+                .msg_the_return_totals_zero_yen
+                .to_string(),
         ));
     }
     if total > remainder {
-        return Err(AppError::Conflict(format!(
-            "The return of {total} yen exceeds this payment's refundable remainder of {remainder} yen; split it across payments."
+        return Err(AppError::Conflict(crate::staff_text::current().fill2(
+            crate::staff_text::current().msg_the_return_of_yen_exceeds,
+            total,
+            remainder,
         )));
     }
     let (order_id, session_id) = owner.ids();
@@ -278,7 +298,11 @@ pub async fn void_bill(
 ) -> Result<Vec<i64>, AppError> {
     let reason = reason.trim();
     if reason.is_empty() {
-        return Err(AppError::Conflict("A void needs a reason.".to_string()));
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_a_void_needs_a_reason
+                .to_string(),
+        ));
     }
     // Refunds belong to the shop's business day (the
     // changeover-aware date the closing totals and the
@@ -307,7 +331,8 @@ pub async fn void_bill(
     let mut tx = pool.begin().await?;
     if refund_repository::date_is_closed_in_tx(&mut tx, branch_id, business_date).await? {
         return Err(AppError::Conflict(
-            "That business day is already closed; refunds for it are no longer accepted."
+            crate::staff_text::current()
+                .msg_that_business_day_is_already
                 .to_string(),
         ));
     }
@@ -334,7 +359,9 @@ pub async fn void_bill(
     };
     if already_voided {
         return Err(AppError::Conflict(
-            "This bill has already been voided.".to_string(),
+            crate::staff_text::current()
+                .msg_this_bill_has_already_been
+                .to_string(),
         ));
     }
     let (order_id, session_id) = owner.ids();

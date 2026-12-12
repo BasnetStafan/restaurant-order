@@ -1,30 +1,30 @@
-<section class="admin-section" aria-label="Summary">
-  <h2 class="sr-only">Summary</h2>
+<section class="admin-section" aria-label="{{ text.ui_summary }}">
+  <h2 class="sr-only">{{ text.ui_summary }}</h2>
   <div class="bill-price-head">
-    <p class="bill-price-main"><span class="billing-hero-label">Remaining</span><strong class="billing-hero-amount bill-price-remaining">{{ remaining_text }}</strong></p>
+    <p class="bill-price-main"><span class="billing-hero-label">{{ text.ui_remaining }}</span><strong class="billing-hero-amount bill-price-remaining">{{ remaining_text }}</strong></p>
     <div class="bill-price-side">
-      <p><span class="billing-hero-label">Total</span><strong class="bill-price-figure">{{ total_text }}</strong></p>
-      <p><span class="billing-hero-label">Paid</span><strong class="bill-price-figure">{{ paid_text }}</strong></p>
+      <p><span class="billing-hero-label">{{ text.ui_total }}</span><strong class="bill-price-figure">{{ total_text }}</strong></p>
+      <p><span class="billing-hero-label">{{ text.ui_paid }}</span><strong class="bill-price-figure">{{ paid_text }}</strong></p>
     </div>
-    <a class="bill-price-jump" href="#bill-pay">Go to payment ↓</a>
+    <a class="bill-price-jump" href="#bill-pay">{{ text.ui_go_to_payment }}</a>
   </div>
-  {% if let Some(text) = change_text %}
-  <p class="billing-change"><span class="billing-hero-label">{{ change_label }}</span><strong class="billing-change-amount">{{ text }}</strong></p>
-  {% else if let Some(text) = no_change_text %}
-  <p class="billing-change"><span class="billing-hero-label">{{ change_label }}</span><strong class="billing-change-amount">{{ text }}</strong></p>
+  {% if let Some(note_text) = change_text %}
+  <p class="billing-change"><span class="billing-hero-label">{{ change_label }}</span><strong class="billing-change-amount">{{ note_text }}</strong></p>
+  {% else if let Some(note_text) = no_change_text %}
+  <p class="billing-change"><span class="billing-hero-label">{{ change_label }}</span><strong class="billing-change-amount">{{ note_text }}</strong></p>
   {% endif %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table kv-table">
     <tbody>
-      <tr><th>State</th><td><span class="admin-badge">{{ state_label }}</span>{% if let Some(text) = register_text %} <span class="admin-badge">{{ text }}</span>{% endif %}</td></tr>
-      {% if let Some(text) = bill_discount_text %}
-      <tr><th>Bill discount</th><td>{{ text }}</td></tr>
+      <tr><th>{{ text.ui_state }}</th><td><span class="admin-badge">{{ state_label }}</span>{% if let Some(note_text) = register_text %} <span class="admin-badge">{{ note_text }}</span>{% endif %}</td></tr>
+      {% if let Some(note_text) = bill_discount_text %}
+      <tr><th>{{ text.ui_bill_discount }}</th><td>{{ note_text }}</td></tr>
       {% endif %}
       {% for (rate, subtotal, tax) in tax_rows %}
-      <tr><th>{{ rate }} items</th><td class="num">{{ subtotal }} (tax included: {{ tax }})</td></tr>
+      <tr><th>{{ text.fill1(text.ui_items, rate) }}</th><td class="num">{{ text.fill2(text.ui_tax_included, subtotal, tax) }}</td></tr>
       {% endfor %}
-      {% if let Some(text) = tendered_text %}
-      <tr><th>Tendered</th><td class="num">{{ text }}</td></tr>
+      {% if let Some(note_text) = tendered_text %}
+      <tr><th>{{ text.ui_tendered }}</th><td class="num">{{ note_text }}</td></tr>
       {% endif %}
     </tbody>
   </table>
@@ -33,19 +33,19 @@
 
 {% if state == "bill_requested" %}
 {% if remaining_yen == 0 %}
-<section class="admin-section" aria-label="Close session">
-  <h2 class="admin-h2">Close session</h2>
-  <p class="admin-note">Nothing is due on this bill. Close the session explicitly — no payment is recorded.</p>
+<section class="admin-section" aria-label="{{ text.ui_close_session }}">
+  <h2 class="admin-h2">{{ text.ui_close_session }}</h2>
+  <p class="admin-note">{{ text.ui_nothing_is_due_on_this }}</p>
   <form method="post" action="/admin/billing/{{ session_id }}/pay" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <input type="hidden" name="method" value="cash">
     <input type="hidden" name="tendered_yen" value="0">
-    <button type="submit" class="primary-button">Close session (nothing to pay)</button>
+    <button type="submit" class="primary-button">{{ text.ui_close_session_nothing_to_pay }}</button>
   </form>
 </section>
 {% endif %}
 {% if collect_yen > 0 %}
-<section class="admin-section" id="bill-pay" aria-label="Counter payment">
-  <h2 class="admin-h2">Counter payment</h2>
+<section class="admin-section" id="bill-pay" aria-label="{{ text.ui_counter_payment }}">
+  <h2 class="admin-h2">{{ text.ui_counter_payment }}</h2>
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
@@ -74,22 +74,22 @@
   </form>
 {% endif %}
 {% if remaining_yen > 0 && collect_yen == 0 %}
-<p class="admin-note">The rest of this bill is being paid by phone; there is nothing for the counter to collect right now.</p>
+<p class="admin-note">{{ text.ui_the_rest_of_this_bill }}</p>
 {% endif %}
   <form method="post" action="/admin/billing/{{ session_id }}/unlock" hx-post="/admin/billing/{{ session_id }}/unlock" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <button type="submit" class="secondary-button">Unlock (back to ordering)</button>
+    <button type="submit" class="secondary-button">{{ text.ui_unlock_back_to_ordering }}</button>
   </form>
 </section>
 {% endif %}
 
-<section class="admin-section" aria-label="Items">
-  <h2 class="admin-h2">Items</h2>
+<section class="admin-section" aria-label="{{ text.ui_items_2 }}">
+  <h2 class="admin-h2">{{ text.ui_items_2 }}</h2>
   {% if lines.is_empty() %}
   <p class="admin-empty">{{ text.empty_bill_items }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
-    <thead><tr><th>Item</th></tr></thead>
+    <thead><tr><th>{{ text.ui_item }}</th></tr></thead>
     <tbody>
       {% for line in lines %}
       <tr><td>{{ line }}</td></tr>
@@ -122,17 +122,17 @@
 </section>
 {% endif %}
 
-<section class="admin-section" aria-label="Payments">
-  <h2 class="admin-h2">Payments</h2>
+<section class="admin-section" aria-label="{{ text.ui_payments }}">
+  <h2 class="admin-h2">{{ text.ui_payments }}</h2>
   {% if payments.is_empty() %}
   <p class="admin-empty">{{ text.empty_bill_payments }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
-    <thead><tr><th>Method</th><th>Amount</th><th>Status</th><th>Time (JST)</th></tr></thead>
+    <thead><tr><th>{{ text.ui_method }}</th><th>{{ text.ui_amount }}</th><th>{{ text.ui_status }}</th><th>{{ text.ui_time_jst }}</th></tr></thead>
     <tbody>
       {% for (method, amount, status, time, detail) in payments %}
-      <tr><td data-label="Method">{{ method }}{% if let Some(detail) = detail %}<br><span class="register-line-sub">{{ detail }}</span>{% endif %}</td><td class="num" data-label="Amount">{{ amount }}</td><td data-label="Status">{{ status }}</td><td data-label="Time (JST)">{{ time }}</td></tr>
+      <tr><td data-label="{{ text.ui_method }}">{{ method }}{% if let Some(detail) = detail %}<br><span class="register-line-sub">{{ detail }}</span>{% endif %}</td><td class="num" data-label="{{ text.ui_amount }}">{{ amount }}</td><td data-label="{{ text.ui_status }}">{{ status }}</td><td data-label="{{ text.ui_time_jst }}">{{ time }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -140,17 +140,17 @@
   {% endif %}
 </section>
 
-<section class="admin-section" aria-label="Refunds">
-  <h2 class="admin-h2">Refunds</h2>
+<section class="admin-section" aria-label="{{ text.ui_refunds }}">
+  <h2 class="admin-h2">{{ text.ui_refunds }}</h2>
   {% if refunds.is_empty() %}
   <p class="admin-empty">{{ text.empty_bill_refunds }}</p>
   {% else %}
   <div class="table-scroll sp-stack" tabindex="0">
   <table class="admin-table sp-stack">
-    <thead><tr><th>Kind</th><th>Amount</th><th>Reason</th><th>Time (JST)</th></tr></thead>
+    <thead><tr><th>{{ text.ui_kind }}</th><th>{{ text.ui_amount }}</th><th>{{ text.ui_reason }}</th><th>{{ text.ui_time_jst }}</th></tr></thead>
     <tbody>
       {% for (kind, amount, reason, time) in refunds %}
-      <tr><td data-label="Kind">{{ kind }}</td><td class="num" data-label="Amount">{{ amount }}</td><td data-label="Reason">{{ reason }}</td><td data-label="Time (JST)">{{ time }}</td></tr>
+      <tr><td data-label="{{ text.ui_kind }}">{{ kind }}</td><td class="num" data-label="{{ text.ui_amount }}">{{ amount }}</td><td data-label="{{ text.ui_reason }}">{{ reason }}</td><td data-label="{{ text.ui_time_jst }}">{{ time }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -159,14 +159,14 @@
   {% if !refund_payments.is_empty() %}
   <div class="table-scroll sp-stack" tabindex="0">
   <table class="admin-table sp-stack">
-    <thead><tr><th>Payment</th><th>Amount</th><th>Refundable</th><th></th></tr></thead>
+    <thead><tr><th>{{ text.ui_payment }}</th><th>{{ text.ui_amount }}</th><th>{{ text.ui_refundable }}</th><th></th></tr></thead>
     <tbody>
       {% for payment in refund_payments %}
       <tr>
-        <td data-label="Payment">#{{ payment.id }} {{ payment.method }}</td>
-        <td class="num" data-label="Amount">{{ payment.amount_text }}</td>
-        <td class="num" data-label="Refundable">{{ payment.remainder_text }}</td>
-        <td>{% if payment.refundable %}<span class="admin-badge">Refundable</span>{% else if let Some(reason) = payment.disabled_reason %}<span class="admin-note">{{ reason }}</span>{% endif %}</td>
+        <td data-label="{{ text.ui_payment }}">#{{ payment.id }} {{ payment.method }}</td>
+        <td class="num" data-label="{{ text.ui_amount }}">{{ payment.amount_text }}</td>
+        <td class="num" data-label="{{ text.ui_refundable }}">{{ payment.remainder_text }}</td>
+        <td>{% if payment.refundable %}<span class="admin-badge">{{ text.ui_refundable }}</span>{% else if let Some(reason) = payment.disabled_reason %}<span class="admin-note">{{ reason }}</span>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -174,58 +174,58 @@
   </div>
   {% endif %}
   {% if can_refund && !session_voided %}
-  <h3 class="admin-h3">Item return</h3>
+  <h3 class="admin-h3">{{ text.ui_item_return }}</h3>
   <form method="post" action="/admin/billing/{{ session_id }}/refund" class="admin-form">
-    <label>Refund through payment
+    <label>{{ text.ui_refund_through_payment }}
       <select name="payment_id">
         {% for payment in refund_payments %}
-        <option value="{{ payment.id }}"{% if !payment.refundable %} disabled{% endif %}>#{{ payment.id }} {{ payment.method }} — refundable {{ payment.remainder_text }}</option>
+        <option value="{{ payment.id }}"{% if !payment.refundable %} disabled{% endif %}>{{ text.fill3(text.ui_refundable_2, payment.id, payment.method, payment.remainder_text) }}</option>
         {% endfor %}
       </select>
     </label>
     {% for line in refund_lines %}
-    <label>{{ line.text }} (up to {{ line.max_quantity }})
+    <label>{{ text.fill2(text.ui_up_to, line.text, line.max_quantity) }}
       <input type="text" autocomplete="off" inputmode="numeric" name="qty_{{ line.order_item_id }}" value="0" min="0" max="{{ line.max_quantity }}">
     </label>
     {% endfor %}
-    <label>Reason <span class="badge-required">Required</span>
+    <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="reason" maxlength="200" aria-required="true">
     </label>
     <div class="admin-form-actions">
-      <button type="submit" class="primary-button">Record return &amp; print refund slip</button>
+      <button type="submit" class="primary-button">{{ text.ui_record_return_print_refund_slip }}</button>
     </div>
   </form>
-  <h3 class="admin-h3">Void this bill</h3>
-  <p class="admin-note">Voiding refunds every refundable payment in full and marks the bill voided.</p>
+  <h3 class="admin-h3">{{ text.ui_void_this_bill }}</h3>
+  <p class="admin-note">{{ text.ui_voiding_refunds_every_refundable_payment }}</p>
   <form method="post" action="/admin/billing/{{ session_id }}/void" class="admin-form">
-    <label>Reason <span class="badge-required">Required</span>
+    <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="reason" maxlength="200" aria-required="true">
     </label>
     <div class="admin-form-actions">
-      <button type="submit" data-confirm="{{ text.confirm_void_bill }}" data-confirm-detail="{{ text.confirm_void_bill_detail }}" data-confirm-action="{{ text.confirm_void_bill_action }}" data-confirm-tone="danger" class="secondary-button danger">Void bill</button>
+      <button type="submit" data-confirm="{{ text.confirm_void_bill }}" data-confirm-detail="{{ text.confirm_void_bill_detail }}" data-confirm-action="{{ text.confirm_void_bill_action }}" data-confirm-tone="danger" class="secondary-button danger">{{ text.ui_void_bill }}</button>
     </div>
   </form>
   {% else if !can_refund %}
-  <p class="admin-note">Refunds and voids need the register admin permission.</p>
+  <p class="admin-note">{{ text.ui_refunds_and_voids_need_the }}</p>
   {% endif %}
 </section>
 
 {% if state == "open" %}
-<section class="admin-section" aria-label="Actions">
-  <h2 class="admin-h2">Actions</h2>
+<section class="admin-section" aria-label="{{ text.ui_actions }}">
+  <h2 class="admin-h2">{{ text.ui_actions }}</h2>
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
   <form method="post" action="/admin/billing/{{ session_id }}/start" hx-post="/admin/billing/{{ session_id }}/start" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <button type="submit" class="primary-button">Start billing (freeze ordering)</button>
+    <button type="submit" class="primary-button">{{ text.ui_start_billing_freeze_ordering }}</button>
   </form>
 </section>
 {% else if state != "bill_requested" %}
-<section class="admin-section" aria-label="Actions">
-  <p class="admin-note">Session closed.</p>
+<section class="admin-section" aria-label="{{ text.ui_actions }}">
+  <p class="admin-note">{{ text.ui_session_closed }}</p>
   {% if let Some(job_id) = receipt_job_id %}
   <form method="post" action="/admin/billing/{{ session_id }}/reprint-receipt" hx-post="/admin/billing/{{ session_id }}/reprint-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
-    <button type="submit" class="secondary-button">Reprint receipt</button>
+    <button type="submit" class="secondary-button">{{ text.ui_reprint_receipt }}</button>
   </form>
   {% endif %}
 </section>

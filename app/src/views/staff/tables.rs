@@ -182,6 +182,8 @@ pub struct TablesListTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/table_flash.html")]
 pub struct TableFlashTemplate {
+    /// The resolved staff strings (UX-X1).
+    pub text: crate::staff_text::StaffText,
     /// The one-time ordering URL block.
     pub flash: TableFlashView,
 }

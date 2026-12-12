@@ -39,7 +39,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Menu management is not permitted",
+            crate::staff_text::current().msg_menu_management_is_not_permitted,
             "Your staff account does not hold the menu management permission, \
              which these screens require. It can be granted by an account \
              that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -189,9 +189,12 @@ pub async fn bulk_page(
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    let message = query
-        .done
-        .map(|done| format!("Applied: {done} item(s) changed."));
+    let message = query.done.map(|done| {
+        crate::staff_text::current().fill1(
+            crate::staff_text::current().msg_applied_item_s_changed,
+            done,
+        )
+    });
     render_bulk(
         &pool,
         &session,
@@ -207,11 +210,19 @@ pub async fn bulk_page(
 /// Builds the preview block from a validated plan.
 fn preview_view(form: &BulkForm, plan: &BulkPlan) -> BulkPreviewView {
     let summary = match plan.op.as_str() {
-        "activate" => "Activate items".to_string(),
-        "deactivate" => "Deactivate items".to_string(),
+        "activate" => crate::staff_text::current().msg_activate_items.to_string(),
+        "deactivate" => crate::staff_text::current()
+            .msg_deactivate_items
+            .to_string(),
         _ => match plan.mode.as_str() {
-            "percent" => format!("Adjust prices by {}%", plan.amount),
-            _ => format!("Adjust prices by {} yen", display_price(plan.amount)),
+            "percent" => crate::staff_text::current().fill1(
+                crate::staff_text::current().msg_adjust_prices_by,
+                plan.amount,
+            ),
+            _ => crate::staff_text::current().fill1(
+                crate::staff_text::current().msg_adjust_prices_by_yen,
+                display_price(plan.amount),
+            ),
         },
     };
     let new_prices: std::collections::HashMap<i64, i64> = plan.updates.iter().copied().collect();
@@ -380,7 +391,10 @@ pub async fn bulk_apply(
             )
             .await;
             if hx {
-                let message = format!("Applied: {changed} item(s) changed.");
+                let message = crate::staff_text::current().fill1(
+                    crate::staff_text::current().msg_applied_item_s_changed,
+                    changed,
+                );
                 return bulk_answer(
                     &pool,
                     &session,
@@ -532,7 +546,11 @@ pub async fn import_upload(
             &pool,
             &session,
             &staff,
-            Some("Choose a CSV file.".to_string()),
+            Some(
+                crate::staff_text::current()
+                    .msg_choose_a_csv_file
+                    .to_string(),
+            ),
         )
         .await;
     };
@@ -541,7 +559,11 @@ pub async fn import_upload(
             &pool,
             &session,
             &staff,
-            Some("The file is too large (2 MB maximum).".to_string()),
+            Some(
+                crate::staff_text::current()
+                    .msg_the_file_is_too_large
+                    .to_string(),
+            ),
         )
         .await;
     }

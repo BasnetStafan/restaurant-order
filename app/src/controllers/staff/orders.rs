@@ -150,11 +150,11 @@ fn next_status(kind: &str, status: &str) -> Option<(String, String)> {
     let next = crate::models::ordering::next_status(kind, status);
     next.map(|status| {
         let label = match status {
-            "cooking" => "Start cooking",
-            "served" => "Mark served",
-            "ready" => "Mark ready",
-            "picked_up" => "Mark picked up",
-            _ => "Advance",
+            "cooking" => crate::staff_text::current().msg_start_cooking,
+            "served" => crate::staff_text::current().msg_mark_served,
+            "ready" => crate::staff_text::current().msg_mark_ready,
+            "picked_up" => crate::staff_text::current().msg_mark_picked_up,
+            _ => crate::staff_text::current().msg_advance,
         };
         (status.to_string(), label.to_string())
     })
@@ -237,7 +237,7 @@ async fn board_gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "The orders board is not permitted",
+            crate::staff_text::current().msg_the_orders_board_is_not,
             "Your staff account does not hold the orders, service or kitchen \
              permission, one of which the orders board requires. It can be \
              granted by an account that holds the settings permission \
@@ -278,13 +278,14 @@ async fn build_list(
     };
     let mut table_options = vec![SelectOption {
         value: String::new(),
-        label: "All tables".to_string(),
+        label: crate::staff_text::current().msg_all_tables.to_string(),
         selected: query.table_session.is_none(),
     }];
     for (ts_id, label) in table_pairs {
         table_options.push(SelectOption {
             value: ts_id.to_string(),
-            label: format!("Table {label}"),
+            label: crate::staff_text::current()
+                .fill1(crate::staff_text::current().msg_table, label),
             selected: query.table_session == Some(ts_id),
         });
     }
@@ -801,10 +802,15 @@ pub async fn advance(
             &session,
             &staff,
             hx,
-            Some(format!(
-                "Order #{id} cannot move from {} to {}.",
-                order.status, form.to
-            )),
+            Some({
+                let text = crate::staff_text::current();
+                text.fill3(
+                    text.msg_order_cannot_move_from_to,
+                    id,
+                    text.status_word(&order.status),
+                    text.status_word(&form.to),
+                )
+            }),
             &ret,
         )
         .await;
@@ -884,10 +890,19 @@ pub async fn advance(
     {
         let method = form.method.as_deref().unwrap_or("");
         if !matches!(method, "cash" | "card_external") {
-            return back(&pool, &session, &staff, hx,
-                Some("Choose how the customer paid (cash or card) before marking the order picked up.".to_string()),
+            return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
+                Some(
+                    crate::staff_text::current()
+                        .msg_choose_how_the_customer_paid
+                        .to_string(),
+                ),
                 &ret,
-            ).await;
+            )
+            .await;
         }
         let (tendered, change) = if method == "cash" {
             let Some(tendered) = form.tendered_yen else {
@@ -896,7 +911,11 @@ pub async fn advance(
                     &session,
                     &staff,
                     hx,
-                    Some("Enter the tendered amount for a cash pickup payment.".to_string()),
+                    Some(
+                        crate::staff_text::current()
+                            .msg_enter_the_tendered_amount_for
+                            .to_string(),
+                    ),
                     &ret,
                 )
                 .await;
@@ -907,10 +926,14 @@ pub async fn advance(
                     &session,
                     &staff,
                     hx,
-                    Some(format!(
-                        "Tendered {tendered} is short of the {} due.",
-                        order.total_yen
-                    )),
+                    Some({
+                        let text = crate::staff_text::current();
+                        text.fill2(
+                            text.msg_tendered_is_short_of_the,
+                            crate::pricing::display_price(tendered),
+                            crate::pricing::display_price(order.total_yen),
+                        )
+                    }),
                     &ret,
                 )
                 .await;
@@ -996,10 +1019,14 @@ pub async fn advance(
                     &session,
                     &staff,
                     hx,
-                    Some(format!(
-                        "Order #{id} has already moved from {}; reload the board.",
-                        order.status
-                    )),
+                    Some({
+                        let text = crate::staff_text::current();
+                        text.fill2(
+                            text.msg_order_has_already_moved_from,
+                            id,
+                            text.status_word(&order.status),
+                        )
+                    }),
                     &ret,
                 )
                 .await
@@ -1018,10 +1045,14 @@ pub async fn advance(
                 &session,
                 &staff,
                 hx,
-                Some(format!(
-                    "Order #{id} has already moved from {}; reload the board.",
-                    order.status
-                )),
+                Some({
+                    let text = crate::staff_text::current();
+                    text.fill2(
+                        text.msg_order_has_already_moved_from,
+                        id,
+                        text.status_word(&order.status),
+                    )
+                }),
                 &ret,
             )
             .await;
@@ -1148,7 +1179,11 @@ pub async fn cancel(
             &session,
             &staff,
             hx,
-            Some("A cancellation needs a reason.".to_string()),
+            Some(
+                crate::staff_text::current()
+                    .msg_a_cancellation_needs_a_reason
+                    .to_string(),
+            ),
             &ret,
         )
         .await;
@@ -1167,10 +1202,14 @@ pub async fn cancel(
             &session,
             &staff,
             hx,
-            Some(format!(
-                "Order #{id} in status {} cannot be cancelled.",
-                order.status
-            )),
+            Some({
+                let text = crate::staff_text::current();
+                text.fill2(
+                    text.msg_order_in_status_cannot_be,
+                    id,
+                    text.status_word(&order.status),
+                )
+            }),
             &ret,
         )
         .await;
@@ -1202,12 +1241,18 @@ pub async fn cancel(
         },
     };
     if owner_payments.iter().any(|p| p.status == "captured") {
-        return back(&pool, &session, &staff, hx,
-            Some(format!(
-                "Order #{id} has a captured payment; it can no longer be cancelled.                  Use a refund or a whole-bill void instead."
+        return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
+            Some(crate::staff_text::current().fill1(
+                crate::staff_text::current().msg_order_captured_no_cancel,
+                id,
             )),
             &ret,
-        ).await;
+        )
+        .await;
     }
     // The cancellation ticket's destinations, read from
     // the order's job history before the transaction (the
@@ -1323,9 +1368,10 @@ pub async fn cancel(
                 &session,
                 &staff,
                 hx,
-                Some(format!(
-                    "Order #{id} is on a frozen bill; unlock the bill before cancelling it."
-                )),
+                Some(
+                    crate::staff_text::current()
+                        .fill1(crate::staff_text::current().msg_order_is_on_a_frozen, id),
+                ),
                 &ret,
             )
             .await;
@@ -1336,9 +1382,10 @@ pub async fn cancel(
                 &session,
                 &staff,
                 hx,
-                Some(format!(
-                    "Order #{id} is on a closed bill and can no longer be cancelled."
-                )),
+                Some(
+                    crate::staff_text::current()
+                        .fill1(crate::staff_text::current().msg_order_is_on_a_closed, id),
+                ),
                 &ret,
             )
             .await;
@@ -1349,10 +1396,14 @@ pub async fn cancel(
                 &session,
                 &staff,
                 hx,
-                Some(format!(
-                    "Order #{id} has already moved from {}; reload the board.",
-                    order.status
-                )),
+                Some({
+                    let text = crate::staff_text::current();
+                    text.fill2(
+                        text.msg_order_has_already_moved_from,
+                        id,
+                        text.status_word(&order.status),
+                    )
+                }),
                 &ret,
             )
             .await;
@@ -1566,7 +1617,11 @@ pub async fn resolve_call(
                     &session,
                     &staff,
                     hx,
-                    Some("That staff call is not on this board.".to_string()),
+                    Some(
+                        crate::staff_text::current()
+                            .msg_that_staff_call_is_not
+                            .to_string(),
+                    ),
                     &ret,
                 )
                 .await;
@@ -1623,10 +1678,9 @@ async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
     .await
     {
         Ok(true) => Ok(()),
-        Ok(false) => Err(
-            "Refunds need the register admin permission (Register closing, cash & refunds)."
-                .to_string(),
-        ),
+        Ok(false) => Err(crate::staff_text::current()
+            .msg_refunds_need_the_register_admin
+            .to_string()),
         Err(e) => Err(format!("permission check failed: {e}")),
     }
 }
@@ -1720,7 +1774,11 @@ pub async fn refund_order(
             &session,
             &staff,
             hx,
-            Some("Choose the payment the money goes back through.".to_string()),
+            Some(
+                crate::staff_text::current()
+                    .msg_choose_the_payment_the_money
+                    .to_string(),
+            ),
             &ret,
         )
         .await;
@@ -1807,7 +1865,10 @@ pub async fn set_priority(
             &session,
             &staff,
             hx,
-            Some(format!("Unknown priority {}.", form.priority)),
+            Some(crate::staff_text::current().fill1(
+                crate::staff_text::current().msg_unknown_priority,
+                &form.priority,
+            )),
             &ret,
         )
         .await;
@@ -1824,7 +1885,10 @@ pub async fn set_priority(
                 &session,
                 &staff,
                 hx,
-                Some(format!("Order #{id} no longer exists.")),
+                Some(
+                    crate::staff_text::current()
+                        .fill1(crate::staff_text::current().msg_order_no_longer_exists, id),
+                ),
                 &ret,
             )
             .await;

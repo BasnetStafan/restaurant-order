@@ -15,6 +15,8 @@ pub struct InfoPageTemplate {
     pub asset_version: String,
     /// Whether English is the active language.
     pub en: bool,
+    /// The guest strings for the active language (UX-X1).
+    pub t: crate::customer_text::UiText,
     /// Page title (language-resolved, JA fallback).
     pub title: String,
     /// Body paragraphs (language-resolved, JA fallback).

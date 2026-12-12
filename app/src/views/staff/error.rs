@@ -8,6 +8,8 @@ use askama::Template;
 #[derive(Template)]
 #[template(path = "staff/pages/error.html")]
 pub struct StaffErrorTemplate {
+    /// The resolved staff strings (UX-X1).
+    pub text: crate::staff_text::StaffText,
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
     /// Page heading ("Page not found" / "Something went wrong").

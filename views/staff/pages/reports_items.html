@@ -1,7 +1,7 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Sales Report — Items{% endblock %}
+{% block title %}{{ text.ui_sales_report_items }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Sales by Item</h1>
+<h1 class="admin-h1">{{ text.ui_sales_by_item }}</h1>
 <div id="report-body">
 {% include "staff/parts/report_items_body.html" %}
 </div>

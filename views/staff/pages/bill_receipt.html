@@ -11,7 +11,7 @@
 <div class="receipt-sheet">
   <p class="receipt-shop">{{ shop_name }}</p>
   {% if !shop_address.is_empty() %}<p class="receipt-meta">{{ shop_address }}</p>{% endif %}
-  {% if !shop_phone.is_empty() %}<p class="receipt-meta">TEL {{ shop_phone }}</p>{% endif %}
+  {% if !shop_phone.is_empty() %}<p class="receipt-meta">{{ text.fill1(text.ui_tel, shop_phone) }}</p>{% endif %}
   {% if !invoice_number.is_empty() %}<p class="receipt-meta">登録番号 {{ invoice_number }}</p>{% endif %}
   <p class="receipt-meta">{{ issued_text }}{% if !table_label.is_empty() %} テーブル {{ table_label }}{% endif %}</p>
   <hr class="receipt-rule">

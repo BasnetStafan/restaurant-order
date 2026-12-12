@@ -1,8 +1,8 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Tables{% endblock %}
+{% block title %}{{ text.ui_tables }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">Dining Tables</h1>
-<p class="admin-note">Each table has one ordering URL, printed as the QR code on the table. The URL is shown once when a table is created or its token is regenerated — on this page until you open its printable QR sheet — and the server keeps only a hash of it.</p>
+<h1 class="admin-h1">{{ text.ui_dining_tables }}</h1>
+<p class="admin-note">{{ text.ui_each_table_has_one_ordering }}</p>
 <div id="hx-flash" aria-live="polite"></div>
 <div id="tables-body">
 {% include "staff/parts/tables_body.html" %}

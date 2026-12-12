@@ -105,7 +105,7 @@ async fn gate(
                 staff,
                 crate::models::staff::PERMISSION_BILLING,
                 "billing",
-                "Billing is not permitted",
+                crate::staff_text::current().msg_billing_is_not_permitted,
                 "Your staff account does not hold the billing permission, \
                  which these screens require. It can be granted by an account \
                  that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -720,12 +720,18 @@ async fn build_detail(
         }
     }
     let register_text = match (session.register_pay_at, session.register_pay_amount_yen) {
-        (Some(at), Some(amount)) => Some(format!(
-            "Paying at register - {} due at the register (chosen {})",
-            display_price(amount),
-            jst_text(at)
-        )),
-        (Some(at), None) => Some(format!("Paying at register (chosen {})", jst_text(at))),
+        (Some(at), Some(amount)) => {
+            let text = crate::staff_text::current();
+            Some(text.fill2(
+                text.msg_paying_at_register_due_at,
+                display_price(amount),
+                jst_text(at),
+            ))
+        }
+        (Some(at), None) => {
+            let text = crate::staff_text::current();
+            Some(text.fill1(text.msg_paying_at_register_chosen, jst_text(at)))
+        }
         _ => None,
     };
     // The refund panel (design section 2.3): per-payment
@@ -757,11 +763,19 @@ async fn build_detail(
                 Err(e) => return Err(super::server_error("refundable load failed", &e)),
             };
         let disabled_reason = if payment.method == "komoju" {
-            Some(crate::services::refund_service::ONLINE_REFUND_MESSAGE.to_string())
+            Some(
+                crate::staff_text::current()
+                    .msg_paid_online_refunds_for_online
+                    .to_string(),
+            )
         } else if payment.status != "captured" {
-            Some("Only captured payments can be refunded.".to_string())
+            Some(
+                crate::staff_text::current()
+                    .msg_only_captured_payments_can_be
+                    .to_string(),
+            )
         } else if remainder <= 0 {
-            Some("Fully refunded.".to_string())
+            Some(crate::staff_text::current().msg_fully_refunded.to_string())
         } else {
             None
         };
@@ -926,9 +940,10 @@ async fn build_detail(
                 // sub-line, so the change stays visible on
                 // the page after the moment has passed.
                 let detail = p.tendered_yen.map(|tendered| {
-                    let mut text = format!("Tendered {}", display_price(tendered));
+                    let strings = crate::staff_text::current();
+                    let mut text = strings.fill1(strings.msg_tendered, display_price(tendered));
                     if let Some(change) = p.change_yen.filter(|change| *change > 0) {
-                        text += &format!(" · Change {}", display_price(change));
+                        text += &strings.fill1(strings.msg_change, display_price(change));
                     }
                     text
                 });
@@ -1017,24 +1032,35 @@ pub async fn reprint_receipt(
     if session.status != "closed" {
         if hx {
             return flash_only(
-                "The receipt can be reprinted once the session is closed.",
+                crate::staff_text::current().msg_the_receipt_can_be_reprinted,
                 true,
             );
         }
         return back(
             &format!("/admin/billing/{id}"),
-            Some("The receipt can be reprinted once the session is closed.".to_string()),
+            Some(
+                crate::staff_text::current()
+                    .msg_the_receipt_can_be_reprinted
+                    .to_string(),
+            ),
         );
     }
     let job = match print_job_repository::find_latest_receipt_for_session(&pool, id).await {
         Ok(Some(job)) => job,
         Ok(None) => {
             if hx {
-                return flash_only("No receipt was printed for this session.", true);
+                return flash_only(
+                    crate::staff_text::current().msg_no_receipt_was_printed_for,
+                    true,
+                );
             }
             return back(
                 &format!("/admin/billing/{id}"),
-                Some("No receipt was printed for this session.".to_string()),
+                Some(
+                    crate::staff_text::current()
+                        .msg_no_receipt_was_printed_for
+                        .to_string(),
+                ),
             );
         }
         Err(e) => return super::server_error("receipt job load failed", &e),
@@ -1051,11 +1077,14 @@ pub async fn reprint_receipt(
             )
             .await;
             if hx {
-                return flash_only("Receipt reprint queued at the counter printer.", false);
+                return flash_only(
+                    crate::staff_text::current().msg_receipt_reprint_queued_at_the,
+                    false,
+                );
             }
             Redirect::to(&format!(
                 "/admin/billing/{id}?notice={}",
-                urlencoding("Receipt reprint queued at the counter printer.")
+                urlencoding(crate::staff_text::current().msg_receipt_reprint_queued_at_the)
             ))
             .into_response()
         }
@@ -1238,9 +1267,10 @@ pub async fn pay(
                     .change_yen
                     .filter(|change| *change > 0)
                     .map(|change| {
-                        format!(
-                            "Cash payment recorded. Change to return: {}",
-                            display_price(change)
+                        let text = crate::staff_text::current();
+                        text.fill1(
+                            text.msg_cash_payment_recorded_change_to,
+                            display_price(change),
                         )
                     }),
                 _ => None,
@@ -1306,7 +1336,13 @@ pub async fn pay(
                 notice
             };
             if hx {
-                let flash = notice.or_else(|| Some("Payment recorded.".to_string()));
+                let flash = notice.or_else(|| {
+                    Some(
+                        crate::staff_text::current()
+                            .msg_payment_recorded
+                            .to_string(),
+                    )
+                });
                 let answer = bill_body_answer(&pool, &session, &staff, id, flash, false).await;
                 return super::append_html(answer, super::change_card_oob(change_card)).await;
             }
@@ -1406,10 +1442,9 @@ async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
     .await
     {
         Ok(true) => Ok(()),
-        Ok(false) => Err(
-            "Refunds need the register admin permission (Register closing, cash & refunds)."
-                .to_string(),
-        ),
+        Ok(false) => Err(crate::staff_text::current()
+            .msg_refunds_need_the_register_admin
+            .to_string()),
         Err(e) => Err(format!("permission check failed: {e}")),
     }
 }
@@ -1440,7 +1475,9 @@ pub async fn discount(
     match permitted {
         Ok(true) => {}
         Ok(false) => {
-            let message = "Discounts need the counter order entry permission.".to_string();
+            let message = crate::staff_text::current()
+                .msg_discounts_need_the_counter_order
+                .to_string();
             if hx {
                 return bill_body_answer(&pool, &session, &staff, id, Some(message), true).await;
             }
@@ -1483,7 +1520,7 @@ pub async fn discount(
                     &session,
                     &staff,
                     id,
-                    Some("Discount saved.".to_string()),
+                    Some(crate::staff_text::current().msg_discount_saved.to_string()),
                     false,
                 )
                 .await
@@ -1689,7 +1726,11 @@ pub async fn refund(
     else {
         return back(
             &format!("/admin/billing/{id}"),
-            Some("Choose the payment the money goes back through.".to_string()),
+            Some(
+                crate::staff_text::current()
+                    .msg_choose_the_payment_the_money
+                    .to_string(),
+            ),
         );
     };
     let reason = form.get("reason").map(String::as_str).unwrap_or("");

@@ -101,7 +101,7 @@ async fn current_edit_template(
                 });
             Some(edit_template(
                 staff,
-                "Edit Staff",
+                crate::staff_text::current().msg_edit_staff,
                 format!("/admin/staff/{id}"),
                 false,
                 target.display_name.clone(),
@@ -246,7 +246,9 @@ fn edit_template(
             .collect(),
         role_rows: std::iter::once(RoleRow {
             key: "",
-            label: "Custom (individual permissions)".to_string(),
+            label: crate::staff_text::current()
+                .msg_custom_individual_permissions
+                .to_string(),
             perms: String::new(),
             selected: role.is_none(),
         })
@@ -277,7 +279,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_SETTINGS).await {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Staff accounts are not permitted",
+            crate::staff_text::current().msg_staff_accounts_are_not_permitted,
             "Your staff account does not hold the settings permission, \
              which staff account management requires. It can be granted \
              by an account that holds it (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -432,9 +434,9 @@ async fn build_list(
         .map(|account| StaffRow {
             is_self: account.id == staff.id,
             state_label: if account.is_active {
-                "Active"
+                crate::staff_text::current().msg_active
             } else {
-                "Inactive"
+                crate::staff_text::current().msg_inactive
             }
             .to_string(),
             state_class: if account.is_active {
@@ -444,7 +446,7 @@ async fn build_list(
             },
             last_login_text: match account.last_login_at {
                 Some(ts) => jst_text(ts),
-                None => "Never".to_string(),
+                None => crate::staff_text::current().msg_never.to_string(),
             },
             permissions_label: account.permissions_label(),
             permissions_count: account.permissions.len(),
@@ -490,7 +492,7 @@ pub async fn new_page(
         .unwrap_or(1);
     render(edit_template(
         &staff,
-        "Register Staff",
+        crate::staff_text::current().msg_register_staff,
         "/admin/staff".to_string(),
         false,
         String::new(),
@@ -545,7 +547,7 @@ pub async fn create(
             let home = submitted_home_branch(&form.home_branch_id, default_branch);
             render(edit_template(
                 &staff,
-                "Register Staff",
+                crate::staff_text::current().msg_register_staff,
                 "/admin/staff".to_string(),
                 false,
                 form.display_name.clone(),
@@ -601,7 +603,7 @@ pub async fn edit_page(
     let home_branches = active_branch_options(&pool).await;
     let mut template = edit_template(
         &staff,
-        "Edit Staff",
+        crate::staff_text::current().msg_edit_staff,
         format!("/admin/staff/{id}"),
         query.saved.is_some(),
         target.display_name.clone(),
@@ -737,7 +739,7 @@ pub async fn update(
             let home = submitted_home_branch(&form.home_branch_id, staff.home_branch_id);
             let template = edit_template(
                 &staff,
-                "Edit Staff",
+                crate::staff_text::current().msg_edit_staff,
                 format!("/admin/staff/{id}"),
                 false,
                 form.display_name.clone(),
@@ -832,7 +834,13 @@ async fn staff_session_rows(
         let identity = staff_repository::find_identity_by_id(pool, staff_id).await?;
         let (staff_label, email) = match &identity {
             Some(identity) => (identity.display_name.clone(), identity.email.clone()),
-            None => (format!("Staff #{staff_id}"), String::new()),
+            None => (
+                {
+                    let text = crate::staff_text::current();
+                    text.fill1(text.msg_staff, staff_id)
+                },
+                String::new(),
+            ),
         };
         let expires = chrono::DateTime::<chrono::Utc>::from_timestamp(
             record.expiry_date.unix_timestamp(),
@@ -941,15 +949,15 @@ pub async fn sessions_revoke(
         }};
     }
     let Ok(session_id) = tower_sessions::session::Id::from_str(form.session_id.trim()) else {
-        back!("That session no longer exists.");
+        back!(crate::staff_text::current().msg_that_session_no_longer_exists);
     };
     if session.id() == Some(session_id) {
-        back!("You cannot revoke your own current session. Use Log out instead.");
+        back!(crate::staff_text::current().msg_you_cannot_revoke_your_own);
     }
     let store = tower_sessions_sqlx_store::PostgresStore::new(pool.clone());
     let record = match store.load(&session_id).await {
         Ok(Some(record)) => record,
-        Ok(None) => back!("That session no longer exists."),
+        Ok(None) => back!(crate::staff_text::current().msg_that_session_no_longer_exists),
         Err(e) => {
             return super::server_error(
                 "loading the session failed",
@@ -962,7 +970,7 @@ pub async fn sessions_revoke(
         .get(crate::session::SESSION_STAFF_ID)
         .and_then(serde_json::Value::as_i64)
     else {
-        back!("That session is not a staff session and cannot be revoked here.");
+        back!(crate::staff_text::current().msg_that_session_is_not_a);
     };
     if let Err(e) = store.delete(&session_id).await {
         return super::server_error(
@@ -979,5 +987,5 @@ pub async fn sessions_revoke(
         Some("session revoked"),
     )
     .await;
-    back!("Session revoked.")
+    back!(crate::staff_text::current().msg_session_revoked)
 }

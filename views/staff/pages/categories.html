@@ -1,9 +1,9 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Categories{% endblock %}
+{% block title %}{{ text.ui_categories }}{% endblock %}
 {% block content %}
 <div class="admin-page-head">
-  <h1 class="admin-h1">Categories</h1>
-  <a class="secondary-button admin-new-button" href="/admin/categories/new">New Category</a>
+  <h1 class="admin-h1">{{ text.ui_categories }}</h1>
+  <a class="secondary-button admin-new-button" href="/admin/categories/new">{{ text.ui_new_category }}</a>
 </div>
 <p class="admin-note">{{ text.cat_delete_note }}</p>
 <div id="categories-bulk">

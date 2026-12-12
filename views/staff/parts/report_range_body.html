@@ -1,18 +1,18 @@
-<nav class="report-tabs" aria-label="Sales reports">
-  <a href="{{ tab_day_href }}" hx-get="{{ tab_day_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Day</a>
-  <a href="{{ tab_items_href }}" hx-get="{{ tab_items_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Items</a>
-  <a href="{{ tab_categories_href }}" hx-get="{{ tab_categories_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Categories</a>
-  <a href="{{ tab_range_href }}" class="is-active" aria-current="page" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Daily list</a>
+<nav class="report-tabs" aria-label="{{ text.ui_sales_reports }}">
+  <a href="{{ tab_day_href }}" hx-get="{{ tab_day_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_day }}</a>
+  <a href="{{ tab_items_href }}" hx-get="{{ tab_items_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_items_2 }}</a>
+  <a href="{{ tab_categories_href }}" hx-get="{{ tab_categories_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_categories }}</a>
+  <a href="{{ tab_range_href }}" class="is-active" aria-current="page" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_daily_list }}</a>
 </nav>
-<p class="admin-note">Net sales per business date. Open a date for its day view.</p>
+<p class="admin-note">{{ text.ui_net_sales_per_business_date }}</p>
 <form method="get" action="/admin/reports/range" class="admin-filters compact-filters" hx-get="/admin/reports/range" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
-  <label><span class="sr-only">From</span>
+  <label><span class="sr-only">{{ text.ui_from }}</span>
     <input type="date" name="from" value="{{ from_value }}">
   </label>
-  <label><span class="sr-only">To</span>
+  <label><span class="sr-only">{{ text.ui_to }}</span>
     <input type="date" name="to" value="{{ to_value }}">
   </label>
-  <button type="submit" class="secondary-button">Show</button>
+  <button type="submit" class="secondary-button">{{ text.ui_show }}</button>
 </form>
 {% if rows.is_empty() %}
 <p class="admin-empty">{{ text.empty_report_days }}</p>
@@ -20,7 +20,7 @@
 <div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
-    <tr><th>Business date</th><th class="num">Orders</th><th class="num">Gross sales</th><th class="num">Refunds</th><th class="num">Net sales</th></tr>
+    <tr><th>{{ text.ui_business_date }}</th><th class="num">{{ text.ui_orders }}</th><th class="num">{{ text.ui_gross_sales }}</th><th class="num">{{ text.ui_refunds }}</th><th class="num">{{ text.ui_net_sales }}</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
@@ -34,7 +34,7 @@
     {% endfor %}
   </tbody>
   <tfoot>
-    <tr><th>Total</th><th class="num">{{ total_orders }}</th><th class="num">{{ total_gross_text }}</th><th class="num">{{ total_refunds_text }}</th><th class="num">{{ total_net_text }}</th></tr>
+    <tr><th>{{ text.ui_total }}</th><th class="num">{{ total_orders }}</th><th class="num">{{ total_gross_text }}</th><th class="num">{{ total_refunds_text }}</th><th class="num">{{ total_net_text }}</th></tr>
   </tfoot>
 </table>
 </div>

@@ -151,10 +151,11 @@ pub async fn take_flash_table_url(session: &Session) -> Option<TableUrlFlash> {
 /// the log only.
 pub fn server_error(context: &str, err: &AppError) -> Response {
     tracing::error!("{context}: {err}");
+    let text = crate::staff_text::current();
     error_response(
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Something went wrong",
-        "The action could not be completed. Please try again; if it keeps happening, note the time and what you were doing.",
+        text.err_server_heading,
+        text.err_server_message,
     )
 }
 
@@ -167,10 +168,11 @@ pub fn forbidden(heading: &str, message: &str) -> Response {
 
 /// The styled 404 for a missing record (U12).
 pub fn not_found() -> Response {
+    let text = crate::staff_text::current();
     error_response(
         StatusCode::NOT_FOUND,
-        "Page not found",
-        "That page or record does not exist — it may have been removed, or the address is mistyped.",
+        text.err_not_found_heading,
+        text.err_not_found_message,
     )
 }
 
@@ -186,6 +188,7 @@ pub fn request_error(status: StatusCode, heading: &str, message: &str) -> Respon
 /// replacing the bare-text bodies.
 fn error_response(status: StatusCode, heading: &str, message: &str) -> Response {
     let mut response = crate::controllers::render(crate::views::staff::error::StaffErrorTemplate {
+        text: crate::staff_text::current(),
         asset_version: crate::asset_fingerprint().to_string(),
         heading: heading.to_string(),
         message: message.to_string(),

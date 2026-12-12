@@ -90,11 +90,14 @@ pub struct AttachmentOrderForm {
 fn required_name(errors: &mut Vec<FieldError>, raw: &str) -> String {
     let value = raw.trim().to_string();
     if value.is_empty() {
-        errors.push(FieldError::new("name", "Name is required."));
+        errors.push(FieldError::new(
+            "name",
+            crate::staff_text::current().msg_name_is_required,
+        ));
     } else if value.chars().count() > 100 {
         errors.push(FieldError::new(
             "name",
-            "Name must be 100 characters or fewer.",
+            crate::staff_text::current().msg_name_must_be_100_characters,
         ));
     }
     value
@@ -121,7 +124,7 @@ fn parse_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
         Err(_) => {
             errors.push(FieldError::new(
                 "display_order",
-                "Display order must be a whole number.",
+                crate::staff_text::current().msg_display_order_must_be_a,
             ));
             0
         }
@@ -159,7 +162,7 @@ fn group_rules(
         _ => {
             errors.push(FieldError::new(
                 "selection_kind",
-                "Choose a selection type.",
+                crate::staff_text::current().msg_choose_a_selection_type,
             ));
             "single"
         }
@@ -191,14 +194,24 @@ fn group_rules(
             }
         }
     };
-    let min_select = parse_limit(errors, "min_select", "Minimum picks", &form.min_select);
-    let max_select = parse_limit(errors, "max_select", "Maximum picks", &form.max_select);
+    let min_select = parse_limit(
+        errors,
+        "min_select",
+        crate::staff_text::current().msg_minimum_picks,
+        &form.min_select,
+    );
+    let max_select = parse_limit(
+        errors,
+        "max_select",
+        crate::staff_text::current().msg_maximum_picks,
+        &form.max_select,
+    );
     if let Some(min) = min_select
         && min < 0
     {
         errors.push(FieldError::new(
             "min_select",
-            "Minimum picks cannot be negative.",
+            crate::staff_text::current().msg_minimum_picks_cannot_be_negative,
         ));
     }
     if let Some(max) = max_select
@@ -206,7 +219,7 @@ fn group_rules(
     {
         errors.push(FieldError::new(
             "max_select",
-            "Maximum picks must be at least 1.",
+            crate::staff_text::current().msg_maximum_picks_must_be_at,
         ));
     }
     if let (Some(min), Some(max)) = (min_select, max_select)
@@ -214,7 +227,7 @@ fn group_rules(
     {
         errors.push(FieldError::new(
             "min_select",
-            "Minimum picks cannot exceed maximum picks.",
+            crate::staff_text::current().msg_minimum_picks_cannot_exceed_maximum,
         ));
     }
     options_repository::GroupRules {
@@ -290,8 +303,9 @@ pub async fn delete_group(pool: &PgPool, group_id: i64) -> Result<(), AppError> 
     require_group(pool, group_id).await?;
     let attached = options_repository::attachment_count(pool, group_id).await?;
     if attached > 0 {
-        return Err(AppError::Conflict(format!(
-            "This group is attached to {attached} item(s). Detach it from every item before deleting it."
+        return Err(AppError::Conflict(crate::staff_text::current().fill1(
+            crate::staff_text::current().msg_this_group_is_attached_to,
+            attached,
         )));
     }
     options_repository::delete_group(pool, group_id).await
@@ -317,7 +331,7 @@ pub async fn create_value(
             Err(_) => {
                 errors.push(FieldError::new(
                     "price_delta_yen",
-                    "Price change must be a whole number of yen.",
+                    crate::staff_text::current().msg_price_change_must_be_a,
                 ));
                 0
             }
@@ -350,7 +364,9 @@ pub async fn delete_value(pool: &PgPool, group_id: i64, value_id: i64) -> Result
     let refs = options_repository::cart_reference_count(pool, value_id).await?;
     if refs > 0 {
         return Err(AppError::Conflict(
-            "This value is in a customer's cart right now and cannot be deleted.".to_string(),
+            crate::staff_text::current()
+                .msg_this_value_is_in_a
+                .to_string(),
         ));
     }
     options_repository::delete_value(pool, value_id).await
@@ -366,7 +382,10 @@ pub async fn attach_group(pool: &PgPool, item_id: i64, form: &AttachForm) -> Res
     let group_id = match form.group_id.trim().parse::<i64>() {
         Ok(id) => id,
         Err(_) => {
-            errors.push(FieldError::new("group_id", "Choose a group to attach."));
+            errors.push(FieldError::new(
+                "group_id",
+                crate::staff_text::current().msg_choose_a_group_to_attach,
+            ));
             0
         }
     };
@@ -377,7 +396,9 @@ pub async fn attach_group(pool: &PgPool, item_id: i64, form: &AttachForm) -> Res
     require_group(pool, group_id).await?;
     if options_repository::is_attached(pool, item_id, group_id).await? {
         return Err(AppError::Conflict(
-            "That group is already attached to this item.".to_string(),
+            crate::staff_text::current()
+                .msg_that_group_is_already_attached
+                .to_string(),
         ));
     }
     options_repository::insert_attachment(

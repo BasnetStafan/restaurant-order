@@ -44,7 +44,7 @@ async fn gate(pool: &PgPool, session: &Session, staff: &StaffIdentity) -> Option
                 staff,
                 PERMISSION_REGISTER_ADMIN,
                 "register closing, cash & refunds",
-                "Register administration is not permitted",
+                crate::staff_text::current().msg_register_administration_is_not_permitted,
                 "Your staff account does not hold the register closing, cash & refunds \
                  permission. It can be granted on your account page \
                  (Staff Accounts → Edit → Permissions).",
@@ -83,10 +83,11 @@ fn back_to(page: &str, notice: &str) -> Response {
 /// Parses a typed yen amount; empty or non-numeric input
 /// reads as the refusal message.
 fn parse_amount(raw: &str) -> Result<i64, String> {
-    raw.trim()
-        .replace(',', "")
-        .parse::<i64>()
-        .map_err(|_| "Enter the amount as a whole number of yen.".to_string())
+    raw.trim().replace(',', "").parse::<i64>().map_err(|_| {
+        crate::staff_text::current()
+            .msg_enter_the_amount_as_a
+            .to_string()
+    })
 }
 
 /// Maps a service outcome to the page's PRG redirect: the
@@ -99,7 +100,11 @@ fn outcome(page: &str, result: Result<i64, AppError>, success: &str) -> Response
             &errors
                 .first()
                 .map(|e| e.message.clone())
-                .unwrap_or_else(|| "The input was refused.".to_string()),
+                .unwrap_or_else(|| {
+                    crate::staff_text::current()
+                        .msg_the_input_was_refused
+                        .to_string()
+                }),
         ),
         Err(AppError::Conflict(message)) => back_to(page, &message),
         Err(e) => super::server_error("register action failed", &e),
@@ -175,7 +180,7 @@ async fn build_cash(
         float_text: if summary.float_set {
             display_price(summary.float_yen)
         } else {
-            "Not set".to_string()
+            crate::staff_text::current().msg_not_set.to_string()
         },
         float_set: summary.float_set,
         cash_sales_text: display_price(summary.cash_sales_yen),
@@ -188,9 +193,9 @@ async fn build_cash(
             .map(|movement| CashMovementRow {
                 id: movement.id,
                 kind_label: match movement.kind.as_str() {
-                    "float" => "Float".to_string(),
-                    "in" => "Cash in".to_string(),
-                    "out" => "Cash out".to_string(),
+                    "float" => crate::staff_text::current().msg_float.to_string(),
+                    "in" => crate::staff_text::current().msg_cash_in.to_string(),
+                    "out" => crate::staff_text::current().msg_cash_out.to_string(),
                     _ => movement.kind.clone(),
                 },
                 amount_text: display_price(if movement.kind == "out" {
@@ -223,6 +228,7 @@ fn cash_fragments(
         movements: template.movements.clone(),
     });
     html.push_str(&super::fragment(CashFiguresTemplate {
+        text: template.text.clone(),
         float_text: template.float_text.clone(),
         cash_sales_text: template.cash_sales_text.clone(),
         cash_in_text: template.cash_in_text.clone(),
@@ -252,7 +258,11 @@ async fn cash_outcome(
             errors
                 .first()
                 .map(|e| e.message.clone())
-                .unwrap_or_else(|| "The input was refused.".to_string()),
+                .unwrap_or_else(|| {
+                    crate::staff_text::current()
+                        .msg_the_input_was_refused
+                        .to_string()
+                }),
             true,
         ),
         Err(AppError::Conflict(message)) => (message.clone(), true),
@@ -297,9 +307,20 @@ pub async fn cash_float(
         Err(message) => Err(AppError::Conflict(message)),
     };
     if super::is_hx(&headers) {
-        cash_outcome(&pool, &session, &staff, result, "Float saved.").await
+        cash_outcome(
+            &pool,
+            &session,
+            &staff,
+            result,
+            crate::staff_text::current().msg_float_saved,
+        )
+        .await
     } else {
-        outcome("/admin/register/cash", result, "Float saved.")
+        outcome(
+            "/admin/register/cash",
+            result,
+            crate::staff_text::current().msg_float_saved,
+        )
     }
 }
 
@@ -322,9 +343,20 @@ pub async fn cash_in(
         Err(message) => Err(AppError::Conflict(message)),
     };
     if super::is_hx(&headers) {
-        cash_outcome(&pool, &session, &staff, result, "Cash in recorded.").await
+        cash_outcome(
+            &pool,
+            &session,
+            &staff,
+            result,
+            crate::staff_text::current().msg_cash_in_recorded,
+        )
+        .await
     } else {
-        outcome("/admin/register/cash", result, "Cash in recorded.")
+        outcome(
+            "/admin/register/cash",
+            result,
+            crate::staff_text::current().msg_cash_in_recorded,
+        )
     }
 }
 
@@ -347,9 +379,20 @@ pub async fn cash_out(
         Err(message) => Err(AppError::Conflict(message)),
     };
     if super::is_hx(&headers) {
-        cash_outcome(&pool, &session, &staff, result, "Cash out recorded.").await
+        cash_outcome(
+            &pool,
+            &session,
+            &staff,
+            result,
+            crate::staff_text::current().msg_cash_out_recorded,
+        )
+        .await
     } else {
-        outcome("/admin/register/cash", result, "Cash out recorded.")
+        outcome(
+            "/admin/register/cash",
+            result,
+            crate::staff_text::current().msg_cash_out_recorded,
+        )
     }
 }
 
@@ -366,9 +409,20 @@ pub async fn cash_drawer(
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let result = register_service::open_drawer(&pool, branch_id, staff.id).await;
     if super::is_hx(&headers) {
-        cash_outcome(&pool, &session, &staff, result, "Drawer kick queued.").await
+        cash_outcome(
+            &pool,
+            &session,
+            &staff,
+            result,
+            crate::staff_text::current().msg_drawer_kick_queued,
+        )
+        .await
     } else {
-        outcome("/admin/register/cash", result, "Drawer kick queued.")
+        outcome(
+            "/admin/register/cash",
+            result,
+            crate::staff_text::current().msg_drawer_kick_queued,
+        )
     }
 }
 
@@ -453,12 +507,16 @@ impl ClosingForm {
                 let count: i64 = if text.trim().is_empty() {
                     0
                 } else {
-                    text.trim()
-                        .parse()
-                        .map_err(|_| "Denomination counts must be whole numbers.".to_string())?
+                    text.trim().parse().map_err(|_| {
+                        crate::staff_text::current()
+                            .msg_denomination_counts_must_be_whole
+                            .to_string()
+                    })?
                 };
                 if count < 0 {
-                    return Err("Denomination counts cannot be negative.".to_string());
+                    return Err(crate::staff_text::current()
+                        .msg_denomination_counts_cannot_be_negative
+                        .to_string());
                 }
                 counts.push((denom, count));
             }
@@ -467,14 +525,19 @@ impl ClosingForm {
         } else if !self.counted_total.trim().is_empty() {
             Ok((parse_amount(&self.counted_total)?, None))
         } else {
-            Err("Enter the counted amount — by denomination, or as a single total.".to_string())
+            Err(crate::staff_text::current()
+                .msg_enter_the_counted_amount_by
+                .to_string())
         }
     }
 
     /// The form's business date.
     fn date(&self) -> Result<NaiveDate, String> {
-        NaiveDate::parse_from_str(self.business_date.trim(), "%Y-%m-%d")
-            .map_err(|_| "The business date is invalid.".to_string())
+        NaiveDate::parse_from_str(self.business_date.trim(), "%Y-%m-%d").map_err(|_| {
+            crate::staff_text::current()
+                .msg_the_business_date_is_invalid
+                .to_string()
+        })
     }
 
     /// The optional note, trimmed.
@@ -671,9 +734,9 @@ async fn build_closing(
                 ClosingRow {
                     id: closing.id,
                     kind_label: if closing.kind == "close" {
-                        "Close (Z)".to_string()
+                        crate::staff_text::current().msg_close_z.to_string()
                     } else {
-                        "Check (X)".to_string()
+                        crate::staff_text::current().msg_check_x.to_string()
                     },
                     time_text: crate::views::staff::jst_text(closing.created_at),
                     staff_name: closing.staff_name.clone().unwrap_or_default(),
@@ -809,11 +872,12 @@ pub async fn closing_check(
     .await
     {
         Ok(closing) => {
-            let message = format!(
-                "Check recorded: expected {}, counted {}, difference {}.",
+            let text = crate::staff_text::current();
+            let message = text.fill3(
+                text.msg_check_recorded_expected_counted_difference,
                 display_price(closing.expected_yen),
                 display_price(closing.counted_yen),
-                display_price(closing.difference_yen)
+                display_price(closing.difference_yen),
             );
             if hx {
                 match build_closing(
@@ -892,11 +956,11 @@ pub async fn closing_close(
         }
         Ok(register_service::CloseOutcome::Closed(closing)) => back_to(
             page,
-            &format!(
-                "Day closed: expected {}, counted {}, difference {}.",
+            &crate::staff_text::current().fill3(
+                crate::staff_text::current().msg_day_closed_expected_counted_difference,
                 display_price(closing.expected_yen),
                 display_price(closing.counted_yen),
-                display_price(closing.difference_yen)
+                display_price(closing.difference_yen),
             ),
         ),
         Err(AppError::Conflict(message)) => back_to(page, &message),
@@ -923,7 +987,10 @@ pub async fn closing_print(
         // (W1).
         Err(AppError::NotFound) => {
             if hx {
-                flash_only("That closing record is not on this page.", true)
+                flash_only(
+                    crate::staff_text::current().msg_that_closing_record_is_not,
+                    true,
+                )
             } else {
                 super::not_found()
             }
@@ -931,19 +998,29 @@ pub async fn closing_print(
         result => {
             if hx {
                 match result {
-                    Ok(_) => flash_only("Report print queued.", false),
+                    Ok(_) => {
+                        flash_only(crate::staff_text::current().msg_report_print_queued, false)
+                    }
                     Err(AppError::Validation(errors)) => flash_only(
                         &errors
                             .first()
                             .map(|e| e.message.clone())
-                            .unwrap_or_else(|| "The input was refused.".to_string()),
+                            .unwrap_or_else(|| {
+                                crate::staff_text::current()
+                                    .msg_the_input_was_refused
+                                    .to_string()
+                            }),
                         true,
                     ),
                     Err(AppError::Conflict(message)) => flash_only(&message, true),
                     Err(e) => super::server_error("register action failed", &e),
                 }
             } else {
-                outcome("/admin/register/closing", result, "Report print queued.")
+                outcome(
+                    "/admin/register/closing",
+                    result,
+                    crate::staff_text::current().msg_report_print_queued,
+                )
             }
         }
     }

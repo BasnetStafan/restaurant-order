@@ -105,7 +105,7 @@ register and back office from a browser.
 | Takeout ordering | `/takeout` | Japanese default, English toggle |
 | Shop information | `/`, `/info/{slug}` | Japanese default, English toggle |
 | Staff admin | `/admin` | English or Japanese, per account |
-| Kitchen display | `/admin/kitchen` | English or Japanese, per account |
+| Kitchen display | `/admin/kitchen` | English for every account (owner decision 2026-12-12) |
 | Printer polling | `/cloudprnt` | — |
 
 ### 2.4 The core loop
@@ -174,8 +174,8 @@ breaks one of them is rejected.
 
 | ID | Rule |
 |---|---|
-| L1 | Every user-facing string is in both English and Japanese, held in the text catalogues. Hard-coded UI text is a defect. |
-| L2 | Printed customer documents (receipts, refund slips) are in Japanese. Kitchen tickets show menu names exactly as registered. |
+| L1 | Every user-facing string is in both English and Japanese, held in the text catalogues. Hard-coded UI text is a defect. From Wave 3 the template lint (G7) fails the build on it, and wording follows `docs/COPY_GUIDE.md` (UX-X1, X8) |
+| L2 | Printed customer documents (receipts, refund slips) are in Japanese. The order (kitchen) slip prints in English: each item by its English name, the registered name when none is set, with English labels (owner decision 2026-12-12). Option names and customer notes print as stored. |
 | L3 | Copy, code comments and file names must not name outside products or reference sources. |
 
 ---
@@ -530,6 +530,7 @@ Each badge uses the same query as the screen it opens.
 |---|---|
 | Layout | Full screen, three columns: **Placed / Cooking / Ready**, refreshed every 10 s |
 | Content | Kitchen lines only. Orders with only counter lines never appear. |
+| Language | English for every account (owner decision 2026-12-12): labels, and each line by its English name (the registered name when none is set). Actions sent from the screen answer in English too |
 | Age | Normal under 5 min, amber at 5 min, red at 10 min |
 | Sort | Urgent first, then oldest first |
 | Actions | Start cooking · Mark ready (takeout) · Urgent · Reject (placed/cooking, reason required) |
@@ -671,8 +672,8 @@ Every long selection list has a search box.
 | Screen | Content |
 |---|---|
 | Dashboard | Today's sales and order counts, status counts, open sessions, failed print jobs, open calls, low stock, recent audit entries |
-| Reports | Day, items, categories, date range. Every figure is after discounts and net of refunds, and must match receipts and the closing (M5, DV-1). |
-| Audit | Paged log and CSV export |
+| Reports | Day, items, categories, date range. Every figure is after discounts and net of refunds, and must match receipts and the closing (M5, DV-1). Each headline figure has an ⓘ with its definition; a Z-closed date shows ✓ "Matches the closing" or ⚠ with each figure that changed after the close (UX-M9, Wave 3, UQ3-6 (a)) |
+| Audit | Paged log and CSV export. Each row reads as one sentence in the account's language (who, what, which table or order, amount, reason), with the action code on a second line (UX-M8, Wave 3, UQ3-5 (a)) |
 
 ### 7.13 Settings
 
@@ -760,7 +761,7 @@ All require `register_admin` and a reason.
 | Stations | `kitchen` and `counter`. Each line's station is copied from its item at placement. One printer may serve both. |
 | Channels | **TCP**: the server pushes ESC/POS (Shift_JIS, cut, drawer kick) to port 9100. **CloudPRNT**: the printer polls the server and takes only its own branch's jobs. |
 | Worker | One job at a time per station. Connect timeout 5 s, write timeout 10 s. Retries after 10, 20, 40, 80 and 120 s. A job fails after 8 attempts and is shown to staff. |
-| Kitchen ticket | Table label (large) or テイクアウト + pickup number + name; time; order id; lines; options; highlighted notes; 【再印刷】 / キャンセル marks |
+| Kitchen ticket | English (2026-12-12): "Table 5" or "TAKEOUT  Pickup n"; "Order #id" and time; lines by English name with ×n written "xn"; options; "Note:" lines; "** REPRINT **" / "CANCELLED" / "VOID (SERVED)" marks. Laid out to the station's paper (config `*_printer_paper_mm`: 80mm = 48 columns, the default; 58mm = 32) |
 | Other jobs | Receipt, refund slip, drawer kick, closing report |
 | Test print 🔵 | (UX-M3, Wave 1; UQ-4 answered (a) 2026-12-07; built in 944907c.) A staff member with `settings` can print a test slip to a station of the working branch from the Printers page. Rule: a job kind `test`, one attempt only (no retry schedule), shown inline on the Printers page and **never** counted as a printing problem (board, dashboard alert, Printing tab). Audited as `print.test`. One migration widened the job-kind check (54). A repeat tap while a test is pending, or claimed for under 60 s, reuses that job; a test unanswered after 60 s fails with "no answer" |
 
@@ -900,7 +901,7 @@ written in the sections referenced.
 | DV-4 💴 | Permissions | Only Owner and Super Administrator switch freely between branches (§7.1) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.3): Owner and Super Admin reach every branch; an Administrator reaches its home branch plus the branches ticked on its account; every other account is limited to its home branch. A switch outside the reach is refused (403) and audited |
 | DV-5 | Takeout | Each branch has its own takeout page (§5.3) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.3): each branch has a takeout code; `/takeout/b/{code}` opens that branch's menu, cart, status lookup and history; `/takeout` alone keeps the default branch. Table labels are unique per branch |
 | DV-6 | Day end | The Z-close lists open sessions and asks for confirmation; calls expire at the change of business date (§4.3) | **Built 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.4): a day rollover every 5 minutes closes empty sessions from before the day start, expires older calls, and removes stale takeout carts and held drafts; the Z-close lists open bills with balances and needs "I have checked the open bills" while any exist |
-| DV-16 | Language | No hard-coded text (L1) | **Swept 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.5): the usage hunt's D-8 strings (counter entry, billing, board, confirms, keypad, payment methods, sold out) now come from the catalogue. Other English remains on pages outside D-8 (report and closing labels, account form help, service-layer messages) |
+| DV-16 | Language | No hard-coded text (L1) | **Swept 2026-12-07, awaiting owner review** (workbook SPEC_ALIGNMENT §12.5): the usage hunt's D-8 strings (counter entry, billing, board, confirms, keypad, payment methods, sold out) now come from the catalogue. Other English remains on pages outside D-8 (report and closing labels, account form help, service-layer messages). Count on 2026-12-12: about 880 strings in 83 staff templates and about 160 handler messages. UX-X1 (Wave 3) sweeps the rest and adds lint G7 |
 
 ### 15.3 Low priority
 
@@ -941,6 +942,8 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-12 | The order (kitchen) slip prints in English, superseding the 2026-12-02 "printed receipts stay Japanese" ruling for the order slip only: items by `name_en` (the registered name when blank), English labels. The customer receipt and refund slip stay Japanese. The slip is laid out to the station's paper width (80mm = 48 columns by default; 58mm = 32), replacing the fixed 42-column slip layout. The kitchen display is English for every account | Approved by owner; built |
+| 2026-12-12 | UX Wave 3 (UX-X1, X5, X8, M8, M9) written into this spec, `docs/pages/README.md` §1.6, `staff-reports.md` (S-31, S-35) and `docs/COPY_GUIDE.md`; workbook `docs/workbooks/WORKBOOK_UX_WAVE3.md` with owner questions UQ3-1…UQ3-7. Owner answered all as recommended (2026-12-12) and asked for one build pass with testing at the end. Wave 2 complete (5068838, ea00fcf) | Built; testing |
 | 2026-12-12 | UX Improvement Proposal Waves 2–4 approved for build ("complete them"), each wave written into this spec and `docs/pages/` and given a workbook before it is built; open questions go to the owner first. Wave 2: UX-C1, C3, C6, K6, M1, M6, X3, X4, X7. Wave 3: UX-X1, X5, X8, M8, M9. Wave 4: UX-M2, M4, M5, K3, K5, X6, C5, C8, G8. Wave 1 completed (7f5ebf9, 3e90f16, 944907c, 94291b0) | Approved by owner |
 | 2026-12-06 | UX Improvement Proposal Q1–Q7 approved as recommended. Q1: Wave 1 (UX-G1, G4, G5, G6, G7, K1, K2, K4, K7, K8, C2, C7, M3, X2) to be built after spec-alignment Phase 7. Wave 1 is written into this spec and `docs/pages/` (2026-12-07), with `WORKBOOK_UX_WAVE1.md`. No Wave 1 item changes a money, tax or permission rule | Approved by owner |
 | 2026-12-06 | Counter split payment tracked as DV-20 and built in Phase 4 with DV-19; until then a bill is paid in one counter payment | Approved by owner |

@@ -1,31 +1,31 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Branches{% endblock %}
+{% block title %}{{ text.ui_branches }}{% endblock %}
 {% block content %}
 <div class="admin-page-head">
-  <h1 class="admin-h1">Branches</h1>
-  <a class="primary-button admin-new-button" href="/admin/branches/new">New Branch</a>
+  <h1 class="admin-h1">{{ text.ui_branches }}</h1>
+  <a class="primary-button admin-new-button" href="/admin/branches/new">{{ text.ui_new_branch }}</a>
 </div>
-<p class="admin-note">A branch is one physical location: its own tables, menu, register and reports. Staff work in one branch at a time and can switch from the sidebar when the shop has more than one active branch.</p>
-{% if saved %}<p class="admin-notice">Branch saved.</p>{% endif %}
-{% if let Some(text) = notice %}<p class="admin-notice">{{ text }}</p>{% endif %}
-<p class="admin-note">{% if show_all %}Showing every branch, including inactive ones. <a href="{{ all_href }}">Show active branches only</a>{% else %}Inactive branches are hidden. <a href="{{ all_href }}">Show all branches</a>{% endif %}</p>
+<p class="admin-note">{{ text.ui_a_branch_is_one_physical }}</p>
+{% if saved %}<p class="admin-notice">{{ text.ui_branch_saved }}</p>{% endif %}
+{% if let Some(note_text) = notice %}<p class="admin-notice">{{ note_text }}</p>{% endif %}
+<p class="admin-note">{% if show_all %}{{ text.ui_showing_every_branch_including_inactive }} <a href="{{ all_href }}">{{ text.ui_show_active_branches_only }}</a>{% else %}{{ text.ui_inactive_branches_are_hidden }} <a href="{{ all_href }}">{{ text.ui_show_all_branches }}</a>{% endif %}</p>
 {% if rows.is_empty() %}
 <p class="admin-empty">{{ text.empty_branches }}</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack">
   <thead>
-    <tr><th>Name</th><th>English name</th><th>Order</th><th>Status</th><th>Updated (JST)</th><th></th></tr>
+    <tr><th>{{ text.ui_name }}</th><th>{{ text.ui_english_name }}</th><th>{{ text.ui_order }}</th><th>{{ text.ui_status }}</th><th>{{ text.ui_updated_jst }}</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td data-label="Name"><a href="/admin/branches/{{ row.id }}/edit">{{ row.name }}</a>{% if row.is_current %} <span class="admin-badge">Current</span>{% endif %}</td>
-      <td data-label="English name">{{ row.name_en }}</td>
-      <td class="num" data-label="Order">{{ row.display_order }}</td>
-      <td data-label="Status"><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
-      <td data-label="Updated (JST)">{{ row.updated_text }}</td>
-      <td><a href="/admin/branches/{{ row.id }}/edit">Edit</a></td>
+      <td data-label="{{ text.ui_name }}"><a href="/admin/branches/{{ row.id }}/edit">{{ row.name }}</a>{% if row.is_current %} <span class="admin-badge">{{ text.ui_current }}</span>{% endif %}</td>
+      <td data-label="{{ text.ui_english_name }}">{{ row.name_en }}</td>
+      <td class="num" data-label="{{ text.ui_order }}">{{ row.display_order }}</td>
+      <td data-label="{{ text.ui_status }}"><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
+      <td data-label="{{ text.ui_updated_jst }}">{{ row.updated_text }}</td>
+      <td><a href="/admin/branches/{{ row.id }}/edit">{{ text.ui_edit }}</a></td>
     </tr>
     {% endfor %}
   </tbody>

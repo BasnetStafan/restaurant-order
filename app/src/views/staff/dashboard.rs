@@ -10,6 +10,8 @@ impl AuditRow {
     /// dashboard's latest-10 and the audit log page, F-8).
     pub fn from_entry(entry: crate::models::audit::AuditEntry) -> Self {
         Self {
+            sentence: None,
+            code_text: crate::services::audit_text::code_line(&entry),
             time_text: crate::views::staff::jst_text(entry.created_at),
             staff_name: entry.staff_name.unwrap_or_else(|| "-".to_string()),
             action: entry.action,
@@ -21,9 +23,31 @@ impl AuditRow {
             detail: entry.detail.unwrap_or_default(),
         }
     }
+
+    /// Builds the row with its readable sentence (UX-M8);
+    /// an action with no template keeps the stored columns.
+    pub fn readable(
+        text: &crate::staff_text::StaffText,
+        targets: &crate::services::audit_text::Targets,
+        entry: crate::models::audit::AuditEntry,
+    ) -> Self {
+        let sentence = crate::services::audit_text::sentence(text, targets, &entry);
+        let mut row = Self::from_entry(entry);
+        if row.staff_name == "-" {
+            row.staff_name = text.audit_system.to_string();
+        }
+        row.sentence = sentence;
+        row
+    }
 }
 
 pub struct AuditRow {
+    /// The entry as one sentence in the member's language
+    /// (UX-M8); `None` falls back to the stored columns.
+    pub sentence: Option<String>,
+    /// The stored action code and target, for the small
+    /// second line (UX-M8).
+    pub code_text: String,
     /// When it happened, as JST wall-clock text.
     pub time_text: String,
     /// Who did it (display name, or "-" when unknown).

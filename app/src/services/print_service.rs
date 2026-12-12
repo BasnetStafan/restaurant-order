@@ -137,34 +137,30 @@ pub(crate) fn backoff_seconds(attempt: i32) -> i64 {
     }
 }
 
-/// The place line for a ticket: the table for dine-in; for
-/// takeout, the marker plus the pickup number (NEW-1 —
-/// the kitchen hands the bag over by that number, so it
-/// belongs on the ticket the kitchen works from).
+/// The order slip's place line (English, owner decision
+/// 2026-12-12): the order's kind, pickup number and table
+/// label, laid out by `escpos::slip_place_label`.
 async fn place_label(pool: &WorkerPool, order: &crate::models::ordering::Order) -> String {
-    if order.kind == "takeout" {
-        return match order.pickup_number.as_deref() {
-            Some(number) if !number.is_empty() => {
-                format!("テイクアウト 受付番号 {number}")
-            }
-            _ => "テイクアウト".to_string(),
-        };
-    }
-    let label = async {
-        let session_id = order.table_session_id?;
-        let session = table_session_repository::find_by_id(pool, session_id)
-            .await
-            .ok()??;
-        let table = table_repository::find_by_id(pool, session.table_id)
-            .await
-            .ok()??;
-        Some(table.label)
-    }
-    .await;
-    match label {
-        Some(label) => format!("テーブル {label}"),
-        None => "店内".to_string(),
-    }
+    let table_label = if order.kind == "takeout" {
+        None
+    } else {
+        async {
+            let session_id = order.table_session_id?;
+            let session = table_session_repository::find_by_id(pool, session_id)
+                .await
+                .ok()??;
+            let table = table_repository::find_by_id(pool, session.table_id)
+                .await
+                .ok()??;
+            Some(table.label)
+        }
+        .await
+    };
+    crate::escpos::slip_place_label(
+        &order.kind,
+        order.pickup_number.as_deref(),
+        table_label.as_deref(),
+    )
 }
 
 /// Renders the bytes for one job. The CloudPRNT fetch
@@ -187,9 +183,12 @@ pub(crate) async fn render_job_bytes(
             let shop_name =
                 crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
             // The target station's configured format
-            // picks the command set; the ticket layout
-            // is shared (see escpos::TicketBuilder).
-            Ok(match printers.station(&job.target).format {
+            // picks the command set and its paper the
+            // width; the ticket layout is shared (see
+            // escpos::TicketBuilder).
+            let station = printers.station(&job.target);
+            let columns = crate::escpos::paper_columns(station.paper_mm);
+            Ok(match station.format {
                 crate::config::PrinterFormat::StarPrnt => {
                     crate::escpos::render_kitchen_ticket::<crate::starprnt::StarTicket>(
                         &shop_name,
@@ -198,6 +197,7 @@ pub(crate) async fn render_job_bytes(
                         &order,
                         &job.kind,
                         &job.target,
+                        columns,
                     )
                 }
                 crate::config::PrinterFormat::EscPos => {
@@ -208,6 +208,7 @@ pub(crate) async fn render_job_bytes(
                         &order,
                         &job.kind,
                         &job.target,
+                        columns,
                     )
                 }
             })

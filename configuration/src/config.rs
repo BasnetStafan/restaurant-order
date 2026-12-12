@@ -256,6 +256,15 @@ pub struct Config {
     /// `kitchen_printer_channel`.
     #[serde(default = "default_printer_channel")]
     pub counter_printer_channel: String,
+    /// Paper width of the kitchen printer in millimetres:
+    /// 80 (the default; 48 columns) or 58 (32 columns).
+    /// The order slip is laid out to this width.
+    #[serde(default = "default_printer_paper_mm")]
+    pub kitchen_printer_paper_mm: u16,
+    /// Paper width of the counter printer in millimetres;
+    /// see `kitchen_printer_paper_mm`.
+    #[serde(default = "default_printer_paper_mm")]
+    pub counter_printer_paper_mm: u16,
     /// Ethernet MAC address of the kitchen printer, used
     /// to route its CloudPRNT polls to the kitchen
     /// station. Any common spelling is accepted (colons,
@@ -462,6 +471,12 @@ fn default_printer_channel() -> String {
     "tcp".to_string()
 }
 
+/// Returns the default paper width: 80mm, the roll both
+/// supported printer families take.
+fn default_printer_paper_mm() -> u16 {
+    80
+}
+
 /// Returns the default CloudPRNT claim timeout: ten
 /// minutes — far longer than a healthy print cycle
 /// (seconds), short enough that a genuinely lost job is
@@ -543,6 +558,16 @@ impl Config {
             _ => &self.kitchen_printer_format,
         };
         PrinterFormat::from_config(configured)
+    }
+
+    /// The paper width in millimetres for a print target
+    /// ("counter" uses the counter printer's, everything
+    /// else the kitchen's), mirroring `printer_format`.
+    pub fn printer_paper_mm(&self, target: &str) -> u16 {
+        match target {
+            "counter" => self.counter_printer_paper_mm,
+            _ => self.kitchen_printer_paper_mm,
+        }
     }
 
     /// The delivery channel for a print target ("counter"
@@ -631,6 +656,14 @@ impl Config {
             &self.kitchen_printer_channel,
             &self.counter_printer_channel,
         ));
+        for (field, value) in [
+            ("kitchen_printer_paper_mm", self.kitchen_printer_paper_mm),
+            ("counter_printer_paper_mm", self.counter_printer_paper_mm),
+        ] {
+            if !matches!(value, 58 | 80) {
+                problems.push(format!("{field} must be 58 or 80, got {value}"));
+            }
+        }
         if !matches!(self.yen_symbol.as_str(), "￥" | "円") {
             problems.push(format!(
                 "yen_symbol must be \"￥\" or \"円\", got \"{}\"",

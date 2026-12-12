@@ -78,12 +78,23 @@ cpost $J "/item/$KC/add" "/item/$KC" --data-urlencode "quantity=1" >/dev/null
 cpost $J /order /cart >/dev/null
 OID2=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID ORDER BY id DESC LIMIT 1")
 KF=""; CF=""
-if wait_cap "T1 PrintKitchen $RUN" 25; then KF=$(grep -l "T1 PrintKitchen $RUN" $CAP/conn_*.txt | head -1); fi
-if wait_cap "T1 PrintCounter $RUN" 25; then CF=$(grep -l "T1 PrintCounter $RUN" $CAP/conn_*.txt | head -1); fi
-if [ -n "$KF" ] && grep -q "T1PR1-$RUN" "$KF" && grep -q '×1' "$KF"; then
-  ok "P-01 kitchen ticket delivered with table label, item and quantity"
-else ng "P-01 kitchen ticket content (file: $KF)"; fi
-if [ -n "$CF" ] && [ -n "$KF" ] && ! grep -q "T1 PrintCounter $RUN" "$KF" && ! grep -q "T1 PrintKitchen $RUN" "$CF"; then
+# The order slip prints in English (owner decision 2026-12-12):
+# items by their English name, English labels.
+if wait_cap "T1 PrintKitchen EN $RUN" 25; then KF=$(grep -l "T1 PrintKitchen EN $RUN" $CAP/conn_*.txt | head -1); fi
+if wait_cap "T1 PrintCounter EN $RUN" 25; then CF=$(grep -l "T1 PrintCounter EN $RUN" $CAP/conn_*.txt | head -1); fi
+if [ -n "$KF" ] && grep -q "Table T1PR1-$RUN" "$KF" && grep -q "T1 PrintKitchen EN $RUN x1" "$KF" \
+   && grep -q "Order #" "$KF" && ! grep -q "T1 PrintKitchen $RUN" "$KF"; then
+  ok "P-01 kitchen slip delivered in English: table label, English item name and quantity"
+else ng "P-01 kitchen slip content (file: $KF)"; fi
+# The slip runs the full 80mm width: 48-column rules (the
+# config default paper), never the old 42.
+if [ -n "$KF" ] && grep -qE -- '(^|[^-])-{48}([^-]|$)' "$KF" && ! grep -qE -- '(^|[^-])-{42}([^-]|$)' "$KF"; then
+  ok "P-31 the slip's rules run 48 columns on 80mm paper"
+else ng "P-31 slip width (file: $KF)"; fi
+if [ -n "$KF" ] && ! LC_ALL=C grep -qP '[\x80-\xFF]' <(grep -v "T1 PrintKitchen" "$KF" | grep -v '^$'); then
+  ok "P-32 the slip's labels carry no Japanese text"
+else ng "P-32 slip labels in English (file: $KF)"; fi
+if [ -n "$CF" ] && [ -n "$KF" ] && ! grep -q "T1 PrintCounter EN $RUN" "$KF" && ! grep -q "T1 PrintKitchen EN $RUN" "$CF"; then
   ok "P-02 counter ticket delivered; tickets carry only their own target's items"
 else ng "P-02 counter ticket separation"; fi
 wait_db "SELECT count(*) FROM print_jobs WHERE order_id IN ($OID,$OID2) AND status = 'printed'" 2 25 >/dev/null \
@@ -97,7 +108,7 @@ cpost $JT /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Print Guest $RUN" --data-urlencode "phone=09011110000" --data-urlencode "payment_method=pickup" >/dev/null
 TOID=$(db1 "SELECT id FROM orders WHERE kind = 'takeout' AND customer_phone = '09011110000' ORDER BY id DESC LIMIT 1")
 PN=$(db1 "SELECT pickup_number FROM orders WHERE id = $TOID")
-if [ -n "$PN" ] && wait_cap "$PN" 25; then
+if [ -n "$PN" ] && wait_cap "TAKEOUT  Pickup $PN" 25; then
   ok "P-03 takeout ticket delivered carrying pickup number $PN"
 else ng "P-03 takeout ticket with pickup number (got $PN)"; fi
 
@@ -138,7 +149,7 @@ JOB0=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID AND kind = 'kitchen'
 # which is that order's own item — not necessarily the
 # kitchen fixture item (an order of the counter item
 # reprints the counter name). Count captures by that name.
-JOBITEM=$(db1 "SELECT name FROM order_items WHERE order_id = $OID ORDER BY id DESC LIMIT 1")
+JOBITEM=$(db1 "SELECT coalesce(nullif(name_en, ''), name) FROM order_items WHERE order_id = $OID ORDER BY id DESC LIMIT 1")
 BEFORE=$(grep -l "$JOBITEM" $CAP/conn_*.txt 2>/dev/null | wc -l)
 spost $JA "/admin/print-jobs/$JOB0/reprint" "/admin/orders" >/dev/null
 RJOB=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID AND kind = 'reprint' ORDER BY id DESC LIMIT 1")
@@ -146,9 +157,9 @@ if [ -n "$RJOB" ]; then
   wait_db "SELECT status FROM print_jobs WHERE id = $RJOB" printed 25 >/dev/null
   NOWC=$(grep -l "$JOBITEM" $CAP/conn_*.txt 2>/dev/null | wc -l)
   NEWEST=$(ls -t $CAP/conn_*.txt | head -1)
-  if [ "$NOWC" -gt "$BEFORE" ] && grep -q '再印刷' "$NEWEST"; then
+  if [ "$NOWC" -gt "$BEFORE" ] && grep -q '\*\* REPRINT \*\*' "$NEWEST"; then
     ok "P-04 reprint prints once more, stamped as a reprint"
-  else ng "P-04 reprint (captures $BEFORE -> $NOWC, stamp: $(grep -c '再印刷' $NEWEST 2>/dev/null))"; fi
+  else ng "P-04 reprint (captures $BEFORE -> $NOWC, stamp: $(grep -c 'REPRINT' $NEWEST 2>/dev/null))"; fi
 else ng "P-04 reprint job created"; fi
 NJ=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID")
 spost $JA "/admin/print-jobs/999999999/reprint" "/admin/orders" >/dev/null
@@ -173,7 +184,7 @@ echo "== P-05: a staff cancel prints a cancellation ticket"
 J=/tmp/t1_pr_c6.txt; new_session_order "T1PR6-$RUN" $J $KP 1
 wait_db "SELECT count(*) FROM print_jobs WHERE order_id = $OID AND status = 'printed'" 1 25 >/dev/null
 spost $JA "/admin/orders/$OID/cancel" "/admin/orders" --data-urlencode "reason=T1 cancel ticket probe" >/dev/null
-if wait_cap 'キャンセル' 25; then
+if wait_cap 'CANCELLED' 25; then
   ok "P-05 cancellation ticket delivered for the cancelled order"
 else ng "P-05 cancellation ticket delivered"; fi
 
@@ -225,9 +236,9 @@ JOBB=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID ORDER BY id DESC LIM
 wait_db "SELECT attempts >= 1 FROM print_jobs WHERE id = $JOBA" t 40 >/dev/null
 wait_db "SELECT attempts >= 1 FROM print_jobs WHERE id = $JOBB" t 40 >/dev/null
 start_printer
-if wait_cap "T1 PrintOrderA $RUN" 60 && wait_cap "T1 PrintOrderB $RUN" 60; then
-  FA=$(grep -l "T1 PrintOrderA $RUN" $CAP/conn_*.txt | head -1)
-  FB=$(grep -l "T1 PrintOrderB $RUN" $CAP/conn_*.txt | head -1)
+if wait_cap "T1 PrintOrderA EN $RUN" 60 && wait_cap "T1 PrintOrderB EN $RUN" 60; then
+  FA=$(grep -l "T1 PrintOrderA EN $RUN" $CAP/conn_*.txt | head -1)
+  FB=$(grep -l "T1 PrintOrderB EN $RUN" $CAP/conn_*.txt | head -1)
   [ "$FA" \< "$FB" ] && ok "P-12 earlier order prints before the later one" || ng "P-12 print order ($FA vs $FB)"
 else ng "P-12 both queued jobs print"; fi
 

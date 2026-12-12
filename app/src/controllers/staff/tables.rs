@@ -131,9 +131,9 @@ async fn build_list_template(
             label: table.label,
             is_active: table.is_active,
             status_label: if table.is_active {
-                "Active"
+                crate::staff_text::current().msg_active
             } else {
-                "Inactive"
+                crate::staff_text::current().msg_inactive
             }
             .to_string(),
             state_class: if table.is_active {
@@ -256,9 +256,9 @@ async fn row_view(
         label: table.label,
         is_active: table.is_active,
         status_label: if table.is_active {
-            "Active"
+            crate::staff_text::current().msg_active
         } else {
-            "Inactive"
+            crate::staff_text::current().msg_inactive
         }
         .to_string(),
         state_class: if table.is_active {
@@ -306,7 +306,10 @@ async fn row_answer(
     if let Some(flash) = url_flash {
         html.push_str(&format!(
             "<div id=\"table-flash\" hx-swap-oob=\"innerHTML\">{}</div>",
-            super::fragment(crate::views::staff::tables::TableFlashTemplate { flash })
+            super::fragment(crate::views::staff::tables::TableFlashTemplate {
+                text: crate::staff_text::current(),
+                flash,
+            })
         ));
     }
     super::fragment_response(html)
@@ -327,7 +330,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Table management is not permitted",
+            crate::staff_text::current().msg_table_management_is_not_permitted,
             "Your staff account does not hold the tables & QR permission, \
              which these screens require. It can be granted by an account \
              that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",

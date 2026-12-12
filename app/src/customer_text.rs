@@ -223,6 +223,12 @@ pub struct UiText {
     pub review_back: &'static str,
     /// Review sheet: the send button.
     pub review_send: &'static str,
+    /// The skip link to the main content (UX-X1).
+    pub skip_to_content: &'static str,
+    /// The bottom navigation's accessible name (UX-X1).
+    pub main_navigation: &'static str,
+    /// The breadcrumb trail's accessible name (UX-X1).
+    pub breadcrumb_label: &'static str,
 }
 
 /// Resolves the string set for the session language.
@@ -333,6 +339,9 @@ pub fn texts(en: bool) -> UiText {
             review_note: "Once sent, the order can't be changed from this phone.",
             review_back: "Back to cart",
             review_send: "Send order",
+            skip_to_content: "Skip to content",
+            main_navigation: "Main navigation",
+            breadcrumb_label: "Breadcrumb",
         }
     } else {
         UiText {
@@ -440,6 +449,9 @@ pub fn texts(en: bool) -> UiText {
             review_note: "送信後は、このスマホから注文を変更できません。",
             review_back: "カートに戻る",
             review_send: "注文を送信する",
+            skip_to_content: "メインコンテンツへ移動",
+            main_navigation: "メインナビゲーション",
+            breadcrumb_label: "現在の位置",
         }
     }
 }

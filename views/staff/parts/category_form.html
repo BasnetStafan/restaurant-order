@@ -5,23 +5,23 @@
 <form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard{% if !form_ticket.is_empty() %} hx-post="{{ action }}" hx-target="#category-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Basics</h2>
-    <label>Japanese name <span class="badge-required">Required</span>
+    <h2 class="admin-form-section-title">{{ text.ui_basics }}</h2>
+    <label>{{ text.ui_japanese_name }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="name" value="{{ name }}" aria-required="true">
-      <span class="admin-field-help">The category heading on the menu board.</span>
+      <span class="admin-field-help">{{ text.ui_the_category_heading_on_the }}</span>
       {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>English name <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_english_name }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="name_en" value="{{ name_en }}">
-      <span class="admin-field-help">Shown on the English menu; the Japanese name is used when this is blank.</span>
+      <span class="admin-field-help">{{ text.ui_shown_on_the_english_menu }}</span>
       {% for e in errors %}{% if e.field == "name_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Display</h2>
-    <label>Display order <span class="badge-optional">Optional</span>
+    <h2 class="admin-form-section-title">{{ text.ui_display }}</h2>
+    <label>{{ text.ui_display_order }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="display_order" value="{{ display_order }}" inputmode="numeric">
-      <span class="admin-field-help">Categories appear in ascending order on the menu.</span>
+      <span class="admin-field-help">{{ text.ui_categories_appear_in_ascending_order }}</span>
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>{{ text.cat_short_name }} <span class="badge-optional">{{ text.menu_optional }}</span>
@@ -42,7 +42,7 @@
       {% for e in errors %}{% if e.field == "color_index" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </fieldset>
     {% if has_children %}
-    <p class="admin-field-help">{{ text.menu_parent_category }}: this category has subcategories, so it stays top-level.</p>
+    <p class="admin-field-help">{{ text.fill1(text.ui_this_category_has_subcategories_so, text.menu_parent_category) }}</p>
     {% else %}
     <label>{{ text.menu_parent_category }} <span class="badge-optional">{{ text.menu_optional }}</span>
       <select name="parent_id">
@@ -55,7 +55,7 @@
     </label>
     {% endif %}
     <label class="admin-check">
-      <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> Active (shown on the menu)
+      <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> {{ text.ui_active_shown_on_the_menu }}
     </label>
   </section>
   <section class="admin-form-section">
@@ -88,8 +88,8 @@
   </section>
 
   <div class="admin-form-actions">
-    <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
-    <button type="submit" class="primary-button">Save</button>
-    <a class="secondary-button" href="/admin/categories">Cancel</a>
+    <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>
+    <button type="submit" class="primary-button">{{ text.ui_save }}</button>
+    <a class="secondary-button" href="/admin/categories">{{ text.ui_cancel }}</a>
   </div>
 </form>

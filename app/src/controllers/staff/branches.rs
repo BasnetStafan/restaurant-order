@@ -29,7 +29,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     match crate::services::staff_auth::has_permission(pool, staff_id, PERMISSION_SETTINGS).await {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Branches are not permitted",
+            crate::staff_text::current().msg_branches_are_not_permitted,
             "Your staff account does not hold the settings permission, \
              which branch management requires.",
         )),
@@ -77,9 +77,9 @@ pub async fn list_page(
             display_order: branch.display_order,
             is_current: branch.id == branch_id,
             status_label: if branch.is_active {
-                "Active"
+                crate::staff_text::current().msg_active
             } else {
-                "Inactive"
+                crate::staff_text::current().msg_inactive
             }
             .to_string(),
             state_class: if branch.is_active { "is-ok" } else { "is-off" },
@@ -254,7 +254,7 @@ async fn build_edit_form(
         pool,
         session,
         staff,
-        "Edit Branch",
+        crate::staff_text::current().msg_edit_branch,
         format!("/admin/branches/{id}"),
         &branch.name,
         &branch.name_en,
@@ -284,7 +284,7 @@ pub async fn new_page(
         &pool,
         &session,
         &staff,
-        "New Branch",
+        crate::staff_text::current().msg_new_branch,
         "/admin/branches".to_string(),
         "",
         "",
@@ -331,7 +331,7 @@ pub async fn create_branch(
                 &pool,
                 &session,
                 &staff,
-                "New Branch",
+                crate::staff_text::current().msg_new_branch,
                 "/admin/branches".to_string(),
                 &form.name,
                 &form.name_en,
@@ -372,7 +372,7 @@ pub async fn edit_page(
         &pool,
         &session,
         &staff,
-        "Edit Branch",
+        crate::staff_text::current().msg_edit_branch,
         format!("/admin/branches/{id}"),
         &branch.name,
         &branch.name_en,
@@ -436,7 +436,7 @@ pub async fn update_branch(
                     &pool,
                     &session,
                     &staff,
-                    "Edit Branch",
+                    crate::staff_text::current().msg_edit_branch,
                     format!("/admin/branches/{id}"),
                     &form.name,
                     &form.name_en,
@@ -458,7 +458,7 @@ pub async fn update_branch(
                 &pool,
                 &session,
                 &staff,
-                "Edit Branch",
+                crate::staff_text::current().msg_edit_branch,
                 format!("/admin/branches/{id}"),
                 &form.name,
                 &form.name_en,
@@ -536,7 +536,7 @@ pub async fn set_active(
                     &pool,
                     &session,
                     &staff,
-                    "Edit Branch",
+                    crate::staff_text::current().msg_edit_branch,
                     format!("/admin/branches/{id}"),
                     &branch.name,
                     &branch.name_en,
@@ -558,7 +558,7 @@ pub async fn set_active(
                 &pool,
                 &session,
                 &staff,
-                "Edit Branch",
+                crate::staff_text::current().msg_edit_branch,
                 format!("/admin/branches/{id}"),
                 &branch.name,
                 &branch.name_en,

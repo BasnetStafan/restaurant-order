@@ -183,23 +183,24 @@ mod tests {
             &order,
             "kitchen",
             "kitchen",
+            48,
         );
         let mut expected = INIT.to_vec();
         expected.extend([0x1B, 0x1D, 0x61, 0x01]);
         push_line(&mut expected, "レストラン");
         expected.extend([0x1B, 0x1D, 0x61, 0x00]);
-        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45]);
         push_line(&mut expected, "T-3");
         expected.extend([0x1B, 0x46]);
-        push_line(&mut expected, "注文 #42  2026/11/20 21:00");
-        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "Order #42  2026/11/20 21:00");
+        push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45]);
-        push_line(&mut expected, "唐揚げ定食 ×1");
+        push_line(&mut expected, "Fried chicken set x1");
         expected.extend([0x1B, 0x46]);
         push_line(&mut expected, "  サイズ: 大盛り");
-        push_line(&mut expected, "  備考: アレルギー: 卵");
-        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "  Note: アレルギー: 卵");
+        push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
         assert_eq!(bytes, expected);
         assert!(!contains(&bytes, &sjis("ウーロン茶")));
@@ -218,9 +219,10 @@ mod tests {
             &order,
             "kitchen",
             "kitchen",
+            48,
         );
         let mut segment = vec![0x1B, 0x69, 0x01, 0x01, 0x1B, 0x45];
-        segment.extend(sjis("キャンセル"));
+        segment.extend(sjis("CANCELLED"));
         segment.push(0x0A);
         segment.extend([0x1B, 0x46, 0x1B, 0x69, 0x00, 0x00]);
         assert!(contains(&bytes, &segment));
@@ -289,6 +291,7 @@ mod tests {
             &order,
             "kitchen",
             "kitchen",
+            48,
         );
         let receipt = render_receipt::<StarTicket>(
             &sample_receipt_shop(),
@@ -307,7 +310,7 @@ mod tests {
             assert!(!contains(bytes, &[0x1B, 0x70]), "ESC p kick leaked");
             assert!(!contains(bytes, &[0x1D, 0x21]), "GS ! double leaked");
         }
-        assert!(contains(&kitchen, &sjis("唐揚げ定食")));
+        assert!(contains(&kitchen, b"Fried chicken set"));
         assert!(contains(&receipt, &sjis("唐揚げ定食")));
         assert!(contains(&receipt, &sjis("ウーロン茶")));
         assert!(contains(&receipt, &sjis("10%対象")));

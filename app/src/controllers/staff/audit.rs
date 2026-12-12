@@ -40,19 +40,24 @@ pub struct ListQuery {
 
 /// The action families the filter offers: (prefix,
 /// operator label).
-const FAMILIES: &[(&str, &str)] = &[
-    ("order", "Orders"),
-    ("billing", "Billing"),
-    ("counter_entry", "Counter entry"),
-    ("menu_item", "Menu items"),
-    ("menu_category", "Categories"),
-    ("register", "Register"),
-    ("staff", "Staff accounts"),
-    ("branch", "Branches"),
-    ("table", "Tables"),
-    ("content_page", "Content pages"),
-    ("print", "Printing"),
-];
+/// The action families the filter offers: (prefix, the
+/// catalogue label for the current request's language).
+fn families() -> Vec<(&'static str, &'static str)> {
+    let text = crate::staff_text::current();
+    vec![
+        ("order", text.msg_orders),
+        ("billing", text.msg_billing),
+        ("counter_entry", text.msg_counter_entry),
+        ("menu_item", text.msg_menu_items),
+        ("menu_category", text.msg_categories),
+        ("register", text.msg_register),
+        ("staff", text.msg_staff_accounts),
+        ("branch", text.msg_branches),
+        ("table", text.msg_tables),
+        ("content_page", text.msg_content_pages),
+        ("print", text.msg_printing),
+    ]
+}
 
 /// GET /admin/audit — one page of audit entries under
 /// the filter.
@@ -85,7 +90,7 @@ pub async fn list(
 struct Filters<'a> {
     /// Free-text filter (action / target-type substring).
     filter: Option<&'a str>,
-    /// Action-family prefix, validated against FAMILIES.
+    /// Action-family prefix, validated against `families()`.
     family: Option<&'a str>,
     /// One JST business date.
     date: Option<chrono::NaiveDate>,
@@ -104,7 +109,7 @@ fn parse_filters(query: &ListQuery) -> Filters<'_> {
         family: query
             .family
             .as_deref()
-            .filter(|family| FAMILIES.iter().any(|(key, _)| key == family)),
+            .filter(|family| families().iter().any(|(key, _)| key == family)),
         date: query
             .date
             .as_deref()
@@ -192,6 +197,16 @@ async fn build_list(
             Ok(entries) => entries,
             Err(e) => return Err(super::server_error("audit list load failed", &e)),
         };
+    // UX-M8: one batch per target kind for the whole page.
+    let targets = match crate::services::audit_text::resolve(pool, &entries).await {
+        Ok(targets) => targets,
+        Err(e) => return Err(super::server_error("audit targets load failed", &e)),
+    };
+    let text = crate::session::staff_text(session).await;
+    let rows: Vec<AuditRow> = entries
+        .into_iter()
+        .map(|entry| AuditRow::readable(&text, &targets, entry))
+        .collect();
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         let mut href = "/admin/audit?".to_string();
         if let Some(term) = filter {
@@ -212,7 +227,7 @@ async fn build_list(
     let staff_options = {
         let mut options = vec![crate::views::staff::items::SelectOption {
             value: String::new(),
-            label: "Anyone".to_string(),
+            label: crate::staff_text::current().msg_anyone.to_string(),
             selected: query.staff.is_none(),
         }];
         if let Ok(accounts) = crate::repositories::staff_repository::list_staff(pool).await {
@@ -229,21 +244,21 @@ async fn build_list(
     let family_options = {
         let mut options = vec![crate::views::staff::items::SelectOption {
             value: String::new(),
-            label: "All actions".to_string(),
+            label: crate::staff_text::current().msg_all_actions.to_string(),
             selected: family.is_none(),
         }];
-        for (key, label) in FAMILIES {
+        for (key, label) in families() {
             options.push(crate::views::staff::items::SelectOption {
                 value: key.to_string(),
                 label: label.to_string(),
-                selected: family == Some(*key),
+                selected: family == Some(key),
             });
         }
         options
     };
     Ok(AuditLogTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(session).await,
+        text,
         staff_name: staff.display_name.clone(),
         can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
@@ -252,7 +267,7 @@ async fn build_list(
         branch_id,
         branches,
         filter_value: filter.unwrap_or_default().to_string(),
-        rows: entries.into_iter().map(AuditRow::from_entry).collect(),
+        rows,
         pager,
         staff_options,
         family_options,

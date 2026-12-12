@@ -143,6 +143,8 @@ pub struct BranchEditTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/branch_form.html")]
 pub struct BranchFormTemplate {
+    /// The resolved staff strings (UX-X1).
+    pub text: crate::staff_text::StaffText,
     /// Form POST target.
     pub action: String,
     /// Whether to show the "saved" notice.
@@ -175,6 +177,7 @@ impl BranchFormTemplate {
     /// Builds the fragment from a built edit page.
     pub fn from_edit(page: &BranchEditTemplate) -> Self {
         Self {
+            text: crate::staff_text::current(),
             action: page.action.clone(),
             saved: page.saved,
             name: page.name.clone(),

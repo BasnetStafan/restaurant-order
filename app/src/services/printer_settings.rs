@@ -44,6 +44,9 @@ pub struct StationEffective {
     pub format: PrinterFormat,
     /// Whether the page set the format.
     pub format_from_page: bool,
+    /// Paper width in millimetres (80 or 58), from the
+    /// config file: the order slip is laid out to it.
+    pub paper_mm: u16,
     /// The station's OWN CloudPRNT user name (S3-05),
     /// when the setup page carries one. Station pairs
     /// live only on the page — the config file has no
@@ -97,6 +100,7 @@ impl EffectivePrinters {
             mac_from_page: false,
             format: PrinterFormat::EscPos,
             format_from_page: false,
+            paper_mm: 80,
             cloudprnt_username: None,
             cloudprnt_credential: None,
         };
@@ -127,6 +131,7 @@ impl EffectivePrinters {
                 mac_from_page: false,
                 format: CONFIG.printer_format(target),
                 format_from_page: false,
+                paper_mm: CONFIG.printer_paper_mm(target),
                 cloudprnt_username: None,
                 cloudprnt_credential: None,
             }
@@ -483,14 +488,14 @@ fn validate_station(
     if channel != "tcp" && channel != "cloudprnt" {
         errors.push(FieldError::new(
             fields.channel,
-            "Channel must be TCP or CloudPRNT.",
+            crate::staff_text::current().msg_channel_must_be_tcp_or,
         ));
     }
     let host = form.host.trim().to_string();
     if channel == "tcp" && host.is_empty() {
         errors.push(FieldError::new(
             fields.host,
-            "Host is required for TCP printing.",
+            crate::staff_text::current().msg_host_is_required_for_tcp,
         ));
     }
     let port: Option<i32> = match form.port.trim().parse::<i32>() {
@@ -498,7 +503,7 @@ fn validate_station(
         _ => {
             errors.push(FieldError::new(
                 fields.port,
-                "Port must be a number between 1 and 65535.",
+                crate::staff_text::current().msg_port_must_be_a_number,
             ));
             None
         }
@@ -508,7 +513,7 @@ fn validate_station(
         None => {
             errors.push(FieldError::new(
                 fields.mac,
-                "MAC address is not valid — use 12 hex digits, e.g. 00:11:62:0D:82:98.",
+                crate::staff_text::current().msg_mac_address_is_not_valid,
             ));
             String::new()
         }
@@ -516,14 +521,14 @@ fn validate_station(
     if channel == "cloudprnt" && mac.is_empty() {
         errors.push(FieldError::new(
             fields.mac,
-            "MAC address is required for CloudPRNT — it is how the printer is recognised.",
+            crate::staff_text::current().msg_mac_address_is_required_for,
         ));
     }
     let format = form.format.trim().to_string();
     if format != "escpos" && format != "starprnt" {
         errors.push(FieldError::new(
             fields.format,
-            "Format must be ESC/POS or StarPRNT.",
+            crate::staff_text::current().msg_format_must_be_esc_pos,
         ));
     }
     (Some(channel), Some(host), port, Some(mac), Some(format))
@@ -560,7 +565,7 @@ pub fn validate(form: &PrinterSettingsForm) -> Result<PrinterSettings, Vec<Field
             mac: "kitchen_mac",
             format: "kitchen_format",
         },
-        "Kitchen",
+        crate::staff_text::current().msg_kitchen,
         &mut errors,
     );
     let counter = validate_station(
@@ -572,7 +577,7 @@ pub fn validate(form: &PrinterSettingsForm) -> Result<PrinterSettings, Vec<Field
             mac: "counter_mac",
             format: "counter_format",
         },
-        "Counter",
+        crate::staff_text::current().msg_counter,
         &mut errors,
     );
     // The same MAC on both stations would collapse the
@@ -583,11 +588,11 @@ pub fn validate(form: &PrinterSettingsForm) -> Result<PrinterSettings, Vec<Field
     if !kitchen_mac.is_empty() && kitchen_mac == counter_mac {
         errors.push(FieldError::new(
             "kitchen_mac",
-            "Kitchen and counter printers must not share a MAC address — CloudPRNT routes by MAC.",
+            crate::staff_text::current().msg_kitchen_and_counter_printers_must,
         ));
         errors.push(FieldError::new(
             "counter_mac",
-            "Kitchen and counter printers must not share a MAC address — CloudPRNT routes by MAC.",
+            crate::staff_text::current().msg_kitchen_and_counter_printers_must,
         ));
     }
     // S3-05: a station credential typed without its user
@@ -600,13 +605,13 @@ pub fn validate(form: &PrinterSettingsForm) -> Result<PrinterSettings, Vec<Field
             &form.kitchen_cloudprnt_username,
             &form.kitchen_cloudprnt_credential,
             "kitchen_cloudprnt_credential",
-            "Kitchen",
+            crate::staff_text::current().msg_kitchen,
         ),
         (
             &form.counter_cloudprnt_username,
             &form.counter_cloudprnt_credential,
             "counter_cloudprnt_credential",
-            "Counter",
+            crate::staff_text::current().msg_counter,
         ),
     ] {
         if username.trim().is_empty() && !credential.trim().is_empty() {

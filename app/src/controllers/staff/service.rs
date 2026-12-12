@@ -48,10 +48,8 @@ async fn build_view(
         Ok(true) => {}
         Ok(false) => {
             return Err(super::forbidden(
-                "Service",
-                "The service view needs the service permission (Service (floor)). \\
-                 It can be granted by an account that holds the settings permission \\
-                 (Settings & staff accounts).",
+                crate::staff_text::current().msg_service,
+                crate::staff_text::current().msg_service_forbidden,
             ));
         }
         Err(e) => return Err(super::server_error("permission check failed", &e)),

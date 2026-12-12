@@ -173,7 +173,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Menu management is not permitted",
+            crate::staff_text::current().msg_menu_management_is_not_permitted,
             "Your staff account does not hold the menu management permission, \
              which these screens require. It can be granted by an account \
              that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -336,7 +336,7 @@ async fn build_category_edit(
     let window_data = WindowData::from_window(&category.window());
     Ok(form_template(
         staff,
-        "Edit Category",
+        crate::staff_text::current().msg_edit_category,
         format!("/admin/categories/{id}"),
         saved,
         category.name.clone(),
@@ -444,7 +444,7 @@ pub async fn new_page(
     let categories = load_categories(&pool, branch_id).await;
     render(form_template(
         &staff,
-        "New Category",
+        crate::staff_text::current().msg_new_category,
         "/admin/categories".to_string(),
         false,
         String::new(),
@@ -494,7 +494,7 @@ pub async fn create(
             let categories = load_categories(&pool, branch_id).await;
             render(form_template(
                 &staff,
-                "New Category",
+                crate::staff_text::current().msg_new_category,
                 "/admin/categories".to_string(),
                 false,
                 form.name.clone(),
@@ -553,7 +553,7 @@ pub async fn edit_page(
     let window_data = WindowData::from_window(&category.window());
     render(form_template(
         &staff,
-        "Edit Category",
+        crate::staff_text::current().msg_edit_category,
         format!("/admin/categories/{id}"),
         query.saved.is_some(),
         category.name.clone(),
@@ -652,7 +652,7 @@ pub async fn update(
             let categories = load_categories(&pool, branch_id).await;
             let template = form_template(
                 &staff,
-                "Edit Category",
+                crate::staff_text::current().msg_edit_category,
                 format!("/admin/categories/{id}"),
                 false,
                 form.name.clone(),

@@ -1,12 +1,12 @@
 <section class="admin-form-section">
-  <h2 class="admin-form-section-title">Values</h2>
+  <h2 class="admin-form-section-title">{{ text.ui_values }}</h2>
   {% if values.is_empty() %}
   <p class="admin-empty">{{ text.empty_option_values }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
     <thead>
-      <tr><th>Value</th><th>English name</th><th>Price change</th><th>Order</th><th>Status</th><th></th></tr>
+      <tr><th>{{ text.ui_value }}</th><th>{{ text.ui_english_name }}</th><th>{{ text.ui_price_change }}</th><th>{{ text.ui_order }}</th><th>{{ text.ui_status }}</th><th></th></tr>
     </thead>
     <tbody>
       {% for value in values %}
@@ -18,7 +18,7 @@
         <td>{{ value.status_label }}</td>
         <td>
           <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" class="admin-inline-form" hx-confirm="{{ text.confirm_delete_value }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" hx-post="/admin/options/{{ gid }}/values/{{ value.id }}/delete" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-            <button type="submit" class="secondary-button danger">Delete</button>
+            <button type="submit" class="secondary-button danger">{{ text.ui_delete }}</button>
           </form>
         </td>
       </tr>
@@ -28,24 +28,24 @@
   </div>
   {% endif %}
   <form method="post" action="/admin/options/{{ gid }}/values" class="admin-form" hx-post="/admin/options/{{ gid }}/values" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <label>Value name (Japanese) <span class="badge-required">Required</span>
+    <label>{{ text.ui_value_name_japanese }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="name" value="{{ value_name }}" maxlength="100" aria-required="true">
       {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>English name <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_english_name }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="name_en" value="{{ value_name_en }}" maxlength="100">
     </label>
-    <label>Price change (yen) <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_price_change_yen }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="price_delta_yen" value="{{ value_price_delta }}" inputmode="numeric">
-      <span class="admin-field-help">Added to the item price when this value is chosen. Blank means no change; negative values are allowed.</span>
+      <span class="admin-field-help">{{ text.ui_added_to_the_item_price }}</span>
       {% for e in errors %}{% if e.field == "price_delta_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Display order <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_display_order }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="display_order" value="{{ value_display_order }}" inputmode="numeric">
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <div class="admin-form-actions">
-      <button type="submit" class="primary-button">Add value</button>
+      <button type="submit" class="primary-button">{{ text.ui_add_value }}</button>
     </div>
   </form>
 </section>

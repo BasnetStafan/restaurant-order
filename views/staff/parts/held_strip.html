@@ -1,12 +1,12 @@
 {% if is_takeout %}
-<section class="admin-section" aria-label="Held receipts">
-  <h2 class="admin-h2">Held receipts</h2>
+<section class="admin-section" aria-label="{{ text.ui_held_receipts_2 }}">
+  <h2 class="admin-h2">{{ text.ui_held_receipts_2 }}</h2>
   {% if held_drafts.is_empty() %}
   <p class="admin-empty">{{ text.empty_held }}</p>
   {% else %}
   <div class="table-scroll sp-stack" tabindex="0">
   <table class="admin-table">
-    <thead><tr><th>Receipt</th><th>By</th><th>Lines</th><th>Total</th><th>Age</th><th></th></tr></thead>
+    <thead><tr><th>{{ text.ui_receipt }}</th><th>{{ text.ui_by }}</th><th>{{ text.ui_lines }}</th><th>{{ text.ui_total }}</th><th>{{ text.ui_age }}</th><th></th></tr></thead>
     <tbody>
       {% for draft in held_drafts %}
       <tr{% if draft.is_current %} class="just-added"{% endif %}>
@@ -15,13 +15,13 @@
         <td>{{ draft.line_count }}</td>
         <td>{{ draft.total_text }}</td>
         <td>{{ draft.age_text }}</td>
-        <td>{% if draft.is_current %}<span class="admin-badge">Open</span>{% else %}<a class="secondary-button" href="/admin/counter-entry?mode=takeout&draft_id={{ draft.id }}">Recall</a>{% endif %}</td>
+        <td>{% if draft.is_current %}<span class="admin-badge">{{ text.ui_open }}</span>{% else %}<a class="secondary-button" href="/admin/counter-entry?mode=takeout&draft_id={{ draft.id }}">{{ text.ui_recall }}</a>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
   {% endif %}
-  <p class="admin-note"><a href="/admin/counter-entry/drafts">All held receipts</a></p>
+  <p class="admin-note"><a href="/admin/counter-entry/drafts">{{ text.ui_all_held_receipts }}</a></p>
 </section>
 {% endif %}

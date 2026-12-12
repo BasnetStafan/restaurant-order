@@ -149,7 +149,7 @@ fn parse_display_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
         Err(_) => {
             errors.push(FieldError::new(
                 "display_order",
-                "Display order must be a whole number.",
+                crate::staff_text::current().msg_display_order_must_be_a,
             ));
             0
         }
@@ -169,22 +169,28 @@ pub async fn save_profile(
         shop_name: required_text(
             &mut errors,
             "shop_name",
-            "Shop name",
+            crate::staff_text::current().msg_shop_name,
             &form.shop_name,
             MAX_SHOP_NAME_CHARS,
         ),
-        phone: optional_text(&mut errors, "phone", "Phone", &form.phone, MAX_PHONE_CHARS),
+        phone: optional_text(
+            &mut errors,
+            "phone",
+            crate::staff_text::current().msg_phone,
+            &form.phone,
+            MAX_PHONE_CHARS,
+        ),
         address: optional_text(
             &mut errors,
             "address",
-            "Address",
+            crate::staff_text::current().msg_address,
             &form.address,
             MAX_PROFILE_TEXT_CHARS,
         ),
         opening_hours: optional_text(
             &mut errors,
             "opening_hours",
-            "Opening hours",
+            crate::staff_text::current().msg_opening_hours,
             &form.opening_hours,
             MAX_PROFILE_TEXT_CHARS,
         ),
@@ -216,7 +222,7 @@ fn invoice_number(errors: &mut Vec<FieldError>, raw: &str) -> String {
     if !valid {
         errors.push(FieldError::new(
             "invoice_registration_number",
-            "Enter the registration number as T followed by 13 digits, or leave it blank.",
+            crate::staff_text::current().msg_enter_the_registration_number_as,
         ));
     }
     value.to_string()
@@ -226,25 +232,31 @@ fn invoice_number(errors: &mut Vec<FieldError>, raw: &str) -> String {
 fn notice_values(form: &NoticeForm) -> Result<NoticeValues, AppError> {
     let mut errors = Vec::new();
     let values = NoticeValues {
-        title: optional_text(&mut errors, "title", "Title", &form.title, MAX_TITLE_CHARS),
+        title: optional_text(
+            &mut errors,
+            "title",
+            crate::staff_text::current().msg_title,
+            &form.title,
+            MAX_TITLE_CHARS,
+        ),
         body: required_text(
             &mut errors,
             "body",
-            "Body",
+            crate::staff_text::current().msg_body,
             &form.body,
             MAX_NOTICE_BODY_CHARS,
         ),
         title_en: blank_to_none(optional_text(
             &mut errors,
             "title_en",
-            "English title",
+            crate::staff_text::current().msg_english_title,
             &form.title_en,
             MAX_TITLE_CHARS,
         )),
         body_en: blank_to_none(optional_text(
             &mut errors,
             "body_en",
-            "English body",
+            crate::staff_text::current().msg_english_body,
             &form.body_en,
             MAX_NOTICE_BODY_CHARS,
         )),
@@ -295,11 +307,17 @@ async fn page_values(
     editing_id: Option<i64>,
 ) -> Result<PageValues, AppError> {
     let mut errors = Vec::new();
-    let slug = required_text(&mut errors, "slug", "Slug", &form.slug, 60);
+    let slug = required_text(
+        &mut errors,
+        "slug",
+        crate::staff_text::current().msg_slug,
+        &form.slug,
+        60,
+    );
     if !slug.is_empty() && !is_valid_slug(&slug) {
         errors.push(FieldError::new(
             "slug",
-            "Slug must be lowercase letters, digits and hyphens, 3 to 60 characters.",
+            crate::staff_text::current().msg_slug_must_be_lowercase_letters,
         ));
     }
     let values = PageValues {
@@ -307,22 +325,28 @@ async fn page_values(
         title: required_text(
             &mut errors,
             "title",
-            "Title",
+            crate::staff_text::current().msg_title,
             &form.title,
             MAX_PAGE_TITLE_CHARS,
         ),
         title_en: blank_to_none(optional_text(
             &mut errors,
             "title_en",
-            "English title",
+            crate::staff_text::current().msg_english_title,
             &form.title_en,
             MAX_PAGE_TITLE_CHARS,
         )),
-        body: optional_text(&mut errors, "body", "Body", &form.body, MAX_PAGE_BODY_CHARS),
+        body: optional_text(
+            &mut errors,
+            "body",
+            crate::staff_text::current().msg_body,
+            &form.body,
+            MAX_PAGE_BODY_CHARS,
+        ),
         body_en: blank_to_none(optional_text(
             &mut errors,
             "body_en",
-            "English body",
+            crate::staff_text::current().msg_english_body,
             &form.body_en,
             MAX_PAGE_BODY_CHARS,
         )),
@@ -331,7 +355,7 @@ async fn page_values(
     if errors.is_empty() && cms_repository::slug_taken(pool, &values.slug, editing_id).await? {
         errors.push(FieldError::new(
             "slug",
-            "Another page already uses this slug.",
+            crate::staff_text::current().msg_another_page_already_uses_this,
         ));
     }
     if !errors.is_empty() {

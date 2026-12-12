@@ -1,9 +1,9 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ heading }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="/admin/content/pages">← Back to content pages</a></p>
+<p class="admin-back"><a href="/admin/content/pages">{{ text.ui_back_to_content_pages }}</a></p>
 <h1 class="admin-h1">{{ heading }}</h1>
-<p class="admin-note">Only published pages are visible to customers, at /info/ followed by the slug. Bodies are plain text — a blank line starts a new paragraph; line breaks and tags are shown as typed, never interpreted.</p>
+<p class="admin-note">{{ text.ui_only_published_pages_are_visible }}</p>
 <div id="hx-flash" aria-live="polite"></div>
 <div id="page-form-region">
 {% include "staff/parts/page_form.html" %}

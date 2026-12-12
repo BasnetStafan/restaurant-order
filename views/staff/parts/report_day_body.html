@@ -1,67 +1,104 @@
-<nav class="report-tabs" aria-label="Sales reports">
-  <a href="{{ tab_day_href }}" class="is-active" aria-current="page" hx-get="{{ tab_day_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Day</a>
-  <a href="{{ tab_items_href }}" hx-get="{{ tab_items_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Items</a>
-  <a href="{{ tab_categories_href }}" hx-get="{{ tab_categories_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Categories</a>
-  <a href="{{ tab_range_href }}" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Daily list</a>
+{% macro info_button(id, label) %}<button type="button" class="info-tip" data-info-tip aria-expanded="false" aria-controls="note-{{ id }}"><span aria-hidden="true">ⓘ</span><span class="sr-only">{{ label }}</span></button>{% endmacro %}
+{% macro info_note(id, note) %}<p class="info-note" id="note-{{ id }}" hidden>{{ note }}</p>{% endmacro %}
+<nav class="report-tabs" aria-label="{{ text.ui_sales_reports }}">
+  <a href="{{ tab_day_href }}" class="is-active" aria-current="page" hx-get="{{ tab_day_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_day }}</a>
+  <a href="{{ tab_items_href }}" hx-get="{{ tab_items_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_items_2 }}</a>
+  <a href="{{ tab_categories_href }}" hx-get="{{ tab_categories_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_categories }}</a>
+  <a href="{{ tab_range_href }}" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_daily_list }}</a>
 </nav>
-<p class="admin-note">One business date, two ledgers: what was sold (orders, after discounts) and how it was paid (captured payments). The two totals differ while bills are still open.</p>
+<p class="admin-note">{{ text.ui_one_business_date_two_ledgers }}</p>
 <form method="get" action="/admin/reports" class="admin-filters day-nav" hx-get="/admin/reports" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true" hx-trigger="submit, change">
-  <a class="secondary-button day-nav-step" href="/admin/reports?date={{ prev_date }}" hx-get="/admin/reports?date={{ prev_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">← Prev</a>
-  <label><span class="sr-only">Business date</span>
+  <a class="secondary-button day-nav-step" href="/admin/reports?date={{ prev_date }}" hx-get="/admin/reports?date={{ prev_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_prev }}</a>
+  <label><span class="sr-only">{{ text.ui_business_date }}</span>
     <input type="date" name="date" value="{{ date_value }}">
   </label>
-  <a class="secondary-button day-nav-step" href="/admin/reports?date={{ next_date }}" hx-get="/admin/reports?date={{ next_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Next →</a>
+  <a class="secondary-button day-nav-step" href="/admin/reports?date={{ next_date }}" hx-get="/admin/reports?date={{ next_date }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_next }}</a>
 </form>
 <p class="admin-today">{{ date_text }}</p>
 {% if is_closed %}
-<p class="admin-note"><strong>Closed (Z).</strong> The headline figures below are the values frozen on the closing record; the detail tables are live.</p>
+<p class="admin-note"><strong>{{ text.ui_closed_z }}</strong> {{ text.ui_the_headline_figures_below_are }}</p>
 {% endif %}
-<section class="admin-cards" aria-label="Headline figures">
+{% if let Some(check) = closing_check %}
+{% if check.rows.is_empty() %}
+<p class="closing-check is-match"><span aria-hidden="true">✓</span> {{ text.report_close_matches }}</p>
+{% else %}
+<div class="closing-check is-changed" role="note">
+  <p class="closing-check-head"><span aria-hidden="true">⚠</span> <strong>{{ text.report_close_changed }}</strong></p>
+  <p class="closing-check-note">{{ text.report_close_changed_note }}</p>
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table">
+    <thead>
+      <tr><th>{{ text.report_close_col_figure }}</th><th class="num">{{ text.report_close_col_certified }}</th><th class="num">{{ text.report_close_col_live }}</th><th class="num">{{ text.ui_difference_2 }}</th></tr>
+    </thead>
+    <tbody>
+      {% for row in check.rows %}
+      <tr><td>{{ row.label }}</td><td class="num">{{ row.certified_text }}</td><td class="num">{{ row.live_text }}</td><td class="num">{{ row.difference_text }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p><a href="{{ check.audit_href }}">{{ text.report_close_audit_link }}</a></p>
+</div>
+{% endif %}
+{% endif %}
+<section class="admin-cards" aria-label="{{ text.ui_headline_figures }}">
   <div class="admin-stat-card">
-    <p class="admin-stat-label">Gross sales</p>
+    <p class="admin-stat-label">{{ text.ui_gross_sales }}</p>
     <p class="admin-stat-value">{{ gross_text }}</p>
+    {% call info_button("gross", text.fill1(text.report_info_about, text.ui_gross_sales)) %}{% endcall %}
+    {% call info_note("gross", text.report_note_gross) %}{% endcall %}
   </div>
   <div class="admin-stat-card">
-    <p class="admin-stat-label">Refunds</p>
+    <p class="admin-stat-label">{{ text.ui_refunds }}</p>
     <p class="admin-stat-value">{{ refunds_text }}</p>
+    {% call info_button("refunds", text.fill1(text.report_info_about, text.ui_refunds)) %}{% endcall %}
+    {% call info_note("refunds", text.report_note_refunds) %}{% endcall %}
   </div>
   {% if let Some(line) = voids %}
   <div class="admin-stat-card">
     <p class="admin-stat-label">{{ line.label }}</p>
     <p class="admin-stat-value">{{ line.amount_text }}</p>
+    {% call info_button("voids", text.fill1(text.report_info_about, line.label)) %}{% endcall %}
+    {% call info_note("voids", text.report_note_voids) %}{% endcall %}
   </div>
   {% endif %}
   <div class="admin-stat-card">
-    <p class="admin-stat-label">Net sales</p>
+    <p class="admin-stat-label">{{ text.ui_net_sales }}</p>
     <p class="admin-stat-value">{{ net_text }}</p>
+    {% call info_button("net", text.fill1(text.report_info_about, text.ui_net_sales)) %}{% endcall %}
+    {% call info_note("net", text.report_note_net) %}{% endcall %}
   </div>
   <div class="admin-stat-card">
-    <p class="admin-stat-label">Average spend / order</p>
+    <p class="admin-stat-label">{{ text.ui_average_spend_order }}</p>
     <p class="admin-stat-value">{{ average_spend_text }}</p>
+    {% call info_button("average", text.fill1(text.report_info_about, text.ui_average_spend_order)) %}{% endcall %}
+    {% call info_note("average", text.report_note_average) %}{% endcall %}
   </div>
 </section>
 {% if let Some(line) = voids %}<p class="admin-note">{{ line.note }}</p>{% endif %}
-<section class="admin-section" aria-label="The two ledgers">
-  <h2 class="admin-h2">Orders vs payments</h2>
+<section class="admin-section" aria-label="{{ text.ui_the_two_ledgers }}">
+  <h2 class="admin-h2">{{ text.ui_orders_vs_payments }} {% call info_button("ledgers", text.fill1(text.report_info_about, text.ui_orders_vs_payments)) %}{% endcall %}</h2>
+  {% call info_note("ledgers", text.report_note_ledgers) %}{% endcall %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table kv-table">
     <tbody>
-      <tr><th>Sales from orders (after discounts)</th><td class="num">{{ orders_total_text }}</td></tr>
-      <tr><th>Captured payments</th><td class="num">{{ payments_total_text }}</td></tr>
-      <tr><th>Discounts given (items + order bills)</th><td class="num">{{ discounts_text }}</td></tr>
+      <tr><th>{{ text.ui_sales_from_orders_after_discounts }}</th><td class="num">{{ orders_total_text }}</td></tr>
+      <tr><th>{{ text.ui_captured_payments }}</th><td class="num">{{ payments_total_text }}</td></tr>
+      <tr><th>{{ text.ui_discounts_given_items_order_bills }}</th><td class="num">{{ discounts_text }}</td></tr>
     </tbody>
   </table>
   </div>
 </section>
-<section class="admin-section" aria-label="Sales by payment method">
-  <h2 class="admin-h2">Sales by payment method</h2>
+<section class="admin-section" aria-label="{{ text.ui_sales_by_payment_method }}">
+  <h2 class="admin-h2">{{ text.ui_sales_by_payment_method }} {% call info_button("methods", text.fill1(text.report_info_about, text.ui_sales_by_payment_method)) %}{% endcall %}</h2>
+  {% call info_note("methods", text.report_note_methods) %}{% endcall %}
   {% if method_rows.is_empty() %}
   <p class="admin-empty">{{ text.empty_report_payments }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead>
-      <tr><th>Method</th><th class="num">Amount</th>{% if !is_closed %}<th class="num">Payments</th>{% endif %}</tr>
+      <tr><th>{{ text.ui_method }}</th><th class="num">{{ text.ui_amount }}</th>{% if !is_closed %}<th class="num">{{ text.ui_payments }}</th>{% endif %}</tr>
     </thead>
     <tbody>
       {% for row in method_rows %}
@@ -76,16 +113,17 @@
   </div>
   {% endif %}
 </section>
-<section class="admin-section" aria-label="Tax by rate">
-  <h2 class="admin-h2">Tax by rate</h2>
-  <p class="admin-note">Post-discount bases (bill discounts as saved on each bill); refunds subtracted per returned line's rate. Tax is the sum of the receipts: extracted once per bill and rate, then added up. A closed date shows the figures its close certified.</p>
+<section class="admin-section" aria-label="{{ text.ui_tax_by_rate }}">
+  <h2 class="admin-h2">{{ text.ui_tax_by_rate }} {% call info_button("tax", text.fill1(text.report_info_about, text.ui_tax_by_rate)) %}{% endcall %}</h2>
+  {% call info_note("tax", text.report_note_tax) %}{% endcall %}
+  <p class="admin-note">{{ text.ui_post_discount_bases_bill_discounts }}</p>
   {% if tax_rows.is_empty() %}
   <p class="admin-empty">{{ text.empty_report_tax }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead>
-      <tr><th>Rate</th><th class="num">Base (tax incl.)</th><th class="num">Tax (sum of receipts)</th></tr>
+      <tr><th>{{ text.ui_rate }}</th><th class="num">{{ text.ui_base_tax_incl }}</th><th class="num">{{ text.ui_tax_sum_of_receipts }}</th></tr>
     </thead>
     <tbody>
       {% for row in tax_rows %}
@@ -100,30 +138,32 @@
   </div>
   {% endif %}
 </section>
-<section class="admin-section" aria-label="Order counts">
-  <h2 class="admin-h2">Orders</h2>
+<section class="admin-section" aria-label="{{ text.ui_order_counts }}">
+  <h2 class="admin-h2">{{ text.ui_orders }} {% call info_button("orders", text.fill1(text.report_info_about, text.ui_orders)) %}{% endcall %}</h2>
+  {% call info_note("orders", text.report_note_orders) %}{% endcall %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table kv-table">
     <tbody>
-      <tr><th>Orders placed</th><td class="num">{{ order_count }}</td></tr>
-      <tr><th>Dine-in</th><td class="num">{{ dine_in_count }}</td></tr>
-      <tr><th>Takeout</th><td class="num">{{ takeout_count }}</td></tr>
-      <tr><th>Counter-entered</th><td class="num">{{ counter_entered_count }}</td></tr>
-      <tr><th>Refunds recorded</th><td class="num">{{ refund_count }}</td></tr>
+      <tr><th>{{ text.ui_orders_placed }}</th><td class="num">{{ order_count }}</td></tr>
+      <tr><th>{{ text.ui_dine_in }}</th><td class="num">{{ dine_in_count }}</td></tr>
+      <tr><th>{{ text.ui_takeout }}</th><td class="num">{{ takeout_count }}</td></tr>
+      <tr><th>{{ text.ui_counter_entered }}</th><td class="num">{{ counter_entered_count }}</td></tr>
+      <tr><th>{{ text.ui_refunds_recorded }}</th><td class="num">{{ refund_count }}</td></tr>
       {% if let Some(line) = voids %}<tr><th>{{ line.count_label }}</th><td class="num">{{ line.count }}</td></tr>{% endif %}
     </tbody>
   </table>
   </div>
 </section>
-<section class="admin-section" aria-label="Register closing">
-  <h2 class="admin-h2">Register closing</h2>
+<section class="admin-section" aria-label="{{ text.ui_register_closing }}">
+  <h2 class="admin-h2">{{ text.ui_register_closing }} {% call info_button("closing", text.fill1(text.report_info_about, text.ui_register_closing)) %}{% endcall %}</h2>
+  {% call info_note("closing", text.report_note_closing) %}{% endcall %}
   {% if closing_rows.is_empty() %}
   <p class="admin-empty">{{ text.empty_report_closing }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
     <thead>
-      <tr><th>Kind</th><th>Time (JST)</th><th>Staff</th><th class="num">Counted</th><th class="num">Expected</th><th class="num">Difference</th></tr>
+      <tr><th>{{ text.ui_kind }}</th><th>{{ text.ui_time_jst }}</th><th>{{ text.ui_staff }}</th><th class="num">{{ text.ui_counted_2 }}</th><th class="num">{{ text.ui_expected }}</th><th class="num">{{ text.ui_difference_2 }}</th></tr>
     </thead>
     <tbody>
       {% for row in closing_rows %}

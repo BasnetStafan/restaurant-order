@@ -1,5 +1,5 @@
-{% if let Some(text) = message %}
-<p class="admin-flash">{{ text }}</p>
+{% if let Some(note_text) = message %}
+<p class="admin-flash">{{ note_text }}</p>
 {% endif %}
 {% if attached.is_empty() %}
 <p class="admin-empty">{{ text.empty_item_options }}</p>
@@ -7,7 +7,7 @@
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack">
   <thead>
-    <tr><th>Group</th><th>English name</th><th>Values</th><th>{{ text.menu_selection_kind }}</th><th>Display order</th><th></th></tr>
+    <tr><th>{{ text.ui_group }}</th><th>{{ text.ui_english_name }}</th><th>{{ text.ui_values }}</th><th>{{ text.menu_selection_kind }}</th><th>{{ text.ui_display_order }}</th><th></th></tr>
   </thead>
   <tbody>
     {% for row in attached %}
@@ -21,18 +21,18 @@
           <label class="admin-check">
             <input type="checkbox" name="is_required" value="1"{% if row.is_required %} checked{% endif %}> {{ text.menu_required_on_item }}
           </label>
-          <button type="submit" class="secondary-button">Save</button>
+          <button type="submit" class="secondary-button">{{ text.ui_save }}</button>
         </form>
       </td>
       <td>
         <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/order" class="admin-inline-form" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/order" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-          <input type="text" name="display_order" value="{{ row.display_order }}" inputmode="numeric" size="3" aria-label="Display order for {{ row.name }}">
-          <button type="submit" class="secondary-button">Save order</button>
+          <input type="text" name="display_order" value="{{ row.display_order }}" inputmode="numeric" size="3" aria-label="{{ text.fill1(text.ui_display_order_for, row.name) }}">
+          <button type="submit" class="secondary-button">{{ text.ui_save_order }}</button>
         </form>
       </td>
       <td>
         <form method="post" action="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" class="admin-inline-form" hx-confirm="{{ text.confirm_detach_group }}" data-confirm-detail="{{ text.confirm_detach_group_detail }}" data-confirm-action="{{ text.confirm_detach_action }}" hx-post="/admin/items/{{ item_id }}/options/{{ row.group_id }}/detach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-          <button type="submit" class="secondary-button danger">Detach</button>
+          <button type="submit" class="secondary-button danger">{{ text.ui_detach }}</button>
         </form>
       </td>
     </tr>
@@ -42,19 +42,19 @@
 </div>
 {% endif %}
 <section class="admin-form-section">
-  <h2 class="admin-form-section-title">Attach a registered group</h2>
+  <h2 class="admin-form-section-title">{{ text.ui_attach_a_registered_group }}</h2>
   {% if available.is_empty() %}
-  <p class="admin-note">Every registered group is already attached to this item. Register more groups in the <a href="/admin/options">Options registry</a>.</p>
+  <p class="admin-note">{{ text.ui_every_registered_group_is_already }} <a href="/admin/options">{{ text.ui_options_registry }}</a>.</p>
   {% else %}
   <form method="post" action="/admin/items/{{ item_id }}/options/attach" class="admin-form" hx-post="/admin/items/{{ item_id }}/options/attach" hx-target="#item-options-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <label>Option group <span class="badge-required">Required</span>
+    <label>{{ text.ui_option_group }} <span class="badge-required">{{ text.ui_required }}</span>
       <span class="admin-combobox" data-combobox>
         <span class="admin-combobox-control">
-          <input type="text" data-combobox-input placeholder="Type to search, or open the list" autocomplete="off">
-          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="Open the group list"><span aria-hidden="true">▾</span></button>
+          <input type="text" data-combobox-input placeholder="{{ text.ui_type_to_search_or_open }}" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.ui_open_the_group_list }}"><span aria-hidden="true">▾</span></button>
         </span>
         <select name="group_id" data-combobox-select aria-required="true">
-          <option value="">Select a group</option>
+          <option value="">{{ text.ui_select_a_group }}</option>
           {% for group in available %}
           <option value="{{ group.id }}">{{ group.label }}</option>
           {% endfor %}
@@ -62,9 +62,9 @@
       </span>
       {% for e in errors %}{% if e.field == "group_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Display order <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_display_order }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="display_order" value="" inputmode="numeric">
-      <span class="admin-field-help">Where the group appears among this item's groups; lower comes first.</span>
+      <span class="admin-field-help">{{ text.ui_where_the_group_appears_among }}</span>
       {% for e in errors %}{% if e.field == "display_order" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label class="admin-check">
@@ -72,7 +72,7 @@
       <input type="checkbox" name="is_required" value="1" checked> {{ text.menu_required_on_item }}
     </label>
     <div class="admin-form-actions">
-      <button type="submit" class="primary-button">Attach</button>
+      <button type="submit" class="primary-button">{{ text.ui_attach }}</button>
     </div>
   </form>
   {% endif %}

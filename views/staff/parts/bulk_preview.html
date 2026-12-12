@@ -12,7 +12,7 @@
   {% if !preview.price_changes.is_empty() %}
   <table class="admin-table">
     <thead>
-      <tr><th>Item</th><th>Now</th><th>After</th></tr>
+      <tr><th>{{ text.ui_item }}</th><th>{{ text.ui_now }}</th><th>{{ text.ui_after }}</th></tr>
     </thead>
     <tbody>
       {% for change in preview.price_changes %}
@@ -22,10 +22,10 @@
   </table>
   {% endif %}
   {% if !preview.lowest_price.is_empty() %}
-  <p>Resulting prices: {{ preview.lowest_price }} – {{ preview.highest_price }}</p>
+  <p>{{ text.fill2(text.ui_resulting_prices, preview.lowest_price, preview.highest_price) }}</p>
   {% endif %}
   {% if preview.negative_count > 0 %}
-  <p class="form-error">{{ preview.negative_count }} item(s) would drop below ¥0. Lower the adjustment or narrow the scope.</p>
+  <p class="form-error">{{ text.fill1(text.ui_item_s_would_drop_below, preview.negative_count) }}</p>
   {% endif %}
   {% if preview.can_apply %}
   <form method="post" action="/admin/items/bulk/apply" class="admin-form" hx-post="/admin/items/bulk/apply" hx-target="#bulk-workspace" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">

@@ -1,7 +1,7 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ heading }}{% endblock %}
 {% block content %}
-<p class="admin-back"><a href="/admin/staff">← Back to staff accounts</a></p>
+<p class="admin-back"><a href="/admin/staff">{{ text.ui_back_to_staff_accounts }}</a></p>
 <h1 class="admin-h1">{{ heading }}</h1>
 <div id="hx-flash" aria-live="polite"></div>
 <div id="staff-form-region">

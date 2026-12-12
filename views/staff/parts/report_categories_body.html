@@ -1,27 +1,27 @@
-<nav class="report-tabs" aria-label="Sales reports">
-  <a href="{{ tab_day_href }}" hx-get="{{ tab_day_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Day</a>
-  <a href="{{ tab_items_href }}" hx-get="{{ tab_items_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Items</a>
-  <a href="{{ tab_categories_href }}" class="is-active" aria-current="page" hx-get="{{ tab_categories_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Categories</a>
-  <a href="{{ tab_range_href }}" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">Daily list</a>
+<nav class="report-tabs" aria-label="{{ text.ui_sales_reports }}">
+  <a href="{{ tab_day_href }}" hx-get="{{ tab_day_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_day }}</a>
+  <a href="{{ tab_items_href }}" hx-get="{{ tab_items_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_items_2 }}</a>
+  <a href="{{ tab_categories_href }}" class="is-active" aria-current="page" hx-get="{{ tab_categories_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_categories }}</a>
+  <a href="{{ tab_range_href }}" hx-get="{{ tab_range_href }}" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">{{ text.ui_daily_list }}</a>
 </nav>
-<p class="admin-note">The item sales rolled up by menu category.</p>
+<p class="admin-note">{{ text.ui_the_item_sales_rolled_up }}</p>
 <form method="get" action="/admin/reports/categories" class="admin-filters compact-filters" hx-get="/admin/reports/categories" hx-target="#report-body" hx-swap="innerHTML" hx-push-url="true">
-  <label><span class="sr-only">Name</span>
-    <input type="text" name="q" value="{{ search_value }}" placeholder="Filter by name">
+  <label><span class="sr-only">{{ text.ui_name }}</span>
+    <input type="text" name="q" value="{{ search_value }}" placeholder="{{ text.ui_filter_by_name }}">
   </label>
-  <label><span class="sr-only">Sort</span>
+  <label><span class="sr-only">{{ text.ui_sort }}</span>
     <select name="sort">
-      <option value="best"{% if sort_value != "worst" %} selected{% endif %}>Best first</option>
-      <option value="worst"{% if sort_value == "worst" %} selected{% endif %}>Worst first</option>
+      <option value="best"{% if sort_value != "worst" %} selected{% endif %}>{{ text.ui_best_first }}</option>
+      <option value="worst"{% if sort_value == "worst" %} selected{% endif %}>{{ text.ui_worst_first }}</option>
     </select>
   </label>
-  <label><span class="sr-only">From</span>
+  <label><span class="sr-only">{{ text.ui_from }}</span>
     <input type="date" name="from" value="{{ from_value }}">
   </label>
-  <label><span class="sr-only">To</span>
+  <label><span class="sr-only">{{ text.ui_to }}</span>
     <input type="date" name="to" value="{{ to_value }}">
   </label>
-  <button type="submit" class="secondary-button">Show</button>
+  <button type="submit" class="secondary-button">{{ text.ui_show }}</button>
 </form>
 {% if rows.is_empty() %}
 <p class="admin-empty">{{ text.empty_report_categories }}</p>
@@ -29,7 +29,7 @@
 <div class="table-scroll" tabindex="0">
 <table class="admin-table">
   <thead>
-    <tr><th>Category</th><th class="num">Qty sold</th><th class="num">Returned</th><th class="num">Gross</th><th class="num">Item discounts</th><th class="num">Returns</th><th class="num">Net</th></tr>
+    <tr><th>{{ text.ui_category }}</th><th class="num">{{ text.ui_qty_sold }}</th><th class="num">{{ text.ui_returned }}</th><th class="num">{{ text.ui_gross }}</th><th class="num">{{ text.ui_item_discounts }}</th><th class="num">{{ text.ui_returns }}</th><th class="num">{{ text.ui_net }}</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
@@ -45,7 +45,7 @@
     {% endfor %}
   </tbody>
   <tfoot>
-    <tr><th>Total</th><th class="num">{{ total_qty }}</th><th></th><th class="num">{{ total_gross_text }}</th><th></th><th></th><th class="num">{{ total_net_text }}</th></tr>
+    <tr><th>{{ text.ui_total }}</th><th class="num">{{ total_qty }}</th><th></th><th class="num">{{ total_gross_text }}</th><th></th><th></th><th class="num">{{ total_net_text }}</th></tr>
     <tr class="report-deduction" data-report-bill-discounts><th colspan="6">{{ bill_discount_label }}</th><th class="num">{{ bill_discount_text }}</th></tr>
     {% if let Some(net_after) = net_after_text %}<tr class="report-net-after" data-report-net-after><th colspan="6">{{ net_after_label }}</th><th class="num">{{ net_after }}</th></tr>{% endif %}
   </tfoot>

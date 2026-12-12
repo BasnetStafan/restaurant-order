@@ -215,7 +215,7 @@ fn parse_display_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
         Err(_) => {
             errors.push(FieldError::new(
                 "display_order",
-                "Display order must be a whole number.",
+                crate::staff_text::current().msg_display_order_must_be_a,
             ));
             0
         }
@@ -281,24 +281,44 @@ fn parse_window(
     end: &str,
     weekday_checked: [bool; 7],
 ) -> AvailabilityWindow {
-    let from_date = parse_window_date(errors, "available_from", "Available from", from);
-    let to_date = parse_window_date(errors, "available_to", "Available to", to);
+    let from_date = parse_window_date(
+        errors,
+        "available_from",
+        crate::staff_text::current().msg_available_from,
+        from,
+    );
+    let to_date = parse_window_date(
+        errors,
+        "available_to",
+        crate::staff_text::current().msg_available_to,
+        to,
+    );
     if let (Some(from), Some(to)) = (from_date, to_date)
         && from > to
     {
         errors.push(FieldError::new(
             "available_to",
-            "Available to must not be before available from.",
+            crate::staff_text::current().msg_available_to_must_not_be,
         ));
     }
-    let start_time = parse_window_time(errors, "available_start_time", "Start time", start);
-    let end_time = parse_window_time(errors, "available_end_time", "End time", end);
+    let start_time = parse_window_time(
+        errors,
+        "available_start_time",
+        crate::staff_text::current().msg_start_time,
+        start,
+    );
+    let end_time = parse_window_time(
+        errors,
+        "available_end_time",
+        crate::staff_text::current().msg_end_time,
+        end,
+    );
     if let (Some(start), Some(end)) = (start_time, end_time)
         && start == end
     {
         errors.push(FieldError::new(
             "available_end_time",
-            "Start and end times must differ; leave both blank for all day.",
+            crate::staff_text::current().msg_start_and_end_times_must,
         ));
     }
     let weekdays = if weekday_checked.iter().all(|checked| !checked) {
@@ -357,7 +377,7 @@ fn parse_color_index(errors: &mut Vec<FieldError>, raw: &str) -> Option<i32> {
         _ => {
             errors.push(FieldError::new(
                 "color_index",
-                "Choose a colour from the palette.",
+                crate::staff_text::current().msg_choose_a_colour_from_the,
             ));
             None
         }
@@ -378,11 +398,17 @@ async fn category_input(
     let mut errors = Vec::new();
     let parent_id = parse_parent(&mut errors, pool, branch_id, form, self_id).await?;
     let input = CategoryInput {
-        name: required_text(&mut errors, "name", "Name", &form.name, MAX_NAME_CHARS),
+        name: required_text(
+            &mut errors,
+            "name",
+            crate::staff_text::current().msg_name,
+            &form.name,
+            MAX_NAME_CHARS,
+        ),
         name_en: optional_text(
             &mut errors,
             "name_en",
-            "English name",
+            crate::staff_text::current().msg_english_name,
             &form.name_en,
             MAX_NAME_CHARS,
         ),
@@ -392,11 +418,17 @@ async fn category_input(
         short_name: optional_text(
             &mut errors,
             "short_name",
-            "Short name",
+            crate::staff_text::current().msg_short_name,
             &form.short_name,
             50,
         ),
-        code: optional_text(&mut errors, "code", "Category code", &form.code, 50),
+        code: optional_text(
+            &mut errors,
+            "code",
+            crate::staff_text::current().msg_category_code,
+            &form.code,
+            50,
+        ),
         color_index: parse_color_index(&mut errors, &form.color_index),
         window: parse_window(
             &mut errors,
@@ -440,19 +472,28 @@ async fn parse_parent(
         None
     };
     let Some(parent_id) = raw.parse::<i64>().ok().filter(|id| *id > 0) else {
-        return Ok(fail(errors, "Choose an existing parent category."));
+        return Ok(fail(
+            errors,
+            crate::staff_text::current().msg_choose_an_existing_parent_category,
+        ));
     };
     if self_id == Some(parent_id) {
-        return Ok(fail(errors, "A category cannot be its own parent."));
+        return Ok(fail(
+            errors,
+            crate::staff_text::current().msg_a_category_cannot_be_its,
+        ));
     }
     let parent = menu_repository::find_category_in_branch(pool, branch_id, parent_id).await?;
     let Some(parent) = parent else {
-        return Ok(fail(errors, "Choose an existing parent category."));
+        return Ok(fail(
+            errors,
+            crate::staff_text::current().msg_choose_an_existing_parent_category,
+        ));
     };
     if parent.parent_id.is_some() {
         return Ok(fail(
             errors,
-            "Subcategories nest one level only: choose a top-level category.",
+            crate::staff_text::current().msg_subcategories_nest_one_level_only,
         ));
     }
     if let Some(self_id) = self_id
@@ -460,7 +501,7 @@ async fn parse_parent(
     {
         return Ok(fail(
             errors,
-            "This category has subcategories and cannot become one.",
+            crate::staff_text::current().msg_this_category_has_subcategories_and,
         ));
     }
     Ok(Some(parent_id))
@@ -507,7 +548,9 @@ pub async fn update_category(
         .ok_or(AppError::NotFound)?;
     if existing.is_system {
         return Err(AppError::Conflict(
-            "The uncategorised category cannot be edited.".to_string(),
+            crate::staff_text::current()
+                .msg_the_uncategorised_category_cannot_be
+                .to_string(),
         ));
     }
     let input = category_input(pool, branch_id, form, Some(id)).await?;
@@ -613,32 +656,38 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
         _ => {
             errors.push(FieldError::new(
                 "category_id",
-                "Choose an existing category.",
+                crate::staff_text::current().msg_choose_an_existing_category,
             ));
             0
         }
     };
     let input = ItemInput {
         category_id,
-        name: required_text(&mut errors, "name", "Name", &form.name, MAX_NAME_CHARS),
+        name: required_text(
+            &mut errors,
+            "name",
+            crate::staff_text::current().msg_name,
+            &form.name,
+            MAX_NAME_CHARS,
+        ),
         name_en: optional_text(
             &mut errors,
             "name_en",
-            "English name",
+            crate::staff_text::current().msg_english_name,
             &form.name_en,
             MAX_NAME_CHARS,
         ),
         description: optional_text(
             &mut errors,
             "description",
-            "Description",
+            crate::staff_text::current().msg_description,
             &form.description,
             MAX_DESCRIPTION_CHARS,
         ),
         description_en: optional_text(
             &mut errors,
             "description_en",
-            "English description",
+            crate::staff_text::current().msg_english_description,
             &form.description_en,
             MAX_DESCRIPTION_CHARS,
         ),
@@ -647,7 +696,7 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
             _ => {
                 errors.push(FieldError::new(
                     "price_yen",
-                    "Price must be a whole number of yen (0 or more).",
+                    crate::staff_text::current().msg_price_must_be_a_whole,
                 ));
                 0
             }
@@ -655,7 +704,10 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
         tax_class: match crate::models::tax::parse_class(&form.tax_class) {
             Some(class) => class,
             None => {
-                errors.push(FieldError::new("tax_class", "Choose a tax class."));
+                errors.push(FieldError::new(
+                    "tax_class",
+                    crate::staff_text::current().msg_choose_a_tax_class,
+                ));
                 crate::models::tax::CLASS_STANDARD
             }
         },
@@ -665,7 +717,7 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
             _ => {
                 errors.push(FieldError::new(
                     "printer_target",
-                    "Choose a printer target.",
+                    crate::staff_text::current().msg_choose_a_printer_target,
                 ));
                 "kitchen"
             }
@@ -678,28 +730,43 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
             "popular" => "popular",
             "recommended" => "recommended",
             _ => {
-                errors.push(FieldError::new("highlight", "Choose a highlight."));
+                errors.push(FieldError::new(
+                    "highlight",
+                    crate::staff_text::current().msg_choose_a_highlight,
+                ));
                 ""
             }
         },
         low_stock_threshold: parse_optional_stock(
             &mut errors,
             "low_stock_threshold",
-            "Low-stock threshold",
+            crate::staff_text::current().msg_low_stock_threshold,
             &form.low_stock_threshold,
         ),
         initial_stock: parse_optional_stock(
             &mut errors,
             "initial_stock",
-            "Initial stock",
+            crate::staff_text::current().msg_initial_stock,
             &form.initial_stock,
         ),
-        code: optional_text(&mut errors, "code", "Product code", &form.code, 50),
-        barcode: optional_text(&mut errors, "barcode", "Barcode", &form.barcode, 100),
+        code: optional_text(
+            &mut errors,
+            "code",
+            crate::staff_text::current().msg_product_code,
+            &form.code,
+            50,
+        ),
+        barcode: optional_text(
+            &mut errors,
+            "barcode",
+            crate::staff_text::current().msg_barcode,
+            &form.barcode,
+            100,
+        ),
         cost_price_yen: parse_optional_stock(
             &mut errors,
             "cost_price_yen",
-            "Cost price",
+            crate::staff_text::current().msg_cost_price,
             &form.cost_price_yen,
         ),
         window: parse_window(
@@ -765,7 +832,7 @@ pub async fn create_item(
             branch_id,
             initial,
             "adjust",
-            Some("Initial stock"),
+            Some(crate::staff_text::current().msg_initial_stock),
             None,
             Some(staff_id),
         )
@@ -883,7 +950,7 @@ pub async fn save_categories_bulk(
     let mut seen_ids: Vec<i64> = Vec::new();
     for i in 0..row_count {
         let at = |key: &str| bulk_field(fields, &format!("row_{i}_{key}"));
-        let label = format!("Row {}", i + 1);
+        let label = crate::staff_text::current().fill1(crate::staff_text::current().msg_row, i + 1);
         let id_raw = at("id").trim();
         let id = if id_raw.is_empty() {
             None
@@ -939,22 +1006,34 @@ pub async fn save_categories_bulk(
             continue;
         }
         let mut row_errors: Vec<FieldError> = Vec::new();
-        let name = required_text(&mut row_errors, "name", "Name", at("name"), MAX_NAME_CHARS);
+        let name = required_text(
+            &mut row_errors,
+            "name",
+            crate::staff_text::current().msg_name,
+            at("name"),
+            MAX_NAME_CHARS,
+        );
         let name_en = optional_text(
             &mut row_errors,
             "name_en",
-            "English name",
+            crate::staff_text::current().msg_english_name,
             at("name_en"),
             MAX_NAME_CHARS,
         );
         let short_name = optional_text(
             &mut row_errors,
             "short_name",
-            "Short name",
+            crate::staff_text::current().msg_short_name,
             at("short_name"),
             50,
         );
-        let code = optional_text(&mut row_errors, "code", "Category code", at("code"), 50);
+        let code = optional_text(
+            &mut row_errors,
+            "code",
+            crate::staff_text::current().msg_category_code,
+            at("code"),
+            50,
+        );
         let color_index = parse_color_index(&mut row_errors, at("color"));
         let display_order = parse_display_order(&mut row_errors, at("order"));
         for error in row_errors {
@@ -1073,15 +1152,21 @@ pub async fn quick_register_items(
         if name.trim().is_empty() && price.trim().is_empty() {
             continue;
         }
-        let label = format!("Row {}", i + 1);
+        let label = crate::staff_text::current().fill1(crate::staff_text::current().msg_row, i + 1);
         let mut row_errors: Vec<FieldError> = Vec::new();
-        let name = required_text(&mut row_errors, "name", "Name", name, MAX_NAME_CHARS);
+        let name = required_text(
+            &mut row_errors,
+            "name",
+            crate::staff_text::current().msg_name,
+            name,
+            MAX_NAME_CHARS,
+        );
         let price_yen = match price.trim().parse::<i64>() {
             Ok(value) if value >= 0 => value,
             _ => {
                 row_errors.push(FieldError::new(
                     "price_yen",
-                    "Price must be a whole number of yen (0 or more).",
+                    crate::staff_text::current().msg_price_must_be_a_whole,
                 ));
                 0
             }
@@ -1089,7 +1174,10 @@ pub async fn quick_register_items(
         let tax_class = match crate::models::tax::parse_class(tax) {
             Some(class) => class,
             None => {
-                row_errors.push(FieldError::new("tax_class", "Choose a tax class."));
+                row_errors.push(FieldError::new(
+                    "tax_class",
+                    crate::staff_text::current().msg_choose_a_tax_class,
+                ));
                 crate::models::tax::CLASS_STANDARD
             }
         };
@@ -1104,7 +1192,7 @@ pub async fn quick_register_items(
             _ => {
                 row_errors.push(FieldError::new(
                     "category_id",
-                    "Choose an existing category.",
+                    crate::staff_text::current().msg_choose_an_existing_category,
                 ));
                 0
             }
@@ -1125,7 +1213,7 @@ pub async fn quick_register_items(
     if rows.is_empty() && errors.is_empty() {
         errors.push(FieldError::new(
             "quick",
-            "Enter at least one item to register.",
+            crate::staff_text::current().msg_enter_at_least_one_item,
         ));
     }
     if !errors.is_empty() {

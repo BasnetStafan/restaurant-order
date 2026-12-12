@@ -123,7 +123,9 @@ pub async fn current_business_date(
 async fn ensure_not_closed(pool: &PgPool, branch_id: i64, date: NaiveDate) -> Result<(), AppError> {
     if register_repository::exists_close(pool, branch_id, date).await? {
         return Err(AppError::Conflict(
-            "That business day is already closed.".to_string(),
+            crate::staff_text::current()
+                .msg_that_business_day_is_already_2
+                .to_string(),
         ));
     }
     Ok(())
@@ -351,7 +353,7 @@ fn required_reason(reason: &str) -> Result<String, AppError> {
     if reason.is_empty() {
         return Err(AppError::Validation(vec![FieldError::new(
             "reason",
-            "A reason is required for cash in/out.",
+            crate::staff_text::current().msg_a_reason_is_required_for,
         )]));
     }
     Ok(reason)
@@ -369,7 +371,7 @@ pub async fn set_float(
     if amount_yen < 0 {
         return Err(AppError::Validation(vec![FieldError::new(
             "amount_yen",
-            "The float cannot be negative.",
+            crate::staff_text::current().msg_the_float_cannot_be_negative,
         )]));
     }
     let (date, _) = current_business_date(pool, branch_id).await?;
@@ -443,7 +445,7 @@ async fn cash_movement(
     if amount_yen <= 0 {
         return Err(AppError::Validation(vec![FieldError::new(
             "amount_yen",
-            "The amount must be more than zero.",
+            crate::staff_text::current().msg_the_amount_must_be_more,
         )]));
     }
     let reason = required_reason(reason)?;
@@ -598,7 +600,9 @@ pub async fn record_check(
     let (current, _) = current_business_date(pool, branch_id).await?;
     if date != current {
         return Err(AppError::Conflict(
-            "Only the current business day can be checked or closed.".to_string(),
+            crate::staff_text::current()
+                .msg_only_the_current_business_day
+                .to_string(),
         ));
     }
     ensure_not_closed(pool, branch_id, date).await?;
@@ -680,12 +684,15 @@ pub async fn record_close(
     let (current, _) = current_business_date(pool, branch_id).await?;
     if date != current {
         return Err(AppError::Conflict(
-            "Only the current business day can be checked or closed.".to_string(),
+            crate::staff_text::current()
+                .msg_only_the_current_business_day
+                .to_string(),
         ));
     }
     if register_repository::exists_close(pool, branch_id, date).await? {
-        return Err(AppError::Conflict(format!(
-            "Business day {date} is already closed — a day can be closed only once."
+        return Err(AppError::Conflict(crate::staff_text::current().fill1(
+            crate::staff_text::current().msg_business_day_is_already_closed,
+            date,
         )));
     }
     if !open_bills_confirmed

@@ -83,13 +83,13 @@ fn validate_label(raw: &str) -> Result<String, AppError> {
     if label.is_empty() {
         return Err(AppError::Validation(vec![FieldError::new(
             "label",
-            "Label is required.",
+            crate::staff_text::current().msg_label_is_required,
         )]));
     }
     if label.chars().count() > MAX_LABEL_CHARS {
         return Err(AppError::Validation(vec![FieldError::new(
             "label",
-            "Label must be 50 characters or fewer.",
+            crate::staff_text::current().msg_label_must_be_50_characters,
         )]));
     }
     Ok(label)
@@ -105,7 +105,7 @@ fn validate_seats(raw: Option<&str>) -> Result<Option<i32>, AppError> {
             Ok(seats) if (1..=99).contains(&seats) => Ok(Some(seats)),
             _ => Err(AppError::Validation(vec![FieldError::new(
                 "seats",
-                "Seats must be a whole number from 1 to 99, or blank.",
+                crate::staff_text::current().msg_seats_must_be_a_whole,
             )])),
         },
     }
@@ -115,7 +115,7 @@ fn validate_seats(raw: Option<&str>) -> Result<Option<i32>, AppError> {
 fn duplicate_label_error() -> AppError {
     AppError::Validation(vec![FieldError::new(
         "label",
-        "A table with this label already exists.",
+        crate::staff_text::current().msg_a_table_with_this_label,
     )])
 }
 

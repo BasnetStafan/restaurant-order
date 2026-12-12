@@ -1,11 +1,11 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Notices{% endblock %}
+{% block title %}{{ text.ui_notices }}{% endblock %}
 {% block content %}
 <div class="admin-page-head">
-  <h1 class="admin-h1">Notices</h1>
-  <a class="primary-button admin-new-button" href="/admin/content/notices/new">New Notice</a>
+  <h1 class="admin-h1">{{ text.ui_notices }}</h1>
+  <a class="primary-button admin-new-button" href="/admin/content/notices/new">{{ text.ui_new_notice }}</a>
 </div>
-<p class="admin-note">Published notices appear in the band at the top of the customer menu (dine-in and takeout), in display order. While at least one notice is published, it replaces the announcement text from the server configuration. English text shows when a customer switches the menu to English; a notice without English text falls back to its Japanese text.</p>
+<p class="admin-note">{{ text.ui_published_notices_appear_in_the }}</p>
 <div id="notices-list">
 {% include "staff/parts/notices_list.html" %}
 </div>

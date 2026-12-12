@@ -5,50 +5,50 @@
 <form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard{% if delete_action.is_some() %} hx-post="{{ action }}" hx-target="#page-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Address</h2>
-    <label>Slug <span class="badge-required">Required</span>
+    <h2 class="admin-form-section-title">{{ text.ui_address }}</h2>
+    <label>{{ text.ui_slug }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="slug" value="{{ slug }}" maxlength="60" aria-required="true">
-      <span class="admin-field-help">The page address is /info/ plus this slug: lowercase letters, digits and hyphens, 3 to 60 characters. Changing the slug of a published page breaks links already shared.</span>
+      <span class="admin-field-help">{{ text.ui_the_page_address_is_info }}</span>
       {% for e in errors %}{% if e.field == "slug" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Japanese</h2>
-    <label>Title <span class="badge-required">Required</span>
+    <h2 class="admin-form-section-title">{{ text.ui_japanese }}</h2>
+    <label>{{ text.ui_title }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="title" value="{{ title }}" maxlength="80" aria-required="true">
       {% for e in errors %}{% if e.field == "title" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>Body <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_body }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <textarea name="body" rows="12" maxlength="10000">{{ body }}</textarea>
       {% for e in errors %}{% if e.field == "body" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">English (optional)</h2>
-    <label>English title <span class="badge-optional">Optional</span>
+    <h2 class="admin-form-section-title">{{ text.ui_english_optional }}</h2>
+    <label>{{ text.ui_english_title }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="title_en" value="{{ title_en }}" maxlength="80">
       {% for e in errors %}{% if e.field == "title_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>English body <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_english_body }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <textarea name="body_en" rows="12" maxlength="10000">{{ body_en }}</textarea>
-      <span class="admin-field-help">Shown on the English customer surface; the Japanese text is used when this is blank.</span>
+      <span class="admin-field-help">{{ text.ui_shown_on_the_english_customer }}</span>
       {% for e in errors %}{% if e.field == "body_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Display</h2>
+    <h2 class="admin-form-section-title">{{ text.ui_display }}</h2>
     <label class="admin-check">
-      <input type="checkbox" name="is_published" value="1"{% if is_published %} checked{% endif %}> Published (visible to customers)
+      <input type="checkbox" name="is_published" value="1"{% if is_published %} checked{% endif %}> {{ text.ui_published_visible_to_customers }}
     </label>
   </section>
   <div class="admin-form-actions">
-    <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
-    <button type="submit" class="primary-button">Save</button>
-    <a class="secondary-button" href="/admin/content/pages">Cancel</a>
+    <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>
+    <button type="submit" class="primary-button">{{ text.ui_save }}</button>
+    <a class="secondary-button" href="/admin/content/pages">{{ text.ui_cancel }}</a>
   </div>
 </form>
 {% if let Some(delete_url) = delete_action %}
 <form method="post" action="{{ delete_url }}">
-  <button type="submit" data-confirm="{{ text.confirm_delete_page }}" data-confirm-detail="{{ text.confirm_delete_page_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" class="secondary-button danger">Delete this page</button>
+  <button type="submit" data-confirm="{{ text.confirm_delete_page }}" data-confirm-detail="{{ text.confirm_delete_page_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" class="secondary-button danger">{{ text.ui_delete_this_page }}</button>
 </form>
 {% endif %}

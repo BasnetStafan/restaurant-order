@@ -62,8 +62,9 @@ pub trait TicketBuilder {
     /// A blank line.
     fn blank(&mut self) -> &mut Self;
 
-    /// A rule across the paper (42 columns at font A
-    /// on 80mm).
+    /// A 42-column rule: the receipt layout's width (the
+    /// order slip draws its own rule at the station's
+    /// paper width, see `paper_columns`).
     fn rule(&mut self) -> &mut Self {
         self.line("------------------------------------------")
     }
@@ -152,11 +153,47 @@ impl Default for Ticket {
     }
 }
 
-/// Renders the kitchen ticket for one order and one target:
-/// only the items routed to that target appear. A cancelled
-/// order renders as a cancellation ticket (the same job kind,
-/// decided by the order's status — see print_service); a
-/// reprint is stamped.
+/// The text columns of one paper width at font A (12-dot
+/// glyphs): 576 printable dots on 80mm paper, 384 on 58mm.
+/// Any width other than 58 is the 80mm roll.
+pub fn paper_columns(paper_mm: u16) -> usize {
+    if paper_mm == 58 { 32 } else { 48 }
+}
+
+/// The order slip's place line, in English (owner decision
+/// 2026-12-12): the table for dine-in; for takeout, the
+/// marker plus the pickup number (NEW-1 — the kitchen hands
+/// the bag over by that number).
+pub fn slip_place_label(
+    kind: &str,
+    pickup_number: Option<&str>,
+    table_label: Option<&str>,
+) -> String {
+    if kind == "takeout" {
+        return match pickup_number {
+            Some(number) if !number.is_empty() => format!("TAKEOUT  Pickup {number}"),
+            _ => "TAKEOUT".to_string(),
+        };
+    }
+    match table_label {
+        Some(label) => format!("Table {label}"),
+        None => "Dine-in".to_string(),
+    }
+}
+
+/// Renders the kitchen ticket (the order slip) for one order
+/// and one target: only the items routed to that target
+/// appear. A cancelled order renders as a cancellation
+/// ticket (the same job kind, decided by the order's status
+/// — see print_service); a reprint is stamped.
+///
+/// The slip prints in English (owner decision 2026-12-12;
+/// the customer receipt stays Japanese): each item by its
+/// English name, falling back to the Japanese name when none
+/// is set. Option names and the customer's note are printed
+/// as stored. `columns` is the station's paper width in
+/// text columns (see [`paper_columns`]); the rules run the
+/// full width and the shop name is centred by the printer.
 pub fn render_kitchen_ticket<T: TicketBuilder>(
     shop_name: &str,
     place_label: &str,
@@ -164,12 +201,14 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
     order: &OrderWithItems,
     job_kind: &str,
     target: &str,
+    columns: usize,
 ) -> Vec<u8> {
+    let rule = "-".repeat(columns);
     let mut ticket = T::new();
     ticket.align(1).line(shop_name).align(0);
-    ticket.rule();
+    ticket.line(&rule);
     ticket.bold(true).line(place_label).bold(false);
-    ticket.line(&format!("注文 #{}  {}", order.order.id, time_text));
+    ticket.line(&format!("Order #{}  {}", order.order.id, time_text));
     if order.order.status == "cancelled" {
         // A served order's cancellation is a bookkeeping
         // correction, not a stop order (design section
@@ -183,25 +222,28 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
         ticket
             .double(true)
             .bold(true)
-            .line(if served {
-                "取消（提供済）"
-            } else {
-                "キャンセル"
-            })
+            .line(if served { "VOID (SERVED)" } else { "CANCELLED" })
             .bold(false)
             .double(false);
     }
     if job_kind == "reprint" {
-        ticket.bold(true).line("【再印刷】").bold(false);
+        ticket.bold(true).line("** REPRINT **").bold(false);
     }
-    ticket.rule();
+    ticket.line(&rule);
     for line in &order.items {
         if line.item.printer_target != target {
             continue;
         }
+        let name = line
+            .item
+            .name_en
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&line.item.name);
         ticket
             .bold(true)
-            .line(&format!("{} ×{}", line.item.name, line.item.quantity))
+            .line(&format!("{} x{}", name, line.item.quantity))
             .bold(false);
         for option in &line.options {
             ticket.line(&format!("  {}: {}", option.option_name, option.value_name));
@@ -209,10 +251,10 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
         if let Some(note) = &line.item.note
             && !note.is_empty()
         {
-            ticket.line(&format!("  備考: {note}"));
+            ticket.line(&format!("  Note: {note}"));
         }
     }
-    ticket.rule();
+    ticket.line(&rule);
     ticket.cut()
 }
 
@@ -680,28 +722,88 @@ mod tests {
             &order,
             "kitchen",
             "kitchen",
+            48,
         );
         let mut expected: Vec<u8> = vec![0x1B, 0x40, 0x1C, 0x26];
         expected.extend([0x1B, 0x61, 0x01]);
         push_line(&mut expected, "レストラン");
         expected.extend([0x1B, 0x61, 0x00]);
-        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45, 0x01]);
         push_line(&mut expected, "T-3");
         expected.extend([0x1B, 0x45, 0x00]);
-        push_line(&mut expected, "注文 #42  2026/11/20 21:00");
-        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "Order #42  2026/11/20 21:00");
+        push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45, 0x01]);
-        push_line(&mut expected, "唐揚げ定食 ×1");
+        push_line(&mut expected, "Fried chicken set x1");
         expected.extend([0x1B, 0x45, 0x00]);
         push_line(&mut expected, "  サイズ: 大盛り");
-        push_line(&mut expected, "  備考: アレルギー: 卵");
-        push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "  Note: アレルギー: 卵");
+        push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
         assert_eq!(bytes, expected);
         // The counter-routed item never reaches the
         // kitchen ticket.
         assert!(!contains(&bytes, &sjis("ウーロン茶")));
+    }
+
+    /// The slip follows the station's paper: 48 columns on
+    /// 80mm, 32 on 58mm; an item without an English name
+    /// prints its Japanese name; the place line is English.
+    #[test]
+    fn slip_width_follows_paper_and_falls_back_to_the_stored_name() {
+        assert_eq!(super::paper_columns(80), 48);
+        assert_eq!(super::paper_columns(58), 32);
+        let order = sample_order();
+        let narrow = render_kitchen_ticket::<Ticket>(
+            "TIMuRu",
+            "Table 3",
+            "2026/11/20 21:00",
+            &order,
+            "kitchen",
+            "kitchen",
+            32,
+        );
+        let mut rule = "-".repeat(32).into_bytes();
+        rule.push(0x0A);
+        assert!(contains(&narrow, &rule));
+        assert!(!contains(&narrow, &"-".repeat(33).into_bytes()));
+        let counter = render_kitchen_ticket::<Ticket>(
+            "TIMuRu",
+            "Table 3",
+            "2026/11/20 21:00",
+            &order,
+            "kitchen",
+            "counter",
+            48,
+        );
+        assert!(contains(&counter, &sjis("ウーロン茶 x1")));
+        assert_eq!(
+            super::slip_place_label("dine_in", None, Some("5")),
+            "Table 5"
+        );
+        assert_eq!(
+            super::slip_place_label("takeout", Some("T-012"), None),
+            "TAKEOUT  Pickup T-012"
+        );
+        assert_eq!(super::slip_place_label("dine_in", None, None), "Dine-in");
+    }
+
+    /// A reprint is stamped in English.
+    #[test]
+    fn reprint_stamp_is_english() {
+        let order = sample_order();
+        let bytes = render_kitchen_ticket::<Ticket>(
+            "TIMuRu",
+            "Table 3",
+            "2026/11/20 21:00",
+            &order,
+            "reprint",
+            "kitchen",
+            48,
+        );
+        assert!(contains(&bytes, b"** REPRINT **"));
+        assert!(!contains(&bytes, &sjis("再印刷")));
     }
 
     /// The cancellation stamp: double size and bold
@@ -717,9 +819,10 @@ mod tests {
             &order,
             "kitchen",
             "kitchen",
+            48,
         );
         let mut segment = vec![0x1D, 0x21, 0x11, 0x1B, 0x45, 0x01];
-        segment.extend(sjis("キャンセル"));
+        segment.extend(sjis("CANCELLED"));
         segment.push(0x0A);
         segment.extend([0x1B, 0x45, 0x00, 0x1D, 0x21, 0x00]);
         assert!(contains(&bytes, &segment));

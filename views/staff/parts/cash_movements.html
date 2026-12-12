@@ -1,21 +1,21 @@
-<section class="admin-section" id="cash-movements" aria-label="Today's movements">
-  <h2 class="admin-form-section-title">Today's movements</h2>
+<section class="admin-section" id="cash-movements" aria-label="{{ text.ui_today_s_movements }}">
+  <h2 class="admin-form-section-title">{{ text.ui_today_s_movements }}</h2>
   {% if movements.is_empty() %}
   <p class="admin-empty">{{ text.empty_cash_movements }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
     <thead>
-      <tr><th>Time</th><th>Kind</th><th>Amount</th><th>Reason</th><th>Staff</th></tr>
+      <tr><th>{{ text.ui_time }}</th><th>{{ text.ui_kind }}</th><th>{{ text.ui_amount }}</th><th>{{ text.ui_reason }}</th><th>{{ text.ui_staff }}</th></tr>
     </thead>
     <tbody>
       {% for row in movements %}
       <tr>
-        <td data-label="Time">{{ row.time_text }}</td>
-        <td data-label="Kind">{{ row.kind_label }}</td>
-        <td class="num" data-label="Amount">{{ row.amount_text }}</td>
-        <td data-label="Reason">{{ row.reason_text }}</td>
-        <td data-label="Staff">{{ row.staff_name }}</td>
+        <td data-label="{{ text.ui_time }}">{{ row.time_text }}</td>
+        <td data-label="{{ text.ui_kind }}">{{ row.kind_label }}</td>
+        <td class="num" data-label="{{ text.ui_amount }}">{{ row.amount_text }}</td>
+        <td data-label="{{ text.ui_reason }}">{{ row.reason_text }}</td>
+        <td data-label="{{ text.ui_staff }}">{{ row.staff_name }}</td>
       </tr>
       {% endfor %}
     </tbody>

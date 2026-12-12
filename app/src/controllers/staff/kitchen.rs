@@ -46,10 +46,8 @@ async fn build_board(
         Ok(true) => {}
         Ok(false) => {
             return Err(super::forbidden(
-                "Kitchen display",
-                "The kitchen display needs the kitchen permission (Kitchen display). \\
-                 It can be granted by an account that holds the settings permission \\
-                 (Settings & staff accounts).",
+                crate::staff_text::current().msg_kitchen_display,
+                crate::staff_text::current().msg_kitchen_forbidden,
             ));
         }
         Err(e) => return Err(super::server_error("permission check failed", &e)),
@@ -60,7 +58,9 @@ async fn build_board(
         .find(|b| b.id == branch_id)
         .map(|b| b.name.clone())
         .unwrap_or_default();
-    let text = crate::session::staff_text(session).await;
+    // The kitchen screen is English for everyone (owner
+    // decision 2026-12-12), whatever the account's language.
+    let text = crate::staff_text::texts(crate::staff_text::Locale::En);
 
     let rows =
         match order_repository::list_floor_orders(pool, branch_id, &["placed", "cooking", "ready"])
@@ -134,7 +134,16 @@ async fn build_board(
                     .iter()
                     .filter(|line| line.item.printer_target == "kitchen")
                     .map(|line| KdsLine {
-                        name: line.item.name.clone(),
+                        // English name, the stored name when
+                        // none is set (as on the order slip).
+                        name: line
+                            .item
+                            .name_en
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or(&line.item.name)
+                            .to_string(),
                         quantity: line.item.quantity,
                         options: line
                             .options

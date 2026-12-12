@@ -1,18 +1,18 @@
 {% extends "staff/layouts/base.html" %}
-{% block title %}Staff Accounts{% endblock %}
+{% block title %}{{ text.ui_staff_accounts }}{% endblock %}
 {% block content %}
 <div class="admin-page-head">
-  <h1 class="admin-h1">Staff Accounts</h1>
-  <a class="primary-button admin-new-button" href="/admin/staff/new">Register Staff</a>
+  <h1 class="admin-h1">{{ text.ui_staff_accounts }}</h1>
+  <a class="primary-button admin-new-button" href="/admin/staff/new">{{ text.ui_register_staff }}</a>
 </div>
-<p class="admin-note">Everyone who can sign in to this admin. Deactivating an account ends its access on its next request — there is no delete, so an account (including the first one created at setup) can always be brought back by reactivating it.</p>
-<p class="admin-note"><a href="/admin/staff/sessions">Active Sessions</a> — see who is signed in and revoke a session.</p>
+<p class="admin-note">{{ text.ui_everyone_who_can_sign_in }}</p>
+<p class="admin-note"><a href="/admin/staff/sessions">{{ text.ui_active_sessions }}</a> {{ text.ui_see_who_is_signed_in }}</p>
 <form method="get" action="/admin/staff" class="admin-filters" hx-get="/admin/staff" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">
-  <label>Name or email
-    <input type="text" name="q" value="{{ search_value }}" placeholder="Search staff" hx-get="/admin/staff" hx-include="closest form" hx-target="#staff-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms">
+  <label>{{ text.ui_name_or_email }}
+    <input type="text" name="q" value="{{ search_value }}" placeholder="{{ text.ui_search_staff }}" hx-get="/admin/staff" hx-include="closest form" hx-target="#staff-rows" hx-swap="innerHTML" hx-trigger="input delay:400ms">
   </label>
   {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
-  <button type="submit" class="secondary-button">Search</button>
+  <button type="submit" class="secondary-button">{{ text.ui_search }}</button>
 </form>
 <div id="staff-rows">
 {% include "staff/parts/staff_rows.html" %}

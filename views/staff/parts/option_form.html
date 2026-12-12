@@ -1,14 +1,14 @@
 <form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard{% if group_id.is_some() %} hx-post="{{ action }}" hx-target="#option-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
-    <h2 class="admin-form-section-title">Group</h2>
-    <label>Japanese name <span class="badge-required">Required</span>
+    <h2 class="admin-form-section-title">{{ text.ui_group }}</h2>
+    <label>{{ text.ui_japanese_name }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="name" value="{{ name }}" maxlength="100" aria-required="true">
       {% for e in errors %}{% if e.field == "name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>English name <span class="badge-optional">Optional</span>
+    <label>{{ text.ui_english_name }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="name_en" value="{{ name_en }}" maxlength="100">
-      <span class="admin-field-help">Shown when a customer switches the menu to English; the Japanese name is used when blank.</span>
+      <span class="admin-field-help">{{ text.ui_shown_when_a_customer_switches }}</span>
       {% for e in errors %}{% if e.field == "name_en" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
@@ -31,8 +31,8 @@
     </label>
   </section>
   <div class="admin-form-actions">
-    <p class="admin-unsaved-note" data-unsaved-note hidden>Unsaved changes</p>
-    <button type="submit" class="primary-button">Save</button>
-    <a class="secondary-button" href="/admin/options">Cancel</a>
+    <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>
+    <button type="submit" class="primary-button">{{ text.ui_save }}</button>
+    <a class="secondary-button" href="/admin/options">{{ text.ui_cancel }}</a>
   </div>
 </form>

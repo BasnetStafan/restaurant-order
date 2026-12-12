@@ -353,6 +353,8 @@ impl ItemFormTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/item_stock_block.html")]
 pub struct ItemStockBlockTemplate {
+    /// The resolved staff strings (UX-X1).
+    pub text: crate::staff_text::StaffText,
     /// The item being edited (form target).
     pub item_id: i64,
     /// A stock-adjustment refusal to show, when any.
@@ -368,6 +370,8 @@ pub struct ItemStockBlockTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/item_image_block.html")]
 pub struct ItemImageBlockTemplate {
+    /// The resolved staff strings (UX-X1).
+    pub text: crate::staff_text::StaffText,
     /// The item being edited (form targets).
     pub item_id: i64,
     /// An image-upload refusal to show, when any.

@@ -80,6 +80,7 @@ pub async fn info_page(
     render(InfoPageTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
+        t: crate::customer_text::texts(en),
         title: pick_text(&page.title, page.title_en.as_deref(), en).to_string(),
         paragraphs,
         back_href,

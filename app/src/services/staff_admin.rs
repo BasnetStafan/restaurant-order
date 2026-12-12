@@ -114,7 +114,10 @@ fn chosen_role(raw: &Option<String>) -> Result<Option<&'static RoleDef>, AppErro
         Some(key) => crate::models::staff::role_def(key)
             .map(Some)
             .ok_or_else(|| {
-                AppError::Validation(vec![FieldError::new("role", "Choose a valid role.")])
+                AppError::Validation(vec![FieldError::new(
+                    "role",
+                    crate::staff_text::current().msg_choose_a_valid_role,
+                )])
             }),
     }
 }
@@ -305,23 +308,32 @@ async fn account_values(
     let mut errors = Vec::new();
     let display_name = display_name.trim().to_string();
     if display_name.is_empty() {
-        errors.push(FieldError::new("display_name", "Display name is required."));
+        errors.push(FieldError::new(
+            "display_name",
+            crate::staff_text::current().msg_display_name_is_required,
+        ));
     } else if display_name.chars().count() > 100 {
         errors.push(FieldError::new(
             "display_name",
-            "Display name must be 100 characters or fewer.",
+            crate::staff_text::current().msg_display_name_must_be_100,
         ));
     }
     let email = email.trim().to_lowercase();
     if email.is_empty() {
-        errors.push(FieldError::new("email", "Email is required."));
+        errors.push(FieldError::new(
+            "email",
+            crate::staff_text::current().msg_email_is_required,
+        ));
     } else if email.chars().count() > 200 || !email.contains('@') || !email.contains('.') {
-        errors.push(FieldError::new("email", "Enter a valid email address."));
+        errors.push(FieldError::new(
+            "email",
+            crate::staff_text::current().msg_enter_a_valid_email_address,
+        ));
     }
     if errors.is_empty() && staff_repository::email_taken(pool, &email, editing_id).await? {
         errors.push(FieldError::new(
             "email",
-            "Another staff account already uses this email.",
+            crate::staff_text::current().msg_another_staff_account_already_uses,
         ));
     }
     if !errors.is_empty() {
@@ -344,7 +356,7 @@ async fn home_branch_value(pool: &PgPool, raw: Option<&str>) -> Result<i64, AppE
     let parsed: i64 = raw.parse().map_err(|_| {
         AppError::Validation(vec![FieldError::new(
             "home_branch_id",
-            "Choose the account's home branch.",
+            crate::staff_text::current().msg_choose_the_account_s_home,
         )])
     })?;
     if crate::repositories::branch_repository::is_active(pool, parsed).await? {
@@ -352,7 +364,7 @@ async fn home_branch_value(pool: &PgPool, raw: Option<&str>) -> Result<i64, AppE
     } else {
         Err(AppError::Validation(vec![FieldError::new(
             "home_branch_id",
-            "Choose the account's home branch.",
+            crate::staff_text::current().msg_choose_the_account_s_home,
         )]))
     }
 }
@@ -362,7 +374,7 @@ async fn password_hash(raw: &str) -> Result<String, AppError> {
     if raw.chars().count() < MIN_PASSWORD_CHARS {
         return Err(AppError::Validation(vec![FieldError::new(
             "password",
-            "Password must be at least 12 characters.",
+            crate::staff_text::current().msg_password_must_be_at_least,
         )]));
     }
     hash_password_async(raw.to_string()).await
@@ -451,13 +463,16 @@ pub async fn update_staff(
     if outcome.deactivated {
         if target_id == acting_staff_id {
             return Err(AppError::Conflict(
-                "You cannot deactivate your own account. Ask another staff member to do it."
+                crate::staff_text::current()
+                    .msg_you_cannot_deactivate_your_own
                     .to_string(),
             ));
         }
         if staff_repository::count_active_staff(pool).await? <= 1 {
             return Err(AppError::Conflict(
-                "The last active staff account cannot be deactivated.".to_string(),
+                crate::staff_text::current()
+                    .msg_the_last_active_staff_account
+                    .to_string(),
             ));
         }
     }
@@ -593,19 +608,19 @@ pub async fn change_own_password(
     if !current_ok {
         return Err(AppError::Validation(vec![FieldError::new(
             "current_password",
-            "The current password is not correct.",
+            crate::staff_text::current().msg_the_current_password_is_not,
         )]));
     }
     if new_password != confirmation {
         return Err(AppError::Validation(vec![FieldError::new(
             "password_confirm",
-            "The new password and its confirmation do not match.",
+            crate::staff_text::current().msg_the_new_password_and_its,
         )]));
     }
     if new_password == current_password {
         return Err(AppError::Validation(vec![FieldError::new(
             "password",
-            "The new password must differ from the current one.",
+            crate::staff_text::current().msg_the_new_password_must_differ,
         )]));
     }
     let hash = password_hash(new_password).await?;

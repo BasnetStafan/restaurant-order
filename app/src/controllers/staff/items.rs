@@ -169,16 +169,31 @@ fn form_template(
         ),
         printer_options: options(
             vec![
-                ("kitchen".to_string(), "Kitchen".to_string()),
-                ("counter".to_string(), "Counter".to_string()),
+                (
+                    "kitchen".to_string(),
+                    crate::staff_text::current().msg_kitchen.to_string(),
+                ),
+                (
+                    "counter".to_string(),
+                    crate::staff_text::current().msg_counter.to_string(),
+                ),
             ],
             &form_values.printer_target,
         ),
         highlight_options: options(
             vec![
-                (String::new(), "None".to_string()),
-                ("popular".to_string(), "Popular".to_string()),
-                ("recommended".to_string(), "Recommended".to_string()),
+                (
+                    String::new(),
+                    crate::staff_text::current().msg_none.to_string(),
+                ),
+                (
+                    "popular".to_string(),
+                    crate::staff_text::current().msg_popular.to_string(),
+                ),
+                (
+                    "recommended".to_string(),
+                    crate::staff_text::current().msg_recommended.to_string(),
+                ),
             ],
             &form_values.highlight,
         ),
@@ -324,7 +339,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
-            "Menu management is not permitted",
+            crate::staff_text::current().msg_menu_management_is_not_permitted,
             "Your staff account does not hold the menu management permission, \
              which these screens require. It can be granted by an account \
              that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
@@ -723,7 +738,7 @@ pub async fn new_page(
     render(form_template(
         &staff,
         &categories,
-        "New Item",
+        crate::staff_text::current().msg_new_item,
         "/admin/items".to_string(),
         false,
         values,
@@ -769,7 +784,7 @@ pub async fn create(
             render(form_template(
                 &staff,
                 &categories,
-                "New Item",
+                crate::staff_text::current().msg_new_item,
                 "/admin/items".to_string(),
                 false,
                 FormValues::from(&form),
@@ -876,14 +891,14 @@ async fn build_edit(
         initial_stock_value: String::new(),
         stock_current_text: Some(match item.stock_quantity {
             Some(quantity) => quantity.to_string(),
-            None => "Not tracked".to_string(),
+            None => crate::staff_text::current().msg_not_tracked.to_string(),
         }),
         stock_error,
     };
     Ok(form_template(
         staff,
         &categories,
-        "Edit Item",
+        crate::staff_text::current().msg_edit_item,
         format!("/admin/items/{id}"),
         saved,
         values,
@@ -958,6 +973,7 @@ async fn image_block_answer(
         Err(e) => return super::server_error("item load failed", &e),
     };
     let mut html = super::fragment(crate::views::staff::items::ItemImageBlockTemplate {
+        text: crate::staff_text::current(),
         item_id: id,
         image_error,
         image_thumb: item
@@ -988,11 +1004,12 @@ async fn stock_block_answer(
         Err(e) => return super::server_error("item load failed", &e),
     };
     let mut html = super::fragment(crate::views::staff::items::ItemStockBlockTemplate {
+        text: crate::staff_text::current(),
         item_id: id,
         stock_error,
         stock_current_text: Some(match item.stock_quantity {
             Some(quantity) => quantity.to_string(),
-            None => "Not tracked".to_string(),
+            None => crate::staff_text::current().msg_not_tracked.to_string(),
         }),
     });
     if let Some(message) = flash {
@@ -1274,7 +1291,7 @@ pub async fn update(
                 values.image_path = item.image_path.clone();
                 values.stock_current_text = Some(match item.stock_quantity {
                     Some(quantity) => quantity.to_string(),
-                    None => "Not tracked".to_string(),
+                    None => crate::staff_text::current().msg_not_tracked.to_string(),
                 });
                 // The spent ticket is gone; the
                 // re-rendered form carries a fresh one
@@ -1289,7 +1306,7 @@ pub async fn update(
             let template = form_template(
                 &staff,
                 &categories,
-                "Edit Item",
+                crate::staff_text::current().msg_edit_item,
                 format!("/admin/items/{id}"),
                 false,
                 values,
@@ -1458,12 +1475,16 @@ pub async fn adjust_stock(
                     &pool,
                     branch_id,
                     id,
-                    Some("Choose a stock action.".to_string()),
+                    Some(
+                        crate::staff_text::current()
+                            .msg_choose_a_stock_action
+                            .to_string(),
+                    ),
                     None,
                 )
                 .await;
             }
-            return fail("Choose a stock action.");
+            return fail(crate::staff_text::current().msg_choose_a_stock_action);
         }
     };
     let quantity = match form.quantity.trim() {
@@ -1476,12 +1497,16 @@ pub async fn adjust_stock(
                         &pool,
                         branch_id,
                         id,
-                        Some("Quantity must be a whole number.".to_string()),
+                        Some(
+                            crate::staff_text::current()
+                                .msg_quantity_must_be_a_whole
+                                .to_string(),
+                        ),
                         None,
                     )
                     .await;
                 }
-                return fail("Quantity must be a whole number.");
+                return fail(crate::staff_text::current().msg_quantity_must_be_a_whole);
             }
         },
     };
