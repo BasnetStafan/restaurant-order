@@ -1381,10 +1381,12 @@ pub async fn reprint(
     }
     let hx = super::is_hx(&headers);
     // A print job of another branch reads as absent
-    // (W1): jobs carry their branch since migration 32.
+    // (W1): jobs carry their branch since migration 32. A
+    // test print (UX-M3) is never reprinted: it has no paper
+    // to copy and belongs to the Printers page alone.
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     match crate::repositories::print_job_repository::find(&pool, job_id).await {
-        Ok(Some(job)) if job.branch_id == branch_id => {}
+        Ok(Some(job)) if job.branch_id == branch_id && job.kind != "test" => {}
         Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("print job load failed", &e),
     }

@@ -2488,3 +2488,244 @@ document.addEventListener("htmx:afterSwap", function (event) {
     syncPayChoice(event.target);
 });
 syncPayChoice(document);
+
+// UX Wave 1, Batch C.
+//
+// Alert sound and flash (UX-K1, spec §7.4–7.5). The KDS
+// board and the service board mark the things that should
+// alert with data-alert-id (today's Placed cards; open calls
+// and ready-for-pickup rows). The first render is the
+// baseline and never alerts; after each board swap an id this
+// screen has not shown since it opened flashes, chimes once
+// when sound is on, and raises a timuru:alert event. The sound
+// choice is kept on the device only; the flash always shows
+// (owner answer UQ-5).
+(() => {
+    const scope = document.querySelector("[data-alert-scope]");
+    if (!scope) {
+        return;
+    }
+    const key = scope.getAttribute("data-alert-scope");
+    const toggle = document.querySelector('[data-sound-toggle="' + key + '"]');
+    const newText = scope.getAttribute("data-alert-new-text") || "";
+    const FRESH_MS = 10000;
+    const reduced = window.matchMedia
+        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const seen = new Map();
+    let soundOn = false;
+    let ctx = null;
+    try {
+        soundOn = window.localStorage.getItem(key) === "1";
+    } catch (error) {
+        soundOn = false;
+    }
+    const store = (on) => {
+        try {
+            window.localStorage.setItem(key, on ? "1" : "0");
+        } catch (error) {
+            // A device that cannot store keeps the choice for this visit.
+        }
+    };
+    const render = () => {
+        if (!toggle) {
+            return;
+        }
+        const blocked = soundOn && (!ctx || ctx.state !== "running");
+        toggle.setAttribute("aria-pressed", soundOn ? "true" : "false");
+        toggle.classList.toggle("is-on", soundOn && !blocked);
+        toggle.classList.toggle("is-blocked", blocked);
+        toggle.textContent = blocked
+            ? toggle.dataset.textBlocked
+            : (soundOn ? toggle.dataset.textOn : toggle.dataset.textOff);
+    };
+    const context = () => {
+        if (!ctx) {
+            const Audio = window.AudioContext || window.webkitAudioContext;
+            if (!Audio) {
+                return null;
+            }
+            ctx = new Audio();
+            ctx.onstatechange = render;
+        }
+        return ctx;
+    };
+    // A short two-tone chime, about 0.6 s, made in the browser.
+    const chime = () => {
+        if (!ctx || ctx.state !== "running") {
+            return false;
+        }
+        const t = ctx.currentTime;
+        [[784, 0, 0.3], [1047, 0.22, 0.38]].forEach(([freq, start, length]) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.0001, t + start);
+            gain.gain.exponentialRampToValueAtTime(0.3, t + start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + start + length);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t + start);
+            osc.stop(t + start + length + 0.02);
+        });
+        return true;
+    };
+    const unlock = (thenChime) => {
+        const audio = context();
+        if (!audio) {
+            render();
+            return;
+        }
+        audio.resume().then(() => {
+            render();
+            if (thenChime) {
+                chime();
+            }
+        }, render);
+    };
+    if (soundOn) {
+        context();
+    }
+    render();
+    if (toggle) {
+        toggle.addEventListener("click", () => {
+            if (soundOn && ctx && ctx.state === "running") {
+                soundOn = false;
+                store(false);
+                render();
+                return;
+            }
+            // Turning sound on, or restoring it after the
+            // browser blocked it: this tap unlocks audio and
+            // plays the alert once as a test.
+            soundOn = true;
+            store(true);
+            unlock(true);
+        });
+    }
+    // Any tap on the page also lifts a browser block.
+    document.addEventListener("pointerdown", () => {
+        if (soundOn && ctx && ctx.state !== "running") {
+            unlock(false);
+        }
+    }, true);
+    const mark = (el, first, age) => {
+        el.classList.add("alert-new");
+        if (first && !reduced) {
+            el.classList.add("alert-pulse");
+        }
+        const host = el.tagName === "TR" ? el.cells[0]
+            : (el.querySelector(".kds-card-head") || el);
+        let tag = null;
+        if (host && newText) {
+            tag = document.createElement("span");
+            tag.className = "alert-new-tag";
+            tag.textContent = newText;
+            host.insertBefore(tag, host.firstChild);
+        }
+        window.setTimeout(() => {
+            el.classList.remove("alert-new", "alert-pulse");
+            if (tag) {
+                tag.remove();
+            }
+        }, Math.max(0, FRESH_MS - age));
+    };
+    scope.querySelectorAll("[data-alert-id]").forEach((el) => {
+        seen.set(el.getAttribute("data-alert-id"), 0);
+    });
+    document.body.addEventListener("htmx:afterSwap", (event) => {
+        if (event.detail.target !== scope) {
+            return;
+        }
+        const now = Date.now();
+        const fresh = [];
+        const present = new Set();
+        scope.querySelectorAll("[data-alert-id]").forEach((el) => {
+            const id = el.getAttribute("data-alert-id");
+            present.add(id);
+            if (!seen.has(id)) {
+                seen.set(id, now);
+                fresh.push(id);
+                mark(el, true, 0);
+            } else {
+                const first = seen.get(id);
+                if (first && now - first < FRESH_MS) {
+                    mark(el, false, now - first);
+                }
+            }
+        });
+        // An id that has left the board and is past its fresh
+        // window is forgotten, so the map stays the size of the
+        // board on a day-long screen. A card never returns to an
+        // alerting place once it has left it (Placed moves on;
+        // a resolved call or a collected pickup is gone).
+        seen.forEach((first, id) => {
+            if (!present.has(id) && now - first >= FRESH_MS) {
+                seen.delete(id);
+            }
+        });
+        if (fresh.length) {
+            const played = soundOn ? chime() : false;
+            scope.dispatchEvent(new CustomEvent("timuru:alert", {
+                bubbles: true,
+                detail: { ids: fresh, sound: soundOn ? (played ? "played" : "blocked") : "off" },
+            }));
+        }
+    });
+})();
+
+// Kitchen dark theme (UX-K2): kept on the device only. The
+// class is set before first paint by the page's inline line;
+// this keeps the button in step and saves the choice.
+(() => {
+    const button = document.querySelector("[data-dark-toggle]");
+    if (!button) {
+        return;
+    }
+    const apply = (on) => {
+        document.body.classList.toggle("kds-dark", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+    };
+    apply(document.body.classList.contains("kds-dark"));
+    button.addEventListener("click", () => {
+        const on = !document.body.classList.contains("kds-dark");
+        apply(on);
+        try {
+            window.localStorage.setItem("kds-dark", on ? "1" : "0");
+        } catch (error) {
+            // Not stored: the choice lasts for this visit.
+        }
+    });
+})();
+
+// KDS ⋯ menus (UX-K4) close on a tap outside or Escape, like
+// any menu. An open menu holds the board's refresh (and so its
+// alerts), so it must not stay open by accident.
+document.addEventListener("click", (event) => {
+    document.querySelectorAll("details.kds-more[open]").forEach((menu) => {
+        if (!menu.contains(event.target)) {
+            menu.removeAttribute("open");
+        }
+    });
+});
+document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") {
+        return;
+    }
+    document.querySelectorAll("details.kds-more[open]").forEach((menu) => {
+        menu.removeAttribute("open");
+        const summary = menu.querySelector("summary");
+        if (summary) {
+            summary.focus();
+        }
+    });
+});
+
+// Test print (UX-M3): a station's button stays disabled while
+// its test is still waiting, so one tap is one test.
+document.body.addEventListener("htmx:afterSettle", () => {
+    document.querySelectorAll("[data-printer-test]").forEach((button) => {
+        const region = document.getElementById("printer-test-" + button.getAttribute("data-printer-test"));
+        button.disabled = Boolean(region && region.querySelector("[data-test-pending]"));
+    });
+});

@@ -60,6 +60,9 @@ pub struct KdsCard {
     pub prep_text: Option<String>,
     /// The order is in a cancellable status.
     pub can_cancel: bool,
+    /// The card can raise the new-order alert (UX-K1): today's
+    /// Placed column only, never a leftover.
+    pub alert: bool,
 }
 
 /// The kitchen display page. It stands alone (no staff

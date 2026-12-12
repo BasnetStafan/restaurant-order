@@ -226,7 +226,7 @@ are all counter-station never appear.
 
 | Element | EN | JA |
 |---|---|---|
-| More button (≥ 44px, `aria-haspopup="menu"`) | More actions (accessible name; shows ⋯) | その他の操作 |
+| More button (≥ 44px; a disclosure whose panel is `role="group"` with the same name: its contents are forms and buttons, not menu items, so it does not claim `aria-haspopup="menu"`) | More actions (accessible name; shows ⋯) | その他の操作 |
 
 The Urgent badge stays in the header when set. The header
 button disables in flight (P2); a stale tap (already moved)

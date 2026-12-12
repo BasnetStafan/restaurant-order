@@ -5,7 +5,7 @@
   <h2 class="admin-h2">{{ text.svc_open_calls }}</h2>
   <ul class="admin-call-list">
     {% for call in open_calls %}
-    <li>
+    <li data-alert-id="c{{ call.id }}">
       <span>{{ call.table_label }} — {{ call.time_text }}</span>
       <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form" hx-post="/admin/calls/{{ call.id }}/resolve" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
         <input type="hidden" name="ret" value="service">
@@ -25,7 +25,7 @@
     <thead><tr><th>{{ text.kds_takeout }}</th><th>{{ text.svc_prep }}</th><th>{{ text.svc_pay_at_pickup }}</th><th></th></tr></thead>
     <tbody>
       {% for row in pickups %}
-      <tr>
+      <tr data-alert-id="o{{ row.id }}">
         <td data-label="{{ text.kds_takeout }}"><strong>{{ row.place_label }}</strong>{% if let Some(name) = row.customer_name %} {{ name }}{% endif %}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}<br>{{ row.items_text }}<br>{{ row.age_text }}</td>
         <td data-label="{{ text.svc_prep }}">{% if let Some(prep) = row.prep_text %}{{ prep }}{% else %}-{% endif %}</td>
         <td data-label="{{ text.svc_pay_at_pickup }}">{% if row.needs_pickup_payment %}<strong class="service-due">{{ row.due_text }}</strong>{% else if let Some(label) = row.payment_label %}{{ label }}{% else %}-{% endif %}</td>
@@ -62,7 +62,7 @@
   {% endif %}
 </section>
 
-<section class="admin-panel status-bar status-bar-ready">
+<section class="admin-panel status-bar status-bar-cooking">
   <h2 class="admin-h2">{{ text.svc_to_serve }}</h2>
   {% if to_serve.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
   <div class="table-scroll sp-scroll" tabindex="0">

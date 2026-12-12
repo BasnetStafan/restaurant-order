@@ -46,3 +46,21 @@
   --success-tint: #DDEEDD;
   --success-ink: #14532D;
 }
+
+/*
+ * Kitchen dark (UX-K2; owner answer UQ-2 (a), 2026-12-07). A device
+ * choice on the kitchen display only (body.kds-dark), never the
+ * account. Every text and accent pair here meets WCAG AA (4.5:1)
+ * against the card and the page (workbook UW1-29). This block is
+ * canonical; views/assets/css/admin.css carries a copy of the values
+ * on .kds-body.kds-dark and must change with it. The accent (amber
+ * age, note border, bump header) is --gold; no separate token.
+ */
+.kds-dark {
+  --kd-page: #1C1215;
+  --kd-card: #2A1A1E;     /* --ink */
+  --kd-rule: #4A3439;
+  --kd-text: #FFF7E8;     /* --on-primary */
+  --kd-muted: #D9C6BC;
+  --kd-late: #FF7A66;     /* the 10-minute age */
+}

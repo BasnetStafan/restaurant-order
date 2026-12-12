@@ -1216,6 +1216,37 @@ pub struct StaffText {
     pub print_inflight_heading: &'static str,
     /// In-flight print jobs: what the list means (UX-K7).
     pub print_inflight_note: &'static str,
+    /// KDS: the ⋯ More button's accessible name (UX-K4).
+    pub kds_more: &'static str,
+    /// KDS and service: the tag on a newly arrived card (UX-K1).
+    pub kds_new: &'static str,
+    /// KDS and service: the sound toggle while off (UX-K1).
+    pub alert_sound_off: &'static str,
+    /// KDS and service: the sound toggle while on (UX-K1).
+    pub alert_sound_on: &'static str,
+    /// KDS and service: the browser blocked audio after a
+    /// reload; one tap restores it (UX-K1).
+    pub alert_sound_blocked: &'static str,
+    /// KDS: the dark theme toggle (UX-K2).
+    pub kds_dark: &'static str,
+    /// KDS: the accessible name of the portrait column tabs.
+    pub kds_columns_label: &'static str,
+    /// KDS: the accessible name of the display toggles (UX-K1, K2).
+    pub kds_display_options: &'static str,
+    /// Printers: the per-station Test print button (UX-M3).
+    pub printers_test_button: &'static str,
+    /// Printers: the hint under Test print (UX-M3).
+    pub printers_test_hint: &'static str,
+    /// Printers: a TCP test in flight (UX-M3).
+    pub printers_test_sending: &'static str,
+    /// Printers: a CloudPRNT test not yet collected (UX-M3).
+    pub printers_test_waiting: &'static str,
+    /// Printers: the test printed; {} is the JST time (UX-M3).
+    pub printers_test_printed: &'static str,
+    /// Printers: the test failed; {} is the error (UX-M3).
+    pub printers_test_failed: &'static str,
+    /// Printers: no answer within 60 s (UX-M3).
+    pub printers_test_no_answer: &'static str,
 }
 
 /// Resolves the string set for the locale.
@@ -2164,6 +2195,30 @@ pub fn texts(locale: Locale) -> StaffText {
         print_inflight_note: p(
             "Paper queued or claimed but not yet confirmed printed. A job that stays here is stuck — check the printer for that station.",
             "送信待ち・送信中で、まだ印刷完了の確認がない伝票です。ここに残り続ける場合は、そのステーションのプリンターを確認してください。",
+        ),
+        kds_more: p("More actions", "その他の操作"),
+        kds_new: p("New", "新規"),
+        alert_sound_off: p("🔕 Sound off", "🔕 音オフ"),
+        alert_sound_on: p("🔔 Sound on", "🔔 音オン"),
+        alert_sound_blocked: p("Tap to allow sound", "タップして音を有効に"),
+        kds_dark: p("◐ Dark", "◐ ダーク"),
+        kds_columns_label: p("Kitchen columns", "キッチンの列"),
+        kds_display_options: p("Display options", "表示の設定"),
+        printers_test_button: p("Test print", "テスト印刷"),
+        printers_test_hint: p(
+            "The test uses the saved settings. Save first.",
+            "テストは保存済みの設定で行います。先に保存してください。",
+        ),
+        printers_test_sending: p("Sending…", "送信中…"),
+        printers_test_waiting: p(
+            "Waiting for the printer to collect it…",
+            "プリンターの受信を待っています…",
+        ),
+        printers_test_printed: p("✓ Printed at {}", "✓ {}に印刷しました"),
+        printers_test_failed: p("Failed: {}", "失敗しました：{}"),
+        printers_test_no_answer: p(
+            "No answer from the printer in 60 s. Check the power, cable and address.",
+            "60秒以内に応答がありません。電源・ケーブル・アドレスをご確認ください。",
         ),
     }
 }

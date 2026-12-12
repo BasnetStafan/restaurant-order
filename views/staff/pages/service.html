@@ -1,8 +1,11 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ text.svc_title }} | TIMuRu {{ text.shell_brand_suffix }}{% endblock %}
 {% block content %}
-<h1 class="admin-h1">{{ text.svc_title }}</h1>
-<div id="service-board" class="service-board" hx-get="/admin/service" hx-trigger="every 30s" data-poll hx-target="#service-board" hx-swap="innerHTML">
+<div class="svc-head">
+  <h1 class="admin-h1">{{ text.svc_title }}</h1>
+  <button type="button" class="kds-pref svc-sound" data-sound-toggle="service-sound" aria-pressed="false" data-text-off="{{ text.alert_sound_off }}" data-text-on="{{ text.alert_sound_on }}" data-text-blocked="{{ text.alert_sound_blocked }}">{{ text.alert_sound_off }}</button>
+</div>
+<div id="service-board" class="service-board" data-alert-scope="service-sound" data-alert-new-text="{{ text.kds_new }}" hx-get="/admin/service" hx-trigger="every 30s" data-poll hx-target="#service-board" hx-swap="innerHTML">
 {% include "staff/parts/service_board.html" %}
 </div>
 {% endblock %}

@@ -191,6 +191,7 @@ async fn build_board(
                 None
             },
             can_cancel: matches!(row.status.as_str(), "placed" | "cooking"),
+            alert: row.status == "placed" && !is_leftover,
         };
         if is_leftover {
             leftovers.push(card);

@@ -229,8 +229,50 @@ pub(crate) async fn render_job_bytes(
         "report" => crate::services::register_service::render_report_job(pool, printers, job)
             .await
             .map_err(|e| e.to_string()),
+        "test" => render_test_job(pool, printers, job).await,
         other => Err(format!("unknown job kind {other}")),
     }
+}
+
+/// The bytes of a test print (UX-M3): the station, the
+/// branch, the time and the channel the station is set to now
+/// (the one carrying this very slip).
+async fn render_test_job(
+    pool: &WorkerPool,
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    job: &PrintJob,
+) -> Result<Vec<u8>, String> {
+    let branch_name = crate::repositories::branch_repository::find_branch(pool, job.branch_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|branch| branch.name)
+        .unwrap_or_default();
+    let station = printers.station(&job.target);
+    let station_label = if job.target == "kitchen" {
+        "キッチン"
+    } else {
+        "レジ"
+    };
+    let channel_text = match station.channel {
+        crate::config::PrinterChannel::Tcp => format!("TCP {}:{}", station.host, station.port),
+        crate::config::PrinterChannel::CloudPrnt => format!("CloudPRNT {}", station.mac),
+    };
+    let time = crate::views::jst_text(chrono::Utc::now());
+    Ok(match station.format {
+        crate::config::PrinterFormat::StarPrnt => {
+            crate::escpos::render_test_slip::<crate::starprnt::StarTicket>(
+                station_label,
+                &branch_name,
+                &time,
+                &channel_text,
+            )
+        }
+        crate::config::PrinterFormat::EscPos => crate::escpos::render_test_slip::<
+            crate::escpos::Ticket,
+        >(
+            station_label, &branch_name, &time, &channel_text
+        ),
+    })
 }
 
 /// Sends bytes to a printer endpoint with a connect+write
@@ -377,6 +419,11 @@ pub async fn run_worker(pool: WorkerPool, mut shutdown: tokio::sync::watch::Rece
         // the queue as failed attempts.
         if let Err(e) = crate::services::cloudprnt_service::release_stale_claims(&pool).await {
             tracing::error!("cloudprnt stale-claim pass failed: {e}");
+        }
+        // A test print nobody collected fails after its
+        // answer window (UX-M3), so it never prints late.
+        if let Err(e) = print_job_repository::expire_waiting_tests(&pool).await {
+            tracing::error!("test print expiry pass failed: {e}");
         }
         match process_next(&pool).await {
             Ok(true) => {}

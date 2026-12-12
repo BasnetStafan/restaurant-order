@@ -123,6 +123,24 @@ pub struct PrintersFormTemplate {
     pub form_ticket: String,
     /// The stale-save explanation, when any.
     pub stale_message: Option<String>,
+    /// The resolved staff strings (the test print, UX-M3).
+    pub text: crate::staff_text::StaffText,
+}
+
+/// One test print's inline result (UX-M3, S-40): the line
+/// under a station's Test print button. While the job is
+/// waiting it asks for its state again every 2 s.
+#[derive(Template)]
+#[template(path = "staff/parts/printer_test_state.html")]
+pub struct PrinterTestStateTemplate {
+    /// The test job's ID.
+    pub job_id: i64,
+    /// sending, waiting, printed or failed (the CSS state).
+    pub state: &'static str,
+    /// The line in the staff language.
+    pub message: String,
+    /// Whether the job is still waiting (the line polls).
+    pub pending: bool,
 }
 
 impl PrintersFormTemplate {
@@ -139,6 +157,7 @@ impl PrintersFormTemplate {
             cloudprnt_url: page.cloudprnt_url.clone(),
             form_ticket: page.form_ticket.clone(),
             stale_message: page.stale_message.clone(),
+            text: page.text.clone(),
         }
     }
 }

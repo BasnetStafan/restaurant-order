@@ -10,7 +10,7 @@
   {% endif %}
 </details>
 {% endif %}
-<div class="kds-tabs" role="group" aria-label="Kitchen columns">
+<div class="kds-tabs" role="group" aria-label="{{ text.kds_columns_label }}">
   <button type="button" data-kds-tab-button="placed" class="is-active" aria-pressed="true">{{ text.kds_placed }} ({{ placed.len() }})</button>
   <button type="button" data-kds-tab-button="cooking" aria-pressed="false">{{ text.kds_cooking }} ({{ cooking.len() }})</button>
   <button type="button" data-kds-tab-button="ready" aria-pressed="false">{{ text.kds_ready }} ({{ ready.len() }})</button>

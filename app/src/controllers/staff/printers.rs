@@ -705,3 +705,140 @@ pub async fn save(
     }
     Redirect::to("/admin/printers?saved=1").into_response()
 }
+
+/// The test print's posted shape (UX-M3): the station.
+#[derive(Debug, Deserialize)]
+pub struct TestPrintForm {
+    /// "kitchen" or "counter".
+    pub station: String,
+}
+
+/// The inline line for one test job's current state
+/// (UX-M3, S-40). A job still waiting past the answer window
+/// reads as "No answer", whatever the worker has done yet.
+fn test_state_view(
+    text: &crate::staff_text::StaffText,
+    job: &crate::models::ordering::PrintJob,
+    channel: PrinterChannel,
+) -> crate::views::staff::printers::PrinterTestStateTemplate {
+    use crate::repositories::print_job_repository::TEST_ANSWER_SECS;
+    let (state, message, pending) = match job.status.as_str() {
+        "printed" => {
+            let at = job.printed_at.unwrap_or(job.updated_at);
+            let time = at
+                .with_timezone(&crate::models::jst::jst())
+                .format("%H:%M")
+                .to_string();
+            (
+                "printed",
+                text.printers_test_printed.replace("{}", &time),
+                false,
+            )
+        }
+        "failed" => match job.last_error.as_deref() {
+            Some(error) if error != "no answer from the printer" => (
+                "failed",
+                text.printers_test_failed.replace("{}", error),
+                false,
+            ),
+            _ => ("failed", text.printers_test_no_answer.to_string(), false),
+        },
+        _ if (chrono::Utc::now() - job.created_at).num_seconds() >= TEST_ANSWER_SECS => {
+            ("failed", text.printers_test_no_answer.to_string(), false)
+        }
+        "pending" if channel == PrinterChannel::CloudPrnt => {
+            ("waiting", text.printers_test_waiting.to_string(), true)
+        }
+        _ => ("sending", text.printers_test_sending.to_string(), true),
+    };
+    crate::views::staff::printers::PrinterTestStateTemplate {
+        job_id: job.id,
+        state,
+        message,
+        pending,
+    }
+}
+
+/// POST /admin/printers/test — queues a test print for one
+/// station of the working branch, through its saved channel
+/// (UX-M3, spec §9). Gated by `settings`; audited as
+/// `print.test` with the station and branch, never a
+/// credential. A test of the station still waiting answers
+/// that test's state instead of queuing a second.
+pub async fn test_print(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    Form(form): Form<TestPrintForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let target = match form.station.as_str() {
+        "kitchen" => "kitchen",
+        "counter" => "counter",
+        _ => return super::not_found(),
+    };
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let (job_id, queued) =
+        match crate::repositories::print_job_repository::queue_test(&pool, branch_id, target).await
+        {
+            Ok(pair) => pair,
+            Err(e) => return super::server_error("test print queue failed", &e),
+        };
+    if queued {
+        let branch_name = branches
+            .iter()
+            .find(|b| b.id == branch_id)
+            .map(|b| b.name.clone())
+            .unwrap_or_default();
+        super::audit(
+            &pool,
+            Some(staff.id),
+            "print.test",
+            Some("print_job"),
+            Some(job_id),
+            Some(&format!(
+                "test print to the {target} station, branch {branch_name} (#{branch_id})"
+            )),
+        )
+        .await;
+    }
+    test_state_answer(&pool, &session, branch_id, job_id).await
+}
+
+/// GET /admin/printers/test/{id} — the inline state of one
+/// test job of the working branch (UX-M3). Any other job
+/// reads as absent.
+pub async fn test_state(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    axum::extract::Path(job_id): axum::extract::Path<i64>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    test_state_answer(&pool, &session, branch_id, job_id).await
+}
+
+/// The state fragment of one test job of the branch.
+async fn test_state_answer(
+    pool: &PgPool,
+    session: &Session,
+    branch_id: i64,
+    job_id: i64,
+) -> Response {
+    let job = match crate::repositories::print_job_repository::find(pool, job_id).await {
+        Ok(Some(job)) if job.branch_id == branch_id && job.kind == "test" => job,
+        Ok(_) => return super::not_found(),
+        Err(e) => return super::server_error("test print load failed", &e),
+    };
+    let channel = printer_settings::load_effective(pool, branch_id)
+        .await
+        .station(&job.target)
+        .channel;
+    let text = crate::session::staff_text(session).await;
+    super::fragment_response(super::fragment(test_state_view(&text, &job, channel)))
+}

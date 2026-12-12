@@ -262,4 +262,124 @@ if [ "$NA" -ge 1 ] && [ "$NB" -ge 1 ]; then
   ok "PS-05 kitchen job captured on :9100 before the save and on :9101 after it — no restart"
 else ng "PS-05 live TCP port move (capA=$NA capB=$NB)"; fi
 
+# --- UX Wave 1, Batch C: test print (UX-M3, docs/workbooks/WORKBOOK_UX_WAVE1.md §7.4) ---
+# Waits for a job to leave pending/claimed; prints its status.
+job_settle() { # job-id seconds
+  local i st
+  for i in $(seq 1 "$2"); do
+    st=$(db1 "SELECT status FROM print_jobs WHERE id = $1")
+    case "$st" in printed|failed) echo "$st"; return;; esac
+    sleep 1
+  done
+  db1 "SELECT status FROM print_jobs WHERE id = $1"
+}
+test_post() { # station -> job id (from the answer)
+  spost $JA "/admin/printers/test" "/admin/printers" --data-urlencode "station=$1" >/dev/null
+  grep -o 'data-test-job="[0-9]*"' /tmp/t1_ps_sresp.html | head -1 | grep -o '[0-9]*'
+}
+CAPT=/tmp/t1_ps_capT_$RUN; mkdir -p "$CAPT"
+fuser -k 9100/tcp 2>/dev/null; sleep 1
+python3 "$ROOT/scripts/fake_printer.py" "$CAPT" >/dev/null 2>&1 &
+FPT=$!
+sleep 1
+save_printers "CPORT=9109"
+# The dashboard alert and the board's Printing tab count, before.
+problem_marks() {
+  curl -s -b $JA "$BASE/admin" | tr -d '\n' | grep -o '.\{0,160\}Failed print jobs' | sed 's/<[^>]*>//g' | tr -s ' '
+  curl -s -b $JA "$BASE/admin/orders" | grep -o 'data-board-tab-button="print"[^<]*'
+}
+MARKS_BEFORE=$(problem_marks)
+
+echo "== UW1-52: a TCP test print reaches the fake printer"
+TJ1=$(test_post kitchen)
+FIRST_ANSWER=$(tr -d '\n' < /tmp/t1_ps_sresp.html)
+ST1=$(job_settle "$TJ1" 15)
+TB=$(db1 "SELECT b.name FROM print_jobs j JOIN branches b ON b.id = j.branch_id WHERE j.id = $TJ1")
+sleep 1
+TCAP=$(grep -l "テスト印刷" "$CAPT"/conn_*.txt 2>/dev/null | tail -1)
+if [ -n "$TJ1" ] && [ "$ST1" = "printed" ] && [ "$(db1 "SELECT kind || '/' || target FROM print_jobs WHERE id = $TJ1")" = "test/kitchen" ] \
+   && [ -n "$TCAP" ] && grep -q "キッチン" "$TCAP" && grep -q "$TB" "$TCAP" && grep -q "TCP 127.0.0.1:9100" "$TCAP" \
+   && grep -q "この用紙が出れば設定は正常です" "$TCAP" && echo "$FIRST_ANSWER" | grep -q 'data-test-pending'; then
+  ok "UW1-52 the paper holds テスト印刷, キッチン, the branch ($TB) and the channel; the first answer polls"
+else ng "UW1-52 TCP test print (job '$TJ1' status '$ST1' capture '$TCAP')"; fi
+
+echo "== UW1-53: the state route reports printed"
+curl -s -b $JA "$BASE/admin/printers/test/$TJ1" -o /tmp/t1_ps_tstate.html
+if grep -q 'class="printer-test-state is-printed"' /tmp/t1_ps_tstate.html && grep -q '✓ Printed at [0-2][0-9]:[0-5][0-9]<' /tmp/t1_ps_tstate.html \
+   && ! grep -q 'hx-trigger' /tmp/t1_ps_tstate.html; then
+  ok "UW1-53 the line reads ✓ Printed at HH:MM and stops polling"
+else ng "UW1-53 printed state ($(tr -d '\n' < /tmp/t1_ps_tstate.html | head -c 200))"; fi
+CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' "$BASE/admin/printers/test/$(db1 "SELECT id FROM print_jobs WHERE kind <> 'test' ORDER BY id DESC LIMIT 1")")
+[ "$CODE" = "404" ] && ok "UW1-53 the state route answers 404 for a job that is not a test" || ng "UW1-53 non-test job state ($CODE)"
+
+echo "== UW1-54: nothing listening -> failed after one attempt"
+TJ2=$(test_post counter)
+ST2=$(job_settle "$TJ2" 20)
+AT2=$(db1 "SELECT attempts FROM print_jobs WHERE id = $TJ2")
+curl -s -b $JA "$BASE/admin/printers/test/$TJ2" -o /tmp/t1_ps_tstate2.html
+if [ "$ST2" = "failed" ] && [ "$AT2" = "1" ] && grep -q 'class="printer-test-state is-failed"' /tmp/t1_ps_tstate2.html \
+   && grep -q '>Failed: connect' /tmp/t1_ps_tstate2.html; then
+  ok "UW1-54 the counter test (port 9109, nothing listening) failed after 1 attempt; the line shows the error"
+else ng "UW1-54 failed test (status '$ST2' attempts '$AT2' line $(tr -d '\n' < /tmp/t1_ps_tstate2.html | head -c 160))"; fi
+TJ3=$(db1 "INSERT INTO print_jobs (branch_id, target, kind, created_at, next_attempt_at) SELECT branch_id, 'counter', 'test', now() - interval '61 seconds', now() + interval '1 hour' FROM print_jobs WHERE id = $TJ2 RETURNING id")
+curl -s -b $JA "$BASE/admin/printers/test/$TJ3" -o /tmp/t1_ps_tstate3.html
+sleep 4
+ST3=$(db1 "SELECT status || '/' || coalesce(last_error, '') FROM print_jobs WHERE id = $TJ3")
+if grep -q 'No answer from the printer in 60 s' /tmp/t1_ps_tstate3.html && [ "$ST3" = "failed/no answer from the printer" ]; then
+  ok "UW1-54 a test still waiting after 60 s reads No answer…, and the worker fails it so it never prints late"
+else ng "UW1-54 no answer (line $(tr -d '\n' < /tmp/t1_ps_tstate3.html | head -c 160); row $ST3)"; fi
+
+echo "== UW1-55: a failed test is never a printing problem"
+curl -s -b $JA "$BASE/admin/orders" -o /tmp/t1_ps_board.html
+MARKS_AFTER=$(problem_marks)
+if ! grep -q ">#$TJ2<" /tmp/t1_ps_board.html && ! grep -q ">#$TJ3<" /tmp/t1_ps_board.html \
+   && [ "$MARKS_BEFORE" = "$MARKS_AFTER" ]; then
+  ok "UW1-55 the failed tests are not in Printing problems; the dashboard alert and Printing tab count are unchanged"
+else ng "UW1-55 failed test counted (before '$MARKS_BEFORE' after '$MARKS_AFTER')"; fi
+spost $JA "/admin/print-jobs/$TJ2/reprint" "/admin/orders" >/dev/null
+NREP=$(db1 "SELECT count(*) FROM print_jobs WHERE reprint_of = $TJ2")
+[ "$NREP" = "0" ] && ok "UW1-55 a test job cannot be reprinted" || ng "UW1-55 test job reprinted ($NREP copies)"
+kill $FPT 2>/dev/null
+
+echo "== UW1-56: a CloudPRNT test is collected and printed"
+save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=$MAC_B" "UNAME=$CPUSER" "CPW=$CPPW"
+TJ4=$(test_post counter)
+curl -s -b $JA "$BASE/admin/printers/test/$TJ4" -o /tmp/t1_ps_tstate4.html
+CPOUT=$(python3 - "$MAC_B_CANON" "$CPUSER" "$CPPW" <<'PYEOF'
+import sys, json, urllib.request, urllib.parse, base64
+mac, user, pw = sys.argv[1:4]
+auth = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
+def call(method, params=None, body=None):
+    url = "http://127.0.0.1:3200/cloudprnt"
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+        headers={"Authorization": auth, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        return r.read()
+ans = json.loads(call("POST", body={"printerMAC": mac, "statusCode": "200%20OK"}) or b"{}")
+if ans.get("jobReady") is not True:
+    print("not-ready"); sys.exit()
+tok = ans.get("jobToken", "")
+raw = call("GET", params={"uid": "ps", "type": "application/vnd.star.starprnt", "mac": mac, "token": tok})
+call("DELETE", params={"uid": "ps", "mac": mac, "code": "200 OK", "token": tok})
+print("fetched", len(raw), "test" if "テスト印刷".encode("shift_jis") in raw else "no-title")
+PYEOF
+)
+ST4=$(db1 "SELECT status FROM print_jobs WHERE id = $TJ4")
+curl -s -b $JA "$BASE/admin/printers/test/$TJ4" -o /tmp/t1_ps_tstate5.html
+if grep -q 'Waiting for the printer to collect it' /tmp/t1_ps_tstate4.html && echo "$CPOUT" | grep -q "^fetched [0-9]* test$" \
+   && [ "$ST4" = "printed" ] && grep -q '✓ Printed at' /tmp/t1_ps_tstate5.html; then
+  ok "UW1-56 the CloudPRNT test waits for collection, is fetched with テスト印刷 and confirmed: ✓ Printed"
+else ng "UW1-56 CloudPRNT test (waiting line? $(grep -c Waiting /tmp/t1_ps_tstate4.html); sim '$CPOUT'; status '$ST4')"; fi
+
+echo "== UW1-58: audited as print.test without a credential"
+AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'print.test' AND target_id IN ($TJ1, $TJ2, $TJ4)")
+AUDK=$(db1 "SELECT detail FROM staff_audit_logs WHERE action = 'print.test' AND target_id = $TJ1")
+LEAK=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'print.test' AND detail LIKE '%$CPPW%'")
+if [ "$AUD" = "3" ] && echo "$AUDK" | grep -q "kitchen station, branch $TB" && [ "$LEAK" = "0" ]; then
+  ok "UW1-58 one print.test row per test, naming the station and branch; no credential in any"
+else ng "UW1-58 audit (rows $AUD detail '$AUDK' leaks $LEAK)"; fi
+
 result

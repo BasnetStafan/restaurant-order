@@ -3141,13 +3141,6 @@ th:has(> .sr-only) {
     margin: 6px 0 0;
     font-weight: 600;
 }
-.kds-actions {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    align-items: center;
-    margin-top: 8px;
-}
 .kds-btn {
     font-size: 17px;
     padding: 10px 16px;
@@ -3158,20 +3151,6 @@ th:has(> .sr-only) {
     border-radius: 6px;
     padding: 6px 10px;
     font-weight: 600;
-}
-.kds-reject {
-    margin-top: 10px;
-}
-.kds-reject summary {
-    cursor: pointer;
-    color: #b91c1c;
-    font-weight: 600;
-}
-.kds-reject form {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 8px;
 }
 .admin-call-list,
 .admin-served-list {
@@ -5483,4 +5462,421 @@ summary.board-ghost::-webkit-details-marker { display: none; }
 }
 .print-earlier .table-scroll {
     padding: 8px 12px 12px;
+}
+
+/* ============================================================
+   UX Wave 1, Batch C — kitchen display and printers
+   Legibility and dark theme (UX-K2), bump targets (UX-K4),
+   alert flash (UX-K1), test print (UX-M3). The kitchen-dark
+   values are the theme file's kitchen-dark block (owner
+   answer UQ-2 (a)).
+   ============================================================ */
+
+/* ---- Top bar: display toggles ---- */
+.kds-topbar {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 8px;
+}
+.kds-prefs {
+    display: flex;
+    gap: 8px;
+}
+.kds-pref {
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: var(--r-pill, 999px);
+    border: 1px solid #6B5A5E;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.kds-pref[aria-pressed="true"] {
+    background: var(--gold);
+    border-color: var(--gold);
+    color: #2A1A1E;
+}
+.kds-pref.is-blocked {
+    background: #F6D27A;
+    border-color: var(--gold);
+    color: #5F3B00;
+}
+.svc-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+.svc-head .admin-h1 {
+    margin-bottom: 0;
+}
+.admin-body .svc-sound {
+    border-color: var(--line-strong);
+    color: var(--ink);
+}
+.admin-body .svc-sound[aria-pressed="true"] {
+    color: #2A1A1E;
+}
+@media (max-width: 767px) {
+    .kds-prefs {
+        order: 10;
+        flex: 1 1 100%;
+    }
+    .kds-pref {
+        flex: 1 1 0;
+    }
+}
+
+/* ---- Legibility (UX-K2): +20% line text, boxed notes ---- */
+.kds-lines {
+    font-size: 23px;
+    line-height: 1.3;
+}
+.kds-opt {
+    font-size: 18px;
+}
+.kds-note-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 6px 0 4px;
+    padding: 6px 10px;
+    border: 2px solid var(--danger);
+    border-radius: 8px;
+    background: var(--danger-tint);
+    color: var(--danger-ink);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.35;
+}
+.kds-note-box .kds-note {
+    display: inline;
+    margin: 0;
+    font-size: inherit;
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+.kds-note-icon {
+    flex: 0 0 auto;
+}
+
+/* ---- Bump targets (UX-K4): the header is the button ---- */
+.kds-head-form {
+    margin: -12px -12px 0;
+}
+.kds-head-button {
+    display: flex;
+    width: 100%;
+    min-height: 64px;
+    box-sizing: border-box;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 10px 14px;
+    border: 0;
+    border-radius: var(--r-lg, 12px) var(--r-lg, 12px) 0 0;
+    background: var(--primary);
+    color: var(--on-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.kds-head-button:hover {
+    background: var(--primary-dark, #5C1220);
+}
+.kds-head-button:focus-visible {
+    outline: 3px solid var(--gold);
+    outline-offset: -3px;
+}
+.kds-head-button:disabled {
+    opacity: 0.7;
+    cursor: progress;
+}
+.admin-body .kds-head-button .kds-kind {
+    background: rgb(255 247 232 / 0.18);
+    color: var(--on-primary);
+}
+.kds-head-button .kds-age {
+    margin-left: 0;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: var(--on-primary);
+    color: #2A1A1E;
+}
+.kds-head-button .kds-age.age-warn {
+    color: #8A4B00;
+}
+.kds-head-button .kds-age.age-late {
+    color: #B91C1C;
+}
+.admin-body .kds-head-button .kds-urgent-badge {
+    box-shadow: 0 0 0 2px var(--on-primary);
+}
+.kds-head-action {
+    margin-left: auto;
+    font-size: 19px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+.kds-card-head .kds-chip {
+    margin-left: 4px;
+}
+
+/* The ⋯ More menu. */
+.kds-more {
+    position: relative;
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
+}
+.kds-more-button {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    min-height: 44px;
+    border: 1px solid var(--line-strong, #d1d5db);
+    border-radius: var(--r-md, 8px);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+}
+.kds-more-button::-webkit-details-marker {
+    display: none;
+}
+.kds-more[open] .kds-more-button {
+    background: var(--tint-strong, #F3E5DD);
+}
+.kds-more-menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(300px, calc(100vw - 48px));
+    box-sizing: border-box;
+    padding: 12px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--line-strong, #d1d5db);
+    border-radius: var(--r-lg, 12px);
+    box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 0.18));
+}
+.kds-more-menu .admin-inline-form,
+.kds-more-menu .kds-btn {
+    width: 100%;
+}
+.kds-reject {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--line, #e5e7eb);
+}
+.kds-reject-title {
+    margin: 0;
+    color: var(--danger-ink, #b91c1c);
+    font-weight: 700;
+}
+.kds-reject label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-weight: 600;
+}
+.kds-reject input[name="reason"] {
+    min-height: 44px;
+    font-size: 17px;
+}
+
+/* ---- Alert flash (UX-K1) ---- */
+.alert-new {
+    outline: 3px solid var(--gold);
+    outline-offset: 2px;
+}
+.alert-pulse {
+    animation: alert-pulse 0.5s ease-in-out 3;
+}
+@keyframes alert-pulse {
+    0%, 100% { outline-color: var(--gold); outline-width: 3px; }
+    50% { outline-color: rgb(232 163 23 / 0.25); outline-width: 8px; }
+}
+.alert-new-tag {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 1px 8px;
+    border-radius: 6px;
+    background: var(--gold);
+    color: #2A1A1E;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+tr.alert-new {
+    outline-offset: -3px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .alert-pulse { animation: none; }
+}
+
+/* ---- Kitchen dark theme (UX-K2), device choice ----
+   The --kd-* values are a copy of the kitchen-dark block in
+   docs/themes/theme-marigold.css, which is canonical: change
+   both together. The accent is the theme's --gold. */
+.kds-body.kds-dark {
+    --kd-page: #1C1215;
+    --kd-card: #2A1A1E;
+    --kd-rule: #4A3439;
+    --kd-text: #FFF7E8;
+    --kd-muted: #D9C6BC;
+    --kd-late: #FF7A66;
+    background: var(--kd-page);
+    color: var(--kd-text);
+}
+.kds-dark .kds-topbar {
+    background: var(--kd-page);
+    border-bottom: 1px solid var(--kd-rule);
+}
+.kds-dark .kds-column {
+    background: #241619;
+    border-color: var(--kd-rule);
+}
+.kds-dark .kds-count {
+    background: var(--kd-rule);
+    color: var(--kd-text);
+}
+.kds-dark .kds-empty,
+.kds-dark .kds-customer,
+.kds-dark .kds-opt {
+    color: var(--kd-muted);
+}
+.admin-body.kds-dark .kds-card {
+    background: var(--kd-card);
+    border-color: var(--kd-rule);
+    color: var(--kd-text);
+    box-shadow: none;
+}
+.admin-body.kds-dark .kds-kind {
+    background: var(--kd-rule);
+    color: var(--kd-text);
+}
+.kds-dark .kds-lines li {
+    border-bottom-color: var(--kd-rule);
+}
+.kds-dark .kds-age.age-warn {
+    color: var(--gold);
+}
+.kds-dark .kds-age.age-late {
+    color: var(--kd-late);
+}
+.kds-dark .kds-note-box {
+    background: rgb(232 163 23 / 0.1);
+    border-color: var(--gold);
+    color: var(--kd-text);
+}
+.kds-dark .kds-head-button {
+    background: var(--gold);
+    color: #2A1A1E;
+}
+.kds-dark .kds-head-button:hover {
+    background: #F2B53A;
+}
+.kds-dark .kds-head-button:focus-visible {
+    outline-color: var(--kd-text);
+}
+.admin-body.kds-dark .kds-head-button .kds-kind {
+    background: rgb(42 26 30 / 0.14);
+    color: #2A1A1E;
+}
+.kds-dark .kds-head-button .kds-age {
+    background: #2A1A1E;
+    color: var(--kd-text);
+}
+.kds-dark .kds-head-button .kds-age.age-warn {
+    color: var(--gold);
+}
+.kds-dark .kds-head-button .kds-age.age-late {
+    color: var(--kd-late);
+}
+.admin-body.kds-dark .kds-head-button .kds-urgent-badge {
+    box-shadow: 0 0 0 2px #2A1A1E;
+}
+.kds-dark .kds-chip {
+    background: var(--kd-rule);
+    color: var(--kd-text);
+}
+.kds-dark .kds-prep {
+    color: var(--kd-text);
+}
+.kds-dark .kds-more-button {
+    border-color: var(--kd-rule);
+    color: var(--kd-text);
+}
+.kds-dark .kds-more[open] .kds-more-button {
+    background: var(--kd-rule);
+}
+.kds-dark .kds-more-menu {
+    background: var(--kd-card);
+    border-color: var(--kd-rule);
+    color: var(--kd-text);
+}
+.kds-dark .kds-reject {
+    border-top-color: var(--kd-rule);
+}
+.kds-dark .kds-reject-title {
+    color: var(--kd-late);
+}
+.admin-body.kds-dark .kds-card .secondary-button {
+    background: transparent;
+    border-color: #8C7479;
+    color: var(--kd-text);
+}
+.kds-dark .kds-leftovers {
+    border-color: #8C7479;
+}
+.kds-dark .kds-back {
+    color: var(--gold);
+}
+.kds-dark .admin-error {
+    background: #3A1F22;
+    color: var(--kd-text);
+}
+
+/* ---- Test print (UX-M3) ---- */
+.printer-test {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--line, #e5e7eb);
+}
+.printer-test-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+.printer-test-button {
+    min-height: 44px;
+}
+.printer-test-result {
+    margin: 0;
+    font-weight: 600;
+}
+.printer-test-state.is-printed {
+    color: var(--success-ink, #14532D);
+}
+.printer-test-state.is-failed {
+    color: var(--danger-ink, #9B1C1C);
+}
+.printer-test-state.is-sending,
+.printer-test-state.is-waiting {
+    color: var(--muted-strong, #5E554E);
 }

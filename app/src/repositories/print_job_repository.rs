@@ -62,9 +62,12 @@ pub async fn find_latest_receipt_for_session(
 }
 
 /// A failed job that still needs attention (DV-9): not
-/// dismissed, and no reprint of it has printed. Used with
-/// the table alias `j`.
-pub const UNRESOLVED_FAILED: &str = "j.status = 'failed' AND j.dismissed_at IS NULL \
+/// dismissed, and no reprint of it has printed. A test print
+/// (UX-M3) is never a printing problem: its result belongs to
+/// the Printers page alone (UQ-4 (a)). Used with the table
+/// alias `j`.
+pub const UNRESOLVED_FAILED: &str = "j.status = 'failed' AND j.kind <> 'test' \
+     AND j.dismissed_at IS NULL \
      AND NOT EXISTS (SELECT 1 FROM print_jobs r WHERE r.reprint_of = j.id AND r.status = 'printed')";
 
 /// A failed job from today, the JST calendar day. Used with
@@ -197,7 +200,7 @@ pub async fn list_in_flight(
 ) -> Result<Vec<PrintJob>, AppError> {
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
         "SELECT {COLUMNS} FROM print_jobs \
-         WHERE branch_id = $2 AND status IN ('pending', 'claimed') \
+         WHERE branch_id = $2 AND status IN ('pending', 'claimed') AND kind <> 'test' \
          ORDER BY id ASC LIMIT $1"
     ))
     .bind(limit)
@@ -205,6 +208,73 @@ pub async fn list_in_flight(
     .fetch_all(pool)
     .await?;
     Ok(jobs)
+}
+
+/// How long a test print may wait for its printer (UX-M3):
+/// the Printers page stops asking after this, and the worker
+/// fails a test job still waiting, so a printer switched on
+/// later never prints a stale test slip.
+pub const TEST_ANSWER_SECS: i64 = 60;
+
+/// Queues a test print for one station of a branch (UX-M3):
+/// a job of kind `test` with no order or session. One test per
+/// station at a time: a test of the station still waiting to
+/// be sent (pending, whatever its age: the worker's expiry pass
+/// fails an old one within a loop) or claimed within the last
+/// [`TEST_ANSWER_SECS`] is returned instead of a second one, so
+/// two taps never print two slips. An older claim is a printer
+/// that took the slip and went quiet; it no longer blocks a new
+/// test for the length of the claim timeout. A branch-and-station
+/// advisory lock serialises two taps. Returns (job ID, whether
+/// it is new).
+pub async fn queue_test(
+    pool: &PgPool,
+    branch_id: i64,
+    target: &str,
+) -> Result<(i64, bool), AppError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('print.test.' || $2), $1::int)")
+        .bind(branch_id as i32)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    let open: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM print_jobs WHERE branch_id = $1 AND target = $2 AND kind = 'test' \
+           AND (status = 'pending' OR (status = 'claimed' \
+                AND created_at > now() - make_interval(secs => $3))) \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(branch_id)
+    .bind(target)
+    .bind(TEST_ANSWER_SECS as f64)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(id) = open {
+        tx.commit().await?;
+        return Ok((id, false));
+    }
+    let id = insert_in_tx(&mut tx, branch_id, None, None, target, "test").await?;
+    tx.commit().await?;
+    Ok((id, true))
+}
+
+/// Fails every test print still waiting past
+/// [`TEST_ANSWER_SECS`] (UX-M3): a CloudPRNT station that never
+/// collected it, or a TCP job the worker never reached. Runs on
+/// the print worker's loop. A claimed job is left to its claim
+/// timeout, which fails it on the first release.
+pub async fn expire_waiting_tests(pool: &PgPool) -> Result<u64, AppError> {
+    let rows = sqlx::query(
+        "UPDATE print_jobs SET status = 'failed', \
+                last_error = 'no answer from the printer' \
+          WHERE kind = 'test' AND status = 'pending' \
+            AND created_at < now() - make_interval(secs => $1)",
+    )
+    .bind(TEST_ANSWER_SECS as f64)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(rows)
 }
 
 /// Jobs of one order, oldest first.
@@ -408,7 +478,8 @@ pub async fn release_claim(
     let landed: Option<(String, i32)> = sqlx::query_as(
         "UPDATE print_jobs
             SET attempts = attempts + 1, last_error = $3,
-                status = CASE WHEN attempts + 1 >= $4 THEN 'failed' ELSE 'pending' END,
+                status = CASE WHEN attempts + 1 >= $4 OR kind = 'test' \
+                              THEN 'failed' ELSE 'pending' END,
                 next_attempt_at = now() + make_interval(secs => $5),
                 cloudprnt_token = NULL, cloudprnt_claimed_at = NULL
           WHERE id = $1 AND status = 'claimed' AND cloudprnt_token = $2

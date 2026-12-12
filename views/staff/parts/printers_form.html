@@ -56,6 +56,13 @@
       <span class="admin-field-help">{{ kitchen.auth_credential_state }}. It is never shown back.</span>
       {% for e in errors %}{% if e.field == "kitchen_cloudprnt_credential" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <div class="printer-test">
+      <div class="printer-test-row">
+        <button type="button" class="secondary-button printer-test-button" data-printer-test="kitchen" hx-post="/admin/printers/test" hx-vals='{"station": "kitchen"}' hx-params="station" hx-target="#printer-test-kitchen" hx-swap="innerHTML" hx-disabled-elt="this">{{ text.printers_test_button }}</button>
+        <p class="printer-test-result" id="printer-test-kitchen" role="status" aria-live="polite"></p>
+      </div>
+      <p class="admin-field-help">{{ text.printers_test_hint }}</p>
+    </div>
   </section>
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ counter.title }}</h2>
@@ -98,6 +105,13 @@
       <span class="admin-field-help">{{ counter.auth_credential_state }}. It is never shown back.</span>
       {% for e in errors %}{% if e.field == "counter_cloudprnt_credential" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+    <div class="printer-test">
+      <div class="printer-test-row">
+        <button type="button" class="secondary-button printer-test-button" data-printer-test="counter" hx-post="/admin/printers/test" hx-vals='{"station": "counter"}' hx-params="station" hx-target="#printer-test-counter" hx-swap="innerHTML" hx-disabled-elt="this">{{ text.printers_test_button }}</button>
+        <p class="printer-test-result" id="printer-test-counter" role="status" aria-live="polite"></p>
+      </div>
+      <p class="admin-field-help">{{ text.printers_test_hint }}</p>
+    </div>
   </section>
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Shared CloudPRNT credentials</h2>

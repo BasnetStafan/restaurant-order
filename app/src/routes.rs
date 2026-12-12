@@ -335,6 +335,11 @@ pub fn create_router(
             "/admin/printers",
             get(staff::printers::show).post(staff::printers::save),
         )
+        .route("/admin/printers/test", post(staff::printers::test_print))
+        .route(
+            "/admin/printers/test/{id}",
+            get(staff::printers::test_state),
+        )
         .route("/admin/counter-entry", get(staff::counter_entry::home))
         .route(
             "/admin/counter-entry/item/{id}",

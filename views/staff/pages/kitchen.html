@@ -11,16 +11,21 @@
 <script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="admin-body kds-body">
+<script>try{if(window.localStorage.getItem("kds-dark")==="1"){document.body.classList.add("kds-dark");}}catch(e){}</script>
 <header class="kds-topbar">
   <h1 class="kds-heading">{{ text.kds_title }}</h1>
   <span class="kds-branch">{{ branch_name }}</span>
   <span class="kds-staff">{{ staff_name }}</span>
+  <div class="kds-prefs" role="group" aria-label="{{ text.kds_display_options }}">
+    <button type="button" class="kds-pref" data-sound-toggle="kds-sound" aria-pressed="false" data-text-off="{{ text.alert_sound_off }}" data-text-on="{{ text.alert_sound_on }}" data-text-blocked="{{ text.alert_sound_blocked }}">{{ text.alert_sound_off }}</button>
+    <button type="button" class="kds-pref" data-dark-toggle aria-pressed="false">{{ text.kds_dark }}</button>
+  </div>
   <a class="kds-back" href="/admin">{{ text.kds_back }}</a>
   <form method="post" action="/admin/logout" class="admin-logout-form kds-logout">
     <button type="submit" class="admin-logout-button" aria-label="{{ text.side_log_out }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span class="logout-text">{{ text.side_log_out }}</span></button>
   </form>
 </header>
-<main class="kds-board" id="kds-board" hx-get="/admin/kitchen" hx-trigger="every 5s" data-poll hx-target="#kds-board" hx-swap="innerHTML">
+<main class="kds-board" id="kds-board" data-alert-scope="kds-sound" data-alert-new-text="{{ text.kds_new }}" hx-get="/admin/kitchen" hx-trigger="every 5s" data-poll hx-target="#kds-board" hx-swap="innerHTML">
 {% include "staff/parts/kds_board.html" %}
 </main>
 </body>

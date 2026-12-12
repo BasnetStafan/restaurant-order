@@ -370,6 +370,92 @@ if [ "$P5" = "2500/3000/500" ] && [ "$P7" = "2500/3000/500" ] \
   ok "UW1-47 the board and the service view answer a cash pickup with the change card ￥500"
 else ng "UW1-47 pickup change card (S-05 payment $P5 card ${C5:0:80}; S-07 payment $P7 card ${C7:0:80})"; fi
 
+# --- UX Wave 1, Batch C (docs/workbooks/WORKBOOK_UX_WAVE1.md §7) ---
+# Cuts one order's card out of a saved KDS page (newlines removed).
+kds_card() { # file order-id
+  tr -d '\n' < "$1" | sed 's/<article /\n<article /g' | grep "/admin/orders/$2/" | head -1
+}
+C_P=$(takeout_order /tmp/t1_k_ucp.txt "$(phone 911)" $KW)
+C_C=$(takeout_order /tmp/t1_k_ucc.txt "$(phone 912)" $KW); adv $C_C cooking
+C_R=$(takeout_order /tmp/t1_k_ucr.txt "$(phone 913)" $KW); adv $C_R cooking; adv $C_R ready
+C_D=$(dinein_order /tmp/t1_k_ucd.txt "K-UWC-$RUN"); adv $C_D cooking
+db "UPDATE order_items SET note = 'K no nuts $RUN' WHERE order_id = $C_P" >/dev/null
+curl -s -b $JK "$BASE/admin/kitchen" -o /tmp/t1_k_uwc.html
+CARD_P=$(kds_card /tmp/t1_k_uwc.html $C_P)
+CARD_C=$(kds_card /tmp/t1_k_uwc.html $C_C)
+CARD_R=$(kds_card /tmp/t1_k_uwc.html $C_R)
+CARD_D=$(kds_card /tmp/t1_k_uwc.html $C_D)
+
+echo "== UW1-20: the KDS top bar starts with sound off"
+if tr -d '\n' < /tmp/t1_k_uwc.html | grep -q 'data-sound-toggle="kds-sound" aria-pressed="false"[^>]*>🔕 Sound off</button>' \
+   && grep -q 'data-alert-scope="kds-sound"' /tmp/t1_k_uwc.html && grep -q 'data-dark-toggle aria-pressed="false">◐ Dark<' /tmp/t1_k_uwc.html; then
+  ok "UW1-20 the sound toggle reads 🔕 Sound off with aria-pressed=false; the dark toggle is off"
+else ng "UW1-20 sound toggle markup"; fi
+if echo "$CARD_P" | grep -q "data-alert-id=\"o$C_P\"" && ! echo "$CARD_C" | grep -q 'data-alert-id' && ! echo "$CARD_R" | grep -q 'data-alert-id'; then
+  ok "UW1-20 only a Placed card carries the alert id (cooking and ready never alert)"
+else ng "UW1-20 alert ids (placed/cooking/ready)"; fi
+
+echo "== UW1-27: a line note renders as a boxed ⚠ row"
+if echo "$CARD_P" | grep -q "<span class=\"kds-note-box\"><span class=\"kds-note-icon\" aria-hidden=\"true\">⚠</span> <span class=\"kds-note\">K no nuts $RUN</span></span>" \
+   && ! echo "$CARD_C" | grep -q 'kds-note-box'; then
+  ok "UW1-27 the note sits in its own kds-note-box with the ⚠ icon; a line without a note has none"
+else ng "UW1-27 boxed note row"; fi
+
+echo "== UW1-30: a placed card's header is one submit button that starts cooking"
+if echo "$CARD_P" | grep -q "<form method=\"post\" action=\"/admin/orders/$C_P/advance\" class=\"kds-head-form\"" \
+   && echo "$CARD_P" | grep -q '<input type="hidden" name="to" value="cooking">' \
+   && echo "$CARD_P" | grep -q '<button type="submit" class="kds-card-head kds-head-button" data-kds-head="cooking">' \
+   && echo "$CARD_P" | grep -q '▶</span> Start cooking</span>'; then
+  ok "UW1-30 the placed header is the Start cooking submit button"
+else ng "UW1-30 placed header button"; fi
+hxadv $JK "/admin/kitchen" $C_P --data-urlencode "to=cooking" --data-urlencode "ret=kitchen"
+[ "$(status_of $C_P)" = "cooking" ] && grep -q 'kds-columns' /tmp/t1_k_hx.html \
+  && ok "UW1-30 tapping the header moves the order to cooking and answers the board" \
+  || ng "UW1-30 header tap (status $(status_of $C_P))"
+
+echo "== UW1-31: a takeout cooking card's header marks it ready"
+if echo "$CARD_C" | grep -q 'data-kds-head="ready"' && echo "$CARD_C" | grep -q '✓</span> Mark ready</span>'; then
+  hxadv $JK "/admin/kitchen" $C_C --data-urlencode "to=ready" --data-urlencode "ret=kitchen"
+  [ "$(status_of $C_C)" = "ready" ] && ok "UW1-31 the takeout cooking header is ✓ Mark ready and marks it ready" \
+    || ng "UW1-31 mark ready via header (status $(status_of $C_C))"
+else ng "UW1-31 takeout cooking header button missing"; fi
+
+echo "== UW1-32: dine-in cooking and ready cards have no header button"
+if [ -n "$CARD_D" ] && [ -n "$CARD_R" ] && ! echo "$CARD_D$CARD_R" | grep -q 'kds-head-button' \
+   && echo "$CARD_D" | grep -q '<header class="kds-card-head">.*With service' \
+   && echo "$CARD_R" | grep -q '<header class="kds-card-head">.*Ready for pickup'; then
+  ok "UW1-32 dine-in cooking (With service) and ready (Ready for pickup) keep a plain header"
+else ng "UW1-32 plain headers"; fi
+
+echo "== UW1-33: Reject is reached through ⋯ and still needs a reason"
+MORE_P=$(echo "$CARD_P" | grep -o '<details class="kds-more">.*</details>')
+if echo "$MORE_P" | grep -q '<div class="kds-more-menu" role="group" aria-label="More actions">' && echo "$MORE_P" | grep -q '<summary class="kds-more-button" aria-label="More actions"' \
+   && echo "$MORE_P" | grep -q "action=\"/admin/orders/$C_P/cancel\"" && echo "$MORE_P" | grep -q 'name="reason" required' \
+   && echo "$MORE_P" | grep -q 'Mark urgent' && ! echo "$CARD_P" | sed 's|<details class="kds-more">.*||' | grep -q '/priority\|/cancel' \
+   && echo "$CARD_R" | grep -q '<details class="kds-more">' && ! echo "$CARD_R" | grep -q '/cancel"'; then
+  ok "UW1-33 Mark urgent and Reject live only in the ⋯ menu; a ready card's menu has no Reject"
+else ng "UW1-33 ⋯ menu contents"; fi
+C_J=$(takeout_order /tmp/t1_k_ucj.txt "$(phone 914)" $KW)
+CODE=$(spost $JK "/admin/orders/$C_J/cancel" "/admin/kitchen" --data-urlencode "ret=kitchen" --data-urlencode "reason=")
+S1=$(status_of $C_J)
+spost $JK "/admin/orders/$C_J/cancel" "/admin/kitchen" --data-urlencode "ret=kitchen" --data-urlencode "reason=K UW33 $RUN" >/dev/null
+if [ "$S1" = "placed" ] && [ "$(status_of $C_J)" = "cancelled" ]; then
+  ok "UW1-33 Reject without a reason changes nothing; with a reason the order is cancelled (S06-A3)"
+else ng "UW1-33 reject reason rule (blank -> $S1, reason -> $(status_of $C_J))"; fi
+
+echo "== UW1-25 (markup): the service view carries its own sound toggle and alert ids"
+CALLT=$(create_table $JA "K-UWCall-$RUN")
+curl -s -c /tmp/t1_k_call.txt $BASE/t/$CALLT -o /dev/null
+cpost /tmp/t1_k_call.txt /call-staff /menu >/dev/null
+CALLID=$(db1 "SELECT c.id FROM staff_calls c JOIN table_sessions s ON s.id = c.table_session_id JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'K-UWCall-$RUN' ORDER BY c.id DESC LIMIT 1")
+curl -s -b $JV "$BASE/admin/service" | tr -d '\n' > /tmp/t1_k_uwcs.html
+if grep -q 'data-sound-toggle="service-sound" aria-pressed="false"' /tmp/t1_k_uwcs.html && grep -q 'data-alert-scope="service-sound"' /tmp/t1_k_uwcs.html \
+   && grep -q "<tr data-alert-id=\"o$C_R\">" /tmp/t1_k_uwcs.html && [ -n "$CALLID" ] && grep -q "<li data-alert-id=\"c$CALLID\">" /tmp/t1_k_uwcs.html \
+   && grep -q 'status-bar status-bar-cooking">  <h2 class="admin-h2">To serve' /tmp/t1_k_uwcs.html; then
+  ok "UW1-25 S-07 has a separate service-sound toggle; pickup rows and open calls carry alert ids; To serve has the Cooking bar"
+else ng "UW1-25 service alert markup (call id '$CALLID')"; fi
+[ -n "$CALLID" ] && spost $JA "/admin/calls/$CALLID/resolve" "/admin/orders" >/dev/null
+
 echo "== cleanup: fixture accounts deactivated"
 for E in "$E_KIT" "$E_SVC" "$E_SVO" "k-mgr-$RUN@example.com"; do
   AID=$(db1 "SELECT id FROM staff WHERE email = '$E'")

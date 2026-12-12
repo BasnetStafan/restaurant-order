@@ -415,6 +415,36 @@ pub fn render_drawer_kick<T: TicketBuilder>() -> Vec<u8> {
     ticket.cut()
 }
 
+/// Renders a test slip (UX-M3, S-40): 「テスト印刷」 large,
+/// the station, the branch, the JST time and the channel the
+/// slip came through, then a line saying the setup works. No
+/// order data and no drawer kick.
+pub fn render_test_slip<T: TicketBuilder>(
+    station_label: &str,
+    branch_name: &str,
+    time_text: &str,
+    channel_text: &str,
+) -> Vec<u8> {
+    let mut ticket = T::new();
+    ticket
+        .align(1)
+        .double(true)
+        .bold(true)
+        .line("テスト印刷")
+        .bold(false)
+        .double(false)
+        .align(0);
+    ticket.rule();
+    ticket.line(&format!("ステーション: {station_label}"));
+    ticket.line(&format!("店舗: {branch_name}"));
+    ticket.line(&format!("日時: {time_text}"));
+    ticket.line(&format!("接続: {channel_text}"));
+    ticket.rule();
+    ticket.line("この用紙が出れば設定は正常です");
+    ticket.blank();
+    ticket.cut()
+}
+
 /// One line of a refund slip: name, quantity, net amount.
 pub struct RefundSlipLine {
     /// Item name snapshot.
