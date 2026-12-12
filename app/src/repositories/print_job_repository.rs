@@ -387,7 +387,7 @@ pub async fn claim_next_due(
          )
          UPDATE print_jobs AS j
             SET status = 'claimed', cloudprnt_token = $2,
-                cloudprnt_claimed_at = now()
+                cloudprnt_claimed_at = now(), cloudprnt_served_at = NULL
            FROM next
           WHERE j.id = next.id
             AND j.status = 'pending'
@@ -417,6 +417,66 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
     matches!(error, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505"))
 }
 
+/// Stamps a claimed job as served under its token, once:
+/// true only for the first fetch of the claim, so a claimed
+/// job's bytes can never be handed out twice.
+pub async fn mark_served(pool: &PgPool, id: i64, token: &str) -> Result<bool, AppError> {
+    let rows = sqlx::query(
+        "UPDATE print_jobs SET cloudprnt_served_at = now()
+          WHERE id = $1 AND status = 'claimed' AND cloudprnt_token = $2
+            AND cloudprnt_served_at IS NULL",
+    )
+    .bind(id)
+    .bind(token)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(rows == 1)
+}
+
+/// The job a confirmation names: the station's job under
+/// this token, claimed or already released (a release
+/// keeps the last served token so a late success can still
+/// settle the job).
+pub async fn find_confirmable(
+    pool: &PgPool,
+    branch_id: i64,
+    target: &str,
+    token: &str,
+) -> Result<Option<PrintJob>, AppError> {
+    let job = sqlx::query_as::<_, PrintJob>(&format!(
+        "SELECT {COLUMNS} FROM print_jobs
+          WHERE branch_id = $3 AND target = $1 AND cloudprnt_token = $2
+            AND status IN ('claimed', 'pending', 'failed')"
+    ))
+    .bind(target)
+    .bind(token)
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(job)
+}
+
+/// The token of the station's claimed job whose bytes were
+/// served, for a confirmation that arrives without one.
+pub async fn find_served_claim_token(
+    pool: &PgPool,
+    branch_id: i64,
+    target: &str,
+) -> Result<Option<String>, AppError> {
+    let token: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT cloudprnt_token FROM print_jobs
+          WHERE branch_id = $2 AND target = $1 AND status = 'claimed'
+            AND cloudprnt_served_at IS NOT NULL
+          ORDER BY id LIMIT 1",
+    )
+    .bind(target)
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(token.flatten())
+}
+
 /// The claimed job for a station and token: the fetch and
 /// confirmation steps address a job by both.
 pub async fn find_claimed(
@@ -443,11 +503,18 @@ pub async fn find_claimed(
 /// for a claim that has already been released changes
 /// nothing and reports false.
 pub async fn confirm_claim(pool: &PgPool, id: i64, token: &str) -> Result<bool, AppError> {
+    // A served job's success confirmation settles it even
+    // when the claim has since been released (pending, or
+    // failed at the ceiling): the paper came out, so the
+    // job must not be offered again. A re-claim writes a
+    // fresh token, so an old confirmation can never settle
+    // a newer serve.
     let rows = sqlx::query(
         "UPDATE print_jobs
             SET status = 'printed', printed_at = now(), last_error = NULL,
                 cloudprnt_token = NULL, cloudprnt_claimed_at = NULL
-          WHERE id = $1 AND status = 'claimed' AND cloudprnt_token = $2",
+          WHERE id = $1 AND status IN ('claimed', 'pending', 'failed')
+            AND cloudprnt_token = $2",
     )
     .bind(id)
     .bind(token)
@@ -481,7 +548,7 @@ pub async fn release_claim(
                 status = CASE WHEN attempts + 1 >= $4 OR kind = 'test' \
                               THEN 'failed' ELSE 'pending' END,
                 next_attempt_at = now() + make_interval(secs => $5),
-                cloudprnt_token = NULL, cloudprnt_claimed_at = NULL
+                cloudprnt_claimed_at = NULL
           WHERE id = $1 AND status = 'claimed' AND cloudprnt_token = $2
           RETURNING status, attempts",
     )

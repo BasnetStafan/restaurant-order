@@ -2,8 +2,9 @@
 # Printer setup page (workbook: docs/WORKBOOK_PRINTER_SETTINGS.md,
 # checks PS-01..PS-10). The suite owns the app lifecycle: it
 # restarts the app against a CloudPRNT test config, then the
-# default config, and restores the default configuration (and
-# an all-NULL settings row) on exit.
+# default config, and restores the default configuration and
+# the settings row exactly as it found it on exit (the row may
+# hold the shop's live printer setup and credential).
 BASE=http://127.0.0.1:3200
 . "$(dirname "$0")/lib.sh"
 
@@ -30,9 +31,33 @@ ADMIN_PERMS_SAVED='{}'
 # The role too (DV-4): the PS-03 grant saves the account as
 # Custom. '-' means "not read yet": the role is left alone.
 ADMIN_ROLE_SAVED='-'
+# The branch-1 settings row at suite entry, as JSON (print
+# cluster E): the suite rewrites the row, and the row is where
+# the shop's live printer setup and CloudPRNT credential live,
+# so exit puts back exactly what entry found instead of an
+# all-NULL row (updated_at alone is re-stamped, by the table's
+# trigger). Empty means "not read yet": nothing restored.
+SETTINGS_SAVED=''
+SETTINGS_COLS=$(db1 "SELECT string_agg(column_name, ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'printer_settings' AND column_name <> 'id'")
+restore_settings_row() {
+  [ -n "$SETTINGS_SAVED" ] || return 0
+  db "UPDATE printer_settings SET ($SETTINGS_COLS) = (SELECT $SETTINGS_COLS FROM json_populate_record(NULL::printer_settings, \$ps\$${SETTINGS_SAVED}\$ps\$::json)) WHERE id = 1" >/dev/null 2>&1
+}
+# Stops whatever listens on one port, by port only (the
+# scratch instance's 3201; never a sibling app's port).
+stop_port() {
+  local pid i
+  pid=$(ss -ltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  for i in $(seq 1 20); do
+    curl -s -o /dev/null "http://127.0.0.1:$1/healthz" 2>/dev/null || return 0
+    sleep 1
+  done
+}
 cleanup() {
   db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = CASE WHEN '$ADMIN_ROLE_SAVED' = '-' THEN role ELSE NULLIF('$ADMIN_ROLE_SAVED', '') END WHERE email = '$ADMIN_EMAIL'" >/dev/null 2>&1
-  db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null 2>&1
+  restore_settings_row
+  stop_port 3201
   restart_app >/dev/null 2>&1
 }
 trap cleanup EXIT
@@ -71,11 +96,11 @@ save_printers() {
 }
 row_text() { db1 "SELECT COALESCE(kitchen_channel,'')||'|'||COALESCE(kitchen_host,'')||'|'||COALESCE(kitchen_port::text,'')||'|'||COALESCE(kitchen_mac,'')||'|'||COALESCE(kitchen_format,'')||'|'||COALESCE(counter_channel,'')||'|'||COALESCE(counter_host,'')||'|'||COALESCE(counter_port::text,'')||'|'||COALESCE(counter_mac,'')||'|'||COALESCE(counter_format,'')||'|'||COALESCE(cloudprnt_username,'')||'|'||COALESCE(cloudprnt_credential,'') FROM printer_settings WHERE id = 1"; }
 # One CloudPRNT poll; prints "status jobReady".
-cp_poll() { # mac user pass
-  python3 - "$1" "$2" "$3" <<'PYEOF'
+cp_poll() { # mac user pass [port]
+  python3 - "$1" "$2" "$3" "${4:-3200}" <<'PYEOF'
 import sys, json, urllib.request, base64
-mac, user, pw = sys.argv[1], sys.argv[2], sys.argv[3]
-req = urllib.request.Request("http://127.0.0.1:3200/cloudprnt",
+mac, user, pw, port = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+req = urllib.request.Request(f"http://127.0.0.1:{port}/cloudprnt",
     data=json.dumps({"printerMAC": mac, "statusCode": "200%20OK"}).encode(),
     method="POST", headers={"Content-Type": "application/json"})
 if user:
@@ -94,7 +119,8 @@ admin_login $JA
 # PS-02's premise is the unset (all-NULL) settings row; other
 # suites leave page-saved values behind (the locking suite's
 # printers case saves the form), so reset the row to the
-# same state this suite's own cleanup restores.
+# all-NULL state for the run; exit restores the entry row.
+SETTINGS_SAVED=$(db1 "SELECT row_to_json(p)::text FROM printer_settings p WHERE id = 1")
 db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
@@ -216,8 +242,30 @@ if [ "$BEFORE" = "$AFTER" ] && [ "$E1" -ge 1 ]; then
 else ng "PS-06 invalid saves (errors=$E1 row changed: $([ "$BEFORE" = "$AFTER" ] && echo no || echo YES))"; fi
 
 echo "== PS-07: page-owned credentials, masked and live"
+# The no-credential half runs HERMETICALLY (print cluster E):
+# a scratch instance on :3201, started from the test config
+# with no CloudPRNT variables in its environment and the
+# settings row's credentials cleared, so the 404 never depends
+# on the live app's .env. The live app on :3200 is stopped
+# while the scratch instance runs (one print worker at a time
+# on the shared database) and restarted after it.
+SCFG=/tmp/t1_ps_scratch_config.toml
+sed -e 's/^port = 3200/port = 3201/' -e 's#^log_dir = .*#log_dir = "/tmp/t1_ps_scratch_logs"#' "$CFG" > "$SCFG"
+db "UPDATE printer_settings SET cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null
+stop_port 3200
+( cd "$ROOT" && set -a && . ./.env && set +a \
+  && env -u CLOUDPRNT_USERNAME -u CLOUDPRNT_PASSWORD CONFIG_PATH="$SCFG" \
+     nohup ./target/debug/server > /tmp/t1_ps_scratch.log 2>&1 & )
+SCRATCH_UP=no
+for i in $(seq 1 60); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3201/healthz)" = "200" ] && { SCRATCH_UP=yes; break; }
+  sleep 1
+done
+SCRATCH_PID=$(ss -ltnp 'sport = :3201' 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+SCRATCH_ENV=$(tr '\0' '\n' < "/proc/${SCRATCH_PID:-0}/environ" 2>/dev/null | grep -c '^CLOUDPRNT_')
+POLL_NONE=$(cp_poll "$MAC_B" "" "" 3201)
+stop_port 3201
 restart_app "CONFIG_PATH=$CFG" || { echo "app did not restart"; exit 1; }
-POLL_NONE=$(cp_poll "$MAC_B" "" "")
 save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=$MAC_B" "UNAME=$CPUSER" "CPW=$CPPW"
 curl -s -b $JA $BASE/admin/printers -o /tmp/t1_ps_mask.html
 POLL_WRONG=$(cp_poll "$MAC_B" "$CPUSER" "wrong-credential")
@@ -225,12 +273,13 @@ POLL_RIGHT=$(cp_poll "$MAC_B" "$CPUSER" "$CPPW")
 STORED_CRED=$(db1 "SELECT cloudprnt_credential FROM printer_settings WHERE id = 1")
 save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=$MAC_B" "UNAME=$CPUSER" "CPW="
 STORED_CRED2=$(db1 "SELECT cloudprnt_credential FROM printer_settings WHERE id = 1")
-if [ "${POLL_NONE%% *}" = "404" ] && [ "${POLL_WRONG%% *}" = "401" ] && [ "${POLL_RIGHT%% *}" = "200" ] \
+if [ "$SCRATCH_UP" = "yes" ] && [ -n "$SCRATCH_PID" ] && [ "$SCRATCH_ENV" = "0" ] \
+   && [ "${POLL_NONE%% *}" = "404" ] && [ "${POLL_WRONG%% *}" = "401" ] && [ "${POLL_RIGHT%% *}" = "200" ] \
    && ! grep -q "$CPPW" /tmp/t1_ps_mask.html && grep -q "Set on this page" /tmp/t1_ps_mask.html \
    && [ "$STORED_CRED" != "$CPPW" ] && echo "$STORED_CRED" | grep -q '^\$argon2id\$' \
    && [ "$STORED_CRED2" = "$STORED_CRED" ]; then
-  ok "PS-07 credential masked in HTML, stored as an Argon2id hash, authenticates live from the page, blank re-save keeps it"
-else ng "PS-07 credentials (none=$POLL_NONE wrong=$POLL_WRONG right=$POLL_RIGHT stored=$STORED_CRED kept=$STORED_CRED2)"; fi
+  ok "PS-07 no credential anywhere: 404 on a scratch instance (:3201, no CLOUDPRNT_* env); credential masked in HTML, stored as an Argon2id hash, authenticates live from the page, blank re-save keeps it"
+else ng "PS-07 credentials (scratch=$SCRATCH_UP pid=$SCRATCH_PID scratch-env=$SCRATCH_ENV none=$POLL_NONE wrong=$POLL_WRONG right=$POLL_RIGHT stored=$STORED_CRED kept=$STORED_CRED2)"; fi
 
 echo "== PS-05: page-saved TCP port moves the next job"
 restart_app || { echo "app did not restart"; exit 1; }

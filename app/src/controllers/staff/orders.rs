@@ -1466,6 +1466,9 @@ pub async fn reprint(
             back(&pool, &session, &staff, hx, None, &ret).await
         }
         Err(crate::error::AppError::NotFound) => super::not_found(),
+        Err(crate::error::AppError::Conflict(message)) => {
+            back(&pool, &session, &staff, hx, Some(message), &ret).await
+        }
         Err(e) => super::server_error("reprint queue failed", &e),
     }
 }

@@ -59,13 +59,17 @@ pub enum PollAction {
     /// change nothing: an outstanding claim is left to
     /// the claim timeout, the designed escape.
     Busy,
-    /// The printer is still on the claimed job (it
-    /// reported the claim's token): offer that job again.
-    Reoffer,
-    /// The printer has moved on without confirming (its
-    /// token is gone or different): release the claim as
-    /// a failed attempt, then answer as no-job.
-    ReleaseClaim,
+    /// A job is claimed and not yet confirmed: offer
+    /// nothing, release nothing. Inside its claim window a
+    /// claim is settled only by the printer's confirmation
+    /// (a 2xx settles it printed, any other code releases
+    /// it) or by the claim timeout. A poll never re-offers
+    /// it and never releases it: a poll that lands between
+    /// the fetch and the confirmation, or a firmware that
+    /// does not echo the token, used to release a job the
+    /// printer was already printing, and the job then
+    /// printed again after the backoff (2026-12-12).
+    HoldClaim,
     /// Claim the oldest due job and offer it.
     OfferNew,
     /// Nothing to offer.
@@ -106,11 +110,8 @@ pub fn decide_poll(
     if printer_busy {
         return PollAction::Busy;
     }
-    if let Some(claim) = claim_token {
-        if poll.job_token.as_deref() == Some(claim) {
-            return PollAction::Reoffer;
-        }
-        return PollAction::ReleaseClaim;
+    if claim_token.is_some() {
+        return PollAction::HoldClaim;
     }
     if has_due_job {
         PollAction::OfferNew
@@ -238,23 +239,14 @@ pub async fn handle_poll(
             job_ready: false,
             job_token: None,
         }),
-        PollAction::Reoffer => {
-            let (_, token, _) = claim.expect("reoffer implies a claim");
-            Ok(PollOutcome::Answer {
-                job_ready: true,
-                job_token: Some(token),
-            })
-        }
-        PollAction::ReleaseClaim => {
-            let (job_id, token, attempts) = claim.expect("release implies a claim");
-            release_job(
-                pool,
-                job_id,
-                &token,
-                attempts,
-                "printer stopped reporting the claim unconfirmed",
-            )
-            .await?;
+        PollAction::HoldClaim => {
+            if let Some((job_id, _, _)) = &claim {
+                tracing::debug!(
+                    "cloudprnt poll on station {station} while job {job_id} awaits its \
+                     confirmation (token reported: {})",
+                    poll.job_token.is_some()
+                );
+            }
             Ok(PollOutcome::Answer {
                 job_ready: false,
                 job_token: None,
@@ -340,7 +332,26 @@ pub async fn handle_fetch(
         return Ok(FetchOutcome::NotFound);
     }
     match print_service::render_job_bytes(pool, printers, &job).await {
-        Ok(bytes) => Ok(FetchOutcome::Bytes(bytes)),
+        Ok(bytes) => {
+            // One serve per claim: a second fetch under the
+            // same token is refused, so the claimed job can
+            // never reach the paper twice. A printer whose
+            // first fetch was lost reports a failure code
+            // or goes quiet; either way the claim is
+            // released (the timeout covers the quiet case)
+            // and the job is offered again under a fresh
+            // token after the backoff.
+            if print_job_repository::mark_served(pool, job.id, token).await? {
+                tracing::info!("cloudprnt job {} served to station {station}", job.id);
+                Ok(FetchOutcome::Bytes(bytes))
+            } else {
+                tracing::warn!(
+                    "cloudprnt job {} fetched again under the same claim; refused",
+                    job.id
+                );
+                Ok(FetchOutcome::NotFound)
+            }
+        }
         Err(message) => {
             // A job that cannot render will never print;
             // record it as a failed attempt instead of
@@ -353,36 +364,68 @@ pub async fn handle_fetch(
 
 /// Settles one confirmation (the protocol's DELETE).
 /// `code` is the printer's status code text; the 2xx
-/// family reports success. An unknown token is acked
-/// silently: the printer retries confirmations, and a
-/// retry for an already-settled job must read as
-/// success, not as an error.
+/// family reports success. The job is found by its token
+/// whether it is still claimed or was released meanwhile
+/// (a release keeps the last served token), so a success
+/// that arrives late still settles it printed and the job
+/// is never offered again. A confirmation without a token
+/// (firmware that does not echo it) settles the station's
+/// served claim. An unknown token is acked silently: the
+/// printer retries confirmations, and a retry for an
+/// already-settled job must read as success.
 pub async fn handle_confirm(
     pool: &PgPool,
     branch_id: i64,
     station: &str,
-    token: &str,
+    token: Option<&str>,
     code: &str,
 ) -> Result<(), AppError> {
-    let Some(job) = print_job_repository::find_claimed(pool, branch_id, station, token).await?
-    else {
+    let job_token = match token {
+        Some(token) => Some(token.to_string()),
+        None => print_job_repository::find_served_claim_token(pool, branch_id, station).await?,
+    };
+    let job = match &job_token {
+        Some(job_token) => {
+            print_job_repository::find_confirmable(pool, branch_id, station, job_token).await?
+        }
+        None => None,
+    };
+    tracing::info!(
+        "cloudprnt confirmation on station {station}: code {}, token {}, job {}",
+        code_number(code).map_or_else(|| "unreadable".to_string(), |n| n.to_string()),
+        if token.is_some() { "present" } else { "absent" },
+        job.as_ref().map_or_else(
+            || "none".to_string(),
+            |j| format!("{} ({})", j.id, j.status)
+        ),
+    );
+    let (Some(job), Some(job_token)) = (job, job_token) else {
         tracing::warn!("cloudprnt confirmation for an unknown claim on station {station}");
         return Ok(());
     };
     if code_reports_success(code) {
-        if print_job_repository::confirm_claim(pool, job.id, token).await? {
-            tracing::info!("cloudprnt job {} printed on {station}", job.id);
+        if print_job_repository::confirm_claim(pool, job.id, &job_token).await? {
+            if job.status == "claimed" {
+                tracing::info!("cloudprnt job {} printed on {station}", job.id);
+            } else {
+                tracing::warn!(
+                    "cloudprnt job {} confirmed printed after its claim was released ({}); \
+                     settled, not offered again",
+                    job.id,
+                    job.status
+                );
+            }
         } else {
-            // The claim moved on between the fetch of the
-            // job and this confirmation (CR-05): nothing
-            // was settled, and the log must not claim a
-            // print that the row does not show.
+            // The row moved on between the lookup and the
+            // settle (a re-claim wrote a fresh token): the
+            // log must not claim a print the row does not
+            // show.
             tracing::info!(
                 "cloudprnt job {} confirmed after its claim moved on; nothing settled",
                 job.id
             );
         }
-    } else {
+    } else if job.status == "claimed" {
         // The printer's raw code text is never written
         // into the job's error (CR-18): the parsed number
         // carries the information, and an unreadable code
@@ -391,7 +434,12 @@ pub async fn handle_confirm(
             Some(number) => format!("printer reported {number}"),
             None => "printer reported an unreadable status code".to_string(),
         };
-        release_job(pool, job.id, token, job.attempts, &error).await?;
+        release_job(pool, job.id, &job_token, job.attempts, &error).await?;
+    } else {
+        tracing::info!(
+            "cloudprnt failure code for job {}, already released; nothing to do",
+            job.id
+        );
     }
     Ok(())
 }
@@ -695,22 +743,28 @@ mod tests {
     }
 
     #[test]
-    fn outstanding_claim_drives_reoffer_busy_and_release() {
-        // The printer still reports the claim's token:
-        // the same job is offered again (idempotent GET
-        // recovery after a failure).
-        assert_eq!(
-            decide_poll(
-                true,
-                PrinterChannel::CloudPrnt,
-                PrinterFormat::StarPrnt,
-                Some("tok"),
-                &poll(Some("tok"), false),
-                false,
-            ),
-            PollAction::Reoffer
-        );
-        // Mid-print, nothing new is offered.
+    fn outstanding_claim_is_held_never_reoffered_or_released() {
+        // Whatever the poll reports about the token — the
+        // claim's own, none, or another — a claimed job is
+        // neither offered again nor released by a poll:
+        // only its confirmation or the claim timeout settle
+        // it (2026-12-12: a released claim the printer was
+        // already printing printed again).
+        for reported in [Some("tok"), None, Some("other")] {
+            assert_eq!(
+                decide_poll(
+                    true,
+                    PrinterChannel::CloudPrnt,
+                    PrinterFormat::StarPrnt,
+                    Some("tok"),
+                    &poll(reported, false),
+                    true,
+                ),
+                PollAction::HoldClaim,
+                "token reported: {reported:?}"
+            );
+        }
+        // Mid-print, still nothing new is offered.
         assert_eq!(
             decide_poll(
                 true,
@@ -721,30 +775,6 @@ mod tests {
                 false,
             ),
             PollAction::Busy
-        );
-        // The token vanished without a confirmation: the
-        // claim is released, never presumed printed.
-        assert_eq!(
-            decide_poll(
-                true,
-                PrinterChannel::CloudPrnt,
-                PrinterFormat::StarPrnt,
-                Some("tok"),
-                &poll(None, false),
-                false,
-            ),
-            PollAction::ReleaseClaim
-        );
-        assert_eq!(
-            decide_poll(
-                true,
-                PrinterChannel::CloudPrnt,
-                PrinterFormat::StarPrnt,
-                Some("tok"),
-                &poll(Some("other"), false),
-                false,
-            ),
-            PollAction::ReleaseClaim
         );
     }
 
@@ -804,7 +834,7 @@ mod tests {
             PollAction::Busy
         );
         // Mid-print with a claim the poll does not carry:
-        // Busy, not ReleaseClaim — the claim is left to
+        // Busy, not a release — the claim is left to
         // the claim timeout instead of being burned.
         assert_eq!(
             decide_poll(

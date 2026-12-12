@@ -858,7 +858,7 @@ pub async fn record_counter_payment(
         // M8: a zero-yen bill closes explicitly, with no
         // payment row (the receipt is the record).
         table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
-        print_job_repository::insert_in_tx(
+        crate::services::print_service::queue_in_tx(
             &mut tx,
             locked.branch_id,
             None,
@@ -921,7 +921,7 @@ pub async fn record_counter_payment(
         // transaction. The receipt opens the drawer when
         // this closing part is cash.
         table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
-        print_job_repository::insert_in_tx(
+        crate::services::print_service::queue_in_tx(
             &mut tx,
             locked.branch_id,
             None,
@@ -934,7 +934,7 @@ pub async fn record_counter_payment(
         // DQ-4-1: the drawer opens for every cash part; an
         // earlier part has no receipt yet, so it gets its
         // own drawer job. A card part opens nothing.
-        print_job_repository::insert_in_tx(
+        crate::services::print_service::queue_in_tx(
             &mut tx,
             locked.branch_id,
             None,
@@ -1084,6 +1084,7 @@ pub async fn render_receipt_job(
             receipt_bill_discount
                 .as_ref()
                 .map(|(label, yen)| (label.as_str(), *yen)),
+            crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
         )),
         crate::config::PrinterFormat::EscPos => {
             Ok(crate::escpos::render_receipt_ext::<crate::escpos::Ticket>(
@@ -1101,6 +1102,7 @@ pub async fn render_receipt_job(
                 receipt_bill_discount
                     .as_ref()
                     .map(|(label, yen)| (label.as_str(), *yen)),
+                crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
             ))
         }
     }
@@ -1256,6 +1258,7 @@ async fn render_order_receipt_job(
                 false,
                 subtotal,
                 discount,
+                crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
             )
         }
         crate::config::PrinterFormat::EscPos => {
@@ -1272,6 +1275,7 @@ async fn render_order_receipt_job(
                 false,
                 subtotal,
                 discount,
+                crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
             )
         }
     })

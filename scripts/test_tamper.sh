@@ -58,6 +58,11 @@ spost $JA "/admin/branches" "/admin/branches/new" \
   --data-urlencode "display_order=9" >/dev/null
 B2=$(db1 "SELECT id FROM branches WHERE name = 'TM Annex $RUN' ORDER BY id DESC LIMIT 1")
 [ -n "$B2" ] && ok "setup annex branch ($B2)" || ng "setup annex branch"
+# The annex needs a kitchen printer set up (print cluster D:
+# a station without one queues no jobs), so its order queues
+# the job TM-U16c probes with; the dev capture address, as the
+# config file gives the main branch.
+[ -n "$B2" ] && db "INSERT INTO printer_settings (id, branch_id, kitchen_channel, kitchen_host, kitchen_port) SELECT COALESCE(MAX(id), 0) + 1, $B2, 'tcp', '127.0.0.1', 9100 FROM printer_settings ON CONFLICT (branch_id) DO NOTHING" >/dev/null
 
 CAT=$(create_category $JA "TM Cat $RUN" "TM Cat $RUN")
 IA=$(create_item $JA "$CAT" "TM ItemA $RUN" "TM ItemA $RUN" 800 10 kitchen)

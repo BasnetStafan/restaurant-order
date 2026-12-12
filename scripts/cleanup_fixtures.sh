@@ -51,4 +51,6 @@ SELECT 'tables anywhere: ' || count(*) FROM dining_tables
 UNION ALL
 SELECT 'notices kept: ' || count(*) FROM notices
 UNION ALL
-SELECT 'content pages kept: ' || count(*) FROM content_pages"
+SELECT 'content pages kept: ' || count(*) FROM content_pages
+UNION ALL
+SELECT 'held drafts (all hold items): ' || count(*) FROM register_drafts"

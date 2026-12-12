@@ -363,11 +363,18 @@ pub async fn job_confirm(
     let Some(station) = cloudprnt_station(printers, &headers, query.mac.as_deref()) else {
         return StatusCode::FORBIDDEN.into_response();
     };
-    let (Some(token), Some(code)) = (request_token(&headers, query.token), query.code.as_deref())
-    else {
+    let Some(code) = query.code.as_deref() else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    match cloudprnt_service::handle_confirm(&pool, resolved.branch_id, station, &token, code).await
+    let token = request_token(&headers, query.token);
+    match cloudprnt_service::handle_confirm(
+        &pool,
+        resolved.branch_id,
+        station,
+        token.as_deref(),
+        code,
+    )
+    .await
     {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => {

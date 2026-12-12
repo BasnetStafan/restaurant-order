@@ -18,6 +18,41 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::repositories::print_job_repository;
 
+/// Whether a branch's station has a printer set up, read on
+/// the caller's connection (print cluster D).
+pub async fn station_configured_in(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+    target: &str,
+) -> bool {
+    crate::services::printer_settings::load_effective_in(conn, branch_id)
+        .await
+        .station(target)
+        .is_configured()
+}
+
+/// Queues one print job inside the caller's transaction,
+/// only when the station has a printer set up (print
+/// cluster D): an unconfigured station collects no jobs, so
+/// nothing sits pending that no printer will ever take.
+/// None when the station is not set up.
+pub async fn queue_in_tx(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+    order_id: Option<i64>,
+    table_session_id: Option<i64>,
+    target: &str,
+    kind: &str,
+) -> Result<Option<i64>, AppError> {
+    if !station_configured_in(conn, branch_id, target).await {
+        tracing::info!("no {kind} job queued: the {target} station has no printer set up");
+        return Ok(None);
+    }
+    print_job_repository::insert_in_tx(conn, branch_id, order_id, table_session_id, target, kind)
+        .await
+        .map(Some)
+}
+
 /// The kind a reprint of a job is queued as. The copy keeps
 /// the paper type: a receipt re-queued as "reprint" would
 /// dispatch to the kitchen-ticket renderer, which requires an
@@ -39,7 +74,7 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
         .ok_or(AppError::NotFound)?;
     let kind = reprint_kind(&original.kind);
     let mut conn = pool.acquire().await?;
-    print_job_repository::insert_in_tx(
+    queue_in_tx(
         &mut conn,
         original.branch_id,
         original.order_id,
@@ -47,7 +82,14 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
         &original.target,
         kind,
     )
-    .await
+    .await?
+    .ok_or_else(|| {
+        AppError::Conflict(
+            crate::staff_text::current()
+                .msg_station_printer_not_set_up
+                .to_string(),
+        )
+    })
 }
 
 /// The distinct kitchen targets an order's jobs went
@@ -76,15 +118,7 @@ pub async fn queue_cancellation_tickets_in_tx(
     targets: &[String],
 ) -> Result<(), AppError> {
     for target in targets {
-        print_job_repository::insert_in_tx(
-            conn,
-            branch_id,
-            Some(order_id),
-            None,
-            target,
-            "kitchen",
-        )
-        .await?;
+        queue_in_tx(conn, branch_id, Some(order_id), None, target, "kitchen").await?;
     }
     Ok(())
 }

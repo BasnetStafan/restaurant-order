@@ -93,6 +93,31 @@ pub struct LineOption {
     pub value_name: String,
     /// Price delta snapshot, whole yen.
     pub price_delta_yen: i64,
+    /// English group name snapshot (None on lines written
+    /// before it was kept, or when none was registered).
+    pub option_name_en: Option<String>,
+    /// English value name snapshot.
+    pub value_name_en: Option<String>,
+}
+
+impl LineOption {
+    /// "Group: Value" in English for the order slip and the
+    /// kitchen screen, each half falling back to the
+    /// registered (Japanese) name when no English one is set.
+    pub fn english_text(&self) -> String {
+        let pick = |en: &Option<String>, ja: &str| -> String {
+            en.as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(ja)
+                .to_string()
+        };
+        format!(
+            "{}: {}",
+            pick(&self.option_name_en, &self.option_name),
+            pick(&self.value_name_en, &self.value_name)
+        )
+    }
 }
 
 /// One cart line with its item's current display data.

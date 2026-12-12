@@ -472,9 +472,27 @@ async fn cash_movement(
     Ok(id)
 }
 
+/// Refuses a counter print request when the branch has no
+/// counter printer set up (print cluster D): the request
+/// says so instead of queueing a job no printer will take.
+async fn counter_printer_ready(pool: &PgPool, branch_id: i64) -> Result<(), AppError> {
+    let mut conn = pool.acquire().await?;
+    if crate::services::print_service::station_configured_in(&mut conn, branch_id, "counter").await
+    {
+        Ok(())
+    } else {
+        Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_counter_printer_not_set_up
+                .to_string(),
+        ))
+    }
+}
+
 /// Queues a bare drawer kick at the counter (a 'drawer'
 /// print job: no order, session, refund or closing refs).
 pub async fn open_drawer(pool: &PgPool, branch_id: i64, staff_id: i64) -> Result<i64, AppError> {
+    counter_printer_ready(pool, branch_id).await?;
     let id = register_repository::queue_print_job(pool, branch_id, "drawer", None).await?;
     audit(
         pool,
@@ -744,6 +762,7 @@ pub async fn queue_report(
         Some(closing) if closing.branch_id == branch_id => {}
         _ => return Err(AppError::NotFound),
     }
+    counter_printer_ready(pool, branch_id).await?;
     let id =
         register_repository::queue_print_job(pool, branch_id, "report", Some(closing_id)).await?;
     audit(

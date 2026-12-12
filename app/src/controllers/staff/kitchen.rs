@@ -145,11 +145,7 @@ async fn build_board(
                             .unwrap_or(&line.item.name)
                             .to_string(),
                         quantity: line.item.quantity,
-                        options: line
-                            .options
-                            .iter()
-                            .map(|o| format!("{}: {}", o.option_name, o.value_name))
-                            .collect(),
+                        options: line.options.iter().map(|o| o.english_text()).collect(),
                         note: line.item.note.clone(),
                     })
                     .collect()

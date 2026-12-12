@@ -26,6 +26,22 @@ pub async fn get_settings(pool: &PgPool, branch_id: i64) -> Result<PrinterSettin
     Ok(row.unwrap_or_default())
 }
 
+/// The branch's settings row read on the caller's
+/// connection (inside a transaction), None when the branch
+/// has no row.
+pub async fn get_settings_in(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<Option<PrinterSettings>, AppError> {
+    let row = sqlx::query_as::<_, PrinterSettings>(&format!(
+        "SELECT {COLUMNS} FROM printer_settings WHERE branch_id = $1"
+    ))
+    .bind(branch_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row)
+}
+
 /// Whether the branch has a settings row at all
 /// (W1): the config file's printer values belong to
 /// the default branch, so a non-default branch with

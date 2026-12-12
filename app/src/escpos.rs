@@ -246,7 +246,7 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
             .line(&format!("{} x{}", name, line.item.quantity))
             .bold(false);
         for option in &line.options {
-            ticket.line(&format!("  {}: {}", option.option_name, option.value_name));
+            ticket.line(&format!("  {}", option.english_text()));
         }
         if let Some(note) = &line.item.note
             && !note.is_empty()
@@ -259,15 +259,15 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
 }
 
 /// One receipt line: label left, amount right-aligned in the
-/// 42-column width (counting each full-width glyph as 2).
-fn receipt_row(label: &str, amount_yen: i64) -> String {
+/// station's text width (counting each full-width glyph as 2).
+fn receipt_row(label: &str, amount_yen: i64, columns: usize) -> String {
     let amount = display_price(amount_yen);
     let width = |text: &str| {
         text.chars()
             .map(|c| if c.is_ascii() { 1 } else { 2 })
             .sum::<usize>()
     };
-    let pad = 42usize
+    let pad = columns
         .saturating_sub(width(label))
         .saturating_sub(width(&amount));
     format!("{}{}{}", label, " ".repeat(pad.max(1)), amount)
@@ -329,6 +329,7 @@ pub fn render_receipt<T: TicketBuilder>(
         kick_drawer,
         None,
         None,
+        42,
     )
 }
 
@@ -353,7 +354,9 @@ pub fn render_receipt_ext<T: TicketBuilder>(
     kick_drawer: bool,
     subtotal_gross: Option<i64>,
     bill_discount: Option<(&str, i64)>,
+    columns: usize,
 ) -> Vec<u8> {
+    let rule = "-".repeat(columns);
     let mut ticket = T::new();
     ticket.align(1).line(&shop.name);
     for part in shop.address.lines() {
@@ -369,10 +372,10 @@ pub fn render_receipt_ext<T: TicketBuilder>(
         ticket.line(&format!("登録番号 {}", shop.invoice_number));
     }
     ticket.line("領収書").align(0);
-    ticket.rule();
+    ticket.line(&rule);
     ticket.line(place_label);
     ticket.line(time_text);
-    ticket.rule();
+    ticket.line(&rule);
     for line in lines {
         let marker = if line.tax_rate == REDUCED_TAX_RATE {
             " ※"
@@ -383,44 +386,44 @@ pub fn render_receipt_ext<T: TicketBuilder>(
         for option in &line.options {
             ticket.line(&format!("  {}: {}", option.0, option.1));
         }
-        ticket.line(&receipt_row("", line.line_total_yen));
+        ticket.line(&receipt_row("", line.line_total_yen, columns));
         if let Some(discount_text) = &line.discount_text {
             ticket.line(discount_text);
         }
     }
-    ticket.rule();
+    ticket.line(&rule);
     if let Some(gross) = subtotal_gross {
-        ticket.line(&receipt_row("小計", gross));
+        ticket.line(&receipt_row("小計", gross, columns));
         if let Some((label, yen)) = bill_discount {
             let name = if label.is_empty() {
                 "お会計値引き".to_string()
             } else {
                 format!("お会計値引き {label}")
             };
-            ticket.line(&receipt_row(&name, -yen));
+            ticket.line(&receipt_row(&name, -yen, columns));
         }
     }
     if lines.iter().any(|line| line.tax_rate == REDUCED_TAX_RATE) {
         ticket.line("※は軽減税率対象です");
     }
     for (rate, subtotal, tax) in tax_rows {
-        ticket.line(&receipt_row(&format!("{rate}%対象"), *subtotal));
+        ticket.line(&receipt_row(&format!("{rate}%対象"), *subtotal, columns));
         ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
     }
     ticket
         .bold(true)
-        .line(&receipt_row("合計", total_yen))
+        .line(&receipt_row("合計", total_yen, columns))
         .bold(false);
     for (label, amount) in payment_rows {
-        ticket.line(&receipt_row(label, *amount));
+        ticket.line(&receipt_row(label, *amount, columns));
     }
     if tendered_yen > 0 {
-        ticket.line(&receipt_row("お預かり", tendered_yen));
+        ticket.line(&receipt_row("お預かり", tendered_yen, columns));
     }
     if change_yen > 0 {
-        ticket.line(&receipt_row("お釣り", change_yen));
+        ticket.line(&receipt_row("お釣り", change_yen, columns));
     }
-    ticket.rule();
+    ticket.line(&rule);
     ticket.align(1).line("ありがとうございました").align(0);
     if kick_drawer {
         ticket.drawer_kick();
@@ -513,29 +516,31 @@ pub fn render_refund_slip<T: TicketBuilder>(
     staff_name: &str,
     method_label: &str,
     kick_drawer: bool,
+    columns: usize,
 ) -> Vec<u8> {
+    let rule = "-".repeat(columns);
     let mut ticket = T::new();
     ticket.align(1).line(shop_name).line("返金伝票").align(0);
-    ticket.rule();
+    ticket.line(&rule);
     ticket.line(&format!("返金 #{}  {}", refund_id, time_text));
     ticket.line(&format!("お支払い方法: {method_label}"));
-    ticket.rule();
+    ticket.line(&rule);
     for line in lines {
         ticket.line(&format!("{} ×{}", line.name, line.quantity));
-        ticket.line(&receipt_row("", line.amount_yen));
+        ticket.line(&receipt_row("", line.amount_yen, columns));
     }
-    ticket.rule();
+    ticket.line(&rule);
     for (rate, base, tax) in tax_rows {
-        ticket.line(&receipt_row(&format!("{rate}%対象"), *base));
+        ticket.line(&receipt_row(&format!("{rate}%対象"), *base, columns));
         ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
     }
     ticket
         .bold(true)
-        .line(&receipt_row("返金合計", total_yen))
+        .line(&receipt_row("返金合計", total_yen, columns))
         .bold(false);
     ticket.line(&format!("理由: {reason}"));
     ticket.line(&format!("担当: {staff_name}"));
-    ticket.rule();
+    ticket.line(&rule);
     if kick_drawer {
         ticket.drawer_kick();
     }
@@ -622,6 +627,8 @@ pub(crate) mod test_support {
                         option_name: "サイズ".to_string(),
                         value_name: "大盛り".to_string(),
                         price_delta_yen: 0,
+                        option_name_en: Some("Size".to_string()),
+                        value_name_en: Some("Large".to_string()),
                     }],
                 },
                 OrderItemWithOptions {
@@ -737,7 +744,7 @@ mod tests {
         expected.extend([0x1B, 0x45, 0x01]);
         push_line(&mut expected, "Fried chicken set x1");
         expected.extend([0x1B, 0x45, 0x00]);
-        push_line(&mut expected, "  サイズ: 大盛り");
+        push_line(&mut expected, "  Size: Large");
         push_line(&mut expected, "  Note: アレルギー: 卵");
         push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
@@ -787,6 +794,56 @@ mod tests {
             "TAKEOUT  Pickup T-012"
         );
         assert_eq!(super::slip_place_label("dine_in", None, None), "Dine-in");
+    }
+
+    /// The receipt follows the station's paper too (print
+    /// cluster B): 48-column rules and right-aligned amounts
+    /// on 80mm, still in Japanese.
+    #[test]
+    fn receipt_width_follows_paper() {
+        let shop = sample_receipt_shop();
+        let lines = sample_receipt_lines();
+        let wide = super::render_receipt_ext::<Ticket>(
+            &shop,
+            "テーブル 3",
+            "2026/11/20 21:00",
+            &lines,
+            &[(10, 1100, 100)],
+            1100,
+            &[],
+            0,
+            0,
+            false,
+            None,
+            None,
+            48,
+        );
+        let mut rule = "-".repeat(48).into_bytes();
+        rule.push(0x0A);
+        assert!(contains(&wide, &rule));
+        assert!(!contains(&wide, &"-".repeat(49).into_bytes()));
+        // 合計 is 4 columns, ￥1,100 is 7: 37 spaces between.
+        assert!(contains(&wide, &sjis(&padded_row("合計", 37, "￥1,100"))));
+        assert!(contains(&wide, &sjis("領収書")));
+    }
+
+    /// An option prints its English names, each half falling
+    /// back to the stored (Japanese) name when none is set.
+    #[test]
+    fn option_text_falls_back_per_half() {
+        let mut option = crate::models::ordering::LineOption {
+            option_value_id: 1,
+            option_name: "辛さ".to_string(),
+            value_name: "3 中辛".to_string(),
+            price_delta_yen: 0,
+            option_name_en: Some("Spice Level".to_string()),
+            value_name_en: Some("  ".to_string()),
+        };
+        assert_eq!(option.english_text(), "Spice Level: 3 中辛");
+        option.value_name_en = Some("3 Medium".to_string());
+        assert_eq!(option.english_text(), "Spice Level: 3 Medium");
+        option.option_name_en = None;
+        assert_eq!(option.english_text(), "辛さ: 3 Medium");
     }
 
     /// A reprint is stamped in English.

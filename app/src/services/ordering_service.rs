@@ -20,8 +20,8 @@ use crate::models::table::DiningTable;
 use crate::repositories::cart_repository::{self, CartOwner};
 use crate::repositories::order_repository::{self, NewOrderItem};
 use crate::repositories::{
-    branch_repository, menu_repository, options_repository, print_job_repository, stock_repository,
-    table_repository, table_session_repository,
+    branch_repository, menu_repository, options_repository, stock_repository, table_repository,
+    table_session_repository,
 };
 use crate::services::tables_admin::token_hash;
 
@@ -154,15 +154,7 @@ pub async fn add_to_cart(
     }
     let line_id = cart_repository::insert_line(pool, owner, item_id, quantity, note).await?;
     for option in &chosen {
-        cart_repository::insert_line_option(
-            pool,
-            line_id,
-            option.option_value_id,
-            &option.option_name,
-            &option.value_name,
-            option.price_delta_yen,
-        )
-        .await?;
+        cart_repository::insert_line_option(pool, line_id, option).await?;
     }
     Ok(())
 }
@@ -198,8 +190,8 @@ async fn orderable_item(pool: &PgPool, branch_id: i64, item_id: i64) -> Result<M
 /// selection rules (W5 bounds; a group without rules still
 /// demands exactly one pick, the original behaviour), and
 /// snapshots them. Option names are snapshotted as
-/// registered (Japanese): tickets print registered names
-/// by the language rule.
+/// registered (Japanese) and in English, so the English
+/// order slip (owner decision 2026-12-12) can print them.
 async fn validate_choices(
     pool: &PgPool,
     item: &MenuItem,
@@ -246,6 +238,8 @@ async fn validate_choices(
                 option_name: group.group.name.clone(),
                 value_name: value.name.clone(),
                 price_delta_yen: value.price_delta_yen,
+                option_name_en: group.group.name_en.clone(),
+                value_name_en: value.name_en.clone(),
             });
         }
     }
@@ -429,7 +423,7 @@ pub async fn place_dine_in_order(
     )
     .await?;
     for target in &targets {
-        print_job_repository::insert_in_tx(
+        crate::services::print_service::queue_in_tx(
             &mut tx,
             branch_id,
             Some(order_id),
@@ -668,7 +662,7 @@ pub async fn place_takeout_order_for_owner(
     )
     .await?;
     for target in &targets {
-        print_job_repository::insert_in_tx(
+        crate::services::print_service::queue_in_tx(
             &mut tx,
             branch_id,
             Some(order_id),
@@ -730,7 +724,7 @@ pub async fn place_takeout_order_for_owner(
                 change,
             )
             .await?;
-            print_job_repository::insert_in_tx(
+            crate::services::print_service::queue_in_tx(
                 &mut tx,
                 branch_id,
                 Some(order_id),
@@ -740,7 +734,7 @@ pub async fn place_takeout_order_for_owner(
             )
             .await?;
             if tender.method == "cash" {
-                print_job_repository::insert_in_tx(
+                crate::services::print_service::queue_in_tx(
                     &mut tx,
                     branch_id,
                     Some(order_id),

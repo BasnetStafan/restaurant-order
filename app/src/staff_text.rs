@@ -1090,6 +1090,10 @@ pub struct StaffText {
     pub dash_active_staff: &'static str,
     /// Confirm sheet: the safe button (UX-X2).
     pub confirm_go_back: &'static str,
+    /// Print cluster D: a counter print request when no counter printer is set up.
+    pub msg_counter_printer_not_set_up: &'static str,
+    /// Print cluster D: a reprint for a station with no printer set up.
+    pub msg_station_printer_not_set_up: &'static str,
     /// Print station name: kitchen.
     pub print_target_kitchen: &'static str,
     /// Print station name: counter.
@@ -4213,6 +4217,14 @@ pub fn texts(locale: Locale) -> StaffText {
             "\u{7a3c}\u{50cd}\u{30b9}\u{30bf}\u{30c3}\u{30d5}",
         ),
         confirm_go_back: p("Go back", "戻る"),
+        msg_counter_printer_not_set_up: p(
+            "No counter printer is set up, so nothing was sent to print. Set one up on the Printers page.",
+            "カウンターのプリンターが設定されていないため、印刷は送られていません。プリンター設定ページで設定してください。",
+        ),
+        msg_station_printer_not_set_up: p(
+            "This station has no printer set up, so nothing was sent to print. Set one up on the Printers page.",
+            "この送り先にはプリンターが設定されていないため、印刷は送られていません。プリンター設定ページで設定してください。",
+        ),
         print_target_kitchen: p("Kitchen", "キッチン"),
         print_target_counter: p("Counter", "カウンター"),
         print_kind_kitchen: p("Order slip", "注文伝票"),
@@ -7048,6 +7060,8 @@ mod tests {
             ja.login_password,
             ja.login_required,
             ja.confirm_go_back,
+            ja.msg_counter_printer_not_set_up,
+            ja.msg_station_printer_not_set_up,
             ja.print_target_kitchen,
             ja.print_target_counter,
             ja.print_kind_kitchen,

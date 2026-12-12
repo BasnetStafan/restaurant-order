@@ -58,6 +58,20 @@ pub struct StationEffective {
     pub cloudprnt_credential: Option<String>,
 }
 
+impl StationEffective {
+    /// Whether the station has a channel set up (print
+    /// cluster D): a TCP station needs its host and port, a
+    /// CloudPRNT station its MAC. Jobs are queued only for a
+    /// set-up station, so an unconfigured one collects
+    /// nothing that would sit pending forever.
+    pub fn is_configured(&self) -> bool {
+        match self.channel {
+            PrinterChannel::Tcp => !self.host.trim().is_empty() && self.port != 0,
+            PrinterChannel::CloudPrnt => !self.mac.trim().is_empty(),
+        }
+    }
+}
+
 /// The whole effective printer configuration.
 #[derive(Debug, Clone)]
 pub struct EffectivePrinters {
@@ -238,6 +252,27 @@ pub async fn hash_typed_credential(
 /// to the config file alone and logs — the print paths
 /// resolve through here on their way to work and must
 /// not stop over a settings read.
+/// [`load_effective`] on the caller's connection, for the
+/// queueing step inside a placement or payment transaction.
+pub async fn load_effective_in(conn: &mut sqlx::PgConnection, branch_id: i64) -> EffectivePrinters {
+    let default_id: i64 =
+        sqlx::query_scalar("SELECT id FROM branches WHERE is_active ORDER BY id LIMIT 1")
+            .fetch_optional(&mut *conn)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(1);
+    match printer_settings_repository::get_settings_in(conn, branch_id).await {
+        Ok(Some(row)) => merge(row),
+        Ok(None) if branch_id == default_id => EffectivePrinters::from_config(),
+        Ok(None) => EffectivePrinters::unconfigured(),
+        Err(e) => {
+            tracing::error!("printer settings read failed, using the config file: {e}");
+            EffectivePrinters::from_config()
+        }
+    }
+}
+
 pub async fn load_effective(pool: &PgPool, branch_id: i64) -> EffectivePrinters {
     // The config baseline belongs to the default
     // branch (W1): another branch with no settings

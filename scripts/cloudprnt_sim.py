@@ -199,8 +199,12 @@ def fetch(mac, token):
 
 
 def confirm(mac, token, code):
-    return cp_request("DELETE", params={
-        "uid": "sim", "mac": mac, "code": code, "token": token})
+    """The printer's DELETE. token None sends none: a printer
+    that omits it is settled against its served claim."""
+    params = {"uid": "sim", "mac": mac, "code": code}
+    if token is not None:
+        params["token"] = token
+    return cp_request("DELETE", params=params)
 
 
 def wait_db(sql, want, timeout=30):
@@ -325,11 +329,12 @@ def main():
         return session_id, job_id, new_caps
 
     def drain(job_id, tries=45):
-        """Poll/confirm until the job prints. A tokenless
-        poll releases an outstanding claim by design, so
-        this converges through the backoff; it is the
-        recovery path the race and format-flip sections
-        end in."""
+        """Poll/fetch/confirm until the job prints. An
+        outstanding claim is held, never re-offered or
+        released by a poll (print cluster C), so a caller
+        settles its own claim first; this then converges on
+        the queued work, through the backoff where a job
+        failed."""
         for _ in range(tries):
             if db1(f"SELECT status FROM print_jobs WHERE id = {job_id}") == "printed":
                 return True
@@ -419,9 +424,20 @@ def main():
     check("receipt text carries the 合計 line", bool(total_lines))
 
     status, _, body2 = fetch(MAC_POLL, token1)
-    check("a repeat fetch serves byte-identical paper (idempotent GET)",
-          status == 200 and body2 == body1,
-          f"(status {status}, len {len(body2)} vs {len(body1)})")
+    row = db1("SELECT status || '/' || COALESCE(cloudprnt_token, '-') "
+              f"FROM print_jobs WHERE id = {job1}")
+    check("a repeat fetch under the same claim is refused and the claim "
+          "stays held (no second copy inside the claim window)",
+          status == 404 and row == f"claimed/{token1}",
+          f"(status {status}, db: {row})")
+    status, answer = poll(MAC_POLL)
+    row = db1("SELECT status || '/' || COALESCE(cloudprnt_token, '-') "
+              f"FROM print_jobs WHERE id = {job1}")
+    check("a poll without the token while the claim is out offers nothing "
+          "and neither releases nor re-offers the claim",
+          status == 200 and answer.get("jobReady") is False
+          and row == f"claimed/{token1}",
+          f"(got {status} {answer}, db: {row})")
 
     status, _, _ = confirm(MAC_POLL, token1, "410 Out of paper")
     check("failure confirmation is acked 200", status == 200,
@@ -429,8 +445,9 @@ def main():
     row = db1("SELECT status || '/' || attempts || '/' || "
               "COALESCE(cloudprnt_token, '-') "
               f"FROM print_jobs WHERE id = {job1}")
-    check("the failed job returns to pending with one attempt recorded",
-          row == "pending/1/-", f"(db: {row})")
+    check("the failed job returns to pending with one attempt recorded "
+          "(the last served token kept for a late confirmation)",
+          row == f"pending/1/{token1}", f"(db: {row})")
 
     token2 = ""
     for _ in range(20):
@@ -444,9 +461,10 @@ def main():
     status, _, body3 = fetch(MAC_POLL, token2)
     check("the re-offered fetch serves StarPRNT bytes again",
           status == 200 and body3[:5] == b"\x1b\x40\x1b\x24\x01")
-    status, _, _ = confirm(MAC_POLL, token2, "200 OK")
+    status, _, _ = confirm(MAC_POLL, None, "200 OK")
     row = db1(f"SELECT status FROM print_jobs WHERE id = {job1}")
-    check("success confirmation marks the job printed",
+    check("a success confirmation without a token settles the served claim "
+          "as printed",
           status == 200 and row == "printed",
           f"(status {status}, db: {row})")
     _, answer = poll(MAC_POLL)
@@ -479,6 +497,11 @@ def main():
     check("at most one claim is outstanding and the second job is untouched",
           claimed in ("0", "1") and row_b == "pending/0",
           f"(claimed: {claimed}, jobB: {row_b})")
+    # The winner settles its own claim, as the printer would.
+    if offered:
+        race_token = offered[0].get("jobToken", "")
+        fetch(MAC_POLL, race_token)
+        confirm(MAC_POLL, race_token, "200 OK")
     check("both raced jobs print in the end", drain(jobA) and drain(jobB))
 
     print("== format flip after the claim: the fetch refuses")
@@ -504,15 +527,22 @@ def main():
     status, _, _ = fetch(MAC_POLL, token3)
     check("second receipt claimed and fetched", status == 200,
           f"(got {status})")
-    # No confirmation, and no further polls (a poll that
-    # drops the token releases the claim by design; the
-    # timeout path is what a vanished printer leaves).
+    # No confirmation and no further polls: the timeout path
+    # is what a vanished printer leaves.
     released = wait_db(
         f"SELECT status FROM print_jobs WHERE id = {job2}", "pending", 30)
     row = db1("SELECT status || '/' || attempts "
               f"FROM print_jobs WHERE id = {job2}")
     check("the stale claim returns to pending as a failed attempt",
           released and row == "pending/1", f"(db: {row})")
+    status, _, _ = confirm(MAC_POLL, token3, "200 OK")
+    row = db1(f"SELECT status FROM print_jobs WHERE id = {job2}")
+    _, answer = poll(MAC_POLL)
+    check("a late success confirmation after the timeout settles it printed "
+          "and it is not offered again (no duplicate copy)",
+          status == 200 and row == "printed"
+          and answer.get("jobReady") is False,
+          f"(status {status}, db: {row}, poll {answer})")
 
     print(f"RESULT: {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1

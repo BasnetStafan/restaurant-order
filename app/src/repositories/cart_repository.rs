@@ -79,7 +79,8 @@ pub async fn list_lines_on(
     let mut result = Vec::new();
     for line in lines {
         let options = sqlx::query_as::<_, LineOption>(
-            "SELECT option_value_id, option_name, value_name, price_delta_yen \
+            "SELECT option_value_id, option_name, value_name, price_delta_yen, \
+                    option_name_en, value_name_en \
              FROM cart_line_options WHERE cart_line_id = $1 ORDER BY id",
         )
         .bind(line.id)
@@ -119,21 +120,21 @@ pub async fn insert_line(
 pub async fn insert_line_option(
     pool: &PgPool,
     line_id: i64,
-    option_value_id: i64,
-    option_name: &str,
-    value_name: &str,
-    price_delta_yen: i64,
+    option: &crate::models::ordering::LineOption,
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO cart_line_options \
-         (cart_line_id, option_value_id, option_name, value_name, price_delta_yen) \
-         VALUES ($1, $2, $3, $4, $5)",
+         (cart_line_id, option_value_id, option_name, value_name, price_delta_yen, \
+          option_name_en, value_name_en) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(line_id)
-    .bind(option_value_id)
-    .bind(option_name)
-    .bind(value_name)
-    .bind(price_delta_yen)
+    .bind(option.option_value_id)
+    .bind(&option.option_name)
+    .bind(&option.value_name)
+    .bind(option.price_delta_yen)
+    .bind(option.option_name_en.as_deref())
+    .bind(option.value_name_en.as_deref())
     .execute(pool)
     .await?;
     Ok(())

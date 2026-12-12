@@ -149,7 +149,7 @@ JOBS1=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID1 AND target =
 if [ -n "$SID1" ] && [ "$TOTAL1" = "1600" ] && [ "$ENTERED1" = "$KID" ] && [ "$JOBS1" -ge 1 ]; then
   ok "CE-05 session opened, order 800x2=1600 on it, staff stamp, kitchen job queued"
 else ng "CE-05 dine-in entry (sid=$SID1 total=$TOTAL1 entered=$ENTERED1 jobs=$JOBS1)"; fi
-wait_cap "CE Main $RUN" && ok "CE-05 kitchen ticket reached the fake printer with the item name" \
+wait_cap "CE Main EN $RUN" && ok "CE-05 kitchen ticket reached the fake printer with the English item name" \
   || ng "CE-05 kitchen ticket reached the fake printer"
 
 echo "== CE-06: entry joins the phone session"

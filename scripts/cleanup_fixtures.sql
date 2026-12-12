@@ -24,7 +24,8 @@
 -- Everything else in menu_items / menu_categories /
 -- dining_tables is removed, whatever its name looks
 -- like, together with the fixture dependents built on
--- it: cart lines and held drafts, orders and their
+-- it: cart lines and held drafts (and every empty held
+-- draft), orders and their
 -- lines/options/status events, payments and their
 -- alerts, refunds, print jobs for those orders,
 -- stock movements, staff calls, table sessions, and
@@ -245,6 +246,13 @@ WHERE item_id IN (SELECT id FROM doomed_items)
    OR draft_id IN (SELECT id FROM doomed_drafts);
 
 DELETE FROM register_drafts WHERE id IN (SELECT id FROM doomed_drafts);
+
+-- An empty held draft is suite residue too (owner decision
+-- 2026-12-12): a real held receipt holds items, so a draft
+-- with no cart lines left — after the doomed lines above
+-- are gone — is removed. A draft holding any line stays.
+DELETE FROM register_drafts d
+WHERE NOT EXISTS (SELECT 1 FROM cart_lines cl WHERE cl.draft_id = d.id);
 
 DELETE FROM order_item_options WHERE order_item_id IN (
   SELECT id FROM order_items

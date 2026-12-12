@@ -198,7 +198,7 @@ mod tests {
         expected.extend([0x1B, 0x45]);
         push_line(&mut expected, "Fried chicken set x1");
         expected.extend([0x1B, 0x46]);
-        push_line(&mut expected, "  サイズ: 大盛り");
+        push_line(&mut expected, "  Size: Large");
         push_line(&mut expected, "  Note: アレルギー: 卵");
         push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);

@@ -275,8 +275,10 @@ pub async fn create_item_return(
         )
         .await?;
     }
-    refund_repository::insert_refund_print_job_in_tx(&mut tx, order_id, session_id, refund_id)
-        .await?;
+    if refund_slip_station_ready(&mut tx, refund_id).await? {
+        refund_repository::insert_refund_print_job_in_tx(&mut tx, order_id, session_id, refund_id)
+            .await?;
+    }
     tx.commit().await?;
     Ok(refund_id)
 }
@@ -387,8 +389,12 @@ pub async fn void_bill(
             staff_id,
         )
         .await?;
-        refund_repository::insert_refund_print_job_in_tx(&mut tx, order_id, session_id, refund_id)
+        if refund_slip_station_ready(&mut tx, refund_id).await? {
+            refund_repository::insert_refund_print_job_in_tx(
+                &mut tx, order_id, session_id, refund_id,
+            )
             .await?;
+        }
         refund_ids.push(refund_id);
     }
     // W6: voiding restores the stock of orders that
@@ -547,6 +553,7 @@ pub async fn render_refund_job(
             staff_name.as_deref().unwrap_or(""),
             method_label,
             kick,
+            crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
         )),
         crate::config::PrinterFormat::EscPos => {
             Ok(crate::escpos::render_refund_slip::<crate::escpos::Ticket>(
@@ -560,9 +567,23 @@ pub async fn render_refund_job(
                 staff_name.as_deref().unwrap_or(""),
                 method_label,
                 kick,
+                crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
             ))
         }
     }
+}
+
+/// Whether the refund's branch has a counter printer set up
+/// (print cluster D): the refund slip is queued only then.
+async fn refund_slip_station_ready(
+    conn: &mut sqlx::PgConnection,
+    refund_id: i64,
+) -> Result<bool, AppError> {
+    let branch_id: i64 = sqlx::query_scalar("SELECT branch_id FROM refunds WHERE id = $1")
+        .bind(refund_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok(crate::services::print_service::station_configured_in(conn, branch_id, "counter").await)
 }
 
 #[cfg(test)]

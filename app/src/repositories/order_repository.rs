@@ -230,13 +230,16 @@ pub async fn insert_order_item(
     for option in &item.options {
         sqlx::query(
             "INSERT INTO order_item_options \
-             (order_item_id, option_name, value_name, price_delta_yen) \
-             VALUES ($1, $2, $3, $4)",
+             (order_item_id, option_name, value_name, price_delta_yen, \
+              option_name_en, value_name_en) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(item_id)
         .bind(&option.option_name)
         .bind(&option.value_name)
         .bind(option.price_delta_yen)
+        .bind(option.option_name_en.as_deref())
+        .bind(option.value_name_en.as_deref())
         .execute(&mut *conn)
         .await?;
     }
@@ -271,7 +274,8 @@ pub async fn list_items(
     let mut result = Vec::new();
     for item in items {
         let options = sqlx::query_as::<_, LineOption>(
-            "SELECT 0::BIGINT AS option_value_id, option_name, value_name, price_delta_yen \
+            "SELECT 0::BIGINT AS option_value_id, option_name, value_name, price_delta_yen, \
+                    option_name_en, value_name_en \
              FROM order_item_options WHERE order_item_id = $1 ORDER BY id",
         )
         .bind(item.id)
@@ -574,9 +578,12 @@ pub async fn list_items_for_orders(
         option_name: String,
         value_name: String,
         price_delta_yen: i64,
+        option_name_en: Option<String>,
+        value_name_en: Option<String>,
     }
     let option_rows = sqlx::query_as::<_, OptionRow>(
-        "SELECT order_item_id, option_name, value_name, price_delta_yen \
+        "SELECT order_item_id, option_name, value_name, price_delta_yen, \
+                option_name_en, value_name_en \
          FROM order_item_options WHERE order_item_id = ANY($1) ORDER BY id",
     )
     .bind(&item_ids)
@@ -593,6 +600,8 @@ pub async fn list_items_for_orders(
                 option_name: row.option_name,
                 value_name: row.value_name,
                 price_delta_yen: row.price_delta_yen,
+                option_name_en: row.option_name_en,
+                value_name_en: row.value_name_en,
             });
     }
     for row in item_rows {

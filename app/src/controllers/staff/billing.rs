@@ -1086,6 +1086,12 @@ pub async fn reprint_receipt(
             ))
             .into_response()
         }
+        Err(crate::error::AppError::Conflict(message)) => {
+            if hx {
+                return flash_only(&message, true);
+            }
+            back(&format!("/admin/billing/{id}"), Some(message))
+        }
         Err(e) => super::server_error("receipt reprint queue failed", &e),
     }
 }

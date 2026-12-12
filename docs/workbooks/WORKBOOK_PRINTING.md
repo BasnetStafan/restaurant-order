@@ -68,3 +68,21 @@ proven by P-13's Star kick bytes instead; the suite
 itself is not re-pointed at the swapped config.
 
 | OPEN-1 | The exact retry wall-clock schedule end-to-end (10+20+40+80+120+… ≈ 8.5 min to failed) | The design fixes the schedule and the 8-attempt ceiling; the suite proves progression + recovery with the real printer down (P-08/P-09) and the failed flip from a seeded 7-attempt job (P-10), rather than holding the suite open for the full schedule |
+
+## Print cluster A–G (owner decisions 2026-12-12)
+
+Expected results written alongside the build (not ahead of it);
+outcomes from the 2026-12-12 runs. Real-printer rows wait for the
+Star to poll the tunnel.
+
+| ID | Case | Expected | Outcome |
+|---|---|---|---|
+| P-36 | An order line with options whose groups/values carry name_en (A) | The order line snapshots option_name_en / value_name_en at placement; the slip and the kitchen screen print "Group: Value" in English, each half falling back to Japanese when its English is blank; the receipt keeps Japanese | ✓ unit tests (option_text_falls_back_per_half, pinned slips); stub capture "Size: Large" (counter_entry run) |
+| P-37 | A receipt and a refund slip at an 80mm counter (B) | Rules and right-aligned amounts at 48 columns (32 on 58mm); text stays Japanese | ✓ unit test receipt_width_follows_paper; stub capture rule 48 |
+| P-38 | A second fetch under the same CloudPRNT claim (C) | 404, no bytes; the claim stays held under its token | ✓ cloudprnt_sim (40/40) |
+| P-39 | A poll without the token while a claim is out (C) | jobReady false; the claim is neither released nor re-offered | ✓ cloudprnt_sim; unit test outstanding_claim_is_held_never_reoffered_or_released |
+| P-40 | A success confirmation without a token (C) | Settles the station's served claim as printed | ✓ cloudprnt_sim |
+| P-41 | A success confirmation after the claim timed out (C) | Settles the job printed (the release kept its token); it is not offered again | ✓ cloudprnt_sim |
+| P-42 | Placement, payment, refund, drawer, report or reprint for a station with no printer set up (D) | No job row; drawer/report/reprint say so (msg_counter_printer_not_set_up / msg_station_printer_not_set_up); orders and payments still complete | ✓ build + TM-U16c (annex now needs a printer row to queue); 0 pending residue to drain |
+| P-43 | PS-07 no-credential poll (E1) | 404 from a scratch instance on :3201 with no CLOUDPRNT_* in its environment; the live app stopped meanwhile; the suite restores the settings row it found | ✓ printer_settings 21/21 |
+| P-44 | Real Star: one dine-in and one takeout order, then a receipt (C, A, B) | Exactly one full-width English slip per order; receipt at 48 columns | ⏳ Star not polling |
