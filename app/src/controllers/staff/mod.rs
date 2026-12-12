@@ -233,7 +233,6 @@ pub async fn forbidden_in_shell(
     session: &Session,
     staff: &crate::models::staff::StaffIdentity,
     permission: &str,
-    permission_label: &str,
     heading: &str,
     message: &str,
 ) -> Response {
@@ -255,7 +254,9 @@ pub async fn forbidden_in_shell(
             branches,
             heading: heading.to_string(),
             message: message.to_string(),
-            permission_label: permission_label.to_string(),
+            permission_label: crate::staff_text::current()
+                .permission_label(permission)
+                .to_string(),
             holders,
         });
     *response.status_mut() = StatusCode::FORBIDDEN;

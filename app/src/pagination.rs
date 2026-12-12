@@ -38,7 +38,10 @@ pub fn pager(current: i64, total: i64, per_page: i64, href_for: impl Fn(i64) -> 
     Pager {
         current_page: page,
         total_pages: pages,
-        page_text: format!("Page {page} of {pages}"),
+        page_text: {
+            let text = crate::staff_text::current();
+            text.fill1(&text.fill1(text.items_page_text, page), pages)
+        },
         prev_href: (page > 1).then(|| href_for(page - 1)),
         next_href: (page < pages).then(|| href_for(page + 1)),
     }

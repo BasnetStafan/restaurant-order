@@ -165,6 +165,42 @@ another branch → 404.
 | S12-A10 🟢 | Quick keys still add: +¥1,000 twice then +¥5,000 → tendered ¥7,000 (SA-11-01 kept) |
 | S12-A11 🟢 | Pay part: amount ¥1,000 by card on ¥2,754 → remaining ¥1,754, the session stays open (DV-20 kept) |
 
+**Wave 5 additions 🟤 (UX-C4 Split evenly)**
+
+```
+┌──────── Payment ────────────┐
+│ To collect          ¥333    │
+│ Split evenly  [–] 3 [+]     │ ← stepper, N = 2…20
+│ ┌ Part 1 ┐┌ Part 2 ┐┌ Part 3 ┐
+│ │ ¥333 ✓ ││ ¥333 • ││ ¥334   │ ← ✓ paid · • selected
+│ └────────┘└────────┘└────────┘
+│ [   Cash   ] [   Card   ]   │
+│ …keypad, change box…        │
+│ [      Record payment     ] │
+└─────────────────────────────┘
+```
+
+| Element | Rule | EN | JA |
+|---|---|---|---|
+| Entry | A link beside "Pay part of the bill", shown when the remaining balance is ≥ ¥2 | Split evenly | 均等に分ける |
+| Stepper | N from 2 to 20 (and never more than the remaining yen), ± buttons ≥ 44px (UX-X4) | Number of people | 人数 |
+| Parts | N buttons: `floor(remaining ÷ N)` each, the **last** part `remaining − (N − 1) × floor(remaining ÷ N)`. Choosing one fills the amount (the DV-20 field) and To collect; nothing else changes | Part {i} · {amount} | {i}人目 · {amount} |
+| Record | The existing Record payment, confirm (UX-X2) and change card (UX-C2). Each part is an ordinary payment: own method, cash tender and change; ≤ the remaining balance | Record payment | 支払いを記録 |
+| After a part | UQ5-4: the device remembers N for this bill; paid parts show ✓; each next part is `floor(remaining ÷ parts left)`, the last one the remaining balance, so a guest who pays a different amount re-spreads the rest | Part {i} paid | {i}人目 支払済み |
+| Leave | "Cancel split" returns to the normal panel; the remaining balance is untouched | Cancel split | 分割をやめる |
+
+| Rule | Detail |
+|---|---|
+| Money | **Display aid only. No money rule changes.** No column, no form field and no server path is added; the server sees ordinary payments and validates them exactly as today (spec §8.4, DV-20) |
+| Where | S-12 only; not on S-08 Pay now (a counter takeout is one guest) |
+| Without JavaScript | The helper is not shown; Pay part works as today |
+
+| ID | Check |
+|---|---|
+| S12-A12 🟤 | ¥1,000 ÷ 3 shows ¥333, ¥333, ¥334; the three parts recorded (cash, card, cash) close the bill with one receipt and the parts sum to ¥1,000 |
+| S12-A13 🟤 | ¥2,754 ÷ 4 shows ¥688 × 3 and ¥690 |
+| S12-A14 🟤 | The requests the helper sends are identical in shape to a manual Pay part (no new field); a crafted amount above the remaining is refused as today |
+
 **Deviations**
 
 | ID | Today |

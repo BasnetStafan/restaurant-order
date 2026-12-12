@@ -1090,6 +1090,70 @@ pub struct StaffText {
     pub dash_active_staff: &'static str,
     /// Confirm sheet: the safe button (UX-X2).
     pub confirm_go_back: &'static str,
+    /// Print station name: kitchen.
+    pub print_target_kitchen: &'static str,
+    /// Print station name: counter.
+    pub print_target_counter: &'static str,
+    /// Print job kind: the order slip.
+    pub print_kind_kitchen: &'static str,
+    /// Print job kind: the receipt.
+    pub print_kind_receipt: &'static str,
+    /// Print job kind: a reprint.
+    pub print_kind_reprint: &'static str,
+    /// Print job kind: the refund slip.
+    pub print_kind_refund: &'static str,
+    /// Print job kind: the drawer opening.
+    pub print_kind_drawer: &'static str,
+    /// Print job kind: a report.
+    pub print_kind_report: &'static str,
+    /// Print job kind: a test print.
+    pub print_kind_test: &'static str,
+    /// Permission name: counter order entry.
+    pub perm_order_update: &'static str,
+    /// Permission name: billing.
+    pub perm_billing: &'static str,
+    /// Permission name: the orders board.
+    pub perm_orders: &'static str,
+    /// Permission name: the kitchen display.
+    pub perm_kitchen: &'static str,
+    /// Permission name: the service view.
+    pub perm_service: &'static str,
+    /// Permission name: menu management.
+    pub perm_menu: &'static str,
+    /// Permission name: tables and QR.
+    pub perm_tables: &'static str,
+    /// Permission name: shop content.
+    pub perm_content: &'static str,
+    /// Permission name: sales reports.
+    pub perm_reports: &'static str,
+    /// Permission name: register closing, cash and refunds.
+    pub perm_register_admin: &'static str,
+    /// Permission name: settings and staff accounts.
+    pub perm_settings: &'static str,
+    /// Role name.
+    pub role_super_admin: &'static str,
+    /// Role name.
+    pub role_owner: &'static str,
+    /// Role name.
+    pub role_branch_manager: &'static str,
+    /// Role name.
+    pub role_administrator: &'static str,
+    /// Role name.
+    pub role_cashier: &'static str,
+    /// Role name.
+    pub role_kitchen: &'static str,
+    /// Role name.
+    pub role_service: &'static str,
+    /// The account list's role when the grants were ticked by hand.
+    pub role_custom: &'static str,
+    /// A permission refusal; {} is the permission's name.
+    pub msg_no_permission: &'static str,
+    /// The orders board's refusal.
+    pub msg_orders_board_forbidden: &'static str,
+    /// The closing page's order count line: total, dine-in, takeout, counter-entered.
+    pub register_orders_summary: &'static str,
+    /// Category sales: lines whose item or category is gone.
+    pub report_uncategorised: &'static str,
     /// UX-X1: the 403 message for the kitchen display.
     pub msg_kitchen_forbidden: &'static str,
     /// UX-X1: the 403 message for the service view.
@@ -4149,6 +4213,47 @@ pub fn texts(locale: Locale) -> StaffText {
             "\u{7a3c}\u{50cd}\u{30b9}\u{30bf}\u{30c3}\u{30d5}",
         ),
         confirm_go_back: p("Go back", "戻る"),
+        print_target_kitchen: p("Kitchen", "キッチン"),
+        print_target_counter: p("Counter", "カウンター"),
+        print_kind_kitchen: p("Order slip", "注文伝票"),
+        print_kind_receipt: p("Receipt", "レシート"),
+        print_kind_reprint: p("Reprint", "再印刷"),
+        print_kind_refund: p("Refund slip", "返金伝票"),
+        print_kind_drawer: p("Drawer open", "ドロワー開放"),
+        print_kind_report: p("Report", "レポート"),
+        print_kind_test: p("Test print", "テスト印刷"),
+        perm_order_update: p("Counter order entry", "注文入力"),
+        perm_billing: p("Billing", "会計"),
+        perm_orders: p("Orders board", "注文ボード"),
+        perm_kitchen: p("Kitchen display", "キッチン画面"),
+        perm_service: p("Service (floor)", "サービス（フロア）"),
+        perm_menu: p("Menu management", "メニュー管理"),
+        perm_tables: p("Tables & QR", "テーブル・QR"),
+        perm_content: p("Shop content", "店舗コンテンツ"),
+        perm_reports: p("Sales reports", "売上レポート"),
+        perm_register_admin: p("Register closing, cash & refunds", "点検・精算、現金、返金"),
+        perm_settings: p("Settings & staff accounts", "設定・スタッフアカウント"),
+        role_super_admin: p("Super Administrator", "スーパー管理者"),
+        role_owner: p("Restaurant Owner", "オーナー"),
+        role_branch_manager: p("Branch Manager", "店長"),
+        role_administrator: p("Administrator", "管理者"),
+        role_cashier: p("Cashier", "レジ担当"),
+        role_kitchen: p("Kitchen Staff", "キッチンスタッフ"),
+        role_service: p("Service Staff", "ホールスタッフ"),
+        role_custom: p("Custom", "カスタム"),
+        msg_no_permission: p(
+            "Your staff account does not hold the {} permission, which this screen needs. It can be granted by an account that holds the settings permission (Staff accounts → Edit → Permissions).",
+            "このスタッフアカウントには「{}」の権限がありません。この画面に必要です。設定の権限を持つアカウントが付与できます（スタッフアカウント → 編集 → 権限）。",
+        ),
+        msg_orders_board_forbidden: p(
+            "Your staff account does not hold the orders, service or kitchen permission, one of which the orders board needs. It can be granted by an account that holds the settings permission (Staff accounts → Edit → Permissions).",
+            "このスタッフアカウントには、注文ボードに必要な「注文ボード」「サービス（フロア）」「キッチン画面」のいずれの権限もありません。設定の権限を持つアカウントが付与できます（スタッフアカウント → 編集 → 権限）。",
+        ),
+        register_orders_summary: p(
+            "{} orders ({} dine-in, {} takeout, {} counter-entered)",
+            "注文 {} 件（店内 {}・テイクアウト {}・注文入力 {}）",
+        ),
+        report_uncategorised: p("Uncategorised", "未設定"),
         msg_kitchen_forbidden: p(
             "The kitchen display needs the kitchen permission (Kitchen display). It can be granted by an account that holds the settings permission (Settings & staff accounts).",
             "キッチン画面にはキッチンの権限（キッチン画面）が必要です。設定の権限（設定・スタッフアカウント）を持つアカウントが付与できます。",
@@ -6442,6 +6547,71 @@ impl StaffText {
 
     /// Fills the single `{}` slot of a catalogue string with
     /// any displayable value (UX-X1 template strings).
+    /// A permission's display name, by key (UX-X1).
+    pub fn permission_label(&self, key: &str) -> &'static str {
+        use crate::models::staff as m;
+        match key {
+            m::PERMISSION_ORDER_UPDATE => self.perm_order_update,
+            m::PERMISSION_BILLING => self.perm_billing,
+            m::PERMISSION_ORDERS => self.perm_orders,
+            m::PERMISSION_KITCHEN => self.perm_kitchen,
+            m::PERMISSION_SERVICE => self.perm_service,
+            m::PERMISSION_MENU => self.perm_menu,
+            m::PERMISSION_TABLES => self.perm_tables,
+            m::PERMISSION_CONTENT => self.perm_content,
+            m::PERMISSION_REPORTS => self.perm_reports,
+            m::PERMISSION_REGISTER_ADMIN => self.perm_register_admin,
+            m::PERMISSION_SETTINGS => self.perm_settings,
+            _ => "",
+        }
+    }
+
+    /// A role's display name, by key (UX-X1); None for an
+    /// unknown key.
+    pub fn role_label(&self, key: &str) -> Option<&'static str> {
+        use crate::models::staff as m;
+        Some(match key {
+            m::ROLE_SUPER_ADMIN => self.role_super_admin,
+            m::ROLE_OWNER => self.role_owner,
+            m::ROLE_BRANCH_MANAGER => self.role_branch_manager,
+            m::ROLE_ADMINISTRATOR => self.role_administrator,
+            m::ROLE_CASHIER => self.role_cashier,
+            m::ROLE_KITCHEN => self.role_kitchen,
+            m::ROLE_SERVICE => self.role_service,
+            _ => return None,
+        })
+    }
+
+    /// A print station's name, by target key; the key itself
+    /// for an unknown one.
+    pub fn print_target_label<'a>(&self, target: &'a str) -> &'a str {
+        match target {
+            "kitchen" => self.print_target_kitchen,
+            "counter" => self.print_target_counter,
+            other => other,
+        }
+    }
+
+    /// A print job kind's name, by kind key; the key itself
+    /// for an unknown one.
+    pub fn print_kind_label<'a>(&self, kind: &'a str) -> &'a str {
+        match kind {
+            "kitchen" => self.print_kind_kitchen,
+            "receipt" => self.print_kind_receipt,
+            "reprint" => self.print_kind_reprint,
+            "refund" => self.print_kind_refund,
+            "drawer" => self.print_kind_drawer,
+            "report" => self.print_kind_report,
+            "test" => self.print_kind_test,
+            other => other,
+        }
+    }
+
+    /// The permission refusal for one permission key.
+    pub fn no_permission(&self, key: &str) -> String {
+        self.fill1(self.msg_no_permission, self.permission_label(key))
+    }
+
     pub fn fill1(&self, template: &str, a: impl std::fmt::Display) -> String {
         template.replacen("{}", &a.to_string(), 1)
     }
@@ -6878,6 +7048,38 @@ mod tests {
             ja.login_password,
             ja.login_required,
             ja.confirm_go_back,
+            ja.print_target_kitchen,
+            ja.print_target_counter,
+            ja.print_kind_kitchen,
+            ja.print_kind_receipt,
+            ja.print_kind_reprint,
+            ja.print_kind_refund,
+            ja.print_kind_drawer,
+            ja.print_kind_report,
+            ja.print_kind_test,
+            ja.perm_order_update,
+            ja.perm_billing,
+            ja.perm_orders,
+            ja.perm_kitchen,
+            ja.perm_service,
+            ja.perm_menu,
+            ja.perm_tables,
+            ja.perm_content,
+            ja.perm_reports,
+            ja.perm_register_admin,
+            ja.perm_settings,
+            ja.role_super_admin,
+            ja.role_owner,
+            ja.role_branch_manager,
+            ja.role_administrator,
+            ja.role_cashier,
+            ja.role_kitchen,
+            ja.role_service,
+            ja.role_custom,
+            ja.msg_no_permission,
+            ja.msg_orders_board_forbidden,
+            ja.register_orders_summary,
+            ja.report_uncategorised,
             ja.msg_kitchen_forbidden,
             ja.msg_service_forbidden,
             ja.report_card_sales,

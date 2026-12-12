@@ -7,11 +7,39 @@ spec §5.1, §5.2, §5.4, §6.1.
 
 | Part | Content |
 |---|---|
-| Header | Shop name · "Table {label}" (テーブル {label}) · JA/EN toggle |
+| Header | Shop name · "Table {label}" (テーブル {label}) · JA/EN toggle. First visit: the phone's language (README §1.7 G-L1…G-L4, UX-G10 🟤) |
 | Tabs | Menu (メニュー) · Orders (注文履歴) · Bill (お会計) |
 | Cart bar | Sticky at the bottom while the cart has lines: "{n} items · ¥{total} · View cart". Hidden at 0 |
 | Footer | Shop phone, address, hours, info-page links (each only if set) |
-| Call staff | A button on Menu, Item and Orders. Once pressed, it shows "Staff has been called" (呼び出し中) until a staff member resolves the call |
+| Call staff | A button on Menu, Item and Orders. Once pressed, it shows "Staff has been called" (呼び出し中) until a staff member resolves the call. From Wave 5 🟤 the button opens the **reason sheet** (UX-G3, below) |
+
+**Call staff with a reason 🟤 (UX-G3, Wave 5).**
+
+```
+┌──────────── 390 ────────────┐
+│ ┌ What do you need? ──────┐ │ ← bottom sheet; centred modal ≥ 768
+│ │ [ 💧 Water            ] │ │ ← four buttons, ≥ 56px, full width
+│ │ [ 🍴 Cutlery          ] │ │
+│ │ [ ? Question          ] │ │
+│ │ [ … Other             ] │ │
+│ │            [ Cancel ]   │ │
+│ └─────────────────────────┘ │
+└─────────────────────────────┘
+```
+
+| Element | Rule | EN | JA |
+|---|---|---|---|
+| Sheet title | `role="dialog"`, focus moves to the first button, Esc and Cancel close it | What do you need? | ご用件をお選びください |
+| Reasons | Exactly four, fixed order; one tap sends the call with that reason (`reason` = `water`, `cutlery`, `question` or `other`). No free-text field | Water · Cutlery · Question · Other | お水 · カトラリー · 質問 · その他 |
+| Sent | The block shows "Staff has been called" with the reason; the toast confirms | Staff has been called ({reason}) | スタッフを呼び出しました（{reason}） |
+| Call already open | The sheet still opens; reasons already sent show as ticked; another reason is added to the open call and staff are alerted again (UQ5-5) | | |
+| Without JavaScript | The four reasons are plain submit buttons in a form under the call button | | |
+| Server | A reason outside the four codes → 400; a missing reason (an old cached page) is stored as `other` | | |
+
+| ID | Check |
+|---|---|
+| CALL-A1 🟤 | Tap Call staff → Water: the service view and the board show the call with "Water" / 「お水」 in the staff member's language |
+| CALL-A2 🟤 | A crafted `reason=beer` is refused (400) and creates no call |
 
 ---
 
@@ -189,6 +217,40 @@ connection-error toast.
 | C05-A7 🔵 | A guest-requested freeze shows "You've asked for the bill"; a staff-started one shows "Your bill is being prepared"; each links to C-09 (UW1-01, UW1-02) |
 | C05-A8 🔵 | An add from a second phone at the table shows the toast and the new count on the first phone within 15 s; the first phone's own add shows no "updated" toast (UW1-12, UW1-13) |
 
+**Wave 5 additions 🟤 (UX-G2, UX-G10)**
+
+```
+┌──────────── 390 ────────────┐
+│ [ 🔍 Search the menu     ]  │
+│ [🌿 Vegetarian][No egg][No wheat] ▸ │ ← chip row (scrolls), UQ5-7
+│ Allergen guide ⓘ            │ ← opens the legend
+│ Allergen information is a   │ ← the note, always visible
+│ guide. Please confirm with  │
+│ staff.                      │
+│ ┌──────┐ Butter chicken     │
+│ │ img  │ ¥1,200  人気       │
+│ └──────┘ 🥛 🌾 🌶  [ + Add ]│ ← tag icons, ≤ 4 then "+n"
+└─────────────────────────────┘
+```
+
+| Element | Rule |
+|---|---|
+| Tag icons | On every card (sections, Recently ordered, Popular now), per README §1.7 |
+| Chip row | Under the search box, above the category chips. Toggle chips (`aria-pressed`), filtering the cards on the page with no request, like the search; search and chips combine. Which chips and how they combine: UQ5-7. Hidden when no item on the menu has any tag |
+| No match | "No items match these filters." / 「条件に合う商品はありません。」 with **Clear filters** / **条件をクリア** |
+| Legend link | "Allergen guide" / 「アレルギー表示について」 → the legend (README §1.7) |
+| Note | Always shown under the chip row when the chip row is shown |
+| Not entered | UQ5-6: a card whose allergens are not checked shows "Allergens: ask staff" / 「アレルギー：スタッフにお尋ねください」 in place of icons and is hidden by any allergen chip |
+| Language | The page opens in the phone's language on the first visit (G-L1) |
+
+| ID | Check |
+|---|---|
+| C05-A9 🟤 | A phone with `Accept-Language: en-US` scanning a QR for the first time sees the menu in English; `ja-JP` sees Japanese; no header sees Japanese |
+| C05-A10 🟤 | After the guest toggles to Japanese on an English phone, every later page stays Japanese, including takeout and the information pages on the same phone |
+| C05-A11 🟤 | An item tagged wheat and milk shows both icons with accessible names "Wheat" and "Milk" (EN) / 「小麦」「乳」 (JA) |
+| C05-A12 🟤 | The "No wheat" chip hides every wheat-tagged item and every item whose allergens were not entered (UQ5-6) |
+| C05-A13 🟤 | The note is visible at 390 without opening anything |
+
 **Deviations**
 
 | ID | Today |
@@ -257,6 +319,21 @@ note and **Add to cart** are not rendered.
 | C06-A3 | A negative delta never takes the unit price below ¥0 |
 | C06-A4 | The total on the button equals the cart line total after adding |
 | C06-A5 🔵 | With the bill frozen, the item page shows the frozen banner and no add form (UW1-03) |
+
+**Wave 5 additions 🟤 (UX-G2).** Under the price and
+description: "Contains: Wheat · Milk" / 「含まれるアレルゲン：小麦・乳」
+with the icons, then "Vegetarian" / "Spicy" when tagged,
+then the note. An item with no entered allergens shows
+"Allergen information not entered. Please ask staff." /
+「アレルギー情報は未登録です。スタッフにお尋ねください。」
+(UQ5-6). An item entered with no allergens shows "None of
+the 8 listed allergens" / 「特定原材料8品目は含まれません」
+**with** the note. The tags show while the bill is frozen
+(they are information, not an add control).
+
+| ID | Check |
+|---|---|
+| C06-A6 🟤 | The item page lists the tags in words as well as icons, and always shows the note |
 
 ---
 

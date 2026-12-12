@@ -238,9 +238,9 @@ fn edit_template(
         errors,
         permission_rows: crate::models::staff::ALL_PERMISSIONS
             .iter()
-            .map(|(key, label)| PermissionRow {
+            .map(|(key, _)| PermissionRow {
                 key,
-                label,
+                label: crate::staff_text::current().permission_label(key),
                 checked: permissions.iter().any(|p| p == key),
             })
             .collect(),
@@ -252,11 +252,16 @@ fn edit_template(
             perms: String::new(),
             selected: role.is_none(),
         })
-        .chain(crate::models::staff::ALL_ROLES.iter().map(|def| RoleRow {
-            key: def.key,
-            label: def.label.to_string(),
-            perms: def.permissions.join(","),
-            selected: role.as_deref() == Some(def.key),
+        .chain(crate::models::staff::ALL_ROLES.iter().map(|def| {
+            RoleRow {
+                key: def.key,
+                label: crate::staff_text::current()
+                    .role_label(def.key)
+                    .unwrap_or(def.label)
+                    .to_string(),
+                perms: def.permissions.join(","),
+                selected: role.as_deref() == Some(def.key),
+            }
         }))
         .collect(),
         form_ticket,
@@ -280,9 +285,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
             crate::staff_text::current().msg_staff_accounts_are_not_permitted,
-            "Your staff account does not hold the settings permission, \
-             which staff account management requires. It can be granted \
-             by an account that holds it (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+            &crate::staff_text::current().no_permission(crate::models::staff::PERMISSION_SETTINGS),
         )),
         Err(e) => Some(super::server_error("permission check failed", &e)),
     }

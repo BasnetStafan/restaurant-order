@@ -49,8 +49,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
             crate::staff_text::current().msg_printer_setup_is_not_permitted,
-            "Your staff account does not hold the settings permission. \
-             It can be granted on your account page (Staff Accounts → Edit → Permissions).",
+            &crate::staff_text::current().no_permission(crate::models::staff::PERMISSION_SETTINGS),
         )),
         Err(e) => Some(super::server_error("permission check failed", &e)),
     }

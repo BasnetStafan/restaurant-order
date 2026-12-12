@@ -67,8 +67,8 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
             crate::staff_text::current().msg_counter_entry_is_not_permitted,
-            "Your staff account does not hold the counter order entry permission. \
-             It can be granted on your account page (Staff Accounts → Edit → Permissions).",
+            &crate::staff_text::current()
+                .no_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
         )),
         Err(e) => Some(super::server_error("permission check failed", &e)),
     }

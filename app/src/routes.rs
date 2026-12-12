@@ -72,6 +72,11 @@ async fn top_not_found(uri: axum::http::Uri) -> axum::response::Response {
     }
 }
 
+/// The staff catch-all: an unknown `/admin` address.
+async fn staff_not_found() -> axum::response::Response {
+    crate::controllers::staff::not_found()
+}
+
 /// The error backstop for the human surfaces: a
 /// framework-level refusal (an unreadable form or query,
 /// a wrong method, an oversized body, a CSRF refusal)
@@ -591,7 +596,11 @@ pub fn create_router(
             "/admin/branches/{id}/active",
             post(staff::branches::set_active),
         )
-        .route("/admin/branch", post(staff::branches::switch_branch));
+        .route("/admin/branch", post(staff::branches::switch_branch))
+        // An unknown staff address answers inside the staff
+        // layers, so its 404 page reads in the session's
+        // language (the outer fallback sits outside them).
+        .route("/admin/{*rest}", axum::routing::any(staff_not_found));
     let staff_router = page_stack(
         staff_routes
             .layer(axum::middleware::from_fn_with_state(

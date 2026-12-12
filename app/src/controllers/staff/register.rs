@@ -43,11 +43,9 @@ async fn gate(pool: &PgPool, session: &Session, staff: &StaffIdentity) -> Option
                 session,
                 staff,
                 PERMISSION_REGISTER_ADMIN,
-                "register closing, cash & refunds",
                 crate::staff_text::current().msg_register_administration_is_not_permitted,
-                "Your staff account does not hold the register closing, cash & refunds \
-                 permission. It can be granted on your account page \
-                 (Staff Accounts → Edit → Permissions).",
+                &crate::staff_text::current()
+                    .no_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN),
             )
             .await,
         ),
@@ -686,13 +684,19 @@ async fn build_closing(
         net_text: display_price(summary.net_sales_yen),
         expected_text: display_price(summary.expected_yen),
         expected_yen: summary.expected_yen,
-        orders_text: format!(
-            "{} orders ({} dine-in, {} takeout, {} counter-entered)",
-            summary.order_count,
-            summary.dine_in_count,
-            summary.takeout_count,
-            summary.counter_count
-        ),
+        orders_text: {
+            let text = crate::staff_text::current();
+            [
+                summary.dine_in_count,
+                summary.takeout_count,
+                summary.counter_count,
+            ]
+            .iter()
+            .fold(
+                text.fill1(text.register_orders_summary, summary.order_count),
+                |line, n| text.fill1(&line, n),
+            )
+        },
         tax_rows: summary
             .tax_rows
             .iter()

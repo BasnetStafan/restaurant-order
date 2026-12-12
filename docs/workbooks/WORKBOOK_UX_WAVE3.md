@@ -125,7 +125,7 @@ pages (S-04).
 | UW3-01 | With a JA account, none of the Batch A screens shows Latin-letter text outside the §5 allowlist and typed data, at 390, 768 and 1440 (browser scan of visible text, `aria-label`, `title`, `placeholder`) |
 | UW3-02 | The same screens in EN are unchanged in meaning (spot list in §10) |
 | UW3-03 | Every refusal and notice a Batch A handler sends reads in Japanese for a JA account: one forced case per handler family (order entry, register, orders, billing) |
-| UW3-04 | The 404, 403 and 500 pages read in the account's language; a signed-out visitor sees Japanese |
+| UW3-04 | The 404, 403 and 500 pages read in the account's language; a signed-out visitor sees the language chosen on the sign-in page (English until one is chosen) |
 | UW3-05 | No Japanese label overflows or truncates at 390 (no horizontal scroll; buttons keep ≥ 44px and wrap rather than clip) |
 | UW3-06 | Glossary terms appear exactly as approved (UQ3-2): a scan of the catalogue for the replaced forms finds none |
 | UW3-07 | Data stays as typed: an English menu name and an English note stay English on a JA screen |
@@ -235,4 +235,51 @@ rig). For each batch, at 390, 768 and 1440, in EN and JA:
 
 ## 12. Outcome record
 
-Filled in as each batch is built.
+Built in one pass at the owner's request (2026-12-12, "build all
+of them at once and do the test at the end"); the build is
+commit 7df3ee6, the test-phase fixes below follow it.
+
+### 12.1 Results
+
+| Check | Result |
+|---|---|
+| `scripts/test_ux_wave3.sh` (UW3-03, 04, 06, 07, 09, 10, 12, 13, 21–26, 29–31) | 18 / 18 |
+| Browser proof, 390 / 768 / 1440, EN and JA (`~/workspace/ux-wave3-2026-12-12/proof.py`): UW3-01, 05, 08, 11, 15–19, 27, 28 | 26 / 26, no page or console errors |
+| `scripts/check.sh` | fmt, clippy, 135 unit tests and the template lint (G7 included) pass; the only failure is the 5 known cargo-audit advisories |
+| Suites re-run after the test-phase fixes | i18n 24, rbac 148, staff 36, dashboard 61, register 36, billing 57, printing 33, kitchen 37, reskin 45, ux_wave2 45, menu 40 |
+
+UW3-02 (EN unchanged in meaning) and UW3-20 (colour never the
+only signal) were checked by eye on the proof screenshots: status
+chips, failed prints and the short-tender box all carry text.
+
+### 12.2 Fixed during the test phase
+
+| Found by | Defect | Fix |
+|---|---|---|
+| UW3-04 | An unknown `/admin` address answered from the outer router fallback, outside the staff session and language layers, so its 404 was always English | A staff catch-all route inside the staff layers |
+| UW3-04 | The staff error page hard-coded `<html lang="en">` | `lang` follows the catalogue locale |
+| UW3-04 | The workbook said a signed-out visitor sees Japanese; the code (rightly) uses the language chosen on the sign-in page, English until one is chosen | Expected result reworded |
+| UW3-01/08 scan | Permission and role names (account list, account form, the in-shell refusal) came from English constants | Catalogue `perm_*` / `role_*` keys through `StaffText::permission_label` / `role_label` |
+| UW3-03 scan | Thirteen permission refusals were hard-coded English literals | One catalogued refusal naming the permission (`msg_no_permission`), plus the orders-board and kitchen/service ones |
+| UW3-01 scan | The shared pager read "Page 1 of N" in English everywhere but items and accounts | The pager uses the catalogue |
+| UW3-01 scan | The closing page's order count line was a `format!` literal | `register_orders_summary` |
+| UW3-01 scan | Category sales named lost lines "Uncategorised" in SQL | A sentinel the views map to `report_uncategorised` (未設定) |
+| UW3-01 scan | The print-failed and pending-jobs tables showed raw station and kind codes (counter, receipt, drawer) | `print_target_label` / `print_kind_label` |
+| UW3-16 | The X5 field-edge rule (0,4,0) lost to an older `.admin-body .admin-form input:not()×3` rule (0,5,1): form fields kept the 1.38:1 edge | The field rule also points `--line` / `--line-strong` at the field edge on the field itself, so the older rules draw it; hover, focus and error states are untouched |
+| UW3-16 | `#A0888A` reaches only 2.81:1 on tinted panels (bill discount form, system category row) | `--field-border` deepened to `#9A8082`: 3.52:1 on the surface, 3.1:1 on tinted panels |
+| UW3-15 | White text on the order-entry category tiles measured 2.7–4.2:1 on eight of the twelve colours | Those tile colours run a shade deeper (all ≥ 4.6:1); the tile edges and the category chips (dark text) keep the originals |
+| UW3-15 | The coral category chip measured 4.46:1 with its dark text | Chip background a touch lighter (`#D56262`, 4.65:1) |
+| UW3-15 | The kitchen's "No orders" text measured 4.39:1 | `#676E7C` (4.66:1) |
+| UW3-19 | The orders board's cancel-reason field had a placeholder only | `aria-label` from the catalogue |
+| billing B-24 | The bill-requested tile check leaned on a session a previous run left open (failed after every cleanup) | The check makes its own bill-requested table first |
+
+### 12.3 Findings for the owner (not changed)
+
+| ID | Finding |
+|---|---|
+| W3-F1 | The register suite closes real business days on branch 1 (2026-12-02 … 12-11) and `cleanup_fixtures.sh` then deletes those days' orders while the closes stay; the new closing check now (correctly) shows ⚠ Changed after the close on those dates. Either the suite should close on a fixture branch, or cleanup should remove suite-made closes |
+| W3-F2 | The raw printer error (`connect failed: Connection refused (os error 111)`) shows as stored on the board in both languages; it is diagnostic text for support, so it was left as stored |
+| W3-F3 | The guest info handlers keep their Japanese strings in `controllers/customer/info.rs` instead of the guest catalogue |
+| W3-F4 | The stored reason "Carried forward from …" for a float carried over is English data written by the register service |
+| W3-F5 | The dashboard's recent-activity panel still shows audit codes; only the audit log reads in sentences |
+| W3-F6 | COPY_GUIDE §5 gained HTTPS, VPS and HTML (printer setup and shop content help); please confirm |

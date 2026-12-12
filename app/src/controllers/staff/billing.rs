@@ -104,11 +104,9 @@ async fn gate(
                 session,
                 staff,
                 crate::models::staff::PERMISSION_BILLING,
-                "billing",
                 crate::staff_text::current().msg_billing_is_not_permitted,
-                "Your staff account does not hold the billing permission, \
-                 which these screens require. It can be granted by an account \
-                 that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+                &crate::staff_text::current()
+                    .no_permission(crate::models::staff::PERMISSION_BILLING),
             )
             .await,
         ),

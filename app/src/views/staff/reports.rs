@@ -309,7 +309,13 @@ impl CategorySalesRowView {
     /// Builds the row from a repository category-sales row.
     pub fn from_row(row: &repo::CategorySalesRow) -> Self {
         Self {
-            name: row.category_name.clone(),
+            name: if row.category_name == repo::UNCATEGORISED {
+                crate::staff_text::current()
+                    .report_uncategorised
+                    .to_string()
+            } else {
+                row.category_name.clone()
+            },
             qty_sold: row.qty_sold,
             qty_returned: row.qty_returned,
             gross_text: yen(row.gross_yen),

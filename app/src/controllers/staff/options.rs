@@ -203,9 +203,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
             crate::staff_text::current().msg_menu_management_is_not_permitted,
-            "Your staff account does not hold the menu management permission, \
-             which these screens require. It can be granted by an account \
-             that holds the settings permission (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+            &crate::staff_text::current().no_permission(crate::models::staff::PERMISSION_MENU),
         )),
         Err(e) => Some(super::server_error("permission check failed", &e)),
     }

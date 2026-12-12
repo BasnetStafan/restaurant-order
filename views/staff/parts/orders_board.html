@@ -70,8 +70,8 @@
       {% for job in inflight_print_jobs %}
       <tr>
         <td data-label="{{ text.print_col_job }}">#{{ job.id }}</td>
-        <td data-label="{{ text.print_col_station }}">{{ job.target }}</td>
-        <td data-label="{{ text.print_col_kind }}">{{ job.kind }}</td>
+        <td data-label="{{ text.print_col_station }}">{{ text.print_target_label(job.target.as_str()) }}</td>
+        <td data-label="{{ text.print_col_kind }}">{{ text.print_kind_label(job.kind.as_str()) }}</td>
         <td data-label="{{ text.print_col_order }}">{{ job.order_text }}</td>
         <td data-label="{{ text.print_col_status }}"><span class="admin-badge job-{{ job.status }}">{{ job.status }}</span></td>
         <td class="num" data-label="{{ text.print_col_attempts }}">{{ job.attempts }}</td>
@@ -164,7 +164,7 @@
         <details class="board-cancel">
           <summary class="board-ghost">{{ text.ui_cancel }}</summary>
           <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" hx-confirm="{{ text.confirm_cancel_order }}" data-confirm-detail="{{ text.confirm_cancel_order_detail }}" data-confirm-action="{{ text.confirm_cancel_order_action }}" data-confirm-tone="danger" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
-            <input type="text" name="reason" placeholder="{{ text.ui_reason }}">
+            <input type="text" name="reason" placeholder="{{ text.ui_reason }}" aria-label="{{ text.ui_reason }}">
             <button type="submit" class="secondary-button danger">{{ text.ui_cancel }}</button>
           </form>
         </details>

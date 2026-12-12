@@ -101,9 +101,9 @@ register and back office from a browser.
 
 | Surface | Entry | Language |
 |---|---|---|
-| Dine-in ordering | `/t/{token}` (table QR) | Japanese default, English toggle |
-| Takeout ordering | `/takeout` | Japanese default, English toggle |
-| Shop information | `/`, `/info/{slug}` | Japanese default, English toggle |
+| Dine-in ordering | `/t/{token}` (table QR) | Follows the phone's language on the first visit, JA/EN toggle (L4, UX-G10) |
+| Takeout ordering | `/takeout` | Follows the phone's language on the first visit, JA/EN toggle (L4, UX-G10) |
+| Shop information | `/`, `/info/{slug}` | Follows the phone's language on the first visit, JA/EN toggle (L4, UX-G10) |
 | Staff admin | `/admin` | English or Japanese, per account |
 | Kitchen display | `/admin/kitchen` | English for every account (owner decision 2026-12-12) |
 | Printer polling | `/cloudprnt` | — |
@@ -177,6 +177,7 @@ breaks one of them is rejected.
 | L1 | Every user-facing string is in both English and Japanese, held in the text catalogues. Hard-coded UI text is a defect. From Wave 3 the template lint (G7) fails the build on it, and wording follows `docs/COPY_GUIDE.md` (UX-X1, X8) |
 | L2 | Printed customer documents (receipts, refund slips) are in Japanese. The order (kitchen) slip prints in English: each item by its English name, the registered name when none is set, with English labels (owner decision 2026-12-12). Option names and customer notes print as stored. |
 | L3 | Copy, code comments and file names must not name outside products or reference sources. |
+| L4 | **Guest language 🟤** (UX-G10, Wave 5; owner decision 2026-12-06, Q5). On a guest's first visit the language follows the phone: Japanese when the browser's first preferred language is Japanese (`ja`, `ja-JP`, …), English for any other first preference, and Japanese when the browser sends none. The JA/EN toggle always wins and is remembered on that phone for 1 year in a separate preference cookie `guest_lang` holding only `en` or `ja` (UQ5-3), shared by dine-in, takeout and the information pages. A remembered choice is never overridden by the browser again. Staff screens are untouched: they follow the account's language (the KDS stays English). Replaces the 2026-11-14 "guests JA-first" rule for guests only |
 
 ---
 
@@ -236,6 +237,22 @@ means the business date:
 - Photos and highlight badges (人気 / おすすめ).
 - Tax-inclusive prices.
 - Option groups.
+- Allergen and dietary tags 🟤 (below).
+
+**Allergen and dietary tags 🟤** (UX-G2, Wave 5; owner
+decision 2026-12-06, Q2).
+
+| Rule | Detail |
+|---|---|
+| Fixed set | The 8 allergens — egg (卵), milk (乳), wheat (小麦), buckwheat (そば), peanut (落花生), shrimp (えび), crab (かに), walnut (くるみ) — plus **vegetarian** (ベジタリアン) and **spicy** (辛い). No other tags; staff cannot add free tags |
+| Where set | Per item, by staff with `menu` (§7.9). Item level only: option values carry no tags in Wave 5 (UQ5-8) |
+| Guest cards | An icon per tag on the menu card, each with an accessible name; never colour alone |
+| Filter | A chip row on the menu: **Vegetarian** (only vegetarian items) plus one **No {allergen}** chip for each allergen present on the menu; chips combine with AND, and with the search; no spicy chip (UQ5-7) |
+| Legend | Every icon is explained in a legend reachable from the menu and shown on the item page |
+| Note | Every surface that shows tags (menu, item page, takeout menu and item) carries the note "Allergen information is a guide. Please confirm with staff." / 「アレルギー情報は目安です。必ずスタッフにご確認ください。」 |
+| Untagged items | An item carries an **allergens checked** state, set by staff on the item form. Until it is checked the guest sees "Allergens: ask staff" and **every allergen filter hides the item**; it never reads as allergen-free (UQ5-6) |
+| Language | Labels, legend and note come from the customer catalogue in EN and JA; never hard-coded (L1) |
+| Responsibility | The shop keeps the tags accurate; TIMuRu displays what staff enter |
 
 **Options.**
 
@@ -265,7 +282,8 @@ means the business date:
   ticket.
 - JA/EN toggle. The choice is kept per phone and shared by
   dine-in and takeout. English names show where they are
-  registered.
+  registered. The first visit follows the phone's language
+  (L4, UX-G10 🟤).
 - History and reorder. Reorder skips deleted items and
   custom register lines, and re-checks every line.
 
@@ -277,7 +295,7 @@ means the business date:
 | 2 | Build the order | Every phone at the table edits one **shared cart**. Each phone sees another phone's change within 15 s (UX-G5, Wave 1 🔵). |
 | 3 | Place the order | The guest reviews the cart in a summary sheet first (UX-G4, Wave 1 🔵). The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. **Pending owner question UQ-3:** whether a placement is refused when the cart changed after the summary was shown. |
 | 4 | Follow status | Placed (注文済) → Cooking (調理中) → Served (提供済) |
-| 5 | Call staff | A staff call appears on the service view and the board until a staff member resolves it. |
+| 5 | Call staff | The guest picks a reason from the fixed list **Water · Cutlery · Question · Other** (お水 · カトラリー · 質問 · その他) (UX-G3, Wave 5 🟤; owner decision 2026-12-06, Q3). The reason is stored on the call as a code (no free text) and shown, in the staff member's language, on the service view and the board until a staff member resolves it. A second reason while a call is open is **added to that call** (the call keeps its first time) and staff are alerted again (UQ5-5). |
 | 6 | Request the bill | The session freezes (M6). New orders are refused from phones **and** the register. The itemised bill shows tax per rate. Phones stop offering add controls and say why (UX-G1, Wave 1 🔵). |
 | 7 | Pay | **At the register.** The guest taps "Pay at register"; the intent and the balance at that moment are shown to staff. Staff take the payment (§7.7). |
 | 8 | Session closes | When recorded payments equal the frozen total, the session closes, the receipt queues, and a drawer kick queues if cash was paid. |
@@ -295,6 +313,7 @@ after each one, and no payment may exceed it.
 | 2 | **Pay at pickup.** The order is placed and prints at once. Staff take the payment at hand-over (§7.5). There is no online prepayment. |
 | 3 | **Pickup number** `T-001`, `T-002`, … per branch per business date, assigned inside the placement transaction. |
 | 4 | **Status page**, opened with the pickup number and the phone number: Preparing → Ready (受取可) → Picked up (受取済). A wrong phone number is refused. |
+| 5 | **Typical wait 🟤** (UX-G9, Wave 5; owner decision 2026-12-06, Q4). While the order is not yet ready, the done page and the status page say "Usually ready in about N min" / 「通常 約N分でご用意できます」. N is computed per branch from the takeout orders completed in the last 7 days (prep time = the order's placement to its first move to Ready; cancelled and voided orders excluded). It is wording, never a promised clock time, and is **hidden until enough history exists**. It shows once **≥ 10** takeout orders were completed at the branch in the last 7 days; N is the **median** prep time rounded to the **nearest 5 min**, never below 5. Every takeout order counts, drink-only and counter-entered ones included (UQ5-1) |
 
 ### 5.4 Consumption tax
 
@@ -433,6 +452,7 @@ in order:
 | `reports` | Dashboard figures, reports, audit |
 | `register_admin` | Cash, closing, unlock, void, refund, comp |
 | `settings` | Staff accounts, branches, printers |
+| `qr_reset` 🟤 | Regenerate and print every table QR of a branch (§7.10). Held only by the Super Administrator and Restaurant Owner presets; never offered as a tick on another role or Custom (UX-M7, UQ5-9, 2026-12-12) |
 
 **Roles.** A role is a preset bundle of keys.
 
@@ -440,8 +460,8 @@ in order:
 |---|---|---|
 | Super Administrator | All | All branches |
 | Restaurant Owner | All | All branches |
-| Administrator | All except `settings` | Home + assigned branches (DV-4) |
-| Branch Manager | All except `settings` | Home branch only |
+| Administrator | All except `settings` and `qr_reset` | Home + assigned branches (DV-4) |
+| Branch Manager | All except `settings` and `qr_reset` | Home branch only |
 | Cashier | `order_update`, `billing` | Home branch (DV-4) |
 | Kitchen Staff | `kitchen` | Home branch (DV-4) |
 | Service Staff | `service`, `orders` | Home branch (DV-4) |
@@ -515,6 +535,11 @@ Each badge uses the same query as the screen it opens.
   any day, today's first. A job leaves the list after a
   successful reprint, or when staff dismiss it with a
   reason (DV-9).
+- **Call reasons 🟤** (UX-G3, Wave 5): each open call
+  shows its reason (Water / Cutlery / Question / Other) in
+  the staff member's language beside the table and time.
+  A call made before Wave 5 has no reason and shows only
+  "Call".
 - **Role presets 🟢** (UX-K6, Wave 2): All / Kitchen
   (placed + cooking, no calls) / Service (ready, dine-in
   cooking, calls). The first default comes from the
@@ -535,6 +560,7 @@ Each badge uses the same query as the screen it opens.
 | Sort | Urgent first, then oldest first |
 | Actions | Start cooking · Mark ready (takeout) · Urgent · Reject (placed/cooking, reason required) |
 | Alerts 🔵 | A sound and a flash when a new ticket reaches Placed (UX-K1, Wave 1). The sound is **off by default on every device** and is switched on or muted from the KDS top bar. The flash rule is pending owner question UQ-5 |
+| Allergens 🟤 | Each line whose snapshot carries allergen tags shows a boxed ⚠ row "Allergens: Egg, Wheat" in the line-note style (UX-G2, UQ5-2) |
 | Display 🔵 | An optional **dark kitchen theme** (UX-K2, Wave 1), off by default, chosen per device from the top bar. In both themes line text is 20% larger, the quantity is bold before the name, and every line note sits in a boxed ⚠ row |
 | Device-level choices | The sound and theme choices belong to the **device** (the screen on the wall), not to the staff account: they are stored in that browser only, survive a reload and a sign-out, and never change another device. They are not money, permission or audit data |
 
@@ -545,7 +571,7 @@ Each badge uses the same query as the screen it opens.
 | Ready for pickup | Takeout orders that are ready. Hand over, taking payment if due. |
 | To serve | Dine-in orders cooking. Mark served. |
 | Just served | The last 10 dine-in orders served today, with prep time |
-| Open calls | Staff calls. Resolve. |
+| Open calls | Staff calls. Resolve. Each call shows its reason 🟤 (UX-G3, Wave 5), as on the board |
 | Alerts 🔵 | A sound and a flash for a new open call or a new order ready for pickup (UX-K1, Wave 1). Off by default on every device; switched from this page's top bar; a separate device choice from the KDS |
 
 ### 7.6 Counter entry (register)
@@ -628,6 +654,23 @@ When payments cover the bill exactly, the session closes
 and the receipt prints, plus a drawer kick if cash was
 paid.
 
+**Split evenly 🟤** (UX-C4, Wave 5; owner decision
+2026-12-06, Q6). A **display aid only**: on the bill's
+payment panel, "Split ÷ N" (N = 2 to 20) divides the
+remaining balance into N parts of `floor(remaining ÷ N)`
+yen, the **last part absorbing the remainder yen** (¥1,000
+÷ 3 → ¥333, ¥333, ¥334). Choosing a part fills the panel's
+amount; staff then record it as a **normal payment** under
+the existing split-payment rules (§5.2, §8.4, DV-20): any
+method per part, never more than the remaining balance,
+the bill closes on the last part. Nothing about the split
+is stored or sent to the server; the server sees ordinary
+payments. **No money rule changes.** After a part is paid the
+device keeps N for that bill (browser storage, nothing sent
+to the server); each next part is `floor(remaining ÷ parts
+left)` and the last the remaining balance, so a part paid
+as a round number re-spreads the rest (UQ5-4).
+
 ### 7.8 Register cash and closing
 
 | Screen | Functions |
@@ -648,6 +691,13 @@ A Z-closed date is read-only.
 
 Every long selection list has a search box.
 
+**Allergen and dietary tags 🟤** (UX-G2, Wave 5): the item
+form has a tags section with one tick per tag of the fixed
+set (§5.1). A change is audited (`menu_item.tags`). The form also
+has the **allergens checked** tick (UQ5-6). The items CSV
+export and import carry `tags` (codes joined with `;`) and
+`allergens_checked` (`1` / `0`) (UQ5-8).
+
 ### 7.10 Tables and QR
 
 | Function | Rule |
@@ -658,6 +708,8 @@ Every long selection list has a search box.
 | Activate / deactivate | Inactive tables refuse new sessions |
 | Delete | **Not offered**: tables are never deleted |
 | QR sheet | Table label, plus the branch name when there is more than one branch |
+| Permanent QR | **A table's QR is printed once and kept** (owner, 2026-12-12). Each party scanning it joins the table's live session or, when none is open, starts a new one (§5.2 step 1, §6.1); the session closes when the bill is paid, so the next party gets a fresh session from the same code. Normal service never regenerates a token |
+| Regenerate and print all 🟤 | (UX-M7, Wave 5; owner decision 2026-12-06, Q7.) A rare tool, for the first print of a new setup or replacing every sticker (for example after a link was leaked): one action regenerates the token of every table of the working branch in **one transaction** and opens a print sheet of all of them (one table per A4 page). **Owner only**: it needs `tables` **and** the permission `qr_reset` (§7.1), held only by the Owner and Super Administrator presets (UQ5-9). Behind a warning ("Every printed QR code for this branch stops working, now") and a **typed confirmation of the branch name**, checked on the server as well as in the page. The one-time rule (A2) is unchanged: only the hashes are stored, the readable links exist once, on that sheet, and opening it uses them up. Audited as `tables.regenerate_all` with the table count. It covers **every table of the branch, active and inactive**, and is allowed while guests are seated: the warning shows how many tables have an open session, whose phones must scan the new code (UQ5-10) |
 
 ### 7.11 Content
 
@@ -761,6 +813,7 @@ All require `register_admin` and a reason.
 | Stations | `kitchen` and `counter`. Each line's station is copied from its item at placement. One printer may serve both. |
 | Channels | **TCP**: the server pushes ESC/POS (Shift_JIS, cut, drawer kick) to port 9100. **CloudPRNT**: the printer polls the server and takes only its own branch's jobs. |
 | Worker | One job at a time per station. Connect timeout 5 s, write timeout 10 s. Retries after 10, 20, 40, 80 and 120 s. A job fails after 8 attempts and is shown to staff. |
+| Kitchen ticket allergens 🟤 | (UX-G2, Wave 5; UQ5-2.) Each kitchen line whose item carried allergen tags **at placement** (snapshotted on the order line, M3) prints a boxed row under the line: a rule of `*`, bold `ALLERGENS: EGG, WHEAT`, a rule of `*`. Vegetarian and spicy are not printed. The kitchen display shows the same boxed ⚠ row (§7.4) |
 | Kitchen ticket | English (2026-12-12): "Table 5" or "TAKEOUT  Pickup n"; "Order #id" and time; lines by English name with ×n written "xn"; options; "Note:" lines; "** REPRINT **" / "CANCELLED" / "VOID (SERVED)" marks. Laid out to the station's paper (config `*_printer_paper_mm`: 80mm = 48 columns, the default; 58mm = 32) |
 | Other jobs | Receipt, refund slip, drawer kick, closing report |
 | Test print 🔵 | (UX-M3, Wave 1; UQ-4 answered (a) 2026-12-07; built in 944907c.) A staff member with `settings` can print a test slip to a station of the working branch from the Printers page. Rule: a job kind `test`, one attempt only (no retry schedule), shown inline on the Printers page and **never** counted as a printing problem (board, dashboard alert, Printing tab). Audited as `print.test`. One migration widened the job-kind check (54). A repeat tap while a test is pending, or claimed for under 60 s, reuses that job; a test unanswered after 60 s fails with "no answer" |
@@ -820,7 +873,8 @@ alerts are created. Removing the code is tracked as DV-18.
 |---|---|---|
 | Branch | `branches` | Branch 1 "Main" is created at setup. One shop profile and one printer settings row per branch. |
 | Category | `menu_categories` | JA/EN name, short name, code, colour, parent (max 2 levels), availability window, active, system flag |
-| Item | `menu_items` | Tax-incl. price, tax class, printer station, sold out, highlight, image, JA/EN, window, code, barcode, cost price (staff only, never used in money calculations), stock and low-stock threshold (empty = not tracked) |
+| Item | `menu_items` | Tax-incl. price, tax class, printer station, sold out, highlight, image, JA/EN, window, code, barcode, cost price (staff only, never used in money calculations), stock and low-stock threshold (empty = not tracked), allergen and dietary tags from the fixed set 🟤 (UX-G2) |
+| Staff call | `staff_calls` | One open call per table session; resolved by staff; the reason code(s) from the fixed list 🟤 (UX-G3; empty on calls made before Wave 5) |
 | Options | `option_groups`, `option_values`, `item_option_attachments` | Global registry; per-item order and required flag |
 | Table / session | `dining_tables`, `table_sessions` | Floor order; session states as in §6.1 |
 | Cart | `cart_lines` | Owned by exactly one of: table session, takeout phone, register draft |
@@ -918,6 +972,12 @@ written in the sections referenced.
 | DV-19 💴 | Register | Counter takeout offers Pay now or Pay at pickup per order (§7.6) | **Built 2026-12-06, awaiting owner review** (workbook §12.1): the slip offers Pay at pickup (default) or Pay now (cash or card); Pay now records the payment in the same transaction as the order |
 | DV-17 | Source hygiene | No outside product names (L3) | **Done 2026-12-07, awaiting owner review** (§12.5) in code, views, scripts and the main docs; migrations cannot be edited. Older workbooks still record the removed online-payment provider by name (history) |
 
+**Known risks (accepted, not a spec gap).**
+
+| ID | Risk | Status |
+|---|---|---|
+| KR-1 | **Stale table link** (UQ5-11, 2026-12-12). Table QR codes are permanent, so a table's link stays in every past guest's browser history. Reopening it later joins whatever party is seated at that table and can add to their cart and orders. No money is at risk (nothing is paid by phone, M7), but fake orders and a confused bill are possible. How far it reaches depends on whether the server is reachable from outside the shop LAN (§2.5) | Recorded as a known risk by the owner; no fix in Wave 5. A fix (for example joining only after staff mark the table seated) needs its own design and approval |
+
 **Also tracked (not a spec gap).** A dependency security
 audit flags the `cookie` and `url` crates. They need a
 separate upgrade.
@@ -942,6 +1002,8 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-12 | **UX Wave 5 owner answers UQ5-1…UQ5-11, all as recommended.** Takeout wait: ≥ 10 completed in 7 days, median, nearest 5 min, floor 5, drink-only orders count. Allergens print on the kitchen slip as a boxed ALLERGENS row from the tags snapshotted at placement, and show the same boxed row on the kitchen display. Guest language choice kept 1 year in a `guest_lang` cookie (`en`/`ja` only). Split evenly remembers N per bill on the device; next part = remaining ÷ parts left. A second call reason is appended to the open call and alerts again. An `allergens checked` tick; unchecked items show "ask staff" and are hidden by every allergen filter; the showcase starts unchecked. Chips: Vegetarian plus "No X" for allergens present, AND, no spicy chip. Items CSV gains `tags` and `allergens_checked`; no option tags. **Permission rule:** new key `qr_reset` gates M7, held only by the Owner and Super Administrator presets (§7.1). M7 covers every table, active and inactive, allowed with guests seated. The stale table link is a known risk (§15 KR-1), no fix this wave | Approved by owner |
+| 2026-12-12 | UX Wave 5 (UX-G10, C4, G3, G9, G2, M7) written into this spec (L4, §2.3, §5.1, §5.2, §5.3, §7.3, §7.5, §7.7, §7.9, §7.10, §9, §13), `docs/pages/` (README §1.7 and the area files, marked 🟤) and `docs/workbooks/WORKBOOK_UX_WAVE5.md`. The WHAT of each item was approved by the owner on 2026-12-06 (proposal §13: G10 = Q5, C4 = Q6, G3 = Q3, G9 = Q4, G2 = Q2, M7 = Q7) and is written as rules: guest language follows the browser on the first visit, the toggle wins and is remembered, staff untouched; split evenly is a display aid (÷N, last part absorbs the remainder yen), each part a normal payment, **no money-rule change**; four fixed call reasons stored on the call and shown on the service view and board; the takeout wait worded "usually about N min" from the last 7 days and hidden until enough history; the fixed tag set (8 allergens + vegetarian + spicy) with icons, chips, legend and the confirm-with-staff note; regenerate-and-print-all QR owner only, typed branch-name confirmation, tokens stay hash-only (A2 not weakened). Open HOW questions UQ5-1…UQ5-11 go to the owner before the build. Build order G10 → C4 → G3 → G9 → G2 → M7 | Spec written; answered below |
 | 2026-12-12 | The order (kitchen) slip prints in English, superseding the 2026-12-02 "printed receipts stay Japanese" ruling for the order slip only: items by `name_en` (the registered name when blank), English labels. The customer receipt and refund slip stay Japanese. The slip is laid out to the station's paper width (80mm = 48 columns by default; 58mm = 32), replacing the fixed 42-column slip layout. The kitchen display is English for every account | Approved by owner; built |
 | 2026-12-12 | UX Wave 3 (UX-X1, X5, X8, M8, M9) written into this spec, `docs/pages/README.md` §1.6, `staff-reports.md` (S-31, S-35) and `docs/COPY_GUIDE.md`; workbook `docs/workbooks/WORKBOOK_UX_WAVE3.md` with owner questions UQ3-1…UQ3-7. Owner answered all as recommended (2026-12-12) and asked for one build pass with testing at the end. Wave 2 complete (5068838, ea00fcf) | Built; testing |
 | 2026-12-12 | UX Improvement Proposal Waves 2–4 approved for build ("complete them"), each wave written into this spec and `docs/pages/` and given a workbook before it is built; open questions go to the owner first. Wave 2: UX-C1, C3, C6, K6, M1, M6, X3, X4, X7. Wave 3: UX-X1, X5, X8, M8, M9. Wave 4: UX-M2, M4, M5, K3, K5, X6, C5, C8, G8. Wave 1 completed (7f5ebf9, 3e90f16, 944907c, 94291b0) | Approved by owner |

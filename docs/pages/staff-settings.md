@@ -54,6 +54,15 @@ Template `staff_edit.html` + `parts/staff_form.html`.
 | | Additional branches 🔵 | Checklist, shown for Administrator (DV-4) |
 | | Active | |
 
+**Wave 5 🟤 (UQ5-9, approved 2026-12-12).** A twelfth key `qr_reset` ("Regenerate all table QR codes" /
+「全テーブルQRの一括再発行」) is held by the Restaurant Owner
+and Super Administrator presets only and is not offered as
+a tick on other roles or Custom; it is shown read-only on
+the form. Choosing Owner or Super Administrator adds it;
+choosing any other role removes it; a crafted post that gives
+it to an account of any other role is refused and nothing
+is saved.
+
 **Guards** (refused with a conflict; nothing is stored):
 
 | Guard | Message |

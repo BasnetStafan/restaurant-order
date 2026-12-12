@@ -30,8 +30,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
             crate::staff_text::current().msg_branches_are_not_permitted,
-            "Your staff account does not hold the settings permission, \
-             which branch management requires.",
+            &crate::staff_text::current().no_permission(crate::models::staff::PERMISSION_SETTINGS),
         )),
         Err(e) => Some(super::server_error("branch gate check failed", &e)),
     }

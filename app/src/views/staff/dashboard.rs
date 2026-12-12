@@ -201,7 +201,13 @@ impl PopularRow {
     /// Builds the row from a category-sales record.
     pub fn from_category(row: &repo::CategorySalesRow) -> Self {
         Self {
-            name: row.category_name.clone(),
+            name: if row.category_name == repo::UNCATEGORISED {
+                crate::staff_text::current()
+                    .report_uncategorised
+                    .to_string()
+            } else {
+                row.category_name.clone()
+            },
             units: row.qty_sold,
             revenue_text: display_price(row.net_yen),
         }

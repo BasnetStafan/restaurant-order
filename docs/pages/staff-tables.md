@@ -52,6 +52,39 @@ Template `tables.html` + `parts/tables_body.html` +
 | S25-A3 | A duplicate label in the same branch is refused; the same label in another branch is allowed |
 | S25-A4 | The database holds no raw token (only 64-character hex hashes) |
 
+**Wave 5 additions 🟤 (UX-M7 Regenerate and print all)**
+
+The printed QR is permanent (owner, 2026-12-12): every
+party at the table scans the same code and gets its own
+session (C-03, spec §6.1). This panel is only for the first
+print of a setup or replacing every sticker; it is not part
+of daily service.
+
+```
+┌ Regenerate and print all QR codes ───────────────────────┐ ← --danger-tint panel at the foot of the page
+│ ⚠ Every printed QR code for Main stops working now.       │
+│   18 tables · 3 have guests seated (their phones must     │
+│   scan the new code).                                     │
+│ Type the branch name to confirm:  [ Main            ]     │
+│ [ Regenerate all and print ]   ← disabled until it matches │
+└───────────────────────────────────────────────────────────┘
+```
+
+| Element | Rule | EN | JA |
+|---|---|---|---|
+| Visibility | Rendered only for an account holding `tables` and `qr_reset` (UQ5-9); everyone else sees nothing. The server refuses a crafted post with 403 and audits the refusal | | |
+| Warning | Names the branch, the table count and the tables with an open session (every table, active and inactive; allowed while guests are seated, UQ5-10) | Every printed QR code for {branch} stops working now. | {branch}の印刷済みQRコードはすべて、今すぐ使えなくなります。 |
+| Typed confirmation | The branch's name exactly as shown (leading and trailing spaces ignored; case and full/half width must match). The button stays disabled until it matches; the server compares again and refuses a mismatch with "The branch name does not match. Nothing was changed." / 「店舗名が一致しません。変更は行われていません。」 | Type the branch name to confirm | 確認のため店舗名を入力してください |
+| Run | One transaction replaces every table's hash (every table of the branch, active and inactive); the button disables in flight (A6); a double submit runs once (form ticket) | Regenerate all and print | すべて再発行して印刷 |
+| Result | Redirect to the all-tables sheet (S-26, below). Audited `tables.regenerate_all` with the count; no token in the audit, the log or the flash text | | |
+
+| ID | Check |
+|---|---|
+| S25-A5 🟤 | An Owner account typing the exact branch name regenerates every table: each old link → C-04, each new link opens its table |
+| S25-A6 🟤 | A Branch Manager (all keys but `settings`) sees no panel and a crafted post → 403, nothing changed |
+| S25-A7 🟤 | A mismatched name (e.g. "main") → refused, no hash changed |
+| S25-A8 🟤 | After the run the database still holds only 64-character hex hashes, and the audit row holds the count only |
+
 **Deviations**
 
 | ID | Today |
@@ -93,6 +126,18 @@ flash.
 | S26-A1 | A second visit to `/admin/tables/qr` redirects to the list |
 | S26-A2 | The printed QR opens the table's menu on a phone |
 | S26-A3 | With one branch, no branch name is printed (D12) |
+
+**Wave 5 🟤 (UX-M7) — all-tables sheet** `/admin/tables/qr`
+(the same one-time slot, holding every table). One A4 page
+per table, in natural label order, each laid out exactly as
+the single sheet. A header line on screen only: "{n} QR
+codes · print them now — this sheet can't be opened again"
+/ 「QRコード{n}件 · 今すぐ印刷してください（このページは再表示できません）」.
+Opening it uses up the slot, as today (A2 unchanged).
+
+| ID | Check |
+|---|---|
+| S26-A4 🟤 | The all-tables sheet shows n pages for n tables; a reload or a second visit redirects to S-25 with nothing shown |
 
 **Deviations.** PD-23: the guidance on the sheet is
 English only; the sheet is read by guests, so it must

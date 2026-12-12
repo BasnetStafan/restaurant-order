@@ -175,12 +175,19 @@ Template `item_edit.html` + `parts/item_form.html` +
 | Availability | Same as S-17 | |
 | Image | Upload (PNG, JPEG, WebP or GIF, ≤ 20 MB) → resized copies; Remove | |
 | Options | Link to S-20 | |
+| Allergens and dietary 🟤 | Ten ticks in two groups: **Allergens** (the 8, fixed order) and **Dietary** (Vegetarian, Spicy), labels from the catalogue with their icons. UQ5-6: an "I have checked this item's allergens" tick, required to save any allergen state; until ticked once, guests see "ask staff". A change is audited (`menu_item.tags`, detail lists the codes added and removed) | Fieldset with legend; each tick ≥ 44px |
 
 | ID | Check |
 |---|---|
 | S19-A1 | A 25 MB image is refused with a size message; a PNG is accepted and shows its thumbnail |
 | S19-A2 | Changing the price does not change any placed order (M3) |
 | S19-A3 | An item cannot be moved to another branch's category |
+| S19-A4 🟤 | Ticking Wheat and Spicy and saving shows both on the guest card at once; a crafted code outside the fixed ten is refused and nothing is saved |
+| S19-A5 🟤 | Changing the tags never changes a placed order (M3; the slip's and the KDS allergen row read the snapshot, UQ5-2) |
+
+If Wave 4's UX-M5 has split the form into Basics and
+Advanced, the tags section sits in **Basics**: it is guest
+safety information, not an advanced setting.
 
 ---
 
@@ -272,6 +279,7 @@ the old `tax_rate` column is accepted: 8 → reduced,
 | S24-A1 | A file with one bad price shows the line number and cannot be applied |
 | S24-A2 | Applying the same batch twice is refused |
 | S24-A3 | Exporting and re-importing the items without changes creates no new items and changes no values |
+| S24-A4 🟤 | UQ5-8: the items CSV carries `tags` (codes joined with `;`, e.g. `wheat;milk;spicy`) and `allergens_checked` (`1`/`0`). An unknown code fails validation with its line number; a file without the columns leaves every item's tags unchanged; S24-A3 still holds |
 
 **Deviations (area)**
 

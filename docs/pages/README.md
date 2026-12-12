@@ -300,7 +300,7 @@ tax or permission rule.
 | # | Rule |
 |---|---|
 | A1 | Text meets WCAG AA contrast against its own background: 4.5:1, or 3:1 for large text (≥ 24px, or ≥ 18.66px bold). Measured in the browser on every staff page, light and the kitchen dark theme |
-| A2 | The boundary of a text field, select or checkbox meets 3:1 against its surroundings (UQ3-4 (a): `--field-border` #A0888A, 3.19:1 on the surface; before, 1.38:1) |
+| A2 | The boundary of a text field, select or checkbox meets 3:1 against its surroundings (UQ3-4 (a): `--field-border` #9A8082 (deepened from the approved #A0888A in the browser proof so fields on tinted panels also reach 3:1): 3.52:1 on the surface, 3.1:1 on tinted panels; before, 1.38:1) |
 | A3 | Every link, button and field shows a visible focus ring with the keyboard (`:focus-visible`), ≥ 2px, meeting 3:1 |
 | A4 | Totals and results that change without a page load are announced: `aria-live="polite"` on the slip total, To collect, the change box, the toast host and the Home badges; refusals use `role="alert"` |
 | A5 | Every field has a programmatic label; icon-only buttons have an `aria-label` from the catalogue |
@@ -312,6 +312,51 @@ tax or permission rule.
 Japanese rules, glossary and the words that stay in Latin
 letters. Every new or changed string follows it; the X1
 sweep applies it to existing ones.
+
+### 1.7 Shared rules 🟤 (UX Wave 5)
+
+Approved by the owner 2026-12-06 (proposal §13 Q2–Q7; spec
+§17 entry 2026-12-12). Built from
+`docs/workbooks/WORKBOOK_UX_WAVE5.md` after its owner
+questions UQ5-1…UQ5-11 were answered 2026-12-12, all as
+recommended. 🟤 marks Wave 5
+additions in the area files. No Wave 5 item changes a money
+or tax rule. M7 adds the permission key `qr_reset` (UQ5-9),
+a permission-rule change reviewed with money-change care.
+
+#### Guest language (UX-G10, spec L4)
+
+| # | Rule |
+|---|---|
+| G-L1 | A guest request with no remembered choice takes its language from `Accept-Language`: the **first** language in preference order (highest q, then header order) decides. Primary tag `ja` → Japanese; any other → English; no header or an unreadable one → Japanese |
+| G-L2 | The JA/EN toggle wins. Its choice is remembered on the phone for 1 year in a separate cookie `guest_lang` holding only `en` or `ja`; `HttpOnly`, `SameSite=Lax`, no other data (UQ5-3) and shared by dine-in, takeout and the information pages. Once remembered, the browser's language is never consulted again |
+| G-L3 | The detected language is not "remembered": it is worked out again on each request until the guest toggles, so a phone that changes its language before toggling follows it |
+| G-L4 | Every guest page sets `<html lang>` to the language shown and answers with `Vary: Accept-Language` |
+| G-L5 | Staff pages are untouched: account language; the KDS English |
+
+#### Allergen and dietary tags (UX-G2, spec §5.1)
+
+| Code | Icon idea | EN label | JA label |
+|---|---|---|---|
+| `egg` | egg | Egg | 卵 |
+| `milk` | milk carton | Milk | 乳 |
+| `wheat` | wheat ear | Wheat | 小麦 |
+| `buckwheat` | soba bowl | Buckwheat | そば |
+| `peanut` | peanut | Peanut | 落花生 |
+| `shrimp` | shrimp | Shrimp | えび |
+| `crab` | crab | Crab | かに |
+| `walnut` | walnut | Walnut | くるみ |
+| `vegetarian` | leaf | Vegetarian | ベジタリアン |
+| `spicy` | chilli | Spicy | 辛い |
+
+| Rule | Detail |
+|---|---|
+| Icons | One inline SVG set in `views/assets/`, drawn in the Marigold & Maroon tokens, 20px on cards and 24px in the legend. Each icon carries its label as its accessible name (`<title>` / `aria-label`); allergens and the two dietary tags differ in shape as well as colour (README A6) |
+| On a card | Up to 4 icons in the card's meta row, allergens first in the fixed order, then vegetarian, then spicy; more → "+n", which opens the legend |
+| Legend | A sheet (phone) or popover (desktop) listing every icon with its label, opened from the "Allergen guide" link beside the chip row; on the item page the item's own tags are listed with labels |
+| Note | "Allergen information is a guide. Please confirm with staff." / 「アレルギー情報は目安です。必ずスタッフにご確認ください。」 under the chip row, in the legend and on every item page. Never hidden or collapsed |
+| Not entered | An item whose allergens are not checked (UQ5-6) shows "Allergens: ask staff" and is hidden by every allergen chip; it is never treated as free of anything |
+| Catalogue | Every label, the note and the legend title come from `customer_text.rs` (guests) and `staff_text.rs` (item form, slip) |
 
 ## 2. Detail spec template
 

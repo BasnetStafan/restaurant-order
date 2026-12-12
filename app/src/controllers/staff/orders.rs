@@ -238,10 +238,7 @@ async fn board_gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
         Ok(true) => None,
         Ok(false) => Some(super::forbidden(
             crate::staff_text::current().msg_the_orders_board_is_not,
-            "Your staff account does not hold the orders, service or kitchen \
-             permission, one of which the orders board requires. It can be \
-             granted by an account that holds the settings permission \
-             (Staff Accounts \u{2192} Edit \u{2192} Permissions).",
+            crate::staff_text::current().msg_orders_board_forbidden,
         )),
         Err(e) => Some(super::server_error("permission check failed", &e)),
     }

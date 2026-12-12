@@ -49,7 +49,7 @@ line; status badges; total; action buttons full width).
 | Tab counts | All · In flight (placed + cooking + ready) · Printing (orders with an unprinted job), counted over the **whole** filtered set (DV-8) |
 | Printing problems | Unresolved failed jobs, today's first, then older (DV-9): job, station, kind, order, attempts, last error, **Reprint**, **Dismiss**. From Wave 1: split into a red **today** banner and a collapsed **Earlier** list (UX-K7, below) |
 | In-flight print jobs | Pending or claimed jobs, oldest first (up to 20): paper that has not printed yet |
-| Staff calls | Open calls: table, time, **On my way** (resolve) |
+| Staff calls | Open calls: table, time, **reason** 🟤 (UX-G3: Water / Cutlery / Question / Other in the staff member's language, as a chip with an icon; a pre-Wave 5 call shows "Call" / 「呼び出し」), **On my way** (resolve) |
 | Order rows | Time (JST) · order no. (or pickup no.) · kind · place (table label or customer name) · status badge + Urgent + "Prep {n} min" + "Staff entry" · total · payment (takeout: "At pickup" / paid method) · print state · advance · cancel |
 
 **Actions**
@@ -278,6 +278,15 @@ a bar in their status chip colour (README §1.4).
 | S06-A8 🔵 | Line text is 20% larger; a note renders as a boxed ⚠ row (UW1-26, UW1-27) |
 | S06-A9 🔵 | The Placed header is one ≥ 64px button that starts cooking; Reject is reached through ⋯ (UW1-30…UW1-33) |
 
+**Wave 5 🟤 (UX-G2, UQ5-2).** Each kitchen line whose item carries allergen
+tags shows a boxed ⚠ row "Allergens: Egg, Wheat" in the
+note style above, in English like the rest of the screen,
+read from the line's snapshot (never the live item).
+
+| ID | Check |
+|---|---|
+| S06-A10 🟤 | A line whose item had egg and wheat at placement shows the boxed ⚠ "Allergens: Egg, Wheat" row in light and dark themes; a line without allergens shows none |
+
 ---
 
 ## S-07 Service view — `/admin/service`
@@ -314,7 +323,7 @@ Permission: `service`. It refreshes every 30 s.
 | Ready for pickup | Takeout orders `ready`, urgent first, then oldest: pickup no., name, time since ready, total, payment state | **Picked up**. For pay-at-pickup, the method and tendered fields are inline, with the change computed live |
 | To serve | Dine-in orders `cooking`: table, age, urgent | **Mark served** |
 | Just served | The latest 10 dine-in orders served today: table, time, prep duration | — |
-| Open calls | Unresolved calls: table, time | **On my way** |
+| Open calls | Unresolved calls: table, time, reason 🟤 (UX-G3, as on S-05) | **On my way** |
 
 Empty sections show "Nothing here right now."
 
@@ -333,3 +342,5 @@ Empty sections show "Nothing here right now."
 | S07-A3 | Yesterday's calls are gone after rollover (DV-6, SA-6-05) |
 | S07-A4 🔵 | With sound on, a new staff call or a takeout order marked ready alerts within 30 s; with sound off, it does not chime (UW1-25) |
 | S07-A5 🔵 | A cash Picked up with tendered ¥3,000 on ¥2,500 shows the change card with ¥500 (UW1-47) |
+| S07-A6 🟤 | A call made with "Question" reads "Question" on an EN account and 「質問」 on a JA account, on S-07 and S-05 |
+| S07-A7 🟤 | A second reason added to an open call (UQ5-5) shows both reasons and alerts like a new call when the sound is on |

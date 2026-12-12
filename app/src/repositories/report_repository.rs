@@ -459,10 +459,15 @@ pub async fn item_sales(
     Ok(rows)
 }
 
+/// The category name a sales line carries when its item or
+/// category is gone (the CSV keeps it as is; the screens show
+/// the catalogue's name).
+pub const UNCATEGORISED: &str = "Uncategorised";
+
 /// One category-sales row over a range.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CategorySalesRow {
-    /// Category name ('Uncategorised' when the item is gone).
+    /// Category name ([`UNCATEGORISED`] when the item is gone).
     pub category_name: String,
     /// Units sold.
     pub qty_sold: i64,

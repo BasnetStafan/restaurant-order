@@ -1,7 +1,7 @@
       <tr>
         <td data-label="{{ text.print_col_job }}">#{{ job.id }}</td>
-        <td data-label="{{ text.print_col_station }}">{{ job.target }}</td>
-        <td data-label="{{ text.print_col_kind }}">{{ job.kind }}</td>
+        <td data-label="{{ text.print_col_station }}">{{ text.print_target_label(job.target.as_str()) }}</td>
+        <td data-label="{{ text.print_col_kind }}">{{ text.print_kind_label(job.kind.as_str()) }}</td>
         <td data-label="{{ text.print_col_order }}">{{ job.order_text }}</td>
         <td class="num" data-label="{{ text.print_col_attempts }}">{{ job.attempts }}</td>
         <td data-label="{{ text.print_col_last_error }}">{{ job.last_error }}</td>

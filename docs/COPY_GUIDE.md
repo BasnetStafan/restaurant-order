@@ -94,7 +94,8 @@ screen today; the others are already used and stay.
 
 Allowed in a Japanese string and by the template lint
 (README §1.6, rule G7): TIMuRu, CloudPRNT, Star mC-Print,
-TCP, MAC, IP, QR, CSV, PDF, JST, ID, URL, X and Z (closing
+TCP, MAC, IP, QR, CSV, PDF, JST, ID, URL, HTTPS, VPS and HTML
+(printer setup and shop content help), X and Z (closing
 reports), EN and JA on the language switch (with "English"
 on the guest switch), ￥ amounts, and units (px is never
 shown). Format examples in a placeholder (a MAC address, an

@@ -261,10 +261,11 @@ impl StaffSummary {
     /// The granted permissions' labels for the account
     /// list: "—" when the account holds none.
     pub fn permissions_label(&self) -> String {
+        let text = crate::staff_text::current();
         let labels: Vec<&str> = ALL_PERMISSIONS
             .iter()
             .filter(|(key, _)| self.permissions.iter().any(|p| p == key))
-            .map(|(_, label)| *label)
+            .map(|(key, _)| text.permission_label(key))
             .collect();
         if labels.is_empty() {
             "—".to_string()
@@ -278,10 +279,11 @@ impl StaffSummary {
     /// stored (the grants were ticked by hand).
     pub fn role_label(&self) -> String {
         match &self.role {
-            Some(key) => role_def(key)
-                .map(|role| role.label.to_string())
+            Some(key) => crate::staff_text::current()
+                .role_label(key)
+                .map(str::to_string)
                 .unwrap_or_else(|| key.clone()),
-            None => "Custom".to_string(),
+            None => crate::staff_text::current().role_custom.to_string(),
         }
     }
 }

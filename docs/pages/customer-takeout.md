@@ -7,7 +7,7 @@ spec §5.1, §5.3, §5.4.
 
 | Part | Content |
 |---|---|
-| Header | Shop name · "Takeout" (テイクアウト) · JA/EN toggle |
+| Header | Shop name · "Takeout" (テイクアウト) · JA/EN toggle. First visit: the phone's language (README §1.7, UX-G10 🟤) |
 | Tabs | Menu (メニュー) · Cart (カート) · Order status (注文状況) |
 | Cart bar | Sticky at the bottom while the cart has lines, as on dine-in |
 | Footer | Shop phone, address, hours, info links |
@@ -63,6 +63,7 @@ this shop right now" page with a link to C-01.
 | C10-A1 | `/takeout/b/{code}` shows only that branch's menu (SA-5-01) |
 | C10-A2 | `/takeout` shows the default branch (SA-5-03) |
 | C10-A3 | The takeout cart is separate from any table cart on the same phone |
+| C10-A4 🟤 | The tag icons, chip row, legend link and note behave as on C-05 (UX-G2, C05-A11…A13) |
 
 ---
 
@@ -74,7 +75,7 @@ difference is that the price note uses the takeout rate.
 
 | ID | Check |
 |---|---|
-| C11-A1 | All C-06 checks pass on the takeout item page |
+| C11-A1 | All C-06 checks pass on the takeout item page, including the Wave 5 tags and note (C06-A6 🟤) |
 
 ---
 
@@ -165,6 +166,25 @@ Template `takeout_done.html`.
 | C13-A1 | The pickup number matches the ticket and the board |
 | C13-A2 | The link goes to C-14 with the pickup number prefilled |
 
+**Typical wait 🟤 (UX-G9, Wave 5).** Under the pickup
+number, while the order is not ready:
+
+| Element | EN | JA |
+|---|---|---|
+| Wait line | Usually ready in about {n} min | 通常 約{n}分でご用意できます |
+| Small print | This is a guide based on recent orders. | 最近のご注文からの目安です。 |
+
+| Rule | Detail |
+|---|---|
+| N | Per branch, from the last 7 days' completed takeout orders: placement → first Ready. Cancelled and voided orders excluded. Shown once ≥ 10 orders completed; the median, rounded to the nearest 5 min, minimum 5; drink-only orders count (UQ5-1) |
+| Hidden | Below the threshold, and once the order is Ready, Picked up or Cancelled. Never a clock time ("by 18:40") |
+| Freshness | Worked out at most once every 5 minutes per branch (cached); a page shows the value current when it rendered |
+
+| ID | Check |
+|---|---|
+| C13-A3 🟤 | With 10 completed takeout orders in the last 7 days whose prep times have a median of 13 min, the page reads "Usually ready in about 15 min" |
+| C13-A4 🟤 | With 9, no wait line is shown, and no gap is left |
+
 ---
 
 ## C-14 Takeout status — `/takeout/status`
@@ -190,6 +210,11 @@ Refreshes every 30 s after a successful lookup.
 
 **Fields.** Pickup number (text, required). Phone number
 (tel, same rule as C-12).
+
+**Typical wait 🟤 (UX-G9).** The result block shows the
+C-13 wait line while the looked-up order is Received or
+Cooking; it disappears when the order becomes Ready (the
+G7 card replaces it).
 
 **Status words** (customer set, spec §6.2): Received
 (注文受付) · Cooking (調理中) · Ready for pickup

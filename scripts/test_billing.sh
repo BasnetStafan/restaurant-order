@@ -238,6 +238,11 @@ else ng "B-22 Reprint receipt queues a receipt job (receipts: $(receipt_jobs))";
 
 
 echo "== B-24: the billing floor tiles are the default view; the list is one toggle away"
+# The suite's own bill-requested table, so the tile check does
+# not lean on a session an earlier run left open.
+J=/tmp/t1_b_b24.txt; new_session "T1B24-$RUN" $J
+add_order $J $BA 1; serve $CUR_OID
+cpost $J /bill/request /bill >/dev/null
 curl -s -b $JA $BASE/admin/billing -o /tmp/t1_b_tiles.html
 grep -q 'billing-view-toggle' /tmp/t1_b_tiles.html && ok "B-24 billing shows the view toggle" || ng "B-24 billing shows the view toggle"
 grep -q 'billing-tiles' /tmp/t1_b_tiles.html && ok "B-24 tiles are the default billing view" || ng "B-24 tiles are the default billing view"
