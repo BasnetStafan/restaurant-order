@@ -43,9 +43,9 @@
       <div class="qty-row">
         <span class="qty-label">Quantity</span>
         <div class="qty-stepper">
-          <button type="button" class="qty-step-btn" data-step="-1" aria-label="-">−</button>
-          <input class="qty-input" type="number" name="quantity" value="1" min="1" max="20" inputmode="numeric" aria-label="Quantity">
-          <button type="button" class="qty-step-btn" data-step="1" aria-label="+">+</button>
+          <button type="button" class="qty-step-btn" data-step="-1" aria-label="{{ text.register_qty_decrease_label }}">−</button>
+          <input class="qty-input" type="text" autocomplete="off" name="quantity" value="1" min="1" max="20" inputmode="numeric" aria-label="{{ text.ce_custom_quantity }}">
+          <button type="button" class="qty-step-btn" data-step="1" aria-label="{{ text.register_qty_increase_label }}">+</button>
         </div>
       </div>
       <label>Note

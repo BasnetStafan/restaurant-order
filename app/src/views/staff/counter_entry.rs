@@ -8,6 +8,7 @@ use askama::Template;
 use crate::views::staff::items::SelectOption;
 
 /// One menu item on the register, in its category.
+#[derive(Clone)]
 pub struct RegisterItem {
     /// Master item ID (the item page's target).
     pub id: i64,
@@ -161,12 +162,17 @@ pub struct CounterEntryTemplate {
     pub session_frozen: bool,
     /// The menu, grouped by category.
     pub categories: Vec<RegisterCategory>,
+    /// Popular today (UX-C6): up to 8 items the register can
+    /// add now, sold most today; empty hides the row.
+    pub popular: Vec<RegisterItem>,
     /// The working cart's lines.
     pub lines: Vec<RegisterLine>,
     /// Whether the cart is empty (placement disabled).
     pub cart_empty: bool,
     /// Formatted cart total.
     pub total_text: String,
+    /// The cart total in yen (the Pay now panel's amount to collect, UX-C1).
+    pub total_yen: i64,
     /// Total item count across lines (the slip footer's
     /// "N items").
     pub item_count: i32,
@@ -251,6 +257,8 @@ pub struct SlipTemplate {
     pub item_count: i32,
     /// Formatted cart total.
     pub total_text: String,
+    /// The cart total in yen (the Pay now panel's amount to collect, UX-C1).
+    pub total_yen: i64,
     /// The billing page for the session, when any.
     pub billing_href: Option<String>,
     /// Takeout name field echo.
@@ -470,6 +478,8 @@ pub struct CounterEntryItemTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/held_strip_oob.html")]
 pub struct HeldStripTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// Whether the register is in takeout mode.
     pub is_takeout: bool,
     /// The branch's held drafts.
@@ -480,6 +490,7 @@ impl HeldStripTemplate {
     /// Builds the fragment from a built register page.
     pub fn from_page(page: &CounterEntryTemplate) -> Self {
         Self {
+            text: page.text.clone(),
             is_takeout: page.is_takeout,
             held_drafts: page.held_drafts.clone(),
         }

@@ -2,7 +2,7 @@
 <section class="admin-section" aria-label="Held receipts">
   <h2 class="admin-h2">Held receipts</h2>
   {% if held_drafts.is_empty() %}
-  <p class="admin-empty">No held receipts.</p>
+  <p class="admin-empty">{{ text.empty_held }}</p>
   {% else %}
   <div class="table-scroll sp-stack" tabindex="0">
   <table class="admin-table">

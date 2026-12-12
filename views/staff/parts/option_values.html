@@ -1,7 +1,7 @@
 <section class="admin-form-section">
   <h2 class="admin-form-section-title">Values</h2>
   {% if values.is_empty() %}
-  <p class="admin-empty">No values yet. A group with no values is not offered to customers.</p>
+  <p class="admin-empty">{{ text.empty_option_values }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">

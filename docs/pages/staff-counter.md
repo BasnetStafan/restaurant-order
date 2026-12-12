@@ -121,6 +121,20 @@ highlighted. "Receipts ({n})" links to S-10.
 | S08-A11 🔵 | Pay now with cash ¥3,000 on ¥2,500 shows the change card with ¥500 (UW1-46) |
 | S08-A12 🔵 | Delete slip and Delete selected ask through the confirm sheet; Go back changes nothing (UW1-62) |
 
+**Wave 2 additions 🟢 (UX-C1, UX-C6, UX-X4)**
+
+| Item | Rule | EN | JA |
+|---|---|---|---|
+| Pay now panel (UX-C1) | Choosing **Pay now** opens the payment panel (README §1.5) in the slip, To collect = the slip total. The panel's Record button is the existing **Record payment & place** submit; the change card follows a cash payment as today | | |
+| Popular today (UX-C6) | A row of up to **8 large tiles** above the category chips: the items sold most today at this branch (quantity, business date, all channels, cancelled and voided orders excluded), most first, ties by name. Only items the register could add now appear (active, not sold out, in their availability window). The row is hidden when nothing has sold today, and while the search box has text. A tile behaves exactly like the item's own tile (options → S-09) | Popular today | 本日の人気 |
+| Number fields (UX-X4) | The stepper's ± are ≥ 44px with names; the discount value, tendered and custom-item price fields are numeric text fields | Increase quantity / Decrease quantity | 数量を増やす / 数量を減らす |
+| Empty slip (UX-X7) | "No items yet — tap a product to add it" | No items yet — tap a product to add it | まだ商品がありません — 商品をタップして追加 |
+
+| ID | Check |
+|---|---|
+| S08-A13 🟢 | After two Butter chicken and one Beer are sold today, Popular today shows Butter chicken first, then Beer; a sold-out item never shows; the row is hidden on a branch with no sales today |
+| S08-A14 🟢 | Pay now opens the panel with To collect = the slip total; Cash 3000 on ¥2,500 → change ¥500 → Record payment & place records the payment as before (SA-19-01 kept) |
+
 **Deviations**
 
 | ID | Today |

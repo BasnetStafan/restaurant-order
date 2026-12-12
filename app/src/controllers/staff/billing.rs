@@ -139,15 +139,21 @@ pub async fn list(
                     view_tiles,
                     tiles,
                     text,
+                    nav_access,
                     ..
                 } = template;
                 if view_tiles {
                     return super::fragment_response(super::fragment(
-                        crate::views::staff::billing::BillingTilesTemplate { tiles, text },
+                        crate::views::staff::billing::BillingTilesTemplate {
+                            tiles,
+                            text,
+                            nav_access,
+                        },
                     ));
                 }
                 super::fragment_response(super::fragment(
                     crate::views::staff::billing::BillingRowsTemplate {
+                        text,
                         rows,
                         page_error,
                         pager,
@@ -1107,15 +1113,7 @@ pub async fn start(
 /// the page's `#hx-flash` slot. Used by the feedback-only
 /// actions (receipt reprint).
 fn flash_only(message: &str, is_error: bool) -> Response {
-    super::fragment_response(format!(
-        "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
-        if is_error {
-            "form-error"
-        } else {
-            "admin-flash"
-        },
-        super::escape_html_text(message)
-    ))
+    super::fragment_response(super::oob_flash(message, is_error))
 }
 
 /// The HX answer for the detail page's in-place actions
@@ -1143,15 +1141,7 @@ async fn bill_body_answer(
                 crate::views::staff::billing::BillingBodyTemplate::from_detail(&template),
             );
             if let Some(message) = flash {
-                html.push_str(&format!(
-                    "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
-                    if is_error {
-                        "form-error"
-                    } else {
-                        "admin-flash"
-                    },
-                    super::escape_html_text(&message)
-                ));
+                html.push_str(&super::oob_flash(&message, is_error));
             }
             super::fragment_response(html)
         }

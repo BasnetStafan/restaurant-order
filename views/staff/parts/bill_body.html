@@ -49,23 +49,27 @@
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form" data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <label>{{ text.pay_method_label }}
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form pay-panel" data-pay-panel data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <p class="pay-panel-collect"><span class="billing-hero-label">{{ text.pay_to_collect }}</span><strong class="pay-panel-amount" data-pay-collect aria-live="polite">{{ collect_text }}</strong></p>
+    <label class="pay-panel-method">{{ text.pay_method_label }}
       <select name="method" data-styled-select>
         <option value="cash">{{ text.pay_method_cash }}</option>
         <option value="card_external">{{ text.pay_method_card }}</option>
       </select>
     </label>
-    <label>{{ text.pay_amount_label }}
-      <input type="text" inputmode="numeric" name="amount_yen" value="{{ collect_yen }}" aria-describedby="pay-amount-hint-{{ session_id }}">
+    <details class="pay-panel-part">
+      <summary>{{ text.pay_part_toggle }}</summary>
+      <label>{{ text.pay_amount_label }}
+        <input data-yen type="text" inputmode="numeric" name="amount_yen" value="{{ collect_yen }}" autocomplete="off" aria-describedby="pay-amount-hint-{{ session_id }}">
+      </label>
+      <p class="admin-note" id="pay-amount-hint-{{ session_id }}">{{ text.pay_amount_hint }}</p>
+    </details>
+    <label class="pay-panel-tendered" data-pay-cash-only>{{ text.pay_tendered_label }}
+      <input data-yen type="text" inputmode="numeric" name="tendered_yen" autocomplete="off">
     </label>
-    <p class="admin-note" id="pay-amount-hint-{{ session_id }}">{{ text.pay_amount_hint }}</p>
-    <label>{{ text.pay_tendered_label }}
-      <input type="text" inputmode="numeric" name="tendered_yen">
-    </label>
-    <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>{{ change_label }}:</span> <strong data-change-amount></strong></p>
+    <p class="billing-change pay-panel-change" id="pay-change-{{ session_id }}" data-change-readout data-pay-cash-only data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>{{ change_label }}:</span> <strong data-change-amount></strong></p>
     <div class="admin-form-actions">
-      <button type="submit" class="primary-button">{{ text.pay_record_button }}</button>
+      <button type="submit" class="primary-button" data-pay-submit aria-describedby="pay-change-{{ session_id }}">{{ text.pay_record_button }}</button>
     </div>
   </form>
 {% endif %}
@@ -81,7 +85,7 @@
 <section class="admin-section" aria-label="Items">
   <h2 class="admin-h2">Items</h2>
   {% if lines.is_empty() %}
-  <p class="admin-empty">No items.</p>
+  <p class="admin-empty">{{ text.empty_bill_items }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
@@ -121,7 +125,7 @@
 <section class="admin-section" aria-label="Payments">
   <h2 class="admin-h2">Payments</h2>
   {% if payments.is_empty() %}
-  <p class="admin-empty">No payments yet.</p>
+  <p class="admin-empty">{{ text.empty_bill_payments }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
@@ -139,7 +143,7 @@
 <section class="admin-section" aria-label="Refunds">
   <h2 class="admin-h2">Refunds</h2>
   {% if refunds.is_empty() %}
-  <p class="admin-empty">No refunds recorded.</p>
+  <p class="admin-empty">{{ text.empty_bill_refunds }}</p>
   {% else %}
   <div class="table-scroll sp-stack" tabindex="0">
   <table class="admin-table sp-stack">
@@ -181,7 +185,7 @@
     </label>
     {% for line in refund_lines %}
     <label>{{ line.text }} (up to {{ line.max_quantity }})
-      <input type="number" name="qty_{{ line.order_item_id }}" value="0" min="0" max="{{ line.max_quantity }}">
+      <input type="text" autocomplete="off" inputmode="numeric" name="qty_{{ line.order_item_id }}" value="0" min="0" max="{{ line.max_quantity }}">
     </label>
     {% endfor %}
     <label>Reason <span class="badge-required">Required</span>

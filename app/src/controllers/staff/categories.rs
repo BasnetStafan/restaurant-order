@@ -302,10 +302,7 @@ fn category_form_answer(template: &CategoryEditTemplate, flash: Option<String>) 
     let mut html =
         super::fragment(crate::views::staff::categories::CategoryFormTemplate::from_edit(template));
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, false));
     }
     super::fragment_response(html)
 }
@@ -624,7 +621,15 @@ pub async fn update(
             .await;
             if hx {
                 return match build_category_edit(&pool, &staff, &session, id, false, None).await {
-                    Ok(template) => category_form_answer(&template, Some("Saved.".to_string())),
+                    Ok(template) => category_form_answer(
+                        &template,
+                        Some(
+                            crate::session::staff_text(&session)
+                                .await
+                                .cat_saved
+                                .to_string(),
+                        ),
+                    ),
                     Err(response) => super::hx_full_redirect(response),
                 };
             }

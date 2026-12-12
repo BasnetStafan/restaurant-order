@@ -38,7 +38,7 @@
               <option value="cash">{{ text.svc_method_cash }}</option>
               <option value="card_external">{{ text.svc_method_card }}</option>
             </select>
-            <input type="text" inputmode="numeric" name="tendered_yen" placeholder="{{ text.svc_tendered }}" aria-label="{{ text.svc_tendered }}">
+            <input data-yen type="text" inputmode="numeric" name="tendered_yen" placeholder="{{ text.svc_tendered }}" aria-label="{{ text.svc_tendered }}">
             <p class="billing-change" data-change-readout data-no-change-text="{{ text.billing_no_change }}" hidden aria-live="polite"><span data-change-prefix>{{ text.billing_change }}:</span> <strong data-change-amount></strong></p>
             {% endif %}
             <button type="submit" class="primary-button">{{ text.svc_mark_picked_up }}</button>

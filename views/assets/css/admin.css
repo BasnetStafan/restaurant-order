@@ -5882,3 +5882,401 @@ tr.alert-new {
 .printer-test-state.is-waiting {
     color: var(--muted-strong, #5E554E);
 }
+
+/* ---- UX Wave 2 · X3 one feedback system ----
+   Toasts: bottom centre on phones, top right from 768px.
+   One at a time. A success uses the ink panel; an error
+   (connection lost) the danger tint and stays until it is
+   dismissed. */
+.admin-toast-host {
+    position: fixed;
+    z-index: 95;
+    left: 50%;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    width: min(440px, calc(100% - 24px));
+    pointer-events: none;
+}
+@media (min-width: 768px) {
+    .admin-toast-host {
+        left: auto;
+        right: 20px;
+        bottom: auto;
+        top: 20px;
+        transform: none;
+        width: min(400px, calc(100% - 40px));
+    }
+}
+.admin-toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 8px 12px 16px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: var(--on-primary);
+    font-weight: 600;
+    line-height: 1.4;
+    box-shadow: 0 8px 24px rgba(24, 16, 18, 0.28);
+    cursor: pointer;
+    animation: admin-toast-in 160ms ease-out;
+}
+.admin-toast.is-error {
+    background: var(--danger-tint);
+    color: var(--danger-ink);
+    border: 2px solid var(--danger);
+    cursor: default;
+}
+.admin-toast-text {
+    flex: 1;
+}
+.admin-body .admin-toast-close {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+    border-radius: 8px;
+}
+@keyframes admin-toast-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .admin-toast { animation: none; }
+}
+/* The working spinner sits in the button's left padding,
+   so neither the label nor the width moves. */
+.admin-body button.is-working {
+    position: relative;
+}
+.admin-body button.is-working::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    margin-top: -8px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: admin-spin 700ms linear infinite;
+}
+@keyframes admin-spin {
+    to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .admin-body button.is-working::before { animation-duration: 2s; }
+}
+
+/* ---- UX Wave 2 · C1 payment panel (S-12, S-08 Pay now) ---- */
+.pay-panel-collect {
+    margin: 0 0 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.pay-panel-amount {
+    font-size: 2.25rem;
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+}
+.pay-panel.is-enhanced .pay-panel-method {
+    display: none;
+}
+.pay-panel-toggles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 0 0 12px;
+}
+.admin-body .pay-panel-toggle {
+    min-height: 56px;
+    border-radius: 10px;
+    border: 2px solid var(--pos-line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 700;
+    font-size: 1.05rem;
+    padding: 6px 10px;
+    cursor: pointer;
+}
+.admin-body .pay-panel-toggle[aria-pressed="true"] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+}
+.pay-panel-part {
+    margin: 0 0 12px;
+}
+.pay-panel-part > summary {
+    cursor: pointer;
+    color: var(--primary);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+}
+.pay-panel-part[open] > summary {
+    margin-bottom: 8px;
+}
+.pay-panel .pay-panel-change {
+    margin: 12px 0;
+    background: var(--success-tint);
+    border: 2px solid var(--success);
+    color: var(--success-ink);
+    border-radius: 10px;
+    padding: 12px 16px;
+}
+.pay-panel .pay-panel-change strong[data-change-amount] {
+    font-size: 1.75rem;
+    font-variant-numeric: tabular-nums;
+}
+.pay-panel .pay-panel-change.is-short {
+    background: var(--danger-tint);
+    border-color: var(--danger);
+    color: var(--danger-ink);
+}
+.pay-panel .pay-panel-change.is-prompt {
+    background: var(--surface);
+    border-color: var(--pos-line-strong);
+    color: var(--ink);
+}
+.pay-panel .pay-panel-change.is-prompt strong[data-change-amount] {
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+.pay-panel [data-pay-cash-only][hidden] {
+    display: none;
+}
+
+/* ---- UX Wave 2 · C3 Take payment on the floor tile ----
+   A bill tile is a card holding two links: the body (the
+   bill page) and Take payment (straight to the panel). */
+.billing-tile.has-pay {
+    padding: 0;
+    overflow: hidden;
+}
+.billing-tile-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    padding: 12px 14px 10px;
+    color: inherit;
+    text-decoration: none;
+}
+.billing-tile-pay {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 700;
+    text-decoration: none;
+    border-top: 1px solid var(--primary-dark);
+}
+.billing-tile-pay:hover {
+    background: var(--primary-dark);
+}
+.billing-tile-pay:focus-visible,
+.billing-tile-body:focus-visible {
+    outline: 3px solid var(--pos-accent, #0B8BD4);
+    outline-offset: -3px;
+}
+.billing-tiles.is-rearranging .billing-tile-pay {
+    pointer-events: none;
+    opacity: 0.6;
+}
+
+/* ---- UX Wave 2 · C6 Popular today ---- */
+.pos-popular {
+    margin: 0 0 16px;
+    padding: 12px;
+    border: 1px solid var(--pos-line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+.pos-popular[hidden] {
+    display: none;
+}
+.pos-popular-title {
+    margin: 0 0 10px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--ink);
+}
+.pos-popular-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.pos-popular .pos-tile {
+    min-height: 96px;
+    border-bottom-color: var(--gold);
+}
+.pos-popular .pos-tile .register-tile-name {
+    font-size: 1.05rem;
+}
+
+/* ---- UX Wave 2 · K6 board presets ---- */
+.board-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+}
+.board-presets-label {
+    font-weight: 700;
+    color: var(--ink);
+    margin-right: 4px;
+}
+.admin-body .board-preset {
+    min-height: 44px;
+    padding: 6px 16px;
+    border-radius: 999px;
+    border: 2px solid var(--pos-line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.admin-body .board-preset[aria-pressed="true"] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+}
+.board-preset-empty[hidden],
+[data-board-section="calls"][hidden] {
+    display: none;
+}
+
+/* ---- UX Wave 2 · M1 grouped Home with live badges ---- */
+.home-group {
+    margin: 0 0 8px;
+}
+.home-group-title {
+    margin: 18px 0 0;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-strong, var(--ink));
+}
+.home-group .home-ops {
+    margin: 8px 0 8px;
+}
+.home-op {
+    position: relative;
+}
+.home-op-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    max-width: calc(100% - 12px);
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--gold);
+    color: var(--ink);
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+.home-op-badge.is-alert {
+    background: var(--danger);
+    color: #fff;
+}
+.home-op:has(.home-op-badge) {
+    padding-top: 26px;
+}
+
+/* ---- UX Wave 2 · M6 sold-outs list ---- */
+.soldouts-form {
+    max-width: 640px;
+}
+.soldouts-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 0 12px;
+    font-weight: 600;
+}
+.soldouts-group {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 4px 12px 8px;
+    margin: 0 0 12px;
+    background: var(--surface);
+}
+.soldouts-group[hidden],
+.soldouts-row[hidden] {
+    display: none;
+}
+.soldouts-group legend {
+    padding: 0 6px;
+    font-weight: 700;
+    font-size: 0.85rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.soldouts-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--line);
+}
+.soldouts-row:last-child {
+    border-bottom: 0;
+}
+.soldouts-row input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    flex: none;
+}
+.soldouts-row label {
+    flex: 1;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+.soldouts-row.is-locked label {
+    color: var(--muted-strong, var(--ink));
+    cursor: default;
+}
+.soldouts-lock {
+    font-size: 0.85rem;
+    color: var(--danger-ink);
+}
+.soldouts-actions {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 12px 0;
+    background: linear-gradient(to top, var(--page, #fff) 70%, transparent);
+}
+
+/* ---- UX Wave 2 · C3 anchor jumps clear the sticky top bar ---- */
+html {
+    scroll-padding-top: 80px;
+}

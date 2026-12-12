@@ -30,5 +30,12 @@
   </label>
   <button type="submit" class="secondary-button">Filter</button>
 </form>
+<div class="board-presets" role="group" aria-label="{{ text.board_preset_label }}" data-board-presets data-role-preset="{{ role_preset }}" data-empty-text="{{ text.board_preset_empty }}">
+  <span class="board-presets-label" aria-hidden="true">{{ text.board_preset_label }}</span>
+  <button type="button" class="board-preset" data-board-preset="all" aria-pressed="{% if role_preset == "all" %}true{% else %}false{% endif %}">{{ text.board_preset_all }}</button>
+  <button type="button" class="board-preset" data-board-preset="kitchen" aria-pressed="{% if role_preset == "kitchen" %}true{% else %}false{% endif %}">{{ text.board_preset_kitchen }}</button>
+  <button type="button" class="board-preset" data-board-preset="service" aria-pressed="{% if role_preset == "service" %}true{% else %}false{% endif %}">{{ text.board_preset_service }}</button>
+</div>
+<p class="admin-empty board-preset-empty" data-board-preset-empty hidden><span data-board-preset-empty-text></span> <button type="button" class="secondary-button" data-board-preset="all">{{ text.board_preset_show_all }}</button></p>
 {% include "staff/parts/orders_board.html" %}
 {% endblock %}

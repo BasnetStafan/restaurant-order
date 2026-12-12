@@ -5,6 +5,7 @@
   <h1 class="admin-h1">{{ text.items_heading }}</h1>
   <a class="primary-button admin-new-button" href="/admin/items/new">{{ text.items_new_item }}</a>
   <a class="secondary-button admin-new-button" href="/admin/items/bulk">{{ text.menu_bulk_link }}</a>
+  <a class="secondary-button admin-new-button" href="/admin/items/sold-outs">{{ text.soldouts_title }}</a>
 </div>
 <p class="admin-note">{{ text.items_intro }}</p>
 <section class="admin-cards" aria-label="{{ text.items_stat_active }}">
@@ -57,7 +58,7 @@
 {% include "staff/parts/items_rows.html" %}
 </div>
 {% if quick_saved %}
-<p class="admin-flash" role="status">{{ text.cat_saved }}</p>
+<p class="admin-flash" role="status" data-toast>{{ text.cat_saved }}</p>
 {% endif %}
 <section class="quick-register">
   <h2 class="admin-h2">{{ text.item_quick_title }}</h2>
@@ -70,7 +71,7 @@
       {% for row in quick_rows %}
         <tr>
           <td><input type="text" name="q_name_{{ row.index }}" aria-label="{{ text.menu_item_name }}"></td>
-          <td><input type="text" name="q_price_{{ row.index }}" inputmode="numeric" aria-label="{{ text.menu_price }}"></td>
+          <td><input data-yen type="text" name="q_price_{{ row.index }}" inputmode="numeric" aria-label="{{ text.menu_price }}"></td>
           <td><select name="q_tax_{{ row.index }}" aria-label="{{ text.tax_class_label }}"><option value="standard">{{ text.tax_class_standard_short }}</option><option value="reduced">{{ text.tax_class_reduced_short }}</option></select></td>
           <td><select name="q_category_{{ row.index }}" aria-label="{{ text.nav_categories }}">{% for option in row.category_options %}<option value="{{ option.value }}">{{ option.label }}</option>{% endfor %}</select></td>
         </tr>

@@ -20,8 +20,8 @@ use crate::repositories::staff_call_repository;
 use crate::services::register_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::dashboard::{
-    AlertRow, AnalyticsTemplate, DashMethodRow, DashboardTemplate, HomeTile, PopularRow, RecentRow,
-    build_chart, duration_text,
+    AlertRow, AnalyticsTemplate, DashMethodRow, DashboardTemplate, HomeGroup, HomeGroupsTemplate,
+    HomeTile, PopularRow, RecentRow, build_chart, duration_text,
 };
 
 /// One home tile (see `HomeTile`).
@@ -36,20 +36,283 @@ fn tile(
         label: label.to_string(),
         description: description.to_string(),
         icon,
+        badge: None,
+        badge_alert: false,
     }
 }
 
-/// Renders the dashboard: the tiles follow the sections'
-/// own gates — the two order entries and Held receipts
-/// ride the register's order_update gate, Register cash
-/// and Checks & closing ride the register pages'
-/// register_admin gate, Staff and Printer settings ride
-/// settings, and since W2 every other tile rides its
-/// section's own permission (Orders the board's any-of
-/// gate, Billing billing, Tables tables, Sales reports
-/// reports, Products and Categories menu, Shop settings
-/// content) — a tile never leads to a refusal page,
-/// exactly as the sidebar shows them.
+/// The live counts behind the Home badges (UX-M1): the same
+/// queries the board's status chips, the billing summary, the
+/// print panel and the service view use.
+struct HomeCounts {
+    in_flight: i64,
+    placed: i64,
+    ready: i64,
+    calls: i64,
+    bills_waiting: i64,
+    print_problems: i64,
+}
+
+async fn home_counts(pool: &PgPool, branch_id: i64) -> Result<HomeCounts, crate::error::AppError> {
+    let status = crate::repositories::order_repository::count_today_by_status(
+        pool, branch_id, None, None, None,
+    )
+    .await?;
+    let calls = staff_call_repository::list_open(pool, branch_id)
+        .await?
+        .len() as i64;
+    let bills_waiting =
+        crate::repositories::table_session_repository::count_bill_requested(pool, branch_id)
+            .await?;
+    let (failed_today, failed_earlier) =
+        crate::repositories::print_job_repository::failed_counts(pool, branch_id).await?;
+    Ok(HomeCounts {
+        in_flight: status.pending + status.preparing + status.ready,
+        placed: status.pending,
+        ready: status.ready,
+        calls,
+        bills_waiting,
+        print_problems: failed_today + failed_earlier,
+    })
+}
+
+/// The Home groups (UX-M1): the tiles under the sidebar's
+/// four headings, in the sidebar's order, each tile behind
+/// its section's own gate (a tile never leads to a refusal
+/// page, exactly as the sidebar shows them), with the live
+/// badges. A group with no tile is left out.
+async fn home_groups(
+    pool: &PgPool,
+    staff: &crate::models::staff::StaffIdentity,
+    text: &crate::staff_text::StaffText,
+    branch_id: i64,
+) -> Vec<HomeGroup> {
+    let can_order = staff.has_permission(PERMISSION_ORDER_UPDATE);
+    let access = crate::views::staff::NavAccess::from_identity(staff);
+    let can_settings = staff.has_permission(PERMISSION_SETTINGS);
+    let can_register_admin = staff.has_permission(PERMISSION_REGISTER_ADMIN);
+    // A count that fails to load shows no badge; Home itself
+    // never fails on a badge.
+    let counts = home_counts(pool, branch_id).await.ok();
+    let badge = |n: Option<i64>, template: &str| -> Option<String> {
+        n.filter(|n| *n > 0)
+            .map(|n| text.fill(template, &n.to_string()))
+    };
+    let mut register: Vec<HomeTile> = Vec::new();
+    if access.orders {
+        let mut t = tile(
+            "/admin/orders",
+            text.tile_orders_label,
+            text.tile_orders_desc,
+            "orders",
+        );
+        t.badge = badge(
+            counts.as_ref().map(|c| c.in_flight),
+            text.home_badge_in_flight,
+        );
+        register.push(t);
+    }
+    if access.kitchen {
+        let mut t = tile(
+            "/admin/kitchen",
+            text.tile_kitchen_label,
+            text.tile_kitchen_desc,
+            "kitchen",
+        );
+        t.badge = badge(counts.as_ref().map(|c| c.placed), text.home_badge_new);
+        register.push(t);
+    }
+    if access.service {
+        let mut t = tile(
+            "/admin/service",
+            text.tile_service_label,
+            text.tile_service_desc,
+            "service",
+        );
+        // UQ2-4 (b): open calls and orders ready to hand over.
+        if let Some(c) = counts.as_ref() {
+            let parts: Vec<String> = [
+                badge(Some(c.calls), text.home_badge_calls),
+                badge(Some(c.ready), text.home_badge_ready),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if !parts.is_empty() {
+                t.badge = Some(parts.join(text.home_badge_join));
+            }
+        }
+        register.push(t);
+    }
+    if can_order {
+        register.push(tile(
+            "/admin/counter-entry?mode=dine_in",
+            text.tile_order_tables_label,
+            text.tile_order_tables_desc,
+            "tables",
+        ));
+        register.push(tile(
+            "/admin/counter-entry?mode=takeout",
+            text.tile_order_counter_label,
+            text.tile_order_counter_desc,
+            "counter",
+        ));
+        register.push(tile(
+            "/admin/counter-entry/drafts",
+            text.tile_held_label,
+            text.tile_held_desc,
+            "held",
+        ));
+    }
+    if access.billing {
+        let mut t = tile(
+            "/admin/billing",
+            text.tile_billing_label,
+            text.tile_billing_desc,
+            "billing",
+        );
+        t.badge = badge(
+            counts.as_ref().map(|c| c.bills_waiting),
+            text.home_badge_waiting,
+        );
+        register.push(t);
+    }
+    if can_register_admin {
+        register.push(tile(
+            "/admin/register/cash",
+            text.tile_cash_label,
+            text.tile_cash_desc,
+            "cash",
+        ));
+        register.push(tile(
+            "/admin/register/closing",
+            text.tile_closing_label,
+            text.tile_closing_desc,
+            "closing",
+        ));
+    }
+    let mut sales: Vec<HomeTile> = Vec::new();
+    if access.reports {
+        sales.push(tile(
+            "/admin/dashboard",
+            text.tile_dashboard_label,
+            text.tile_dashboard_desc,
+            "dashboard",
+        ));
+        sales.push(tile(
+            "/admin/reports",
+            text.tile_reports_label,
+            text.tile_reports_desc,
+            "reports",
+        ));
+    }
+    let mut products: Vec<HomeTile> = Vec::new();
+    if access.menu {
+        products.push(tile(
+            "/admin/items",
+            text.tile_products_label,
+            text.tile_products_desc,
+            "products",
+        ));
+        products.push(tile(
+            "/admin/categories",
+            text.tile_categories_label,
+            text.tile_categories_desc,
+            "categories",
+        ));
+        products.push(tile(
+            "/admin/options",
+            text.nav_options,
+            text.tile_options_desc,
+            "options",
+        ));
+    }
+    let mut settings: Vec<HomeTile> = Vec::new();
+    if can_settings {
+        settings.push(tile(
+            "/admin/branches",
+            text.nav_branches,
+            text.tile_branches_desc,
+            "branches",
+        ));
+    }
+    if access.tables {
+        settings.push(tile(
+            "/admin/tables",
+            text.tile_tables_label,
+            text.tile_tables_desc,
+            "tables_qr",
+        ));
+    }
+    if can_settings {
+        settings.push(tile(
+            "/admin/staff",
+            text.tile_staff_label,
+            text.tile_staff_desc,
+            "staff",
+        ));
+        settings.push(tile(
+            "/admin/staff/sessions",
+            text.nav_active_sessions,
+            text.tile_sessions_desc,
+            "sessions",
+        ));
+        let mut t = tile(
+            "/admin/printers",
+            text.tile_printers_label,
+            text.tile_printers_desc,
+            "printer",
+        );
+        t.badge = badge(
+            counts.as_ref().map(|c| c.print_problems),
+            text.home_badge_problem,
+        );
+        t.badge_alert = t.badge.is_some();
+        settings.push(t);
+    }
+    if access.content {
+        settings.push(tile(
+            "/admin/content/shop",
+            text.tile_shop_label,
+            text.tile_shop_desc,
+            "shop",
+        ));
+        settings.push(tile(
+            "/admin/content/notices",
+            text.nav_notices,
+            text.tile_notices_desc,
+            "notices",
+        ));
+        settings.push(tile(
+            "/admin/content/pages",
+            text.nav_pages,
+            text.tile_pages_desc,
+            "pages",
+        ));
+    }
+    // The audit log closes the settings group, as in the
+    // sidebar (Directive #3 parity: it carries no gate
+    // there, so it carries none here).
+    settings.push(tile(
+        "/admin/audit",
+        text.nav_audit_log,
+        text.tile_audit_desc,
+        "audit",
+    ));
+    [
+        (text.nav_heading_register, register),
+        (text.nav_heading_sales, sales),
+        (text.nav_heading_products, products),
+        (text.nav_heading_settings, settings),
+    ]
+    .into_iter()
+    .filter(|(_, tiles)| !tiles.is_empty())
+    .map(|(heading, tiles)| HomeGroup { heading, tiles })
+    .collect()
+}
+
+/// Renders Home: the grouped tiles with their live badges
+/// (UX-M1).
 pub async fn dashboard(
     State(pool): State<PgPool>,
     session: Session,
@@ -60,178 +323,9 @@ pub async fn dashboard(
     let locale = crate::session::staff_locale(&session).await;
     let text = crate::staff_text::texts(locale);
     let can_order = staff.has_permission(PERMISSION_ORDER_UPDATE);
-    let access = crate::views::staff::NavAccess::from_identity(&staff);
     let can_settings = staff.has_permission(PERMISSION_SETTINGS);
-    let can_register_admin = staff.has_permission(PERMISSION_REGISTER_ADMIN);
-    let mut tiles: Vec<HomeTile> = Vec::new();
-    if can_order {
-        tiles.push(tile(
-            "/admin/counter-entry?mode=dine_in",
-            text.tile_order_tables_label,
-            text.tile_order_tables_desc,
-            "tables",
-        ));
-        tiles.push(tile(
-            "/admin/counter-entry?mode=takeout",
-            text.tile_order_counter_label,
-            text.tile_order_counter_desc,
-            "counter",
-        ));
-    }
-    if access.reports {
-        tiles.push(tile(
-            "/admin/dashboard",
-            text.tile_dashboard_label,
-            text.tile_dashboard_desc,
-            "dashboard",
-        ));
-    }
-    if access.orders {
-        tiles.push(tile(
-            "/admin/orders",
-            text.tile_orders_label,
-            text.tile_orders_desc,
-            "orders",
-        ));
-    }
-    if access.kitchen {
-        tiles.push(tile(
-            "/admin/kitchen",
-            text.tile_kitchen_label,
-            text.tile_kitchen_desc,
-            "kitchen",
-        ));
-    }
-    if access.service {
-        tiles.push(tile(
-            "/admin/service",
-            text.tile_service_label,
-            text.tile_service_desc,
-            "service",
-        ));
-    }
-    if can_order {
-        tiles.push(tile(
-            "/admin/counter-entry/drafts",
-            text.tile_held_label,
-            text.tile_held_desc,
-            "held",
-        ));
-    }
-    if access.tables {
-        tiles.push(tile(
-            "/admin/tables",
-            text.tile_tables_label,
-            text.tile_tables_desc,
-            "tables_qr",
-        ));
-    }
-    if access.billing {
-        tiles.push(tile(
-            "/admin/billing",
-            text.tile_billing_label,
-            text.tile_billing_desc,
-            "billing",
-        ));
-    }
-    if can_register_admin {
-        tiles.push(tile(
-            "/admin/register/cash",
-            text.tile_cash_label,
-            text.tile_cash_desc,
-            "cash",
-        ));
-        tiles.push(tile(
-            "/admin/register/closing",
-            text.tile_closing_label,
-            text.tile_closing_desc,
-            "closing",
-        ));
-    }
-    if access.reports {
-        tiles.push(tile(
-            "/admin/reports",
-            text.tile_reports_label,
-            text.tile_reports_desc,
-            "reports",
-        ));
-    }
-    if access.menu {
-        tiles.push(tile(
-            "/admin/items",
-            text.tile_products_label,
-            text.tile_products_desc,
-            "products",
-        ));
-        tiles.push(tile(
-            "/admin/categories",
-            text.tile_categories_label,
-            text.tile_categories_desc,
-            "categories",
-        ));
-        tiles.push(tile(
-            "/admin/options",
-            text.nav_options,
-            text.tile_options_desc,
-            "options",
-        ));
-    }
-    if can_settings {
-        tiles.push(tile(
-            "/admin/branches",
-            text.nav_branches,
-            text.tile_branches_desc,
-            "branches",
-        ));
-        tiles.push(tile(
-            "/admin/staff",
-            text.tile_staff_label,
-            text.tile_staff_desc,
-            "staff",
-        ));
-        tiles.push(tile(
-            "/admin/staff/sessions",
-            text.nav_active_sessions,
-            text.tile_sessions_desc,
-            "sessions",
-        ));
-        tiles.push(tile(
-            "/admin/printers",
-            text.tile_printers_label,
-            text.tile_printers_desc,
-            "printer",
-        ));
-    }
-    if access.content {
-        tiles.push(tile(
-            "/admin/content/shop",
-            text.tile_shop_label,
-            text.tile_shop_desc,
-            "shop",
-        ));
-        tiles.push(tile(
-            "/admin/content/notices",
-            text.nav_notices,
-            text.tile_notices_desc,
-            "notices",
-        ));
-        tiles.push(tile(
-            "/admin/content/pages",
-            text.nav_pages,
-            text.tile_pages_desc,
-            "pages",
-        ));
-    }
-    // The audit log closes the settings group, as in the
-    // sidebar (Directive #3 parity: it carries no gate
-    // there, so it carries none here).
-    tiles.push(tile(
-        "/admin/audit",
-        text.nav_audit_log,
-        text.tile_audit_desc,
-        "audit",
-    ));
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let groups = home_groups(&pool, &staff, &text, branch_id).await;
     // PD-5: an account with no permission sees why Home holds
     // only the audit log.
     let no_areas = staff.permissions.is_empty();
@@ -246,9 +340,22 @@ pub async fn dashboard(
         nav: "dashboard",
         branch_id,
         branches,
-        tiles,
+        groups,
         today_text: crate::staff_text::format_today(locale),
     })
+}
+
+/// GET /admin/home/tiles — the Home groups alone, polled
+/// every 30 s so the badges stay live (UX-M1).
+pub async fn home_tiles(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+) -> Response {
+    let text = crate::session::staff_text(&session).await;
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let groups = home_groups(&pool, &staff, &text, branch_id).await;
+    super::fragment_response(super::fragment(HomeGroupsTemplate { text, groups }))
 }
 
 /// GET /admin/dashboard — the analytics dashboard (W4,

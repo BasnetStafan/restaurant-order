@@ -376,3 +376,55 @@ pub struct ItemImageBlockTemplate {
     /// one is attached.
     pub image_thumb: Option<String>,
 }
+
+/// One row of the sold-outs list (UX-M6).
+pub struct SoldOutRow {
+    /// Item ID.
+    pub id: i64,
+    /// Item name as registered.
+    pub name: String,
+    /// The sold-out flag as loaded.
+    pub sold_out: bool,
+    /// Tracked stock at 0: shown ticked and locked (its
+    /// sold-out comes from stock, not the flag).
+    pub locked: bool,
+}
+
+/// One category of the sold-outs list (UX-M6).
+pub struct SoldOutGroup {
+    /// Category name.
+    pub name: String,
+    /// The category's active items, in menu order.
+    pub rows: Vec<SoldOutRow>,
+}
+
+/// The sold-outs list (UX-M6): every active item of the
+/// branch, ticked when sold out, saved in one request.
+#[derive(Template)]
+#[template(path = "staff/pages/items_sold_outs.html")]
+pub struct SoldOutsTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member.
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The working branch.
+    pub branch_id: i64,
+    /// The active branches (the layout switcher).
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// The categories with their items.
+    pub groups: Vec<SoldOutGroup>,
+    /// The result toast after a save ("3 items updated").
+    pub updated_text: Option<String>,
+    /// The stale refusal, when the last save was refused.
+    pub stale_text: Option<String>,
+}

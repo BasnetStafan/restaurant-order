@@ -24,7 +24,7 @@
   <button type="submit" class="secondary-button">Show</button>
 </form>
 {% if rows.is_empty() %}
-<p class="admin-empty">No category sales in this period.</p>
+<p class="admin-empty">{{ text.empty_report_categories }}</p>
 {% else %}
 <div class="table-scroll" tabindex="0">
 <table class="admin-table">

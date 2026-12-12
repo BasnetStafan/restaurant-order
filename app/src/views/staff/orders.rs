@@ -13,6 +13,8 @@ pub struct StaffOrderRowView {
     pub id: i64,
     /// "Dine-in" or "Takeout".
     pub kind_label: String,
+    /// Raw kind (dine_in / takeout) for the board presets (UX-K6).
+    pub kind: String,
     /// Table label (dine-in) or pickup number (takeout);
     /// "-" when neither applies.
     pub place_label: String,
@@ -65,6 +67,9 @@ pub struct StaffOrderRowView {
 pub struct StaffOrdersTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
+    /// The board preset a device starts from (UX-K6, UQ2-3):
+    /// kitchen / service by the account's role, else all.
+    pub role_preset: &'static str,
     /// The catalogue's no-change line for the board's
     /// payment readouts (the board part renders inside
     /// this page's context as well as standalone).

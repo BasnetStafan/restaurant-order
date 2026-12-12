@@ -357,6 +357,7 @@ async fn build_list(
                 .as_ref()
                 .map(|name| text.fill(text.board_staff_entry, name)),
             id: row.id,
+            kind: row.kind.clone(),
             kind_label: if row.kind == "dine_in" {
                 text.kds_dine_in
             } else {
@@ -538,6 +539,11 @@ async fn build_list(
     );
     Ok(StaffOrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
+        role_preset: match staff.role.as_deref() {
+            Some(crate::models::staff::ROLE_KITCHEN) => "kitchen",
+            Some(crate::models::staff::ROLE_SERVICE) => "service",
+            _ => "all",
+        },
         no_change_label,
         change_label,
         text,

@@ -268,6 +268,8 @@ pub struct StaffEditTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/staff_form.html")]
 pub struct StaffFormTemplate {
+    /// The staff text catalogue (the saved toast, UX-X3).
+    pub text: crate::staff_text::StaffText,
     /// Form POST target.
     pub action: String,
     /// Whether to show the "saved" notice.
@@ -312,6 +314,7 @@ impl StaffFormTemplate {
     /// Builds the fragment from a built edit page.
     pub fn from_edit(page: &StaffEditTemplate) -> Self {
         Self {
+            text: page.text.clone(),
             action: page.action.clone(),
             saved: page.saved,
             display_name: page.display_name.clone(),
@@ -339,6 +342,8 @@ impl StaffFormTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/staff_sessions_list.html")]
 pub struct StaffSessionsListTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// A notice from a revocation, when any.
     pub message: Option<String>,
     /// The active staff sessions.
@@ -349,6 +354,7 @@ impl StaffSessionsListTemplate {
     /// Builds the fragment from a built sessions page.
     pub fn from_page(page: &StaffSessionsTemplate) -> Self {
         Self {
+            text: page.text.clone(),
             message: page.message.clone(),
             rows: page.rows.clone(),
         }

@@ -2,7 +2,7 @@
 <p class="admin-flash">{{ text }}</p>
 {% endif %}
 {% if rows.is_empty() %}
-<p class="admin-empty">No active staff sessions.</p>
+<p class="admin-empty">{{ text.empty_staff_sessions }}</p>
 {% else %}
 <div class="table-scroll" tabindex="0">
 <table class="admin-table">

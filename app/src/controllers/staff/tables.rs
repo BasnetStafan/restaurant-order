@@ -301,10 +301,7 @@ async fn row_answer(
         current_page: page,
     });
     if let Some(message) = flash_error {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"form-error\">{}</p></div>",
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, true));
     }
     if let Some(flash) = url_flash {
         html.push_str(&format!(

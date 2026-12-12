@@ -471,6 +471,13 @@ request anyway.
 | Screen | Path | Key |
 |---|---|---|
 | Home / dashboard | `/admin`, `/admin/dashboard` | any / `reports` |
+
+**Home 🟢** (UX-M1, Wave 2). The Home tiles are grouped under
+the sidebar's four headings: Register, Sales, Products and
+Settings. Live count badges sit on Orders (in flight),
+Kitchen (placed), Billing (waiting), Printers (problems) and Service (open calls, ready to hand over; UQ2-4 (b)).
+Each badge uses the same query as the screen it opens.
+
 | Orders board | `/admin/orders` | `orders`, `kitchen`, `service` |
 | Kitchen display | `/admin/kitchen` | `kitchen` |
 | Service view | `/admin/service` | `service` |
@@ -508,6 +515,14 @@ request anyway.
   any day, today's first. A job leaves the list after a
   successful reprint, or when staff dismiss it with a
   reason (DV-9).
+- **Role presets 🟢** (UX-K6, Wave 2): All / Kitchen
+  (placed + cooking, no calls) / Service (ready, dine-in
+  cooking, calls). The first default comes from the
+  account's role (Kitchen → Kitchen, Service → Service,
+  every other role → All). After that the last choice is
+  kept per device. A preset is a client-side view; the
+  printing problems always show (`docs/pages/staff-orders.md`
+  S-05).
 
 ### 7.4 Kitchen display (KDS)
 
@@ -552,7 +567,16 @@ phone**; there is no separate one.
 
 **Tendered amount.** The ¥1,000, ¥5,000 and ¥10,000 quick
 keys **add** to the amount tendered. "Exact" sets the
-amount due. "Clear" resets it (DV-11).
+amount due. "Clear" resets it (DV-11). From Wave 2 🟢 the
+register's Pay now and the bill's Record payment share one
+**payment panel** (UX-C1, `docs/pages/README.md` §1.5).
+
+**Popular today 🟢** (UX-C6, Wave 2). Above the categories,
+up to 8 large tiles show the items sold most today at the
+branch (by quantity, this business date, cancelled and
+voided orders excluded). Only items the register could add
+now are shown. The row is hidden when nothing has sold
+today.
 
 **Audit.** Counter orders store the staff member who
 entered them and show a "Staff entry" label.
@@ -567,6 +591,9 @@ entered them and show a "Staff entry" label.
 - Tables only. A takeout order is paid at hand-over on
   the service view or the board (§7.3, §7.5), and voided
   or refunded from the board.
+- **Take payment 🟢** (UX-C3, Wave 2): a tile in Bill
+  requested, Bill started or Paying at register carries a
+  button that opens the bill at its payment panel.
 
 **Tile states.**
 
@@ -614,7 +641,7 @@ A Z-closed date is read-only.
 | Area | Functions |
 |---|---|
 | Categories | Create, edit, bulk save (order, active, colour), CSV export. A subcategory's parent must be a top-level category. **Delete** moves the items to the branch's "Uncategorised" category (which cannot be deleted) and lifts subcategories to top level. |
-| Items | Search by name, code or barcode; filter by category; paginated. Create, quick register, edit, image upload and remove, sold-out toggle, stock adjust, availability window, option attachments. Items are deactivated, never deleted. |
+| Items | Search by name, code or barcode; filter by category; paginated. Create, quick register, edit, image upload and remove, sold-out toggle, stock adjust, availability window, option attachments. Items are deactivated, never deleted. **Sold-outs list 🟢** (UX-M6, Wave 2): one checklist of every active item sets the sold-out flags in one save, each change audited like the single toggle. It is a bulk editor of the existing flag; flags do not reset by themselves (UQ2-5 (a)). |
 | Options | Global registry: groups (single or multi, minimum and maximum picks) and values (JA/EN, signed price delta, active) |
 | Bulk / CSV | Bulk edit. CSV import runs upload → validate → preview → confirm; a batch applies at most once, to the branch it was uploaded in. CSV export. |
 
@@ -693,7 +720,7 @@ bill total          = Σ B_r
 
 | Method | Rule |
 |---|---|
-| Cash | Tendered ≥ amount due; change = tendered − due |
+| Cash | Tendered ≥ amount due; change = tendered − due. From Wave 2 🟢 the payment panel shows a short tender before the tap and disables Record payment. The server rule is unchanged and stays the backstop (UX-C1) |
 | External card / QR terminal | Recorded only. No card or wallet data ever reaches the server. |
 
 A bill closes when **recorded payments − refunds = frozen
@@ -735,7 +762,7 @@ All require `register_admin` and a reason.
 | Worker | One job at a time per station. Connect timeout 5 s, write timeout 10 s. Retries after 10, 20, 40, 80 and 120 s. A job fails after 8 attempts and is shown to staff. |
 | Kitchen ticket | Table label (large) or テイクアウト + pickup number + name; time; order id; lines; options; highlighted notes; 【再印刷】 / キャンセル marks |
 | Other jobs | Receipt, refund slip, drawer kick, closing report |
-| Test print 🔵 | (UX-M3, Wave 1; **pending owner question UQ-4**.) A staff member with `settings` can print a test slip to a station of the working branch from the Printers page. Recommended rule: a new job kind `test`, one attempt only (no retry schedule), shown inline on the Printers page and **never** counted as a printing problem (board, dashboard alert, Printing tab). Audited as `print.test`. It needs one migration that widens the job-kind check; no new table or column |
+| Test print 🔵 | (UX-M3, Wave 1; UQ-4 answered (a) 2026-12-07; built in 944907c.) A staff member with `settings` can print a test slip to a station of the working branch from the Printers page. Rule: a job kind `test`, one attempt only (no retry schedule), shown inline on the Printers page and **never** counted as a printing problem (board, dashboard alert, Printing tab). Audited as `print.test`. One migration widened the job-kind check (54). A repeat tap while a test is pending, or claimed for under 60 s, reuses that job; a test unanswered after 60 s fails with "no answer" |
 
 ---
 
@@ -914,6 +941,7 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-12 | UX Improvement Proposal Waves 2–4 approved for build ("complete them"), each wave written into this spec and `docs/pages/` and given a workbook before it is built; open questions go to the owner first. Wave 2: UX-C1, C3, C6, K6, M1, M6, X3, X4, X7. Wave 3: UX-X1, X5, X8, M8, M9. Wave 4: UX-M2, M4, M5, K3, K5, X6, C5, C8, G8. Wave 1 completed (7f5ebf9, 3e90f16, 944907c, 94291b0) | Approved by owner |
 | 2026-12-06 | UX Improvement Proposal Q1–Q7 approved as recommended. Q1: Wave 1 (UX-G1, G4, G5, G6, G7, K1, K2, K4, K7, K8, C2, C7, M3, X2) to be built after spec-alignment Phase 7. Wave 1 is written into this spec and `docs/pages/` (2026-12-07), with `WORKBOOK_UX_WAVE1.md`. No Wave 1 item changes a money, tax or permission rule | Approved by owner |
 | 2026-12-06 | Counter split payment tracked as DV-20 and built in Phase 4 with DV-19; until then a bill is paid in one counter payment | Approved by owner |
 | 2026-12-05 | Counter takeout: the cashier chooses Pay now or Pay at pickup per order (DV-19) | Approved by owner |

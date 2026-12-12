@@ -4,7 +4,7 @@
 {% endif %}
 
 {% if let Some(message) = page_notice %}
-<p class="admin-flash" role="status">{{ message }}</p>
+<p class="admin-flash" role="status" data-toast>{{ message }}</p>
 {% endif %}
 
 {% if !print_panel.is_empty() %}
@@ -85,7 +85,7 @@
 {% endif %}
 
 {% if !open_calls.is_empty() %}
-<section class="admin-section">
+<section class="admin-section" data-board-section="calls">
   <h2 class="admin-h2">Staff calls</h2>
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
@@ -109,7 +109,7 @@
 {% endif %}
 
 {% if rows.is_empty() %}
-<p class="admin-empty">No orders match.</p>
+<p class="admin-empty">{{ text.empty_orders }}{% if !kind_value.is_empty() || !status_value.is_empty() || !table_value.is_empty() %} <a href="/admin/orders">{{ text.empty_orders_clear }}</a>{% endif %}</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack board-table sp-wide">
@@ -118,7 +118,7 @@
   </thead>
   <tbody>
     {% for row in rows %}
-    <tr data-board-row{% if row.in_flight %} data-board-inflight{% endif %}{% if !row.failed_jobs.is_empty() %} data-board-print-failed{% endif %}>
+    <tr data-board-row data-status="{{ row.status }}" data-kind="{{ row.kind }}"{% if row.in_flight %} data-board-inflight{% endif %}{% if !row.failed_jobs.is_empty() %} data-board-print-failed{% endif %}>
       <td data-label="Order">#{{ row.id }}</td>
       <td data-label="Time (JST)">{{ row.time_text }}</td>
       <td data-label="Kind">{{ row.kind_label }}</td>
@@ -148,7 +148,7 @@
             <option value="cash">Cash</option>
             <option value="card_external">Card (external terminal)</option>
           </select>
-          <input type="text" inputmode="numeric" name="tendered_yen" placeholder="Tendered (cash)" aria-label="Tendered (cash)">
+          <input data-yen type="text" inputmode="numeric" name="tendered_yen" placeholder="Tendered (cash)" aria-label="Tendered (cash)">
           <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>Change to return:</span> <strong data-change-amount></strong></p>
           {% endif %}
           <button type="submit" class="primary-button">{{ label }}</button>

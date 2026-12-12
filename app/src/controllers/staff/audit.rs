@@ -66,9 +66,11 @@ pub async fn list(
     match build_list(&pool, &session, &staff, &query).await {
         Ok(template) => {
             if super::is_hx(&headers) {
-                let AuditLogTemplate { rows, pager, .. } = template;
+                let AuditLogTemplate {
+                    rows, pager, text, ..
+                } = template;
                 super::fragment_response(super::fragment(
-                    crate::views::staff::audit::AuditRowsTemplate { rows, pager },
+                    crate::views::staff::audit::AuditRowsTemplate { text, rows, pager },
                 ))
             } else {
                 render(template)

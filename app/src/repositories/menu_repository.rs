@@ -1079,6 +1079,72 @@ pub async fn hero_image_path(pool: &PgPool, branch_id: i64) -> Option<String> {
     .flatten()
 }
 
+/// Outcome of a sold-outs list save (UX-M6).
+pub enum SoldOutsSave {
+    /// Every requested change applied: the IDs that changed
+    /// with their new flag.
+    Saved(Vec<(i64, bool)>),
+    /// An item is not an item of this branch.
+    UnknownItem,
+    /// An item to change no longer has the flag the list was
+    /// opened with (changed elsewhere meanwhile): nothing saved.
+    Stale,
+}
+
+/// Applies a sold-outs list in one transaction (UX-M6):
+/// `changes` holds (item, flag as loaded, flag wanted) for the
+/// items whose tick changed. The rows are locked, every loaded
+/// flag is checked against the stored one, and only then are
+/// the flags written: a stale or foreign item saves nothing.
+pub async fn save_sold_outs(
+    pool: &PgPool,
+    branch_id: i64,
+    changes: &[(i64, bool, bool)],
+    updated_by: i64,
+) -> Result<SoldOutsSave, AppError> {
+    let mut tx = pool.begin().await?;
+    let ids: Vec<i64> = changes.iter().map(|(id, _, _)| *id).collect();
+    let stored: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT id, is_sold_out FROM menu_items \
+         WHERE branch_id = $1 AND id = ANY($2) FOR UPDATE",
+    )
+    .bind(branch_id)
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    if stored.len() != ids.len() {
+        return Ok(SoldOutsSave::UnknownItem);
+    }
+    for (id, loaded, _) in changes {
+        let current = stored
+            .iter()
+            .find(|(sid, _)| sid == id)
+            .map(|(_, flag)| *flag);
+        if current != Some(*loaded) {
+            return Ok(SoldOutsSave::Stale);
+        }
+    }
+    for (id, _, wanted) in changes {
+        sqlx::query(
+            "UPDATE menu_items SET is_sold_out = $2, updated_by = $3 \
+             WHERE id = $1 AND branch_id = $4",
+        )
+        .bind(id)
+        .bind(wanted)
+        .bind(updated_by)
+        .bind(branch_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(SoldOutsSave::Saved(
+        changes
+            .iter()
+            .map(|(id, _, wanted)| (*id, *wanted))
+            .collect(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AvailabilityWindow, window_allows};

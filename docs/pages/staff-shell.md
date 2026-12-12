@@ -145,6 +145,7 @@ navigation.
 | 20 | Shop profile | S-27 | content |
 | 21 | Notices | S-28 | content |
 | 22 | Pages | S-29 | content |
+| 23 | Audit Log / 監査ログ | S-35 | none on the tile (as in the sidebar; the page gates on reports) 🟢 F6 |
 
 Each tile shows an icon, the label and a one-line
 description. An account with no permissions sees an empty
@@ -154,8 +155,38 @@ manager."
 | ID | Check |
 |---|---|
 | S02-A1 | A Cashier sees tiles 1, 2, 7 and 9 only |
-| S02-A2 | An Owner sees all 22 |
+| S02-A2 | An Owner sees all 23 (Audit log added to this table 2026-12-12, Wave 2 F6) |
 | S02-A3 | Tiles are links (keyboard reachable) with ≥ 44px targets |
+
+**Grouped Home with live badges 🟢 (UX-M1, Wave 2).**
+
+```
+┌──────────── 390 ────────────┐
+│ Home        Sat 12 Dec      │
+│ REGISTER                    │ ← group heading = sidebar heading
+│ ┌────────┐ ┌────────┐       │
+│ │Orders 9│ │Kitchen3│       │ ← badge: count + word, top right
+│ └────────┘ └────────┘ …     │
+│ SALES                       │
+│ ┌────────┐ ┌────────┐       │
+│ PRODUCTS  …   SETTINGS  …   │
+└─────────────────────────────┘
+```
+
+| Rule | Detail |
+|---|---|
+| Groups | Tiles sit under the sidebar's four headings, in the sidebar's order: **Register** (Orders, Kitchen, Service, Order entry ×2, Held receipts, Billing, Register cash, Checks & closing) · **Sales** (Dashboard, Sales reports) · **Products** (Products, Categories, Options) · **Settings** (Branches, Tables & QR, Staff accounts, Active sessions, Printers, Shop profile, Notices, Pages, Audit log). A group with no visible tile is not rendered. Headings are `h2` |
+| Order | Within a group, the sidebar's order: a tile and its sidebar link sit in the same place |
+| Badges | Orders: in-flight orders ("9 in flight" / 「進行中 9」) · Kitchen display: placed orders ("3 new" / 「新規 3」) · Billing: bills waiting (Bill requested, Bill started, Paying at register: "2 waiting" / 「待ち 2」) · Printers: unresolved failed jobs ("1 failed" / 「異常 1」, danger colours). Service (UQ2-4 (b)): open staff calls and orders ready to hand over ("2 calling · 1 ready" / 「呼出 2・提供待ち 1」; one part alone when the other is zero). Wording is count-neutral so English needs no plural forms The figures are the same queries the board, KDS, billing floor and print panel use (UNRESOLVED_FAILED for printers). A zero shows no badge |
+| Refresh | The badges refresh every 30 s (the board's interval), the tiles do not move; the refresh pauses while the page is hidden |
+| Accessibility | The badge text is part of the link's accessible name ("Orders, 9 in flight"); colour is never the only signal |
+| Empty (PD-5) | Kept: "No areas have been granted to your account. Ask a manager." |
+
+| ID | Check |
+|---|---|
+| S02-A4 🟢 | An Owner sees four group headings in sidebar order; a Cashier sees only Register (tiles 1, 2, 7, 9) |
+| S02-A5 🟢 | With 2 placed orders and 1 cooking, Orders shows "3 in flight" and Kitchen "2 new"; a requested bill makes Billing "1 waiting"; a failed print makes Printers "1 failed"; an open call makes Service "1 calling"; with nothing, no badges |
+| S02-A6 🟢 | A badge updates within 30 s without a reload |
 
 **Deviations.**
 

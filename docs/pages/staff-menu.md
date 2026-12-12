@@ -115,6 +115,43 @@ Template `items.html` + `parts/items_rows.html` +
 | S18-A3 | Set to 0 shows the item as sold out on the customer menu |
 | S18-A4 | Stop tracking clears the count; the item no longer blocks orders |
 
+**Sold-outs list 🟢 (UX-M6, Wave 2).** Its own page, `/admin/items/sold-outs`, laid out as a sheet: it works without JavaScript and a save is a plain post.
+
+```
+[ Sold-outs ]   ← button beside [+ New item]; opens /admin/items/sold-outs
+┌ Sold-outs ──────────────────────────────────┐
+│ 🔍 [ filter by name ]                        │
+│ CURRIES                                      │
+│ ☑ Keema curry            (sold out)          │
+│ ☐ Butter chicken                             │
+│ NAAN …                                       │
+│          [ Cancel ]  [ Save (changes: 2) ]   │
+└──────────────────────────────────────────────┘
+```
+
+| Rule | Detail |
+|---|---|
+| List | Every **active** item of the branch, grouped by category in menu order, ticked when sold out now. A name filter above it. Rows ≥ 44px |
+| Save | One request sets `is_sold_out` for exactly the items whose tick changed, in one transaction; each change is audited like the single toggle (`menu_item.sold_out`, detail "sold out" / "back on sale"). The button reads "Save (changes: {n})" and is disabled at 0 |
+| Stock | A tracked item at stock 0 shows ticked and **locked** with "Out of stock — adjust stock" (its sold-out comes from stock, not the flag). Unticking never changes stock |
+| Stale | The form carries each item's state as loaded; a change saved elsewhere meanwhile is refused for that item with "Changed by someone else — reopen the list" and nothing is saved (one transaction) |
+| Permission | `menu`, as the single toggle |
+| Home "Open" step | The same list is reused by the Open-the-day checklist when UX-M2 (Wave 4) is built; not part of Wave 2 |
+
+| Element | EN | JA |
+|---|---|---|
+| Button / sheet title (UQ2-5 (a): "today" dropped) | Sold-outs | 品切れ |
+| Save | Save (changes: {n}); "Save" before any change | 保存（{n}件）／保存 |
+| Locked row | Out of stock — adjust stock | 在庫切れ — 在庫を調整 |
+| Result toast | Changes saved: {n} | {n}件を更新しました |
+| Stale | Changed by someone else — reopen the list | ほかの端末で変更されました — 開き直してください |
+
+| ID | Check |
+|---|---|
+| S18-A5 🟢 | Tick two items and untick one sold-out item, Save → exactly three changes, three audit rows, the customer menu shows the two sold out |
+| S18-A6 🟢 | A tracked item at stock 0 is ticked and cannot be unticked in the list |
+| S18-A7 🟢 | A stale list (an item toggled elsewhere after opening) saves nothing and shows the stale message |
+
 ---
 
 ## S-19 Item edit — `/admin/items/new`, `/admin/items/{id}/edit`

@@ -118,6 +118,32 @@ The words are already the staff set (DV-7, done).
 | S05-A8 🔵 | Reprint all queues one reprint per job from today, each linked to its original and audited, and leaves older failures untouched (UW1-36, UW1-37) |
 | S05-A9 🔵 | Every status badge carries its status colour class (UW1-40) |
 
+**Board presets by role 🟢 (UX-K6, Wave 2).**
+
+```
+View: [ All ] [ Kitchen ] [ Service ]          ← segmented control, aria-pressed
+```
+
+| Preset | Shows | EN | JA |
+|---|---|---|---|
+| All | Every row and section (today's board) | All | すべて |
+| Kitchen | Rows in **Placed** and **Cooking**; the staff-calls section hidden | Kitchen | キッチン |
+| Service | Rows in **Ready** and dine-in **Cooking** (to serve), and the staff-calls section | Service | サービス |
+
+| Rule | Detail |
+|---|---|
+| Default | The first time on a device, from the account's role (UQ2-3): Kitchen role → Kitchen; Service role → Service; every other role and Custom → All |
+| Remembered | The last preset chosen is kept **per device** (`localStorage`), like the KDS choices; it never follows the account |
+| Client-side | A view over the rendered rows (each row carries its status and kind), like the existing tabs; the Kind / Status / Table / Search filter still narrows what the server sends, and the 30 s refresh keeps the preset |
+| Printing problems | The print panel and its banner show under **every** preset: a failure is everyone's problem (UX-K7) |
+| Counts | The tab counts keep counting the whole filtered set across pages (DV-8). A preset is a view over the rendered page and cannot recount other pages, so the counts do not follow it |
+| Empty | A preset with nothing to show: "Nothing for {preset} right now." with a link "Show all" |
+
+| ID | Check |
+|---|---|
+| S05-A10 🟢 | A Kitchen account opening the board for the first time sees the Kitchen preset: placed and cooking rows only, no staff calls; choosing All, then reloading, keeps All on that device; another device starts from the role again |
+| S05-A11 🟢 | Under the Service preset an open staff call and a ready takeout show; a placed order does not; the printing banner shows under every preset |
+
 **Deviations**
 
 | ID | Today |

@@ -4,15 +4,30 @@
   <button type="button" class="primary-button billing-rearrange-done" data-rearrange-done>{{ text.billing_rearrange_done }}</button>
 </div>
 <p class="billing-rearrange-error" data-rearrange-error hidden></p>
+{% if tiles.is_empty() %}
+<p class="admin-empty">{{ text.empty_tables }}{% if nav_access.tables %} <a href="/admin/tables#table-new">{{ text.empty_tables_action }}</a>{% endif %}</p>
+{% endif %}
 <div class="billing-tiles" data-tile-grid data-reorder-url="/admin/billing/tiles/reorder" data-rearrange-failed="{{ text.billing_rearrange_failed }}">
   {% for tile in tiles %}
   {% if let Some(sid) = tile.session_id %}
+  {% if tile.status == "bill" %}
+  <div class="billing-tile tile-{{ tile.status }} has-pay" data-table-id="{{ tile.table_id }}">
+    <a class="billing-tile-body" href="/admin/billing/{{ sid }}">
+      <span class="billing-tile-label">{{ tile.table_label }}{% if let Some(seats) = tile.seats_text %}<span class="billing-tile-seats"> · {{ seats }}</span>{% endif %}</span>
+      <span class="billing-tile-status">{{ tile.status_label }}</span>
+      {% if let Some(total) = tile.total_text %}<span class="billing-tile-total">{{ total }}</span>{% endif %}
+      {% if let Some(elapsed) = tile.elapsed_text %}<span class="billing-tile-elapsed">{{ elapsed }}</span>{% endif %}
+    </a>
+    <a class="billing-tile-pay" href="/admin/billing/{{ sid }}#bill-pay">{{ text.billing_take_payment }}</a>
+  </div>
+  {% else %}
   <a class="billing-tile tile-{{ tile.status }}" href="/admin/billing/{{ sid }}" data-table-id="{{ tile.table_id }}">
     <span class="billing-tile-label">{{ tile.table_label }}{% if let Some(seats) = tile.seats_text %}<span class="billing-tile-seats"> · {{ seats }}</span>{% endif %}</span>
     <span class="billing-tile-status">{{ tile.status_label }}</span>
     {% if let Some(total) = tile.total_text %}<span class="billing-tile-total">{{ total }}</span>{% endif %}
     {% if let Some(elapsed) = tile.elapsed_text %}<span class="billing-tile-elapsed">{{ elapsed }}</span>{% endif %}
   </a>
+  {% endif %}
   {% else %}
   <div class="billing-tile tile-{{ tile.status }}" data-table-id="{{ tile.table_id }}">
     <span class="billing-tile-label">{{ tile.table_label }}{% if let Some(seats) = tile.seats_text %}<span class="billing-tile-seats"> · {{ seats }}</span>{% endif %}</span>

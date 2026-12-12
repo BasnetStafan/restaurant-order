@@ -153,10 +153,7 @@ fn form_answer(template: &StaffEditTemplate, flash: Option<String>) -> Response 
         template,
     ));
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, false));
     }
     super::fragment_response(html)
 }
@@ -721,7 +718,12 @@ pub async fn update(
                     &session,
                     id,
                     None,
-                    Some("Saved.".to_string()),
+                    Some(
+                        crate::session::staff_text(&session)
+                            .await
+                            .cat_saved
+                            .to_string(),
+                    ),
                 )
                 .await;
             }
@@ -902,6 +904,7 @@ async fn sessions_answer(pool: &PgPool, session: &Session, notice: &str) -> Resp
     match staff_session_rows(pool, current).await {
         Ok(rows) => super::fragment_response(super::fragment(
             crate::views::staff::accounts::StaffSessionsListTemplate {
+                text: crate::session::staff_text(session).await,
                 message: Some(notice.to_string()),
                 rows,
             },

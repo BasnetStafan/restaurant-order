@@ -52,6 +52,30 @@ pub struct HomeTile {
     /// The icon key the template matches to its inline
     /// SVG (first-party shapes only, no external assets).
     pub icon: &'static str,
+    /// The live count badge (UX-M1), when the count is above
+    /// zero: "9 in flight".
+    pub badge: Option<String>,
+    /// The badge reads as a problem (danger colours).
+    pub badge_alert: bool,
+}
+
+/// One Home group (UX-M1): a sidebar heading and its tiles.
+pub struct HomeGroup {
+    /// The sidebar heading (Register, Sales, Products, Settings).
+    pub heading: &'static str,
+    /// The group's tiles, in the sidebar's order.
+    pub tiles: Vec<HomeTile>,
+}
+
+/// The Home groups as a fragment: the 30 s badge refresh
+/// (UX-M1).
+#[derive(Template)]
+#[template(path = "staff/parts/home_groups.html")]
+pub struct HomeGroupsTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The groups, in sidebar order.
+    pub groups: Vec<HomeGroup>,
 }
 
 /// The staff dashboard: the admin home menu.
@@ -81,8 +105,8 @@ pub struct DashboardTemplate {
     /// The active branches (W1): the layout switcher
     /// renders only when this holds more than one.
     pub branches: Vec<crate::models::branch::BranchOption>,
-    /// The home menu's tiles, in display order.
-    pub tiles: Vec<HomeTile>,
+    /// The home menu's groups (UX-M1), in sidebar order.
+    pub groups: Vec<HomeGroup>,
     /// Today's date in JST, long form in the session's
     /// language (W3).
     pub today_text: String,

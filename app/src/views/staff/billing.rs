@@ -120,6 +120,8 @@ pub struct BillingTilesTemplate {
     pub text: crate::staff_text::StaffText,
     /// The floor tiles.
     pub tiles: Vec<BillingTile>,
+    /// Area access (the empty floor's Add a table link).
+    pub nav_access: super::NavAccess,
 }
 
 /// The billing list's rows region (HTMX build): the
@@ -127,6 +129,8 @@ pub struct BillingTilesTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/billing_rows.html")]
 pub struct BillingRowsTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// The rows.
     pub rows: Vec<BillingRow>,
     /// A page-level error carried over a redirect.

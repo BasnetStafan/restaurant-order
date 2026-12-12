@@ -41,7 +41,7 @@
       </form>
       {% endif %}
       {% if cart_empty %}
-      <p class="admin-empty">Nothing added yet.</p>
+      <p class="admin-empty">{{ text.empty_slip }}</p>
       {% else %}
       <div class="pos-lines">
         {% for line in lines %}
@@ -66,7 +66,7 @@
               {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
               <input type="hidden" name="line_id" value="{{ line.id }}">
               <button type="submit" class="qty-step-btn" data-qty-step="-1" aria-label="{{ text.register_qty_decrease_label }}">−</button>
-              <input type="number" name="quantity" value="{{ line.quantity }}" min="0" max="20" aria-label="{{ text.ce_custom_quantity }}">
+              <input type="text" autocomplete="off" inputmode="numeric" name="quantity" value="{{ line.quantity }}" min="0" max="20" aria-label="{{ text.ce_custom_quantity }}">
               <button type="submit" class="qty-step-btn" data-qty-step="1" aria-label="{{ text.register_qty_increase_label }}"{% if line.quantity >= 20 %} disabled{% endif %}>+</button>
               <span class="pos-line-times" aria-hidden="true">×</span>
               <button type="submit" class="secondary-button">Update</button>
@@ -117,7 +117,7 @@
                 <option value="yen"{% if line.discount_kind == "yen" %} selected{% endif %}>¥ off</option>
                 <option value="percent"{% if line.discount_kind == "percent" %} selected{% endif %}>% off</option>
               </select>
-              <input type="number" name="discount_value" value="{{ line.discount_value }}" min="0" aria-label="{{ text.pos_aria_discount_value }}">
+              <input type="text" autocomplete="off" inputmode="numeric" name="discount_value" value="{{ line.discount_value }}" min="0" aria-label="{{ text.pos_aria_discount_value }}">
               <button type="submit" class="secondary-button">Set discount</button>
             </form>
           </details>
@@ -156,7 +156,7 @@
         </select>
       </label>
       <label>Bill discount value
-        <input type="number" name="bill_discount_value" min="0">
+        <input type="text" autocomplete="off" inputmode="numeric" name="bill_discount_value" min="0">
       </label>
       <label>Bill discount label
         <input type="text" name="bill_discount_label" maxlength="50" placeholder="e.g. coupon name">
@@ -166,17 +166,19 @@
         <legend>{{ text.pos_pay_heading }}</legend>
         <label class="pos-pay-option"><input type="radio" name="pay" value="pickup" checked> {{ text.pos_pay_at_pickup }}</label>
         <label class="pos-pay-option"><input type="radio" name="pay" value="now"> {{ text.pos_pay_now }}</label>
-        <div class="pos-pay-now-fields" data-pay-now-fields>
-          <label>{{ text.pay_method_label }}
+        <div class="pos-pay-now-fields pay-panel" data-pay-now-fields data-pay-panel data-method-field="pay_method" data-collect-yen="{{ total_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}">
+          <p class="pay-panel-collect"><span class="billing-hero-label">{{ text.pay_to_collect }}</span><strong class="pay-panel-amount" data-pay-collect aria-live="polite">{{ total_text }}</strong></p>
+          <label class="pay-panel-method">{{ text.pay_method_label }}
             <select name="pay_method">
               <option value="cash">{{ text.pay_method_cash }}</option>
               <option value="card_external">{{ text.pay_method_card }}</option>
             </select>
           </label>
-          <label>{{ text.pay_tendered_label }}
-            <input type="text" inputmode="numeric" name="tendered_yen" autocomplete="off">
+          <label class="pay-panel-tendered" data-pay-cash-only>{{ text.pay_tendered_label }}
+            <input data-yen type="text" inputmode="numeric" name="tendered_yen" autocomplete="off">
           </label>
-          {% if !cart_empty %}<button type="submit" form="register-place-form" class="primary-button" data-pay-now-submit>{{ text.pos_pay_place_button }}</button>{% endif %}
+          <p class="billing-change pay-panel-change" id="pos-pay-change" data-change-readout data-pay-cash-only data-no-change-text="{{ text.billing_no_change }}" hidden aria-live="polite"><span data-change-prefix>{{ text.change_card_label }}:</span> <strong data-change-amount></strong></p>
+          {% if !cart_empty %}<button type="submit" form="register-place-form" class="primary-button" data-pay-now-submit data-pay-submit aria-describedby="pos-pay-change">{{ text.pos_pay_place_button }}</button>{% endif %}
         </div>
       </fieldset>
     </form>

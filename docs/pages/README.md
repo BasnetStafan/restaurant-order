@@ -198,6 +198,85 @@ the change so the cashier can read it out and count it.
 
 ---
 
+### 1.5 Shared patterns 🟢 (UX Wave 2)
+
+Approved 2026-12-12 (spec §17). Built from
+`docs/workbooks/WORKBOOK_UX_WAVE2.md`. 🟢 marks Wave 2
+additions in the area files. None of them changes a money,
+tax or permission rule: each displays or collects what the
+server already validates.
+
+#### Payment panel (UX-C1)
+
+One panel for taking a counter payment, the same on S-12
+Record payment and S-08 Pay now.
+
+```
+┌──────── Payment ────────────┐
+│ To collect                  │
+│              ¥2,754         │ ← ≥ 32px, tabular figures, aria-live
+│ [   Cash   ] [   Card   ]   │ ← two toggles (aria-pressed), ≥ 56px
+│ Tendered            ¥3,000  │ ← cash only
+│ [+¥1,000][+¥5,000][+¥10,000]│ ← quick keys ADD (DV-11)
+│ [ 7 ][ 8 ][ 9 ]   [ Exact ] │
+│ [ 4 ][ 5 ][ 6 ]   [ Clear ] │
+│ [ 1 ][ 2 ][ 3 ]   [  ⌫   ] │
+│ [ 00 ][ 0 ]                 │
+│ ┌ Change         ¥246 ────┐│ ← --success-tint box, ≥ 28px
+│ └─────────────────────────┘│
+│ [      Record payment     ] │
+└─────────────────────────────┘
+```
+
+| Element | Rule | EN | JA |
+|---|---|---|---|
+| To collect | The amount this payment collects (S-12: the remaining amount the counter may collect, or the part typed under "Pay part of the bill"; S-08: the slip total) | To collect | 請求額 |
+| Method toggles | Two buttons, one pressed; they set the posted `method`. Default Cash. Card hides the tendered row, the keypad and the change box. Labels are the existing method strings | Cash / Card (external terminal) | 現金 / カード（外部端末） |
+| Tendered | Cash only. Display shows `¥` and separators; the posted value is digits only | Tendered | お預かり |
+| Keypad | Digits, 00, ⌫; quick keys **add** (+¥1,000 / +¥5,000 / +¥10,000); Exact sets the amount to collect; Clear sets 0. Keys ≥ 48px | Exact / Clear | ちょうど / クリア |
+| Change box | Tendered − to collect when ≥ 0; "Short by ¥n" in the danger colours when below; hidden when empty. `aria-live="polite"` | Change / Short by {amount} | お釣り / {amount}不足 |
+| Pay part (S-12 only, DV-20) | A link under the amount opens the amount field for a partial payment; the amount then drives To collect | Pay part of the bill | 一部を支払う |
+| Record | Primary, full width, disables in flight; the existing confirmation (UX-X2) and change card (UX-C2) follow | Record payment | 支払いを記録 |
+
+| Rule | Detail |
+|---|---|
+| Server | Unchanged. The server still validates the method, the amount and the tendered amount (a cash tender below the amount is refused, as today); the panel only prevents the obvious mistake earlier (D3) |
+| Without JavaScript | The plain fields remain (method select, amount, tendered) and post as today |
+| Layout | S-12: in the page flow at every width (the bill page is one centred column by owner decision 2026-12-04), reached by "Go to payment ↓". S-08: inside the slip |
+
+#### Feedback (UX-X3)
+
+| Kind | Where | Behaviour | Example |
+|---|---|---|---|
+| Success toast | Bottom centre at ≤ 767px, top right at ≥ 768px | `role="status"`; closes after 3 s or on tap/Esc; at most one at a time (a newer one replaces it) | "Saved" / 「保存しました」 |
+| Error | The existing inline field errors and the top flash | Stays until dismissed (× button) or the page changes; `role="alert"` | "The settings were not saved…" |
+| Working | The submit button that started the request | Disabled (P2) and shows a spinner before its label; the label stays (no layout shift) | — |
+| Connection error | Toast in the danger colours | Stays until dismissed: "Couldn't reach the server. Nothing was changed." / 「サーバーに接続できませんでした。変更は行われていません。」 | — |
+
+Which page messages become toasts is listed per page in the
+workbook (§ cross-check): an **action result** ("saved",
+"updated", "reprint queued") becomes a toast; a **state
+explanation** ("this form is out of date", a refusal) stays
+an inline message.
+
+#### Number fields (UX-X4)
+
+| Rule | Detail |
+|---|---|
+| Keyboard | Every yen, quantity and count field uses `type="text"` with `inputmode="numeric"` and `autocomplete="off"` (a `type="number"` field scrolls on wheel and accepts `e`) |
+| Separators | Yen fields show thousands separators while typing; the value is posted as digits only (stripped on submit). Quantity fields show none |
+| Steppers | Quantity fields with ± buttons: each button ≥ 44px with an accessible name ("Increase quantity" / 「数量を増やす」) |
+| Server | Unchanged: it already reads digits only |
+
+#### Empty states (UX-X7)
+
+Every list that can be empty says what is missing and
+offers the next action when the user may take one (P7):
+`[icon] {what is missing} — {action}`. Each page's wording
+is in its area file and the workbook. A list the user cannot
+fill (permission or nothing to do) says only what is
+missing.
+
 ## 2. Detail spec template
 
 Every page in the area files follows this order:

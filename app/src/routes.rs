@@ -267,6 +267,10 @@ pub fn create_router(
         .route("/admin/items/{id}/edit", get(staff::items::edit_page))
         .route("/admin/items/{id}", post(staff::items::update))
         .route(
+            "/admin/items/sold-outs",
+            get(staff::items::sold_outs_page).post(staff::items::sold_outs_save),
+        )
+        .route(
             "/admin/items/{id}/sold-out",
             post(staff::items::toggle_sold_out),
         )
@@ -469,6 +473,7 @@ pub fn create_router(
         )
         .route("/admin/reports", get(staff::reports::day))
         .route("/admin/dashboard", get(staff::dashboard::analytics))
+        .route("/admin/home/tiles", get(staff::dashboard::home_tiles))
         .route("/admin/reports/items", get(staff::reports::items))
         .route("/admin/reports/categories", get(staff::reports::categories))
         .route("/admin/reports/range", get(staff::reports::range))

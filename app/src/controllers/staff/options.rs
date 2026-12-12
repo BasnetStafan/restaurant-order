@@ -237,9 +237,10 @@ pub async fn registry_list(
     match build_registry(&pool, &staff, &session, None, filter).await {
         Ok(template) => {
             if super::is_hx(&headers) {
-                let crate::views::staff::options::OptionRegistryTemplate { rows, .. } = template;
+                let crate::views::staff::options::OptionRegistryTemplate { rows, text, .. } =
+                    template;
                 super::fragment_response(super::fragment(
-                    crate::views::staff::options::OptionsRowsTemplate { rows },
+                    crate::views::staff::options::OptionsRowsTemplate { text, rows },
                 ))
             } else {
                 render(template)
@@ -534,7 +535,15 @@ pub async fn registry_update(
             if hx {
                 match rebuild_group_template(&pool, &staff, &session, id).await {
                     Some(template) => {
-                        return form_answer(&template, Some("Saved.".to_string()));
+                        return form_answer(
+                            &template,
+                            Some(
+                                crate::session::staff_text(&session)
+                                    .await
+                                    .cat_saved
+                                    .to_string(),
+                            ),
+                        );
                     }
                     None => return super::not_found(),
                 }
@@ -612,15 +621,7 @@ fn values_answer(template: &OptionGroupEditTemplate, flash: Option<(String, bool
     let mut html =
         super::fragment(crate::views::staff::options::OptionValuesTemplate::from_edit(template));
     if let Some((message, is_error)) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
-            if is_error {
-                "form-error"
-            } else {
-                "admin-flash"
-            },
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, is_error));
     }
     super::fragment_response(html)
 }
@@ -633,10 +634,7 @@ fn form_answer(template: &OptionGroupEditTemplate, flash: Option<String>) -> Res
         template,
     ));
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, false));
     }
     super::fragment_response(html)
 }
@@ -700,7 +698,16 @@ pub async fn value_create(
             if hx {
                 match rebuild_group_template(&pool, &staff, &session, id).await {
                     Some(template) => {
-                        return values_answer(&template, Some(("Saved.".to_string(), false)));
+                        return values_answer(
+                            &template,
+                            Some((
+                                crate::session::staff_text(&session)
+                                    .await
+                                    .cat_saved
+                                    .to_string(),
+                                false,
+                            )),
+                        );
                     }
                     None => return super::not_found(),
                 }
@@ -781,7 +788,16 @@ pub async fn value_delete(
             if hx {
                 match rebuild_group_template(&pool, &staff, &session, id).await {
                     Some(template) => {
-                        return values_answer(&template, Some(("Saved.".to_string(), false)));
+                        return values_answer(
+                            &template,
+                            Some((
+                                crate::session::staff_text(&session)
+                                    .await
+                                    .cat_saved
+                                    .to_string(),
+                                false,
+                            )),
+                        );
                     }
                     None => return super::not_found(),
                 }

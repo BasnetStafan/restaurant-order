@@ -10,7 +10,7 @@
 {% if let Some(text) = notice %}<p class="admin-notice">{{ text }}</p>{% endif %}
 <p class="admin-note">{% if show_all %}Showing every branch, including inactive ones. <a href="{{ all_href }}">Show active branches only</a>{% else %}Inactive branches are hidden. <a href="{{ all_href }}">Show all branches</a>{% endif %}</p>
 {% if rows.is_empty() %}
-<p class="admin-empty">No branches yet.</p>
+<p class="admin-empty">{{ text.empty_branches }}</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack">

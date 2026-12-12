@@ -65,39 +65,34 @@
         {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
         {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
         <label>{{ text.ce_custom_name }} <input type="text" name="name" maxlength="50" required></label>
-        <label>{{ text.ce_custom_price }} <input type="number" name="price_yen" min="1" max="999999" required></label>
+        <label>{{ text.ce_custom_price }} <input data-yen type="text" autocomplete="off" inputmode="numeric" name="price_yen" min="1" max="999999" required></label>
         <label>{{ text.tax_class_label }}
           <select name="tax_class">
             <option value="standard">{{ text.tax_class_standard }}</option>
             <option value="reduced">{{ text.tax_class_reduced }}</option>
           </select>
         </label>
-        <label>{{ text.ce_custom_quantity }} <input type="number" name="quantity" value="1" min="1" max="20" required></label>
+        <label>{{ text.ce_custom_quantity }} <input type="text" autocomplete="off" inputmode="numeric" name="quantity" value="1" min="1" max="20" required></label>
         <button type="submit" class="primary-button">{{ text.ce_custom_add }}</button>
       </form>
     </details>
     <div class="pos-grid" data-pos-grid>
+      {% if !popular.is_empty() %}
+      <section class="pos-popular" data-pos-popular aria-labelledby="pos-popular-title">
+        <h2 class="pos-popular-title" id="pos-popular-title">{{ text.pos_popular_today }}</h2>
+        <div class="pos-tiles pos-popular-tiles">
+          {% for item in popular %}
+          {% include "staff/parts/pos_tile.html" %}
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
       {% for category in categories %}
       <section class="pos-cat-row pos-color-{{ category.color_index }}" data-pos-panel>
         <div class="pos-cat-tile">{{ category.name }}</div>
         <div class="pos-tiles">
           {% for item in category.items %}
-          {% if item.sold_out %}
-          <span class="register-tile pos-tile is-soldout" data-name="{{ item.name }}"><span class="register-tile-name">{{ item.name }}</span><span class="register-tile-badge">{{ text.home_sold_out }}</span></span>
-          {% else if item.unavailable %}
-          <span class="register-tile pos-tile is-soldout" data-name="{{ item.name }}"><span class="register-tile-name">{{ item.name }}</span><span class="register-tile-badge">{{ text.menu_unavailable_badge }}</span></span>
-          {% else if item.has_options %}
-          <a class="register-tile pos-tile" data-name="{{ item.name }}" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-get="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-target="#item-sheet" hx-swap="innerHTML"><span class="register-tile-name">{{ item.name }}</span></a>
-          {% else %}
-          <form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="register-tile pos-tile pos-tile-form" data-name="{{ item.name }}" hx-post="/admin/counter-entry/item/{{ item.id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button">
-            <input type="hidden" name="mode" value="{{ mode }}">
-            {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
-            {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
-            {% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}
-            <input type="hidden" name="quantity" value="1">
-            <button type="submit" class="pos-tile-add"><span class="register-tile-name">{{ item.name }}</span></button>
-          </form>
-          {% endif %}
+          {% include "staff/parts/pos_tile.html" %}
           {% endfor %}
         </div>
       </section>

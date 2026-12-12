@@ -1,5 +1,5 @@
 {% if rows.is_empty() %}
-<p class="admin-empty">No option groups match.</p>
+<p class="admin-empty">{{ text.empty_options }} <a href="/admin/options/new">{{ text.empty_options_action }}</a></p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack">

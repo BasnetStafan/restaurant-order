@@ -81,6 +81,29 @@ PERMS=$(db1 "SELECT permissions FROM staff WHERE id = $MID")
 if [ -n "$RA" ] && echo "$PERMS" | grep -q "register_admin" && echo "$PERMS" | grep -q "orders"; then
   ok "setup fixtures ready; manager holds register_admin + orders ($PERMS)"
 else ng "setup fixtures ready (perms=$PERMS)"; fi
+# The gate checks (RG-02, RG-07) need an account that can bill
+# but lacks register_admin. The install account may hold it
+# (owner decision 2026-12-12), so a cashier fixture is used.
+JB=/tmp/t1_rg_cashier.txt
+curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_rg_page.html
+C=$(csrf /tmp/t1_rg_page.html)
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  --data-urlencode "display_name=RG Cashier $RUN" --data-urlencode "email=rg-cash-$RUN@example.com" \
+  --data-urlencode "$PWF=CashierPass-$RUN" --data-urlencode "$CTF=$C"
+BID=$(db1 "SELECT id FROM staff WHERE email = 'rg-cash-$RUN@example.com' ORDER BY id DESC LIMIT 1")
+curl -s -b $JA $BASE/admin/staff/$BID/edit -o /tmp/t1_rg_page.html
+C=$(csrf /tmp/t1_rg_page.html)
+T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_page.html | head -1 | sed 's/.*value="//;s/"$//')
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$BID \
+  --data-urlencode "display_name=RG Cashier $RUN" --data-urlencode "email=rg-cash-$RUN@example.com" \
+  --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
+  --data-urlencode "perm_order_update=1" --data-urlencode "perm_billing=1" \
+  --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+staff_login $JB "rg-cash-$RUN@example.com" "CashierPass-$RUN"
+BPERMS=$(db1 "SELECT permissions FROM staff WHERE id = $BID")
+if echo "$BPERMS" | grep -q "billing" && ! echo "$BPERMS" | grep -q "register_admin"; then
+  ok "setup cashier fixture bills but lacks register_admin ($BPERMS)"
+else ng "setup cashier fixture (perms=$BPERMS)"; fi
 
 echo "== RG-01: hold, recall, discard a takeout draft"
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
@@ -107,11 +130,12 @@ spost $JM "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout&draf
   && ok "RG-01 discard deletes the held draft and its lines" || ng "RG-01 discard deletes the draft"
 
 echo "== RG-02: register cash — gate, float, in/out, drawer"
-CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' $BASE/admin/register/cash)
-spost $JA "/admin/register/cash/float" "/admin/register/cash" --data-urlencode "amount_yen=777777" >/dev/null
-FLOAT777=$(db1 "SELECT count(*) FROM cash_movements WHERE kind = 'float' AND amount_yen = 777777")
+F777_0=$(db1 "SELECT count(*) FROM cash_movements WHERE kind = 'float' AND amount_yen = 777777")
+CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' $BASE/admin/register/cash)
+spost $JB "/admin/register/cash/float" "/admin/register/cash" --data-urlencode "amount_yen=777777" >/dev/null
+FLOAT777=$(( $(db1 "SELECT count(*) FROM cash_movements WHERE kind = 'float' AND amount_yen = 777777") - F777_0 ))
 if [ "$CODE" = "403" ] && [ "$FLOAT777" = "0" ]; then
-  ok "RG-02 the bootstrap admin (no register_admin) is refused 403 and records nothing"
+  ok "RG-02 a cashier without register_admin is refused 403 and records nothing"
 else ng "RG-02 register_admin gate (code=$CODE stray=$FLOAT777)"; fi
 spost $JM "/admin/register/cash/float" "/admin/register/cash" --data-urlencode "amount_yen=10000" >/dev/null
 spost $JM "/admin/register/cash/in" "/admin/register/cash" \
@@ -355,7 +379,7 @@ PAY7=$(db1 "SELECT id FROM payments WHERE table_session_id = $SID7 AND method = 
 OID7=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID7 ORDER BY id DESC LIMIT 1")
 OI7A=$(db1 "SELECT id FROM order_items WHERE order_id = $OID7 AND item_id = $RA ORDER BY id LIMIT 1")
 OI7C=$(db1 "SELECT id FROM order_items WHERE order_id = $OID7 AND item_id = $RC ORDER BY id LIMIT 1")
-spost $JA "/admin/billing/$SID7/refund" "/admin/billing/$SID7" \
+spost $JB "/admin/billing/$SID7/refund" "/admin/billing/$SID7" \
   --data-urlencode "payment_id=$PAY7" --data-urlencode "reason=RG gate $RUN" \
   --data-urlencode "qty_$OI7A=1" >/dev/null
 GATECOUNT=$(db1 "SELECT count(*) FROM refunds WHERE payment_id = $PAY7")

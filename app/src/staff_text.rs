@@ -1090,6 +1090,128 @@ pub struct StaffText {
     pub dash_active_staff: &'static str,
     /// Confirm sheet: the safe button (UX-X2).
     pub confirm_go_back: &'static str,
+    /// Sold-outs list: title and the Items page button (UX-M6, UQ2-5).
+    pub soldouts_title: &'static str,
+    /// Sold-outs list: what it does (UX-M6).
+    pub soldouts_intro: &'static str,
+    /// Sold-outs list: the name filter (UX-M6).
+    pub soldouts_filter: &'static str,
+    /// Sold-outs list: a tracked item at stock 0 (UX-M6).
+    pub soldouts_locked: &'static str,
+    /// Sold-outs list: save with the change count (UX-M6).
+    pub soldouts_save: &'static str,
+    /// Sold-outs list: save, before any change (UX-M6).
+    pub soldouts_save_plain: &'static str,
+    /// Sold-outs list: leave without saving (UX-M6).
+    pub soldouts_cancel: &'static str,
+    /// Sold-outs list: the result toast (UX-M6).
+    pub soldouts_updated: &'static str,
+    /// Sold-outs list: refused, changed elsewhere (UX-M6).
+    pub soldouts_stale: &'static str,
+    /// Home badge: orders in flight (UX-M1).
+    pub home_badge_in_flight: &'static str,
+    /// Home badge: placed orders on the kitchen display (UX-M1).
+    pub home_badge_new: &'static str,
+    /// Home badge: bills waiting (UX-M1).
+    pub home_badge_waiting: &'static str,
+    /// Home badge: unresolved print failures (UX-M1).
+    pub home_badge_problem: &'static str,
+    /// Home badge: open staff calls (UX-M1, UQ2-4).
+    pub home_badge_calls: &'static str,
+    /// Home badge: orders ready to hand over (UX-M1, UQ2-4).
+    pub home_badge_ready: &'static str,
+    /// Home badge: joins two counts (UX-M1).
+    pub home_badge_join: &'static str,
+    /// Board presets: the group's name (UX-K6).
+    pub board_preset_label: &'static str,
+    /// Board preset: everything (UX-K6).
+    pub board_preset_all: &'static str,
+    /// Board preset: placed and cooking (UX-K6).
+    pub board_preset_kitchen: &'static str,
+    /// Board preset: ready, to serve and calls (UX-K6).
+    pub board_preset_service: &'static str,
+    /// Board preset with nothing to show (UX-K6).
+    pub board_preset_empty: &'static str,
+    /// Board preset empty state: back to All (UX-K6).
+    pub board_preset_show_all: &'static str,
+    /// Register: the Popular today row heading (UX-C6).
+    pub pos_popular_today: &'static str,
+    /// Billing floor: the tile's payment shortcut (UX-C3).
+    pub billing_take_payment: &'static str,
+    /// Payment panel: the amount this payment collects (UX-C1).
+    pub pay_to_collect: &'static str,
+    /// Payment panel: cash tendered below the amount (UX-C1).
+    pub pay_short: &'static str,
+    /// Payment panel: cash with no tendered amount yet (UX-C1).
+    pub pay_enter_tendered: &'static str,
+    /// Payment panel: open the part-payment amount (UX-C1, DV-20).
+    pub pay_part_toggle: &'static str,
+    /// Empty state: notices list (UX-X7).
+    pub empty_notices: &'static str,
+    /// Empty state action: notices list (UX-X7).
+    pub empty_notices_action: &'static str,
+    /// Empty state: content pages list (UX-X7).
+    pub empty_pages: &'static str,
+    /// Empty state action: content pages list (UX-X7).
+    pub empty_pages_action: &'static str,
+    /// Empty state: staff accounts list (UX-X7).
+    pub empty_staff: &'static str,
+    /// Empty state: active sessions list (UX-X7).
+    pub empty_staff_sessions: &'static str,
+    /// Empty state: audit log (UX-X7).
+    pub empty_audit: &'static str,
+    /// Empty state: tables list and billing floor (UX-X7).
+    pub empty_tables: &'static str,
+    /// Empty state action: add a table (UX-X7).
+    pub empty_tables_action: &'static str,
+    /// Empty state: billing list view (UX-X7).
+    pub empty_billing_rows: &'static str,
+    /// Empty state: register slip (UX-X7).
+    pub empty_slip: &'static str,
+    /// Empty state: held receipts (UX-X7).
+    pub empty_held: &'static str,
+    /// Empty state: orders board (UX-X7).
+    pub empty_orders: &'static str,
+    /// Empty state action: clear the board filters (UX-X7).
+    pub empty_orders_clear: &'static str,
+    /// Empty state: bill items (UX-X7).
+    pub empty_bill_items: &'static str,
+    /// Empty state: bill payments (UX-X7).
+    pub empty_bill_payments: &'static str,
+    /// Empty state: bill refunds (UX-X7).
+    pub empty_bill_refunds: &'static str,
+    /// Empty state: option registry (UX-X7).
+    pub empty_options: &'static str,
+    /// Empty state action: new option group (UX-X7).
+    pub empty_options_action: &'static str,
+    /// Empty state: option values (UX-X7).
+    pub empty_option_values: &'static str,
+    /// Empty state: an item's option groups (UX-X7).
+    pub empty_item_options: &'static str,
+    /// Empty state: branches (UX-X7).
+    pub empty_branches: &'static str,
+    /// Empty state: today's cash movements (UX-X7).
+    pub empty_cash_movements: &'static str,
+    /// Empty state: checks and closes for the date (UX-X7).
+    pub empty_closing_history: &'static str,
+    /// Empty state: day report, checks and closes (UX-X7).
+    pub empty_report_closing: &'static str,
+    /// Empty state: range report (UX-X7).
+    pub empty_report_days: &'static str,
+    /// Empty state: item sales report (UX-X7).
+    pub empty_report_items: &'static str,
+    /// Empty state: category sales report (UX-X7).
+    pub empty_report_categories: &'static str,
+    /// Empty state: day report, payments (UX-X7).
+    pub empty_report_payments: &'static str,
+    /// Empty state: day report, taxable sales (UX-X7).
+    pub empty_report_tax: &'static str,
+    /// Toast: the dismiss control's name (UX-X3).
+    pub toast_dismiss: &'static str,
+    /// Toast: the live region's label (UX-X3).
+    pub toast_region: &'static str,
+    /// Toast: the request never reached the server (UX-X3).
+    pub toast_conn_error: &'static str,
     /// Confirm sheet: the generic Delete action (UX-X2).
     pub confirm_delete: &'static str,
     /// Confirm sheet: the fallback action label (UX-X2).
@@ -2067,6 +2189,115 @@ pub fn texts(locale: Locale) -> StaffText {
             "\u{7a3c}\u{50cd}\u{30b9}\u{30bf}\u{30c3}\u{30d5}",
         ),
         confirm_go_back: p("Go back", "戻る"),
+        soldouts_title: p("Sold-outs", "品切れ"),
+        soldouts_intro: p(
+            "Tick what is sold out and save once. Every change is recorded, as with the single button.",
+            "品切れの商品にチェックを入れて、まとめて保存します。変更はひとつずつ記録されます。",
+        ),
+        soldouts_filter: p("Filter by name", "名前で絞り込み"),
+        soldouts_locked: p("Out of stock — adjust stock", "在庫切れ — 在庫を調整"),
+        soldouts_save: p("Save (changes: {})", "保存（{}件）"),
+        soldouts_save_plain: p("Save", "保存"),
+        soldouts_cancel: p("Cancel", "キャンセル"),
+        soldouts_updated: p("Changes saved: {}", "{}件を更新しました"),
+        soldouts_stale: p(
+            "Changed by someone else — reopen the list. Nothing was saved.",
+            "ほかの端末で変更されました — 開き直してください。保存されていません。",
+        ),
+        home_badge_in_flight: p("{} in flight", "進行中 {}"),
+        home_badge_new: p("{} new", "新規 {}"),
+        home_badge_waiting: p("{} waiting", "待ち {}"),
+        home_badge_problem: p("{} failed", "異常 {}"),
+        home_badge_calls: p("{} calling", "呼出 {}"),
+        home_badge_ready: p("{} ready", "提供待ち {}"),
+        home_badge_join: p(" · ", "・"),
+        board_preset_label: p("View", "表示"),
+        board_preset_all: p("All", "すべて"),
+        board_preset_kitchen: p("Kitchen", "キッチン"),
+        board_preset_service: p("Service", "サービス"),
+        board_preset_empty: p("Nothing for {} right now.", "{}の対象はありません。"),
+        board_preset_show_all: p("Show all", "すべて表示"),
+        pos_popular_today: p("Popular today", "本日の人気"),
+        billing_take_payment: p("Take payment", "会計する"),
+        pay_to_collect: p("To collect", "請求額"),
+        pay_short: p("Short by {}", "{}不足"),
+        pay_enter_tendered: p(
+            "Enter the amount received",
+            "お預かり金額を入力してください",
+        ),
+        pay_part_toggle: p("Pay part of the bill", "一部を支払う"),
+        empty_notices: p("No notices yet.", "お知らせはまだありません。"),
+        empty_notices_action: p("New notice", "お知らせを追加"),
+        empty_pages: p("No content pages yet.", "ページはまだありません。"),
+        empty_pages_action: p("New page", "ページを追加"),
+        empty_staff: p("No staff accounts match.", "該当するスタッフはいません。"),
+        empty_staff_sessions: p(
+            "No active staff sessions.",
+            "ログイン中のセッションはありません。",
+        ),
+        empty_audit: p("No audit entries match.", "該当する記録はありません。"),
+        empty_tables: p("No tables yet.", "テーブルがまだありません。"),
+        empty_tables_action: p("Add a table", "テーブルを追加"),
+        empty_billing_rows: p("No sessions to bill.", "会計待ちのセッションはありません。"),
+        empty_slip: p(
+            "No items yet — tap a product to add it.",
+            "まだ商品がありません — 商品をタップして追加してください。",
+        ),
+        empty_held: p("No held receipts.", "保留中の伝票はありません。"),
+        empty_orders: p("No orders match.", "該当する注文はありません。"),
+        empty_orders_clear: p("Clear the filters", "絞り込みを解除"),
+        empty_bill_items: p("No items.", "商品はありません。"),
+        empty_bill_payments: p("No payments yet.", "支払いはまだありません。"),
+        empty_bill_refunds: p("No refunds recorded.", "返金の記録はありません。"),
+        empty_options: p(
+            "No option groups match.",
+            "該当するオプションはありません。",
+        ),
+        empty_options_action: p("New option group", "オプションを追加"),
+        empty_option_values: p(
+            "No values yet. A group with no values is not offered to customers.",
+            "値がまだありません。値のないグループはお客様に表示されません。",
+        ),
+        empty_item_options: p(
+            "No option groups attached to this item yet.",
+            "このアイテムにはオプションがまだありません。",
+        ),
+        empty_branches: p("No branches yet.", "店舗がまだありません。"),
+        empty_cash_movements: p(
+            "No cash movements recorded today.",
+            "本日の入出金はありません。",
+        ),
+        empty_closing_history: p(
+            "No check or close recorded for this date yet.",
+            "この日の点検・精算の記録はまだありません。",
+        ),
+        empty_report_closing: p(
+            "No check or close recorded for this date.",
+            "この日の点検・精算の記録はありません。",
+        ),
+        empty_report_days: p("No days in this period.", "この期間のデータはありません。"),
+        empty_report_items: p(
+            "No item sales in this period.",
+            "この期間の商品売上はありません。",
+        ),
+        empty_report_categories: p(
+            "No category sales in this period.",
+            "この期間のカテゴリー売上はありません。",
+        ),
+        empty_report_payments: p(
+            "No captured payments on this date.",
+            "この日の支払いはありません。",
+        ),
+        empty_report_tax: p(
+            "No taxable sales on this date.",
+            "この日の課税売上はありません。",
+        ),
+        toast_dismiss: p("Dismiss", "閉じる"),
+        toast_region: p("Notifications", "お知らせ"),
+        toast_conn_error: p(
+            "Couldn't reach the server. Nothing was changed.",
+            "サーバーに接続できませんでした。変更は行われていません。",
+        ),
         confirm_delete: p("Delete", "削除する"),
         confirm_continue: p("Continue", "続ける"),
         confirm_logout: p("Log out?", "ログアウトしますか？"),
@@ -2645,6 +2876,67 @@ mod tests {
             ja.login_password,
             ja.login_required,
             ja.confirm_go_back,
+            ja.soldouts_title,
+            ja.soldouts_intro,
+            ja.soldouts_filter,
+            ja.soldouts_locked,
+            ja.soldouts_save,
+            ja.soldouts_save_plain,
+            ja.soldouts_cancel,
+            ja.soldouts_updated,
+            ja.soldouts_stale,
+            ja.home_badge_in_flight,
+            ja.home_badge_new,
+            ja.home_badge_waiting,
+            ja.home_badge_problem,
+            ja.home_badge_calls,
+            ja.home_badge_ready,
+            ja.home_badge_join,
+            ja.board_preset_label,
+            ja.board_preset_all,
+            ja.board_preset_kitchen,
+            ja.board_preset_service,
+            ja.board_preset_empty,
+            ja.board_preset_show_all,
+            ja.pos_popular_today,
+            ja.billing_take_payment,
+            ja.pay_to_collect,
+            ja.pay_short,
+            ja.pay_enter_tendered,
+            ja.pay_part_toggle,
+            ja.empty_notices,
+            ja.empty_notices_action,
+            ja.empty_pages,
+            ja.empty_pages_action,
+            ja.empty_staff,
+            ja.empty_staff_sessions,
+            ja.empty_audit,
+            ja.empty_tables,
+            ja.empty_tables_action,
+            ja.empty_billing_rows,
+            ja.empty_slip,
+            ja.empty_held,
+            ja.empty_orders,
+            ja.empty_orders_clear,
+            ja.empty_bill_items,
+            ja.empty_bill_payments,
+            ja.empty_bill_refunds,
+            ja.empty_options,
+            ja.empty_options_action,
+            ja.empty_option_values,
+            ja.empty_item_options,
+            ja.empty_branches,
+            ja.empty_cash_movements,
+            ja.empty_closing_history,
+            ja.empty_report_closing,
+            ja.empty_report_days,
+            ja.empty_report_items,
+            ja.empty_report_categories,
+            ja.empty_report_payments,
+            ja.empty_report_tax,
+            ja.toast_dismiss,
+            ja.toast_region,
+            ja.toast_conn_error,
             ja.confirm_delete,
             ja.confirm_continue,
             ja.confirm_logout,

@@ -500,6 +500,8 @@ pub fn voids_line(
 #[derive(Template)]
 #[template(path = "staff/parts/report_day_body.html")]
 pub struct ReportsDayBodyTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// Viewed date, `YYYY-MM-DD`.
     pub date_value: String,
     /// Viewed date, long form.
@@ -556,6 +558,8 @@ pub struct ReportsDayBodyTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/report_items_body.html")]
 pub struct ReportsItemsBodyTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// Range start, `YYYY-MM-DD`.
     pub from_value: String,
     /// Range end, `YYYY-MM-DD`.
@@ -599,6 +603,8 @@ pub struct ReportsItemsBodyTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/report_categories_body.html")]
 pub struct ReportsCategoriesBodyTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// Range start, `YYYY-MM-DD`.
     pub from_value: String,
     /// Range end, `YYYY-MM-DD`.
@@ -642,6 +648,8 @@ pub struct ReportsCategoriesBodyTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/report_range_body.html")]
 pub struct ReportsRangeBodyTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// Range start, `YYYY-MM-DD`.
     pub from_value: String,
     /// Range end, `YYYY-MM-DD`.

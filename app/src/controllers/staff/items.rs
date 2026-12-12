@@ -630,10 +630,7 @@ pub async fn quick_register(
                                 rows: template.rows.clone(),
                                 pager: template.pager.clone(),
                             });
-                        html.push_str(&format!(
-                            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
-                            super::escape_html_text(template.text.cat_saved)
-                        ));
+                        html.push_str(&super::oob_flash(template.text.cat_saved, false));
                         super::fragment_response(html)
                     }
                     Err(response) => super::hx_full_redirect(response),
@@ -940,10 +937,7 @@ fn edit_form_answer(
         template,
     ));
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, false));
     }
     super::fragment_response(html)
 }
@@ -972,10 +966,7 @@ async fn image_block_answer(
             .map(crate::image_paths::thumb_path),
     });
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, false));
     }
     super::fragment_response(html)
 }
@@ -1005,10 +996,7 @@ async fn stock_block_answer(
         }),
     });
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\">{}</p></div>",
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, false));
     }
     super::fragment_response(html)
 }
@@ -1105,8 +1093,19 @@ pub async fn upload_image(
             )
             .await;
             if hx {
-                return image_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string()))
-                    .await;
+                return image_block_answer(
+                    &pool,
+                    branch_id,
+                    id,
+                    None,
+                    Some(
+                        crate::session::staff_text(&session)
+                            .await
+                            .cat_saved
+                            .to_string(),
+                    ),
+                )
+                .await;
             }
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
@@ -1189,7 +1188,19 @@ pub async fn remove_image(
     )
     .await;
     if hx {
-        return image_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string())).await;
+        return image_block_answer(
+            &pool,
+            branch_id,
+            id,
+            None,
+            Some(
+                crate::session::staff_text(&session)
+                    .await
+                    .cat_saved
+                    .to_string(),
+            ),
+        )
+        .await;
     }
     Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
 }
@@ -1237,7 +1248,15 @@ pub async fn update(
             if hx {
                 return match build_edit(&pool, &staff, &session, id, false, None, None, None).await
                 {
-                    Ok(template) => edit_form_answer(&template, Some("Saved.".to_string())),
+                    Ok(template) => edit_form_answer(
+                        &template,
+                        Some(
+                            crate::session::staff_text(&session)
+                                .await
+                                .cat_saved
+                                .to_string(),
+                        ),
+                    ),
                     Err(response) => super::hx_full_redirect(response),
                 };
             }
@@ -1334,15 +1353,7 @@ async fn row_answer(
         row,
     });
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
-            if is_error {
-                "form-error"
-            } else {
-                "admin-flash"
-            },
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, is_error));
     }
     super::fragment_response(html)
 }
@@ -1520,7 +1531,19 @@ pub async fn adjust_stock(
             .await;
             if from_edit {
                 if hx {
-                    stock_block_answer(&pool, branch_id, id, None, Some("Saved.".to_string())).await
+                    stock_block_answer(
+                        &pool,
+                        branch_id,
+                        id,
+                        None,
+                        Some(
+                            crate::session::staff_text(&session)
+                                .await
+                                .cat_saved
+                                .to_string(),
+                        ),
+                    )
+                    .await
                 } else {
                     Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
                 }
@@ -1541,5 +1564,135 @@ pub async fn adjust_stock(
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("stock adjustment failed", &e),
+    }
+}
+
+/// The sold-outs list's query: the outcome of the last save.
+#[derive(Deserialize)]
+pub struct SoldOutsQuery {
+    /// Items changed by the last save.
+    pub updated: Option<i64>,
+    /// The last save was refused as stale.
+    pub stale: Option<String>,
+}
+
+/// GET /admin/items/sold-outs — the sold-outs list (UX-M6):
+/// every active item, by category, ticked when sold out.
+pub async fn sold_outs_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<SoldOutsQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let text = crate::session::staff_text(&session).await;
+    let categories = match menu_repository::list_categories(&pool, branch_id).await {
+        Ok(categories) => categories,
+        Err(e) => return super::server_error("sold-outs categories load failed", &e),
+    };
+    let items = match menu_repository::list_active_items(&pool, branch_id).await {
+        Ok(items) => items,
+        Err(e) => return super::server_error("sold-outs items load failed", &e),
+    };
+    let groups: Vec<crate::views::staff::items::SoldOutGroup> = categories
+        .iter()
+        .map(|category| crate::views::staff::items::SoldOutGroup {
+            name: category.name.clone(),
+            rows: items
+                .iter()
+                .filter(|item| item.category_id == category.id)
+                .map(|item| crate::views::staff::items::SoldOutRow {
+                    id: item.id,
+                    name: item.name.clone(),
+                    sold_out: item.is_sold_out,
+                    locked: item.stock_quantity == Some(0),
+                })
+                .collect(),
+        })
+        .filter(|group| !group.rows.is_empty())
+        .collect();
+    let updated_text = query
+        .updated
+        .map(|n| text.fill(text.soldouts_updated, &n.to_string()));
+    let stale_text = query
+        .stale
+        .as_ref()
+        .map(|_| text.soldouts_stale.to_string());
+    render(crate::views::staff::items::SoldOutsTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+        staff_name: staff.display_name.clone(),
+        nav: "items",
+        branch_id,
+        branches,
+        groups,
+        updated_text,
+        stale_text,
+        text,
+    })
+}
+
+/// POST /admin/items/sold-outs — saves the list (UX-M6).
+/// Each row posts `w_<id>` (the flag as loaded) and, when
+/// ticked, `s_<id>`. Only the rows whose tick changed are
+/// written, in one transaction; each change is audited like
+/// the single toggle.
+pub async fn sold_outs_save(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let mut changes: Vec<(i64, bool, bool)> = Vec::new();
+    for (key, value) in &form {
+        let Some(id) = key
+            .strip_prefix("w_")
+            .and_then(|raw| raw.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        let loaded = value == "1";
+        let wanted = form.contains_key(&format!("s_{id}"));
+        if loaded != wanted {
+            changes.push((id, loaded, wanted));
+        }
+    }
+    changes.sort_by_key(|(id, _, _)| *id);
+    if changes.is_empty() {
+        return Redirect::to("/admin/items/sold-outs?updated=0").into_response();
+    }
+    match menu_repository::save_sold_outs(&pool, branch_id, &changes, staff.id).await {
+        Ok(menu_repository::SoldOutsSave::Saved(saved)) => {
+            for (id, sold_out) in &saved {
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "menu_item.sold_out",
+                    Some("menu_item"),
+                    Some(*id),
+                    Some(if *sold_out {
+                        "sold out"
+                    } else {
+                        "back on sale"
+                    }),
+                )
+                .await;
+            }
+            Redirect::to(&format!("/admin/items/sold-outs?updated={}", saved.len())).into_response()
+        }
+        Ok(menu_repository::SoldOutsSave::UnknownItem) => super::not_found(),
+        Ok(menu_repository::SoldOutsSave::Stale) => {
+            Redirect::to("/admin/items/sold-outs?stale=1").into_response()
+        }
+        Err(e) => super::server_error("sold-outs save failed", &e),
     }
 }

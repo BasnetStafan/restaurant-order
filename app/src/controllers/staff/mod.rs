@@ -201,6 +201,24 @@ pub fn escape_html_text(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// The out-of-band answer for a page's `#hx-flash` slot
+/// (UX-X3). An error stays an inline `form-error`
+/// (`role="alert"`). A success is an inline line marked
+/// `data-toast`: admin.js lifts it into the toast host, and
+/// without JavaScript it simply stays on the page.
+pub fn oob_flash(message: &str, is_error: bool) -> String {
+    let message = escape_html_text(message);
+    if is_error {
+        format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"form-error\" role=\"alert\">{message}</p></div>"
+        )
+    } else {
+        format!(
+            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"admin-flash\" role=\"status\" data-toast>{message}</p></div>"
+        )
+    }
+}
+
 /// The in-shell permission refusal (HTMX build, P1):
 /// renders the refusal INSIDE the staff layout, naming
 /// the permission and the active accounts that hold it,

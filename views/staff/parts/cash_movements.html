@@ -1,7 +1,7 @@
 <section class="admin-section" id="cash-movements" aria-label="Today's movements">
   <h2 class="admin-form-section-title">Today's movements</h2>
   {% if movements.is_empty() %}
-  <p class="admin-empty">No cash movements recorded today.</p>
+  <p class="admin-empty">{{ text.empty_cash_movements }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">

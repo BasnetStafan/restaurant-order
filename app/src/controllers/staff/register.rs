@@ -219,6 +219,7 @@ fn cash_fragments(
 ) -> String {
     use crate::views::staff::register::{CashFiguresTemplate, CashMovementsTemplate};
     let mut html = super::fragment(CashMovementsTemplate {
+        text: template.text.clone(),
         movements: template.movements.clone(),
     });
     html.push_str(&super::fragment(CashFiguresTemplate {
@@ -230,15 +231,7 @@ fn cash_fragments(
         expected_text: template.expected_text.clone(),
     }));
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
-            if is_error {
-                "form-error"
-            } else {
-                "admin-flash"
-            },
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, is_error));
     }
     html
 }
@@ -708,15 +701,7 @@ async fn build_closing(
 /// the page's `#hx-flash` slot. Used by the feedback-only
 /// actions (closing report print).
 fn flash_only(message: &str, is_error: bool) -> Response {
-    super::fragment_response(format!(
-        "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
-        if is_error {
-            "form-error"
-        } else {
-            "admin-flash"
-        },
-        super::escape_html_text(message)
-    ))
+    super::fragment_response(super::oob_flash(message, is_error))
 }
 
 /// The HX answer after a recorded check: the rebuilt day
@@ -771,15 +756,7 @@ fn closing_fragments(
         template,
     )));
     if let Some(message) = flash {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"true\"><p class=\"{}\">{}</p></div>",
-            if is_error {
-                "form-error"
-            } else {
-                "admin-flash"
-            },
-            super::escape_html_text(&message)
-        ));
+        html.push_str(&super::oob_flash(&message, is_error));
     }
     html
 }

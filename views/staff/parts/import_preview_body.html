@@ -1,6 +1,6 @@
 <p>{{ text.menu_import_new }}: {{ new_count }} · {{ text.menu_import_updated }}: {{ update_count }} · {{ text.menu_import_errors }}: {{ errors.len() }}</p>
 {% if applied %}
-<p class="admin-flash">{{ text.menu_import_applied }}</p>
+<p class="admin-flash" role="status" data-toast>{{ text.menu_import_applied }}</p>
 {% endif %}
 {% if !errors.is_empty() %}
 <div class="table-scroll" tabindex="0">

@@ -71,6 +71,19 @@ order, tables sort naturally: Table 2 before Table 10
 | S11-A3 | A staff-started bill shows "Bill started" (SA-13-01) |
 | S11-A4 | Table 10 sorts after Table 2 in the List view (SA-12-01) |
 
+**Wave 2 additions 🟢 (UX-C3, UX-X7)**
+
+| Item | Rule | EN | JA |
+|---|---|---|---|
+| Take payment (UX-C3) | Tiles in **Bill requested**, **Bill started** and **Paying at register** carry a full-width button at their foot, ≥ 44px, that opens S-12 at the payment panel (`#bill-pay`). The rest of the tile still opens S-12 at the top. Occupied and free tiles have none: a bill must be requested or started first | Take payment | 会計する |
+| Tile structure | The tile becomes a card holding two links (the tile body and Take payment), never a link inside a link | | |
+| Empty floor (UX-X7) | No active tables in the branch: "No tables yet — Add tables" with a link to S-25 when the user has `tables`; otherwise "No tables yet." | No tables yet — Add tables | テーブルがまだありません — テーブルを追加 |
+
+| ID | Check |
+|---|---|
+| S11-A5 🟢 | A Bill requested tile shows Take payment; it opens S-12 with the payment panel in view; an Occupied tile has none (UW2 cashier batch) |
+| S11-A6 🟢 | Measure: a cash payment for a requested bill in ≤ 3 taps after opening the tile's Take payment (proposal §12) |
+
 ---
 
 ## S-12 Bill detail — `/admin/billing/{session_id}`
@@ -137,6 +150,20 @@ another branch → 404.
 | S12-A6 | The summary equals the receipt and the customer bill (C-09) to the yen |
 | S12-A7 🔵 | A cash payment with tendered ¥3,000 on ¥2,754 shows the change card with ¥246 for 5 s, or until tapped; a card payment shows none (UW1-44, UW1-45) |
 | S12-A8 🔵 | Void bill and Remove order ask through the confirm sheet in the page language (UW1-60) |
+
+**Wave 2 additions 🟢 (UX-C1)**
+
+| Item | Rule |
+|---|---|
+| Payment panel | The Counter payment section becomes the **payment panel** (README §1.5): To collect in large type, Cash / Card toggles, the keypad, the change box and Record payment. "Pay part of the bill" opens the amount field (DV-20 split payments unchanged). The panel stays in the single centred column at every width (owner decision 2026-12-04); "Go to payment ↓" scrolls to it |
+| Bill discount | Stays above the panel, collapsed under "Bill discount" when no discount is set |
+| Short tender | With Cash and a tendered amount below To collect, the change box reads "Short by ¥n" and Record payment is **disabled** with the box as its reason (`aria-describedby`), the UX-C7 pattern. An empty tendered field also disables it ("Enter the amount received" / 「お預かり金額を入力してください」), since cash needs a tendered amount (spec §8.4); Exact fills it in one tap. The server's refusal stays as the backstop (UQ2-1 (a)) |
+
+| ID | Check |
+|---|---|
+| S12-A9 🟢 | Cash, keypad 3 0 0 0 on ¥2,754 → change box ¥246; Record → the change card; Card hides the tendered row and keypad |
+| S12-A10 🟢 | Quick keys still add: +¥1,000 twice then +¥5,000 → tendered ¥7,000 (SA-11-01 kept) |
+| S12-A11 🟢 | Pay part: amount ¥1,000 by card on ¥2,754 → remaining ¥1,754, the session stays open (DV-20 kept) |
 
 **Deviations**
 

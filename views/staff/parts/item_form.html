@@ -38,11 +38,11 @@
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">Price and printing</h2>
     <label>Price (yen, tax included) <span class="badge-required">Required</span>
-      <input type="text" name="price_yen" value="{{ price_yen }}" inputmode="numeric" aria-required="true">
+      <input data-yen type="text" name="price_yen" value="{{ price_yen }}" inputmode="numeric" aria-required="true">
       {% for e in errors %}{% if e.field == "price_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>{{ text.item_cost_price }} <span class="badge-optional">Optional</span>
-      <input type="text" name="cost_price_yen" value="{{ cost_price_value }}" inputmode="numeric">
+      <input data-yen type="text" name="cost_price_yen" value="{{ cost_price_value }}" inputmode="numeric">
       {% for e in errors %}{% if e.field == "cost_price_yen" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>{{ text.item_code }} <span class="badge-optional">Optional</span>
@@ -126,13 +126,13 @@
     <h2 class="admin-form-section-title">Stock</h2>
     <p class="admin-field-help">Stock counting is optional: leave the count untracked and the item sells until you mark it sold out. A tracked item sells out automatically at zero, and every order takes its quantity off the count.</p>
     <label>Low-stock threshold <span class="badge-optional">Optional</span>
-      <input type="number" name="low_stock_threshold" min="0" step="1" value="{{ stock_threshold_value }}">
+      <input type="text" autocomplete="off" inputmode="numeric" name="low_stock_threshold" min="0" step="1" value="{{ stock_threshold_value }}">
       <span class="admin-field-help">Staff see a Low badge at or below this count. Blank = no warning.</span>
       {% for e in errors %}{% if e.field == "low_stock_threshold" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     {% if item_id.is_none() %}
     <label>Initial stock <span class="badge-optional">Optional</span>
-      <input type="number" name="initial_stock" min="0" step="1" value="{{ initial_stock_value }}">
+      <input type="text" autocomplete="off" inputmode="numeric" name="initial_stock" min="0" step="1" value="{{ initial_stock_value }}">
       <span class="admin-field-help">Start counting from this many. Blank = not tracked.</span>
       {% for e in errors %}{% if e.field == "initial_stock" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>

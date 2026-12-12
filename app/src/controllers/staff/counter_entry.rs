@@ -284,6 +284,29 @@ async fn resolve_owner(
     }
 }
 
+/// The register's Popular today row (UX-C6): today's best
+/// sellers that the register could add now (on the menu, not
+/// sold out, inside their window), at most 8.
+async fn popular_today(
+    pool: &PgPool,
+    branch_id: i64,
+    categories: &[RegisterCategory],
+) -> Result<Vec<RegisterItem>, AppError> {
+    let ids =
+        crate::repositories::report_repository::popular_item_ids_today(pool, branch_id, 40).await?;
+    let addable: HashMap<i64, &RegisterItem> = categories
+        .iter()
+        .flat_map(|category| category.items.iter())
+        .filter(|item| !item.sold_out && !item.unavailable)
+        .map(|item| (item.id, item))
+        .collect();
+    Ok(ids
+        .iter()
+        .filter_map(|id| addable.get(id).map(|item| (*item).clone()))
+        .take(8)
+        .collect())
+}
+
 /// Builds the register's menu: active categories with
 /// their active items (sold-out items stay visible and
 /// marked, as on the customer's menu).
@@ -468,6 +491,10 @@ async fn build_home(
         Ok(categories) => categories,
         Err(e) => return Err(super::server_error("register menu load failed", &e)),
     };
+    let popular = match popular_today(pool, branch_id, &categories).await {
+        Ok(popular) => popular,
+        Err(e) => return Err(super::server_error("register popular load failed", &e)),
+    };
     let tables = match table_repository::list_tables(pool, branch_id).await {
         Ok(tables) => tables,
         Err(e) => return Err(super::server_error("register tables load failed", &e)),
@@ -580,6 +607,7 @@ async fn build_home(
             .map(|s| s.status != "open")
             .unwrap_or(false),
         categories,
+        popular,
         lines: lines
             .iter()
             .map(|line| RegisterLine {
@@ -640,6 +668,7 @@ async fn build_home(
             .collect(),
         cart_empty: lines.is_empty(),
         total_text: display_price(total),
+        total_yen: total,
         item_count,
         receipts_count,
         table_label,
@@ -709,6 +738,7 @@ fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
         tax_rows: template.tax_rows.clone(),
         item_count: template.item_count,
         total_text: template.total_text.clone(),
+        total_yen: template.total_yen,
         billing_href: template.billing_href.clone(),
         name_value: template.name_value.clone(),
         phone_value: template.phone_value.clone(),

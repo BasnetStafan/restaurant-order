@@ -83,6 +83,8 @@ pub fn audit_csv(entries: &[crate::models::audit::AuditEntry]) -> String {
 #[derive(Template)]
 #[template(path = "staff/parts/audit_rows.html")]
 pub struct AuditRowsTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// The page's audit entries, newest first.
     pub rows: Vec<AuditRow>,
     /// The list pager.

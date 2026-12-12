@@ -56,7 +56,7 @@
 <section class="admin-section" aria-label="Sales by payment method">
   <h2 class="admin-h2">Sales by payment method</h2>
   {% if method_rows.is_empty() %}
-  <p class="admin-empty">No captured payments on this date.</p>
+  <p class="admin-empty">{{ text.empty_report_payments }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
@@ -80,7 +80,7 @@
   <h2 class="admin-h2">Tax by rate</h2>
   <p class="admin-note">Post-discount bases (bill discounts as saved on each bill); refunds subtracted per returned line's rate. Tax is the sum of the receipts: extracted once per bill and rate, then added up. A closed date shows the figures its close certified.</p>
   {% if tax_rows.is_empty() %}
-  <p class="admin-empty">No taxable sales on this date.</p>
+  <p class="admin-empty">{{ text.empty_report_tax }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">
@@ -118,7 +118,7 @@
 <section class="admin-section" aria-label="Register closing">
   <h2 class="admin-h2">Register closing</h2>
   {% if closing_rows.is_empty() %}
-  <p class="admin-empty">No check or close recorded for this date.</p>
+  <p class="admin-empty">{{ text.empty_report_closing }}</p>
   {% else %}
   <div class="table-scroll" tabindex="0">
   <table class="admin-table">

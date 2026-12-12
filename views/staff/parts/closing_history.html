@@ -1,7 +1,7 @@
 <section class="admin-section" id="closing-history" aria-label="Checks and closes" hx-swap-oob="true">
   <h2 class="admin-form-section-title">Checks and closes for this date</h2>
   {% if closings.is_empty() %}
-  <p class="admin-empty">No check or close recorded for this date yet.</p>
+  <p class="admin-empty">{{ text.empty_closing_history }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">

@@ -96,6 +96,8 @@ pub struct CashFiguresTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/cash_movements.html")]
 pub struct CashMovementsTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// Today's movements, oldest first.
     pub movements: Vec<CashMovementRow>,
 }
@@ -292,6 +294,8 @@ impl ClosingSummaryTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/closing_history.html")]
 pub struct ClosingHistoryTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// The viewed date's checks and close, oldest first.
     pub closings: Vec<ClosingRow>,
 }
@@ -301,6 +305,7 @@ impl ClosingHistoryTemplate {
     /// closing page.
     pub fn from_page(t: &RegisterClosingTemplate) -> Self {
         Self {
+            text: t.text.clone(),
             closings: t.closings.clone(),
         }
     }

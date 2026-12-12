@@ -16,7 +16,7 @@
   {% if !float_set %}<p class="admin-note">No float has been set for today yet — the expected amount above starts from zero until one is.</p>{% endif %}
   <form method="post" action="/admin/register/cash/float" class="admin-form" hx-post="/admin/register/cash/float" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <label>Float amount (yen)
-      <input type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
+      <input data-yen type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
     </label>
     <div class="admin-form-actions">
       <button type="submit" class="primary-button"{% if is_closed %} disabled{% endif %}>Set float</button>
@@ -34,7 +34,7 @@
   <h2 class="admin-form-section-title">Cash in</h2>
   <form method="post" action="/admin/register/cash/in" class="admin-form" hx-post="/admin/register/cash/in" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <label>Amount (yen)
-      <input type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
+      <input data-yen type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
     </label>
     <label>Reason <span class="badge-required">Required</span>
       <input type="text" name="reason" maxlength="200" required{% if is_closed %} disabled{% endif %}>
@@ -48,7 +48,7 @@
   <h2 class="admin-form-section-title">Cash out</h2>
   <form method="post" action="/admin/register/cash/out" class="admin-form" hx-post="/admin/register/cash/out" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <label>Amount (yen)
-      <input type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
+      <input data-yen type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>
     </label>
     <label>Reason <span class="badge-required">Required</span>
       <input type="text" name="reason" maxlength="200" required{% if is_closed %} disabled{% endif %}>

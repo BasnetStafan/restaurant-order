@@ -595,3 +595,31 @@ pub async fn range_days(
     .await?;
     Ok(rows)
 }
+
+/// The register's Popular today row (UX-C6): the menu items
+/// sold most on the branch's current business date, by
+/// quantity, most first, ties by name. Every channel counts;
+/// cancelled and voided orders do not, nor do custom lines
+/// (no menu item). Returns up to `limit` item IDs; the
+/// register drops the ones it could not add right now.
+pub async fn popular_item_ids_today(
+    pool: &PgPool,
+    branch_id: i64,
+    limit: i64,
+) -> Result<Vec<i64>, AppError> {
+    let order_date = business_date_expr("o.created_at", branch_id);
+    let today = business_date_expr("now()", branch_id);
+    let ids: Vec<i64> = sqlx::query_scalar(&format!(
+        "SELECT oi.item_id FROM order_items oi JOIN orders o ON o.id = oi.order_id \
+         WHERE o.branch_id = $1 AND {order_date} = {today} \
+           AND o.status NOT IN ('cancelled', 'voided') AND oi.item_id IS NOT NULL \
+         GROUP BY oi.item_id \
+         ORDER BY SUM(oi.quantity) DESC, MIN(oi.name), oi.item_id \
+         LIMIT $2"
+    ))
+    .bind(branch_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}

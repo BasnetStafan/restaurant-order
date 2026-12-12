@@ -8,7 +8,7 @@
       <option value="percent"{% if discount_kind == "percent" %} selected{% endif %}>{{ text.bill_discount_percent_off }}</option>
     </select>
     <label class="sr-only" for="bill-discount-value">{{ text.bill_discount_value_label }}</label>
-    <input id="bill-discount-value" type="number" name="value" value="{{ discount_value }}" min="0" placeholder="{{ text.bill_discount_value_placeholder }}">
+    <input id="bill-discount-value" type="text" autocomplete="off" inputmode="numeric" name="value" value="{{ discount_value }}" min="0" placeholder="{{ text.bill_discount_value_placeholder }}">
     <label class="sr-only" for="bill-discount-label">{{ text.bill_discount_label_label }}</label>
     <input id="bill-discount-label" type="text" name="label" value="{{ discount_label }}" maxlength="50" placeholder="{{ text.bill_discount_label_placeholder }}">
   </div>

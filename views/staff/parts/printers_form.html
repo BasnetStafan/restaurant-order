@@ -1,5 +1,5 @@
 {% if saved %}
-<p class="admin-flash">Printer settings saved.</p>
+<p class="admin-flash" role="status" data-toast>{{ text.cat_saved }}</p>
 {% endif %}
 {% if let Some(message) = stale_message %}
 <p class="admin-flash">{{ message }}</p>
@@ -30,7 +30,7 @@
       {% for e in errors %}{% if e.field == "kitchen_host" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>Port (TCP) <span class="admin-field-source">Currently: {{ kitchen.port_source }}</span>
-      <input type="number" name="kitchen_port" value="{{ kitchen.port }}">
+      <input type="text" autocomplete="off" inputmode="numeric" name="kitchen_port" value="{{ kitchen.port }}">
       {% for e in errors %}{% if e.field == "kitchen_port" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>MAC address (CloudPRNT) <span class="admin-field-source">Currently: {{ kitchen.mac_source }}</span>
@@ -79,7 +79,7 @@
       {% for e in errors %}{% if e.field == "counter_host" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>Port (TCP) <span class="admin-field-source">Currently: {{ counter.port_source }}</span>
-      <input type="number" name="counter_port" value="{{ counter.port }}">
+      <input type="text" autocomplete="off" inputmode="numeric" name="counter_port" value="{{ counter.port }}">
       {% for e in errors %}{% if e.field == "counter_port" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label>MAC address (CloudPRNT) <span class="admin-field-source">Currently: {{ counter.mac_source }}</span>

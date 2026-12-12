@@ -212,10 +212,12 @@ pub async fn day(
                     tab_items_href,
                     tab_categories_href,
                     tab_range_href,
+                    text,
                     ..
                 } = template;
                 super::fragment_response(super::fragment(
                     crate::views::staff::reports::ReportsDayBodyTemplate {
+                        text,
                         date_value,
                         date_text,
                         prev_date,
@@ -436,10 +438,12 @@ pub async fn items(
                     tab_items_href,
                     tab_categories_href,
                     tab_range_href,
+                    text,
                     ..
                 } = template;
                 super::fragment_response(super::fragment(
                     crate::views::staff::reports::ReportsItemsBodyTemplate {
+                        text,
                         from_value,
                         to_value,
                         rows,
@@ -566,10 +570,12 @@ pub async fn categories(
                     tab_items_href,
                     tab_categories_href,
                     tab_range_href,
+                    text,
                     ..
                 } = template;
                 super::fragment_response(super::fragment(
                     crate::views::staff::reports::ReportsCategoriesBodyTemplate {
+                        text,
                         from_value,
                         to_value,
                         rows,
@@ -692,10 +698,12 @@ pub async fn range(
                     tab_items_href,
                     tab_categories_href,
                     tab_range_href,
+                    text,
                     ..
                 } = template;
                 super::fragment_response(super::fragment(
                     crate::views::staff::reports::ReportsRangeBodyTemplate {
+                        text,
                         from_value,
                         to_value,
                         total_orders,

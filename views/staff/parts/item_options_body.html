@@ -2,7 +2,7 @@
 <p class="admin-flash">{{ text }}</p>
 {% endif %}
 {% if attached.is_empty() %}
-<p class="admin-empty">No option groups attached to this item yet.</p>
+<p class="admin-empty">{{ text.empty_item_options }}</p>
 {% else %}
 <div class="table-scroll sp-scroll" tabindex="0">
 <table class="admin-table sp-stack">

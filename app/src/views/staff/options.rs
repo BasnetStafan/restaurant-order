@@ -63,6 +63,8 @@ pub struct OptionRegistryTemplate {
 #[derive(Template)]
 #[template(path = "staff/parts/options_rows.html")]
 pub struct OptionsRowsTemplate {
+    /// The staff text catalogue (UX-X7 empty states).
+    pub text: crate::staff_text::StaffText,
     /// The filtered registry rows.
     pub rows: Vec<RegistryRow>,
 }
