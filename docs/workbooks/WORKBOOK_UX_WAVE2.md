@@ -9,7 +9,7 @@
 | **Specs** | `RESTAURANT_ORDER_SPEC.md` §7.2, §7.3, §7.6, §7.7, §7.9, §8.4 · `docs/pages/README.md` §1.5 · `staff-shell.md` S-02 · `staff-orders.md` S-05 · `staff-counter.md` S-08 · `staff-billing.md` S-11, S-12 · `staff-menu.md` S-18 |
 | **Money** | **No Wave 2 item changes a money, tax or permission rule.** C1 shows and collects what the server already validates: cash needs a tendered amount of at least the amount, and DV-20 part payments are unchanged. If a build step seems to need a money change, it stops and goes to the owner |
 | **Data** | No migration is expected. C6 and M1 read existing tables. M6 writes the existing `is_sold_out` flag |
-| **Status** | Owner answered UQ2-1…UQ2-6 on 2026-12-12, all as recommended (§1.1). Batch A in build |
+| **Status** | Complete 2026-12-12. Owner answered UQ2-1…UQ2-6, all as recommended (§1.1). Built and committed as `5068838` (owner-approved); the browser proof, the diff self-review and this record follow in a second commit (§12) |
 
 ---
 
@@ -318,4 +318,90 @@ toast timing) are scripted in the rig and timed.
 
 ## 12. Outcome record
 
-Filled in as each batch is built.
+**Commits.** `5068838`: all three batches (A: X3 X4 X7; B: C1
+C3 C6; C: K6 M1 M6), the suite and the spec text. The owner
+approved it before the browser proof and this record were
+done; the commit message says so. This record, the browser
+proof result and the suite counts follow in a second commit.
+
+**Suites** (2026-12-12, each standalone after a restart):
+
+| Suite | Result | Note |
+|---|---|---|
+| ux_wave2 (new) | 45 / 45 | Server and markup checks; six added after the first record (UW2-09, 11, 32, 33, 35, 51) |
+| 20 existing suites | all pass | dine_in 83, takeout 42, billing 57, kitchen 36, counter_entry 31, dashboard 61, rbac 148, tamper 105, branches 51, i18n 24, reskin 45, stock 29, menu 40, options 19, cms 23, staff 36, locking 14, tax 7, reconcile 24, printer_settings 21 |
+| register | 36 / 36 | In the battery, RG-02 and RG-07 failed: at 13:46 the owner gave the install account (admin 1) `register_admin`, and both checks assumed it lacked it. The owner kept the grant. The checks now use a cashier fixture that bills without `register_admin` (one new setup check), and RG-02 counts only floats its own run records. The ¥777,777 float the battery recorded under admin 1 (cash_movements 363) was deleted by the owner's decision, after a pg_dump (`restaurant_order_20261212_145826_pre_float363.dump`) |
+| printing | 31 / 31 | In the battery, P-30 (and on one rerun P-28) failed: kitchen jobs left queued by the suite before were still retrying and printed on this suite's test printer, and the check read one of them. Not a Wave 2 fault. Run after `cleanup_fixtures.sh` on a quiet queue, the suite passes |
+
+CLAUDE.md's register count is corrected to 36: it said 39
+after Wave 1 Batch C, but that commit did not touch the suite,
+which ran 35.
+
+**Browser proof** (`~/workspace/ux-wave2-2026-12-12/`,
+`proof.py`, screenshots in `after/`): **195 / 195** at 390,
+768 and 1440 in EN and JA (168 in the first run, 27 added for
+the checks below). Covered: toast placement (bottom
+on phones, top right from 768) and the ~3 s close; the
+connection toast staying until Esc; the spinner on the clicked
+button with no width change; yen separators while typing;
+empty board; Take payment on the requested tile (≥ 44 px);
+the panel (keypad 3,000 on ¥2,754 → ¥246 change, short →
+Record disabled, Card hides tendered); S-08 Pay now panel and
+Popular today (hidden while searching); presets (Kitchen shows
+placed and cooking only; a Kitchen-role account starts there;
+the choice survives a reload); the four Home groups and a
+Kitchen badge refreshing without a reload; the sold-outs
+filter and the live save count; no horizontal scroll on any
+of these pages.
+
+**Coverage of UW2-01…59.** The first record claimed more than
+was tested: 16 checks had no test. All 59 are now covered:
+
+| Checks | How |
+|---|---|
+| UW2-09, 11, 32, 33, 35, 51 | Suite. 09: no quantity field carries the yen formatter (and in the browser, typing 1234 stays 1234). 11: `parse_amount`, `parse_yen` and `empty_as_none_i64` unchanged since `94291b0`. 32: a 60-unit sale moved two days back is absent while a 45-unit sale today is listed. 32/33: switched to a quiet active branch, the page shows no Popular row and no heading. 35: an item with options opens the item sheet from Popular. 51: a failed test print leaves the Printers badge unchanged |
+| UW2-02, 15, 22, 24, 28, 42, 43, 44 | Browser. 02: two quick toasts leave one, the newer. 15: +￥1,000 twice, +￥5,000 → 7,000. 22: S-12 sections share one left edge and sit centred at 390, 768 and 1440. 24: after an htmx swap of `#bill-body`, one keypad and one toggle group. 28: the tile refresh keeps Take payment. 42: the print-problems section shows under All, Kitchen and Service. 43: a board refresh keeps Kitchen and its rows. 44: Service on a table with only placed orders says "Nothing for Service right now." / 「サービスの対象はありません。」, and Show all returns to All |
+| UW2-06, 23 | Browser with JavaScript off. 06: the shop form posts plainly and the page shows 「保存しました。」 / "Saved." (the profile row was unchanged apart from its save time). 23: the plain select and fields record a ￥500 cash payment with 1,000 tendered |
+
+A first version of the UW2-33 check passed falsely: the switch
+to an inactive branch was refused and the page stayed on branch
+1, which happened to have no sale at that moment. The check now
+picks an active branch and confirms the page shows it.
+
+**§8 measure.** Cash payment from the floor at 390 (JA): 3
+taps after Take payment (Exact, Record, confirm), 0.4 s from
+arrival to the change card.
+
+**Fixed during the proof** (in `5068838`): jumping to
+`#bill-pay` slid the panel's top under the sticky top bar
+(69 px tall). `html { scroll-padding-top: 80px }` now clears
+it on every anchor jump. UW2-26 now checks the panel sits
+below the bar.
+
+**Self-review** of the diff found no defect, and the added checks found none. Checked: the
+sold-outs save (one transaction, rows locked, stale check
+on the changed rows, branch-scoped, unknown or foreign item
+→ 404); the Home badges reuse the board's counts and the
+print-problems filter, which excludes test prints (UW2-51);
+the S-08 Pay now button is the panel's own, so Pay at pickup
+never blocks Place order; a request that re-enables the
+panel's button is re-blocked on settle. A crafted post can set
+`is_sold_out` on a stock-0 (locked) row. That matches the
+existing single-item toggle, and the item stays sold out
+either way.
+
+**Judgment calls** (owner may revisit):
+
+| Item | Call |
+|---|---|
+| K6 counts | The tab counts stay the DV-8 whole-set counts and do not follow the preset (UW2-43 reworded): a preset is a view over the rendered page and cannot recount other pages |
+| M6 | Built as its own page, `/admin/items/sold-outs`, per UQ2-5 (a) |
+| X3 inline notices kept | The placed-order text, the register cash and closing PRG notices (they mix refusals with successes), and the table one-time URL notice stay inline, not toasts |
+| X1 deferred | The billing producers' English messages, and English labels still on S-08 (Order entry header, Tile/List/Search, Customer name, Receipt info, Hold label, bill discount fields) and the "Staff calls" heading, are Wave 3 X1 |
+| Plurals | English badge and toast strings are count-neutral ("{n} failed", "Changes saved: {n}") |
+| Keypad | Digits, 00 and ⌫ (no 000 key); the spec says so |
+
+**Open for the owner.** F7 (the sidebar has no Categories
+link). Held-receipt residue: the S-08 held list shows 9 empty
+drafts left by the suites. `cleanup_fixtures.sh` removes only
+drafts that hold fixture items, so empty ones stay.
