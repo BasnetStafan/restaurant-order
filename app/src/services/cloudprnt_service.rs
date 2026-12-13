@@ -616,9 +616,61 @@ async fn credentials_match_hashed(
         return false;
     };
     let user_ok = crate::session::constant_time_eq(&user, expected_user);
+    // App review M10: a printer presents the same header on
+    // every poll, so a success is remembered for a few
+    // minutes instead of re-running Argon2 on the blocking
+    // pool staff logins share. The key binds the stored hash
+    // and user, so a changed credential never matches an old
+    // entry; only successes are cached.
+    let key = verified_key(expected_user, stored_hash, authorization.unwrap_or(""));
+    if user_ok && verified_recently(&key) {
+        return true;
+    }
     let credential_ok =
         crate::services::password::verify_password_async(credential, stored_hash.to_string()).await;
+    if user_ok && credential_ok {
+        remember_verified(key);
+    }
     user_ok && credential_ok
+}
+
+/// How long a verified CloudPRNT header is trusted without
+/// a fresh Argon2 check.
+const VERIFIED_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Verified header digests and when they were verified.
+static VERIFIED: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<[u8; 32], std::time::Instant>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// The cache key: SHA-256 over the expected user, the stored
+/// hash and the presented header (the header itself is
+/// never kept).
+fn verified_key(user: &str, stored_hash: &str, header: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for part in [user, stored_hash, header] {
+        hasher.update(part.as_bytes());
+        hasher.update([0u8]);
+    }
+    hasher.finalize().into()
+}
+
+/// Whether this key verified within the TTL.
+fn verified_recently(key: &[u8; 32]) -> bool {
+    VERIFIED
+        .lock()
+        .map(|map| map.get(key).is_some_and(|at| at.elapsed() < VERIFIED_TTL))
+        .unwrap_or(false)
+}
+
+/// Records a successful verification, dropping expired
+/// entries so the map stays the size of the printer fleet.
+fn remember_verified(key: [u8; 32]) {
+    if let Ok(mut map) = VERIFIED.lock() {
+        map.retain(|_, at| at.elapsed() < VERIFIED_TTL);
+        map.insert(key, std::time::Instant::now());
+    }
 }
 
 #[cfg(test)]

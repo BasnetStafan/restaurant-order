@@ -318,14 +318,14 @@ pub async fn recent_item_ids(pool: &PgPool, table_session_id: i64) -> Result<Vec
 }
 
 pub async fn list_for_table_session(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     table_session_id: i64,
 ) -> Result<Vec<Order>, AppError> {
     let orders = sqlx::query_as::<_, Order>(&format!(
         "SELECT {ORDER_COLUMNS} FROM orders WHERE table_session_id = $1 ORDER BY id"
     ))
     .bind(table_session_id)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(orders)
 }
@@ -558,6 +558,19 @@ pub async fn list_items_for_orders(
     pool: &PgPool,
     order_ids: &[i64],
 ) -> Result<std::collections::HashMap<i64, Vec<OrderItemWithOptions>>, AppError> {
+    if order_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let mut conn = pool.acquire().await?;
+    list_items_for_orders_on(&mut conn, order_ids).await
+}
+
+/// [`list_items_for_orders`] on one connection, for reads
+/// inside a transaction (app review M1).
+pub async fn list_items_for_orders_on(
+    conn: &mut sqlx::PgConnection,
+    order_ids: &[i64],
+) -> Result<std::collections::HashMap<i64, Vec<OrderItemWithOptions>>, AppError> {
     let mut by_order: std::collections::HashMap<i64, Vec<OrderItemWithOptions>> =
         std::collections::HashMap::new();
     if order_ids.is_empty() {
@@ -574,7 +587,7 @@ pub async fn list_items_for_orders(
          WHERE order_id = ANY($1) ORDER BY order_id, id"
     ))
     .bind(order_ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let item_ids: Vec<i64> = item_rows.iter().map(|row| row.item.id).collect();
     #[derive(sqlx::FromRow)]
@@ -592,7 +605,7 @@ pub async fn list_items_for_orders(
          FROM order_item_options WHERE order_item_id = ANY($1) ORDER BY id",
     )
     .bind(&item_ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let mut options_by_item: std::collections::HashMap<i64, Vec<LineOption>> =
         std::collections::HashMap::new();

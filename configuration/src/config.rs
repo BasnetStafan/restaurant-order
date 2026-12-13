@@ -19,6 +19,10 @@ fn default_log_dir() -> String {
 ///
 /// The AWS deployment overrides it with `0.0.0.0` so the ALB can
 /// reach the container.
+fn default_trusted_proxy_hops() -> usize {
+    1
+}
+
 fn default_bind_host() -> String {
     "127.0.0.1".to_string()
 }
@@ -301,6 +305,19 @@ pub struct Config {
     /// variable at load, never from config.toml.
     #[serde(skip)]
     pub cloudprnt_username: Option<String>,
+    /// Whether `X-Forwarded-For` / `X-Forwarded-Proto` from
+    /// the peer are trusted (the AWS/ALB deployment). Read
+    /// once at load from the TRUST_PROXY_HEADERS environment
+    /// variable ("1" = trusted), never per request.
+    #[serde(skip)]
+    pub trust_proxy_headers: bool,
+    /// How many trusted proxies append to `X-Forwarded-For`
+    /// in front of the app (default 1: one ALB). The client
+    /// address is the entry this many places from the right;
+    /// anything further left was written by the client and
+    /// is never trusted (app review H5).
+    #[serde(default = "default_trusted_proxy_hops")]
+    pub trusted_proxy_hops: usize,
     /// CloudPRNT basic-auth credential's second half
     /// (environment variable CLOUDPRNT_PASSWORD).
     #[serde(skip)]
@@ -317,6 +334,13 @@ pub struct Config {
     /// Directory for log files, relative to the workspace root when not absolute.
     #[serde(default = "default_log_dir")]
     pub log_dir: String,
+    /// Directory for uploaded images (app review L5), served
+    /// at `/assets/images/uploads/`. Relative to the workspace
+    /// root when not absolute. Unset keeps today's place
+    /// inside the asset tree, so nothing moves until the
+    /// operator points it at a data directory.
+    #[serde(default)]
+    pub uploads_dir: Option<String>,
     /// Days of rotated log files to keep in `log_dir`
     /// (Pass 3, OBS-1); older files are deleted by the
     /// server's retention pass. Zero keeps everything.
@@ -817,6 +841,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     let mut config = config;
     config.cloudprnt_username = non_empty_env("CLOUDPRNT_USERNAME");
     config.cloudprnt_credential = non_empty_env("CLOUDPRNT_PASSWORD");
+    config.trust_proxy_headers = std::env::var("TRUST_PROXY_HEADERS").as_deref() == Ok("1");
     config.validate();
     eprintln!("Loaded configuration from {}", config_path.display());
     config

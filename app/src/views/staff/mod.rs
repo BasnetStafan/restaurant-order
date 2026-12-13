@@ -262,7 +262,9 @@ impl ChangeCardTemplate {
         text: &crate::staff_text::StaffText,
         payment: &crate::models::ordering::Payment,
     ) -> Option<Self> {
-        if payment.method != "cash" || payment.status != "captured" {
+        if payment.method != crate::models::ordering::PaymentMethod::Cash
+            || payment.status != crate::models::ordering::PaymentStatus::Captured
+        {
             return None;
         }
         let tendered = payment.tendered_yen?;

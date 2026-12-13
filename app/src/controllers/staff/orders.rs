@@ -2,6 +2,7 @@
 //! status advance and cancel. The transitions are the spec's
 //! state machine; anything else is refused with a page error.
 
+use crate::models::ordering::PaymentStatus;
 use axum::Form;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -713,7 +714,26 @@ async fn back(
 
 /// [`back`] with a confirmation line instead of (or as well
 /// as) an error: the board's Reprint all answer (UX-K7).
+///
+/// The render runs boxed: it holds all three boards'
+/// builders, and this file awaits it from many arms of
+/// large handlers. Inline, each arm's copy sat in the
+/// handler's own frame, and a debug build's `advance`
+/// overran the worker thread's stack (found 2026-12-13).
 async fn back_with(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    hx: bool,
+    error: Option<String>,
+    notice: Option<String>,
+    ret: &BoardReturn,
+) -> Response {
+    Box::pin(render_back(pool, session, staff, hx, error, notice, ret)).await
+}
+
+/// The body of [`back_with`].
+async fn render_back(
     pool: &PgPool,
     session: &Session,
     staff: &crate::models::staff::StaffIdentity,
@@ -959,6 +979,18 @@ pub async fn advance(
         };
         let flipped = async {
             let mut tx = pool.begin().await?;
+            // App review H3: the payment is today's business
+            // day's; a Z-closed day takes no more money.
+            if crate::services::register_service::open_business_day_in_tx(&mut tx, order.branch_id)
+                .await?
+                .is_none()
+            {
+                return Err(AppError::Conflict(
+                    crate::staff_text::current()
+                        .msg_that_business_day_is_already
+                        .to_string(),
+                ));
+            }
             let moved = order_repository::set_status_in_tx(
                 &mut tx,
                 id,
@@ -980,26 +1012,27 @@ pub async fn advance(
                 change,
             )
             .await?;
+            // App review M3: audited with the payment.
+            crate::repositories::audit_repository::record(
+                &mut *tx,
+                Some(staff.id),
+                "order.pickup_payment",
+                Some("order"),
+                Some(id),
+                Some(&format!(
+                    "{method} {} tendered {} change {}",
+                    order.total_yen,
+                    tendered.unwrap_or_default(),
+                    change.unwrap_or_default()
+                )),
+            )
+            .await?;
             tx.commit().await?;
             Ok(true)
         }
         .await;
         return match flipped {
             Ok(true) => {
-                super::audit(
-                    &pool,
-                    Some(staff.id),
-                    "order.pickup_payment",
-                    Some("order"),
-                    Some(id),
-                    Some(&format!(
-                        "{method} {} tendered {} change {}",
-                        order.total_yen,
-                        tendered.unwrap_or_default(),
-                        change.unwrap_or_default()
-                    )),
-                )
-                .await;
                 super::audit(
                     &pool,
                     Some(staff.id),
@@ -1018,7 +1051,7 @@ pub async fn advance(
                         .unwrap_or_default()
                         .into_iter()
                         .rev()
-                        .find(|p| p.status == "captured")
+                        .find(|p| p.status == PaymentStatus::Captured)
                         .and_then(|p| {
                             crate::views::staff::ChangeCardTemplate::for_payment(&text, &p)
                         })
@@ -1045,6 +1078,9 @@ pub async fn advance(
                     &ret,
                 )
                 .await
+            }
+            Err(AppError::Conflict(message)) => {
+                back(&pool, &session, &staff, hx, Some(message), &ret).await
             }
             Err(e) => super::server_error("pickup payment failed", &e),
         };
@@ -1134,21 +1170,7 @@ pub async fn comp(
         .await;
     }
     match crate::services::billing_service::comp_order(&pool, id, staff.id, &form.reason).await {
-        Ok(Ok(previous)) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "order.comp",
-                Some("order"),
-                Some(id),
-                Some(&format!(
-                    "{previous} -> cancelled (takeout): {}",
-                    form.reason.trim()
-                )),
-            )
-            .await;
-            back(&pool, &session, &staff, hx, None, &ret).await
-        }
+        Ok(Ok(_previous)) => back(&pool, &session, &staff, hx, None, &ret).await,
         Ok(Err(refusal)) => {
             use crate::services::billing_service::CompRefusal;
             let message = match refusal {
@@ -1255,7 +1277,10 @@ pub async fn cancel(
             Err(e) => return super::server_error("cancel payment load failed", &e),
         },
     };
-    if owner_payments.iter().any(|p| p.status == "captured") {
+    if owner_payments
+        .iter()
+        .any(|p| p.status == PaymentStatus::Captured)
+    {
         return back(
             &pool,
             &session,
@@ -1699,7 +1724,12 @@ async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
         Ok(false) => Err(crate::staff_text::current()
             .msg_refunds_need_the_register_admin
             .to_string()),
-        Err(e) => Err(format!("permission check failed: {e}")),
+        Err(e) => {
+            // App review L11: the cause goes to the log; the
+            // screen shows the catalogue's generic error.
+            tracing::error!("refund permission check failed: {e}");
+            Err(crate::staff_text::current().err_server_message.to_string())
+        }
     }
 }
 
@@ -1735,20 +1765,8 @@ pub async fn void_order(
     )
     .await
     {
-        Ok(refund_ids) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "refund.void",
-                Some("order"),
-                Some(id),
-                Some(&format!(
-                    "{} ({} refund(s))",
-                    form.reason.trim(),
-                    refund_ids.len()
-                )),
-            )
-            .await;
+        Ok(_refund_ids) => {
+            // The void audited itself in its transaction (app review M3).
             back(&pool, &session, &staff, hx, None, &ret).await
         }
         Err(AppError::Conflict(message)) => {
@@ -1817,20 +1835,17 @@ pub async fn refund_order(
         }
     }
     match crate::services::refund_service::create_item_return(
-        &pool, staff.id, payment_id, reason, &lines,
+        &pool,
+        staff.id,
+        crate::services::refund_service::RefundOwner::Order(id),
+        payment_id,
+        reason,
+        &lines,
     )
     .await
     {
-        Ok(refund_id) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "refund.return",
-                Some("order"),
-                Some(id),
-                Some(&format!("refund #{refund_id}: {}", reason.trim())),
-            )
-            .await;
+        Ok(_refund_id) => {
+            // The return audited itself in its transaction (app review M3).
             back(&pool, &session, &staff, hx, None, &ret).await
         }
         Err(AppError::Conflict(message)) => {

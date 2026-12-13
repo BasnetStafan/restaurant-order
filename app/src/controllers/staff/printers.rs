@@ -231,7 +231,7 @@ fn cloudprnt_url(headers: &HeaderMap) -> String {
     // and a Host that is not host-shaped falls back to
     // the local address instead of being echoed into a
     // credential-bearing URL.
-    let scheme = if std::env::var("TRUST_PROXY_HEADERS").as_deref() == Ok("1") {
+    let scheme = if crate::config::CONFIG.trust_proxy_headers {
         headers
             .get("x-forwarded-proto")
             .and_then(|value| value.to_str().ok())

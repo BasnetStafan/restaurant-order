@@ -716,17 +716,25 @@ pub async fn import_apply(
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // Re-validate the stored payload: the menu may have
     // moved since the upload, and only an error-free plan
-    // may apply (all-or-nothing).
-    let mut tx = match pool.begin().await {
-        Ok(tx) => tx,
-        Err(e) => {
-            return super::server_error("import apply failed", &AppError::from(e));
-        }
+    // may apply (all-or-nothing). The plan is read before
+    // the transaction opens, so no pool connection is taken
+    // while the transaction holds one (app review M1); the
+    // apply re-checks under its own locks.
+    let begin = || async {
+        pool.begin()
+            .await
+            .map_err(|e| super::server_error("import apply failed", &AppError::from(e)))
     };
-    let applied = if batch.kind == "categories" {
+    let (mut tx, applied) = if batch.kind == "categories" {
         match menu_bulk::validate_categories(&pool, branch_id, &batch.payload).await {
             Ok((report, rows)) if report.errors.is_empty() => {
-                menu_bulk::apply_categories(&mut tx, branch_id, &rows, staff.id).await
+                let mut tx = match begin().await {
+                    Ok(tx) => tx,
+                    Err(response) => return response,
+                };
+                let applied =
+                    menu_bulk::apply_categories(&mut tx, branch_id, &rows, staff.id).await;
+                (tx, applied)
             }
             Ok(_) => {
                 if hx {
@@ -739,7 +747,12 @@ pub async fn import_apply(
     } else {
         match menu_bulk::validate_items(&pool, branch_id, &batch.payload).await {
             Ok((report, rows)) if report.errors.is_empty() => {
-                menu_bulk::apply_items(&mut tx, branch_id, &rows, staff.id).await
+                let mut tx = match begin().await {
+                    Ok(tx) => tx,
+                    Err(response) => return response,
+                };
+                let applied = menu_bulk::apply_items(&mut tx, branch_id, &rows, staff.id).await;
+                (tx, applied)
             }
             Ok(_) => {
                 if hx {

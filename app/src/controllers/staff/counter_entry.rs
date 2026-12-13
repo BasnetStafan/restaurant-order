@@ -26,6 +26,7 @@
 //! session), so a revocation closes the register on
 //! the very next request.
 
+use crate::models::ordering::PaymentStatus;
 use std::collections::HashMap;
 
 use axum::Form;
@@ -431,7 +432,11 @@ async fn held_draft_views(
             Some(label) => label.to_string(),
             None => match lines.first() {
                 Some(first) => format!("{} · {}", jst_text(draft.created_at), first.line.item_name),
-                None => format!("{} · (empty)", jst_text(draft.created_at)),
+                None => format!(
+                    "{} · {}",
+                    jst_text(draft.created_at),
+                    crate::staff_text::current().msg_draft_empty
+                ),
             },
         };
         views.push(HeldDraft {
@@ -440,11 +445,14 @@ async fn held_draft_views(
             creator_name: draft.staff_name.clone(),
             line_count: lines.len(),
             total_text: display_price(total),
-            age_text: format!(
-                "created {} · updated {}",
-                jst_text(draft.created_at),
-                jst_text(draft.updated_at)
-            ),
+            age_text: {
+                let text = crate::staff_text::current();
+                text.fill2(
+                    text.msg_draft_age,
+                    jst_text(draft.created_at),
+                    jst_text(draft.updated_at),
+                )
+            },
             is_current: current == Some(draft.id),
         });
     }
@@ -575,7 +583,7 @@ async fn build_home(
             .await
             .unwrap_or_default()
             .into_iter()
-            .find(|p| p.status == "captured");
+            .find(|p| p.status == PaymentStatus::Captured);
         if let Some(payment) = paid {
             change_card =
                 crate::views::staff::ChangeCardTemplate::for_payment(&staff_text, &payment)

@@ -22,6 +22,7 @@
   {% endif %}
   {% if let Some(oid) = found_order_id %}
   <form method="post" action="/takeout/reorder/{{ oid }}" class="reorder-form">
+    <input type="hidden" name="pickup" value="{{ pickup }}">
     <input type="hidden" name="phone" value="{{ phone_value }}">
     <button type="submit" class="secondary-button">{{ t.reorder }}</button>
   </form>

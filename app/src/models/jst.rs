@@ -78,6 +78,49 @@ pub fn business_date_sql(timestamp_column: &str, cutoff_column: &str) -> String 
     )
 }
 
+/// The cutoff of ONE branch as a SQL expression: its shop
+/// profile's business-day start, midnight when absent (W1).
+/// The branch ID is server-resolved, never a request value,
+/// so inlining it is safe.
+pub fn branch_cutoff_sql(branch_id: i64) -> String {
+    format!(
+        "COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = {branch_id}), '00:00'::time)"
+    )
+}
+
+/// The business date of a timestamp for one branch: the one
+/// SQL form of the rule (app review M8), for SELECT lists,
+/// GROUP BY and stored dates. Filters use
+/// [`business_days_range_sql`] instead.
+pub fn branch_business_date_sql(timestamp_column: &str, branch_id: i64) -> String {
+    business_date_sql(timestamp_column, &branch_cutoff_sql(branch_id))
+}
+
+/// A filter "the timestamp falls on business dates
+/// `first`..=`last`" as a half-open instant range (app review
+/// M8): `[first + cutoff, last + 1 day + cutoff)` in JST. It is
+/// exactly [`business_date_sql`] `BETWEEN first AND last`
+/// (Japan keeps no daylight saving), but leaves the column
+/// bare, so an index on it narrows the scan. `first` and
+/// `last` are SQL date expressions, usually parameters.
+pub fn business_days_range_sql(
+    timestamp_column: &str,
+    branch_id: i64,
+    first: &str,
+    last: &str,
+) -> String {
+    let cutoff = branch_cutoff_sql(branch_id);
+    format!(
+        "({timestamp_column} >= (({first})::date + {cutoff}) AT TIME ZONE 'Asia/Tokyo' \
+         AND {timestamp_column} < (({last})::date + 1 + {cutoff}) AT TIME ZONE 'Asia/Tokyo')"
+    )
+}
+
+/// [`business_days_range_sql`] for one business date.
+pub fn business_day_sql(timestamp_column: &str, branch_id: i64, date: &str) -> String {
+    business_days_range_sql(timestamp_column, branch_id, date, date)
+}
+
 #[cfg(test)]
 mod tests {
     use super::business_date_of;

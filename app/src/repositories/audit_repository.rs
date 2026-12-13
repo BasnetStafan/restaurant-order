@@ -9,7 +9,7 @@ use crate::models::audit::AuditEntry;
 /// non-fatal (logged, never shown): the action itself has
 /// already been decided by the time it is recorded.
 pub async fn record(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     staff_id: Option<i64>,
     action: &str,
     target_type: Option<&str>,
@@ -25,7 +25,7 @@ pub async fn record(
     .bind(target_type)
     .bind(target_id)
     .bind(detail)
-    .execute(pool)
+    .execute(db)
     .await?;
     Ok(())
 }

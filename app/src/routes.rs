@@ -31,6 +31,26 @@ use crate::controllers::staff;
 use crate::logging::{self, Surface};
 use crate::staff_ip_guard;
 
+/// Returns the directory holding uploaded images (app review
+/// L5): the configured `uploads_dir`, resolved against the
+/// workspace root when relative, or the asset tree's
+/// `images/uploads` when unset.
+pub(crate) fn uploads_dir() -> PathBuf {
+    match crate::config::CONFIG
+        .uploads_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+    {
+        Some(dir) if std::path::Path::new(dir).is_absolute() => PathBuf::from(dir),
+        Some(dir) => PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(dir),
+        None => assets_dir().join("images").join("uploads"),
+    }
+}
+
 /// Returns the directory holding the static assets under `views/`.
 ///
 /// An `ASSETS_DIR` environment value wins; otherwise the path is
@@ -48,8 +68,6 @@ pub(crate) fn assets_dir() -> PathBuf {
         .join("assets")
 }
 
-/// Builds the full application router around the shared pool
-/// and the two session layers.
 /// The router fallback (U12): an unknown address renders
 /// a styled error page with a real 404 — never an empty
 /// body.
@@ -77,16 +95,6 @@ async fn staff_not_found() -> axum::response::Response {
     crate::controllers::staff::not_found()
 }
 
-/// The error backstop for the human surfaces: a
-/// framework-level refusal (an unreadable form or query,
-/// a wrong method, an oversized body, a CSRF refusal)
-/// arrives as a bare plain-text response — this layer
-/// rewrites those into the surface's styled, bilingual
-/// error page with the status preserved, so a person
-/// never meets raw framework text. Handler-rendered
-/// pages (HTML) and the machine surface (the printer
-/// protocol — a separate router, never layered with
-/// this) pass through untouched.
 /// Whether a request belongs to the kitchen screen: the
 /// kitchen page itself, or an action sent from it (htmx
 /// names the page in HX-Current-URL; a plain form post in
@@ -130,6 +138,16 @@ async fn staff_locale_scope(
     crate::staff_text::with_request_locale(locale, next.run(req)).await
 }
 
+/// The error backstop for the human surfaces: a
+/// framework-level refusal (an unreadable form or query,
+/// a wrong method, an oversized body, a CSRF refusal)
+/// arrives as a bare plain-text response — this layer
+/// rewrites those into the surface's styled, bilingual
+/// error page with the status preserved, so a person
+/// never meets raw framework text. Handler-rendered
+/// pages (HTML) and the machine surface (the printer
+/// protocol — a separate router, never layered with
+/// this) pass through untouched.
 async fn error_backstop(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -190,6 +208,8 @@ async fn error_backstop(
     }
 }
 
+/// Builds the full application router around the shared pool
+/// and the two session layers.
 pub fn create_router(
     pool: PgPool,
     staff_session_layer: SessionManagerLayer<PostgresStore>,
@@ -199,7 +219,11 @@ pub fn create_router(
     // tree read would otherwise land on the first page request.
     crate::asset_fingerprint();
 
-    let assets = Router::new().nest_service("/assets", ServeDir::new(assets_dir()));
+    // Uploads have their own directory (L5); the more specific
+    // prefix wins over the asset tree's.
+    let assets = Router::new()
+        .nest_service("/assets/images/uploads", ServeDir::new(uploads_dir()))
+        .nest_service("/assets", ServeDir::new(assets_dir()));
 
     // The health check is a sibling of the whole page stack: it
     // must not create a session, pass CSRF or write a request
@@ -664,6 +688,16 @@ pub fn create_router(
 /// it sits innermost.
 fn page_stack(router: Router<PgPool>, pool: &PgPool, surface: Surface) -> Router {
     router
+        // App review M11: a handler panic answers the
+        // surface's styled 500 page instead of dropping the
+        // connection, and no request runs without a bound.
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(
+            move |_panic: Box<dyn std::any::Any + Send + 'static>| surface_failure(surface),
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            surface,
+            request_timeout,
+        ))
         .layer(axum::middleware::from_fn(security_headers))
         .layer(axum::middleware::from_fn(default_cache_control))
         .with_state(pool.clone())
@@ -672,6 +706,67 @@ fn page_stack(router: Router<PgPool>, pool: &PgPool, surface: Surface) -> Router
             logging::request_log,
         ))
         .layer(CompressionLayer::new())
+}
+
+/// How long an ordinary page request may run (app review
+/// M11).
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long an upload (a multipart post: menu import, item
+/// and shop images) may run, body transfer included.
+const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Bounds every human-surface request (app review M11): a
+/// slow database chain or a slow client no longer holds a
+/// connection forever. Past the bound the surface's styled
+/// server-error page answers with 503.
+async fn request_timeout(
+    State(surface): State<Surface>,
+    req: axum::extract::Request,
+    next: Next,
+) -> Response {
+    let upload = req
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("multipart/form-data"));
+    let limit = if upload {
+        UPLOAD_TIMEOUT
+    } else {
+        REQUEST_TIMEOUT
+    };
+    let path = req.uri().path().to_string();
+    match tokio::time::timeout(limit, next.run(req)).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::error!("request timed out after {}s: {path}", limit.as_secs());
+            let mut response = surface_failure(surface);
+            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+            response
+        }
+    }
+}
+
+/// The surface's styled server-error page, for a panic or a
+/// timeout: built outside the handler, so it reads no
+/// session (staff wording falls back to English).
+fn surface_failure(surface: Surface) -> Response {
+    tracing::error!("request failed outside its handler ({surface:?})");
+    match surface {
+        Surface::Staff => {
+            let text = crate::staff_text::current();
+            crate::controllers::staff::request_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                text.err_server_heading,
+                text.err_server_message,
+            )
+        }
+        _ => crate::controllers::customer::error_response(
+            crate::messages::CUSTOMER_SERVER_ERROR_MESSAGE.to_string(),
+            false,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
 }
 
 /// Answers the health check: 200 while the database responds.

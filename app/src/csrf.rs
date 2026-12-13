@@ -44,8 +44,8 @@ use sqlx::PgPool;
 use tower_sessions::Session;
 
 use crate::session::{
-    CredentialState, SESSION_CSRF_FINGERPRINT, SESSION_STAFF_ID, credential_state, csrf_rotate,
-    csrf_token, csrf_valid, forbidden,
+    CredentialState, SESSION_CSRF_FINGERPRINT, SESSION_CSRF_TOKEN, SESSION_STAFF_ID,
+    credential_state, csrf_rotate, csrf_token, csrf_valid, forbidden,
 };
 
 /// Largest form body the middleware will buffer to find the token.
@@ -152,7 +152,19 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
     let Some(session) = req.extensions().get::<Session>().cloned() else {
         return forbidden().into_response();
     };
-    let token = csrf_token(&session).await;
+    // App review L13: a safe request only reads the token. It
+    // is created when the response turns out to carry a form
+    // that needs it (see `inject`), so a visitor or bot that
+    // only reads pages never gets a session row.
+    let token = if is_safe_method(req.method()) {
+        session
+            .get::<String>(SESSION_CSRF_TOKEN)
+            .await
+            .ok()
+            .flatten()
+    } else {
+        Some(csrf_token(&session).await)
+    };
     // The rewrite cap is settled here, from the request path,
     // before the request is consumed below: listed routes get
     // their raised cap (see `rewrite_cap`).
@@ -165,7 +177,7 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
 
     if is_safe_method(req.method()) {
         let res = next.run(req).await;
-        return finish_and_inject(res, &pool, &session, &before, &token, true, cap).await;
+        return finish_and_inject(res, &pool, &session, &before, token, true, cap).await;
     }
 
     // A header token decides on its own: a wrong one is a failed
@@ -181,7 +193,7 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
     {
         return if csrf_valid(&session, submitted).await {
             let res = next.run(req).await;
-            finish_and_inject(res, &pool, &session, &before, &token, false, cap).await
+            finish_and_inject(res, &pool, &session, &before, token, false, cap).await
         } else {
             forbidden().into_response()
         };
@@ -205,7 +217,7 @@ pub async fn protect(State(pool): State<PgPool>, req: Request, next: Next) -> Re
             let res = next
                 .run(Request::from_parts(parts, Body::from(bytes)))
                 .await;
-            finish_and_inject(res, &pool, &session, &before, &token, false, cap).await
+            finish_and_inject(res, &pool, &session, &before, token, false, cap).await
         }
         _ => forbidden().into_response(),
     }
@@ -283,15 +295,15 @@ async fn finish_and_inject(
     pool: &PgPool,
     session: &Session,
     before: &AuthSnapshot,
-    token: &str,
+    token: Option<String>,
     safe_method: bool,
     cap: usize,
 ) -> Response {
-    let mut effective = token.to_string();
+    let mut effective = token;
     if res.status().is_success() || res.status().is_redirection() {
         let after = AuthSnapshot::capture(session).await;
         if after != *before {
-            effective = csrf_rotate(session).await;
+            effective = Some(csrf_rotate(session).await);
             if after.is_authenticated() {
                 // Baseline for the principal this session just
                 // became: stored now, so a later credential change
@@ -309,10 +321,14 @@ async fn finish_and_inject(
                 let _ = session.remove::<String>(SESSION_CSRF_FINGERPRINT).await;
             }
         } else if after.is_authenticated() {
-            effective = reconcile_fingerprint(pool, session, safe_method, &effective).await;
+            let current = match effective {
+                Some(token) => token,
+                None => csrf_token(session).await,
+            };
+            effective = Some(reconcile_fingerprint(pool, session, safe_method, &current).await);
         }
     }
-    inject(res, &effective, cap).await
+    inject(res, effective, Some(session), cap).await
 }
 
 /// Keeps the stored credential fingerprint in step with the
@@ -393,7 +409,12 @@ fn rewrite_cap(path: &str) -> usize {
 /// surface's rewrite cap (`cap`, see [`rewrite_cap`]) is sent on
 /// whole with a warning logged — never truncated into a silent
 /// blank page.
-async fn inject(res: Response, token: &str, cap: usize) -> Response {
+async fn inject(
+    res: Response,
+    token: Option<String>,
+    session: Option<&Session>,
+    cap: usize,
+) -> Response {
     let is_html = res
         .headers()
         .get(CONTENT_TYPE)
@@ -419,7 +440,34 @@ async fn inject(res: Response, token: &str, cap: usize) -> Response {
         );
         return Response::from_parts(parts, Body::from(bytes));
     }
-    Response::from_parts(parts, Body::from(inject_tokens(&bytes, token)))
+    if !needs_token(&bytes) {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+    // L13: the token is created only now, for a page that
+    // carries a form needing it.
+    let token = match (token, session) {
+        (Some(token), _) => token,
+        (None, Some(session)) => csrf_token(session).await,
+        (None, None) => return Response::from_parts(parts, Body::from(bytes)),
+    };
+    Response::from_parts(parts, Body::from(inject_tokens(&bytes, &token)))
+}
+
+/// Whether an HTML body has a form that can change state (the
+/// forms [`inject_tokens`] writes the token into).
+fn needs_token(body: &[u8]) -> bool {
+    let mut rest = body;
+    while let Some(pos) = find_form_tag(rest) {
+        let tag = &rest[pos..];
+        let Some(tag_len) = tag.iter().position(|&b| b == b'>').map(|i| i + 1) else {
+            return false;
+        };
+        if !is_get_form(&tag[..tag_len]) {
+            return true;
+        }
+        rest = &rest[pos + tag_len..];
+    }
+    false
 }
 
 /// Writes the token into an HTML body as a hidden field inside
@@ -640,10 +688,22 @@ mod tests {
         assert!(html.len() > MAX_HTML_BYTES);
         assert!(html.len() < MAX_ADMIN_HTML_BYTES);
 
-        let admin = inject(html_response(&html), TOKEN, MAX_ADMIN_HTML_BYTES).await;
+        let admin = inject(
+            html_response(&html),
+            Some(TOKEN.to_string()),
+            None,
+            MAX_ADMIN_HTML_BYTES,
+        )
+        .await;
         assert!(body_string(admin).await.contains("csrf_token"));
 
-        let public = inject(html_response(&html), TOKEN, MAX_HTML_BYTES).await;
+        let public = inject(
+            html_response(&html),
+            Some(TOKEN.to_string()),
+            None,
+            MAX_HTML_BYTES,
+        )
+        .await;
         assert_eq!(body_string(public).await, html);
     }
 
@@ -658,10 +718,22 @@ mod tests {
         assert!(html.len() > MAX_HTML_BYTES);
         assert!(html.len() < MAX_MENU_HTML_BYTES);
 
-        let menu = inject(html_response(&html), TOKEN, rewrite_cap("/menu")).await;
+        let menu = inject(
+            html_response(&html),
+            Some(TOKEN.to_string()),
+            None,
+            rewrite_cap("/menu"),
+        )
+        .await;
         assert!(body_string(menu).await.contains("csrf_token"));
 
-        let plain = inject(html_response(&html), TOKEN, rewrite_cap("/cart")).await;
+        let plain = inject(
+            html_response(&html),
+            Some(TOKEN.to_string()),
+            None,
+            rewrite_cap("/cart"),
+        )
+        .await;
         assert_eq!(body_string(plain).await, html);
     }
 }

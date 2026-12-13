@@ -31,6 +31,7 @@ use crate::models::jst::business_date_of;
 use crate::models::ordering::PrintJob;
 use crate::models::tax::{TaxRounding, tax_from_inclusive};
 use crate::pricing::display_price;
+use crate::print_text;
 use crate::repositories::{audit_repository, register_repository, report_repository};
 use crate::validation::FieldError;
 
@@ -118,21 +119,72 @@ pub async fn current_business_date(
     Ok((business_date_of(chrono::Utc::now(), cutoff), cutoff))
 }
 
-/// Refuses a money write for a date that already has its
-/// Z-close (sections 4.2, 5.5).
-async fn ensure_not_closed(pool: &PgPool, branch_id: i64, date: NaiveDate) -> Result<(), AppError> {
-    if register_repository::exists_close(pool, branch_id, date).await? {
-        return Err(AppError::Conflict(
-            crate::staff_text::current()
-                .msg_that_business_day_is_already_2
-                .to_string(),
-        ));
+/// The closed-day guard every business-day money write
+/// shares (sections 4.2, 5.5; WQ-3; app review H3).
+///
+/// Run inside the write's own transaction: it takes the
+/// branch row `FOR SHARE`, the per-branch register lock
+/// that the Z-close takes `FOR NO KEY UPDATE`. A write
+/// therefore either commits before a close starts (and is
+/// in its figures) or waits for the close and then sees it.
+/// Returns the current business date, or `None` when that
+/// date is already Z-closed. Callers word the refusal.
+pub async fn open_business_day_in_tx(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<Option<NaiveDate>, AppError> {
+    sqlx::query("SELECT 1 FROM branches WHERE id = $1 FOR SHARE")
+        .bind(branch_id)
+        .execute(&mut *conn)
+        .await?;
+    let cutoff = register_repository::business_day_start(&mut *conn, branch_id).await?;
+    let date = business_date_of(chrono::Utc::now(), cutoff);
+    if register_repository::exists_close(&mut *conn, branch_id, date).await? {
+        return Ok(None);
     }
-    Ok(())
+    Ok(Some(date))
 }
 
-/// Records one register audit row; a failure is logged,
-/// never fatal (the audit repository's own contract).
+/// [`open_business_day_in_tx`] with the register's own
+/// closed-day refusal.
+async fn require_open_day_in_tx(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<NaiveDate, AppError> {
+    open_business_day_in_tx(conn, branch_id)
+        .await?
+        .ok_or_else(|| {
+            AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_that_business_day_is_already_2
+                    .to_string(),
+            )
+        })
+}
+
+/// Records one register audit row inside the action's
+/// transaction (app review M3): a money action and its
+/// audit row commit together or not at all.
+async fn audit_in_tx(
+    conn: &mut sqlx::PgConnection,
+    staff_id: i64,
+    action: &str,
+    target_id: Option<i64>,
+    detail: &str,
+) -> Result<(), AppError> {
+    audit_repository::record(
+        conn,
+        Some(staff_id),
+        action,
+        Some("register"),
+        target_id,
+        Some(detail),
+    )
+    .await
+}
+
+/// Records one non-money register audit row after the
+/// fact; a failure is logged, never fatal.
 async fn audit(pool: &PgPool, staff_id: i64, action: &str, target_id: Option<i64>, detail: &str) {
     if let Err(e) = audit_repository::record(
         pool,
@@ -290,24 +342,39 @@ pub async fn daily_summary(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<DailySummary, AppError> {
-    let float = register_repository::latest_float(pool, branch_id, date).await?;
-    let cash_sales = register_repository::captured_sales(pool, branch_id, date, "cash").await?;
+    let mut conn = pool.acquire().await?;
+    daily_summary_on(&mut conn, branch_id, date).await
+}
+
+/// [`daily_summary`] on one connection, so the Z-close can
+/// compute the figures it certifies inside its own
+/// transaction (app review H3, M1).
+pub async fn daily_summary_on(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+    date: NaiveDate,
+) -> Result<DailySummary, AppError> {
+    let float = register_repository::latest_float(&mut *conn, branch_id, date).await?;
+    let cash_sales =
+        register_repository::captured_sales(&mut *conn, branch_id, date, "cash").await?;
     let card_sales =
-        register_repository::captured_sales(pool, branch_id, date, "card_external").await?;
-    let komoju_sales = register_repository::captured_sales(pool, branch_id, date, "komoju").await?;
-    let cash_in = register_repository::sum_movements(pool, branch_id, date, "in").await?;
-    let cash_out = register_repository::sum_movements(pool, branch_id, date, "out").await?;
+        register_repository::captured_sales(&mut *conn, branch_id, date, "card_external").await?;
+    let komoju_sales =
+        register_repository::captured_sales(&mut *conn, branch_id, date, "komoju").await?;
+    let cash_in = register_repository::sum_movements(&mut *conn, branch_id, date, "in").await?;
+    let cash_out = register_repository::sum_movements(&mut *conn, branch_id, date, "out").await?;
     let cash_refunds =
-        register_repository::refunds_total(pool, branch_id, date, Some("cash"), None).await?;
+        register_repository::refunds_total(&mut *conn, branch_id, date, Some("cash"), None).await?;
     // DV-22 (owner decision 2026-12-06): a void is a
     // cancellation. Its orders already leave gross, so only
     // returns come off net sales; the drawer term above still
     // counts every cash refund, void or return.
     let refunds =
-        register_repository::refunds_total(pool, branch_id, date, None, Some("return")).await?;
-    let void_totals = report_repository::day_refund_totals(pool, branch_id, date).await?;
+        register_repository::refunds_total(&mut *conn, branch_id, date, None, Some("return"))
+            .await?;
+    let void_totals = report_repository::day_refund_totals(&mut *conn, branch_id, date).await?;
     let (_, order_count, dine_in_count, takeout_count, counter_count) =
-        register_repository::order_figures(pool, branch_id, date).await?;
+        register_repository::order_figures(&mut *conn, branch_id, date).await?;
 
     // DV-1 (workbook §6.3): the day's bills per rate, each
     // base net of its saved discount shares, each bill's tax
@@ -315,10 +382,10 @@ pub async fn daily_summary(
     // Refunds net per rate (section 2.4): their tax rows are
     // computed on the refund amounts grouped by rate.
     let rounding = TaxRounding::configured();
-    let bills = report_repository::bill_rate_bases(pool, branch_id, date).await?;
+    let bills = report_repository::bill_rate_bases(&mut *conn, branch_id, date).await?;
     let gross: i64 = bills.iter().map(|(_, _, base)| base).sum();
     let sales_by_rate = report_repository::sum_bill_taxes(&bills, rounding);
-    let refund_groups = report_repository::refund_rate_amounts(pool, branch_id, date).await?;
+    let refund_groups = report_repository::refund_rate_amounts(&mut *conn, branch_id, date).await?;
     let tax_rows = rate_rows(&sales_by_rate, &refund_groups, rounding);
     let float_yen = float.unwrap_or(0);
     Ok(DailySummary {
@@ -374,20 +441,21 @@ pub async fn set_float(
             crate::staff_text::current().msg_the_float_cannot_be_negative,
         )]));
     }
-    let (date, _) = current_business_date(pool, branch_id).await?;
-    ensure_not_closed(pool, branch_id, date).await?;
+    let mut tx = pool.begin().await?;
+    let date = require_open_day_in_tx(&mut tx, branch_id).await?;
     let id = register_repository::insert_movement(
-        pool, branch_id, date, "float", amount_yen, None, staff_id,
+        &mut *tx, branch_id, date, "float", amount_yen, None, staff_id,
     )
     .await?;
-    audit(
-        pool,
+    audit_in_tx(
+        &mut tx,
         staff_id,
         "register.float_set",
         Some(id),
         &format!("float {} for {date}", display_price(amount_yen)),
     )
-    .await;
+    .await?;
+    tx.commit().await?;
     Ok(id)
 }
 
@@ -449,10 +517,10 @@ async fn cash_movement(
         )]));
     }
     let reason = required_reason(reason)?;
-    let (date, _) = current_business_date(pool, branch_id).await?;
-    ensure_not_closed(pool, branch_id, date).await?;
+    let mut tx = pool.begin().await?;
+    let date = require_open_day_in_tx(&mut tx, branch_id).await?;
     let id = register_repository::insert_movement(
-        pool,
+        &mut *tx,
         branch_id,
         date,
         kind,
@@ -461,14 +529,15 @@ async fn cash_movement(
         staff_id,
     )
     .await?;
-    audit(
-        pool,
+    audit_in_tx(
+        &mut tx,
         staff_id,
         action,
         Some(id),
         &format!("{} — {reason}", display_price(amount_yen)),
     )
-    .await;
+    .await?;
+    tx.commit().await?;
     Ok(id)
 }
 
@@ -543,10 +612,12 @@ pub fn denominations_of(closing: &register_repository::RegisterClosing) -> Vec<(
 }
 
 /// Stores one closing row (check or close) from the day's
-/// summary and the counted amount.
+/// summary and the counted amount, with its audit row, on
+/// the caller's transaction (app review H3, M3): the figures
+/// certified are the ones that transaction sees.
 #[allow(clippy::too_many_arguments)]
-async fn record_closing(
-    pool: &PgPool,
+async fn record_closing_in_tx(
+    conn: &mut sqlx::PgConnection,
     branch_id: i64,
     staff_id: i64,
     date: NaiveDate,
@@ -554,9 +625,9 @@ async fn record_closing(
     counted_yen: i64,
     denominations: Option<serde_json::Value>,
     note: Option<String>,
-) -> Result<register_repository::RegisterClosing, AppError> {
-    let summary = daily_summary(pool, branch_id, date).await?;
-    let open_sessions = register_repository::count_open_sessions(pool, branch_id).await?;
+) -> Result<i64, AppError> {
+    let summary = daily_summary_on(&mut *conn, branch_id, date).await?;
+    let open_sessions = register_repository::count_open_sessions(&mut *conn, branch_id).await?;
     let values = register_repository::ClosingValues {
         branch_id,
         business_date: date,
@@ -580,9 +651,9 @@ async fn record_closing(
         staff_id,
         tax_rows: serde_json::to_value(&summary.tax_rows).unwrap_or(serde_json::Value::Null),
     };
-    let id = register_repository::insert_closing(pool, &values).await?;
-    audit(
-        pool,
+    let id = register_repository::insert_closing(&mut *conn, &values).await?;
+    audit_in_tx(
+        conn,
         staff_id,
         if kind == "close" {
             "register.close"
@@ -597,10 +668,21 @@ async fn record_closing(
             display_price(counted_yen - summary.expected_yen)
         ),
     )
-    .await;
-    register_repository::find_closing(pool, id)
-        .await?
-        .ok_or(AppError::NotFound)
+    .await?;
+    Ok(id)
+}
+
+/// Refuses any date but the current business date (past
+/// dates are read-only history).
+fn require_current(date: NaiveDate, current: NaiveDate) -> Result<(), AppError> {
+    if date != current {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_only_the_current_business_day
+                .to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// The X-check （点検）: stores a 'check' row. Repeatable;
@@ -615,17 +697,11 @@ pub async fn record_check(
     denominations: Option<serde_json::Value>,
     note: Option<String>,
 ) -> Result<register_repository::RegisterClosing, AppError> {
-    let (current, _) = current_business_date(pool, branch_id).await?;
-    if date != current {
-        return Err(AppError::Conflict(
-            crate::staff_text::current()
-                .msg_only_the_current_business_day
-                .to_string(),
-        ));
-    }
-    ensure_not_closed(pool, branch_id, date).await?;
-    record_closing(
-        pool,
+    let mut tx = pool.begin().await?;
+    let current = require_open_day_in_tx(&mut tx, branch_id).await?;
+    require_current(date, current)?;
+    let id = record_closing_in_tx(
+        &mut tx,
         branch_id,
         staff_id,
         date,
@@ -634,7 +710,11 @@ pub async fn record_check(
         denominations,
         note,
     )
-    .await
+    .await?;
+    tx.commit().await?;
+    register_repository::find_closing(pool, id)
+        .await?
+        .ok_or(AppError::NotFound)
 }
 
 /// One open bill on the closing page (DV-6).
@@ -698,30 +778,38 @@ pub async fn record_close(
     note: Option<String>,
     carry_forward: bool,
     open_bills_confirmed: bool,
+    uncounted_reason: Option<&str>,
 ) -> Result<CloseOutcome, AppError> {
-    let (current, _) = current_business_date(pool, branch_id).await?;
-    if date != current {
-        return Err(AppError::Conflict(
-            crate::staff_text::current()
-                .msg_only_the_current_business_day
-                .to_string(),
-        ));
-    }
-    if register_repository::exists_close(pool, branch_id, date).await? {
-        return Err(AppError::Conflict(crate::staff_text::current().fill1(
+    let already_closed = || {
+        AppError::Conflict(crate::staff_text::current().fill1(
             crate::staff_text::current().msg_business_day_is_already_closed,
             date,
-        )));
+        ))
+    };
+    // App review H3: the close is one transaction under the
+    // per-branch register lock. Every business-day money
+    // write takes the same row FOR SHARE, so none can commit
+    // between the figures below and the closing row, and the
+    // carry-forward float lands with the close or not at all.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT 1 FROM branches WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(branch_id)
+        .execute(&mut *tx)
+        .await?;
+    let cutoff = register_repository::business_day_start(&mut *tx, branch_id).await?;
+    require_current(date, business_date_of(chrono::Utc::now(), cutoff))?;
+    if register_repository::exists_close(&mut *tx, branch_id, date).await? {
+        return Err(already_closed());
     }
     if !open_bills_confirmed
-        && !register_repository::list_open_bills(pool, branch_id)
+        && !register_repository::list_open_bills(&mut *tx, branch_id)
             .await?
             .is_empty()
     {
         return Ok(CloseOutcome::NeedsConfirmation);
     }
-    let closing = record_closing(
-        pool,
+    let id = match record_closing_in_tx(
+        &mut tx,
         branch_id,
         staff_id,
         date,
@@ -730,20 +818,51 @@ pub async fn record_close(
         denominations,
         note,
     )
-    .await?;
+    .await
+    {
+        // The unique close index is the last word on a race
+        // the lock did not see (another instance's close).
+        Err(AppError::Db(sqlx::Error::Database(e)))
+            if e.constraint() == Some("uq_register_closings_close") =>
+        {
+            return Err(already_closed());
+        }
+        other => other?,
+    };
     if carry_forward {
+        // Stored without text: the cash page words a
+        // carry-forward from the catalogue (app review M7).
         let next = date + chrono::TimeDelta::days(1);
         register_repository::insert_movement(
-            pool,
+            &mut *tx,
             branch_id,
             next,
             "float",
             counted_yen,
-            Some(&format!("Carried forward from the {date} closing")),
+            None,
             staff_id,
         )
         .await?;
     }
+    if let Some(reason) = uncounted_reason {
+        // UQ4-3: a Z without a count records why, with the
+        // close (app review M3).
+        audit_repository::record(
+            &mut *tx,
+            Some(staff_id),
+            "register.close_uncounted",
+            Some("register_closing"),
+            Some(id),
+            Some(&format!(
+                "closing {id} on {date} closed without a count: {reason}"
+            )),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let closing = register_repository::find_closing(pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     Ok(CloseOutcome::Closed(Box::new(closing)))
 }
 
@@ -814,78 +933,108 @@ fn render_report<T: crate::escpos::TicketBuilder>(
     ticket
         .bold(true)
         .line(if closing.kind == "close" {
-            "精算レシート"
+            print_text::REPORT_CLOSE_TITLE
         } else {
-            "点検レシート"
+            print_text::REPORT_CHECK_TITLE
         })
         .bold(false)
         .align(0);
     ticket.rule();
-    ticket.line(&format!(
-        "営業日 {}",
-        closing.business_date.format("%Y/%m/%d")
+    ticket.line(&print_text::fill(
+        print_text::REPORT_BUSINESS_DATE,
+        closing.business_date.format("%Y/%m/%d"),
     ));
-    ticket.line(&format!("記録日時 {time_text}"));
-    ticket.line(&format!("担当 {staff_name}"));
+    ticket.line(&print_text::fill(print_text::REPORT_RECORDED_AT, time_text));
+    ticket.line(&print_text::fill(print_text::REPORT_STAFF, staff_name));
     ticket.rule();
-    ticket.line(&report_row("つり銭準備金", closing.float_yen));
-    ticket.line(&report_row("現金売上", closing.cash_sales_yen));
-    ticket.line(&report_row("入金", closing.cash_in_yen));
-    ticket.line(&report_row("出金", -closing.cash_out_yen));
-    ticket.line(&report_row("現金返金", -closing.cash_refunds_yen));
+    ticket.line(&report_row(print_text::REPORT_FLOAT, closing.float_yen));
+    ticket.line(&report_row(
+        print_text::REPORT_CASH_SALES,
+        closing.cash_sales_yen,
+    ));
+    ticket.line(&report_row(print_text::REPORT_CASH_IN, closing.cash_in_yen));
+    ticket.line(&report_row(
+        print_text::REPORT_CASH_OUT,
+        -closing.cash_out_yen,
+    ));
+    ticket.line(&report_row(
+        print_text::REPORT_CASH_REFUNDS,
+        -closing.cash_refunds_yen,
+    ));
     ticket
         .bold(true)
-        .line(&report_row("想定レジ内金額", closing.expected_yen))
+        .line(&report_row(
+            print_text::REPORT_EXPECTED,
+            closing.expected_yen,
+        ))
         .bold(false);
-    ticket.line(&report_row("実査金額", closing.counted_yen));
+    ticket.line(&report_row(print_text::REPORT_COUNTED, closing.counted_yen));
     ticket
         .bold(true)
-        .line(&report_row("差額", closing.difference_yen))
+        .line(&report_row(
+            print_text::REPORT_DIFFERENCE,
+            closing.difference_yen,
+        ))
         .bold(false);
     ticket.rule();
-    ticket.line(&report_row("総売上", closing.gross_sales_yen));
-    ticket.line(&report_row("返金", -closing.refunds_yen));
+    ticket.line(&report_row(
+        print_text::REPORT_GROSS,
+        closing.gross_sales_yen,
+    ));
+    ticket.line(&report_row(
+        print_text::REPORT_REFUNDS,
+        -closing.refunds_yen,
+    ));
     ticket
         .bold(true)
-        .line(&report_row("純売上", closing.net_sales_yen))
+        .line(&report_row(print_text::REPORT_NET, closing.net_sales_yen))
         .bold(false);
     // DV-22: voids print for reference; net sales do not
     // subtract them (their orders already left sales).
     if let Some(voids) = voids_yen {
-        ticket.line(&report_row("取消(参考)", voids));
+        ticket.line(&report_row(print_text::REPORT_VOIDS, voids));
     }
-    ticket.line(&report_row("カード売上", closing.card_sales_yen));
+    ticket.line(&report_row(
+        print_text::REPORT_CARD_SALES,
+        closing.card_sales_yen,
+    ));
     if closing.komoju_sales_yen != 0 {
-        ticket.line(&report_row("オンライン決済売上", closing.komoju_sales_yen));
+        ticket.line(&report_row(
+            print_text::REPORT_ONLINE_SALES,
+            closing.komoju_sales_yen,
+        ));
     }
     ticket.rule();
     for row in tax_rows {
         ticket.line(&report_row(
-            &format!("{}%対象", row.rate_percent),
+            &print_text::fill(print_text::REPORT_RATE_BASE, row.rate_percent),
             row.base_yen,
         ));
-        ticket.line(&format!("  (内消費税 {})", display_price(row.tax_yen)));
+        ticket.line(&print_text::fill(
+            print_text::REPORT_RATE_TAX,
+            display_price(row.tax_yen),
+        ));
     }
     let denominations = denominations_of(closing);
     if !denominations.is_empty() {
         ticket.rule();
-        ticket.line("金種内訳");
+        ticket.line(print_text::REPORT_DENOMINATIONS);
         for (denom, count) in &denominations {
             ticket.line(&format!("  {} × {}", display_price(*denom), count));
         }
     }
     if closing.open_sessions > 0 {
         ticket.rule();
-        ticket.line(&format!(
-            "注意: 未精算セッション {}件",
-            closing.open_sessions
+        ticket.line(&print_text::fill(
+            print_text::REPORT_OPEN_SESSIONS,
+            closing.open_sessions,
         ));
     }
     if let Some(note) = &closing.note
         && !note.trim().is_empty()
     {
         ticket.rule();
-        ticket.line(&format!("備考: {note}"));
+        ticket.line(&print_text::fill(print_text::REPORT_NOTE, note));
     }
     ticket.rule();
     ticket.cut()
@@ -986,7 +1135,7 @@ mod tests {
     /// and is absent otherwise; net sales print as frozen.
     #[test]
     fn closing_slip_void_line() {
-        let label = crate::escpos::encode_ticket_text("取消(参考)");
+        let label = crate::escpos::encode_ticket_text(print_text::REPORT_VOIDS);
         let with = render_report::<crate::escpos::Ticket>(
             "Shop",
             &closing(),

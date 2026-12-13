@@ -27,9 +27,11 @@
 //!   and only the operator's own proxy hosts may speak for
 //!   other addresses.
 //! - Otherwise the shared [`crate::session::client_ip`] rule
-//!   applies: the first `X-Forwarded-For` entry when
-//!   `TRUST_PROXY_HEADERS=1` (the AWS deployment, where the ALB
-//!   is the sole ingress), else the direct peer.
+//!   applies: with `TRUST_PROXY_HEADERS=1` (the AWS deployment,
+//!   where the ALB is the sole ingress), the `X-Forwarded-For`
+//!   entry the outermost of `trusted_proxy_hops` proxies
+//!   appended, counted from the right (entries further left are
+//!   client-written and never trusted), else the direct peer.
 //!
 //! An unparseable source is refused (fail closed). Entries are
 //! parsed once at router assembly; an invalid config entry

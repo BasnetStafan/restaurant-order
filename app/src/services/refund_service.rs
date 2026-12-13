@@ -10,9 +10,9 @@
 //! - An online payment is hard-refused with the guard
 //!   message below — provider refunds live in the online payment
 //!   dashboard, never in this app.
-//! - A refund whose business date (the JST calendar date,
-//!   until the register worker's cutoff helper lands) is
-//!   already Z-closed is refused.
+//! - A refund whose business date (the shop's
+//!   changeover-aware business date) is already Z-closed is
+//!   refused, under the per-branch register lock.
 //! - Item returns follow section 2.4 exactly: floor(L*q/Q)
 //!   per line, except returning all remaining units
 //!   refunds the line's remaining amount exactly, and
@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use sqlx::PgPool;
 
 use crate::error::AppError;
-use crate::models::ordering::{Payment, PrintJob};
+use crate::models::ordering::{Payment, PaymentMethod, PaymentStatus, PrintJob};
 use crate::models::tax::{TaxRounding, tax_from_inclusive};
 use crate::repositories::{order_repository, payment_repository, refund_repository};
 
@@ -54,7 +54,7 @@ impl RefundOwner {
 /// Whether a payment can be refunded at all (method and
 /// status), ignoring the remainder.
 pub fn payment_is_refundable(payment: &Payment) -> bool {
-    payment.status == "captured" && matches!(payment.method.as_str(), "cash" | "card_external")
+    payment.status == PaymentStatus::Captured && payment.method.is_counter()
 }
 
 /// The refundable remainder of one payment: its captured
@@ -104,11 +104,14 @@ pub fn return_amount(
 /// Creates one item-return refund against a chosen payment
 /// (design sections 2.3/2.4). Returns the refund ID. The
 /// caller (a controller) has already checked the
-/// register_admin permission; every money rule is
-/// re-validated here inside the transaction.
+/// register_admin permission and that `expected` (the bill
+/// or order in its URL) is in the staff member's branch;
+/// every money rule is re-validated here inside the
+/// transaction, and the audit row commits with the refund.
 pub async fn create_item_return(
     pool: &PgPool,
     staff_id: i64,
+    expected: RefundOwner,
     payment_id: i64,
     reason: &str,
     lines: &[ReturnLine],
@@ -128,31 +131,50 @@ pub async fn create_item_return(
                 .to_string(),
         ));
     }
-    // Refunds belong to the shop's business day (the
-    // changeover-aware date the closing totals and the
-    // closed-day guard key on), not the calendar date: with
-    // a non-midnight changeover, a late-night refund stamped
-    // with the calendar date would fall outside its day's
-    // closing and slip past the closed-day guard.
+    // App review H1: one entry per order line. Form keys
+    // such as qty_7, qty_07 and qty_+7 all name line 7; each
+    // would otherwise pass the remaining-quantity guard on
+    // its own, against the same refunded totals.
+    let mut merged: BTreeMap<i64, i64> = BTreeMap::new();
+    for line in lines {
+        *merged.entry(line.order_item_id).or_default() += i64::from(line.quantity);
+    }
     let mut tx = pool.begin().await?;
     let payment = payment_repository::find_in_tx(&mut tx, payment_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    // The refund's branch is the payment's (W1): its
-    // business date and closed-day guard are that
-    // branch's.
-    let business_date =
-        crate::services::register_service::current_business_date(pool, payment.branch_id)
+    let owner = match (payment.order_id, payment.table_session_id) {
+        (Some(order_id), None) => RefundOwner::Order(order_id),
+        (None, Some(session_id)) => RefundOwner::Session(session_id),
+        _ => {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_the_payment_has_no_bill
+                    .to_string(),
+            ));
+        }
+    };
+    // App review H2: the payment must be the URL's bill's
+    // (and so the working branch's). Any other reads as
+    // absent, so no other bill's payment leaks.
+    if owner != expected {
+        return Err(AppError::NotFound);
+    }
+    // Refunds belong to the shop's business day (the
+    // changeover-aware date the closing totals and the
+    // closed-day guard key on), taken under the register
+    // lock (H3) of the payment's branch (W1).
+    let Some(business_date) =
+        crate::services::register_service::open_business_day_in_tx(&mut tx, payment.branch_id)
             .await?
-            .0;
-    if refund_repository::date_is_closed_in_tx(&mut tx, payment.branch_id, business_date).await? {
+    else {
         return Err(AppError::Conflict(
             crate::staff_text::current()
                 .msg_that_business_day_is_already
                 .to_string(),
         ));
-    }
-    if payment.method == "komoju" {
+    };
+    if payment.method == PaymentMethod::Komoju {
         return Err(AppError::Conflict(
             crate::staff_text::current()
                 .msg_paid_online_refunds_for_online
@@ -166,49 +188,39 @@ pub async fn create_item_return(
                 .to_string(),
         ));
     }
-    let owner = match (payment.order_id, payment.table_session_id) {
-        (Some(order_id), None) => RefundOwner::Order(order_id),
-        (None, Some(session_id)) => RefundOwner::Session(session_id),
-        _ => {
-            return Err(AppError::Conflict(
-                crate::staff_text::current()
-                    .msg_the_payment_has_no_bill
-                    .to_string(),
-            ));
-        }
-    };
     let remainder =
         payment.amount_yen - refund_repository::sum_for_payment_in_tx(&mut tx, payment_id).await?;
+
+    // App review H1: lock the returned lines (id order, so
+    // two returns never deadlock) before reading what was
+    // already refunded against them. A second return of the
+    // same line through another payment of a split bill
+    // waits here and then sees this one's rows.
+    let line_ids: Vec<i64> = merged.keys().copied().collect();
+    let locked: Vec<(i64, i64, Option<i64>, i32, i64)> = sqlx::query_as(
+        "SELECT oi.id, o.id, o.table_session_id, oi.quantity, oi.line_total_yen \
+         FROM order_items oi JOIN orders o ON o.id = oi.order_id \
+         WHERE oi.id = ANY($1) ORDER BY oi.id FOR UPDATE OF oi",
+    )
+    .bind(&line_ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    if locked.len() != line_ids.len() {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_one_of_the_returned_lines
+                .to_string(),
+        ));
+    }
 
     // Validate every line against its order and the
     // cumulative guards, computing section 2.4 amounts.
     let mut computed: Vec<(i64, i32, i64)> = Vec::new();
     let mut total: i64 = 0;
-    for line in lines {
-        let row: Option<(i64, i32, i64)> = sqlx::query_as(
-            "SELECT o.id, oi.quantity, oi.line_total_yen FROM order_items oi \
-             JOIN orders o ON o.id = oi.order_id WHERE oi.id = $1",
-        )
-        .bind(line.order_item_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((order_id, line_qty, line_total)) = row else {
-            return Err(AppError::Conflict(
-                crate::staff_text::current()
-                    .msg_one_of_the_returned_lines
-                    .to_string(),
-            ));
-        };
+    for (order_item_id, order_id, session_of, line_qty, line_total) in locked {
         let belongs = match owner {
             RefundOwner::Order(id) => order_id == id,
-            RefundOwner::Session(id) => {
-                let session_of: Option<Option<i64>> =
-                    sqlx::query_scalar("SELECT table_session_id FROM orders WHERE id = $1")
-                        .bind(order_id)
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                session_of.flatten() == Some(id)
-            }
+            RefundOwner::Session(id) => session_of == Some(id),
         };
         if !belongs {
             return Err(AppError::Conflict(
@@ -217,26 +229,27 @@ pub async fn create_item_return(
                     .to_string(),
             ));
         }
+        let quantity = merged[&order_item_id];
         let refunded_qty =
-            refund_repository::refunded_quantity_in_tx(&mut tx, line.order_item_id).await?;
-        let refunded_yen =
-            refund_repository::refunded_amount_in_tx(&mut tx, line.order_item_id).await?;
-        if i64::from(line.quantity) > i64::from(line_qty) - refunded_qty {
+            refund_repository::refunded_quantity_in_tx(&mut tx, order_item_id).await?;
+        let refunded_yen = refund_repository::refunded_amount_in_tx(&mut tx, order_item_id).await?;
+        let Ok(quantity) = i32::try_from(quantity) else {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_a_return_quantity_exceeds_what
+                    .to_string(),
+            ));
+        };
+        if i64::from(quantity) > i64::from(line_qty) - refunded_qty {
             return Err(AppError::Conflict(
                 crate::staff_text::current()
                     .msg_a_return_quantity_exceeds_what
                     .to_string(),
             ));
         }
-        let amount = return_amount(
-            line_total,
-            line_qty,
-            refunded_qty,
-            refunded_yen,
-            line.quantity,
-        );
+        let amount = return_amount(line_total, line_qty, refunded_qty, refunded_yen, quantity);
         total += amount;
-        computed.push((line.order_item_id, line.quantity, amount));
+        computed.push((order_item_id, quantity, amount));
     }
     if total <= 0 {
         return Err(AppError::Conflict(
@@ -275,10 +288,42 @@ pub async fn create_item_return(
         )
         .await?;
     }
+    // Backstop (section 2.4): cumulative refunds per line
+    // never exceed the line's net total L. Should any path
+    // above ever let one through, nothing is committed.
+    let over: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM order_items oi \
+         WHERE oi.id = ANY($1) AND oi.line_total_yen < \
+         (SELECT COALESCE(SUM(ri.amount_yen), 0) FROM refund_items ri \
+          WHERE ri.order_item_id = oi.id))",
+    )
+    .bind(&line_ids)
+    .fetch_one(&mut *tx)
+    .await?;
+    if over {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_a_return_quantity_exceeds_what
+                .to_string(),
+        ));
+    }
     if refund_slip_station_ready(&mut tx, refund_id).await? {
         refund_repository::insert_refund_print_job_in_tx(&mut tx, order_id, session_id, refund_id)
             .await?;
     }
+    let (target_type, target_id) = match owner {
+        RefundOwner::Order(id) => ("order", id),
+        RefundOwner::Session(id) => ("table_session", id),
+    };
+    crate::repositories::audit_repository::record(
+        &mut *tx,
+        Some(staff_id),
+        "refund.return",
+        Some(target_type),
+        Some(target_id),
+        Some(&format!("refund #{refund_id}: {reason}")),
+    )
+    .await?;
     tx.commit().await?;
     Ok(refund_id)
 }
@@ -306,13 +351,9 @@ pub async fn void_bill(
                 .to_string(),
         ));
     }
-    // Refunds belong to the shop's business day (the
-    // changeover-aware date the closing totals and the
-    // closed-day guard key on), not the calendar date: with
-    // a non-midnight changeover, a late-night refund stamped
-    // with the calendar date would fall outside its day's
-    // closing and slip past the closed-day guard.
-    // The void's branch is the owner's (W1).
+    // The void's branch is the owner's (W1); its business
+    // date and closed-day guard are taken under that
+    // branch's register lock (app review H3).
     let branch_id = match owner {
         RefundOwner::Order(id) => {
             crate::repositories::order_repository::find(pool, id)
@@ -327,17 +368,16 @@ pub async fn void_bill(
                 .branch_id
         }
     };
-    let business_date = crate::services::register_service::current_business_date(pool, branch_id)
-        .await?
-        .0;
     let mut tx = pool.begin().await?;
-    if refund_repository::date_is_closed_in_tx(&mut tx, branch_id, business_date).await? {
+    let Some(business_date) =
+        crate::services::register_service::open_business_day_in_tx(&mut tx, branch_id).await?
+    else {
         return Err(AppError::Conflict(
             crate::staff_text::current()
                 .msg_that_business_day_is_already
                 .to_string(),
         ));
-    }
+    };
     let payments = match owner {
         RefundOwner::Order(id) => payment_repository::list_for_order_in_tx(&mut tx, id).await?,
         RefundOwner::Session(id) => payment_repository::list_for_session_in_tx(&mut tx, id).await?,
@@ -369,7 +409,7 @@ pub async fn void_bill(
     let (order_id, session_id) = owner.ids();
     let mut refund_ids: Vec<i64> = Vec::new();
     for payment in &payments {
-        if payment.method == "komoju" || !payment_is_refundable(payment) {
+        if payment.method == PaymentMethod::Komoju || !payment_is_refundable(payment) {
             continue;
         }
         let remainder = payment.amount_yen
@@ -455,6 +495,21 @@ pub async fn void_bill(
             refund_repository::mark_session_voided_in_tx(&mut tx, id, staff_id).await?;
         }
     }
+    // App review M3: the void and its audit row commit
+    // together.
+    let (target_type, target_id) = match owner {
+        RefundOwner::Order(id) => ("order", id),
+        RefundOwner::Session(id) => ("table_session", id),
+    };
+    crate::repositories::audit_repository::record(
+        &mut *tx,
+        Some(staff_id),
+        "refund.void",
+        Some(target_type),
+        Some(target_id),
+        Some(&format!("{reason} ({} refund(s))", refund_ids.len())),
+    )
+    .await?;
     tx.commit().await?;
     Ok(refund_ids)
 }
@@ -511,7 +566,8 @@ pub async fn render_refund_job(
                     .bind(item.order_item_id)
                     .fetch_optional(pool)
                     .await?;
-            let (name, rate) = row.unwrap_or_else(|| ("(削除された商品)".to_string(), 0));
+            let (name, rate) =
+                row.unwrap_or_else(|| (crate::print_text::REFUND_DELETED_ITEM.to_string(), 0));
             slip_lines.push(crate::escpos::RefundSlipLine {
                 name,
                 quantity: item.quantity,
@@ -533,12 +589,12 @@ pub async fn render_refund_job(
     let shop_name =
         crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
     let time = crate::views::jst_text(refund.created_at);
-    let method_label = match payment.method.as_str() {
-        "cash" => "現金",
-        "card_external" => "カード",
-        _ => "お支払い",
+    let method_label = match payment.method {
+        PaymentMethod::Cash => crate::print_text::REFUND_METHOD_CASH,
+        PaymentMethod::CardExternal => crate::print_text::REFUND_METHOD_CARD,
+        PaymentMethod::Komoju => crate::print_text::REFUND_METHOD_OTHER,
     };
-    let kick = payment.method == "cash";
+    let kick = payment.method == PaymentMethod::Cash;
     match printers.station(&job.target).format {
         crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_refund_slip::<
             crate::starprnt::StarTicket,

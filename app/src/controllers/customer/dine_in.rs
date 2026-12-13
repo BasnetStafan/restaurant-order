@@ -103,7 +103,10 @@ pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response 
 
 /// Loads the table binding; callers render the refusal page
 /// on None.
-async fn require_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
+async fn require_context(
+    pool: &PgPool,
+    session: &Session,
+) -> Result<Option<TableContext>, AppError> {
     table_context(pool, session).await
 }
 
@@ -385,7 +388,10 @@ pub fn item_unavailable(
 /// The menu page: active categories and items in order,
 /// sold-out items shown but not orderable.
 pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
-    let Some(ctx) = table_view_context(&pool, &session).await else {
+    let Some(ctx) = (match table_view_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
@@ -665,7 +671,10 @@ pub async fn item_page(
     session: Session,
     Path(item_id): Path<i64>,
 ) -> Response {
-    let Some(ctx) = table_view_context(&pool, &session).await else {
+    let Some(ctx) = (match table_view_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
@@ -686,7 +695,10 @@ pub async fn add_to_cart(
     // groups repeat the opt_<group_id> field, which a
     // HashMap form would collapse.
     let form = crate::form_pairs::FormPairs::parse(&body);
-    let Some(ctx) = require_context(&pool, &session).await else {
+    let Some(ctx) = (match require_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
@@ -864,7 +876,10 @@ async fn cart_lines_answer(
 
 /// The shared cart page.
 pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
-    let Some(ctx) = table_view_context(&pool, &session).await else {
+    let Some(ctx) = (match table_view_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
@@ -877,7 +892,10 @@ pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response
 /// the same refusal). A frozen session says so, and the
 /// phone stops asking.
 pub async fn cart_summary(State(pool): State<PgPool>, session: Session) -> Response {
-    let Some(ctx) = require_context(&pool, &session).await else {
+    let Some(ctx) = (match require_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
@@ -910,7 +928,10 @@ pub async fn update_line(
     Form(form): Form<LineQuantityForm>,
 ) -> Response {
     let hx = is_hx(&headers);
-    let Some(ctx) = require_context(&pool, &session).await else {
+    let Some(ctx) = (match require_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     if ctx.table_session.status != "open" {
@@ -973,7 +994,10 @@ pub async fn place_order(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
-    let Some(ctx) = require_context(&pool, &session).await else {
+    let Some(ctx) = (match require_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     match ordering_service::place_dine_in_order(
@@ -1010,7 +1034,10 @@ pub async fn orders_page(
     headers: axum::http::HeaderMap,
     Query(query): Query<OrdersQuery>,
 ) -> Response {
-    let Some(ctx) = require_context(&pool, &session).await else {
+    let Some(ctx) = (match require_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         if is_hx(&headers) {
             return super::hx_navigate("/orders");
         }
@@ -1140,7 +1167,10 @@ pub async fn reorder(
     session: Session,
     Path(order_id): Path<i64>,
 ) -> Response {
-    let Some(ctx) = require_context(&pool, &session).await else {
+    let Some(ctx) = (match require_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     let order = match order_repository::find(&pool, order_id).await {
@@ -1203,7 +1233,10 @@ pub async fn call_staff(
     Form(form): Form<CallStaffForm>,
 ) -> Response {
     let hx = is_hx(&headers);
-    let Some(ctx) = require_context(&pool, &session).await else {
+    let Some(ctx) = (match require_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return no_context_response(&pool, &session).await;
     };
     let reason = form.reason.as_deref().map(str::trim).unwrap_or("other");

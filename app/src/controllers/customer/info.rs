@@ -56,7 +56,7 @@ pub async fn info_page(
     // actually using (C-08): a phone holding a table
     // binding is a seated dine-in guest and returns to
     // the dine-in menu; anyone else returns to takeout.
-    let (back_href, back_label) = if table_context(&pool, &session).await.is_some() {
+    let (back_href, back_label) = if matches!(table_context(&pool, &session).await, Ok(Some(_))) {
         (
             "/menu".to_string(),
             if en {

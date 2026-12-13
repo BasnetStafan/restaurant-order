@@ -24,12 +24,15 @@ pub async fn find_live_by_table(
 }
 
 /// One table session by ID.
-pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<TableSession>, AppError> {
+pub async fn find_by_id(
+    db: impl sqlx::PgExecutor<'_>,
+    id: i64,
+) -> Result<Option<TableSession>, AppError> {
     let session = sqlx::query_as::<_, TableSession>(&format!(
         "SELECT {COLUMNS} FROM table_sessions WHERE id = $1"
     ))
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?;
     Ok(session)
 }

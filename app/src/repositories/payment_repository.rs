@@ -49,14 +49,14 @@ pub async fn find(pool: &PgPool, id: i64) -> Result<Option<Payment>, AppError> {
 
 /// All payments of a table session, oldest first.
 pub async fn list_for_session(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     table_session_id: i64,
 ) -> Result<Vec<Payment>, AppError> {
     let payments = sqlx::query_as::<_, Payment>(&format!(
         "SELECT {COLUMNS} FROM payments WHERE table_session_id = $1 ORDER BY id"
     ))
     .bind(table_session_id)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(payments)
 }

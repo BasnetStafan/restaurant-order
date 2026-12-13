@@ -687,16 +687,12 @@ pub async fn place_takeout_order_for_owner(
             // date; once that date is Z-closed its certified
             // figures must not move (WQ-3), so Pay now is
             // refused like a refund on a closed day.
-            let business_date =
-                crate::services::register_service::current_business_date(pool, branch_id)
-                    .await?
-                    .0;
-            if crate::repositories::refund_repository::date_is_closed_in_tx(
-                &mut tx,
-                branch_id,
-                business_date,
-            )
-            .await?
+            // The shared guard takes the branch's register
+            // lock, so a Z-close cannot certify the day
+            // between this check and the commit (app review H3).
+            if crate::services::register_service::open_business_day_in_tx(&mut tx, branch_id)
+                .await?
+                .is_none()
             {
                 return Err(AppError::Conflict(PAY_NOW_DAY_CLOSED.to_string()));
             }

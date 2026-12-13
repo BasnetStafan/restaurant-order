@@ -9,6 +9,38 @@
 //! registered, Japanese otherwise).
 
 impl UiText {
+    /// Fills the numbered slots `{1}` and `{2}` of a string,
+    /// so each language puts the values in its own order.
+    pub fn fill2(
+        &self,
+        template: &str,
+        a: impl std::fmt::Display,
+        b: impl std::fmt::Display,
+    ) -> String {
+        template
+            .replacen("{1}", &a.to_string(), 1)
+            .replacen("{2}", &b.to_string(), 1)
+    }
+
+    /// A payment method's label on the guest bill.
+    pub fn payment_method_label(&self, method: &str) -> &'static str {
+        match method {
+            "komoju" => self.pay_method_online,
+            "cash" => self.pay_method_cash,
+            _ => self.pay_method_card,
+        }
+    }
+
+    /// A payment status's label on the guest bill.
+    pub fn payment_status_label(&self, status: &str) -> &'static str {
+        match status {
+            "captured" => self.pay_status_paid,
+            "pending" => self.pay_status_pending,
+            "failed" => self.pay_status_failed,
+            _ => self.pay_status_cancelled,
+        }
+    }
+
     /// A tag's label by code (UX-G2); an unknown code reads as
     /// empty.
     pub fn tag_label(&self, code: &str) -> &'static str {
@@ -151,6 +183,30 @@ pub struct UiText {
     pub counter_note: &'static str,
     /// The completion message on a closed bill.
     pub bill_complete: &'static str,
+    /// App review M7: This bill is already in progress or finished.
+    pub bill_already_started: &'static str,
+    /// App review M7: There are no orders to bill yet.
+    pub bill_nothing_to_bill: &'static str,
+    /// App review M7: Discount ({1}%) -{2}
+    pub line_discount_percent: &'static str,
+    /// App review M7: Discount -{}
+    pub line_discount_yen: &'static str,
+    /// App review M7: Bill discount{1} -{2}
+    pub bill_discount_line: &'static str,
+    /// App review M7: Online payment
+    pub pay_method_online: &'static str,
+    /// App review M7: Cash (counter)
+    pub pay_method_cash: &'static str,
+    /// App review M7: Card (counter)
+    pub pay_method_card: &'static str,
+    /// App review M7: paid
+    pub pay_status_paid: &'static str,
+    /// App review M7: pending
+    pub pay_status_pending: &'static str,
+    /// App review M7: failed
+    pub pay_status_failed: &'static str,
+    /// App review M7: cancelled
+    pub pay_status_cancelled: &'static str,
     /// Menu search box placeholder.
     pub search_placeholder: &'static str,
     /// Menu search: nothing matched.
@@ -408,6 +464,18 @@ pub fn texts(en: bool) -> UiText {
             bill_freeze_note: "Once you request the bill, no more items can be added. Our staff can reopen it if you need anything else.",
             counter_note: "Please pay at the counter.",
             bill_complete: "Thank you — your bill is fully paid.",
+            bill_already_started: "This bill is already in progress or finished.",
+            bill_nothing_to_bill: "There are no orders to bill yet.",
+            line_discount_percent: "Discount ({1}%) -{2}",
+            line_discount_yen: "Discount -{}",
+            bill_discount_line: "Bill discount{1} -{2}",
+            pay_method_online: "Online payment",
+            pay_method_cash: "Cash (counter)",
+            pay_method_card: "Card (counter)",
+            pay_status_paid: "paid",
+            pay_status_pending: "pending",
+            pay_status_failed: "failed",
+            pay_status_cancelled: "cancelled",
             search_placeholder: "Search the menu",
             search_no_results: "No dishes match your search.",
             added_to_cart: "{} added to your cart",
@@ -552,6 +620,18 @@ pub fn texts(en: bool) -> UiText {
             bill_freeze_note: "お会計をお願いすると、新しいご注文はできなくなります。追加のご注文がある場合はスタッフにお声がけください。",
             counter_note: "レジにてお支払いください。",
             bill_complete: "お会計が完了しました。ありがとうございました。",
+            bill_already_started: "このお会計はすでに進行中か、終了しています。",
+            bill_nothing_to_bill: "お会計できる注文がありません。",
+            line_discount_percent: "割引({1}%) −{2}",
+            line_discount_yen: "値引き −{}",
+            bill_discount_line: "お会計値引き{1} −{2}",
+            pay_method_online: "オンライン決済",
+            pay_method_cash: "現金（レジ）",
+            pay_method_card: "カード（レジ）",
+            pay_status_paid: "支払済",
+            pay_status_pending: "処理中",
+            pay_status_failed: "失敗",
+            pay_status_cancelled: "取消",
             search_placeholder: "メニュー名で検索",
             search_no_results: "一致するメニューはありません",
             added_to_cart: "{}をカートに追加しました",

@@ -374,7 +374,7 @@ pub struct Payment {
     /// The branch this row belongs to (W1).
     pub branch_id: i64,
     /// komoju / cash / card_external.
-    pub method: String,
+    pub method: PaymentMethod,
     /// The amount this payment covers, whole yen.
     pub amount_yen: i64,
     /// Cash handed over (counter cash payments).
@@ -386,11 +386,111 @@ pub struct Payment {
     /// The provider payment ID, once sighted.
     pub komoju_payment_id: Option<String>,
     /// pending / captured / failed / cancelled.
-    pub status: String,
+    pub status: PaymentStatus,
     /// When the payment row was created.
     pub created_at: DateTime<Utc>,
     /// Last update wall time.
     pub updated_at: DateTime<Utc>,
+}
+
+/// Declares a text-backed enum stored in a TEXT column
+/// (app review M6): it decodes from and encodes to the same
+/// strings the DB CHECK constraint allows, so a typo is a
+/// compile error instead of a silent money-logic change.
+macro_rules! text_enum {
+    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        pub enum $name {
+            $($(#[$vmeta])* #[serde(rename = $text)] $variant),+
+        }
+
+        impl $name {
+            /// The stored text form.
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text),+
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = String;
+            fn from_str(text: &str) -> Result<Self, Self::Err> {
+                match text {
+                    $($text => Ok(Self::$variant),)+
+                    other => Err(format!(concat!("unknown ", stringify!($name), " {:?}"), other)),
+                }
+            }
+        }
+
+        impl sqlx::Type<sqlx::Postgres> for $name {
+            fn type_info() -> sqlx::postgres::PgTypeInfo {
+                <String as sqlx::Type<sqlx::Postgres>>::type_info()
+            }
+            fn compatible(ty: &sqlx::postgres::PgTypeInfo) -> bool {
+                <String as sqlx::Type<sqlx::Postgres>>::compatible(ty)
+            }
+        }
+
+        impl<'r> sqlx::Decode<'r, sqlx::Postgres> for $name {
+            fn decode(
+                value: sqlx::postgres::PgValueRef<'r>,
+            ) -> Result<Self, sqlx::error::BoxDynError> {
+                let text = <&str as sqlx::Decode<sqlx::Postgres>>::decode(value)?;
+                Ok(text.parse()?)
+            }
+        }
+
+        impl sqlx::Encode<'_, sqlx::Postgres> for $name {
+            fn encode_by_ref(
+                &self,
+                buf: &mut sqlx::postgres::PgArgumentBuffer,
+            ) -> Result<sqlx::encode::IsNull, sqlx::error::BoxDynError> {
+                <&str as sqlx::Encode<sqlx::Postgres>>::encode_by_ref(&self.as_str(), buf)
+            }
+        }
+    };
+}
+
+text_enum! {
+    /// How a payment was taken (`payments.method`).
+    PaymentMethod {
+        /// The online provider.
+        Komoju => "komoju",
+        /// Cash at the counter.
+        Cash => "cash",
+        /// A card on the shop's own terminal.
+        CardExternal => "card_external",
+    }
+}
+
+text_enum! {
+    /// Where a payment stands (`payments.status`).
+    PaymentStatus {
+        /// Started, not yet settled.
+        Pending => "pending",
+        /// Money taken.
+        Captured => "captured",
+        /// The provider refused it.
+        Failed => "failed",
+        /// Abandoned before capture.
+        Cancelled => "cancelled",
+    }
+}
+
+impl PaymentMethod {
+    /// Whether this is a counter method (cash or card on the
+    /// shop's terminal), the only ones staff record or refund.
+    pub fn is_counter(self) -> bool {
+        matches!(self, Self::Cash | Self::CardExternal)
+    }
 }
 
 /// The order status machine's advance transitions (W7,

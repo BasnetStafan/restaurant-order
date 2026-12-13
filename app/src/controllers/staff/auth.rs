@@ -133,7 +133,10 @@ pub async fn login(
         .map(|ip| ip.to_string())
         .unwrap_or_else(|| addr.ip().to_string());
     let email_key = form.email.trim().to_lowercase();
-    if auth_throttle::staff_is_blocked(&email_key, &ip) {
+    // L10: the attempt is reserved under the throttle lock
+    // before the Argon2 verify, so concurrent attempts cannot
+    // all pass one check made before any of them failed.
+    let Some(attempt) = auth_throttle::StaffAttempt::begin(&email_key, &ip) else {
         // A throttled attempt leaves the same forensic row
         // as a failed one (D12): email only, never the
         // password or the address beyond the throttle's own
@@ -152,10 +155,10 @@ pub async fn login(
             urlencoding(&email_key)
         ))
         .into_response();
-    }
+    };
     match staff_auth::authenticate(&pool, &form.email, &form.password).await {
         Ok(identity) => {
-            auth_throttle::staff_record_success(&email_key, &ip);
+            attempt.succeeded();
             // Rotate the session ID at the privilege boundary:
             // the anonymous pre-login ID (which an attacker
             // could have fixed in the victim's browser) must
@@ -196,7 +199,7 @@ pub async fn login(
             Redirect::to("/admin").into_response()
         }
         Err(AppError::Conflict(_)) => {
-            auth_throttle::staff_record_failure(&email_key, &ip);
+            attempt.failed();
             // The forensic trail for brute force (D12):
             // one row per failed attempt, email only.
             super::audit(

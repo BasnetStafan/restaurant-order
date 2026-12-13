@@ -73,19 +73,45 @@ pub(crate) fn generate_token() -> String {
 }
 
 /// Resolves the client IP for throttling and access control:
-/// the proxy's first `x-forwarded-for` entry when proxy headers
-/// are trusted (`TRUST_PROXY_HEADERS=1`), otherwise the peer
-/// address.
+/// with proxy headers trusted (`TRUST_PROXY_HEADERS=1`), the
+/// `x-forwarded-for` entry written by the outermost trusted
+/// proxy; otherwise the peer address.
 pub fn client_ip(addr: &std::net::SocketAddr, headers: &axum::http::HeaderMap) -> String {
-    if std::env::var("TRUST_PROXY_HEADERS").as_deref() == Ok("1")
-        && let Some(first) = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').next())
+    let config = &crate::config::CONFIG;
+    if config.trust_proxy_headers
+        && let Some(ip) = forwarded_client(headers, config.trusted_proxy_hops)
     {
-        return first.trim().to_string();
+        return ip;
     }
     addr.ip().to_string()
+}
+
+/// The client address from `x-forwarded-for` behind `hops`
+/// trusted proxies (app review H5). Each proxy APPENDS the
+/// peer it saw, so the trustworthy entries are the right-most
+/// `hops`; the left-most of those is the client as the
+/// outermost proxy saw it. Entries further left were written
+/// by the client and are ignored. Several header lines read
+/// as one list, in order. `None` when the header is absent,
+/// shorter than `hops`, or the chosen entry is not an IP.
+pub fn forwarded_client(headers: &axum::http::HeaderMap, hops: usize) -> Option<String> {
+    let entries: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .collect();
+    let hops = hops.max(1);
+    let entry = entries
+        .len()
+        .checked_sub(hops)
+        .map(|index| entries[index])?;
+    entry
+        .parse::<std::net::IpAddr>()
+        .ok()
+        .map(|ip| ip.to_string())
 }
 
 /// Constant-time string comparison for token checks, so a
@@ -341,5 +367,46 @@ impl FromRequestParts<PgPool> for CurrentStaff {
             Ok(OptionalCurrentStaff(Some(staff))) => Ok(Self(staff)),
             _ => Err(Redirect::to("/admin")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forwarded_client;
+    use axum::http::{HeaderMap, HeaderValue};
+
+    fn headers(values: &[&str]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for value in values {
+            map.append("x-forwarded-for", HeaderValue::from_str(value).unwrap());
+        }
+        map
+    }
+
+    /// App review H5: a client-written left-most entry is
+    /// never the answer behind one trusted proxy.
+    #[test]
+    fn spoofed_left_entry_is_ignored() {
+        let map = headers(&["127.0.0.1, 198.51.100.7"]);
+        assert_eq!(forwarded_client(&map, 1).as_deref(), Some("198.51.100.7"));
+    }
+
+    #[test]
+    fn two_trusted_hops_skip_the_inner_proxy() {
+        let map = headers(&["10.9.9.9, 198.51.100.7, 10.0.0.2"]);
+        assert_eq!(forwarded_client(&map, 2).as_deref(), Some("198.51.100.7"));
+    }
+
+    #[test]
+    fn header_lines_read_as_one_list() {
+        let map = headers(&["127.0.0.1", "198.51.100.7"]);
+        assert_eq!(forwarded_client(&map, 1).as_deref(), Some("198.51.100.7"));
+    }
+
+    #[test]
+    fn short_missing_or_junk_headers_fall_back() {
+        assert_eq!(forwarded_client(&HeaderMap::new(), 1), None);
+        assert_eq!(forwarded_client(&headers(&["198.51.100.7"]), 2), None);
+        assert_eq!(forwarded_client(&headers(&["not-an-ip"]), 1), None);
     }
 }

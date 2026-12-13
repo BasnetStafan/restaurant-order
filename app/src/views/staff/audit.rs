@@ -63,14 +63,21 @@ pub fn audit_csv(entries: &[crate::models::audit::AuditEntry]) -> String {
         "detail",
     ]);
     for entry in entries {
-        let _ = writer.write_record([
+        let cells = [
             super::jst_text(entry.created_at),
             entry.staff_name.clone().unwrap_or_else(|| "-".to_string()),
             entry.action.clone(),
             entry.target_type.clone().unwrap_or_default(),
             entry.target_id.map(|id| id.to_string()).unwrap_or_default(),
             entry.detail.clone().unwrap_or_default(),
-        ]);
+        ];
+        // App review M5: the detail can carry a typed login
+        // email; no cell may start a spreadsheet formula.
+        let _ = writer.write_record(
+            cells
+                .iter()
+                .map(|cell| crate::csv_cell::safe_cell(cell).into_owned()),
+        );
     }
     let bytes = writer.into_inner().unwrap_or_default();
     let mut out = String::from("\u{feff}");

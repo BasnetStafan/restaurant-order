@@ -1002,28 +1002,35 @@ pub async fn status_lookup(
     }
 }
 
-/// The reorder form: the phone typed at the status
-/// lookup (verification). The menu rail submits it empty
-/// and relies on the phone-session ownership instead.
+/// The reorder form: the pickup number and phone of the
+/// status lookup (the same credential pair). The menu rail
+/// submits them empty and relies on the phone-session
+/// ownership instead.
 #[derive(Deserialize)]
 pub struct ReorderForm {
+    /// Pickup number shown by the status lookup.
+    #[serde(default)]
+    pub pickup: String,
     /// Phone digits used at checkout.
     #[serde(default)]
     pub phone: String,
 }
 
 /// POST /takeout/reorder/{id} - order-again for takeout:
-/// allowed for the phone session's own order, or for any
-/// of today's orders under the phone number typed at the
-/// status lookup. Lands on the cart with what resolved.
+/// allowed for the phone session's own order, or for an
+/// order whose pickup number AND phone were proven at the
+/// status lookup, through the lookup throttle (app review
+/// M2: a phone number alone never loads anyone's order).
+/// Lands on the cart with what resolved.
 pub async fn reorder(
     State(pool): State<PgPool>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     session: Session,
     Path(order_id): Path<i64>,
     Form(form): Form<ReorderForm>,
 ) -> Response {
     let en = is_en(&session).await;
-    let _ = en;
     let order = match order_repository::find(&pool, order_id).await {
         Ok(Some(order))
             if order.kind == "takeout"
@@ -1041,11 +1048,23 @@ pub async fn reorder(
         .ok()
         .flatten()
         == Some(order_id);
-    let phone_ok = normalise_phone(&form.phone)
-        .map(|digits| order.customer_phone.as_deref() == Some(digits.as_str()))
-        .unwrap_or(false);
-    if !own && !phone_ok {
-        return Redirect::to("/takeout/status").into_response();
+    if !own {
+        let phone = normalise_phone(&form.phone).unwrap_or_default();
+        let pickup = form.pickup.trim().to_uppercase();
+        let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|| addr.ip().to_string());
+        if crate::auth_throttle::lookup_is_blocked(&phone, &ip) {
+            return Redirect::to("/takeout/status").into_response();
+        }
+        let proven = !phone.is_empty()
+            && !pickup.is_empty()
+            && order.customer_phone.as_deref() == Some(phone.as_str())
+            && order.pickup_number.as_deref() == Some(pickup.as_str());
+        if !proven {
+            crate::auth_throttle::lookup_record_failure(&phone, &ip);
+            return Redirect::to("/takeout/status").into_response();
+        }
     }
     // DV-5: an order from another branch cannot be reordered
     // into this branch's cart.

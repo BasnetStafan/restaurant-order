@@ -79,9 +79,16 @@ pub async fn list_lines_on(
     let mut result = Vec::new();
     for line in lines {
         let options = sqlx::query_as::<_, LineOption>(
-            "SELECT option_value_id, option_name, value_name, price_delta_yen, \
-                    option_name_en, value_name_en \
-             FROM cart_line_options WHERE cart_line_id = $1 ORDER BY id",
+            // AR-2 (owner, 2026-12-13; app review M9): the
+            // option's price delta is read live, as the item
+            // price is; the copy taken at add time stands in
+            // only if the value row is gone.
+            "SELECT clo.option_value_id, clo.option_name, clo.value_name, \
+                    COALESCE(ov.price_delta_yen, clo.price_delta_yen) AS price_delta_yen, \
+                    clo.option_name_en, clo.value_name_en \
+             FROM cart_line_options clo \
+             LEFT JOIN option_values ov ON ov.id = clo.option_value_id \
+             WHERE clo.cart_line_id = $1 ORDER BY clo.id",
         )
         .bind(line.id)
         .fetch_all(&mut *conn)
@@ -224,15 +231,19 @@ async fn refresh_line_discount(
            WHEN cl.discount_kind = 'percent' THEN \
              (GREATEST(COALESCE((SELECT price_yen FROM menu_items \
                 WHERE id = cl.item_id), cl.custom_price_yen, 0) \
-              + COALESCE((SELECT SUM(price_delta_yen) \
-                FROM cart_line_options WHERE cart_line_id = cl.id), 0), 0) \
+              + COALESCE((SELECT SUM(COALESCE(ov.price_delta_yen, clo.price_delta_yen)) \
+                FROM cart_line_options clo \
+                LEFT JOIN option_values ov ON ov.id = clo.option_value_id \
+                WHERE clo.cart_line_id = cl.id), 0), 0) \
               * cl.quantity * COALESCE(cl.discount_value, 0)) / 100 \
            WHEN cl.discount_kind = 'yen' THEN \
              LEAST(cl.discount_yen, \
                GREATEST(COALESCE((SELECT price_yen FROM menu_items \
                 WHERE id = cl.item_id), cl.custom_price_yen, 0) \
-              + COALESCE((SELECT SUM(price_delta_yen) \
-                FROM cart_line_options WHERE cart_line_id = cl.id), 0), 0) \
+              + COALESCE((SELECT SUM(COALESCE(ov.price_delta_yen, clo.price_delta_yen)) \
+                FROM cart_line_options clo \
+                LEFT JOIN option_values ov ON ov.id = clo.option_value_id \
+                WHERE clo.cart_line_id = cl.id), 0), 0) \
               * cl.quantity) \
            ELSE 0 END \
          WHERE cl.id = $4 AND {OWNER_WHERE}"

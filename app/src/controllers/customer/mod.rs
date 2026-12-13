@@ -78,12 +78,38 @@ pub struct TableContext {
 /// no fingerprint (bound before RP-06) does not resolve:
 /// the phone scans again, once.
 pub async fn binding_token_current(pool: &PgPool, session: &Session, table_id: i64) -> bool {
+    match binding_token_check(pool, session, table_id).await {
+        Ok(current) => current,
+        Err(e) => {
+            tracing::error!("table token check failed: {e}");
+            false
+        }
+    }
+}
+
+/// [`binding_token_current`] with the database failure kept
+/// apart from "not current" (app review L3).
+pub async fn binding_token_check(
+    pool: &PgPool,
+    session: &Session,
+    table_id: i64,
+) -> Result<bool, AppError> {
     let Ok(Some(stored)) = session.get::<String>(SESSION_TABLE_TOKEN_HASH).await else {
-        return false;
+        return Ok(false);
     };
-    matches!(
-        table_repository::token_hash_of(pool, table_id).await,
-        Ok(Some(current)) if current == stored
+    Ok(table_repository::token_hash_of(pool, table_id).await? == Some(stored))
+}
+
+/// The customer surface's server-error page when the table
+/// binding could not be loaded (app review L3): a database
+/// outage is logged and shown as an error, never as "please
+/// rescan the QR".
+pub async fn context_failed(session: &Session, err: &AppError) -> Response {
+    tracing::error!("table binding load failed: {err}");
+    error_response(
+        crate::messages::CUSTOMER_SERVER_ERROR_MESSAGE.to_string(),
+        is_en(session).await,
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
     )
 }
 
@@ -94,7 +120,10 @@ pub async fn binding_token_current(pool: &PgPool, session: &Session, table_id: i
 /// to a leaked QR — regenerate the token, or deactivate
 /// the table — now evicts phones that scanned earlier,
 /// not just new entries.
-pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
+pub async fn table_context(
+    pool: &PgPool,
+    session: &Session,
+) -> Result<Option<TableContext>, AppError> {
     bound_context(pool, session, false).await
 }
 
@@ -104,7 +133,10 @@ pub async fn table_context(pool: &PgPool, session: &Session) -> Option<TableCont
 /// rescan refusal. Every post keeps [`table_context`], so a
 /// closed sitting still refuses adds and placements. The
 /// token and active-table checks apply unchanged (RP-06).
-pub async fn table_view_context(pool: &PgPool, session: &Session) -> Option<TableContext> {
+pub async fn table_view_context(
+    pool: &PgPool,
+    session: &Session,
+) -> Result<Option<TableContext>, AppError> {
     bound_context(pool, session, true).await
 }
 
@@ -112,33 +144,31 @@ async fn bound_context(
     pool: &PgPool,
     session: &Session,
     allow_closed: bool,
-) -> Option<TableContext> {
-    let ts_id = session
+) -> Result<Option<TableContext>, AppError> {
+    let Some(ts_id) = session
         .get::<i64>(SESSION_TABLE_SESSION_ID)
         .await
         .ok()
-        .flatten()?;
-    let table_session = table_session_repository::find_by_id(pool, ts_id)
-        .await
-        .ok()
-        .flatten()?;
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let Some(table_session) = table_session_repository::find_by_id(pool, ts_id).await? else {
+        return Ok(None);
+    };
     if table_session.status == "closed" && !allow_closed {
-        return None;
+        return Ok(None);
     }
-    let table = table_repository::find_table(pool, table_session.table_id)
-        .await
-        .ok()
-        .flatten()?;
-    if !table.is_active {
-        return None;
+    let Some(table) = table_repository::find_table(pool, table_session.table_id).await? else {
+        return Ok(None);
+    };
+    if !table.is_active || !binding_token_check(pool, session, table.id).await? {
+        return Ok(None);
     }
-    if !binding_token_current(pool, session, table.id).await {
-        return None;
-    }
-    Some(TableContext {
+    Ok(Some(TableContext {
         table,
         table_session,
-    })
+    }))
 }
 
 /// Renders the polite refusal page with a messages.rs

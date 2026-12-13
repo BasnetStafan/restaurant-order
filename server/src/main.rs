@@ -29,6 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Fail fast on missing secrets: a variable read lazily inside a
     // request would panic mid-traffic instead.
     validate_environment()?;
+    warn_on_open_config();
 
     // One shared pool for every request; init_pool also runs the migrations.
     let pool = app::db::init_pool().await?;
@@ -204,6 +205,32 @@ fn init_tracing()
         .init();
 
     Ok(vec![customer_guard, staff_guard, printer_guard])
+}
+
+/// Warns at startup about development settings left open
+/// (app review L7): the committed config.toml is open on
+/// purpose for local work, and nothing else would say so
+/// when the same file reaches an HTTPS deployment.
+fn warn_on_open_config() {
+    let config = &*app::config::CONFIG;
+    if config.public_base_url.starts_with("https://") && !config.cookie_secure {
+        tracing::warn!(
+            "public_base_url is https:// but cookie_secure = false: session cookies \
+             will also be sent over plain HTTP; set cookie_secure = true"
+        );
+    }
+    for open in ["0.0.0.0/0", "::/0"] {
+        if config
+            .staff_allowed_ips
+            .iter()
+            .any(|entry| entry.trim() == open)
+        {
+            tracing::warn!(
+                "staff_allowed_ips contains {open}: the /admin back office accepts \
+                 every address; list the shop's addresses for a deployment"
+            );
+        }
+    }
 }
 
 /// Resolves the configured log directory against the workspace root when relative.

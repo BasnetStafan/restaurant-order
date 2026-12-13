@@ -137,6 +137,25 @@ pub async fn cash_page(
 
 /// The cash page builder (the full page and the HX
 /// fragment answers share it).
+/// The catalogue wording of a carry-forward float (app
+/// review M7): a float recorded before its own business day
+/// began was carried forward by the previous day's Z-close.
+/// Rows of either era read the same, whatever their stored
+/// note says.
+fn carried_forward_text(
+    movement: &register_repository::CashMovement,
+    cutoff: chrono::NaiveTime,
+) -> Option<String> {
+    let recorded_on = crate::models::jst::business_date_of(movement.created_at, cutoff);
+    (movement.kind == "float" && recorded_on < movement.business_date).then(|| {
+        let text = crate::staff_text::current();
+        text.fill1(
+            text.msg_carried_forward_from,
+            recorded_on.format("%Y/%m/%d"),
+        )
+    })
+}
+
 #[allow(clippy::result_large_err)]
 async fn build_cash(
     pool: &PgPool,
@@ -145,7 +164,7 @@ async fn build_cash(
     notice: Option<String>,
 ) -> Result<RegisterCashTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
-    let (date, _) = match register_service::current_business_date(pool, branch_id).await {
+    let (date, cutoff) = match register_service::current_business_date(pool, branch_id).await {
         Ok(pair) => pair,
         Err(e) => return Err(super::server_error("business date load failed", &e)),
     };
@@ -201,10 +220,13 @@ async fn build_cash(
                 } else {
                     movement.amount_yen
                 }),
-                reason_text: movement
-                    .reason
-                    .filter(|reason| !reason.trim().is_empty())
-                    .unwrap_or_else(|| "—".to_string()),
+                reason_text: carried_forward_text(&movement, cutoff).unwrap_or_else(|| {
+                    movement
+                        .reason
+                        .clone()
+                        .filter(|reason| !reason.trim().is_empty())
+                        .unwrap_or_else(|| "—".to_string())
+                }),
                 staff_name: movement.staff_name.unwrap_or_default(),
                 time_text: crate::views::staff::jst_text(movement.created_at),
             })
@@ -1004,6 +1026,7 @@ pub async fn closing_close(
         note,
         form.carry_forward.is_some(),
         form.open_bills_checked.is_some(),
+        uncounted.as_deref(),
     )
     .await
     {
@@ -1011,31 +1034,15 @@ pub async fn closing_close(
             let text = crate::session::staff_text(&session).await;
             back_to(page, text.closing_open_bills_unconfirmed)
         }
-        Ok(register_service::CloseOutcome::Closed(closing)) => {
-            if let Some(reason) = &uncounted {
-                super::audit(
-                    &pool,
-                    Some(staff.id),
-                    "register.close_uncounted",
-                    Some("register_closing"),
-                    Some(closing.id),
-                    Some(&format!(
-                        "closing {} on {date} closed without a count: {reason}",
-                        closing.id
-                    )),
-                )
-                .await;
-            }
-            back_to(
-                page,
-                &crate::staff_text::current().fill3(
-                    crate::staff_text::current().msg_day_closed_expected_counted_difference,
-                    display_price(closing.expected_yen),
-                    display_price(closing.counted_yen),
-                    display_price(closing.difference_yen),
-                ),
-            )
-        }
+        Ok(register_service::CloseOutcome::Closed(closing)) => back_to(
+            page,
+            &crate::staff_text::current().fill3(
+                crate::staff_text::current().msg_day_closed_expected_counted_difference,
+                display_price(closing.expected_yen),
+                display_price(closing.counted_yen),
+                display_price(closing.difference_yen),
+            ),
+        ),
         Err(AppError::Conflict(message)) => back_to(page, &message),
         Err(e) => super::server_error("close failed", &e),
     }

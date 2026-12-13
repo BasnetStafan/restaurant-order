@@ -27,5 +27,14 @@
 # would pull it in is not part of the build). It survives
 # only as a Cargo.lock record. Verified 2026-11-09; delete
 # the entry and the advisory surfaces again.
+#
+# RUSTSEC-2026-0543 (chrono unmaintained, warning-level) is a
+# recorded decision, not an ignore (app review H4, 2026-12-13):
+# chrono stays. sqlx's "chrono" feature, the JST business-date
+# helpers and every DateTime<Utc> column depend on it, and no
+# open vulnerability is filed against it. A move to `jiff` or
+# `time` is a planned refactor, to be done when sqlx's support
+# for the replacement is stable. The warning stays visible on
+# purpose, like basic-toml above.
 [advisories]
 ignore = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0459"]

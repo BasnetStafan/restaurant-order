@@ -3,6 +3,7 @@
 //! Builds the shared pool (config plus the `DB_PASSWORD` environment
 //! variable) and applies pending migrations at startup.
 
+use sqlx::ConnectOptions;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 
@@ -58,8 +59,13 @@ pub async fn init_pool() -> Result<PgPool, sqlx::Error> {
     // shares one history. They run as the owner (`db.user`):
     // schema changes are the one moment the powerful
     // connection is needed.
+    // The owner pool never logs statements (app review L12):
+    // the runtime role's password travels in `ALTER ROLE`, and
+    // RUST_LOG=sqlx=debug must not write it to the log.
     let owner_pool = pool_options()
-        .connect_with(connect_options(&db.user, &password))
+        .connect_with(
+            connect_options(&db.user, &password).log_statements(tracing::log::LevelFilter::Off),
+        )
         .await?;
     // The session store's table must exist BEFORE migrations
     // run: migration 20261101000053 indexes it, yet no
@@ -92,8 +98,6 @@ pub async fn init_pool() -> Result<PgPool, sqlx::Error> {
     let pool = pool_options()
         .connect_with(connect_options(&db.app_user, &app_password))
         .await?;
-    // Personal data at rest: any pre-encryption rows are
-    // encrypted in place before the first request can read
     Ok(pool)
 }
 
@@ -115,15 +119,27 @@ fn connect_options(user: &str, password: &str) -> PgConnectOptions {
 }
 
 /// The append-only ledgers: the runtime role may read and
-/// append, never rewrite or delete. Everything else is a
+/// append, never rewrite or delete (the money ledgers joined
+/// the audit log in app review M4: the code never updates or
+/// deletes them). Everything else is a
 /// business table with full DML. The staff audit log (Session 1)
 /// is this project's first ledger; the list names it before its
 /// table exists so the grant class is decided in one place.
-const APPEND_ONLY_TABLES: [&str; 1] = ["staff_audit_logs"];
+const APPEND_ONLY_TABLES: [&str; 6] = [
+    "staff_audit_logs",
+    "refunds",
+    "refund_items",
+    "register_closings",
+    "stock_movements",
+    "cash_movements",
+];
 
-/// Executes one DDL statement on the owner pool.
-async fn exec(pool: &PgPool, sql: String) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
-    sqlx::query(&sql).execute(pool).await
+/// Executes one DDL statement on the owner's connection.
+async fn exec(
+    db: impl sqlx::PgExecutor<'_>,
+    sql: String,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    sqlx::query(&sql).execute(db).await
 }
 
 /// Provisions the runtime role and (re)applies its grants.
@@ -156,24 +172,28 @@ async fn ensure_runtime_role(
     if app_user == CONFIG.database.user {
         return Err(invalid("database app_user must differ from the owner user"));
     }
+    // One transaction (app review M4): another running
+    // instance never sees the role between the REVOKE and the
+    // GRANTs, and a failed GRANT leaves the old grants intact.
+    let mut tx = pool.begin().await?;
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1)")
             .bind(app_user)
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await?;
     if !exists {
-        exec(pool, format!("CREATE ROLE \"{app_user}\" LOGIN")).await?;
+        exec(&mut *tx, format!("CREATE ROLE \"{app_user}\" LOGIN")).await?;
     }
     // The password arrives from the operator's environment;
     // single quotes are doubled, the SQL literal escaping.
     let escaped = app_password.replace('\'', "''");
     exec(
-        pool,
+        &mut *tx,
         format!("ALTER ROLE \"{app_user}\" WITH LOGIN PASSWORD '{escaped}'"),
     )
     .await?;
     exec(
-        pool,
+        &mut *tx,
         format!(
             "GRANT CONNECT ON DATABASE \"{}\" TO \"{app_user}\"",
             CONFIG.database.name
@@ -182,24 +202,24 @@ async fn ensure_runtime_role(
     .await?;
     for schema in ["public", "tower_sessions"] {
         exec(
-            pool,
+            &mut *tx,
             format!("GRANT USAGE ON SCHEMA {schema} TO \"{app_user}\""),
         )
         .await?;
         exec(
-            pool,
+            &mut *tx,
             format!("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA {schema} FROM \"{app_user}\""),
         )
         .await?;
     }
     exec(
-        pool,
+        &mut *tx,
         format!("REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM \"{app_user}\""),
     )
     .await?;
     let tables: Vec<String> =
         sqlx::query_scalar("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-            .fetch_all(pool)
+            .fetch_all(&mut *tx)
             .await?;
     for table in &tables {
         let privileges = if APPEND_ONLY_TABLES.contains(&table.as_str()) {
@@ -208,7 +228,7 @@ async fn ensure_runtime_role(
             "SELECT, INSERT, UPDATE, DELETE"
         };
         exec(
-            pool,
+            &mut *tx,
             format!("GRANT {privileges} ON TABLE public.\"{table}\" TO \"{app_user}\""),
         )
         .await?;
@@ -216,27 +236,28 @@ async fn ensure_runtime_role(
     // The session store's table is a business table: sessions
     // are created, read, updated and expiry-deleted.
     exec(
-        pool,
+        &mut *tx,
         format!(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE tower_sessions.session TO \"{app_user}\""
         ),
     )
     .await?;
     exec(
-        pool,
+        &mut *tx,
         format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO \"{app_user}\""),
     )
     .await?;
     // Tables a future migration creates between boots receive
     // the business-table grants by default; this function
     // re-classifies the ledgers exactly on the next boot.
-    exec(pool, format!(
+    exec(&mut *tx, format!(
         "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO \"{app_user}\""
     ))
     .await?;
-    exec(pool, format!(
+    exec(&mut *tx, format!(
         "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO \"{app_user}\""
     ))
     .await?;
+    tx.commit().await?;
     Ok(())
 }

@@ -28,13 +28,8 @@ use crate::error::AppError;
 /// The one SQL fragment implementing the business-date rule
 /// of design section 5.2 for a TIMESTAMPTZ expression.
 pub(crate) fn business_date_expr(ts_expr: &str, branch_id: i64) -> String {
-    // The cutoff is the branch's own shop-profile value
-    // (W1). The branch ID is server-resolved, never a
-    // request value, so inlining it is safe.
-    format!(
-        "(({ts_expr} AT TIME ZONE 'Asia/Tokyo') - \
-         COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = {branch_id}), '00:00'::time)::interval)::date"
-    )
+    // One formula for the whole app (app review M8).
+    crate::models::jst::branch_business_date_sql(ts_expr, branch_id)
 }
 
 /// The capture instant of a payment (design section 5.2):
@@ -77,7 +72,7 @@ pub async fn day_order_totals(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<DayOrderTotals, AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
+    let order_day = crate::models::jst::business_day_sql("o.created_at", branch_id, "$1");
     let totals: DayOrderTotals = sqlx::query_as(&format!(
         "SELECT 0::bigint AS orders_net_yen, \
                 0::bigint AS bill_discounts_yen, \
@@ -88,7 +83,7 @@ pub async fn day_order_totals(
                     AS counter_entered_count, \
                 0::bigint AS item_discounts_yen \
          FROM orders o \
-         WHERE {order_date} = $1 AND o.branch_id = $2 \
+         WHERE {order_day} AND o.branch_id = $2 \
            AND o.status NOT IN ('cancelled', 'voided')"
     ))
     .bind(date)
@@ -98,7 +93,7 @@ pub async fn day_order_totals(
     let item_discounts: i64 = sqlx::query_scalar(&format!(
         "SELECT COALESCE(SUM(oi.discount_yen), 0)::bigint \
          FROM order_items oi JOIN orders o ON o.id = oi.order_id \
-         WHERE {order_date} = $1 AND o.branch_id = $2 \
+         WHERE {order_day} AND o.branch_id = $2 \
            AND o.status NOT IN ('cancelled', 'voided')"
     ))
     .bind(date)
@@ -133,12 +128,12 @@ pub async fn day_payments_by_method(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<Vec<MethodTotal>, AppError> {
-    let capture_date = business_date_expr(CAPTURE_EXPR, branch_id);
+    let capture_day = crate::models::jst::business_day_sql(CAPTURE_EXPR, branch_id, "$1");
     let rows: Vec<MethodTotal> = sqlx::query_as(&format!(
         "SELECT p.method, COALESCE(SUM(p.amount_yen), 0)::bigint AS amount_yen, \
                 COUNT(*)::bigint AS payment_count \
          FROM payments p \
-         WHERE p.branch_id = $2 AND p.status = 'captured' AND {capture_date} = $1 \
+         WHERE p.branch_id = $2 AND p.status = 'captured' AND {capture_day} \
          GROUP BY p.method ORDER BY p.method"
     ))
     .bind(date)
@@ -166,7 +161,7 @@ pub struct DayRefundTotals {
 }
 
 pub async fn day_refund_totals(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<DayRefundTotals, AppError> {
@@ -181,7 +176,7 @@ pub async fn day_refund_totals(
     )
     .bind(date)
     .bind(branch_id)
-    .fetch_one(pool)
+    .fetch_one(db)
     .await?;
     Ok(totals)
 }
@@ -209,16 +204,17 @@ pub async fn net_parts(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<(i64, i64), AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
+    let order_days =
+        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
     let row: (i64, i64) = sqlx::query_as(&format!(
         "SELECT \
             COALESCE((SELECT SUM(oi.line_total_yen) FROM order_items oi \
                       JOIN orders o ON o.id = oi.order_id \
-                      WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
+                      WHERE {order_days} AND o.branch_id = $3 \
                         AND o.status NOT IN ('cancelled', 'voided')), 0)::bigint, \
             COALESCE((SELECT SUM(s.discount_yen) FROM order_discount_shares s \
                       JOIN orders o ON o.id = s.order_id \
-                      WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
+                      WHERE {order_days} AND o.branch_id = $3 \
                         AND o.status NOT IN ('cancelled', 'voided')), 0)::bigint"
     ))
     .bind(from)
@@ -242,17 +238,17 @@ pub type BillRateBase = (i64, i32, i64);
 /// does, so the day's tax is the sum of the receipts' tax
 /// (spec M5).
 pub async fn bill_rate_bases(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<Vec<BillRateBase>, AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
+    let order_day = crate::models::jst::business_day_sql("o.created_at", branch_id, "$1");
     let rows: Vec<BillRateBase> = sqlx::query_as(&format!(
         "WITH lines AS ( \
              SELECT o.id AS order_id, COALESCE(o.table_session_id, -o.id) AS bill, \
                     oi.tax_rate AS rate, SUM(oi.line_total_yen)::bigint AS subtotal \
              FROM orders o JOIN order_items oi ON oi.order_id = o.id \
-             WHERE {order_date} = $1 AND o.branch_id = $2 \
+             WHERE {order_day} AND o.branch_id = $2 \
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY o.id, oi.tax_rate \
          ) \
@@ -265,7 +261,7 @@ pub async fn bill_rate_bases(
     ))
     .bind(date)
     .bind(branch_id)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows)
 }
@@ -288,7 +284,7 @@ pub fn sum_bill_taxes(
 /// Refunded amounts of one business date per returned
 /// line's rate (spec section 2.4).
 pub async fn refund_rate_amounts(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<BTreeMap<i32, i64>, AppError> {
@@ -302,7 +298,7 @@ pub async fn refund_rate_amounts(
     )
     .bind(date)
     .bind(branch_id)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows.into_iter().collect())
 }
@@ -417,7 +413,8 @@ pub async fn item_sales(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<ItemSalesRow>, AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
+    let order_days =
+        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
     let rows: Vec<ItemSalesRow> = sqlx::query_as(&format!(
         "WITH sales AS ( \
              SELECT COALESCE(oi.item_id, 0) AS item_id, oi.name AS name, \
@@ -426,7 +423,7 @@ pub async fn item_sales(
                     COALESCE(SUM(oi.discount_yen), 0)::bigint AS item_discounts_yen, \
                     COALESCE(SUM(oi.line_total_yen), 0)::bigint AS net_lines_yen \
              FROM order_items oi JOIN orders o ON o.id = oi.order_id \
-             WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
+             WHERE {order_days} AND o.branch_id = $3 \
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY COALESCE(oi.item_id, 0), oi.name \
          ), returns AS ( \
@@ -491,7 +488,8 @@ pub async fn category_sales(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<CategorySalesRow>, AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
+    let order_days =
+        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
     let rows: Vec<CategorySalesRow> = sqlx::query_as(&format!(
         "WITH sales AS ( \
              SELECT COALESCE(mc.name, 'Uncategorised') AS category_name, \
@@ -503,7 +501,7 @@ pub async fn category_sales(
              JOIN orders o ON o.id = oi.order_id \
              LEFT JOIN menu_items mi ON mi.id = oi.item_id \
              LEFT JOIN menu_categories mc ON mc.id = mi.category_id \
-             WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
+             WHERE {order_days} AND o.branch_id = $3 \
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY COALESCE(mc.name, 'Uncategorised') \
          ), returns AS ( \
@@ -562,6 +560,8 @@ pub async fn range_days(
     to: NaiveDate,
 ) -> Result<Vec<RangeDayRow>, AppError> {
     let order_date = business_date_expr("o.created_at", branch_id);
+    let order_days =
+        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
     let rows: Vec<RangeDayRow> = sqlx::query_as(&format!(
         "WITH days AS ( \
              SELECT generate_series($1::date, $2::date, '1 day'::interval)::date AS d \
@@ -573,7 +573,7 @@ pub async fn range_days(
                       - (SELECT COALESCE(SUM(s.discount_yen), 0) FROM order_discount_shares s \
                           WHERE s.order_id = o.id)), 0)::bigint AS gross_yen \
              FROM orders o \
-             WHERE {order_date} BETWEEN $1 AND $2 AND o.branch_id = $3 \
+             WHERE {order_days} AND o.branch_id = $3 \
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY {order_date} \
          ), refunds AS ( \
@@ -612,11 +612,11 @@ pub async fn popular_item_ids_today(
     branch_id: i64,
     limit: i64,
 ) -> Result<Vec<i64>, AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
     let today = business_date_expr("now()", branch_id);
+    let order_day = crate::models::jst::business_day_sql("o.created_at", branch_id, &today);
     let ids: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT oi.item_id FROM order_items oi JOIN orders o ON o.id = oi.order_id \
-         WHERE o.branch_id = $1 AND {order_date} = {today} \
+         WHERE o.branch_id = $1 AND {order_day} \
            AND o.status NOT IN ('cancelled', 'voided') AND oi.item_id IS NOT NULL \
          GROUP BY oi.item_id \
          ORDER BY SUM(oi.quantity) DESC, MIN(oi.name), oi.item_id \

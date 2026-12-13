@@ -2,6 +2,7 @@
 //! payment, the counter fallback (cash with tendered/change,
 //! external card), and the unlock back to open.
 
+use crate::models::ordering::{PaymentMethod, PaymentStatus};
 use axum::Form;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -573,7 +574,7 @@ pub async fn receipt(
     let payments: Vec<(String, String)> = bill
         .payments
         .iter()
-        .filter(|payment| payment.status == "captured")
+        .filter(|payment| payment.status == PaymentStatus::Captured)
         .map(|payment| {
             let label = match payment.method.as_str() {
                 "cash" => "\u{73fe}\u{91d1}".to_string(),
@@ -587,7 +588,7 @@ pub async fn receipt(
     let tendered_text = match bill
         .payments
         .iter()
-        .filter(|payment| payment.status == "captured")
+        .filter(|payment| payment.status == PaymentStatus::Captured)
         .filter_map(|payment| payment.tendered_yen)
         .sum::<i64>()
     {
@@ -597,7 +598,7 @@ pub async fn receipt(
     let change_text = match bill
         .payments
         .iter()
-        .filter(|payment| payment.status == "captured")
+        .filter(|payment| payment.status == PaymentStatus::Captured)
         .filter_map(|payment| payment.change_yen)
         .sum::<i64>()
     {
@@ -760,13 +761,13 @@ async fn build_detail(
                 Ok(remainder) => remainder,
                 Err(e) => return Err(super::server_error("refundable load failed", &e)),
             };
-        let disabled_reason = if payment.method == "komoju" {
+        let disabled_reason = if payment.method == PaymentMethod::Komoju {
             Some(
                 crate::staff_text::current()
                     .msg_paid_online_refunds_for_online
                     .to_string(),
             )
-        } else if payment.status != "captured" {
+        } else if payment.status != PaymentStatus::Captured {
             Some(
                 crate::staff_text::current()
                     .msg_only_captured_payments_can_be
@@ -779,7 +780,7 @@ async fn build_detail(
         };
         refund_payments.push(RefundPaymentView {
             id: payment.id,
-            method: staff_text.method_word(&payment.method).to_string(),
+            method: staff_text.method_word(payment.method.as_str()).to_string(),
             amount_text: display_price(payment.amount_yen),
             remainder_text: display_price(remainder),
             refundable: disabled_reason.is_none(),
@@ -815,7 +816,7 @@ async fn build_detail(
         && !bill
             .payments
             .iter()
-            .any(|p| p.status == "captured" || p.status == "pending")
+            .any(|p| p.status == PaymentStatus::Captured || p.status == PaymentStatus::Pending)
     {
         bill.orders
             .iter()
@@ -863,7 +864,7 @@ async fn build_detail(
     let change_sum: i64 = bill
         .payments
         .iter()
-        .filter(|p| p.status == "captured")
+        .filter(|p| p.status == PaymentStatus::Captured)
         .filter_map(|p| p.change_yen)
         .sum();
     let change_text = if change_sum > 0 {
@@ -878,7 +879,7 @@ async fn build_detail(
         && bill
             .payments
             .iter()
-            .any(|p| p.status == "captured" && p.change_yen == Some(0))
+            .any(|p| p.status == PaymentStatus::Captured && p.change_yen == Some(0))
     {
         Some(staff_text.billing_no_change.to_string())
     } else {
@@ -946,9 +947,9 @@ async fn build_detail(
                     text
                 });
                 (
-                    p.method.clone(),
+                    p.method.to_string(),
                     display_price(p.amount_yen),
-                    p.status.clone(),
+                    p.status.to_string(),
                     jst_text(p.created_at),
                     detail,
                 )
@@ -958,7 +959,7 @@ async fn build_detail(
         tendered_text: match bill
             .payments
             .iter()
-            .filter(|p| p.status == "captured")
+            .filter(|p| p.status == PaymentStatus::Captured)
             .filter_map(|p| p.tendered_yen)
             .sum::<i64>()
         {
@@ -1113,7 +1114,21 @@ pub async fn start(
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
         return response;
     }
-    match billing_service::request_bill(&pool, id, Some(staff.id)).await {
+    let outcome = match billing_service::request_bill(&pool, id, Some(staff.id)).await {
+        Ok(Err(refusal)) => {
+            let text = crate::staff_text::current();
+            Err(crate::error::AppError::Conflict(
+                match refusal {
+                    billing_service::BillRefusal::AlreadyStarted => text.msg_bill_already_started,
+                    billing_service::BillRefusal::NothingToBill => text.msg_nothing_to_bill,
+                }
+                .to_string(),
+            ))
+        }
+        Ok(Ok(())) => Ok(()),
+        Err(e) => Err(e),
+    };
+    match outcome {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -1243,6 +1258,7 @@ pub async fn pay(
     };
     let outcome = match billing_service::record_counter_payment(
         &pool,
+        staff.id,
         id,
         &form.method,
         form.tendered_yen,
@@ -1267,7 +1283,7 @@ pub async fn pay(
             // number staff must act on while they still
             // hold the money the customer handed them.
             let notice = match &outcome.payment {
-                Some(payment) if payment.method == "cash" => payment
+                Some(payment) if payment.method == PaymentMethod::Cash => payment
                     .change_yen
                     .filter(|change| *change > 0)
                     .map(|change| {
@@ -1286,41 +1302,8 @@ pub async fn pay(
             });
             let outcome_open = !outcome.session_closed;
             let part_amount = outcome.payment.as_ref().map_or(0, |p| p.amount_yen);
-            match outcome.payment {
-                Some(payment) => {
-                    let detail = match payment.method.as_str() {
-                        "cash" => format!(
-                            "cash {} tendered {} change {}",
-                            payment.amount_yen,
-                            payment.tendered_yen.unwrap_or_default(),
-                            payment.change_yen.unwrap_or_default()
-                        ),
-                        _ => format!("card_external {}", payment.amount_yen),
-                    };
-                    super::audit(
-                        &pool,
-                        Some(staff.id),
-                        "billing.counter_payment",
-                        Some("table_session"),
-                        Some(id),
-                        Some(&detail),
-                    )
-                    .await;
-                }
-                None => {
-                    // A zero-yen bill closed with no payment
-                    // row (M8): the audit action names it.
-                    super::audit(
-                        &pool,
-                        Some(staff.id),
-                        "billing.zero_close",
-                        Some("table_session"),
-                        Some(id),
-                        None,
-                    )
-                    .await;
-                }
-            }
+            // The payment (or zero close) audited itself in
+            // its transaction (app review M3).
             // A part of a split bill (DV-20): say what was
             // taken and what is still due.
             let notice = if outcome_open {
@@ -1449,7 +1432,12 @@ async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
         Ok(false) => Err(crate::staff_text::current()
             .msg_refunds_need_the_register_admin
             .to_string()),
-        Err(e) => Err(format!("permission check failed: {e}")),
+        Err(e) => {
+            // App review L11: the cause goes to the log; the
+            // screen shows the catalogue's generic error.
+            tracing::error!("refund permission check failed: {e}");
+            Err(crate::staff_text::current().err_server_message.to_string())
+        }
     }
 }
 
@@ -1505,19 +1493,7 @@ pub async fn discount(
             .map(str::to_string),
     });
     match billing_service::set_session_bill_discount(&pool, id, input.as_ref(), staff.id).await {
-        Ok(resolved) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "billing.discount",
-                Some("table_session"),
-                Some(id),
-                Some(&match &input {
-                    Some(input) => format!("{} {} -> {} yen", input.kind, input.value, resolved),
-                    None => "discount cleared".to_string(),
-                }),
-            )
-            .await;
+        Ok(_) => {
             if hx {
                 bill_body_answer(
                     &pool,
@@ -1627,19 +1603,7 @@ pub async fn comp(
         Err(e) => return super::server_error("comp order load failed", &e),
     }
     match billing_service::comp_order(&pool, order_id, staff.id, &form.reason).await {
-        Ok(Ok(previous)) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "order.comp",
-                Some("order"),
-                Some(order_id),
-                Some(&format!(
-                    "{previous} -> cancelled (session {id}): {}",
-                    form.reason.trim()
-                )),
-            )
-            .await;
+        Ok(Ok(_previous)) => {
             answer(text.comp_done.replace("{}", &order_id.to_string()), false).await
         }
         Ok(Err(refusal)) => {
@@ -1683,20 +1647,8 @@ pub async fn void_bill(
     )
     .await
     {
-        Ok(refund_ids) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "refund.void",
-                Some("table_session"),
-                Some(id),
-                Some(&format!(
-                    "{} ({} refund(s))",
-                    form.reason.trim(),
-                    refund_ids.len()
-                )),
-            )
-            .await;
+        Ok(_refund_ids) => {
+            // The void audited itself in its transaction (app review M3).
             back(&format!("/admin/billing/{id}"), None)
         }
         Err(crate::error::AppError::Conflict(message)) => {
@@ -1753,20 +1705,17 @@ pub async fn refund(
         }
     }
     match crate::services::refund_service::create_item_return(
-        &pool, staff.id, payment_id, reason, &lines,
+        &pool,
+        staff.id,
+        crate::services::refund_service::RefundOwner::Session(id),
+        payment_id,
+        reason,
+        &lines,
     )
     .await
     {
-        Ok(refund_id) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "refund.return",
-                Some("table_session"),
-                Some(id),
-                Some(&format!("refund #{refund_id}: {}", reason.trim())),
-            )
-            .await;
+        Ok(_refund_id) => {
+            // The return audited itself in its transaction (app review M3).
             back(&format!("/admin/billing/{id}"), None)
         }
         Err(crate::error::AppError::Conflict(message)) => {

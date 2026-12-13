@@ -347,6 +347,19 @@ pub async fn find_claim_for_target(
     Ok(row.and_then(|(id, token, attempts)| token.map(|t| (id, t, attempts))))
 }
 
+/// The branches that have a pending job due now: the print
+/// worker looks only at these, so a quiet branch costs it
+/// nothing (app review L6).
+pub async fn branches_with_due_jobs(pool: &PgPool) -> Result<Vec<i64>, AppError> {
+    let ids = sqlx::query_scalar(
+        "SELECT DISTINCT branch_id FROM print_jobs \
+          WHERE status = 'pending' AND next_attempt_at <= now()",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
 /// Claims the oldest due job among `targets` for
 /// delivery: one statement, so the pending check rides
 /// the mutation itself. At most one claim per station

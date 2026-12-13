@@ -1954,6 +1954,8 @@ pub struct StaffText {
     pub msg_not_set: &'static str,
     /// UX-X1 message: Float
     pub msg_float: &'static str,
+    /// App review: Carried forward from the {} closing
+    pub msg_carried_forward_from: &'static str,
     /// UX-X1 message: Cash in
     pub msg_cash_in: &'static str,
     /// UX-X1 message: Cash out
@@ -2010,6 +2012,14 @@ pub struct StaffText {
     pub msg_session_is_already_closed: &'static str,
     /// UX-X1 message: Session is not awaiting payment.
     pub msg_session_is_not_awaiting_payment: &'static str,
+    /// App review: This bill is already in progress or finished.
+    pub msg_bill_already_started: &'static str,
+    /// App review: There are no orders to bill.
+    pub msg_nothing_to_bill: &'static str,
+    /// App review: (empty)
+    pub msg_draft_empty: &'static str,
+    /// App review: created {1} · updated {2}
+    pub msg_draft_age: &'static str,
     /// UX-X1 message: Unknown counter method.
     pub msg_unknown_counter_method: &'static str,
     /// UX-X1 message: Cash needs the tendered amount.
@@ -5344,6 +5354,7 @@ pub fn texts(locale: Locale) -> StaffText {
         msg_the_input_was_refused: p("The input was refused.", "入力を受け付けられませんでした。"),
         msg_not_set: p("Not set", "未設定"),
         msg_float: p("Float", "釣銭準備金"),
+        msg_carried_forward_from: p("Carried forward from the {} closing", "{}の精算から繰越"),
         msg_cash_in: p("Cash in", "入金"),
         msg_cash_out: p("Cash out", "出金"),
         msg_float_saved: p("Float saved.", "釣銭準備金を保存しました。"),
@@ -5417,6 +5428,16 @@ pub fn texts(locale: Locale) -> StaffText {
             "Session is not awaiting payment.",
             "このセッションは支払い待ちではありません。",
         ),
+        msg_bill_already_started: p(
+            "This bill is already in progress or finished.",
+            "このお会計はすでに進行中か、終了しています。",
+        ),
+        msg_nothing_to_bill: p(
+            "There are no orders to bill.",
+            "お会計できる注文がありません。",
+        ),
+        msg_draft_empty: p("(empty)", "（空）"),
+        msg_draft_age: p("created {1} · updated {2}", "作成 {1} · 更新 {2}"),
         msg_unknown_counter_method: p("Unknown counter method.", "不明な支払方法です。"),
         msg_cash_needs_the_tendered_amount: p(
             "Cash needs the tendered amount.",
@@ -7928,6 +7949,7 @@ mod tests {
             ja.msg_the_input_was_refused,
             ja.msg_not_set,
             ja.msg_float,
+            ja.msg_carried_forward_from,
             ja.msg_cash_in,
             ja.msg_cash_out,
             ja.msg_float_saved,
@@ -7956,6 +7978,10 @@ mod tests {
             ja.msg_session_is_not_in_bill,
             ja.msg_session_is_already_closed,
             ja.msg_session_is_not_awaiting_payment,
+            ja.msg_bill_already_started,
+            ja.msg_nothing_to_bill,
+            ja.msg_draft_empty,
+            ja.msg_draft_age,
             ja.msg_unknown_counter_method,
             ja.msg_cash_needs_the_tendered_amount,
             ja.msg_branch_name,

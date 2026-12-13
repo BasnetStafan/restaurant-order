@@ -222,7 +222,12 @@ means the business date:
 3. **Z-close (once per branch and business date).** It
    freezes the day's figures and prints the closing report.
    From then on, the date refuses every payment, refund and
-   cash movement.
+   cash movement. A bill left open at the close is not paid
+   into the closed date: its counter payment is refused
+   until the next business date opens (AR-1). The close and
+   every business-day money write share one per-branch
+   register lock, so a write either lands before the close
+   (and is in its figures) or waits and is then refused.
 4. **Rollover.** Unresolved staff calls and abandoned carts
    expire at the change of business date.
 
@@ -752,6 +757,11 @@ tax             T_r = floor(B_r × r ÷ (100 + r))
 bill total          = Σ B_r
 ```
 
+Until a line is placed, its unit price and its option
+deltas are read live from the menu, so a price or delta
+changed while the line sits in a cart applies when it is
+placed (AR-2). The placed line keeps a snapshot of both.
+
 ### 8.2 Item discount
 
 - Yen or percent, set at entry.
@@ -1073,6 +1083,7 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-13 | **App review fixes, owner answers AR-1…AR-4** (`WORKBOOK_APP_REVIEW_FIXES.md`, review `docs/APP_REVIEW_2026-12-13.md`). AR-1: after the Z-close a bill left open is refused at the counter (no payment into a closed date); the close and every money write share a per-branch register lock. AR-2: option price deltas are read live until placement, as item prices are. AR-3: the refactors land as first slices (payment status and method enums; catalogue moves). AR-4: `reqwest` kept until its removal is confirmed. No other money rule changes | Approved by owner; built, uncommitted, for owner review |
 | 2026-12-12 | **UX Wave 4 owner answers UQ4-1…UQ4-10** (`WORKBOOK_UX_WAVE4.md` §1). M2: the setup checklist shows on Home to anyone who can fix an open step, links each fix, vanishes when complete, reopens from Settings; a printer is done only after a test print that printed; every step can be marked not applicable. M4: the guided day-end wraps the existing closing endpoints and DV-6 rules (no second implementation), steps in any order with Z last; **closing rule added: a Z needs a drawer count unless a reason is recorded** (kept in the closing's note and the audit); open bills keep the DV-6 warning. M5: the item preview shows the guest card in JA and EN side by side; quick register unchanged. K3: all-day counts = Placed + Cooking per item, options rolled in, on the kitchen display and the Kitchen and All presets. K5: one card per table, ordered by the oldest unhandled event. **X6 hard rule: only reads and polls are retried; a write is never re-sent, its outcome is checked with the server.** C5: keyboard and scanner on counter entry only; unknown barcode shows not-found and stays in search; a sold-out item is never added by scan. C8: undo covers draft and counter lines only (5 s, exact lines restored); placed-order removals keep their audited path. G8: takeout name and phone stored on the device (browser storage), prefilled with a visible clear control, never auto-submitted — correcting the proposal's "session only" wording. Build order K3 → K5 → C8 → G8 → C5 → M5 → M2 → X6 → M4, after the Wave 5 commit, on the main tree | Approved by owner |
 | 2026-12-12 | UX Wave 4 (UX-M2, M4, M5, K3, K5, X6, C5, C8, G8) written into `docs/pages/` (README §1.8 rules W4-R1…R9 and the area files, marked 🟠) and `docs/workbooks/WORKBOOK_UX_WAVE4.md` (W4-01…45). No money calculation changes; one closing rule added (above): the server already refused a Z with no count (typing 0 was the only way past); now a recorded reason is the other way, the close records ¥0 counted as a typed 0 does, and the reason goes into the closing's note and its own audit entry (`register.close_uncounted`). One migration (59, the per-branch "not applicable" marks of M2) | Built 2026-12-13 on spec-alignment-phase-2, uncommitted, for owner review |
 | 2026-12-12 | KR-1 fix designed: **the visit ends at payment** (§15.4, `WORKBOOK_TABLE_ACCESS.md`, TQ-1…TQ-4). Owner requirements: everyone at the table scans and orders at once, and no staff step at all. Each phone gets a right to its visit; all rights end when the bill closes; the billed-out phone cannot order at that table again for the rest of the business date; refused actions never reach the kitchen and are shown to staff. Staff seating, join windows, invites and network checks rejected; residual risk (a link on another device) stated in §15.4. TQ-1…TQ-4 answered as recommended | Approved by owner; build after Wave 5 |

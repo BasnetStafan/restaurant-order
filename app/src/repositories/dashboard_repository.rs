@@ -12,7 +12,6 @@ use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
-use crate::repositories::report_repository::business_date_expr;
 
 /// A sitting still open this many hours wants a look from
 /// the floor (WORKBOOK_DASHBOARD alert A3).
@@ -45,7 +44,7 @@ pub async fn status_counts(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<StatusCounts, AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
+    let order_day = crate::models::jst::business_day_sql("o.created_at", branch_id, "$1");
     let counts: StatusCounts = sqlx::query_as(&format!(
         "SELECT COUNT(*) FILTER (WHERE o.status = 'placed')::bigint AS pending, \
                 COUNT(*) FILTER (WHERE o.status = 'cooking')::bigint AS preparing, \
@@ -53,7 +52,7 @@ pub async fn status_counts(
                 COUNT(*) FILTER (WHERE o.status IN ('served', 'picked_up'))::bigint AS completed, \
                 COUNT(*) FILTER (WHERE o.status IN ('cancelled', 'voided'))::bigint AS cancelled \
          FROM orders o \
-         WHERE {order_date} = $1 AND o.branch_id = $2"
+         WHERE {order_day} AND o.branch_id = $2"
     ))
     .bind(date)
     .bind(branch_id)

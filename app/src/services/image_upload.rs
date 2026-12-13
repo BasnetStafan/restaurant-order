@@ -77,7 +77,7 @@ pub async fn store_image(
         return Err(UploadError::Refused(IMAGE_UNSUPPORTED_MESSAGE.to_string()));
     }
     let filename = stored_image_filename(original_name, ext);
-    let uploads = crate::routes::assets_dir().join("images").join("uploads");
+    let uploads = crate::routes::uploads_dir();
     if let Err(e) = tokio::fs::create_dir_all(&uploads).await {
         tracing::error!("create uploads dir: {e}");
         return Err(UploadError::Internal);
@@ -125,7 +125,7 @@ pub fn delete_stored_image(served_path: &str) {
     if !is_upload_path(served_path) {
         return;
     }
-    let uploads = crate::routes::assets_dir().join("images").join("uploads");
+    let uploads = crate::routes::uploads_dir();
     for candidate in [
         served_path.to_string(),
         crate::image_paths::thumb_path(served_path),
@@ -195,7 +195,16 @@ pub fn generate_derivatives(
         image::ImageFormat::WebP => "webp",
         _ => return Err(format!("unsupported source format: {format:?}")),
     });
-    let img = image::load_from_memory(bytes).map_err(|e| format!("decode failed: {e}"))?;
+    // App review L4: a small file can declare an enormous
+    // canvas; decoding is capped well below what would
+    // exhaust memory (a product photo never needs more).
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8000);
+    limits.max_image_height = Some(8000);
+    limits.max_alloc = Some(256 << 20);
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| format!("decode failed: {e}"))?;
     for (suffix, max_px) in [
         (crate::image_paths::THUMB_SUFFIX, spec.thumb_max_px),
         (crate::image_paths::MEDIUM_SUFFIX, spec.medium_max_px),

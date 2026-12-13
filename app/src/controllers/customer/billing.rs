@@ -13,8 +13,7 @@ use sqlx::PgPool;
 use tower_sessions::Session;
 
 use crate::controllers::customer::{
-    binding_token_current, customer_chrome, error_response_chrome, is_en, set_flash_message,
-    take_flash_message,
+    customer_chrome, error_response_chrome, is_en, set_flash_message, take_flash_message,
 };
 use crate::controllers::render;
 use crate::customer_text::{status_label, texts};
@@ -39,37 +38,36 @@ struct BillContext {
     register_pay_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-async fn bill_context(pool: &PgPool, session: &Session) -> Option<BillContext> {
-    let ts_id = session
+async fn bill_context(pool: &PgPool, session: &Session) -> Result<Option<BillContext>, AppError> {
+    let Some(ts_id) = session
         .get::<i64>(SESSION_TABLE_SESSION_ID)
         .await
         .ok()
-        .flatten()?;
-    let table_session = table_session_repository::find_by_id(pool, ts_id)
-        .await
-        .ok()
-        .flatten()?;
-    let table = table_repository::find_table(pool, table_session.table_id)
-        .await
-        .ok()
-        .flatten()?;
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let Some(table_session) = table_session_repository::find_by_id(pool, ts_id).await? else {
+        return Ok(None);
+    };
+    let Some(table) = table_repository::find_table(pool, table_session.table_id).await? else {
+        return Ok(None);
+    };
     // The token and active checks DO apply here (RP-06):
     // the binding is the phone's only credential, so a
     // regenerated token or a deactivated table ends even
     // the completion view. Only the closed-session refusal
-    // is waived, per this page's contract above.
-    if !table.is_active {
-        return None;
+    // is waived, per this page's contract above. A database
+    // failure is an error, not a missing binding (L3).
+    if !table.is_active || !super::binding_token_check(pool, session, table.id).await? {
+        return Ok(None);
     }
-    if !binding_token_current(pool, session, table.id).await {
-        return None;
-    }
-    Some(BillContext {
+    Ok(Some(BillContext {
         table_label: table.label,
         session_id: table_session.id,
         status: table_session.status,
         register_pay_at: table_session.register_pay_at,
-    })
+    }))
 }
 
 /// A generic 500 page (customer-facing, Japanese).
@@ -98,7 +96,10 @@ pub async fn bill_page(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let hx = super::is_hx(&headers);
-    let Some(ctx) = bill_context(&pool, &session).await else {
+    let Some(ctx) = (match bill_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         if hx {
             // A refresh poll whose binding is gone: send
             // the browser to the full page, which renders
@@ -139,6 +140,7 @@ async fn build_bill(
     message: Option<String>,
 ) -> Result<BillTemplate, Response> {
     let en = is_en(session).await;
+    let t = texts(en);
     let bill = match billing_service::compute_bill(pool, ctx.session_id).await {
         Ok(bill) => bill,
         Err(e) => return Err(server_error("bill load failed", &e, en)),
@@ -170,28 +172,16 @@ async fn build_bill(
                     ),
                     discount_text: if line.item.discount_yen > 0 {
                         Some(match line.item.discount_kind.as_deref() {
-                            Some("percent") => {
-                                if en {
-                                    format!(
-                                        "Discount ({}%) -{}",
-                                        line.item.discount_value.unwrap_or_default(),
-                                        display_price(line.item.discount_yen)
-                                    )
-                                } else {
-                                    format!(
-                                        "割引({}%) −{}",
-                                        line.item.discount_value.unwrap_or_default(),
-                                        display_price(line.item.discount_yen)
-                                    )
-                                }
-                            }
-                            _ => {
-                                if en {
-                                    format!("Discount -{}", display_price(line.item.discount_yen))
-                                } else {
-                                    format!("値引き −{}", display_price(line.item.discount_yen))
-                                }
-                            }
+                            Some("percent") => t.fill2(
+                                t.line_discount_percent,
+                                line.item.discount_value.unwrap_or_default(),
+                                display_price(line.item.discount_yen),
+                            ),
+                            _ => t.line_discount_yen.replacen(
+                                "{}",
+                                &display_price(line.item.discount_yen),
+                                1,
+                            ),
                         })
                     } else {
                         None
@@ -205,68 +195,15 @@ async fn build_bill(
         .payments
         .iter()
         .map(|payment| PaymentView {
-            method_label: match payment.method.as_str() {
-                "komoju" => {
-                    if en {
-                        "Online payment"
-                    } else {
-                        "オンライン決済"
-                    }
-                }
-                "cash" => {
-                    if en {
-                        "Cash (counter)"
-                    } else {
-                        "現金（レジ）"
-                    }
-                }
-                _ => {
-                    if en {
-                        "Card (counter)"
-                    } else {
-                        "カード（レジ）"
-                    }
-                }
-            }
-            .to_string(),
+            method_label: t.payment_method_label(payment.method.as_str()).to_string(),
             amount_text: display_price(payment.amount_yen),
-            status_label: match payment.status.as_str() {
-                "captured" => {
-                    if en {
-                        "paid"
-                    } else {
-                        "支払済"
-                    }
-                }
-                "pending" => {
-                    if en {
-                        "pending"
-                    } else {
-                        "処理中"
-                    }
-                }
-                "failed" => {
-                    if en {
-                        "failed"
-                    } else {
-                        "失敗"
-                    }
-                }
-                _ => {
-                    if en {
-                        "cancelled"
-                    } else {
-                        "取消"
-                    }
-                }
-            }
-            .to_string(),
+            status_label: t.payment_status_label(payment.status.as_str()).to_string(),
         })
         .collect();
     Ok(BillTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
-        t: texts(en),
+        t: t.clone(),
         table_label: ctx.table_label.clone(),
         cart_count: i64::from(cart_count),
         chrome: customer_chrome(pool, en).await,
@@ -296,17 +233,11 @@ async fn build_bill(
                 .filter(|label| !label.is_empty())
                 .map(|label| format!(" {label}"))
                 .unwrap_or_default();
-            Some(if en {
-                format!(
-                    "Bill discount{label} -{}",
-                    display_price(bill.discount_total)
-                )
-            } else {
-                format!(
-                    "お会計値引き{label} −{}",
-                    display_price(bill.discount_total)
-                )
-            })
+            Some(t.fill2(
+                t.bill_discount_line,
+                label,
+                display_price(bill.discount_total),
+            ))
         } else {
             None
         },
@@ -362,7 +293,10 @@ pub async fn pay_at_register(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let hx = super::is_hx(&headers);
-    let Some(ctx) = bill_context(&pool, &session).await else {
+    let Some(ctx) = (match bill_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return error_response_chrome(
             &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
@@ -392,7 +326,10 @@ pub async fn pay_at_register(
         // Re-resolve the context: the intent stamp is now
         // on the session row, and the rebuilt body leads
         // with the register state.
-        let Some(ctx) = bill_context(&pool, &session).await else {
+        let Some(ctx) = (match bill_context(&pool, &session).await {
+            Ok(ctx) => ctx,
+            Err(e) => return super::context_failed(&session, &e).await,
+        }) else {
             return Redirect::to("/bill").into_response();
         };
         return bill_body_answer(&pool, &session, &ctx, None).await;
@@ -407,7 +344,10 @@ pub async fn request_bill(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let hx = super::is_hx(&headers);
-    let Some(ctx) = bill_context(&pool, &session).await else {
+    let Some(ctx) = (match bill_context(&pool, &session).await {
+        Ok(ctx) => ctx,
+        Err(e) => return super::context_failed(&session, &e).await,
+    }) else {
         return error_response_chrome(
             &pool,
             CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
@@ -416,13 +356,30 @@ pub async fn request_bill(
         )
         .await;
     };
-    match billing_service::request_bill(&pool, ctx.session_id, None).await {
+    let outcome = match billing_service::request_bill(&pool, ctx.session_id, None).await {
+        Ok(Err(refusal)) => {
+            let t = texts(is_en(&session).await);
+            Err(AppError::Conflict(
+                match refusal {
+                    billing_service::BillRefusal::AlreadyStarted => t.bill_already_started,
+                    billing_service::BillRefusal::NothingToBill => t.bill_nothing_to_bill,
+                }
+                .to_string(),
+            ))
+        }
+        Ok(Ok(())) => Ok(()),
+        Err(e) => Err(e),
+    };
+    match outcome {
         Ok(()) => {
             if hx {
                 // Re-resolve the context: the session is now
                 // bill_requested, and the rebuilt body shows
                 // the payment choices.
-                let Some(ctx) = bill_context(&pool, &session).await else {
+                let Some(ctx) = (match bill_context(&pool, &session).await {
+                    Ok(ctx) => ctx,
+                    Err(e) => return super::context_failed(&session, &e).await,
+                }) else {
                     return Redirect::to("/bill").into_response();
                 };
                 bill_body_answer(&pool, &session, &ctx, None).await

@@ -295,7 +295,12 @@ fn to_csv(header: &[&str], rows: Vec<Vec<String>>) -> String {
     let mut writer = csv::Writer::from_writer(Vec::new());
     let _ = writer.write_record(header);
     for row in rows {
-        let _ = writer.write_record(&row);
+        // App review M5: names and descriptions are typed
+        // text; no cell may start a spreadsheet formula.
+        let _ = writer.write_record(
+            row.iter()
+                .map(|cell| crate::csv_cell::safe_cell(cell).into_owned()),
+        );
     }
     let bytes = writer.into_inner().unwrap_or_default();
     let mut out = String::from("\u{feff}");
@@ -517,7 +522,13 @@ fn parse_records_with_legacy(
                 if record.iter().all(|field| field.trim().is_empty()) {
                     continue;
                 }
-                records.push((line, record.iter().map(str::to_string).collect()));
+                records.push((
+                    line,
+                    record
+                        .iter()
+                        .map(|field| crate::csv_cell::unescape_cell(field).to_string())
+                        .collect(),
+                ));
             }
             Err(e) => report.errors.push(ImportLineError {
                 line,

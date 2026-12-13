@@ -38,6 +38,10 @@ struct Attempts {
     failures: Vec<Instant>,
     /// When the current lock ends, if locked.
     locked_until: Option<Instant>,
+    /// Attempts started and not yet finished (app review L10):
+    /// they count against the limit, so N concurrent attempts
+    /// can no longer all pass a check made before any failed.
+    in_flight: usize,
 }
 
 impl Attempts {
@@ -72,7 +76,8 @@ struct Throttle {
 /// Whether an entry carries nothing worth keeping: not locked,
 /// and every failure older than the counting window.
 fn attempts_dead(attempts: &Attempts, now: Instant, window: Duration) -> bool {
-    !attempts.is_locked(now)
+    attempts.in_flight == 0
+        && !attempts.is_locked(now)
         && attempts
             .failures
             .iter()
@@ -174,6 +179,93 @@ pub fn record_failure(email: &str, ip: &str) {
 /// Clears the member pair counter after a successful login.
 pub fn record_success(email: &str, ip: &str) {
     record_success_in(&mut lock_throttle(&THROTTLE), email, ip);
+}
+
+/// Whether one key may start another attempt: not locked,
+/// and its recent failures plus the attempts still in flight
+/// stay under the limit.
+fn has_room(attempts: Option<&Attempts>, now: Instant, window: Duration, limit: usize) -> bool {
+    attempts.is_none_or(|a| {
+        !a.is_locked(now)
+            && a.failures
+                .iter()
+                .filter(|t| now.duration_since(**t) < window)
+                .count()
+                + a.in_flight
+                < limit
+    })
+}
+
+/// One staff login attempt reserved under the throttle lock
+/// before the (slow) Argon2 verification (app review L10).
+/// Finish it with [`StaffAttempt::succeeded`] or
+/// [`StaffAttempt::failed`]; dropped unfinished (a database
+/// error), it only frees its slot.
+pub struct StaffAttempt {
+    email: String,
+    ip: String,
+    finished: bool,
+}
+
+impl StaffAttempt {
+    /// Reserves an attempt; `None` when the pair or the IP is
+    /// locked, or already has as many attempts pending as it
+    /// has failures left.
+    pub fn begin(email: &str, ip: &str) -> Option<Self> {
+        let mut state = lock_throttle(&STAFF_THROTTLE);
+        let now = Instant::now();
+        let pair = (key_email(email), ip.to_string());
+        if !has_room(state.pairs.get(&pair), now, PAIR_WINDOW, PAIR_LIMIT)
+            || !has_room(state.ips.get(ip), now, IP_WINDOW, IP_LIMIT)
+        {
+            return None;
+        }
+        state.pairs.entry(pair).or_default().in_flight += 1;
+        state.ips.entry(ip.to_string()).or_default().in_flight += 1;
+        Some(Self {
+            email: email.to_string(),
+            ip: ip.to_string(),
+            finished: false,
+        })
+    }
+
+    /// Frees this attempt's slot.
+    fn release(&self, state: &mut Throttle) {
+        if let Some(pair) = state
+            .pairs
+            .get_mut(&(key_email(&self.email), self.ip.clone()))
+        {
+            pair.in_flight = pair.in_flight.saturating_sub(1);
+        }
+        if let Some(ip) = state.ips.get_mut(&self.ip) {
+            ip.in_flight = ip.in_flight.saturating_sub(1);
+        }
+    }
+
+    /// The credentials were right: the pair counter clears.
+    pub fn succeeded(mut self) {
+        let mut state = lock_throttle(&STAFF_THROTTLE);
+        self.release(&mut state);
+        record_success_in(&mut state, &self.email, &self.ip);
+        self.finished = true;
+    }
+
+    /// The credentials were wrong: one failure is recorded.
+    pub fn failed(mut self) {
+        let mut state = lock_throttle(&STAFF_THROTTLE);
+        self.release(&mut state);
+        record_failure_in(&mut state, &self.email, &self.ip);
+        self.finished = true;
+    }
+}
+
+impl Drop for StaffAttempt {
+    fn drop(&mut self) {
+        if !self.finished {
+            let mut state = lock_throttle(&STAFF_THROTTLE);
+            self.release(&mut state);
+        }
+    }
 }
 
 /// Whether an staff login attempt must be refused up front.
@@ -388,6 +480,29 @@ pub fn reset_start_allowed(email: &str, ip: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// App review L10: attempts in flight count, so a burst
+    /// of concurrent attempts cannot all pass the check.
+    #[test]
+    fn concurrent_staff_attempts_are_capped() {
+        let ip = "203.0.113.250";
+        let email = "l10-burst@example.com";
+        let held: Vec<_> = (0..PAIR_LIMIT)
+            .map(|_| StaffAttempt::begin(email, ip).expect("room for the limit"))
+            .collect();
+        assert!(StaffAttempt::begin(email, ip).is_none());
+        // Dropping unfinished attempts frees their slots.
+        drop(held);
+        let attempt = StaffAttempt::begin(email, ip).expect("slots freed");
+        attempt.succeeded();
+        // Successes never spend the shared address's budget.
+        for _ in 0..(IP_LIMIT + 1) {
+            StaffAttempt::begin("l10-other@example.com", ip)
+                .expect("successes do not accumulate")
+                .succeeded();
+        }
+    }
+
     use super::*;
 
     const MAC: &str = "AA:BB:CC:DD:EE:FF";
