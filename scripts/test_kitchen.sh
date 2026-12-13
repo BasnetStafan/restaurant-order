@@ -208,10 +208,11 @@ spost $JK "/admin/orders/$OID5/priority" "/admin/kitchen" --data-urlencode "prio
 echo "== K-10: the board's prep figure comes from the history"
 db "UPDATE order_status_events SET created_at = (SELECT created_at FROM order_status_events WHERE order_id = $OID1 AND to_status = 'ready') - interval '30 seconds' WHERE order_id = $OID1 AND to_status = 'cooking'" >/dev/null
 curl -s -b $JA "$BASE/admin/orders?q=$PN1" -o /tmp/t1_k_board.html
-grep -q "Prep &#60;1 min" /tmp/t1_k_board.html && PRE1=ok || PRE1=ng
+# The order card (Rail) shows the figure in its Details block.
+grep -q "<dt>Preparation</dt><dd>&#60;1 min</dd>" /tmp/t1_k_board.html && PRE1=ok || PRE1=ng
 db "UPDATE order_status_events SET created_at = (SELECT created_at FROM order_status_events WHERE order_id = $OID1 AND to_status = 'ready') - interval '3 minutes' WHERE order_id = $OID1 AND to_status = 'cooking'" >/dev/null
 curl -s -b $JA "$BASE/admin/orders?q=$PN1" -o /tmp/t1_k_board.html
-grep -q "Prep 3 min" /tmp/t1_k_board.html && PRE2=ok || PRE2=ng
+grep -q "<dt>Preparation</dt><dd>3 min</dd>" /tmp/t1_k_board.html && PRE2=ok || PRE2=ng
 [ "$PRE1" = "ok" ] && [ "$PRE2" = "ok" ] \
   && ok "K-10 board prep follows the history: <1 min at a 30-second prep, 3 min at a 3-minute prep (fixture shifts)" \
   || ng "K-10 board prep (fast $PRE1 backdated $PRE2)"
@@ -353,7 +354,15 @@ U_S=$(dinein_order /tmp/t1_k_uws.txt "K-UW40-$RUN"); adv $U_S cooking; adv $U_S 
 
 echo "== UW1-40: every board status badge carries its colour class"
 curl -s -b $JA "$BASE/admin/orders" | tr -d '\n' > /tmp/t1_k_uw40.html
-badge_of() { grep -o "<td data-label=\"Order\">#$1</td>.\{0,700\}" /tmp/t1_k_uw40.html | grep -o 'admin-badge status-[a-z_]*' | head -1; }
+# The order card (Rail): the first status badge after the card's
+# order number is the card's own (every card carries one). Found
+# by byte offset, so a print-failed line with several reprints
+# between the two never pushes the badge out of reach.
+badge_of() {
+  local off
+  off=$(grep -boF "<span class=\"rail-id\">#$1</span>" /tmp/t1_k_uw40.html | head -1 | cut -d: -f1)
+  [ -n "$off" ] && tail -c +"$((off + 1))" /tmp/t1_k_uw40.html | head -c 20000 | grep -o 'admin-badge status-[a-z_]*' | head -1
+}
 GOT="$(badge_of $U_P) $(badge_of $U_C) $(badge_of $U_R) $(badge_of $U_S) $(badge_of $U_X)"
 WANT="admin-badge status-placed admin-badge status-cooking admin-badge status-ready admin-badge status-served admin-badge status-cancelled"
 if [ "$GOT" = "$WANT" ] && grep -q 'class="dash-status-chip status-cooking"' /tmp/t1_k_uw40.html; then

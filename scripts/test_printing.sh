@@ -213,7 +213,7 @@ if wait_db "SELECT status FROM print_jobs WHERE id = $JOB10" failed 40 >/dev/nul
   ok "P-10 the job gives up after the final attempt"
 else ng "P-10 terminal failure (status $(db1 "SELECT status FROM print_jobs WHERE id = $JOB10"))"; fi
 curl -s -b $JA $BASE/admin/orders -o /tmp/t1_pr_board.html
-grep -q 'print failed' /tmp/t1_pr_board.html && ok "P-10 the board shows the print-failed badge" || ng "P-10 board shows print failed"
+grep -q 'data-board-print-failed' /tmp/t1_pr_board.html && ok "P-10 the board shows the print-failed badge" || ng "P-10 board shows print failed"
 start_printer
 
 echo "== P-11: every order placed in this suite has print jobs"

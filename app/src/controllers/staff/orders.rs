@@ -342,6 +342,12 @@ async fn build_list(
             Ok(map) => map,
             Err(e) => return Err(super::server_error("order history load failed", &e)),
         };
+    // Rail: the page's item lines in one set query, for the
+    // cards' line lists.
+    let mut items_by_order = match order_repository::list_items_for_orders(pool, &order_ids).await {
+        Ok(map) => map,
+        Err(e) => return Err(super::server_error("order lines load failed", &e)),
+    };
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         orders_href(&query, page)
     });
@@ -349,6 +355,9 @@ async fn build_list(
     let mut views: Vec<StaffOrderRowView> = Vec::new();
     for row in rows {
         let failed_jobs = failed_by_order.get(&row.id).cloned().unwrap_or_default();
+        let (lines, more_lines) =
+            board_lines(&text, items_by_order.remove(&row.id).unwrap_or_default());
+        let time_text = jst_text(row.created_at);
         views.push(StaffOrderRowView {
             entered_by_label: row
                 .entered_by_name
@@ -372,7 +381,10 @@ async fn build_list(
             status_class: crate::staff_text::status_class(&row.status),
             total_text: display_price(row.total_yen),
             total_yen: row.total_yen,
-            time_text: jst_text(row.created_at),
+            time_hm: time_text.get(11..16).unwrap_or(&time_text).to_string(),
+            time_text,
+            lines,
+            more_lines,
             next: next_status(&row.kind, &row.status),
             can_cancel: can_cancel(&row.status),
             payment_label: match (row.kind.as_str(), row.payment_method.as_deref()) {
@@ -1906,4 +1918,42 @@ pub async fn set_priority(
         .await;
     }
     back(&pool, &session, &staff, hx, None, &ret).await
+}
+
+/// How many item lines an order card shows before "+n more"
+/// (Rail): enough for a typical table order, short enough
+/// that the card stays scannable.
+const BOARD_CARD_LINES: usize = 4;
+
+/// An order's lines as its card shows them (Rail): the first
+/// [`BOARD_CARD_LINES`] in placement order, each named in the
+/// account's language (Japanese, or English falling back to
+/// Japanese), with the chosen option values; and how many
+/// lines are left out.
+fn board_lines(
+    text: &crate::staff_text::StaffText,
+    items: Vec<crate::models::ordering::OrderItemWithOptions>,
+) -> (Vec<crate::views::staff::orders::BoardLineView>, usize) {
+    let english = |en: &Option<String>, ja: &str| -> String {
+        match en.as_deref().map(str::trim) {
+            Some(value) if !text.ja && !value.is_empty() => value.to_string(),
+            _ => ja.to_string(),
+        }
+    };
+    let more = items.len().saturating_sub(BOARD_CARD_LINES);
+    let lines = items
+        .into_iter()
+        .take(BOARD_CARD_LINES)
+        .map(|line| crate::views::staff::orders::BoardLineView {
+            quantity: line.item.quantity,
+            name: english(&line.item.name_en, &line.item.name),
+            options_text: line
+                .options
+                .iter()
+                .map(|option| english(&option.value_name_en, &option.value_name))
+                .collect::<Vec<_>>()
+                .join(" · "),
+        })
+        .collect();
+    (lines, more)
 }

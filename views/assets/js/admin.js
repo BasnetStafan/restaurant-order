@@ -1598,7 +1598,11 @@ document.addEventListener("click", (event) => {
             event.preventDefault();
             return;
         }
-        if (region.querySelector("details[open]")) {
+        // An open <details> marked data-keep-open (the order
+        // card's Details, Rail) does not hold the refresh: it
+        // is reopened after the swap. Any other open
+        // <details> still holds it.
+        if (region.querySelector("details[open]:not([data-keep-open])")) {
             event.preventDefault();
             return;
         }
@@ -1825,6 +1829,43 @@ document.body.addEventListener("htmx:afterSwap", (event) => {
         applyBoardTab();
     }
 });
+
+// Order card Rail: an open Details block survives the board's
+// poll and its own action swaps. The open keys (and a focused
+// summary) are read just before the swap and put back on the
+// fresh markup, so a card stays as staff left it.
+(() => {
+    let openKeys = null;
+    let focusKey = null;
+    document.body.addEventListener("htmx:beforeSwap", () => {
+        openKeys = new Set();
+        document.querySelectorAll("details[data-keep-open][open]").forEach((details) => {
+            openKeys.add(details.getAttribute("data-keep-open"));
+        });
+        const active = document.activeElement;
+        const summary = active && active.closest ? active.closest("details[data-keep-open] > summary") : null;
+        focusKey = summary && active === summary ? summary.parentElement.getAttribute("data-keep-open") : null;
+    });
+    document.body.addEventListener("htmx:afterSwap", () => {
+        if (!openKeys) {
+            return;
+        }
+        document.querySelectorAll("details[data-keep-open]").forEach((details) => {
+            if (openKeys.has(details.getAttribute("data-keep-open"))) {
+                details.open = true;
+            }
+        });
+        if (focusKey) {
+            const details = document.querySelector('details[data-keep-open="' + CSS.escape(focusKey) + '"]');
+            const summary = details ? details.querySelector(":scope > summary") : null;
+            if (summary) {
+                summary.focus({ preventScroll: true });
+            }
+        }
+        openKeys = null;
+        focusKey = null;
+    });
+})();
 
 // Item sheet: backdrop click and Escape close it (the sheet
 // is an overlay; the slip underneath never moved).

@@ -4,6 +4,20 @@ use askama::Template;
 
 use crate::views::staff::items::SelectOption;
 
+/// One item line on an order card (Rail): quantity, the
+/// name in the account's language and the chosen option
+/// values, as placed.
+pub struct BoardLineView {
+    /// Quantity ordered.
+    pub quantity: i32,
+    /// Item name: English (falling back to Japanese) for an
+    /// English account, Japanese for a Japanese one.
+    pub name: String,
+    /// The chosen option values joined with " · ", in the
+    /// same language as the name; empty when none.
+    pub options_text: String,
+}
+
 /// One order row on the floor page.
 pub struct StaffOrderRowView {
     /// ``Staff entry · <name>`` for counter-entered
@@ -32,6 +46,14 @@ pub struct StaffOrderRowView {
     pub total_yen: i64,
     /// Placement time as JST text.
     pub time_text: String,
+    /// Placement time as JST HH:MM, the card's surface time
+    /// (the full timestamp sits in the card's details).
+    pub time_hm: String,
+    /// The first item lines of the order, as the card shows
+    /// them (Rail).
+    pub lines: Vec<BoardLineView>,
+    /// How many further lines the card leaves out.
+    pub more_lines: usize,
     /// The next status this order may advance to, with its
     /// button label; None when the order is final.
     pub next: Option<(String, String)>,

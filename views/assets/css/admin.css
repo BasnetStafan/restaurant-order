@@ -6611,3 +6611,165 @@ html {
         border-top: 0;
     }
 }
+
+/* ---------------------------------------------------------
+   Order card "Rail" (orders board). A status strip, a
+   body led by the order number with the place opposite, and a
+   full-height advance column; the
+   rest sits in a native <details> that survives the poll.
+   Presentation only: the forms, posts and data attributes
+   are the board's own.
+   --------------------------------------------------------- */
+.rail-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 12px;
+    grid-template-columns: 1fr;
+    align-items: start;
+}
+@media (min-width: 768px) {
+    .rail-list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+}
+.rail-card {
+    --rail: var(--line-strong);
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) 92px;
+    grid-template-areas:
+        "strip main action"
+        "strip pay  action"
+        "strip more action";
+    grid-template-rows: auto auto 1fr;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    color: var(--ink);
+}
+.rail-card.rail-card-final {
+    grid-template-columns: 8px minmax(0, 1fr);
+    grid-template-areas:
+        "strip main"
+        "strip pay"
+        "strip more";
+}
+.rail-card.board-row-off { display: none; }
+.rail-card[data-status="placed"] { --rail: var(--chip-placed-border, #E8A317); }
+.rail-card[data-status="cooking"] { --rail: #D9A21B; }
+.rail-card[data-status="ready"] { --rail: #4E9A58; }
+.rail-card[data-status="served"],
+.rail-card[data-status="picked_up"] { --rail: #A79C92; }
+.rail-card[data-status="cancelled"],
+.rail-card[data-status="voided"] { --rail: var(--danger-ink, #9B1C1C); }
+.rail-strip { grid-area: strip; background: var(--rail); }
+.rail-main { grid-area: main; padding: 16px 18px 10px; min-width: 0; }
+.rail-head { margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.rail-id { font-size: 1.375rem; font-weight: 800; line-height: 1.2; color: var(--ink); font-variant-numeric: tabular-nums; }
+.rail-place { font-size: 1.0625rem; font-weight: 800; line-height: 1.3; text-align: end; overflow-wrap: anywhere; margin-left: auto; }
+.rail-lines { list-style: none; margin: 0 0 12px; padding: 0; font-size: 1rem; line-height: 1.45; }
+.rail-lines li { overflow-wrap: anywhere; }
+.rail-qty { font-variant-numeric: tabular-nums; }
+.rail-opts { color: var(--muted); font-size: 0.8125rem; }
+.rail-more-lines { color: var(--muted); font-size: 0.8125rem; }
+.rail-meta {
+    margin: 0 0 12px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+}
+.rail-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rail-time { color: var(--muted); font-variant-numeric: tabular-nums; text-align: center; }
+.rail-total { justify-self: end; font-size: 1.125rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rail-alert {
+    margin: 0 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+}
+.rail-alert-text { color: var(--danger-ink, #9B1C1C); font-weight: 700; }
+.rail-reprints { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.rail-alert .admin-inline-form { background: transparent; padding: 0; margin: 0; }
+/* A compact pill on the surface; its hit area is padded out to
+   44px tall by the ::after layer so the K4 target holds. */
+.admin-body .rail-reprint {
+    position: relative;
+    min-height: 34px;
+    padding: 4px 14px;
+    border: 1px solid var(--danger-ink, #9B1C1C);
+    border-radius: 999px;
+    background: var(--danger-bg, #FDE3E0);
+    color: var(--danger-ink, #9B1C1C);
+    font: inherit;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+}
+.admin-body .rail-reprint::after { content: ""; position: absolute; inset: -5px 0; }
+.admin-body .rail-reprint:hover { background: #FAD4CF; }
+.admin-body .rail-reprint:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.admin-body .rail-reprint:disabled { opacity: 0.6; cursor: progress; }
+.rail-advance-form { display: contents; }
+.rail-pay {
+    grid-area: pay;
+    padding: 0 14px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+.rail-pay select,
+.rail-pay input { min-height: 44px; flex: 1 1 140px; min-width: 0; }
+.rail-pay .billing-change { flex-basis: 100%; margin: 0; }
+.admin-body .rail-advance {
+    grid-area: action;
+    width: 92px;
+    min-height: 100%;
+    margin: 0;
+    padding: 10px 8px;
+    border: 0;
+    border-radius: 0;
+    background: var(--accent);
+    color: var(--on-primary, #FFF7E8);
+    font-weight: 800;
+    font-size: 1.0625rem;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.admin-body .rail-advance:hover { background: var(--accent-dark); }
+.admin-body .rail-advance:focus-visible { outline: 3px solid #fff; outline-offset: -6px; }
+.admin-body .rail-advance:disabled { opacity: 0.6; cursor: progress; }
+.rail-details { grid-area: more; border-top: 1px dashed var(--line-strong); margin: 0 18px; }
+.rail-details > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--accent);
+    font-size: 0.9375rem;
+    font-weight: 700;
+    list-style: none;
+}
+.rail-details > summary::-webkit-details-marker { display: none; }
+.rail-details > summary::after {
+    content: "+" / "";
+    color: var(--gold, #E8A317);
+    font-size: 1.125rem;
+    font-weight: 800;
+    line-height: 1;
+}
+.rail-details[open] > summary::after { content: "−" / ""; }
+.rail-details > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.rail-facts { margin: 0 0 10px; display: grid; gap: 4px; font-size: 0.875rem; }
+.rail-facts > div { display: grid; grid-template-columns: minmax(96px, auto) 1fr; gap: 8px; }
+.rail-facts dt { color: var(--muted); }
+.rail-facts dd { margin: 0; overflow-wrap: anywhere; }
+.rail-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding-bottom: 12px; }
+.rail-detail-actions .admin-inline-form { background: transparent; padding: 0; margin: 0; }
+.admin-body .rail-detail-actions .board-ghost { min-height: 44px; }

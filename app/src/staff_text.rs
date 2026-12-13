@@ -930,6 +930,24 @@ pub struct StaffText {
     /// Orders board: the line shown when the active tab
     /// holds none of the rendered orders.
     pub board_tab_empty: &'static str,
+    /// Order card Rail: the order ID row label inside the details block.
+    pub board_card_order_id: &'static str,
+    /// Order card Rail: the always-visible alert line of an order whose print job failed.
+    pub board_card_print_failed: &'static str,
+    /// Order card Rail: the Reprint pill on the print-failed line when the order has one failed job.
+    pub board_card_reprint: &'static str,
+    /// Order card Rail: the preparation-time row label inside the details block.
+    pub board_card_prep: &'static str,
+    /// Order card Rail: the label of the card's details block.
+    pub board_card_details: &'static str,
+    /// Order card Rail: the count of item lines not shown on the card ({} is the count).
+    pub board_card_more_lines: &'static str,
+    /// Order card Rail: the print-state row label inside the details block.
+    pub board_card_print: &'static str,
+    /// Order card Rail: the print state when no print job of the order failed.
+    pub board_card_print_ok: &'static str,
+    /// Order card Rail: accessible name of the card's item list.
+    pub board_card_items: &'static str,
     /// Orders board: the tab bar's accessible name.
     pub board_tabs_label: &'static str,
     /// Billing floor: the rearrange mode's Done button.
@@ -4170,6 +4188,15 @@ pub fn texts(locale: Locale) -> StaffText {
             "この表示に該当する注文はありません",
         ),
         board_tabs_label: p("Order views", "注文の表示"),
+        board_card_order_id: p("Order ID", "注文番号"),
+        board_card_print_failed: p("Print failed", "印刷に失敗しました"),
+        board_card_reprint: p("Reprint", "再印刷"),
+        board_card_prep: p("Preparation", "調理時間"),
+        board_card_details: p("Details", "詳細"),
+        board_card_more_lines: p("+{} more", "ほか{}品"),
+        board_card_print: p("Print", "印刷"),
+        board_card_print_ok: p("No print problems", "印刷の問題なし"),
+        board_card_items: p("Items", "品目"),
         billing_rearrange_done: p("Done", "\u{5b8c}\u{4e86}"),
         billing_rearrange_hint: p(
             "Drag tiles to rearrange. The order is saved when you tap Done.",
@@ -7110,6 +7137,15 @@ mod tests {
             ja.board_tab_inflight,
             ja.board_tab_print,
             ja.board_tab_empty,
+            ja.board_card_order_id,
+            ja.board_card_print_failed,
+            ja.board_card_reprint,
+            ja.board_card_prep,
+            ja.board_card_details,
+            ja.board_card_more_lines,
+            ja.board_card_print,
+            ja.board_card_print_ok,
+            ja.board_card_items,
             ja.board_tabs_label,
             ja.items_heading,
             ja.items_new_item,

@@ -258,18 +258,18 @@ curl -s -b $JC "$BASE/takeout/item/$K1?error=PWNEDB3A" -o /tmp/t1_to_item_err.ht
 grep -q "PWNEDB3A" /tmp/t1_to_item_err.html && ng "TO-22 item page reflects ?error=" || ok "TO-22 item page ignores ?error="
 
 echo "== TO-19: the board shows takeout payment state (RP-08)"
-row_has() { # file order_id text — a row is keyed by its
-  # first cell (#id): a final order carries no action
-  # form, so the form URL cannot key the row.
+row_has() { # file order_id text — a card is keyed by its
+  # #id span: a final order carries no action form, so the
+  # form URL cannot key the card.
   python3 -c '
 import sys
 html = open(sys.argv[1], encoding="utf-8").read()
-# Any chunk carrying BOTH the order id cell and the text
-# counts: the failed-print-jobs table above the board also
-# keys rows by order id (without badges), so keying on the
-# first id match alone reads the wrong row.
-for row in html.split("<tr>"):
-    if ("#" + sys.argv[2] + "</td>") in row and sys.argv[3] in row:
+# Any card carrying BOTH the order id and the text counts:
+# the failed-print-jobs table above the board also names
+# orders by id (without badges), so keying on the first id
+# match alone reads the wrong row.
+for row in html.split("data-board-row"):
+    if ("<span class=\"rail-id\">#" + sys.argv[2] + "</span>") in row and sys.argv[3] in row:
         sys.exit(0)
 sys.exit(1)
 ' "$1" "$2" "$3"

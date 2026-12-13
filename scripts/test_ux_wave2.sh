@@ -316,7 +316,7 @@ echo "== K6 board presets =="
 curl -s -b $J "$BASE/admin/orders" -o /tmp/t1_uw2_board_admin.html
 curl -s -b $JK "$BASE/admin/orders" -o /tmp/t1_uw2_board_kitchen.html
 if has 'data-board-presets data-role-preset="all"' /tmp/t1_uw2_board_admin.html \
-   && grep -q '<tr data-board-row data-status="placed" data-kind="dine_in"' /tmp/t1_uw2_board_admin.html; then
+   && grep -q 'data-board-row data-status="placed" data-kind="dine_in"' /tmp/t1_uw2_board_admin.html; then
   ok "UW2-37/40 rows carry status and kind; the owner account starts from All"
 else ng "UW2-37/40 board preset markup"; fi
 if has 'data-board-presets data-role-preset="kitchen"' /tmp/t1_uw2_board_kitchen.html \
