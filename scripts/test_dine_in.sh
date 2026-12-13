@@ -256,6 +256,13 @@ grep -q "T1 Ramen $RUN" /tmp/t1_di_menu_back.html \
 
 echo "== DI-26: the tables page is paginated and token-carrying at scale (RP-17)"
 PERPAGE=$(grep -oP 'staff_per_page\s*=\s*\K[0-9]+' config.toml)
+# The pager needs more tables than one page holds: top branch 1
+# up with suite tables (removed by cleanup_fixtures) rather than
+# relying on what earlier runs left behind.
+PBRANCH=$(db1 "SELECT branch_id FROM dining_tables WHERE id = $TID")
+i=0; while [ "$(db1 "SELECT count(*) FROM dining_tables WHERE branch_id = $PBRANCH")" -le "$PERPAGE" ]; do
+  i=$((i + 1)); create_table $JA "DI-P$i-$RUN" >/dev/null
+done
 curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_tables1.html
 TSIZE=$(wc -c < /tmp/t1_di_tables1.html)
 if [ "$TSIZE" -lt 1048576 ] && grep -q 'name="csrf_token"' /tmp/t1_di_tables1.html && grep -q "Page 1 of" /tmp/t1_di_tables1.html; then
@@ -392,7 +399,9 @@ echo "== PB-01: table seats (form, list, floor tile; Part B)"
 seats_of() { db1 "SELECT COALESCE(seats::text, 'NULL') FROM dining_tables WHERE label = '$1' ORDER BY id DESC LIMIT 1"; }
 spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=DI-S1-$RUN" --data-urlencode "seats=4" >/dev/null
 TS1=$(db1 "SELECT id FROM dining_tables WHERE label = 'DI-S1-$RUN' ORDER BY id DESC LIMIT 1")
-curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_seats_list.html
+# The list is paginated: read the page that holds the table.
+SPAGE=$(( $(db1 "SELECT count(*) FROM dining_tables WHERE branch_id = (SELECT branch_id FROM dining_tables WHERE id = $TS1) AND (label, id) < (SELECT label, id FROM dining_tables WHERE id = $TS1)") / PERPAGE + 1 ))
+curl -s -b $JA "$BASE/admin/tables?page=$SPAGE" -o /tmp/t1_di_seats_list.html
 curl -s -b $JA $BASE/admin/billing -o /tmp/t1_di_seats_tiles.html
 if [ "$(seats_of "DI-S1-$RUN")" = "4" ] && grep -q "4 seats" /tmp/t1_di_seats_list.html \
    && tr -d '\n' < /tmp/t1_di_seats_tiles.html | grep -q "DI-S1-$RUN[^<]*<[^>]*billing-tile-seats[^>]*>[^<]*4 seats"; then
@@ -408,7 +417,8 @@ spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=DI-S2-$RUN" --
 [ "$(seats_of "DI-S2-$RUN")" = "NULL" ] && ok "PB-01 seats are optional (blank stores none)" || ng "PB-01 blank seats ($(seats_of "DI-S2-$RUN"))"
 rename_table() { # id [data args...] — posts the row's own form ticket
   local id=$1; shift
-  curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_rpage.html
+  local pg=$(( $(db1 "SELECT count(*) FROM dining_tables WHERE branch_id = (SELECT branch_id FROM dining_tables WHERE id = $id) AND (label, id) < (SELECT label, id FROM dining_tables WHERE id = $id)") / PERPAGE + 1 ))
+  curl -s -b $JA "$BASE/admin/tables?page=$pg" -o /tmp/t1_di_rpage.html
   local C=$(csrf /tmp/t1_di_rpage.html)
   local T=$(tr -d '\n' < /tmp/t1_di_rpage.html | grep -o "action=\"/admin/tables/$id/rename\".*" | grep -o 'name="form_ticket" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')
   curl -s -b $JA -c $JA -o /dev/null -X POST "$BASE/admin/tables/$id/rename" "$@" \
