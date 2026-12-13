@@ -18,7 +18,8 @@ const ITEM_COLUMNS: &str = "id, category_id, branch_id, name, name_en, descripti
     description_en, price_yen, tax_class, printer_target, is_sold_out, is_active, \
     image_path, highlight, display_order, available_from, available_to, \
     available_weekdays, available_start_time, available_end_time, stock_quantity, \
-    low_stock_threshold, code, barcode, cost_price_yen, created_at, updated_at";
+    low_stock_threshold, code, barcode, cost_price_yen, diet_tags, allergens_checked, \
+    created_at, updated_at";
 
 /// The editable values of one category, shared by insert and
 /// update so the two paths cannot drift apart.
@@ -602,7 +603,7 @@ pub async fn list_active_items(pool: &PgPool, branch_id: i64) -> Result<Vec<Menu
          i.available_from, i.available_to, i.available_weekdays, \
          i.available_start_time, i.available_end_time, i.stock_quantity, \
          i.low_stock_threshold, i.code, i.barcode, i.cost_price_yen, \
-         i.created_at, i.updated_at \
+         i.diet_tags, i.allergens_checked, i.created_at, i.updated_at \
          FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
          WHERE i.branch_id = $1 AND i.is_active AND c.is_active \
          ORDER BY c.display_order, c.id, i.display_order, i.id",
@@ -623,7 +624,7 @@ pub async fn list_all_items(pool: &PgPool, branch_id: i64) -> Result<Vec<MenuIte
          i.available_from, i.available_to, i.available_weekdays, \
          i.available_start_time, i.available_end_time, i.stock_quantity, \
          i.low_stock_threshold, i.code, i.barcode, i.cost_price_yen, \
-         i.created_at, i.updated_at \
+         i.diet_tags, i.allergens_checked, i.created_at, i.updated_at \
          FROM menu_items i JOIN menu_categories c ON c.id = i.category_id \
          WHERE i.branch_id = $1 \
          ORDER BY c.display_order, c.id, i.display_order, i.id",
@@ -1143,6 +1144,29 @@ pub async fn save_sold_outs(
             .map(|(id, _, wanted)| (*id, *wanted))
             .collect(),
     ))
+}
+
+/// Sets an item's allergen and dietary tags and its "allergens
+/// checked" state (UX-G2, UQ5-6). `tags` must hold codes of the
+/// fixed set only; the database check refuses any other.
+pub async fn set_item_tags(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+    id: i64,
+    tags: &[String],
+    allergens_checked: bool,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE menu_items SET diet_tags = $1, allergens_checked = $2 \
+         WHERE id = $3 AND branch_id = $4",
+    )
+    .bind(tags)
+    .bind(allergens_checked)
+    .bind(id)
+    .bind(branch_id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

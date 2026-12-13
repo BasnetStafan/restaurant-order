@@ -144,6 +144,9 @@ pub struct TableListTemplate {
     /// action forms carry it so an action returns staff
     /// to the page the row was on.
     pub current_page: i64,
+    /// The regenerate-all panel (UX-M7); None unless the
+    /// account holds `tables` and `qr_reset` (UQ5-9).
+    pub regen_all: Option<RegenAllView>,
 }
 
 /// One table row (postback conversion): the fragment
@@ -232,4 +235,64 @@ impl TablesBodyTemplate {
             current_page: t.current_page,
         }
     }
+}
+
+/// The regenerate-all panel's data (UX-M7).
+#[derive(Debug, Clone)]
+pub struct RegenAllView {
+    /// The working branch's name: the warning names it and
+    /// the typed confirmation must match it.
+    pub branch_name: String,
+    /// "{n} tables · {m} have guests seated …".
+    pub counts_text: String,
+    /// The warning line, branch name filled in.
+    pub warning_text: String,
+    /// The panel's one-time form ticket (a double submit runs once).
+    pub form_ticket: String,
+}
+
+/// One page of the all-tables sheet (UX-M7).
+#[derive(Debug, Clone)]
+pub struct QrPage {
+    /// The table's label.
+    pub label: String,
+    /// The full ordering URL.
+    pub url: String,
+    /// The QR code for the URL, as an SVG document.
+    pub qr_svg: String,
+}
+
+/// The all-tables QR sheet (UX-M7, S-26): one A4 page per
+/// table; opening it uses up the one-time slot (A2).
+#[derive(Template)]
+#[template(path = "staff/pages/table_qr_all.html")]
+pub struct TableQrAllTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member.
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The working branch (layout switcher).
+    pub branch_id: i64,
+    /// The active branches (layout switcher).
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// The branch name on each page (multi-branch shops only).
+    pub branch_name: String,
+    /// The screen-only header line, count filled in.
+    pub head_text: String,
+    /// One page per table, natural label order.
+    pub pages: Vec<QrPage>,
+    /// The guest scan line in Japanese (PD-23).
+    pub scan_ja: &'static str,
+    /// The guest scan line in English (PD-23).
+    pub scan_en: &'static str,
 }

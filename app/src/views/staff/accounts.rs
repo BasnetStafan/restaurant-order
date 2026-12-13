@@ -149,6 +149,8 @@ pub struct PermissionRow {
     pub label: &'static str,
     /// Whether the account currently holds it.
     pub checked: bool,
+    /// A preset-only key (UQ5-9): shown read-only, never a tick.
+    pub locked: bool,
 }
 
 /// The staff account list (/admin/staff).

@@ -456,6 +456,8 @@ if [ "$S1" = "placed" ] && [ "$(status_of $C_J)" = "cancelled" ]; then
   ok "UW1-33 Reject without a reason changes nothing; with a reason the order is cancelled (S06-A3)"
 else ng "UW1-33 reject reason rule (blank -> $S1, reason -> $(status_of $C_J))"; fi
 
+# UX-G3 (Wave 5): a call's alert id is c{id}-{reason count}, so an
+# appended reason changes it and alerts again (UQ5-5).
 echo "== UW1-25 (markup): the service view carries its own sound toggle and alert ids"
 CALLT=$(create_table $JA "K-UWCall-$RUN")
 curl -s -c /tmp/t1_k_call.txt $BASE/t/$CALLT -o /dev/null
@@ -463,7 +465,7 @@ cpost /tmp/t1_k_call.txt /call-staff /menu >/dev/null
 CALLID=$(db1 "SELECT c.id FROM staff_calls c JOIN table_sessions s ON s.id = c.table_session_id JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'K-UWCall-$RUN' ORDER BY c.id DESC LIMIT 1")
 curl -s -b $JV "$BASE/admin/service" | tr -d '\n' > /tmp/t1_k_uwcs.html
 if grep -q 'data-sound-toggle="service-sound" aria-pressed="false"' /tmp/t1_k_uwcs.html && grep -q 'data-alert-scope="service-sound"' /tmp/t1_k_uwcs.html \
-   && grep -q "<tr data-alert-id=\"o$C_R\">" /tmp/t1_k_uwcs.html && [ -n "$CALLID" ] && grep -q "<li data-alert-id=\"c$CALLID\">" /tmp/t1_k_uwcs.html \
+   && grep -q "<tr data-alert-id=\"o$C_R\">" /tmp/t1_k_uwcs.html && [ -n "$CALLID" ] && grep -q "<li data-alert-id=\"c$CALLID-1\">" /tmp/t1_k_uwcs.html \
    && grep -q 'status-bar status-bar-cooking">  <h2 class="admin-h2">To serve' /tmp/t1_k_uwcs.html; then
   ok "UW1-25 S-07 has a separate service-sound toggle; pickup rows and open calls carry alert ids; To serve has the Cooking bar"
 else ng "UW1-25 service alert markup (call id '$CALLID')"; fi

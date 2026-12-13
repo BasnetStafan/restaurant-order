@@ -7,4 +7,18 @@
 <div id="tables-body">
 {% include "staff/parts/tables_body.html" %}
 </div>
+{% if let Some(regen) = regen_all %}
+<section class="admin-card regen-all-panel" aria-labelledby="regen-all-title">
+  <h2 id="regen-all-title" class="admin-form-section-title">{{ text.qr_all_title }}</h2>
+  <p class="regen-all-warning"><span aria-hidden="true">⚠</span> {{ regen.warning_text }}</p>
+  <p>{{ regen.counts_text }}</p>
+  <form method="post" action="/admin/tables/regenerate-all" class="regen-all-form" data-confirm-form>
+    <input type="hidden" name="form_ticket" value="{{ regen.form_ticket }}">
+    <label>{{ text.qr_all_confirm }}
+      <input type="text" name="confirm_name" autocomplete="off" spellcheck="false" data-confirm-name="{{ regen.branch_name }}">
+    </label>
+    <button type="submit" class="primary-button danger" data-confirm-submit disabled>{{ text.qr_all_button }}</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

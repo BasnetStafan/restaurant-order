@@ -4,6 +4,9 @@
 <h1 class="customer-h1">{{ t.order_placed_title }}</h1>
 <p>{{ t.pickup_number }}</p>
 <p class="pickup-number">{{ pickup_number }}</p>
+{% if let Some(line) = wait_line %}
+<div class="wait-line"><p class="wait-line-main">{{ line }}</p><p class="wait-line-note">{{ t.wait_note }}</p></div>
+{% endif %}
 {% if !lines.is_empty() %}
 <ul class="cart-lines">
 {% for line in lines %}

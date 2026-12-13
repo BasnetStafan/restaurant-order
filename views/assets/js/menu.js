@@ -24,11 +24,17 @@
     });
   });
 
-  // Live search: filter the cards by name, hide sections
-  // with nothing left, show the no-results note when the
-  // whole menu misses.
+  // Live search and the tag chips (UX-G2, UQ5-7): a card shows
+  // when its name matches the search AND it passes every
+  // pressed chip. "Vegetarian" keeps vegetarian items; "No X"
+  // keeps items whose allergens are checked and do not include
+  // X, so an unchecked item never passes an allergen chip.
+  // Sections with nothing left hide; the right empty note shows.
   var search = document.querySelector("[data-menu-search]");
-  if (search) {
+  var chips = Array.prototype.slice.call(
+    document.querySelectorAll("[data-filter-chip]")
+  );
+  if (search || chips.length) {
     var cards = Array.prototype.slice.call(
       document.querySelectorAll("[data-menu-card]")
     );
@@ -36,13 +42,35 @@
       document.querySelectorAll("[data-menu-section]")
     );
     var emptyNote = document.querySelector("[data-search-empty]");
-    search.addEventListener("input", function () {
-      var q = search.value.trim().toLowerCase();
+    var filterEmpty = document.querySelector("[data-filter-empty]");
+    var passesChips = function (card, active) {
+      var tags = (card.getAttribute("data-tags") || "").split(" ");
+      var checked = card.hasAttribute("data-allergens-checked");
+      return active.every(function (key) {
+        if (key === "vegetarian") {
+          return tags.indexOf("vegetarian") !== -1;
+        }
+        if (key.indexOf("no-") === 0) {
+          return checked && tags.indexOf(key.slice(3)) === -1;
+        }
+        return true;
+      });
+    };
+    var apply = function () {
+      var q = search ? search.value.trim().toLowerCase() : "";
+      var active = chips
+        .filter(function (chip) {
+          return chip.getAttribute("aria-pressed") === "true";
+        })
+        .map(function (chip) {
+          return chip.getAttribute("data-filter-chip");
+        });
       var visible = 0;
       cards.forEach(function (card) {
         var hit =
-          !q ||
-          (card.getAttribute("data-name") || "").toLowerCase().indexOf(q) !== -1;
+          (!q ||
+            (card.getAttribute("data-name") || "").toLowerCase().indexOf(q) !== -1) &&
+          passesChips(card, active);
         card.style.display = hit ? "" : "none";
         if (hit) {
           visible += 1;
@@ -58,10 +86,50 @@
         section.style.display = any ? "" : "none";
       });
       if (emptyNote) {
-        emptyNote.hidden = visible !== 0;
+        emptyNote.hidden = visible !== 0 || active.length > 0;
+      }
+      if (filterEmpty) {
+        filterEmpty.hidden = visible !== 0 || active.length === 0;
+      }
+    };
+    if (search) {
+      search.addEventListener("input", apply);
+    }
+    chips.forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        var on = chip.getAttribute("aria-pressed") === "true";
+        chip.setAttribute("aria-pressed", on ? "false" : "true");
+        apply();
+      });
+    });
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      if (!target.closest) {
+        return;
+      }
+      if (target.closest("[data-filter-clear]")) {
+        chips.forEach(function (chip) {
+          chip.setAttribute("aria-pressed", "false");
+        });
+        if (search) {
+          search.value = "";
+        }
+        apply();
       }
     });
   }
+
+  // "+n" on a card opens the allergen guide (UX-G2).
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target.closest || !target.closest("[data-open-legend]")) {
+      return;
+    }
+    var legend = document.querySelector("[data-tag-legend]");
+    if (legend) {
+      legend.open = true;
+    }
+  });
 
   // Sticky offsets: the header's height varies (it wraps
   // on phones), so measure it and pin the tab bar right

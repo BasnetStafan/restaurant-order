@@ -238,10 +238,17 @@ fn edit_template(
         errors,
         permission_rows: crate::models::staff::ALL_PERMISSIONS
             .iter()
-            .map(|(key, _)| PermissionRow {
+            .map(|(key, _)| (*key, false))
+            .chain(
+                crate::models::staff::PRESET_ONLY_PERMISSIONS
+                    .iter()
+                    .map(|key| (*key, true)),
+            )
+            .map(|(key, locked)| PermissionRow {
                 key,
                 label: crate::staff_text::current().permission_label(key),
                 checked: permissions.iter().any(|p| p == key),
+                locked,
             })
             .collect(),
         role_rows: std::iter::once(RoleRow {

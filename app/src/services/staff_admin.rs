@@ -279,11 +279,19 @@ pub fn submitted_extra_branches(extra: &std::collections::HashMap<String, String
 
 /// Keeps only the catalogue's known permission keys:
 /// a crafted form post cannot invent a grant the
-/// account form never offered.
-fn sanitise_permissions(submitted: &[String]) -> Vec<String> {
+/// account form never offered. A preset-only key
+/// (`qr_reset`, UQ5-9) is kept only when the chosen
+/// role's bundle carries it, so neither Custom nor a
+/// crafted tick can hold it.
+fn sanitise_permissions(submitted: &[String], role: Option<&RoleDef>) -> Vec<String> {
+    let preset_only = crate::models::staff::PRESET_ONLY_PERMISSIONS
+        .iter()
+        .copied()
+        .filter(|key| role.is_some_and(|def| def.permissions.contains(key)));
     crate::models::staff::ALL_PERMISSIONS
         .iter()
         .map(|(key, _)| *key)
+        .chain(preset_only)
         .filter(|key| submitted.iter().any(|p| p == key))
         .map(str::to_string)
         .collect()
@@ -401,7 +409,7 @@ pub async fn create_staff(
         &hash,
         &values.display_name,
         Some(acting_staff_id),
-        &sanitise_permissions(&form.permissions()),
+        &sanitise_permissions(&form.permissions(), role),
         home_branch_id,
         role.map(|def| def.key),
     )
@@ -483,7 +491,7 @@ pub async fn update_staff(
     // forms would be wiped by any account edit, so the
     // catalogue, the two forms and this replacement must
     // grow together (see ALL_PERMISSIONS).
-    let permissions = sanitise_permissions(&form.permissions());
+    let permissions = sanitise_permissions(&form.permissions(), role);
     let permissions_changed =
         permissions != staff_repository::find_permissions(pool, target_id).await?;
     outcome.permissions_changed = permissions_changed;

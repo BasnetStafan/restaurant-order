@@ -1,0 +1,27 @@
+{% if filters.show %}
+<div class="menu-filters" data-menu-filters>
+  {% if !filters.chips.is_empty() %}
+  <div class="filter-chips" role="group" aria-label="{{ t.tags_chips_label }}">
+    {% for (key, label) in filters.chips %}
+    <button type="button" class="filter-chip" data-filter-chip="{{ key }}" aria-pressed="false">{% if key == "vegetarian" %}<span class="tag-icon tag-vegetarian" aria-hidden="true"></span>{% endif %}{{ label }}</button>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <details class="call-sheet tag-legend" data-call-sheet data-tag-legend>
+    <summary class="tags-guide-link">{{ t.tags_guide_link }}</summary>
+    <div class="call-sheet-panel" role="group" aria-label="{{ t.tags_guide_title }}">
+      <p class="call-sheet-title">{{ t.tags_guide_title }}</p>
+      <ul class="tag-legend-list">
+        {% for (code, label) in filters.legend %}
+        <li><span class="tag-chip tag-chip-{{ code }}" aria-hidden="true"><span class="tag-icon tag-{{ code }}"></span></span>{{ label }}</li>
+        {% endfor %}
+        <li class="tag-legend-ask"><span class="tag-ask">{{ t.tags_ask_staff }}</span></li>
+      </ul>
+      <p class="tags-note">{{ t.tags_note }}</p>
+      <button type="button" class="call-sheet-cancel" data-call-sheet-close>{{ t.close_label }}</button>
+    </div>
+  </details>
+  <p class="tags-note">{{ t.tags_note }}</p>
+  <p class="menu-search-empty" data-filter-empty hidden>{{ t.tags_no_match }} <button type="button" class="filter-clear" data-filter-clear>{{ t.tags_clear }}</button></p>
+</div>
+{% endif %}

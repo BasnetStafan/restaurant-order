@@ -8,6 +8,78 @@
 //! resolved separately (name_en / description_en where
 //! registered, Japanese otherwise).
 
+impl UiText {
+    /// A tag's label by code (UX-G2); an unknown code reads as
+    /// empty.
+    pub fn tag_label(&self, code: &str) -> &'static str {
+        match code {
+            "egg" => self.tag_egg,
+            "milk" => self.tag_milk,
+            "wheat" => self.tag_wheat,
+            "buckwheat" => self.tag_buckwheat,
+            "peanut" => self.tag_peanut,
+            "shrimp" => self.tag_shrimp,
+            "crab" => self.tag_crab,
+            "walnut" => self.tag_walnut,
+            "vegetarian" => self.tag_vegetarian,
+            "spicy" => self.tag_spicy,
+            _ => "",
+        }
+    }
+
+    /// The "+n" button's accessible name (UX-G2).
+    pub fn tags_more_label(&self, count: &usize) -> String {
+        self.tags_more.replacen("{}", &count.to_string(), 1)
+    }
+
+    /// A call reason's label by code (UX-G3); an unknown code
+    /// reads as "Other".
+    pub fn call_reason_label(&self, code: &str) -> &'static str {
+        match code {
+            "water" => self.call_reason_water,
+            "cutlery" => self.call_reason_cutlery,
+            "question" => self.call_reason_question,
+            _ => self.call_reason_other,
+        }
+    }
+
+    /// The four reasons in sheet order: (code, label).
+    pub fn call_reasons(&self) -> [(&'static str, &'static str); 4] {
+        [
+            ("water", self.call_reason_water),
+            ("cutlery", self.call_reason_cutlery),
+            ("question", self.call_reason_question),
+            ("other", self.call_reason_other),
+        ]
+    }
+
+    /// The sheet's rows: (code, label, already sent on the open call).
+    pub fn call_reason_rows(&self, sent: &[String]) -> Vec<(&'static str, &'static str, bool)> {
+        self.call_reasons()
+            .into_iter()
+            .map(|(code, label)| (code, label, sent.iter().any(|s| s == code)))
+            .collect()
+    }
+
+    /// The waiting line: "Staff has been called (Water · Question)".
+    pub fn call_waiting_line(&self, codes: &[String]) -> String {
+        if codes.is_empty() {
+            return self.call_staff_waiting.to_string();
+        }
+        self.call_staff_waiting_reasons
+            .replacen("{}", &self.call_reasons_line(codes), 1)
+    }
+
+    /// The open call's reasons as one line ("Water · Question").
+    pub fn call_reasons_line(&self, codes: &[String]) -> String {
+        codes
+            .iter()
+            .map(|code| self.call_reason_label(code))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
 /// The resolved strings for one render.
 #[derive(Debug, Clone)]
 pub struct UiText {
@@ -129,10 +201,74 @@ pub struct UiText {
     pub view_cart: &'static str,
     /// Call-staff button.
     pub call_staff: &'static str,
-    /// Call-staff: the call went through.
-    pub call_staff_sent: &'static str,
     /// Call-staff: a call is already open.
     pub call_staff_waiting: &'static str,
+    /// UX-G2 tag: egg.
+    pub tag_egg: &'static str,
+    /// UX-G2 tag: milk.
+    pub tag_milk: &'static str,
+    /// UX-G2 tag: wheat.
+    pub tag_wheat: &'static str,
+    /// UX-G2 tag: buckwheat.
+    pub tag_buckwheat: &'static str,
+    /// UX-G2 tag: peanut.
+    pub tag_peanut: &'static str,
+    /// UX-G2 tag: shrimp.
+    pub tag_shrimp: &'static str,
+    /// UX-G2 tag: crab.
+    pub tag_crab: &'static str,
+    /// UX-G2 tag: walnut.
+    pub tag_walnut: &'static str,
+    /// UX-G2 tag: vegetarian.
+    pub tag_vegetarian: &'static str,
+    /// UX-G2 tag: spicy.
+    pub tag_spicy: &'static str,
+    /// UX-G2: the note, always shown with tags.
+    pub tags_note: &'static str,
+    /// UX-G2 / UQ5-6: an item whose allergens are not checked.
+    pub tags_ask_staff: &'static str,
+    /// UX-G2: the link that opens the legend.
+    pub tags_guide_link: &'static str,
+    /// UX-G2: the legend's title.
+    pub tags_guide_title: &'static str,
+    /// UX-G2: the chip row's accessible name.
+    pub tags_chips_label: &'static str,
+    /// UX-G2 / UQ5-7: an allergen chip; {} the allergen.
+    pub tags_chip_no: &'static str,
+    /// UX-G2: no card matches the chips and search.
+    pub tags_no_match: &'static str,
+    /// UX-G2: clears the chips and the search.
+    pub tags_clear: &'static str,
+    /// UX-G2: the "+n" button's accessible name; {} the count.
+    pub tags_more: &'static str,
+    /// UX-G2 / C06-A6: the item page's tag list heading.
+    pub tags_heading: &'static str,
+    /// UX-G2: a checked item with no allergens, on the item page.
+    pub tags_none_listed: &'static str,
+    /// UX-G9: the typical takeout wait; {} the minutes.
+    pub wait_line: &'static str,
+    /// UX-G9: the small print under the wait line.
+    pub wait_note: &'static str,
+    /// UX-G3: the reason sheet's title.
+    pub call_sheet_title: &'static str,
+    /// UX-G3: reopens the sheet while a call is open.
+    pub call_sheet_more: &'static str,
+    /// UX-G3: closes the reason sheet.
+    pub call_sheet_cancel: &'static str,
+    /// UX-G3 reason: water.
+    pub call_reason_water: &'static str,
+    /// UX-G3 reason: cutlery.
+    pub call_reason_cutlery: &'static str,
+    /// UX-G3 reason: a question.
+    pub call_reason_question: &'static str,
+    /// UX-G3 reason: anything else.
+    pub call_reason_other: &'static str,
+    /// UX-G3: marks a reason already sent on the open call.
+    pub call_reason_sent: &'static str,
+    /// UX-G3: the waiting line and toast; {} the reason(s).
+    pub call_staff_waiting_reasons: &'static str,
+    /// UX-G3: a crafted reason outside the four.
+    pub call_reason_invalid: &'static str,
     /// Takeout front title (header / page titles).
     pub takeout_title: &'static str,
     /// Takeout menu: the line naming the branch a takeout
@@ -170,12 +306,8 @@ pub struct UiText {
     pub last_order_title: &'static str,
     /// Empty-cart link back to the menu.
     pub view_menu: &'static str,
-    /// Item page 404 body.
-    pub item_not_found: &'static str,
     /// Item page sold-out notice.
     pub sold_out_note: &'static str,
-    /// Generic 500 body on the customer surface.
-    pub server_error_text: &'static str,
     /// Cart line note prefix.
     pub note_prefix: &'static str,
     /// Status result: status row label.
@@ -293,8 +425,40 @@ pub fn texts(en: bool) -> UiText {
             recommended: "Recommended",
             view_cart: "View cart",
             call_staff: "Call staff",
-            call_staff_sent: "Staff called - please wait a moment.",
             call_staff_waiting: "Staff has been called",
+            tag_egg: "Egg",
+            tag_milk: "Milk",
+            tag_wheat: "Wheat",
+            tag_buckwheat: "Buckwheat",
+            tag_peanut: "Peanut",
+            tag_shrimp: "Shrimp",
+            tag_crab: "Crab",
+            tag_walnut: "Walnut",
+            tag_vegetarian: "Vegetarian",
+            tag_spicy: "Spicy",
+            tags_note: "Allergen information is a guide. Please confirm with staff.",
+            tags_ask_staff: "Allergens: ask staff",
+            tags_guide_link: "Allergen guide",
+            tags_guide_title: "Allergen and dietary icons",
+            tags_chips_label: "Filter the menu",
+            tags_chip_no: "No {}",
+            tags_no_match: "No items match these filters.",
+            tags_clear: "Clear filters",
+            tags_more: "{} more: open the allergen guide",
+            tags_heading: "Allergens and dietary",
+            tags_none_listed: "None of the 8 listed allergens",
+            wait_line: "Usually ready in about {} min",
+            wait_note: "This is a guide based on recent orders.",
+            call_sheet_title: "What do you need?",
+            call_sheet_more: "Need something else?",
+            call_sheet_cancel: "Cancel",
+            call_reason_water: "Water",
+            call_reason_cutlery: "Cutlery",
+            call_reason_question: "Question",
+            call_reason_other: "Other",
+            call_reason_sent: "Sent",
+            call_staff_waiting_reasons: "Staff has been called ({})",
+            call_reason_invalid: "Please choose one of the listed requests.",
             takeout_title: "Takeout",
             takeout_branch_prefix: "Ordering from:",
             status_title: "Order status",
@@ -313,9 +477,7 @@ pub fn texts(en: bool) -> UiText {
             todays_orders: "Today's orders (same phone number)",
             last_order_title: "Your last order",
             view_menu: "View the menu",
-            item_not_found: "The item could not be found.",
             sold_out_note: "Sold out - this item can't be ordered right now.",
-            server_error_text: "Something went wrong. Please try again in a moment.",
             note_prefix: "Note: ",
             status_row_label: "Status",
             pay_at_register: "Pay at the register",
@@ -403,8 +565,40 @@ pub fn texts(en: bool) -> UiText {
             recommended: "おすすめ",
             view_cart: "カートを見る",
             call_staff: "店員を呼ぶ",
-            call_staff_sent: "スタッフを呼び出しました。少々お待ちください。",
             call_staff_waiting: "呼び出し中",
+            tag_egg: "卵",
+            tag_milk: "乳",
+            tag_wheat: "小麦",
+            tag_buckwheat: "そば",
+            tag_peanut: "落花生",
+            tag_shrimp: "えび",
+            tag_crab: "かに",
+            tag_walnut: "くるみ",
+            tag_vegetarian: "ベジタリアン",
+            tag_spicy: "辛い",
+            tags_note: "アレルギー情報は目安です。必ずスタッフにご確認ください。",
+            tags_ask_staff: "アレルギー：スタッフにお尋ねください",
+            tags_guide_link: "アレルギー表示について",
+            tags_guide_title: "アレルギー・食事の配慮の表示",
+            tags_chips_label: "メニューの絞り込み",
+            tags_chip_no: "{}なし",
+            tags_no_match: "条件に合う商品はありません。",
+            tags_clear: "条件をクリア",
+            tags_more: "ほか{}件：アレルギー表示を開く",
+            tags_heading: "アレルギー・食事の配慮",
+            tags_none_listed: "特定原材料8品目は含まれていません",
+            wait_line: "通常 約{}分でご用意できます",
+            wait_note: "最近のご注文からの目安です。",
+            call_sheet_title: "ご用件をお選びください",
+            call_sheet_more: "ほかのご用件",
+            call_sheet_cancel: "キャンセル",
+            call_reason_water: "お水",
+            call_reason_cutlery: "カトラリー",
+            call_reason_question: "質問",
+            call_reason_other: "その他",
+            call_reason_sent: "送信済み",
+            call_staff_waiting_reasons: "スタッフを呼び出しました（{}）",
+            call_reason_invalid: "表示されている項目からお選びください。",
             takeout_title: "テイクアウト",
             takeout_branch_prefix: "ご注文の店舗：",
             status_title: "注文状況",
@@ -423,9 +617,7 @@ pub fn texts(en: bool) -> UiText {
             todays_orders: "本日のご注文（同じ電話番号）",
             last_order_title: "前回の注文",
             view_menu: "メニューを見る",
-            item_not_found: "商品が見つかりません。",
             sold_out_note: "売り切れのため、現在ご注文いただけません。",
-            server_error_text: "エラーが発生しました。しばらくしてからお試しください。",
             note_prefix: "備考: ",
             status_row_label: "状況",
             pay_at_register: "レジで支払う",

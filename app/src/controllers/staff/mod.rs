@@ -32,6 +32,9 @@ use crate::repositories::audit_repository;
 /// Session key for the one-time table ordering URL shown after
 /// a table creation or token regeneration.
 const FLASH_TABLE_URL: &str = "flash_table_url";
+/// Session key: every table's one-time URL after a
+/// regenerate-all run (UX-M7).
+const FLASH_TABLE_URLS: &str = "flash_table_urls";
 
 /// Deserialises an optional numeric query field: the list
 /// forms' "All" options submit an empty value, which must
@@ -119,6 +122,46 @@ pub struct TableUrlFlash {
 /// render.
 pub async fn set_flash_table_url(session: &Session, flash: TableUrlFlash) {
     let _ = session.insert(FLASH_TABLE_URL, flash).await;
+}
+
+/// Stores every table's one-time ordering URL after a
+/// regenerate-all run (UX-M7), for the all-tables sheet. The
+/// single-table slot is cleared: its URL no longer works.
+pub async fn set_flash_table_urls(session: &Session, flashes: Vec<TableUrlFlash>) {
+    let _ = session.remove::<TableUrlFlash>(FLASH_TABLE_URL).await;
+    let slot = TableUrlsSlot {
+        stored_at: chrono::Utc::now().timestamp(),
+        flashes,
+    };
+    let _ = session.insert(FLASH_TABLE_URLS, slot).await;
+}
+
+/// How long the all-tables slot waits to be opened (F8): after
+/// this the readable links are dropped unseen, and the tables
+/// can be regenerated again to print.
+const TABLE_URLS_TTL_SECS: i64 = 30 * 60;
+
+/// The all-tables slot: the readable links and when they were
+/// stored.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TableUrlsSlot {
+    stored_at: i64,
+    flashes: Vec<TableUrlFlash>,
+}
+
+/// Takes the all-tables slot, clearing it (A2: the sheet
+/// shows the readable links once). A slot older than
+/// 30 minutes is cleared and reads as empty.
+pub async fn take_flash_table_urls(session: &Session) -> Option<Vec<TableUrlFlash>> {
+    let slot = session
+        .remove::<TableUrlsSlot>(FLASH_TABLE_URLS)
+        .await
+        .ok()
+        .flatten()?;
+    let age = chrono::Utc::now().timestamp() - slot.stored_at;
+    (0..=TABLE_URLS_TTL_SECS)
+        .contains(&age)
+        .then_some(slot.flashes)
 }
 
 /// Peeks at the one-time table ordering URL WITHOUT

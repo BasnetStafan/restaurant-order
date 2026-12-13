@@ -21,7 +21,10 @@ use crate::services::tables_admin::{self, LabelForm, TableForm};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::jst_text;
-use crate::views::staff::tables::{TableFlashView, TableListTemplate, TableQrTemplate, TableRow};
+use crate::views::staff::tables::{
+    QrPage, RegenAllView, TableFlashView, TableListTemplate, TableQrAllTemplate, TableQrTemplate,
+    TableRow,
+};
 
 /// Query of the list page: the pager position.
 #[derive(Deserialize)]
@@ -150,7 +153,29 @@ async fn build_list_template(
             save_label: text.table_save,
         });
     }
+    // UX-M7: the regenerate-all panel, only for an account
+    // holding `qr_reset` as well (this page is `tables`-gated).
+    let regen_all = if staff.has_permission(crate::models::staff::PERMISSION_QR_RESET) {
+        let branch_name = crate::repositories::branch_repository::find_branch(pool, branch_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|branch| branch.name)
+            .unwrap_or_default();
+        let open = table_repository::count_tables_with_open_session(pool, branch_id)
+            .await
+            .unwrap_or(0);
+        Some(RegenAllView {
+            warning_text: text.qr_all_warning.replacen("{}", &branch_name, 1),
+            counts_text: text.fill2(text.qr_all_counts, total, open),
+            form_ticket: form_ticket_service::issue(session, &regen_all_scope(branch_id), 0).await,
+            branch_name,
+        })
+    } else {
+        None
+    };
     Ok(TableListTemplate {
+        regen_all,
         asset_version: crate::asset_fingerprint().to_string(),
         text,
         staff_name: staff.display_name.clone(),
@@ -708,6 +733,125 @@ pub async fn set_active(
     Redirect::to(&list_href(form.page)).into_response()
 }
 
+/// The regenerate-all form ticket's scope (UX-M7).
+fn regen_all_scope(branch_id: i64) -> String {
+    format!("tables-regenerate-all:{branch_id}")
+}
+
+/// The regenerate-all form (UX-M7).
+#[derive(Deserialize)]
+pub struct RegenAllForm {
+    /// The one-time form ticket.
+    #[serde(default)]
+    pub form_ticket: String,
+    /// The branch name as typed.
+    #[serde(default)]
+    pub confirm_name: String,
+}
+
+/// POST /admin/tables/regenerate-all (UX-M7): regenerates
+/// every table of the working branch in one transaction and
+/// opens the all-tables sheet. Needs `tables` and `qr_reset`
+/// (UQ5-9), read fresh from the account row; a non-holder
+/// gets 403 and the refusal is audited. The typed branch name
+/// must match (trimmed); a double submit runs once.
+pub async fn regenerate_all(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    Form(form): Form<RegenAllForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    let text = crate::session::staff_text(&session).await;
+    match crate::services::staff_auth::has_permission(
+        &pool,
+        staff.id,
+        crate::models::staff::PERMISSION_QR_RESET,
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "tables.regenerate_all_refused",
+                Some("branch"),
+                Some(branch_id),
+                None,
+            )
+            .await;
+            return super::forbidden(
+                text.qr_all_not_permitted,
+                &text.no_permission(crate::models::staff::PERMISSION_QR_RESET),
+            );
+        }
+        Err(e) => return super::server_error("permission check failed", &e),
+    }
+    if form_ticket_service::consume(&session, &regen_all_scope(branch_id), &form.form_ticket)
+        .await
+        .is_none()
+    {
+        return render_list(
+            &pool,
+            &staff,
+            &session,
+            None,
+            Some(text.qr_all_stale.to_string()),
+            String::new(),
+            Vec::new(),
+            None,
+            1,
+        )
+        .await;
+    }
+    let branch_name =
+        match crate::repositories::branch_repository::find_branch(&pool, branch_id).await {
+            Ok(Some(branch)) => branch.name,
+            Ok(None) => return super::not_found(),
+            Err(e) => return super::server_error("branch load failed", &e),
+        };
+    if form.confirm_name.trim() != branch_name.trim() || branch_name.trim().is_empty() {
+        return render_list(
+            &pool,
+            &staff,
+            &session,
+            None,
+            Some(text.qr_all_mismatch.to_string()),
+            String::new(),
+            Vec::new(),
+            None,
+            1,
+        )
+        .await;
+    }
+    let urls = match tables_admin::regenerate_all(&pool, branch_id, staff.id).await {
+        Ok(urls) => urls,
+        Err(e) => return super::server_error("regenerate all failed", &e),
+    };
+    // A2: the audit row carries the count only, never a link.
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "tables.regenerate_all",
+        Some("branch"),
+        Some(branch_id),
+        Some(&urls.len().to_string()),
+    )
+    .await;
+    super::set_flash_table_urls(
+        &session,
+        urls.into_iter()
+            .map(|(label, url)| super::TableUrlFlash { url, label })
+            .collect(),
+    )
+    .await;
+    Redirect::to("/admin/tables/qr").into_response()
+}
+
 /// GET /admin/tables/qr — the printable QR sheet for the
 /// one-time table URL (F-7). Opening the sheet CONSUMES
 /// the flash: the URL's one-time display ends here. With
@@ -720,6 +864,46 @@ pub async fn qr_sheet(
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
+    }
+    // UX-M7: the all-tables slot, when a regenerate-all run
+    // filled it, is taken first; opening it uses it up.
+    if let Some(flashes) = super::take_flash_table_urls(&session).await {
+        let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+        let branch_name = if branches.len() > 1 {
+            branches
+                .iter()
+                .find(|branch| branch.id == branch_id)
+                .map(|branch| branch.name.clone())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let text = crate::session::staff_text(&session).await;
+        return render(TableQrAllTemplate {
+            asset_version: crate::asset_fingerprint().to_string(),
+            head_text: text
+                .qr_all_sheet_head
+                .replacen("{}", &flashes.len().to_string(), 1),
+            text,
+            staff_name: staff.display_name.clone(),
+            can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+            can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+            nav_access: crate::views::staff::NavAccess::from_identity(&staff),
+            nav: "tables",
+            branch_id,
+            branches,
+            branch_name,
+            pages: flashes
+                .into_iter()
+                .map(|flash| QrPage {
+                    qr_svg: qr_svg(&flash.url),
+                    url: flash.url,
+                    label: flash.label,
+                })
+                .collect(),
+            scan_ja: crate::staff_text::QR_SCAN_LINE_JA,
+            scan_en: crate::staff_text::QR_SCAN_LINE_EN,
+        });
     }
     let Some(flash) = super::take_flash_table_url(&session).await else {
         return Redirect::to("/admin/tables").into_response();

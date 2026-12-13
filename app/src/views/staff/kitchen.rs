@@ -17,6 +17,9 @@ pub struct KdsLine {
     pub options: Vec<String>,
     /// The line's free-text note, when given.
     pub note: Option<String>,
+    /// The allergens at placement (UX-G2, UQ5-2), as
+    /// "Allergens: Egg, Wheat"; None when the line has none.
+    pub allergens: Option<String>,
 }
 
 /// The card's one advance action, when the kitchen owns

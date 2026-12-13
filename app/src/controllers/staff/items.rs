@@ -140,7 +140,23 @@ fn form_template(
 ) -> ItemEditTemplate {
     let window = crate::views::staff::WindowFormView::new(&form_values.window, &text);
     let (standard_label, reduced_label) = (text.tax_class_standard, text.tax_class_reduced);
+    let tick = |code: &&str| {
+        (
+            code.to_string(),
+            text.tag_label(code).to_string(),
+            form_values.tags.iter().any(|tag| tag == code),
+        )
+    };
+    let allergen_ticks = crate::models::menu::ALLERGEN_TAGS
+        .iter()
+        .map(tick)
+        .collect();
+    let diet_ticks = crate::models::menu::DIETARY_TAGS.iter().map(tick).collect();
+    let allergens_checked = form_values.allergens_checked;
     ItemEditTemplate {
+        allergen_ticks,
+        diet_ticks,
+        allergens_checked,
         asset_version: crate::asset_fingerprint().to_string(),
         text,
         staff_name: staff.display_name.clone(),
@@ -226,6 +242,57 @@ fn form_template(
     }
 }
 
+/// Audits a change to an item's tags (UX-G2): `menu_item.tags`
+/// with the codes added and removed and the checked state.
+/// Nothing is written when nothing changed.
+async fn audit_tags(
+    pool: &PgPool,
+    staff_id: i64,
+    id: i64,
+    before: &[String],
+    checked_before: bool,
+    form: &ItemForm,
+) {
+    let after = form.tags();
+    let checked = form.allergens_checked();
+    let added: Vec<&str> = after
+        .iter()
+        .filter(|tag| !before.contains(tag))
+        .map(String::as_str)
+        .collect();
+    let removed: Vec<&str> = before
+        .iter()
+        .filter(|tag| !after.contains(tag))
+        .map(String::as_str)
+        .collect();
+    if added.is_empty() && removed.is_empty() && checked == checked_before {
+        return;
+    }
+    let detail = format!(
+        "added {} removed {} checked {}",
+        if added.is_empty() {
+            "-".to_string()
+        } else {
+            added.join(",")
+        },
+        if removed.is_empty() {
+            "-".to_string()
+        } else {
+            removed.join(",")
+        },
+        if checked { "yes" } else { "no" }
+    );
+    super::audit(
+        pool,
+        Some(staff_id),
+        "menu_item.tags",
+        Some("menu_item"),
+        Some(id),
+        Some(&detail),
+    )
+    .await;
+}
+
 /// The edit form's field values, from a record, a rejected
 /// submission, or defaults.
 struct FormValues {
@@ -274,6 +341,10 @@ struct FormValues {
     stock_current_text: Option<String>,
     /// A stock-adjustment refusal (W6, edit page).
     stock_error: Option<String>,
+    /// Ticked allergen and dietary tags (UX-G2).
+    tags: Vec<String>,
+    /// The "allergens checked" box (UQ5-6).
+    allergens_checked: bool,
 }
 
 impl From<&ItemForm> for FormValues {
@@ -300,6 +371,8 @@ impl From<&ItemForm> for FormValues {
             initial_stock_value: form.initial_stock.clone(),
             stock_current_text: None,
             stock_error: None,
+            tags: form.tags(),
+            allergens_checked: form.allergens_checked(),
             window: crate::views::staff::WindowData {
                 from: form.available_from.clone(),
                 to: form.available_to.clone(),
@@ -732,6 +805,8 @@ pub async fn new_page(
         initial_stock_value: String::new(),
         stock_current_text: None,
         stock_error: None,
+        tags: Vec::new(),
+        allergens_checked: false,
     };
     render(form_template(
         &staff,
@@ -763,6 +838,7 @@ pub async fn create(
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     match catalog_admin::create_item(&pool, branch_id, &form, staff.id).await {
         Ok(id) => {
+            audit_tags(&pool, staff.id, id, &[], false, &form).await;
             super::audit(
                 &pool,
                 Some(staff.id),
@@ -892,6 +968,8 @@ async fn build_edit(
             None => crate::staff_text::current().msg_not_tracked.to_string(),
         }),
         stock_error,
+        tags: item.diet_tags.clone(),
+        allergens_checked: item.allergens_checked,
     };
     Ok(form_template(
         staff,
@@ -1249,8 +1327,16 @@ pub async fn update(
         return stale_redirect(id);
     };
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let before = menu_repository::find_item_in_branch(&pool, branch_id, id)
+        .await
+        .ok()
+        .flatten()
+        .map(|item| (item.diet_tags, item.allergens_checked));
     match catalog_admin::update_item(&pool, branch_id, id, &form, staff.id, Some(expected)).await {
         Ok(()) => {
+            if let Some((tags, checked)) = before {
+                audit_tags(&pool, staff.id, id, &tags, checked, &form).await;
+            }
             super::audit(
                 &pool,
                 Some(staff.id),

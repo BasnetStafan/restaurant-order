@@ -116,8 +116,6 @@ pub struct StaffText {
     pub error_unreadable_heading: &'static str,
     /// Error backstop explanation line.
     pub error_unreadable_message: &'static str,
-    /// Sidebar heading: Operations.
-    pub nav_heading_operations: &'static str,
     /// Sidebar: Orders link.
     pub nav_orders: &'static str,
     /// Sidebar: Billing link.
@@ -132,30 +130,22 @@ pub struct StaffText {
     pub nav_day_closing: &'static str,
     /// Sidebar: Sales Reports link.
     pub nav_reports: &'static str,
-    /// Sidebar heading: Menu.
-    pub nav_heading_menu: &'static str,
     /// Sidebar: Categories link.
     pub nav_categories: &'static str,
     /// Sidebar: Items link.
     pub nav_items: &'static str,
     /// Sidebar: Options link.
     pub nav_options: &'static str,
-    /// Sidebar heading: Content.
-    pub nav_heading_content: &'static str,
     /// Sidebar: Shop Profile link.
     pub nav_shop_profile: &'static str,
     /// Sidebar: Notices link.
     pub nav_notices: &'static str,
     /// Sidebar: Pages link.
     pub nav_pages: &'static str,
-    /// Sidebar heading: Staff.
-    pub nav_heading_staff: &'static str,
     /// Sidebar: Staff Accounts link.
     pub nav_staff_accounts: &'static str,
     /// Sidebar: Active Sessions link.
     pub nav_active_sessions: &'static str,
-    /// Sidebar heading: System.
-    pub nav_heading_system: &'static str,
     /// Sidebar: Printers link.
     pub nav_printers: &'static str,
     /// Sidebar heading: Register (reskin build).
@@ -172,24 +162,8 @@ pub struct StaffText {
     pub nav_held: &'static str,
     /// Sidebar: Branches link (reskin build).
     pub nav_branches: &'static str,
-    /// Home menu: search box placeholder (reskin build).
-    pub home_search_placeholder: &'static str,
-    /// Home menu: Add item button (reskin build).
-    pub home_add_item: &'static str,
-    /// Home menu: Add category button (reskin build).
-    pub home_add_category: &'static str,
-    /// Home menu: per-row Edit link (reskin build).
-    pub home_edit: &'static str,
-    /// Home menu: search matched nothing (reskin build).
-    pub home_no_results: &'static str,
-    /// Home menu: stock label (reskin build).
-    pub home_stock_label: &'static str,
     /// Home menu: sold-out badge (reskin build).
     pub home_sold_out: &'static str,
-    /// Home menu: inactive badge (reskin build).
-    pub home_inactive: &'static str,
-    /// Home menu: out-of-window badge (reskin build).
-    pub home_unavailable: &'static str,
     /// Category screen: colour column (reskin build).
     pub cat_colour: &'static str,
     /// Category screen: short-name column (reskin build).
@@ -656,8 +630,6 @@ pub struct StaffText {
     pub svc_tendered: &'static str,
     /// Service view: prep-time label (W7).
     pub svc_prep: &'static str,
-    /// Service view: minutes suffix (W7).
-    pub svc_min: &'static str,
     /// Billing list: open-balance card label.
     pub bill_open_balance: &'static str,
     /// Billing list: open-balance card sub-line, {} = open session count.
@@ -1094,6 +1066,108 @@ pub struct StaffText {
     pub msg_counter_printer_not_set_up: &'static str,
     /// Print cluster D: a reprint for a station with no printer set up.
     pub msg_station_printer_not_set_up: &'static str,
+    /// UX-M7 audit: {1} who, {3} the table count.
+    pub audit_s_regen_all: &'static str,
+    /// UX-M7 audit: a refused regenerate-all post; {1} who.
+    pub audit_s_regen_all_refused: &'static str,
+    /// UX-M7: the panel's title.
+    pub qr_all_title: &'static str,
+    /// UX-M7: the warning; {} the branch name.
+    pub qr_all_warning: &'static str,
+    /// UX-M7 / UQ5-10: {1} tables, {2} with guests seated.
+    pub qr_all_counts: &'static str,
+    /// UX-M7: the typed confirmation's label.
+    pub qr_all_confirm: &'static str,
+    /// UX-M7: the run button.
+    pub qr_all_button: &'static str,
+    /// UX-M7: a typed name that does not match.
+    pub qr_all_mismatch: &'static str,
+    /// UX-M7 / UQ5-9: the 403 heading for a non-holder.
+    pub qr_all_not_permitted: &'static str,
+    /// UX-M7: the screen-only line on the all-tables sheet; {} the count.
+    pub qr_all_sheet_head: &'static str,
+    /// UX-M7: a double or stale submit.
+    pub qr_all_stale: &'static str,
+    /// UX-M7 / UQ5-9: the qr_reset permission's label.
+    pub perm_qr_reset: &'static str,
+    /// UX-M7 / UQ5-9: why the qr_reset row cannot be ticked.
+    pub perm_qr_reset_help: &'static str,
+    /// UX-G2 audit: {1} who, {2} the item, {3} the change.
+    pub audit_s_item_tags: &'static str,
+    /// UX-G2 audit: tags added; {} the labels.
+    pub audit_tags_added: &'static str,
+    /// UX-G2 audit: tags removed; {} the labels.
+    pub audit_tags_removed: &'static str,
+    /// UX-G2 audit: allergens checked.
+    pub audit_tags_checked: &'static str,
+    /// UX-G2 audit: allergens not checked.
+    pub audit_tags_unchecked: &'static str,
+    /// UX-G2 / UQ5-8: an unknown tag code in the items CSV; {} the code.
+    pub csv_tags_unknown: &'static str,
+    /// UX-G2 / UQ5-6: allergen tags without allergens_checked in the CSV.
+    pub csv_tags_need_check: &'static str,
+    /// UX-G2 tag: egg.
+    pub tag_egg: &'static str,
+    /// UX-G2 tag: milk.
+    pub tag_milk: &'static str,
+    /// UX-G2 tag: wheat.
+    pub tag_wheat: &'static str,
+    /// UX-G2 tag: buckwheat.
+    pub tag_buckwheat: &'static str,
+    /// UX-G2 tag: peanut.
+    pub tag_peanut: &'static str,
+    /// UX-G2 tag: shrimp.
+    pub tag_shrimp: &'static str,
+    /// UX-G2 tag: crab.
+    pub tag_crab: &'static str,
+    /// UX-G2 tag: walnut.
+    pub tag_walnut: &'static str,
+    /// UX-G2 tag: vegetarian.
+    pub tag_vegetarian: &'static str,
+    /// UX-G2 tag: spicy.
+    pub tag_spicy: &'static str,
+    /// UX-G2: the item form's tags section.
+    pub item_tags_heading: &'static str,
+    /// UX-G2: the allergen group legend.
+    pub item_tags_allergens: &'static str,
+    /// UX-G2: the dietary group legend.
+    pub item_tags_dietary: &'static str,
+    /// UX-G2 / UQ5-6: the checked tick.
+    pub item_tags_checked: &'static str,
+    /// UX-G2: help under the tags section.
+    pub item_tags_help: &'static str,
+    /// UX-G2 / UQ5-6: allergens ticked without the checked tick.
+    pub item_tags_need_check: &'static str,
+    /// UX-G2 / UQ5-2: the boxed row on the kitchen display; {} the allergens.
+    pub kds_allergens: &'static str,
+    /// UX-G3 call reason on the floor screens: water.
+    pub call_reason_water: &'static str,
+    /// UX-G3 call reason: cutlery.
+    pub call_reason_cutlery: &'static str,
+    /// UX-G3 call reason: a question.
+    pub call_reason_question: &'static str,
+    /// UX-G3 call reason: anything else.
+    pub call_reason_other: &'static str,
+    /// UX-G3: a call made before reasons existed.
+    pub call_reason_none: &'static str,
+    /// UX-G3: the reason column and label.
+    pub ui_call_reason: &'static str,
+    /// UX-C4: the split-evenly entry on the bill's payment panel.
+    pub split_evenly: &'static str,
+    /// UX-C4: the split count label.
+    pub split_people: &'static str,
+    /// UX-C4: the split stepper's minus button.
+    pub split_fewer: &'static str,
+    /// UX-C4: the split stepper's plus button.
+    pub split_more: &'static str,
+    /// UX-C4: one part button; {n} the part number, {amount} its yen.
+    pub split_part: &'static str,
+    /// UX-C4: a part already paid; {n} the part number, {amount} the yen paid.
+    pub split_part_paid: &'static str,
+    /// UX-C4: leaves the split helper.
+    pub split_cancel: &'static str,
+    /// UX-C4: under the parts.
+    pub split_hint: &'static str,
     /// Print station name: kitchen.
     pub print_target_kitchen: &'static str,
     /// Print station name: counter.
@@ -1656,8 +1730,6 @@ pub struct StaffText {
     pub msg_adjust_prices_by: &'static str,
     /// UX-X1 message: Adjust prices by {} yen
     pub msg_adjust_prices_by_yen: &'static str,
-    /// UX-X1 message: Applied: {} item(s) changed.
-    pub msg_applied_item_s_changed_2: &'static str,
     /// UX-X1 message: Choose a CSV file.
     pub msg_choose_a_csv_file: &'static str,
     /// UX-X1 message: The file is too large (2 MB maximum).
@@ -1684,8 +1756,6 @@ pub struct StaffText {
     pub msg_the_orders_board_is_not: &'static str,
     /// UX-X1 message: All tables
     pub msg_all_tables: &'static str,
-    /// UX-X1 message: Table {}
-    pub msg_table_2: &'static str,
     /// UX-X1 message: Order #{1} cannot move from {2} to {3}.
     pub msg_order_cannot_move_from_to: &'static str,
     /// UX-X1 message: Choose how the customer paid (cash or card) before marking the order picked up.
@@ -2010,8 +2080,6 @@ pub struct StaffText {
     pub msg_only_the_current_business_day: &'static str,
     /// UX-X1 message: Business day {} is already closed — a day can be closed only once.
     pub msg_business_day_is_already_closed: &'static str,
-    /// UX-X1 message: Carried forward from the {} closing
-    pub msg_carried_forward_from_the_closing: &'static str,
     /// UX-X1 message: Choose a valid role.
     pub msg_choose_a_valid_role: &'static str,
     /// UX-X1 message: Display name is required.
@@ -2434,10 +2502,6 @@ pub struct StaffText {
     pub ui_staff: &'static str,
     /// UX-X1: Action
     pub ui_action: &'static str,
-    /// UX-X1: Target
-    pub ui_target: &'static str,
-    /// UX-X1: Detail
-    pub ui_detail: &'static str,
     /// UX-X1: ← Previous
     pub ui_previous: &'static str,
     /// UX-X1: Next →
@@ -3425,7 +3489,6 @@ pub fn texts(locale: Locale) -> StaffText {
             "A field was left empty, or a value arrived in a format this page cannot use. Nothing was saved \u{2014} go back, check the entries, and try again.",
             "\u{5165}\u{529b}\u{6b04}\u{304c}\u{7a7a}\u{3001}\u{307e}\u{305f}\u{306f}\u{5f62}\u{5f0f}\u{304c}\u{6b63}\u{3057}\u{304f}\u{3042}\u{308a}\u{307e}\u{305b}\u{3093}\u{3002}\u{4fdd}\u{5b58}\u{306f}\u{3055}\u{308c}\u{3066}\u{3044}\u{307e}\u{305b}\u{3093}\u{3002}\u{623b}\u{3063}\u{3066}\u{5165}\u{529b}\u{3092}\u{78ba}\u{8a8d}\u{3057}\u{3001}\u{3082}\u{3046}\u{4e00}\u{5ea6}\u{304a}\u{8a66}\u{3057}\u{304f}\u{3060}\u{3055}\u{3044}\u{3002}",
         ),
-        nav_heading_operations: p("Operations", "業務"),
         nav_orders: p("Orders", "注文ボード"),
         nav_billing: p("Billing", "会計"),
         nav_counter_entry: p("Counter Entry", "注文入力"),
@@ -3433,18 +3496,14 @@ pub fn texts(locale: Locale) -> StaffText {
         nav_register_cash: p("Register Cash", "レジ現金"),
         nav_day_closing: p("Day Closing", "点検・精算"),
         nav_reports: p("Sales Reports", "売上レポート"),
-        nav_heading_menu: p("Menu", "メニュー"),
         nav_categories: p("Categories", "カテゴリー"),
         nav_items: p("Items", "商品"),
         nav_options: p("Options", "オプション"),
-        nav_heading_content: p("Content", "コンテンツ"),
         nav_shop_profile: p("Shop Profile", "店舗情報"),
         nav_notices: p("Notices", "お知らせ"),
         nav_pages: p("Pages", "ページ"),
-        nav_heading_staff: p("Staff", "スタッフ"),
         nav_staff_accounts: p("Staff Accounts", "スタッフアカウント"),
         nav_active_sessions: p("Active Sessions", "ログインセッション"),
-        nav_heading_system: p("System", "システム"),
         nav_printers: p("Printers", "プリンター"),
         nav_heading_register: p("Register", "レジ"),
         nav_heading_sales: p("Sales", "売上"),
@@ -3453,18 +3512,7 @@ pub fn texts(locale: Locale) -> StaffText {
         nav_menu_home: p("Menu", "メニュー"),
         nav_held: p("Held Receipts", "一時保存伝票"),
         nav_branches: p("Branches", "店舗"),
-        home_search_placeholder: p(
-            "Search by name, code or barcode",
-            "商品名・コード・バーコードで検索",
-        ),
-        home_add_item: p("Add item", "商品を追加"),
-        home_add_category: p("Categories", "カテゴリー設定"),
-        home_edit: p("Edit", "編集"),
-        home_no_results: p("No items match your search.", "該当する商品がありません。"),
-        home_stock_label: p("Stock", "在庫"),
         home_sold_out: p("Sold out", "売り切れ"),
-        home_inactive: p("Inactive", "非表示"),
-        home_unavailable: p("Not available now", "時間外"),
         cat_colour: p("Colour", "カラー"),
         cat_short_name: p("Short name", "略称"),
         cat_code: p("Code", "コード"),
@@ -3800,7 +3848,6 @@ pub fn texts(locale: Locale) -> StaffText {
         svc_method_card: p("Card", "カード"),
         svc_tendered: p("Tendered", "お預かり"),
         svc_prep: p("Prep", "調理時間"),
-        svc_min: p("min", "分"),
         bill_open_balance: p("Open balance", "\u{672a}\u{7cbe}\u{7b97}\u{6b8b}\u{9ad8}"),
         bill_open_balance_sub: p(
             "Remaining across {} open sessions",
@@ -4224,6 +4271,117 @@ pub fn texts(locale: Locale) -> StaffText {
         msg_station_printer_not_set_up: p(
             "This station has no printer set up, so nothing was sent to print. Set one up on the Printers page.",
             "この送り先にはプリンターが設定されていないため、印刷は送られていません。プリンター設定ページで設定してください。",
+        ),
+        audit_s_regen_all: p(
+            "{1} issued new QR codes for every table ({3} tables)",
+            "{1}が全テーブルのQRコードを再発行しました（{3}テーブル）",
+        ),
+        audit_s_regen_all_refused: p(
+            "{1} was refused regenerating every table QR code (no permission)",
+            "{1}の全QRコード再発行は拒否されました（権限なし）",
+        ),
+        qr_all_title: p(
+            "Regenerate and print all QR codes",
+            "QRコードをすべて再発行して印刷",
+        ),
+        qr_all_warning: p(
+            "Every printed QR code for {} stops working now.",
+            "{}の印刷済みQRコードはすべて、今すぐ使えなくなります。",
+        ),
+        qr_all_counts: p(
+            "{1} tables · {2} have guests seated (their phones must scan the new code).",
+            "{1}テーブル · うち{2}テーブルにお客様がいます（新しいコードを読み取っていただく必要があります）。",
+        ),
+        qr_all_confirm: p(
+            "Type the branch name to confirm",
+            "確認のため店舗名を入力してください",
+        ),
+        qr_all_button: p("Regenerate all and print", "すべて再発行して印刷"),
+        qr_all_mismatch: p(
+            "The branch name does not match. Nothing was changed.",
+            "店舗名が一致しません。変更は行われていません。",
+        ),
+        qr_all_not_permitted: p(
+            "Regenerating every QR code is limited to the owner.",
+            "QRコードの一括再発行はオーナーのみが行えます。",
+        ),
+        qr_all_sheet_head: p(
+            "{} QR codes · print them now — this sheet can't be opened again",
+            "QRコード{}件 · 今すぐ印刷してください（このページは再表示できません）",
+        ),
+        qr_all_stale: p(
+            "This form was already used. Nothing more was changed.",
+            "このフォームは使用済みです。これ以上の変更は行われていません。",
+        ),
+        perm_qr_reset: p(
+            "Regenerate all table QR codes",
+            "全テーブルのQRコード再発行",
+        ),
+        perm_qr_reset_help: p(
+            "Comes only with the Restaurant Owner and Super Administrator roles.",
+            "店舗オーナーとスーパー管理者のロールにのみ付きます。",
+        ),
+        audit_s_item_tags: p(
+            "{1} changed the allergen and dietary tags of {2} ({3})",
+            "{1}が{2}のアレルゲン・食事の配慮を変更しました（{3}）",
+        ),
+        audit_tags_added: p("added {}", "追加：{}"),
+        audit_tags_removed: p("removed {}", "削除：{}"),
+        audit_tags_checked: p("allergens checked", "アレルゲン確認済み"),
+        audit_tags_unchecked: p("allergens not checked", "アレルゲン未確認"),
+        csv_tags_unknown: p(
+            "tags: \"{}\" is not a known tag. Use egg, milk, wheat, buckwheat, peanut, shrimp, crab, walnut, vegetarian or spicy, joined with ;",
+            "tags：「{}」は使えないタグです。egg、milk、wheat、buckwheat、peanut、shrimp、crab、walnut、vegetarian、spicy を ; でつないでください",
+        ),
+        csv_tags_need_check: p(
+            "allergens_checked must be 1 when tags include an allergen.",
+            "tags にアレルゲンを含む場合、allergens_checked は 1 にしてください。",
+        ),
+        tag_egg: p("Egg", "卵"),
+        tag_milk: p("Milk", "乳"),
+        tag_wheat: p("Wheat", "小麦"),
+        tag_buckwheat: p("Buckwheat", "そば"),
+        tag_peanut: p("Peanut", "落花生"),
+        tag_shrimp: p("Shrimp", "えび"),
+        tag_crab: p("Crab", "かに"),
+        tag_walnut: p("Walnut", "くるみ"),
+        tag_vegetarian: p("Vegetarian", "ベジタリアン"),
+        tag_spicy: p("Spicy", "辛い"),
+        item_tags_heading: p("Allergens and dietary", "アレルゲン・食事の配慮"),
+        item_tags_allergens: p(
+            "Allergens (the 8 required)",
+            "アレルゲン（特定原材料8品目）",
+        ),
+        item_tags_dietary: p("Dietary", "食事の配慮"),
+        item_tags_checked: p(
+            "I have checked this item's allergens",
+            "この商品のアレルゲンを確認しました",
+        ),
+        item_tags_help: p(
+            "Guests see these on the menu with the note \"Allergen information is a guide. Please confirm with staff.\" Until the box above is ticked, guests see \"Allergens: ask staff\" and allergen filters hide the item.",
+            "メニューには「アレルギー情報は目安です。必ずスタッフにご確認ください。」の注意書きとともに表示されます。上の確認にチェックを入れるまで、お客様には「アレルギー：スタッフにお尋ねください」と表示され、アレルゲンの絞り込みでは非表示になります。",
+        ),
+        item_tags_need_check: p(
+            "Tick \"I have checked this item's allergens\" to save allergens.",
+            "アレルゲンを保存するには「この商品のアレルゲンを確認しました」にチェックを入れてください。",
+        ),
+        kds_allergens: p("Allergens: {}", "アレルゲン：{}"),
+        call_reason_water: p("Water", "お水"),
+        call_reason_cutlery: p("Cutlery", "カトラリー"),
+        call_reason_question: p("Question", "質問"),
+        call_reason_other: p("Other", "その他"),
+        call_reason_none: p("Call", "呼び出し"),
+        ui_call_reason: p("Request", "用件"),
+        split_evenly: p("Split evenly", "均等に分ける"),
+        split_people: p("Number of people", "人数"),
+        split_fewer: p("One person fewer", "人数を減らす"),
+        split_more: p("One person more", "人数を増やす"),
+        split_part: p("Part {n} · {amount}", "{n}人目 · {amount}"),
+        split_part_paid: p("Part {n} paid · {amount}", "{n}人目 支払済み · {amount}"),
+        split_cancel: p("Cancel split", "分割をやめる"),
+        split_hint: p(
+            "Each part is recorded as a normal payment.",
+            "各回は通常の支払いとして記録されます。",
         ),
         print_target_kitchen: p("Kitchen", "キッチン"),
         print_target_counter: p("Counter", "カウンター"),
@@ -4827,10 +4985,6 @@ pub fn texts(locale: Locale) -> StaffText {
         msg_deactivate_items: p("Deactivate items", "商品を無効にする"),
         msg_adjust_prices_by: p("Adjust prices by {}%", "価格を{}%調整"),
         msg_adjust_prices_by_yen: p("Adjust prices by {} yen", "価格を{}円調整"),
-        msg_applied_item_s_changed_2: p(
-            "Applied: {} item(s) changed.",
-            "反映しました：{}件の商品を変更しました。",
-        ),
         msg_choose_a_csv_file: p("Choose a CSV file.", "CSV ファイルを選んでください。"),
         msg_the_file_is_too_large: p(
             "The file is too large (2 MB maximum).",
@@ -4850,7 +5004,6 @@ pub fn texts(locale: Locale) -> StaffText {
             "注文ボードは許可されていません",
         ),
         msg_all_tables: p("All tables", "すべてのテーブル"),
-        msg_table_2: p("Table {}", "テーブル {}"),
         msg_order_cannot_move_from_to: p(
             "Order #{1} cannot move from {2} to {3}.",
             "注文 #{1} は「{2}」から「{3}」に進められません。",
@@ -5313,10 +5466,6 @@ pub fn texts(locale: Locale) -> StaffText {
             "Business day {} is already closed — a day can be closed only once.",
             "営業日 {} はすでに精算済みです。精算は1日1回だけです。",
         ),
-        msg_carried_forward_from_the_closing: p(
-            "Carried forward from the {} closing",
-            "{} の精算から引き継ぎ",
-        ),
         msg_choose_a_valid_role: p("Choose a valid role.", "正しい役割を選んでください。"),
         msg_display_name_is_required: p("Display name is required.", "表示名は必須です。"),
         msg_display_name_must_be_100: p(
@@ -5714,8 +5863,6 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_time_jst: p("Time (JST)", "日時（JST）"),
         ui_staff: p("Staff", "スタッフ"),
         ui_action: p("Action", "操作"),
-        ui_target: p("Target", "対象"),
-        ui_detail: p("Detail", "詳細"),
         ui_previous: p("← Previous", "← 前へ"),
         ui_next: p("Next →", "次へ →"),
         ui_summary: p("Summary", "概要"),
@@ -6559,6 +6706,36 @@ impl StaffText {
 
     /// Fills the single `{}` slot of a catalogue string with
     /// any displayable value (UX-X1 template strings).
+    /// A tag's label by code (UX-G2); an unknown code reads as itself.
+    pub fn tag_label<'a>(&self, code: &'a str) -> &'a str
+    where
+        'static: 'a,
+    {
+        match code {
+            "egg" => self.tag_egg,
+            "milk" => self.tag_milk,
+            "wheat" => self.tag_wheat,
+            "buckwheat" => self.tag_buckwheat,
+            "peanut" => self.tag_peanut,
+            "shrimp" => self.tag_shrimp,
+            "crab" => self.tag_crab,
+            "walnut" => self.tag_walnut,
+            "vegetarian" => self.tag_vegetarian,
+            "spicy" => self.tag_spicy,
+            other => other,
+        }
+    }
+
+    /// A call reason's label by code (UX-G3); unknown → Other.
+    pub fn call_reason_label(&self, code: &str) -> &'static str {
+        match code {
+            "water" => self.call_reason_water,
+            "cutlery" => self.call_reason_cutlery,
+            "question" => self.call_reason_question,
+            _ => self.call_reason_other,
+        }
+    }
+
     /// A permission's display name, by key (UX-X1).
     pub fn permission_label(&self, key: &str) -> &'static str {
         use crate::models::staff as m;
@@ -6574,6 +6751,7 @@ impl StaffText {
             m::PERMISSION_REPORTS => self.perm_reports,
             m::PERMISSION_REGISTER_ADMIN => self.perm_register_admin,
             m::PERMISSION_SETTINGS => self.perm_settings,
+            m::PERMISSION_QR_RESET => self.perm_qr_reset,
             _ => "",
         }
     }
@@ -6995,7 +7173,6 @@ mod tests {
             ja.board_active,
             ja.dash_kitchen_queue,
             ja.dash_active_staff,
-            ja.nav_heading_operations,
             ja.nav_orders,
             ja.nav_kitchen,
             ja.nav_service,
@@ -7007,18 +7184,14 @@ mod tests {
             ja.nav_register_cash,
             ja.nav_day_closing,
             ja.nav_reports,
-            ja.nav_heading_menu,
             ja.nav_categories,
             ja.nav_items,
             ja.nav_options,
-            ja.nav_heading_content,
             ja.nav_shop_profile,
             ja.nav_notices,
             ja.nav_pages,
-            ja.nav_heading_staff,
             ja.nav_staff_accounts,
             ja.nav_active_sessions,
-            ja.nav_heading_system,
             ja.nav_printers,
             ja.side_branch_label,
             ja.side_lang_label,
@@ -7062,6 +7235,57 @@ mod tests {
             ja.confirm_go_back,
             ja.msg_counter_printer_not_set_up,
             ja.msg_station_printer_not_set_up,
+            ja.audit_s_regen_all,
+            ja.audit_s_regen_all_refused,
+            ja.qr_all_title,
+            ja.qr_all_warning,
+            ja.qr_all_counts,
+            ja.qr_all_confirm,
+            ja.qr_all_button,
+            ja.qr_all_mismatch,
+            ja.qr_all_not_permitted,
+            ja.qr_all_sheet_head,
+            ja.qr_all_stale,
+            ja.perm_qr_reset,
+            ja.perm_qr_reset_help,
+            ja.audit_s_item_tags,
+            ja.audit_tags_added,
+            ja.audit_tags_removed,
+            ja.audit_tags_checked,
+            ja.audit_tags_unchecked,
+            ja.csv_tags_unknown,
+            ja.csv_tags_need_check,
+            ja.tag_egg,
+            ja.tag_milk,
+            ja.tag_wheat,
+            ja.tag_buckwheat,
+            ja.tag_peanut,
+            ja.tag_shrimp,
+            ja.tag_crab,
+            ja.tag_walnut,
+            ja.tag_vegetarian,
+            ja.tag_spicy,
+            ja.item_tags_heading,
+            ja.item_tags_allergens,
+            ja.item_tags_dietary,
+            ja.item_tags_checked,
+            ja.item_tags_help,
+            ja.item_tags_need_check,
+            ja.kds_allergens,
+            ja.call_reason_water,
+            ja.call_reason_cutlery,
+            ja.call_reason_question,
+            ja.call_reason_other,
+            ja.call_reason_none,
+            ja.ui_call_reason,
+            ja.split_evenly,
+            ja.split_people,
+            ja.split_fewer,
+            ja.split_more,
+            ja.split_part,
+            ja.split_part_paid,
+            ja.split_cancel,
+            ja.split_hint,
             ja.print_target_kitchen,
             ja.print_target_counter,
             ja.print_kind_kitchen,
@@ -7343,7 +7567,6 @@ mod tests {
             ja.msg_deactivate_items,
             ja.msg_adjust_prices_by,
             ja.msg_adjust_prices_by_yen,
-            ja.msg_applied_item_s_changed_2,
             ja.msg_choose_a_csv_file,
             ja.msg_the_file_is_too_large,
             ja.msg_multi,
@@ -7357,7 +7580,6 @@ mod tests {
             ja.msg_advance,
             ja.msg_the_orders_board_is_not,
             ja.msg_all_tables,
-            ja.msg_table_2,
             ja.msg_order_cannot_move_from_to,
             ja.msg_choose_how_the_customer_paid,
             ja.msg_enter_the_tendered_amount_for,
@@ -7520,7 +7742,6 @@ mod tests {
             ja.msg_the_amount_must_be_more,
             ja.msg_only_the_current_business_day,
             ja.msg_business_day_is_already_closed,
-            ja.msg_carried_forward_from_the_closing,
             ja.msg_choose_a_valid_role,
             ja.msg_display_name_is_required,
             ja.msg_display_name_must_be_100,
@@ -7732,8 +7953,6 @@ mod tests {
             ja.ui_time_jst,
             ja.ui_staff,
             ja.ui_action,
-            ja.ui_target,
-            ja.ui_detail,
             ja.ui_previous,
             ja.ui_next,
             ja.ui_summary,

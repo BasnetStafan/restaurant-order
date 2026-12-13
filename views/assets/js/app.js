@@ -648,3 +648,48 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 })();
 
+
+// UX-G3: the call-staff reason sheet. A <details> disclosure
+// works without script; with script, opening moves focus to the
+// first reason, Esc, Cancel or a tap on the backdrop closes it,
+// and focus returns to the button.
+(() => {
+    const close = (sheet) => {
+        if (!sheet || !sheet.open) {
+            return;
+        }
+        sheet.open = false;
+        const summary = sheet.querySelector("summary");
+        if (summary) {
+            summary.focus();
+        }
+    };
+    document.addEventListener("toggle", (event) => {
+        const sheet = event.target;
+        if (!sheet.matches || !sheet.matches("[data-call-sheet]") || !sheet.open) {
+            return;
+        }
+        const first = sheet.querySelector(".call-reason:not([disabled])") || sheet.querySelector("[data-call-sheet-close]");
+        if (first) {
+            first.focus();
+        }
+    }, true);
+    document.addEventListener("click", (event) => {
+        const target = event.target;
+        if (target.closest && target.closest("[data-call-sheet-close]")) {
+            close(target.closest("[data-call-sheet]"));
+            return;
+        }
+        // A tap outside the panel (on the backdrop) closes an open sheet.
+        document.querySelectorAll("[data-call-sheet][open]").forEach((sheet) => {
+            if (!sheet.querySelector(".call-sheet-panel").contains(target) && !sheet.querySelector("summary").contains(target)) {
+                close(sheet);
+            }
+        });
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+            document.querySelectorAll("[data-call-sheet][open]").forEach(close);
+        }
+    });
+})();

@@ -304,6 +304,10 @@ pub struct OrderItem {
     pub discount_value: Option<i64>,
     /// Item discount resolved to yen for this line.
     pub discount_yen: i64,
+    /// The item's allergens at placement (UX-G2, UQ5-2): the
+    /// slip and the kitchen display read this, never the
+    /// live item.
+    pub allergen_tags: Vec<String>,
 }
 
 /// An order line plus its option snapshots.

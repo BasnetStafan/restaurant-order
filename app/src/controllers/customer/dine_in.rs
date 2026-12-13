@@ -34,9 +34,9 @@ use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN
 use crate::views::customer::FrozenBanner;
 use crate::views::customer::dinein::{
     CallStaffBlockTemplate, CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView,
-    CartLinesTemplate, CartSummaryTemplate, CartTemplate, CartToastTemplate, ItemTemplate,
-    MenuGroup, MenuListItem, MenuTemplate, OptionGroupView, OptionValueView, OrdersRoundsTemplate,
-    OrdersTemplate, RecentOrderView, RoundStep, RoundView,
+    CartLinesTemplate, CartSummaryTemplate, CartTemplate, CartToastTemplate, ItemTagsView,
+    ItemTemplate, MenuFiltersView, MenuGroup, MenuListItem, MenuTemplate, OptionGroupView,
+    OptionValueView, OrdersRoundsTemplate, OrdersTemplate, RecentOrderView, RoundStep, RoundView,
 };
 use crate::views::jst_text;
 
@@ -88,14 +88,17 @@ pub struct LangForm {
     pub next: Option<String>,
 }
 
-/// Sets the phone session's language and returns to the
+/// Sets the guest language (remembered for a year in the
+/// `guest_lang` cookie, UX-G10) and returns to the
 /// page the customer was on (C-05; the menu when the
 /// return path is missing or not one of this front's
 /// pages - see toggle_return).
 pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response {
     let lang = if form.lang == "en" { "en" } else { "ja" };
     let _ = session.insert(SESSION_LANG, lang).await;
-    Redirect::to(&toggle_return(form.next.as_deref(), false)).into_response()
+    let mut response = Redirect::to(&toggle_return(form.next.as_deref(), false)).into_response();
+    crate::guest_lang::remember(&mut response, lang == "en");
+    response
 }
 
 /// Loads the table binding; callers render the refusal page
@@ -161,6 +164,72 @@ pub fn menu_card(
             "recommended" => t.recommended.to_string(),
             _ => String::new(),
         },
+        tags_attr: crate::models::menu::ordered_tags(&item.diet_tags).join(" "),
+        allergens_checked: item.allergens_checked,
+        tag_icons: card_icons(item, t).into_iter().take(CARD_ICONS).collect(),
+        tag_more: card_icons(item, t).len().saturating_sub(CARD_ICONS),
+    }
+}
+
+/// Icons a card shows before "+n" (README §1.7).
+const CARD_ICONS: usize = 4;
+
+/// A card's icons in the fixed order (UX-G2). An item whose
+/// allergens are not checked shows no allergen icon: the card
+/// says "ask staff" instead (UQ5-6); its dietary icons stay.
+fn card_icons(item: &crate::models::menu::MenuItem, t: &UiText) -> Vec<(String, String)> {
+    crate::models::menu::ordered_tags(&item.diet_tags)
+        .into_iter()
+        .filter(|code| item.allergens_checked || !crate::models::menu::is_allergen(code))
+        .map(|code| {
+            let label = t.tag_label(&code).to_string();
+            (code, label)
+        })
+        .collect()
+}
+
+/// The menu's chip row and legend (UX-G2, UQ5-7 (a)): a
+/// Vegetarian chip when any item is vegetarian, then one
+/// "No {allergen}" chip per allergen present on the menu, in
+/// the fixed order. No spicy chip.
+pub fn menu_filters(items: &[crate::models::menu::MenuItem], t: &UiText) -> MenuFiltersView {
+    use crate::models::menu::{ALLERGEN_TAGS, DIETARY_TAGS};
+    let has = |code: &str| {
+        items
+            .iter()
+            .any(|item| item.diet_tags.iter().any(|tag| tag == code))
+    };
+    let mut chips = Vec::new();
+    if has("vegetarian") {
+        chips.push(("vegetarian".to_string(), t.tag_vegetarian.to_string()));
+    }
+    for code in ALLERGEN_TAGS.iter().filter(|code| has(code)) {
+        chips.push((
+            format!("no-{code}"),
+            t.tags_chip_no.replacen("{}", t.tag_label(code), 1),
+        ));
+    }
+    MenuFiltersView {
+        show: items.iter().any(|item| !item.diet_tags.is_empty()),
+        chips,
+        legend: ALLERGEN_TAGS
+            .iter()
+            .chain(DIETARY_TAGS.iter())
+            .map(|code| (code.to_string(), t.tag_label(code).to_string()))
+            .collect(),
+    }
+}
+
+/// The item page's tag list (UX-G2, C06-A6). Allergens show
+/// only once checked (UQ5-6).
+pub fn item_tags(item: &crate::models::menu::MenuItem, t: &UiText) -> ItemTagsView {
+    let rows = card_icons(item, t);
+    ItemTagsView {
+        has_allergen: rows
+            .iter()
+            .any(|(code, _)| crate::models::menu::is_allergen(code)),
+        rows,
+        checked: item.allergens_checked,
     }
 }
 
@@ -435,9 +504,11 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         }
     }
     recent_orders.truncate(8);
-    let call_active = staff_call_repository::has_open_call(&pool, ctx.table_session.id)
+    let call_reasons = staff_call_repository::open_call_reasons(&pool, ctx.table_session.id)
         .await
-        .unwrap_or(false);
+        .unwrap_or(None);
+    let call_active = call_reasons.is_some();
+    let call_reasons = call_reasons.unwrap_or_default();
 
     let bar = table_cart_bar(&lines, &t);
     let banner = FrozenBanner::for_session(
@@ -445,7 +516,9 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         ctx.table_session.bill_started_by,
         &t,
     );
+    let filters = menu_filters(&items, &t);
     render(MenuTemplate {
+        filters,
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t,
@@ -458,6 +531,7 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         popular_items,
         bar,
         call_active,
+        call_reasons: call_reasons.clone(),
         flash: take_flash_message(&session).await,
         // PD-1: a requested bill freezes ordering; the menu
         // says so instead of offering add buttons that would
@@ -530,9 +604,11 @@ async fn render_item(
         }
         None => false,
     };
-    let call_active = staff_call_repository::has_open_call(pool, ctx.table_session.id)
+    let call_reasons = staff_call_repository::open_call_reasons(pool, ctx.table_session.id)
         .await
-        .unwrap_or(false);
+        .unwrap_or(None);
+    let call_active = call_reasons.is_some();
+    let call_reasons = call_reasons.unwrap_or_default();
     let rate = item.effective_rate(crate::models::tax::MODE_EAT_IN);
     let tax_amount = crate::models::tax::tax_from_inclusive(
         item.price_yen,
@@ -573,6 +649,8 @@ async fn render_item(
         category_name,
         bar: table_cart_bar(&lines, &texts(en)),
         call_active,
+        call_reasons: call_reasons.clone(),
+        tags: item_tags(&item, &texts(en)),
         banner: FrozenBanner::for_session(
             &ctx.table_session.status,
             ctx.table_session.bill_started_by,
@@ -1011,9 +1089,11 @@ pub async fn orders_page(
             reorderable: ctx.table_session.status == "open" && order.status != "cancelled",
         });
     }
-    let call_active = staff_call_repository::has_open_call(&pool, ctx.table_session.id)
+    let call_reasons = staff_call_repository::open_call_reasons(&pool, ctx.table_session.id)
         .await
-        .unwrap_or(false);
+        .unwrap_or(None);
+    let call_active = call_reasons.is_some();
+    let call_reasons = call_reasons.unwrap_or_default();
     let template = OrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
@@ -1021,6 +1101,7 @@ pub async fn orders_page(
         table_label: ctx.table.label.clone(),
         cart_count,
         call_active,
+        call_reasons: call_reasons.clone(),
         chrome: super::customer_chrome(&pool, en).await,
         placed_id: query.placed,
         reorder_notice: query.reorder.as_deref().map(|key| {
@@ -1102,19 +1183,40 @@ pub async fn reorder(
     }
 }
 
-/// POST /call-staff - the table-side staff call: one open
-/// call per table session; the floor screen lists it
-/// until a staff member resolves it.
+/// The call-staff form (UX-G3): the reason button pressed.
+#[derive(Deserialize)]
+pub struct CallStaffForm {
+    /// One of the fixed reason codes; absent on a page cached
+    /// from before reasons existed (stored as `other`).
+    pub reason: Option<String>,
+}
+
+/// POST /call-staff - the table-side staff call with a reason
+/// (UX-G3): one open call per table session; a further reason
+/// while it is open is appended to it (UQ5-5). The floor screen
+/// lists it until a staff member resolves it. A reason outside
+/// the fixed four is refused (400) and creates nothing.
 pub async fn call_staff(
     State(pool): State<PgPool>,
     session: Session,
     headers: HeaderMap,
+    Form(form): Form<CallStaffForm>,
 ) -> Response {
     let hx = is_hx(&headers);
     let Some(ctx) = require_context(&pool, &session).await else {
         return no_context_response(&pool, &session).await;
     };
-    match staff_call_repository::open_call(&pool, ctx.table_session.id).await {
+    let reason = form.reason.as_deref().map(str::trim).unwrap_or("other");
+    let reason = if reason.is_empty() { "other" } else { reason };
+    if !staff_call_repository::is_reason(reason) {
+        let en = is_en(&session).await;
+        return super::error_response(
+            texts(en).call_reason_invalid.to_string(),
+            en,
+            axum::http::StatusCode::BAD_REQUEST,
+        );
+    }
+    match staff_call_repository::open_call(&pool, ctx.table_session.id, reason).await {
         Ok(_) => {
             if hx {
                 // The postback build (B1-17): the call is
@@ -1124,13 +1226,24 @@ pub async fn call_staff(
                 // item pages — with the toast confirming.
                 let en = is_en(&session).await;
                 let t = texts(en);
+                let call_reasons =
+                    staff_call_repository::open_call_reasons(&pool, ctx.table_session.id)
+                        .await
+                        .unwrap_or(None)
+                        .unwrap_or_else(|| vec![reason.to_string()]);
                 let mut body = fragment(CallStaffBlockTemplate {
                     t: t.clone(),
                     call_active: true,
+                    call_reasons,
+                    call_oob: true,
                 });
                 body.push_str(&fragment(CartToastTemplate {
                     close_label: t.close_label.to_string(),
-                    message: t.call_staff_waiting.to_string(),
+                    message: t.call_staff_waiting_reasons.replacen(
+                        "{}",
+                        t.call_reason_label(reason),
+                        1,
+                    ),
                 }));
                 fragment_response(body)
             } else {

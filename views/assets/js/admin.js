@@ -1344,10 +1344,15 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
     if (!select) return;
     select.addEventListener("change", () => {
         const option = select.options[select.selectedIndex];
-        if (!option.value) return;
         const perms = (option.getAttribute("data-perms") || "")
             .split(",")
             .filter(Boolean);
+        // A preset-only key (UQ5-9) follows the role: Custom
+        // never holds it.
+        document.querySelectorAll("[data-perm-locked]").forEach((box) => {
+            box.checked = perms.includes(box.getAttribute("data-perm-locked"));
+        });
+        if (!option.value) return;
         document
             .querySelectorAll('input[type="checkbox"][name^="perm_"]')
             .forEach((box) => {
@@ -3141,6 +3146,195 @@ document.body.addEventListener("htmx:afterSettle", () => {
     });
 })();
 
+// UX-C4: split evenly on the bill's payment panel. A display
+// aid only: it fills the existing "pay part" amount field;
+// each part is recorded as an ordinary payment and the
+// server validates it exactly as a typed part. The split
+// count and the parts already paid are remembered on this
+// device per bill (localStorage), never sent anywhere. Each
+// next part is floor(remaining / parts left); the last part
+// takes the remaining balance, so a part paid as a round
+// number re-spreads the rest (UQ5-4).
+const splitParts = (remaining, left) => {
+    if (left < 1 || remaining < 1) {
+        return [];
+    }
+    const base = Math.floor(remaining / left);
+    const parts = [];
+    for (let i = 0; i < left - 1; i += 1) {
+        parts.push(base);
+    }
+    parts.push(remaining - base * (left - 1));
+    return parts;
+};
+(() => {
+    const keyOf = (id) => "timuru.split." + id;
+    const load = (id) => {
+        try {
+            return JSON.parse(window.localStorage.getItem(keyOf(id)) || "null");
+        } catch (_) {
+            return null;
+        }
+    };
+    const save = (id, state) => {
+        try {
+            if (state) {
+                window.localStorage.setItem(keyOf(id), JSON.stringify(state));
+            } else {
+                window.localStorage.removeItem(keyOf(id));
+            }
+        } catch (_) {
+            /* storage unavailable: the helper still works for this view */
+        }
+    };
+    const clearClosed = () => {
+        document.querySelectorAll("[data-split-clear]").forEach((marker) => save(marker.dataset.splitClear, null));
+    };
+    const yen = (n) => "￥" + n.toLocaleString("en-US");
+    const fill = (template, n, amount) => (template || "").replace("{n}", String(n)).replace("{amount}", amount);
+    const render = (root) => {
+        const id = root.dataset.splitSession;
+        const remaining = parseInt(root.dataset.collectYen || "0", 10);
+        const field = root.querySelector("[name='amount_yen']");
+        if (!id || !field || Number.isNaN(remaining)) {
+            return;
+        }
+        let host = root.querySelector("[data-split-host]");
+        if (!host) {
+            host = document.createElement("div");
+            host.className = "pay-split";
+            host.setAttribute("data-split-host", "");
+            const part = root.querySelector(".pay-panel-part");
+            (part || field).insertAdjacentElement("afterend", host);
+        }
+        host.textContent = "";
+        let state = load(id);
+        // A payment since the last view: the balance fell, so
+        // the difference is the part just paid. A balance that
+        // rose (unlock, discount change) starts over.
+        if (state && remaining > state.last) {
+            state = null;
+            save(id, null);
+        } else if (state && remaining < state.last) {
+            state.paid.push(state.last - remaining);
+            state.last = remaining;
+            state.selected = null;
+            save(id, state);
+        }
+        if (remaining < 2 && !state) {
+            return;
+        }
+        if (!state) {
+            const open = document.createElement("button");
+            open.type = "button";
+            open.className = "link-button pay-split-open";
+            open.textContent = root.dataset.splitText || "";
+            open.addEventListener("click", () => {
+                const n = Math.min(2, remaining);
+                save(id, { n, paid: [], last: remaining, selected: null });
+                render(root);
+            });
+            host.appendChild(open);
+            return;
+        }
+        const maxN = Math.min(20, state.paid.length + remaining);
+        const left = Math.max(1, state.n - state.paid.length);
+        const parts = splitParts(remaining, left);
+        const stepper = document.createElement("div");
+        stepper.className = "pay-split-stepper";
+        const label = document.createElement("span");
+        label.textContent = root.dataset.splitPeople || "";
+        const count = document.createElement("strong");
+        count.className = "pay-split-count";
+        count.setAttribute("aria-live", "polite");
+        count.textContent = String(state.n);
+        const step = (delta, text) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "qty-button pay-split-step";
+            button.setAttribute("aria-label", text || "");
+            button.textContent = delta < 0 ? "−" : "+";
+            const next = state.n + delta;
+            button.disabled = next < Math.max(2, state.paid.length + 1) || next > maxN;
+            button.addEventListener("click", () => {
+                state.n = next;
+                state.selected = null;
+                save(id, state);
+                render(root);
+            });
+            return button;
+        };
+        stepper.append(label, step(-1, root.dataset.splitFewer), count, step(1, root.dataset.splitMore));
+        host.appendChild(stepper);
+        const list = document.createElement("div");
+        list.className = "pay-split-parts";
+        list.setAttribute("role", "group");
+        list.setAttribute("aria-label", root.dataset.splitText || "");
+        state.paid.forEach((amount, index) => {
+            const done = document.createElement("span");
+            done.className = "pay-split-part is-paid";
+            done.textContent = "✓ " + fill(root.dataset.splitPaid, index + 1, yen(amount));
+            list.appendChild(done);
+        });
+        parts.forEach((amount, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "pay-split-part";
+            button.dataset.splitAmount = String(amount);
+            button.setAttribute("aria-pressed", state.selected === index ? "true" : "false");
+            button.textContent = fill(root.dataset.splitPart, state.paid.length + index + 1, yen(amount));
+            button.addEventListener("click", () => choose(root, index));
+            list.appendChild(button);
+        });
+        host.appendChild(list);
+        const hint = document.createElement("p");
+        hint.className = "admin-note";
+        hint.textContent = root.dataset.splitHint || "";
+        host.appendChild(hint);
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "link-button pay-split-cancel";
+        cancel.textContent = root.dataset.splitCancel || "";
+        cancel.addEventListener("click", () => {
+            save(id, null);
+            field.value = String(remaining);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            render(root);
+        });
+        host.appendChild(cancel);
+        if (parts.length) {
+            // Re-apply the chosen part after any swap (a refusal
+            // re-renders the panel with the full balance).
+            const keep = state.selected !== null && state.selected < parts.length;
+            choose(root, keep ? state.selected : 0);
+        }
+    };
+    // Puts one part's amount into the existing pay-part field
+    // and refreshes the panel (To collect, change box).
+    const choose = (root, index) => {
+        const id = root.dataset.splitSession;
+        const state = load(id);
+        const button = root.querySelectorAll("button.pay-split-part")[index];
+        const field = root.querySelector("[name='amount_yen']");
+        if (!state || !button || !field) {
+            return;
+        }
+        state.selected = index;
+        save(id, state);
+        root.querySelectorAll("button.pay-split-part").forEach((other, i) => {
+            other.setAttribute("aria-pressed", i === index ? "true" : "false");
+        });
+        field.value = button.dataset.splitAmount;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const all = () => {
+        clearClosed();
+        document.querySelectorAll("[data-pay-panel][data-split-session]").forEach(render);
+    };
+    all();
+    document.body.addEventListener("htmx:afterSettle", all);
+})();
+
 // UX-M6: the sold-outs list. The name filter hides rows
 // (and empty categories); the save button counts the ticks
 // that differ from the list as loaded and is disabled at 0.
@@ -3275,5 +3469,22 @@ document.body.addEventListener("htmx:afterSettle", () => {
             closeAll(null);
             open.focus();
         }
+    });
+})();
+
+// UX-M7: the regenerate-all button stays disabled until the
+// typed branch name matches (trimmed, exact). The server
+// compares again; this only saves a refused round trip.
+(() => {
+    const sync = (input) => {
+        const form = input.closest("[data-confirm-form]");
+        const button = form && form.querySelector("[data-confirm-submit]");
+        if (!button) return;
+        const expected = (input.getAttribute("data-confirm-name") || "").trim();
+        button.disabled = expected === "" || input.value.trim() !== expected;
+    };
+    document.addEventListener("input", (event) => {
+        const input = event.target;
+        if (input && input.matches && input.matches("[data-confirm-name]")) sync(input);
     });
 })();

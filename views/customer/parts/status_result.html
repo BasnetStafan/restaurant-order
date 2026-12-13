@@ -15,6 +15,9 @@
   {% else %}
   <p>{{ t.pickup_number }}: <strong>{{ pickup }}</strong></p>
   <p>{{ t.status_row_label }}: <strong>{{ status }}</strong></p>
+  {% if let Some(line) = wait_line %}
+  <div class="wait-line"><p class="wait-line-main">{{ line }}</p><p class="wait-line-note">{{ t.wait_note }}</p></div>
+  {% endif %}
   <p>{{ t.total }}: {{ total }}</p>
   {% endif %}
   {% if let Some(oid) = found_order_id %}

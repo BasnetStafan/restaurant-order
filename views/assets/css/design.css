@@ -2186,3 +2186,298 @@ main:has(> .hero) {
     margin-left: auto;
     margin-right: auto;
 }
+
+/* UX-G3: call staff with a reason. A disclosure that opens as
+   a bottom sheet on phones and a centred panel from 768px.
+   Without script it still opens and closes in place. */
+.customer-body .call-sheet {
+    display: inline-block;
+}
+.customer-body .call-sheet > summary {
+    list-style: none;
+    cursor: pointer;
+}
+.customer-body .call-sheet > summary::-webkit-details-marker {
+    display: none;
+}
+.customer-body .call-sheet[open]::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: rgb(42 26 30 / 0.45);
+    /* Above the sticky category tabs and the bottom nav, as
+       the item modal is; toasts (300) stay on top. */
+    z-index: 280;
+}
+.customer-body .call-sheet-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 281;
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    box-shadow: var(--shadow-lg);
+    padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
+    display: grid;
+    gap: 10px;
+}
+@media (min-width: 768px) {
+    .customer-body .call-sheet-panel {
+        left: 50%;
+        right: auto;
+        bottom: auto;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: min(420px, calc(100vw - 48px));
+        border-radius: var(--r-xl);
+    }
+}
+.customer-body .call-sheet-title {
+    margin: 0 0 4px;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+.customer-body .call-sheet-form {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+}
+.customer-body .call-reason {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 10px 16px;
+    border: 2px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 1.05rem;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+}
+.customer-body .call-reason:hover,
+.customer-body .call-reason:focus-visible {
+    border-color: var(--accent);
+}
+.customer-body .call-reason.is-sent {
+    background: var(--tint);
+    color: var(--ink-soft);
+    cursor: default;
+}
+.customer-body .call-reason-sent {
+    margin-left: auto;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+.customer-body .call-reason-icon {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    background: currentColor;
+    -webkit-mask: var(--call-icon) center / contain no-repeat;
+    mask: var(--call-icon) center / contain no-repeat;
+    color: var(--accent);
+}
+.customer-body .call-reason-water { --call-icon: url("/assets/icons/call-water.svg"); }
+.customer-body .call-reason-cutlery { --call-icon: url("/assets/icons/call-cutlery.svg"); }
+.customer-body .call-reason-question { --call-icon: url("/assets/icons/call-question.svg"); }
+.customer-body .call-reason-other { --call-icon: url("/assets/icons/call-other.svg"); }
+.customer-body .call-sheet-cancel {
+    min-height: 48px;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* UX-G9: the typical takeout wait (wording, never a clock time). */
+.customer-body .wait-line {
+    margin: 8px 0 16px;
+    padding: 12px 16px;
+    border-left: 4px solid var(--gold);
+    background: var(--surface);
+    border-radius: var(--r-md);
+}
+.customer-body .wait-line-main {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+.customer-body .wait-line-note {
+    margin: 4px 0 0;
+    color: var(--muted-strong);
+    font-size: 0.9rem;
+}
+
+/* UX-G2: allergen and dietary tags. Allergens sit in a round
+   maroon chip, the two dietary tags in a rounded gold square,
+   so the two kinds differ in shape as well as colour. */
+.customer-body .tag-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--accent-tint);
+    color: var(--accent);
+}
+.customer-body .tag-chip-vegetarian,
+.customer-body .tag-chip-spicy {
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--gold) 24%, var(--surface));
+    color: var(--ink);
+}
+.customer-body .tag-icon {
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    background: currentColor;
+    -webkit-mask: var(--tag-icon) center / contain no-repeat;
+    mask: var(--tag-icon) center / contain no-repeat;
+}
+.customer-body .tag-egg { --tag-icon: url("/assets/icons/tag-egg.svg"); }
+.customer-body .tag-milk { --tag-icon: url("/assets/icons/tag-milk.svg"); }
+.customer-body .tag-wheat { --tag-icon: url("/assets/icons/tag-wheat.svg"); }
+.customer-body .tag-buckwheat { --tag-icon: url("/assets/icons/tag-buckwheat.svg"); }
+.customer-body .tag-peanut { --tag-icon: url("/assets/icons/tag-peanut.svg"); }
+.customer-body .tag-shrimp { --tag-icon: url("/assets/icons/tag-shrimp.svg"); }
+.customer-body .tag-crab { --tag-icon: url("/assets/icons/tag-crab.svg"); }
+.customer-body .tag-walnut { --tag-icon: url("/assets/icons/tag-walnut.svg"); }
+.customer-body .tag-vegetarian { --tag-icon: url("/assets/icons/tag-vegetarian.svg"); }
+.customer-body .tag-spicy { --tag-icon: url("/assets/icons/tag-spicy.svg"); }
+.customer-body .card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 4px 0;
+}
+.customer-body .tag-more {
+    min-width: 32px;
+    min-height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.customer-body .tag-ask {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+}
+.customer-body .menu-filters {
+    margin: 8px 0 12px;
+}
+.customer-body .filter-chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 0 6px;
+    scrollbar-width: thin;
+}
+.customer-body .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 2px solid var(--line);
+    border-radius: 22px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.customer-body .filter-chip[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+}
+.customer-body .tags-guide-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+}
+.customer-body .tag-legend-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+}
+.customer-body .tag-legend-list li,
+.customer-body .item-tag-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.customer-body .tag-legend-list .tag-chip {
+    width: 32px;
+    height: 32px;
+}
+.customer-body .tag-legend-list .tag-icon {
+    width: 24px;
+    height: 24px;
+}
+.customer-body .tag-legend-ask {
+    grid-column: 1 / -1;
+}
+.customer-body .tags-note {
+    margin: 4px 0 0;
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+}
+.customer-body .filter-clear {
+    min-height: 44px;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.customer-body .item-tags {
+    margin: 12px 0;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--surface);
+}
+.customer-body .item-tags-heading {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
+.customer-body .item-tag-list {
+    list-style: none;
+    margin: 0 0 8px;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+.customer-body .tag-none {
+    margin: 0 0 4px;
+}

@@ -23,3 +23,4 @@ pub mod staff_admin;
 pub mod staff_auth;
 pub mod stock_admin;
 pub mod tables_admin;
+pub mod takeout_wait;

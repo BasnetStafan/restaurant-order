@@ -383,6 +383,36 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
         }
         "branch.switch_refused" => plain(text.audit_s_switch_refused, target()),
         "call.expire" => plain(text.audit_s_call_expire, target()),
+        "menu_item.tags" => {
+            // added egg,wheat removed - checked yes
+            let rest = detail.strip_prefix("added ")?;
+            let (added, rest) = rest.split_once(" removed ")?;
+            let (removed, checked) = rest.split_once(" checked ")?;
+            let labels = |codes: &str| {
+                codes
+                    .split(',')
+                    .filter(|code| !code.is_empty() && *code != "-")
+                    .map(|code| text.tag_label(code))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let mut parts = Vec::new();
+            if added != "-" {
+                parts.push(text.audit_tags_added.replacen("{}", &labels(added), 1));
+            }
+            if removed != "-" {
+                parts.push(text.audit_tags_removed.replacen("{}", &labels(removed), 1));
+            }
+            parts.push(
+                if checked == "yes" {
+                    text.audit_tags_checked
+                } else {
+                    text.audit_tags_unchecked
+                }
+                .to_string(),
+            );
+            text.fill3(text.audit_s_item_tags, who, target(), parts.join(" / "))
+        }
         "counter_entry.custom_item" => {
             // custom 'NAME' 550 yen class reduced x1
             let rest = detail.strip_prefix("custom '")?;
@@ -599,6 +629,8 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
             text.fill1(text.audit_quote, detail),
         ),
         "table.token_regenerate" => plain(text.audit_s_token_regenerate, target()),
+        "tables.regenerate_all" => text.fill3(text.audit_s_regen_all, who, "", detail),
+        "tables.regenerate_all_refused" => plain(text.audit_s_regen_all_refused, target()),
         _ => return None,
     };
     Some(s)

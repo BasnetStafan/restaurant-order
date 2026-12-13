@@ -89,11 +89,12 @@
   <h2 class="admin-h2">{{ text.ui_staff_calls }}</h2>
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table sp-stack">
-    <thead><tr><th>{{ text.ui_table }}</th><th>{{ text.ui_called_at }}</th><th><span class="sr-only">{{ text.ui_action }}</span></th></tr></thead>
+    <thead><tr><th>{{ text.ui_table }}</th><th>{{ text.ui_call_reason }}</th><th>{{ text.ui_called_at }}</th><th><span class="sr-only">{{ text.ui_action }}</span></th></tr></thead>
     <tbody>
       {% for call in open_calls %}
       <tr>
         <td data-label="{{ text.ui_table }}">{{ call.table_label }}</td>
+        <td data-label="{{ text.ui_call_reason }}"><span class="call-reason-chip">{% for code in call.reasons %}<span class="call-reason-icon call-reason-{{ code }}" aria-hidden="true"></span>{% endfor %}{{ call.reasons_text }}</span></td>
         <td data-label="{{ text.ui_called_at }}">{{ call.time_text }}</td>
         <td>
           <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form" hx-post="/admin/calls/{{ call.id }}/resolve" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">

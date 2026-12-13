@@ -12,6 +12,7 @@
 <div class="menu-search">
   <input type="search" class="menu-search-input" data-menu-search placeholder="{{ t.search_placeholder }}" aria-label="{{ t.search_placeholder }}">
 </div>
+{% include "customer/parts/menu_filters.html" %}
 <nav class="menu-tabs" data-menu-tabs aria-label="{{ t.menu_title }}">
   {% for group in groups %}
   <a class="menu-tab" href="#cat-{{ group.id }}">{{ group.name }}</a>
@@ -30,20 +31,12 @@
   </div>
 </section>
 {% endif %}
-<div class="table-actions" id="call-staff-block">
-  {% if call_active %}
-  <span class="call-staff-active">{{ t.call_staff_waiting }}</span>
-  {% else %}
-  <form method="post" action="/call-staff" hx-post="/call-staff" hx-target="#call-staff-block" hx-swap="outerHTML" hx-disabled-elt="find button">
-    <button type="submit" class="secondary-button call-staff-button">{{ t.call_staff }}</button>
-  </form>
-  {% endif %}
-</div>
+{% let call_oob = false %}{% include "customer/parts/call_staff_block.html" %}
 {% if groups.is_empty() %}
 <p class="empty-state">{{ t.menu_empty }}</p>
 {% endif %}
 {% if popular_items.len() >= 2 %}
-<section class="popular-rail-section">
+<section class="popular-rail-section" data-menu-section>
   <h2>{{ t.popular_now }}</h2>
   <div class="popular-rail">
     {% for item in popular_items %}

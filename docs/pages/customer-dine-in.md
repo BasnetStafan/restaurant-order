@@ -59,6 +59,16 @@ spec §5.1, §5.2, §5.4, §6.1.
 | Phone already bound to another table | Rebound to the new table (the last scan wins) |
 | Token regenerated while a phone is bound | The phone is evicted at its next request and shown C-04 |
 
+**Approved 🔒 (KR-1 decision, spec §15.4, 2026-12-12; not yet built).** C-03 changes as follows:
+
+| Case | Result |
+|---|---|
+| Table **free** (no open session) | As today: the scan opens the session and the phone joins as Phone 1 → `/menu` (TA-1) |
+| Session open, phone **already joined** | → `/menu` as today |
+| Session open, any **other** phone | Joins as Phone n at once → `/menu` (TA-1): no code, no staff |
+| Phone whose **visit to this table ended today** (bill closed), whether the table is free or another party is ordering | No session is opened or joined → **C-04c "Your visit has ended"** (below), recorded as a refused join (TA-4) |
+| Phone that staff removed from the current visit | → C-04c for this visit |
+
 **Acceptance**
 
 | ID | Check |
@@ -91,6 +101,33 @@ Template `table_error.html`.
 |---|---|
 | Order takeout | C-10 |
 | Back to top | C-01 |
+
+### C-04c Your visit has ended 🔒 (approved, spec §15.4 TA-4)
+
+Shown to a phone whose visit to this table ended today (the bill
+closed), or that staff removed from the current visit. A guest who
+has just sat down never sees it.
+
+```
+┌──────────── 390 ────────────┐
+│ TIMuRu                      │
+│ Your visit to this table    │
+│ has ended. Thank you!       │
+│ To order again, please tell │
+│ our staff.                  │
+│ [ Order takeout ]           │
+│ Back to top                 │
+└─────────────────────────────┘
+```
+
+| Element | EN | JA |
+|---|---|---|
+| Title | Your visit to this table has ended. Thank you! | このテーブルでのご利用は終了しました。ありがとうございました。 |
+| Guidance | To order again, please tell our staff. | 追加のご注文はスタッフにお申し付けください。 |
+| Actions | Order takeout → C-10 · Back to top → C-01 | |
+
+The table's cart, orders and bill are **not** shown here. No
+request is sent to staff (no staff step, owner 2026-12-12).
 
 ---
 
@@ -216,6 +253,11 @@ connection-error toast.
 | C05-A6 | With the bill frozen, no add control is shown, and a crafted add post is refused |
 | C05-A7 🔵 | A guest-requested freeze shows "You've asked for the bill"; a staff-started one shows "Your bill is being prepared"; each links to C-09 (UW1-01, UW1-02) |
 | C05-A8 🔵 | An add from a second phone at the table shows the toast and the new count on the first phone within 15 s; the first phone's own add shows no "updated" toast (UW1-12, UW1-13) |
+
+**Approved 🔒 (KR-1 decision, spec §15.4).** Each round on C-08
+shows "Phone n" (TA-8). A change attempted after the phone's right
+ended (removed, reset, bill closed) answers with C-04c or the
+closed banner, never a silent failure.
 
 **Wave 5 additions 🟤 (UX-G2, UX-G10)**
 

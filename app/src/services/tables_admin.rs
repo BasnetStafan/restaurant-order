@@ -195,6 +195,35 @@ pub async fn rename_table(
 /// open session, its orders and its bill are untouched, and
 /// a scan of the new QR rejoins the same sitting. Returns
 /// the one-time ordering URL for the new token.
+/// Regenerates the token of every table of a branch, active
+/// and inactive, in one transaction (UX-M7, UQ5-10): either
+/// every hash changes or none does. Returns each table's
+/// label and new ordering URL in natural label order, for
+/// the one-time all-tables sheet; only the hashes are stored.
+pub async fn regenerate_all(
+    pool: &PgPool,
+    branch_id: i64,
+    staff_id: i64,
+) -> Result<Vec<(String, String)>, AppError> {
+    let mut tx = pool.begin().await?;
+    let tables = table_repository::lock_branch_tables(&mut tx, branch_id).await?;
+    let mut urls = Vec::with_capacity(tables.len());
+    for (id, label) in tables {
+        let raw_token = generate_token();
+        table_repository::set_token_hash_on(
+            &mut tx,
+            branch_id,
+            id,
+            &token_hash(&raw_token),
+            staff_id,
+        )
+        .await?;
+        urls.push((label, order_url(&raw_token)));
+    }
+    tx.commit().await?;
+    Ok(urls)
+}
+
 pub async fn regenerate_token(
     pool: &PgPool,
     branch_id: i64,

@@ -94,6 +94,26 @@
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> {{ text.ui_active_shown_on_the_menu }}
     </label>
   </section>
+  <section class="admin-form-section item-tags">
+    <h2 class="admin-form-section-title">{{ text.item_tags_heading }}</h2>
+    <fieldset class="item-tags-group">
+      <legend>{{ text.item_tags_allergens }}</legend>
+      {% for (code, label, ticked) in allergen_ticks %}
+      <label class="admin-check item-tag-check"><input type="checkbox" name="tag_{{ code }}" value="1"{% if ticked %} checked{% endif %}><span class="tag-icon tag-{{ code }}" aria-hidden="true"></span> {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    <label class="admin-check item-tags-checked">
+      <input type="checkbox" name="allergens_checked" value="1"{% if allergens_checked %} checked{% endif %}> {{ text.item_tags_checked }}
+    </label>
+    {% for e in errors %}{% if e.field == "allergens_checked" %}<span class="field-error" role="alert">{{ e.message }}</span>{% endif %}{% endfor %}
+    <fieldset class="item-tags-group">
+      <legend>{{ text.item_tags_dietary }}</legend>
+      {% for (code, label, ticked) in diet_ticks %}
+      <label class="admin-check item-tag-check"><input type="checkbox" name="tag_{{ code }}" value="1"{% if ticked %} checked{% endif %}><span class="tag-icon tag-{{ code }}" aria-hidden="true"></span> {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    <p class="admin-field-help">{{ text.item_tags_help }}</p>
+  </section>
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.menu_availability_heading }}</h2>
     <p class="admin-field-help">{{ text.menu_avail_hint }}</p>

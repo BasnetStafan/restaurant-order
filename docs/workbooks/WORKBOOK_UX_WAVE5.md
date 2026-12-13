@@ -4,7 +4,7 @@
 |---|---|
 | **Purpose** | Build the six Wave 5 items of `docs/UX_IMPROVEMENT_PROPOSAL.md` (§11, "Needs approval"): UX-G10, C4, G3, G9, G2, M7. Each is now written into the spec and the page specs |
 | **Opened** | 2026-12-12 |
-| **Baseline** | HEAD `7df3ee6` (UX Wave 3 built, testing pending). Wave 5 is built **after Wave 4**; the code cross-check (§3) is repeated on Wave 4's final commit before the build starts |
+| **Baseline** | HEAD `7df3ee6` (UX Wave 3 built, testing pending). Wave 5 is built **after Wave 4**; the code cross-check (§3) is repeated on Wave 4's final commit before the build starts. **Changed 2026-12-12 (owner): Wave 5 is built and committed first**, on top of the print cluster (`5a238c5`); Wave 4 starts after Wave 5's commit and builds on it |
 | **Approval** | The WHAT of every item was approved by the owner on 2026-12-06 (proposal §13): G10 = Q5, C4 = Q6, G3 = Q3, G9 = Q4, G2 = Q2, M7 = Q7. Spec §17 entry 2026-12-12. The settled decisions are written as rules (§1.2) and are not re-asked. The HOW questions in §1 are answered before the build |
 | **Build order** | G10 → C4 → G3 → G9 → G2 → M7 |
 | **Specs** | `RESTAURANT_ORDER_SPEC.md` L4, §2.3, §5.1, §5.2, §5.3, §7.3, §7.5, §7.7, §7.9, §7.10, §9, §13 · `docs/pages/README.md` §1.7 · `customer-dine-in.md` (chrome, C-05, C-06) · `customer-takeout.md` (chrome, C-10, C-11, C-13, C-14) · `staff-billing.md` S-12 · `staff-orders.md` S-05, S-06, S-07 · `staff-menu.md` S-19, S-24 · `staff-tables.md` S-25, S-26 · `staff-settings.md` |
@@ -101,7 +101,7 @@ Owner, 2026-12-12: "All answers approved as recommended"; build the wave in the 
 | Step | Rule |
 |---|---|
 | 1 | The owner answers §1.1. The specs are adjusted where an answer differs from the recommendation, and §1.3 is filled in |
-| 2 | Wave 4 is complete and committed first. §3 is re-read against Wave 4's final commit (K5 regroups the service view's calls; M5 regroups the item form) |
+| 2 | ~~Wave 4 is complete and committed first.~~ Changed 2026-12-12: Wave 5 lands first; Wave 4 (K5, M5) builds on it and re-reads Wave 5's call reasons and item-form section. §3 was re-read against `5a238c5` (print cluster: option names in English on the slip and KDS) |
 | 3 | Items are built in the order G10 → C4 → G3 → G9 → G2 → M7. Each item is built, has its suite checks added, passes every suite, gets its browser proof (EN + JA at 390 / 768 / 1440) and a self-review of the final diff, and is presented with its EN \| JA string table. Commit only after the owner's approval; never push |
 | 4 | Each check has an ID (UW5-nn). Its outcome is recorded in §15 with the evidence (suite line, screenshot or measure), stating which checks were tested and how |
 | 5 | A failure found in the browser proof is fixed in the same item and recorded in §15 |
@@ -130,7 +130,7 @@ final commit before the build.
 |---|---|
 | 1 | `git status`: only this wave's files changed; the untracked `.claude/` folder and `docs/CODE_REVIEW.md` (another session's) are not staged |
 | 2 | `. ~/.cargo/env`, `scripts/check.sh` green on the baseline (the known cargo-audit advisories excepted, as recorded) |
-| 3 | Before G3's and G2's migrations (and M7's under UQ5-9 (a)): a full `pg_dump` of `restaurant_order` to `~/backups/restaurant-order/`, proven by a scratch restore. Migration numbers follow Wave 4's last one. Then `touch app/src/lib.rs` |
+| 3 | Before G3's and G2's migrations (and M7's under UQ5-9 (a)): a full `pg_dump` of `restaurant_order` to `~/backups/restaurant-order/`, proven by a scratch restore. Migration numbers follow the last one in the tree: 56 (call reasons), 57 (tags and the line snapshot), 58 (`qr_reset` backfill); 55 is the print cluster's. Then `touch app/src/lib.rs` |
 | 4 | Restart only with `scripts/lib.sh` `restart_app`, output to a file with `< /dev/null`; poll healthz. Never a broad kill; :3000 and :3100 untouched |
 | 5 | Log in once per suite through the lib helpers (cookie jar); never hand-probe login |
 | 6 | After the battery: `scripts/cleanup_fixtures.sh`, then confirm branch 1 still has 43 items, 9 categories, 18 tables and shop name TIMuRu. M7's suite runs on a **suite-created branch**, never branch 1, so the showcase tables keep their tokens. Run the printing suite only after a cleanup |
@@ -310,4 +310,59 @@ At 390, 768 and 1440, in EN and JA, after each item:
 
 ## 15. Outcome record
 
-Filled in as each item is built.
+Built 2026-12-12/13 on the main tree over `5a238c5`, in the
+order G10 → C4 → G3 → G9 → G2 → M7. Uncommitted, awaiting the
+owner's review.
+
+### 15.1 Database
+
+| Step | Result |
+|---|---|
+| Backup | `~/backups/restaurant-order/restaurant_order-20261212-224550.sql`, proven by a scratch restore (table counts equal) |
+| Migration 56 | `staff_calls.reasons TEXT[]`, values checked against the four codes; old rows read as no reason ("Call") |
+| Migration 57 | `menu_items.diet_tags TEXT[]` (the ten codes), `menu_items.allergens_checked`, `order_items.allergen_tags` (the placement snapshot, allergens only) |
+| Migration 58 | `qr_reset` added to existing Super Administrator and Owner accounts (1 account on the dev data: the super admin) |
+
+### 15.2 Items
+
+| Item | Outcome | Rows |
+|---|---|---|
+| G10 | Built as UQ5-3 (a): the `guest_lang` cookie (`en`/`ja` only, one year) → the old session choice → the first `Accept-Language` preference → Japanese. `Vary: Accept-Language` on guest pages | UW5-01, 02, 04, 07, 09 suite; 03, 05, 06, 08 by browser and code reading |
+| C4 | Built as UQ5-4 (a): parts re-spread over the remaining balance after any recorded part | UW5-10, 14 in a real browser (¥10,000 ÷ 3 → 3,333 / 3,333 / 3,334; a round ¥4,000 part → the rest re-spreads to 3,000 / 3,000) |
+| G3 | Built as UQ5-5 (a): one open call per table session, a later reason is appended once; the alert id becomes `c{id}-{n}` so the service view alerts again | UW5-18, 19, 20 suite |
+| G9 | Built as UQ5-1 (a): median prep time (placement → first Ready) of the branch's last 7 days of takeout, shown from 10 orders, nearest 5 min (at least 5), cached 5 min per branch | UW5-25…28, 30 suite (three suite branches); 29 unit test |
+| G2 | Built as UQ5-6 (a), 7 (a), 8 (a), 2 (b): ten tick boxes plus "I have checked this item's allergens"; guest icons, chips, legend, note; CSV `tags` + `allergens_checked` (19-column files still import, tags unchanged); boxed `ALLERGENS:` row on the slip and the KDS from the snapshot | UW5-32…39, 41, 44, 46 suite; 37…41 browser; 45 by the snapshot test (36) |
+| M7 | Built as UQ5-9 (a), 10 (a), 11: preset-only `qr_reset`; panel with the typed branch name; one transaction; one-time all-tables sheet, one table per printed page; slot dropped after 30 min unopened (F8) | UW5-48…53, 55 suite; the 30-minute drop is reviewed code, not exercised by a suite (the session store is encoded) |
+
+### 15.3 Verification
+
+| Check | Result |
+|---|---|
+| `scripts/check.sh` | lint 0, fmt, clippy, 142 + 8 unit tests, docs all pass. `cargo audit` fails: 5 advisories on unchanged `Cargo.lock` (cookie, serde_json ×3, url), newly published, not Wave 5. Bump proposed, not done |
+| `test_ux_wave5.sh` (new) | 44 / 44 |
+| Affected suites | menu 40, i18n 24, kitchen 37, billing 57, staff 36, rbac 148 |
+| Other suites | dine_in 83, takeout 42, tamper 105, printing 33, counter_entry 31, dashboard 61, register 36, branches 51, reskin 45, stock 29, options 19, cms 23, locking 14, tax 7, reconcile 24, ux_wave2 45, ux_wave3 18 |
+| `test_printer_settings.sh` | 20 / 21: PS-04 fails, not from Wave 5 (§15.5 W5-F4). PS-07 failed once from a port clash with another session's scratch instance and passes standalone |
+| Browser proof | `~/workspace/ux-wave5-2026-12-12/shots/` (EN, JA × 390, 768, 1440): C-05 menu, chips, filter, legend, call sheet; C-06 item (checked and unchecked); C-10 takeout menu; C-13 done; C-14 wait line; S-05, S-06 KDS, S-07, S-12 split, S-19 item tags, S-25 panel, S-31 locked permission row; S-26 all-tables sheet on screen and in print media. No horizontal overflow at any width |
+| Real Star print | Not done: the Star mC-Print3 must be polling CloudPRNT through the tunnel, as for the print cluster's proof. The slip renderer test (`allergen_row_is_boxed_under_the_line`) covers the bytes |
+
+### 15.4 Existing suite changes (never weakened)
+
+| Suite | Change | Why |
+|---|---|---|
+| `test_kitchen.sh` UW1-25 | Expected alert id `c{id}` → `c{id}-1` | G3: the id carries the reason count so an appended reason alerts again |
+| `test_rbac.sh` RB-19 | Super Administrator's set ends with `qr_reset` | M7 preset |
+| `test_dashboard.sh` SA-9-01 | The suite's annex branch gets a counter printer row before the reprint check | Print cluster D (`5a238c5`): a station with no printer queues no job, so the reprint made no copy; the same fix `5a238c5` gave `test_tamper.sh` |
+
+### 15.5 Found during the build
+
+| ID | Finding | Handling |
+|---|---|---|
+| W5-F1 | The bottom sheets (call reasons, legend) sat under the sticky category tabs and the bottom nav | Fixed: raised to the item modal's layer, under toasts |
+| W5-F2 | Admin switches stretched to 38 × 48 at ≤ 640 px (the mobile 48 px field floor reached checkboxes); pre-existing, visible on every switch | Fixed: switches keep their 22 px track |
+| W5-F3 | Two phones calling at the same moment could both open a call (pre-existing) | Fixed: the call locks the table session row first |
+| W5-F4 | A branch with a partial printer settings row inherits the config file's stations, MAC included, so a suite annex row makes the config MAC resolve to that annex (PS-04) | Reported, not changed (print routing is the owner's call) |
+| W5-F5 | The KDS card is built in English (print cluster), so its allergen row is English on a JA account too | As designed; UW5-46 reads in English |
+| W5-F6 | `test_kitchen.sh` is tracked without its execute bit | Run with `bash`; not changed |
+| W5-F7 | Unused code removed: 19 staff and 3 guest catalogue strings, `has_open_call`. Still unused and kept (existing functionality, owner's call): 24 functions in tax, throttle, refund, register and repository modules; `nav_dashboard` (only a test reads it) | List available on request |
+| W5-F8 | The order changed: Wave 5 lands before Wave 4 (owner, 2026-12-12) | §2 step 2, Baseline row |

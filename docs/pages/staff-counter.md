@@ -43,6 +43,7 @@ primary button always visible ("2 lines · ¥3,160 ▲").
 | Mode | Setup | The cart is | Place order does |
 |---|---|---|---|
 | Dine-in | Choose a table (combobox) → **Open register** | The table session's shared cart (the same one the guests' phones use) | Places a round on the table session → tickets print → "Order #{id} placed." The slip clears and stays on the table |
+| Dine-in 🔒 | (KR-1 decision, spec §15.4.) Unchanged: counter entry opens the table session when none is open and needs no phone right. Counter rounds show "Staff entry", never a phone number | — | — |
 | Takeout | Starts at once with a new draft receipt | A register draft | Asks for the name and phone, then **Pay at pickup** (placed unpaid) or **Pay now** (tender panel → payment and placement in one step, receipt prints) (DV-19) → "Takeout order #{id} placed — pickup number T-0nn." A new empty draft starts |
 
 ### Product area

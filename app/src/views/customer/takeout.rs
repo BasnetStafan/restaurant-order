@@ -40,6 +40,8 @@ pub struct TakeoutMenuTemplate {
     /// The branch a takeout code chose, named on the menu
     /// (DV-5); None on the default takeout page.
     pub branch_name: Option<String>,
+    /// The chip row, legend and note (UX-G2).
+    pub filters: crate::views::customer::dinein::MenuFiltersView,
 }
 
 /// The takeout item page.
@@ -96,6 +98,8 @@ pub struct TakeoutItemTemplate {
     pub category_name: String,
     /// The persistent bottom cart bar.
     pub bar: CartBarView,
+    /// The tag list and note (UX-G2).
+    pub tags: crate::views::customer::dinein::ItemTagsView,
 }
 
 /// The takeout cart + checkout page.
@@ -150,6 +154,9 @@ pub struct TakeoutDoneTemplate {
     pub lines: Vec<String>,
     /// Formatted total.
     pub total_text: String,
+    /// The typical wait line (UX-G9), while the order is not ready
+    /// and enough history exists.
+    pub wait_line: Option<String>,
 }
 
 /// The takeout status page (lookup form + result).
@@ -175,6 +182,9 @@ pub struct TakeoutStatusTemplate {
     /// The found order's status code (UX-G7: `ready` shows
     /// the marigold card; the page script watches the change).
     pub found_status: Option<String>,
+    /// The typical wait line (UX-G9) while the found order is
+    /// Received or Cooking.
+    pub wait_line: Option<String>,
     /// The normalised phone the lookup ran with (the
     /// reorder form's verification field).
     pub phone_value: String,
@@ -260,6 +270,9 @@ pub struct StatusResultTemplate {
     /// The found order's status code (UX-G7: `ready` shows
     /// the marigold card; the page script watches the change).
     pub found_status: Option<String>,
+    /// The typical wait line (UX-G9) while the found order is
+    /// Received or Cooking.
+    pub wait_line: Option<String>,
     /// The normalised phone the lookup ran with.
     pub phone_value: String,
     /// Today's other orders under the same phone number.
@@ -275,6 +288,7 @@ impl StatusResultTemplate {
             error: page.error.clone(),
             found_order_id: page.found_order_id,
             found_status: page.found_status.clone(),
+            wait_line: page.wait_line.clone(),
             phone_value: page.phone_value.clone(),
             phone_orders: page.phone_orders.clone(),
         }

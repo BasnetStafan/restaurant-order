@@ -62,6 +62,14 @@ order, tables sort naturally: Table 2 before Table 10
 | Long-press → drag → Done | Saves the floor order for the branch, shared by every device ("Floor order saved" / failure message) |
 | Tiles / List | Switches the view (List: Table, Session, State, Total, Paid, Remaining, with a "Show settled (closed today)" toggle and pagination) |
 
+**Approved 🔒 (KR-1 decision, spec §15.4, 2026-12-12; not yet built)**
+
+| Item | Rule | EN | JA |
+|---|---|---|---|
+| Occupied tile | Shows "{n} phones"; a phone that joined more than 15 minutes after the session opened adds "New phone · 19:40" (TA-8, a notice only). A ⋯ menu: **Remove phone…** (lists Phone 1…n with join time), **Reset phones** (confirm sheet: every phone must scan again to rejoin; a removed phone sees C-04c) | {n} phones / New phone · {time} | スマホ{n}台 / 新しいスマホ · {time} |
+| Blocked attempts | A tile with a refused attempt today shows "Blocked attempt · 19:05" (TA-7) | Blocked attempt · {time} | ブロックされた操作 · {time} |
+| Permission | Remove phone and Reset phones need `service` or `billing`; audited. They are optional tools, never a step guests wait on | | |
+
 **Acceptance**
 
 | ID | Check |
@@ -197,6 +205,7 @@ another branch → 404.
 
 | ID | Check |
 |---|---|
+| S12-TA 🔒 | (Approved.) Each round in Items shows "Phone n" or "Staff entry" (TA-8) |
 | S12-A12 🟤 | ¥1,000 ÷ 3 shows ¥333, ¥333, ¥334; the three parts recorded (cash, card, cash) close the bill with one receipt and the parts sum to ¥1,000 |
 | S12-A13 🟤 | ¥2,754 ÷ 4 shows ¥688 × 3 and ¥690 |
 | S12-A14 🟤 | The requests the helper sends are identical in shape to a manual Pay part (no new field); a crafted amount above the remaining is refused as today |

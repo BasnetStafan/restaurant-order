@@ -49,6 +49,7 @@ line; status badges; total; action buttons full width).
 | Tab counts | All · In flight (placed + cooking + ready) · Printing (orders with an unprinted job), counted over the **whole** filtered set (DV-8) |
 | Printing problems | Unresolved failed jobs, today's first, then older (DV-9): job, station, kind, order, attempts, last error, **Reprint**, **Dismiss**. From Wave 1: split into a red **today** banner and a collapsed **Earlier** list (UX-K7, below) |
 | In-flight print jobs | Pending or claimed jobs, oldest first (up to 20): paper that has not printed yet |
+| Blocked attempts 🔒 | (Approved, spec §15.4 TA-5.) Refused adds, orders and joins from phones without a right, today: table, time, what was refused. Informational; cleared at the day rollover |
 | Staff calls | Open calls: table, time, **reason** 🟤 (UX-G3: Water / Cutlery / Question / Other in the staff member's language, as a chip with an icon; a pre-Wave 5 call shows "Call" / 「呼び出し」), **On my way** (resolve) |
 | Order rows | Time (JST) · order no. (or pickup no.) · kind · place (table label or customer name) · status badge + Urgent + "Prep {n} min" + "Staff entry" · total · payment (takeout: "At pickup" / paid method) · print state · advance · cancel |
 

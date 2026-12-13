@@ -160,6 +160,67 @@ pub struct ItemForm {
     /// Cost price in yen (reskin build); blank = none.
     #[serde(default)]
     pub cost_price_yen: String,
+    /// Tag checkboxes (UX-G2), one per fixed tag; present when ticked.
+    #[serde(default)]
+    pub tag_egg: Option<String>,
+    /// Tag: milk.
+    #[serde(default)]
+    pub tag_milk: Option<String>,
+    /// Tag: wheat.
+    #[serde(default)]
+    pub tag_wheat: Option<String>,
+    /// Tag: buckwheat.
+    #[serde(default)]
+    pub tag_buckwheat: Option<String>,
+    /// Tag: peanut.
+    #[serde(default)]
+    pub tag_peanut: Option<String>,
+    /// Tag: shrimp.
+    #[serde(default)]
+    pub tag_shrimp: Option<String>,
+    /// Tag: crab.
+    #[serde(default)]
+    pub tag_crab: Option<String>,
+    /// Tag: walnut.
+    #[serde(default)]
+    pub tag_walnut: Option<String>,
+    /// Tag: vegetarian.
+    #[serde(default)]
+    pub tag_vegetarian: Option<String>,
+    /// Tag: spicy.
+    #[serde(default)]
+    pub tag_spicy: Option<String>,
+    /// "I have checked this item's allergens" (UQ5-6).
+    #[serde(default)]
+    pub allergens_checked: Option<String>,
+}
+
+impl ItemForm {
+    /// The ticked tags, in the fixed display order (UX-G2).
+    pub fn tags(&self) -> Vec<String> {
+        let ticked = [
+            ("egg", &self.tag_egg),
+            ("milk", &self.tag_milk),
+            ("wheat", &self.tag_wheat),
+            ("buckwheat", &self.tag_buckwheat),
+            ("peanut", &self.tag_peanut),
+            ("shrimp", &self.tag_shrimp),
+            ("crab", &self.tag_crab),
+            ("walnut", &self.tag_walnut),
+            ("vegetarian", &self.tag_vegetarian),
+            ("spicy", &self.tag_spicy),
+        ];
+        ticked
+            .iter()
+            .filter(|(_, value)| value.is_some())
+            .map(|(code, _)| (*code).to_string())
+            .collect()
+    }
+
+    /// Whether the "allergens checked" box is ticked.
+    pub fn allergens_checked(&self) -> bool {
+        self.allergens_checked.is_some()
+    }
 }
 
 /// Trims a required text field and records its error, if any.
@@ -786,6 +847,18 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
             ],
         ),
     };
+    // UQ5-6: allergens are saved only as checked information.
+    if !form.allergens_checked()
+        && form
+            .tags()
+            .iter()
+            .any(|tag| crate::models::menu::is_allergen(tag))
+    {
+        errors.push(FieldError::new(
+            "allergens_checked",
+            crate::staff_text::current().item_tags_need_check,
+        ));
+    }
     if errors.is_empty() {
         Ok(input)
     } else {
@@ -825,6 +898,14 @@ pub async fn create_item(
     // movement land together or not at all (W6).
     let mut tx = pool.begin().await?;
     let id = menu_repository::insert_item(&mut tx, branch_id, &values, staff_id).await?;
+    menu_repository::set_item_tags(
+        &mut tx,
+        branch_id,
+        id,
+        &form.tags(),
+        form.allergens_checked(),
+    )
+    .await?;
     if let Some(initial) = input.initial_stock {
         crate::repositories::stock_repository::insert_movement(
             &mut tx,
@@ -886,6 +967,14 @@ pub async fn update_item(
     if rows == 0 && expected.is_some() {
         return Err(crate::services::form_ticket_service::stale_conflict());
     }
+    menu_repository::set_item_tags(
+        &mut conn,
+        branch_id,
+        id,
+        &form.tags(),
+        form.allergens_checked(),
+    )
+    .await?;
     Ok(())
 }
 

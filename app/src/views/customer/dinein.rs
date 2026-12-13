@@ -52,6 +52,38 @@ pub struct MenuListItem {
     /// Highlight badge label ("人気" / "おすすめ" / localized),
     /// empty when the item carries no highlight flag.
     pub highlight_label: String,
+    /// Every tag code, space-separated, for the chip filter (UX-G2).
+    pub tags_attr: String,
+    /// Staff have checked the allergens (UQ5-6); unchecked
+    /// items read "ask staff" and every allergen chip hides them.
+    pub allergens_checked: bool,
+    /// The icons shown on the card (at most 4): (code, label).
+    pub tag_icons: Vec<(String, String)>,
+    /// Tags beyond the first 4 ("+n").
+    pub tag_more: usize,
+}
+
+/// The menu's chip row, legend and note (UX-G2, UQ5-7).
+#[derive(Debug, Clone, Default)]
+pub struct MenuFiltersView {
+    /// Whether any item on this menu carries a tag: the chip
+    /// row, the legend link and the note show only then.
+    pub show: bool,
+    /// The chips: (key, label); keys are `vegetarian` or `no-{code}`.
+    pub chips: Vec<(String, String)>,
+    /// Every icon with its label, for the legend.
+    pub legend: Vec<(String, String)>,
+}
+
+/// The item page's tag list (UX-G2, C06-A6).
+#[derive(Debug, Clone, Default)]
+pub struct ItemTagsView {
+    /// The item's tags in words: (code, label).
+    pub rows: Vec<(String, String)>,
+    /// Staff have checked the allergens (UQ5-6).
+    pub checked: bool,
+    /// Whether any of the rows is an allergen.
+    pub has_allergen: bool,
 }
 
 /// The dine-in menu page.
@@ -85,6 +117,8 @@ pub struct MenuTemplate {
     pub bar: CartBarView,
     /// Whether a staff call is currently open for the table.
     pub call_active: bool,
+    /// The open call's reason codes (UX-G3), ticked on the sheet.
+    pub call_reasons: Vec<String>,
     /// One-shot flash message (a detail-page add landed back
     /// here), rendered as a toast; None on a plain visit.
     pub flash: Option<String>,
@@ -93,6 +127,8 @@ pub struct MenuTemplate {
     pub frozen: bool,
     /// The frozen-bill banner (UX-G1) when frozen.
     pub banner: Option<super::FrozenBanner>,
+    /// The chip row, legend and note (UX-G2).
+    pub filters: MenuFiltersView,
 }
 
 /// One option group on the item page.
@@ -193,9 +229,13 @@ pub struct ItemTemplate {
     pub bar: CartBarView,
     /// Whether a staff call is currently open for the table.
     pub call_active: bool,
+    /// The open call's reason codes (UX-G3), ticked on the sheet.
+    pub call_reasons: Vec<String>,
     /// The frozen-bill banner (UX-G1): while it shows, the
     /// page renders no add form.
     pub banner: Option<super::FrozenBanner>,
+    /// The tag list and note (UX-G2).
+    pub tags: ItemTagsView,
 }
 
 /// One line on the cart page.
@@ -304,6 +344,8 @@ pub struct OrdersTemplate {
     /// Whether a staff call is currently open for the
     /// session (the call block shows its waiting state).
     pub call_active: bool,
+    /// The open call's reason codes (UX-G3), ticked on the sheet.
+    pub call_reasons: Vec<String>,
     /// The just-placed order's ID (confirmation banner).
     pub placed_id: Option<i64>,
     /// A reorder outcome notice, when a reorder just ran.
@@ -472,6 +514,10 @@ pub struct CallStaffBlockTemplate {
     pub t: UiText,
     /// Whether a call is already open.
     pub call_active: bool,
+    /// The open call's reason codes (UX-G3), ticked on the sheet.
+    pub call_reasons: Vec<String>,
+    /// Whether the block swaps out-of-band (the call-staff answer).
+    pub call_oob: bool,
 }
 
 /// The shared-cart summary (UX-G5, `GET /cart/summary`): the

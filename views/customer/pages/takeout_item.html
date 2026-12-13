@@ -22,6 +22,7 @@
 {% if !description.is_empty() %}
 <p class="item-description">{{ description }}</p>
 {% endif %}
+{% include "customer/parts/item_tags.html" %}
 {% if sold_out %}
 <p class="sold-out">{{ t.sold_out_note }}</p>
 {% else if unavailable %}

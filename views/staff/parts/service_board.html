@@ -5,8 +5,9 @@
   <h2 class="admin-h2">{{ text.svc_open_calls }}</h2>
   <ul class="admin-call-list">
     {% for call in open_calls %}
-    <li data-alert-id="c{{ call.id }}">
+    <li data-alert-id="{{ call.alert_key }}">
       <span>{{ call.table_label }} — {{ call.time_text }}</span>
+      <span class="call-reason-chip">{% for code in call.reasons %}<span class="call-reason-icon call-reason-{{ code }}" aria-hidden="true"></span>{% endfor %}{{ call.reasons_text }}</span>
       <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form" hx-post="/admin/calls/{{ call.id }}/resolve" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
         <input type="hidden" name="ret" value="service">
         <button type="submit" class="secondary-button">{{ text.svc_resolve }}</button>

@@ -56,7 +56,13 @@ pub async fn bootstrap_staff(pool: &PgPool) -> Result<(), AppError> {
     // would lock itself out of its own back office.
     let permissions: Vec<String> = crate::models::staff::ALL_PERMISSIONS
         .iter()
-        .map(|(key, _)| (*key).to_string())
+        .map(|(key, _)| *key)
+        .chain(
+            crate::models::staff::PRESET_ONLY_PERMISSIONS
+                .iter()
+                .copied(),
+        )
+        .map(str::to_string)
         .collect();
     let id = staff_repository::insert_staff(
         pool,

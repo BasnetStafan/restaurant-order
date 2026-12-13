@@ -249,3 +249,58 @@ pub async fn update_floor_order(
     tx.commit().await?;
     Ok(())
 }
+
+/// Every table of a branch, active and inactive, in natural
+/// label order, locked for the regenerate-all run (UX-M7).
+pub async fn lock_branch_tables(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<Vec<(i64, String)>, AppError> {
+    let rows = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, label FROM dining_tables WHERE branch_id = $1 \
+         ORDER BY label COLLATE natural_sort, id FOR UPDATE",
+    )
+    .bind(branch_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows)
+}
+
+/// Replaces one table's token hash on the caller's
+/// connection (the regenerate-all transaction, UX-M7).
+pub async fn set_token_hash_on(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+    id: i64,
+    token_hash: &str,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE dining_tables SET token_hash = $2, updated_by = $3 \
+         WHERE id = $1 AND branch_id = $4",
+    )
+    .bind(id)
+    .bind(token_hash)
+    .bind(updated_by)
+    .bind(branch_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// How many tables of a branch have a live session (UX-M7
+/// warning, UQ5-10).
+pub async fn count_tables_with_open_session(
+    pool: &PgPool,
+    branch_id: i64,
+) -> Result<i64, AppError> {
+    let count = sqlx::query_scalar::<_, i64>(
+        "SELECT count(DISTINCT s.table_id) FROM table_sessions s \
+         JOIN dining_tables t ON t.id = s.table_id \
+         WHERE t.branch_id = $1 AND s.status IN ('open', 'bill_requested')",
+    )
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}

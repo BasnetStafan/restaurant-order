@@ -13,7 +13,8 @@ const ORDER_COLUMNS: &str = "id, branch_id, kind, table_session_id, status, tota
     bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, \
     voided_at, voided_by, cancel_reason, priority, created_at, updated_at";
 const ITEM_COLUMNS: &str = "id, item_id, name, name_en, unit_price_yen, quantity, \
-    tax_rate, printer_target, line_total_yen, note, discount_kind, discount_value, discount_yen";
+    tax_rate, printer_target, line_total_yen, note, discount_kind, discount_value, discount_yen, \
+    allergen_tags";
 
 /// One snapshot line to insert at placement, built by the
 /// ordering service from the cart and the current master data.
@@ -208,8 +209,12 @@ pub async fn insert_order_item(
         "INSERT INTO order_items \
          (order_id, item_id, name, name_en, unit_price_yen, quantity, tax_rate, \
           line_total_yen, note, printer_target, discount_kind, discount_value, discount_yen, \
-          tax_kind) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+          tax_kind, allergen_tags) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
+                 COALESCE((SELECT ARRAY(SELECT tag FROM unnest(m.diet_tags) AS tag \
+                                        WHERE tag <> ALL (ARRAY['vegetarian', 'spicy'])) \
+                           FROM menu_items m WHERE m.id = $2), '{}')) \
+         RETURNING id",
     )
     .bind(order_id)
     .bind(item.item_id)

@@ -8,15 +8,7 @@
 {% if let Some(notice) = reorder_notice %}
 <p class="form-notice">{{ notice }}</p>
 {% endif %}
-<div class="table-actions" id="call-staff-block">
-  {% if call_active %}
-  <span class="call-staff-active">{{ t.call_staff_waiting }}</span>
-  {% else %}
-  <form method="post" action="/call-staff" hx-post="/call-staff" hx-target="#call-staff-block" hx-swap="outerHTML" hx-disabled-elt="find button">
-    <button type="submit" class="secondary-button call-staff-button">{{ t.call_staff }}</button>
-  </form>
-  {% endif %}
-</div>
+{% let call_oob = false %}{% include "customer/parts/call_staff_block.html" %}
 <div id="orders-rounds">
 {% include "customer/parts/orders_rounds.html" %}
 </div>

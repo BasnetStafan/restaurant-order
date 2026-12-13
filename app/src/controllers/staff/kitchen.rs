@@ -147,6 +147,15 @@ async fn build_board(
                         quantity: line.item.quantity,
                         options: line.options.iter().map(|o| o.english_text()).collect(),
                         note: line.item.note.clone(),
+                        allergens: (!line.item.allergen_tags.is_empty()).then(|| {
+                            let names: Vec<&str> = line
+                                .item
+                                .allergen_tags
+                                .iter()
+                                .map(|tag| text.tag_label(tag))
+                                .collect();
+                            text.kds_allergens.replacen("{}", &names.join(", "), 1)
+                        }),
                     })
                     .collect()
             })

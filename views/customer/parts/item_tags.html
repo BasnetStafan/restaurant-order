@@ -1,0 +1,16 @@
+<section class="item-tags" aria-label="{{ t.tags_heading }}">
+  <h2 class="item-tags-heading">{{ t.tags_heading }}</h2>
+  {% if !tags.rows.is_empty() %}
+  <ul class="item-tag-list">
+    {% for (code, label) in tags.rows %}
+    <li><span class="tag-chip tag-chip-{{ code }}" aria-hidden="true"><span class="tag-icon tag-{{ code }}"></span></span>{{ label }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if !tags.checked %}
+  <p class="tag-ask">{{ t.tags_ask_staff }}</p>
+  {% else if !tags.has_allergen %}
+  <p class="tag-none">{{ t.tags_none_listed }}</p>
+  {% endif %}
+  <p class="tags-note">{{ t.tags_note }}</p>
+</section>

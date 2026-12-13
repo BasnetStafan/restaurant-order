@@ -280,7 +280,8 @@ echo "== RB-19..RB-21: role mechanics"
 [ "$(db1 "SELECT role FROM staff WHERE id = $ID_CASH")" = "cashier" ] \
   && [ "$(perms_of $ID_CASH)" = "{order_update,billing}" ] \
   && ok "RB-19 the cashier role stored its bundle at create" || ng "RB-19 the cashier role stored its bundle at create ($(perms_of $ID_CASH))"
-[ "$(perms_of $ID_SUPER)" = "{order_update,billing,orders,kitchen,service,menu,tables,content,reports,register_admin,settings}" ] \
+# UQ5-9 (Wave 5): the full catalogue includes the preset-only qr_reset.
+[ "$(perms_of $ID_SUPER)" = "{order_update,billing,orders,kitchen,service,menu,tables,content,reports,register_admin,settings,qr_reset}" ] \
   && ok "RB-19 super_admin holds the full catalogue" || ng "RB-19 super_admin holds the full catalogue ($(perms_of $ID_SUPER))"
 acct_edit $ID_CUST "RB Custom $RUN" "$E_CUST" --data-urlencode "role=kitchen" >/dev/null
 [ "$(db1 "SELECT role FROM staff WHERE id = $ID_CUST")" = "kitchen" ] \

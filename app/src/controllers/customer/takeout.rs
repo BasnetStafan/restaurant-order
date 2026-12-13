@@ -165,7 +165,16 @@ async fn cart_count(pool: &PgPool, key: &str) -> i32 {
 
 /// Builds the grouped menu (names resolved in the session
 /// language, English where registered).
-async fn menu_groups(pool: &PgPool, session: &Session) -> Result<Vec<MenuGroup>, AppError> {
+async fn menu_groups(
+    pool: &PgPool,
+    session: &Session,
+) -> Result<
+    (
+        Vec<MenuGroup>,
+        crate::views::customer::dinein::MenuFiltersView,
+    ),
+    AppError,
+> {
     let en = is_en(session).await;
     // The takeout menu is the phone's takeout branch's
     // (DV-5; the default branch unless a code chose one).
@@ -234,7 +243,7 @@ async fn menu_groups(pool: &PgPool, session: &Session) -> Result<Vec<MenuGroup>,
             });
         }
     }
-    Ok(groups)
+    Ok((groups, super::dine_in::menu_filters(&items, &t)))
 }
 
 /// This phone's previous order (the menu's order-again
@@ -293,7 +302,8 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         _ => None,
     };
     match menu_groups(&pool, &session).await {
-        Ok(groups) => render(TakeoutMenuTemplate {
+        Ok((groups, filters)) => render(TakeoutMenuTemplate {
+            filters,
             branch_name,
             asset_version: crate::asset_fingerprint().to_string(),
             en,
@@ -320,7 +330,9 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
 pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response {
     let lang = if form.lang == "en" { "en" } else { "ja" };
     let _ = session.insert(SESSION_LANG, lang).await;
-    Redirect::to(&toggle_return(form.next.as_deref(), true)).into_response()
+    let mut response = Redirect::to(&toggle_return(form.next.as_deref(), true)).into_response();
+    crate::guest_lang::remember(&mut response, lang == "en");
+    response
 }
 
 /// GET /takeout/item/{id} — the item page. A notice
@@ -421,7 +433,9 @@ async fn render_item(
     };
     let tax_note = tax_note(rate, &t);
     let bar = cart_bar(count, total, "/takeout/cart", &t);
+    let tags = super::dine_in::item_tags(&item, &t);
     render(TakeoutItemTemplate {
+        tags,
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t,
@@ -830,6 +844,13 @@ pub async fn done(
         pickup_number: order.pickup_number.clone().unwrap_or_default(),
         lines,
         total_text: display_price(order.total_yen),
+        wait_line: crate::services::takeout_wait::wait_line(
+            &pool,
+            order.branch_id,
+            &order.status,
+            &texts(en),
+        )
+        .await,
     })
 }
 
@@ -848,6 +869,7 @@ pub async fn status_page(State(pool): State<PgPool>, session: Session) -> Respon
         error: None,
         found_order_id: None,
         found_status: None,
+        wait_line: None,
         phone_orders: Vec::new(),
         phone_value: String::new(),
         pickup_value: String::new(),
@@ -940,6 +962,18 @@ pub async fn status_lookup(
             Err(e) => return server_error("takeout phone history load failed", &e, en),
         }
     };
+    let wait_line = match &found_order {
+        Some(order) => {
+            crate::services::takeout_wait::wait_line(
+                &pool,
+                order.branch_id,
+                &order.status,
+                &texts(en),
+            )
+            .await
+        }
+        None => None,
+    };
     let template = TakeoutStatusTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
@@ -956,6 +990,7 @@ pub async fn status_lookup(
         found,
         found_order_id,
         found_status: found_order.as_ref().map(|order| order.status.clone()),
+        wait_line,
         phone_orders,
         phone_value: phone,
         pickup_value: pickup,

@@ -55,6 +55,16 @@ pub const PERMISSION_TABLES: &str = "tables";
 pub const PERMISSION_CONTENT: &str = "content";
 /// Permission key: the sales report screens (W2).
 pub const PERMISSION_REPORTS: &str = "reports";
+/// Permission key: regenerate and print every table QR of a
+/// branch at once (UX-M7, UQ5-9). Held only by the Super
+/// Administrator and Restaurant Owner presets; never a tick
+/// on the account form (see [`PRESET_ONLY_PERMISSIONS`]).
+pub const PERMISSION_QR_RESET: &str = "qr_reset";
+
+/// Keys a role preset can carry but the account form never
+/// offers as a tick (UQ5-9): Custom never holds them, and the
+/// save keeps them only when the chosen role's bundle does.
+pub const PRESET_ONLY_PERMISSIONS: &[&str] = &[PERMISSION_QR_RESET];
 
 /// Every grantable permission with its label for the
 /// account form and the account list, in display
@@ -101,7 +111,8 @@ pub const ROLE_KITCHEN: &str = "kitchen";
 pub const ROLE_SERVICE: &str = "service";
 
 /// Every permission key: the Super Administrator and
-/// Restaurant Owner bundles.
+/// Restaurant Owner bundles (including the preset-only
+/// `qr_reset`, UQ5-9).
 const ALL_PERMISSION_KEYS: &[&str] = &[
     PERMISSION_ORDER_UPDATE,
     PERMISSION_SETTINGS,
@@ -114,6 +125,7 @@ const ALL_PERMISSION_KEYS: &[&str] = &[
     PERMISSION_TABLES,
     PERMISSION_CONTENT,
     PERMISSION_REPORTS,
+    PERMISSION_QR_RESET,
 ];
 
 /// Every permission key except `settings`: the Branch
@@ -264,8 +276,10 @@ impl StaffSummary {
         let text = crate::staff_text::current();
         let labels: Vec<&str> = ALL_PERMISSIONS
             .iter()
-            .filter(|(key, _)| self.permissions.iter().any(|p| p == key))
-            .map(|(key, _)| text.permission_label(key))
+            .map(|(key, _)| *key)
+            .chain(PRESET_ONLY_PERMISSIONS.iter().copied())
+            .filter(|key| self.permissions.iter().any(|p| p == key))
+            .map(|key| text.permission_label(key))
             .collect();
         if labels.is_empty() {
             "—".to_string()

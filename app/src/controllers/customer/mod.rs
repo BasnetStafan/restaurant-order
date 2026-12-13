@@ -42,8 +42,14 @@ pub async fn take_flash_message(session: &Session) -> Option<String> {
     value
 }
 
-/// Whether the phone session's toggle is on English.
+/// Whether the guest page is in English (UX-G10): the language
+/// resolved for this request by `guest_lang::scope` (remembered
+/// choice, then the browser's language); outside that scope, the
+/// phone session's toggle.
 pub async fn is_en(session: &Session) -> bool {
+    if let Some(en) = crate::guest_lang::current() {
+        return en;
+    }
     session
         .get::<String>(SESSION_LANG)
         .await

@@ -151,6 +151,42 @@ pub struct OpenCallView {
     pub table_label: String,
     /// When the call was placed, as JST text.
     pub time_text: String,
+    /// The reason codes (UX-G3), for the icons.
+    pub reasons: Vec<String>,
+    /// The reasons in the staff member's language ("Water · Question"),
+    /// or "Call" for a call made before reasons existed.
+    pub reasons_text: String,
+    /// The alert key: changes when a reason is appended, so the
+    /// service view alerts again (UQ5-5).
+    pub alert_key: String,
+}
+
+impl OpenCallView {
+    /// The floor-screen view of one open call, in the request's
+    /// staff language.
+    pub fn from_call(
+        call: crate::repositories::staff_call_repository::OpenCall,
+        time_text: String,
+    ) -> Self {
+        let text = crate::staff_text::current();
+        let reasons_text = if call.reasons.is_empty() {
+            text.call_reason_none.to_string()
+        } else {
+            call.reasons
+                .iter()
+                .map(|code| text.call_reason_label(code))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        Self {
+            alert_key: format!("c{}-{}", call.id, call.reasons.len()),
+            id: call.id,
+            table_label: call.table_label,
+            time_text,
+            reasons: call.reasons,
+            reasons_text,
+        }
+    }
 }
 
 /// One failed print job row in the floor alert.

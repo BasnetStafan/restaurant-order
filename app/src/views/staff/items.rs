@@ -254,6 +254,12 @@ pub struct ItemEditTemplate {
     /// A stock-adjustment refusal from the editor's
     /// stock form (W6), via the redirect query.
     pub stock_error: Option<String>,
+    /// Allergen ticks (UX-G2): (code, label, ticked).
+    pub allergen_ticks: Vec<(String, String, bool)>,
+    /// Dietary ticks (UX-G2): (code, label, ticked).
+    pub diet_ticks: Vec<(String, String, bool)>,
+    /// The "allergens checked" box (UQ5-6).
+    pub allergens_checked: bool,
 }
 
 /// The item form region (postback conversion): the edit
@@ -313,6 +319,12 @@ pub struct ItemFormTemplate {
     pub stock_threshold_value: String,
     /// Initial-stock field value (create form), as typed.
     pub initial_stock_value: String,
+    /// Allergen ticks (UX-G2): (code, label, ticked).
+    pub allergen_ticks: Vec<(String, String, bool)>,
+    /// Dietary ticks (UX-G2): (code, label, ticked).
+    pub diet_ticks: Vec<(String, String, bool)>,
+    /// The "allergens checked" box (UQ5-6).
+    pub allergens_checked: bool,
 }
 
 impl ItemFormTemplate {
@@ -343,6 +355,9 @@ impl ItemFormTemplate {
             cost_price_value: t.cost_price_value.clone(),
             stock_threshold_value: t.stock_threshold_value.clone(),
             initial_stock_value: t.initial_stock_value.clone(),
+            allergen_ticks: t.allergen_ticks.clone(),
+            diet_ticks: t.diet_ticks.clone(),
+            allergens_checked: t.allergens_checked,
         }
     }
 }

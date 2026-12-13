@@ -250,7 +250,8 @@ pub fn create_router(
                 pool.clone(),
                 crate::csrf::protect,
             ))
-            .layer(axum::middleware::from_fn(error_backstop)),
+            .layer(axum::middleware::from_fn(error_backstop))
+            .layer(axum::middleware::from_fn(crate::guest_lang::scope)),
         &pool,
         Surface::Customer,
     )
@@ -376,6 +377,10 @@ pub fn create_router(
             get(staff::tables::list).post(staff::tables::create),
         )
         .route("/admin/tables/qr", get(staff::tables::qr_sheet))
+        .route(
+            "/admin/tables/regenerate-all",
+            post(staff::tables::regenerate_all),
+        )
         .route("/admin/tables/{id}/rename", post(staff::tables::rename))
         .route(
             "/admin/tables/{id}/regenerate",

@@ -36,9 +36,16 @@
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.ui_permissions }}</h2>
     {% for row in permission_rows %}
+    {% if row.locked %}
+    <label class="admin-check is-locked">
+      <input type="checkbox" data-perm-locked="{{ row.key }}" disabled{% if row.checked %} checked{% endif %}> {{ row.label }}
+      <span class="admin-field-help">{{ text.perm_qr_reset_help }}</span>
+    </label>
+    {% else %}
     <label class="admin-check">
       <input type="checkbox" name="perm_{{ row.key }}" value="1"{% if row.checked %} checked{% endif %}> {{ row.label }}
     </label>
+    {% endif %}
     {% endfor %}
     <p class="admin-field-help">{{ text.ui_permissions_are_granted_per_account }}</p>
   </section>

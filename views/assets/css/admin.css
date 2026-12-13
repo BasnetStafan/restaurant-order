@@ -4788,6 +4788,9 @@ summary.board-ghost::-webkit-details-marker { display: none; }
     -webkit-appearance: none;
     width: 38px;
     height: 22px;
+    /* The mobile 48px field floor is for text fields; a
+       switch keeps its track height. */
+    min-height: 22px;
     border-radius: 999px;
     border: 1px solid #C4A08E;
     background: #E4CDBF;
@@ -6409,4 +6412,202 @@ html {
     top: 6px;
     right: 6px;
     margin: 0;
+}
+
+/* UX-C4: split evenly on the bill's payment panel. */
+.admin-body .pay-split {
+    margin: 0 0 12px;
+}
+.admin-body .pay-split .link-button {
+    background: none;
+    border: 0;
+    padding: 10px 0;
+    min-height: 44px;
+    color: var(--primary);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.admin-body .pay-split-stepper {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 10px;
+}
+.admin-body .pay-split-step {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+    border: 2px solid var(--pos-line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 1.25rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.admin-body .pay-split-step:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.admin-body .pay-split-count {
+    min-width: 2ch;
+    text-align: center;
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+.admin-body .pay-split-parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 8px;
+}
+.admin-body .pay-split-part {
+    min-height: 48px;
+    border-radius: 10px;
+    border: 2px solid var(--pos-line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 6px 10px;
+    text-align: center;
+    cursor: pointer;
+}
+.admin-body .pay-split-part[aria-pressed="true"] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+}
+.admin-body .pay-split-part.is-paid {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--success-tint);
+    border-color: var(--success-tint);
+    color: var(--success-ink);
+    cursor: default;
+}
+
+/* UX-G3: the call reason on the floor screens (icon + word). */
+.admin-body .call-reason-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--primary-tint);
+    color: var(--primary-tint-ink);
+    font-weight: 700;
+}
+.admin-body .call-reason-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    background: currentColor;
+    -webkit-mask: var(--call-icon) center / contain no-repeat;
+    mask: var(--call-icon) center / contain no-repeat;
+}
+.admin-body .call-reason-water { --call-icon: url("/assets/icons/call-water.svg"); }
+.admin-body .call-reason-cutlery { --call-icon: url("/assets/icons/call-cutlery.svg"); }
+.admin-body .call-reason-question { --call-icon: url("/assets/icons/call-question.svg"); }
+.admin-body .call-reason-other { --call-icon: url("/assets/icons/call-other.svg"); }
+
+/* UX-G2: allergen and dietary tags on the item form. */
+.admin-body .item-tags-group {
+    border: 0;
+    margin: 0 0 12px;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 4px 12px;
+}
+.admin-body .item-tags-group > legend {
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+.admin-body .item-tag-check {
+    min-height: 44px;
+    align-items: center;
+}
+.admin-body .tag-icon {
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    vertical-align: middle;
+    background: currentColor;
+    -webkit-mask: var(--tag-icon) center / contain no-repeat;
+    mask: var(--tag-icon) center / contain no-repeat;
+}
+.tag-egg { --tag-icon: url("/assets/icons/tag-egg.svg"); }
+.tag-milk { --tag-icon: url("/assets/icons/tag-milk.svg"); }
+.tag-wheat { --tag-icon: url("/assets/icons/tag-wheat.svg"); }
+.tag-buckwheat { --tag-icon: url("/assets/icons/tag-buckwheat.svg"); }
+.tag-peanut { --tag-icon: url("/assets/icons/tag-peanut.svg"); }
+.tag-shrimp { --tag-icon: url("/assets/icons/tag-shrimp.svg"); }
+.tag-crab { --tag-icon: url("/assets/icons/tag-crab.svg"); }
+.tag-walnut { --tag-icon: url("/assets/icons/tag-walnut.svg"); }
+.tag-vegetarian { --tag-icon: url("/assets/icons/tag-vegetarian.svg"); }
+.tag-spicy { --tag-icon: url("/assets/icons/tag-spicy.svg"); }
+
+/* UX-M7: the regenerate-all panel and the all-tables sheet. */
+.regen-all-panel {
+    margin-top: 32px;
+    padding: 16px 20px;
+    border: 2px solid var(--danger);
+    border-radius: 12px;
+    background: var(--danger-tint, #FDE3E0);
+}
+.regen-all-warning {
+    font-weight: 700;
+    color: #93352f;
+}
+.regen-all-form {
+    display: grid;
+    gap: 12px;
+    max-width: 420px;
+}
+.regen-all-form label {
+    display: grid;
+    gap: 6px;
+    font-weight: 600;
+}
+.regen-all-form input[type="text"] {
+    padding: 10px 12px;
+    min-height: 48px;
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--field-border, var(--line-strong));
+    border-radius: var(--r-sm);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 400;
+    background: var(--surface);
+}
+.regen-all-form .primary-button.danger {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
+}
+.regen-all-form .primary-button.danger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.qr-page + .qr-page {
+    border-top: 1px dashed var(--line);
+}
+@media print {
+    .qr-page {
+        break-after: page;
+        page-break-after: always;
+    }
+    .qr-page:last-of-type {
+        break-after: auto;
+        page-break-after: auto;
+    }
+    .qr-page + .qr-page {
+        border-top: 0;
+    }
 }

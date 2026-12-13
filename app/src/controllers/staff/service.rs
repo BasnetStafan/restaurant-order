@@ -208,10 +208,9 @@ async fn build_view(
     let open_calls = match staff_call_repository::list_open(pool, branch_id).await {
         Ok(calls) => calls
             .into_iter()
-            .map(|call| OpenCallView {
-                id: call.id,
-                table_label: call.table_label,
-                time_text: jst_text(call.created_at),
+            .map(|call| {
+                let time_text = jst_text(call.created_at);
+                OpenCallView::from_call(call, time_text)
             })
             .collect(),
         Err(e) => return Err(super::server_error("staff calls load failed", &e)),

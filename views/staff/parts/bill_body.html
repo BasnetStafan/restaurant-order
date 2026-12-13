@@ -31,6 +31,7 @@
   </div>
 </section>
 
+{% if state != "bill_requested" %}<span hidden data-split-clear="{{ session_id }}"></span>{% endif %}
 {% if state == "bill_requested" %}
 {% if remaining_yen == 0 %}
 <section class="admin-section" aria-label="{{ text.ui_close_session }}">
@@ -49,7 +50,7 @@
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form pay-panel" data-pay-panel data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form pay-panel" data-pay-panel data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}" data-split-session="{{ session_id }}" data-split-text="{{ text.split_evenly }}" data-split-people="{{ text.split_people }}" data-split-fewer="{{ text.split_fewer }}" data-split-more="{{ text.split_more }}" data-split-part="{{ text.split_part }}" data-split-paid="{{ text.split_part_paid }}" data-split-cancel="{{ text.split_cancel }}" data-split-hint="{{ text.split_hint }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <p class="pay-panel-collect"><span class="billing-hero-label">{{ text.pay_to_collect }}</span><strong class="pay-panel-amount" data-pay-collect aria-live="polite">{{ collect_text }}</strong></p>
     <label class="pay-panel-method">{{ text.pay_method_label }}
       <select name="method" data-styled-select>

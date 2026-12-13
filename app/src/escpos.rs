@@ -245,6 +245,18 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
             .bold(true)
             .line(&format!("{} x{}", name, line.item.quantity))
             .bold(false);
+        // UX-G2 / UQ5-2: the allergens snapshotted at placement,
+        // boxed between rules of `*` with the commands both
+        // printer channels already use.
+        if !line.item.allergen_tags.is_empty() {
+            let stars = "*".repeat(columns);
+            ticket.line(&stars);
+            ticket
+                .bold(true)
+                .line(&allergen_row(&line.item.allergen_tags))
+                .bold(false);
+            ticket.line(&stars);
+        }
         for option in &line.options {
             ticket.line(&format!("  {}", option.english_text()));
         }
@@ -256,6 +268,12 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
     }
     ticket.line(&rule);
     ticket.cut()
+}
+
+/// The slip's allergen row (UX-G2): `ALLERGENS: EGG, WHEAT`.
+pub fn allergen_row(tags: &[String]) -> String {
+    let names: Vec<String> = tags.iter().map(|tag| tag.to_uppercase()).collect();
+    format!("ALLERGENS: {}", names.join(", "))
 }
 
 /// One receipt line: label left, amount right-aligned in the
@@ -608,6 +626,7 @@ pub(crate) mod test_support {
             items: vec![
                 OrderItemWithOptions {
                     item: OrderItem {
+                        allergen_tags: Vec::new(),
                         id: 1,
                         item_id: Some(11),
                         name: "唐揚げ定食".to_string(),
@@ -633,6 +652,7 @@ pub(crate) mod test_support {
                 },
                 OrderItemWithOptions {
                     item: OrderItem {
+                        allergen_tags: Vec::new(),
                         id: 2,
                         item_id: Some(12),
                         name: "ウーロン茶".to_string(),
@@ -844,6 +864,51 @@ mod tests {
         assert_eq!(option.english_text(), "Spice Level: 3 Medium");
         option.option_name_en = None;
         assert_eq!(option.english_text(), "辛さ: 3 Medium");
+    }
+
+    /// UX-G2 / UQ5-2: a kitchen line with allergens at placement
+    /// prints the boxed row right under the line, between `*`
+    /// rules as wide as the paper, in bold; a line without
+    /// allergens prints none.
+    #[test]
+    fn allergen_row_is_boxed_under_the_line() {
+        let mut order = sample_order();
+        order.items[0].item.allergen_tags = vec!["egg".to_string(), "wheat".to_string()];
+        for columns in [48usize, 32] {
+            let bytes = render_kitchen_ticket::<Ticket>(
+                "TIMuRu",
+                "Table 3",
+                "2026/11/20 21:00",
+                &order,
+                "kitchen",
+                "kitchen",
+                columns,
+            );
+            let mut box_bytes = Vec::new();
+            push_line(&mut box_bytes, "Fried chicken set x1");
+            box_bytes.extend([0x1B, 0x45, 0x00]);
+            push_line(&mut box_bytes, &"*".repeat(columns));
+            box_bytes.extend([0x1B, 0x45, 0x01]);
+            push_line(&mut box_bytes, "ALLERGENS: EGG, WHEAT");
+            box_bytes.extend([0x1B, 0x45, 0x00]);
+            push_line(&mut box_bytes, &"*".repeat(columns));
+            push_line(&mut box_bytes, "  Size: Large");
+            assert!(contains(&bytes, &box_bytes), "box at {columns} columns");
+        }
+        let plain = render_kitchen_ticket::<Ticket>(
+            "TIMuRu",
+            "Table 3",
+            "2026/11/20 21:00",
+            &sample_order(),
+            "kitchen",
+            "kitchen",
+            48,
+        );
+        assert!(!contains(&plain, b"ALLERGENS"));
+        assert_eq!(
+            super::allergen_row(&["buckwheat".to_string()]),
+            "ALLERGENS: BUCKWHEAT"
+        );
     }
 
     /// A reprint is stamped in English.

@@ -20,6 +20,7 @@ pub mod db;
 pub mod error;
 pub mod escpos;
 pub mod form_pairs;
+pub mod guest_lang;
 pub mod hmac_util;
 pub mod image_paths;
 pub mod logging;

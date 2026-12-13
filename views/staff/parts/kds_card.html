@@ -25,6 +25,7 @@
       <ul class="kds-lines">
         {% for line in card.lines %}
         <li><span class="kds-qty">{{ line.quantity }}×</span> <span class="kds-line-name">{{ line.name }}</span>
+          {% if let Some(allergens) = line.allergens %}<span class="kds-note-box kds-allergen-box"><span class="kds-note-icon" aria-hidden="true">⚠</span> <span class="kds-note">{{ allergens }}</span></span>{% endif %}
           {% for opt in line.options %}<span class="kds-opt">{{ opt }}</span>{% endfor %}
           {% if let Some(note) = line.note %}<span class="kds-note-box"><span class="kds-note-icon" aria-hidden="true">⚠</span> <span class="kds-note">{{ note }}</span></span>{% endif %}
         </li>

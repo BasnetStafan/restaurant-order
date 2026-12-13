@@ -212,7 +212,7 @@ pub async fn apply_bulk(
 // CSV export.
 
 /// The items export header (workbook section 4).
-pub const ITEMS_HEADER: [&str; 19] = [
+pub const ITEMS_HEADER: [&str; 21] = [
     "id",
     "category_id",
     "category_name",
@@ -232,7 +232,14 @@ pub const ITEMS_HEADER: [&str; 19] = [
     "available_weekdays",
     "available_start_time",
     "available_end_time",
+    "tags",
+    "allergens_checked",
 ];
+
+/// The items header before the tag columns (UX-G2, UQ5-8): a
+/// file with this header still imports and leaves every
+/// item's tags as they are.
+const ITEMS_HEADER_NO_TAGS: usize = 19;
 
 /// The categories export header (workbook section 4).
 pub const CATEGORIES_HEADER: [&str; 11] = [
@@ -324,6 +331,8 @@ pub fn items_csv(items: &[MenuItem], categories: &[MenuCategory]) -> String {
                 item.display_order.to_string(),
             ];
             row.extend(window_cells(&item.window()));
+            row.push(crate::models::menu::ordered_tags(&item.diet_tags).join(";"));
+            row.push(if item.allergens_checked { "1" } else { "0" }.to_string());
             row
         })
         .collect();
@@ -408,6 +417,9 @@ pub struct ItemRowData {
     pub display_order: i32,
     /// Availability window.
     pub window: AvailabilityWindow,
+    /// Tags and the "allergens checked" state (UX-G2); None
+    /// when the file has no tag columns (tags stay as they are).
+    pub tags: Option<(Vec<String>, bool)>,
 }
 
 /// One validated category row, owned for the apply.
@@ -542,6 +554,38 @@ fn parse_bool(report: &mut ImportReport, line: usize, field: &str, raw: &str) ->
             false
         }
     }
+}
+
+/// Parses the `tags` and `allergens_checked` cells (UX-G2,
+/// UQ5-8): codes joined with `;`; an unknown code fails with
+/// its line; allergens need `allergens_checked` 1 (UQ5-6).
+fn parse_tags(
+    report: &mut ImportReport,
+    line: usize,
+    raw_tags: &str,
+    raw_checked: &str,
+) -> (Vec<String>, bool) {
+    let text = crate::staff_text::current();
+    let mut codes = Vec::new();
+    for code in raw_tags.split(';').map(str::trim).filter(|c| !c.is_empty()) {
+        if crate::models::menu::is_diet_tag(code) {
+            codes.push(code.to_string());
+        } else {
+            report.errors.push(ImportLineError {
+                line,
+                message: text.fill1(text.csv_tags_unknown, code),
+            });
+        }
+    }
+    let checked = parse_bool(report, line, "allergens_checked", raw_checked);
+    let tags = crate::models::menu::ordered_tags(&codes);
+    if !checked && tags.iter().any(|tag| crate::models::menu::is_allergen(tag)) {
+        report.errors.push(ImportLineError {
+            line,
+            message: text.csv_tags_need_check.to_string(),
+        });
+    }
+    (tags, checked)
 }
 
 fn parse_window_cells(
@@ -680,12 +724,20 @@ pub async fn validate_items(
     text: &str,
 ) -> Result<(ImportReport, Vec<ItemRowData>), AppError> {
     let mut report = ImportReport::default();
-    let records = parse_records_with_legacy(
-        text,
-        &ITEMS_HEADER,
-        Some(ITEMS_LEGACY_TAX_COLUMN),
-        &mut report,
-    );
+    // UQ5-8: a file without the two tag columns still imports.
+    let with_tags = csv::ReaderBuilder::new()
+        .has_headers(true)
+        .from_reader(text.as_bytes())
+        .headers()
+        .map(|found| found.len() != ITEMS_HEADER_NO_TAGS)
+        .unwrap_or(true);
+    let header: &[&str] = if with_tags {
+        &ITEMS_HEADER
+    } else {
+        &ITEMS_HEADER[..ITEMS_HEADER_NO_TAGS]
+    };
+    let records =
+        parse_records_with_legacy(text, header, Some(ITEMS_LEGACY_TAX_COLUMN), &mut report);
     let categories = menu_repository::list_categories(pool, branch_id).await?;
     let mut seen_ids = std::collections::HashSet::new();
     let mut rows = Vec::new();
@@ -805,6 +857,11 @@ pub async fn validate_items(
                 get(17),
                 get(18),
             ),
+            tags: if with_tags {
+                Some(parse_tags(&mut report, *line, get(19), get(20)))
+            } else {
+                None
+            },
         };
         if row.id.is_some() {
             report.update_count += 1;
@@ -1013,13 +1070,15 @@ pub async fn apply_items(
             },
             initial_stock: None,
         };
-        match row.id {
+        let id = match row.id {
             Some(id) => {
                 menu_repository::update_item(conn, branch_id, id, &values, staff_id, None).await?;
+                id
             }
-            None => {
-                menu_repository::insert_item(conn, branch_id, &values, staff_id).await?;
-            }
+            None => menu_repository::insert_item(conn, branch_id, &values, staff_id).await?,
+        };
+        if let Some((tags, checked)) = &row.tags {
+            menu_repository::set_item_tags(conn, branch_id, id, tags, *checked).await?;
         }
     }
     Ok(())

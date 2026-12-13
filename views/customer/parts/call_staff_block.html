@@ -1,9 +1,21 @@
-<div class="table-actions" id="call-staff-block" hx-swap-oob="true">
+<div class="table-actions" id="call-staff-block"{% if call_oob %} hx-swap-oob="true"{% endif %}>
   {% if call_active %}
-  <span class="call-staff-active">{{ t.call_staff_waiting }}</span>
-  {% else %}
-  <form method="post" action="/call-staff" hx-post="/call-staff" hx-target="#call-staff-block" hx-swap="outerHTML" hx-disabled-elt="find button">
-    <button type="submit" class="secondary-button call-staff-button">{{ t.call_staff }}</button>
-  </form>
+  <span class="call-staff-active" role="status">{{ t.call_waiting_line(call_reasons) }}</span>
   {% endif %}
+  <details class="call-sheet" data-call-sheet>
+    <summary class="secondary-button call-staff-button">{% if call_active %}{{ t.call_sheet_more }}{% else %}{{ t.call_staff }}{% endif %}</summary>
+    <div class="call-sheet-panel" role="group" aria-label="{{ t.call_sheet_title }}">
+      <p class="call-sheet-title">{{ t.call_sheet_title }}</p>
+      <form method="post" action="/call-staff" class="call-sheet-form" hx-post="/call-staff" hx-target="#call-staff-block" hx-swap="outerHTML" hx-disabled-elt="find button">
+        {% for (code, label, sent) in t.call_reason_rows(call_reasons) %}
+        {% if sent %}
+        <button type="button" class="call-reason is-sent" disabled><span class="call-reason-icon call-reason-{{ code }}" aria-hidden="true"></span>{{ label }} <span class="call-reason-sent">✓ {{ t.call_reason_sent }}</span></button>
+        {% else %}
+        <button type="submit" name="reason" value="{{ code }}" class="call-reason"><span class="call-reason-icon call-reason-{{ code }}" aria-hidden="true"></span>{{ label }}</button>
+        {% endif %}
+        {% endfor %}
+      </form>
+      <button type="button" class="call-sheet-cancel" data-call-sheet-close>{{ t.call_sheet_cancel }}</button>
+    </div>
+  </details>
 </div>

@@ -231,6 +231,10 @@ else ng "SA-6-05 call expiry (call $CALL5 audit $NEXP)"; fi
 
 echo "== SA-9-01..03: failed print jobs are resolved by a printed reprint or a dismissal (DV-9)"
 switch_branch $JA $BID
+# The annex needs a counter printer set up (print cluster D:
+# a station without one queues no jobs, so the SA-9-01 reprint
+# would make no copy); the dev capture address, as TM-U16c uses.
+db "INSERT INTO printer_settings (id, branch_id, counter_channel, counter_host, counter_port) SELECT COALESCE(MAX(id), 0) + 1, $BID, 'tcp', '127.0.0.1', 9100 FROM printer_settings ON CONFLICT (branch_id) DO NOTHING" >/dev/null
 JT=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, last_error) VALUES ('kitchen', 'kitchen', 'failed', $BID, 'SA9 today') RETURNING id")
 JO=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, last_error, created_at) VALUES ('kitchen', 'kitchen', 'failed', $BID, 'SA9 old', now() - interval '2 days') RETURNING id")
 JR=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, last_error) VALUES ('counter', 'kitchen', 'failed', $BID, 'SA9 reprint') RETURNING id")

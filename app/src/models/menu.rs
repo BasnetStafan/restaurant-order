@@ -133,6 +133,41 @@ impl MenuCategory {
     }
 }
 
+/// The 8 allergen tags (UX-G2), in display order.
+pub const ALLERGEN_TAGS: [&str; 8] = [
+    "egg",
+    "milk",
+    "wheat",
+    "buckwheat",
+    "peanut",
+    "shrimp",
+    "crab",
+    "walnut",
+];
+/// The dietary tags (UX-G2), in display order.
+pub const DIETARY_TAGS: [&str; 2] = ["vegetarian", "spicy"];
+
+/// Whether a code is one of the fixed ten tags.
+pub fn is_diet_tag(code: &str) -> bool {
+    ALLERGEN_TAGS.contains(&code) || DIETARY_TAGS.contains(&code)
+}
+
+/// Whether a code is one of the 8 allergens.
+pub fn is_allergen(code: &str) -> bool {
+    ALLERGEN_TAGS.contains(&code)
+}
+
+/// Puts tag codes into the fixed display order, dropping
+/// unknown codes and repeats.
+pub fn ordered_tags<S: AsRef<str>>(codes: &[S]) -> Vec<String> {
+    ALLERGEN_TAGS
+        .iter()
+        .chain(DIETARY_TAGS.iter())
+        .filter(|tag| codes.iter().any(|code| code.as_ref() == **tag))
+        .map(|tag| tag.to_string())
+        .collect()
+}
+
 /// One menu item.
 #[derive(Debug, Clone, FromRow)]
 pub struct MenuItem {
@@ -192,6 +227,10 @@ pub struct MenuItem {
     /// Cost price in whole yen (reskin build): staff-only
     /// master data (原価); no money path reads it.
     pub cost_price_yen: Option<i64>,
+    /// Allergen and dietary tags from the fixed set (UX-G2).
+    pub diet_tags: Vec<String>,
+    /// Staff have checked this item's allergens (UQ5-6).
+    pub allergens_checked: bool,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.

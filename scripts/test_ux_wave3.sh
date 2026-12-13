@@ -205,8 +205,11 @@ if has 'Changed after the close' /tmp/t1_uw3_rep2.html && echo "$R2" | grep -q '
    && grep -qP 'Gross sales.{0,400}￥1,200' /tmp/t1_uw3_rep2.html; then
   ok "UW3-30 a differing close shows ⚠ with figure, certified, live and difference; headline keeps the certified value; audit link for the date"
 else ng "UW3-30 changed mark"; echo "$R2" | grep -o 'Changed after the close.\{0,300\}' | head -1; grep -o 'href="/admin/audit[^"]*' /tmp/t1_uw3_rep2.html | head -2; fi
-get "/admin/reports?date=2026-12-12" /tmp/t1_uw3_rep3.html
-OPEN12=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '2026-12-12' AND kind = 'close'")
+# The latest past date with no close on branch 1 (a fixed date
+# stops qualifying once a later run closes it).
+UNCLOSED=$(db1 "SELECT d::date FROM generate_series(current_date - 1, current_date - 400, interval '-1 day') d WHERE NOT EXISTS (SELECT 1 FROM register_closings WHERE branch_id = 1 AND business_date = d::date AND kind = 'close') LIMIT 1")
+get "/admin/reports?date=$UNCLOSED" /tmp/t1_uw3_rep3.html
+OPEN12=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$UNCLOSED' AND kind = 'close'")
 if [ "$OPEN12" = "0" ] && ! has 'closing-check' /tmp/t1_uw3_rep3.html; then
   ok "UW3-31 an unclosed date shows no mark"
 else ng "UW3-31 unclosed date (closes=$OPEN12)"; fi
