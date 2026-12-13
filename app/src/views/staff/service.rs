@@ -5,6 +5,22 @@
 
 use askama::Template;
 
+/// UX-K5: one table's unhandled work on the service view —
+/// its open calls and its dine-in orders to serve, in one
+/// card (W4-R2).
+#[derive(Debug, Clone)]
+pub struct TableCard {
+    /// The table's label.
+    pub table_label: String,
+    /// The card's summary after the label, e.g.
+    /// "Serve 2 · Call: Water" (staff language).
+    pub summary: String,
+    /// The table's open calls, oldest first.
+    pub calls: Vec<super::orders::OpenCallView>,
+    /// The table's orders to serve, oldest first.
+    pub orders: Vec<ServiceRow>,
+}
+
 /// One order row of the service view.
 #[derive(Debug, Clone)]
 pub struct ServiceRow {
@@ -55,12 +71,11 @@ pub struct ServiceBoardTemplate {
     pub page_error: Option<String>,
     /// Takeout orders ready for pickup.
     pub pickups: Vec<ServiceRow>,
-    /// Dine-in orders to serve.
-    pub to_serve: Vec<ServiceRow>,
+    /// UX-K5: one card per table (calls and orders to
+    /// serve), the oldest unhandled event first.
+    pub tables: Vec<TableCard>,
     /// The latest dine-in orders served today.
     pub just_served: Vec<ServiceRow>,
-    /// Unresolved staff calls.
-    pub open_calls: Vec<super::orders::OpenCallView>,
 }
 
 /// The service view page (admin chrome; nav "service").
@@ -89,10 +104,10 @@ pub struct ServiceTemplate {
     pub page_error: Option<String>,
     /// Takeout orders ready for pickup, oldest first.
     pub pickups: Vec<ServiceRow>,
-    /// Dine-in orders cooking — service marks them served.
-    pub to_serve: Vec<ServiceRow>,
+    /// UX-K5: one card per table — its open calls and its
+    /// dine-in orders cooking (service marks them served),
+    /// the oldest unhandled event first.
+    pub tables: Vec<TableCard>,
     /// The latest dine-in orders served today (max 10).
     pub just_served: Vec<ServiceRow>,
-    /// Unresolved staff calls of the working branch.
-    pub open_calls: Vec<super::orders::OpenCallView>,
 }

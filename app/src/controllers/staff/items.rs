@@ -154,6 +154,9 @@ fn form_template(
     let diet_ticks = crate::models::menu::DIETARY_TAGS.iter().map(tick).collect();
     let allergens_checked = form_values.allergens_checked;
     ItemEditTemplate {
+        guest_ja: crate::customer_text::texts(false),
+        guest_en: crate::customer_text::texts(true),
+        yen_symbol: crate::config::CONFIG.yen_symbol.clone(),
         allergen_ticks,
         diet_ticks,
         allergens_checked,

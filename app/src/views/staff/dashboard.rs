@@ -134,6 +134,9 @@ pub struct DashboardTemplate {
     /// Today's date in JST, long form in the session's
     /// language (W3).
     pub today_text: String,
+    /// UX-M2: the setup checklist card, while a step the
+    /// viewer can fix is open.
+    pub setup: Option<crate::views::staff::setup::SetupCardView>,
 }
 
 /// One search-result row of the home menu.

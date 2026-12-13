@@ -7,10 +7,12 @@
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
+<script src="/assets/js/connection.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/htmx.min.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="admin-body" data-text-open-menu="{{ text.shell_open_menu }}" data-text-close-menu="{{ text.shell_close_menu }}" data-text-no-matches="{{ text.js_no_matching_items }}" data-text-current-order="{{ text.pos_aria_current_order }}" data-text-filter-options="{{ text.js_filter_options }}" data-text-total="{{ text.ui_total }}">
+<div class="conn-bar" id="conn-bar" role="status" aria-live="polite" hidden data-text-reconnecting="{{ text.conn_reconnecting }}" data-text-checking="{{ text.conn_checking }}"></div>
 <div id="a11y-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <a class="skip-link" href="#main-content">{{ text.shell_skip_link }}</a>
 <div class="admin-shell">

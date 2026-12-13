@@ -1771,6 +1771,12 @@ function applyBoardTab() {
     if (calls) {
         calls.hidden = preset === "kitchen";
     }
+    // UX-K3: the all-day strip is the kitchen's; Service
+    // hides it.
+    const allDay = board.querySelector("[data-board-section='all-day']");
+    if (allDay) {
+        allDay.hidden = preset === "service";
+    }
     const presetEmpty = document.querySelector("[data-board-preset-empty]");
     if (presetEmpty) {
         const hasCalls = calls && !calls.hidden;
@@ -1865,6 +1871,276 @@ document.body.addEventListener("htmx:afterSwap", (event) => {
         openKeys = null;
         focusKey = null;
     });
+})();
+
+// UX-C5: keyboard and scanner on counter entry only (W4-R4,
+// UQ4-8). "/" opens search; ↓/↑ move a highlight over the
+// visible tiles; Enter acts on it exactly as a tap; a code
+// that a tile carries as its barcode acts on that tile; an
+// unknown code says so and stays in search; a sold-out item
+// is never added by a scan; F9 presses the slip's main
+// button. A scanner is a burst of keys ending in Enter: one
+// typed while focus is outside any field is caught too.
+(() => {
+    const grid = document.querySelector("[data-pos-grid]");
+    const input = document.querySelector("[data-pos-search]");
+    const searchButton = document.querySelector("[data-pos-mode='search']");
+    if (!grid || !input) {
+        return;
+    }
+    let highlighted = null;
+    const editable = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    const sheetOpen = () => {
+        const sheet = document.getElementById("item-sheet");
+        return (sheet && sheet.children.length > 0) || document.querySelector("dialog[open]");
+    };
+    const flash = (message) => {
+        const box = document.getElementById("hx-flash");
+        if (!box) {
+            return;
+        }
+        box.innerHTML = "";
+        const p = document.createElement("p");
+        p.className = "admin-flash";
+        p.setAttribute("role", "status");
+        p.textContent = message;
+        box.appendChild(p);
+    };
+    const tiles = () => Array.from(grid.querySelectorAll("[data-pos-panel] [data-name]"))
+        .filter((el) => !el.hidden && el.offsetParent !== null);
+    const setHighlight = (el) => {
+        if (highlighted) {
+            highlighted.classList.remove("is-key-highlight");
+            highlighted.removeAttribute("aria-current");
+        }
+        highlighted = el;
+        if (el) {
+            el.classList.add("is-key-highlight");
+            el.setAttribute("aria-current", "true");
+            el.scrollIntoView({ block: "nearest" });
+        }
+    };
+    // Acts on a tile as a tap would: a plain item posts its
+    // add, an option item opens its sheet, a sold-out or
+    // unavailable tile is never added.
+    const act = (tile) => {
+        if (tile.classList.contains("is-soldout")) {
+            flash(fillSlot(input.dataset.textSoldOut || "{}", tile.getAttribute("data-name")));
+            return false;
+        }
+        const target = tile.matches("form") ? tile.querySelector("button[type=submit]") : tile;
+        if (target) {
+            target.click();
+        }
+        return true;
+    };
+    const clearSearch = () => {
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        setHighlight(null);
+        input.focus();
+    };
+    const byBarcode = (code) => grid.querySelector("[data-pos-panel] [data-barcode='" + CSS.escape(code) + "']");
+    const scan = (code) => {
+        const tile = byBarcode(code);
+        if (!tile) {
+            flash(fillSlot(input.dataset.textNotFound || "{}", code));
+            input.focus();
+            input.select();
+            return;
+        }
+        act(tile);
+        clearSearch();
+    };
+    const openSearch = () => {
+        if (searchButton && input.closest("[hidden]")) {
+            searchButton.click();
+        }
+        input.focus();
+        input.select();
+    };
+    input.addEventListener("input", () => setHighlight(null));
+    input.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            const list = tiles();
+            if (!list.length) {
+                return;
+            }
+            event.preventDefault();
+            const at = list.indexOf(highlighted);
+            const next = event.key === "ArrowDown" ? Math.min(at + 1, list.length - 1) : Math.max(at - 1, 0);
+            setHighlight(list[at === -1 ? 0 : next]);
+            return;
+        }
+        if (event.key !== "Enter") {
+            return;
+        }
+        event.preventDefault();
+        const value = input.value.trim();
+        if (value && byBarcode(value)) {
+            scan(value);
+            return;
+        }
+        if (highlighted && document.contains(highlighted)) {
+            if (act(highlighted)) {
+                clearSearch();
+            }
+            return;
+        }
+        const list = tiles();
+        if (value && list.length === 1) {
+            if (act(list[0])) {
+                clearSearch();
+            }
+            return;
+        }
+        if (value && list.length === 0) {
+            scan(value);
+        }
+    });
+    // A scanner burst while focus is outside any field.
+    let burst = "";
+    let last = 0;
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "F9") {
+            event.preventDefault();
+            if (sheetOpen()) {
+                return;
+            }
+            const main = document.querySelector("#pos-actionbar .pos-btn-primary");
+            if (main && !main.disabled) {
+                main.click();
+            }
+            return;
+        }
+        if (editable(document.activeElement) || event.ctrlKey || event.metaKey || event.altKey || sheetOpen()) {
+            burst = "";
+            return;
+        }
+        if (event.key === "/") {
+            event.preventDefault();
+            burst = "";
+            openSearch();
+            return;
+        }
+        const now = Date.now();
+        if (event.key === "Enter") {
+            if (burst.length >= 4) {
+                event.preventDefault();
+                const code = burst;
+                burst = "";
+                openSearch();
+                input.value = "";
+                scan(code);
+            }
+            burst = "";
+            return;
+        }
+        if (event.key.length === 1) {
+            burst = now - last < 60 ? burst + event.key : event.key;
+            last = now;
+        }
+    });
+})();
+
+// UX-M5: the item page's guest preview follows the form as
+// it is typed: name, description and price, Japanese and
+// English side by side (an empty English field falls back to
+// the Japanese, as the guest menu does). Shown on wide screens
+// only; the form itself is the truth.
+(() => {
+    const preview = document.querySelector("[data-item-preview]");
+    const region = document.getElementById("item-form-region");
+    if (!preview || !region) {
+        return;
+    }
+    const symbol = preview.dataset.yenSymbol || "¥";
+    const yen = (raw) => {
+        const digits = String(raw || "").replace(/[^0-9]/g, "");
+        if (!digits) {
+            return "";
+        }
+        const grouped = Number(digits).toLocaleString("en-US");
+        return symbol === "円" ? grouped + "円" : symbol + grouped;
+    };
+    const field = (name) => region.querySelector("[name='" + name + "']");
+    const value = (name) => {
+        const el = field(name);
+        return el ? el.value.trim() : "";
+    };
+    const render = () => {
+        preview.querySelectorAll("[data-preview-from]").forEach((el) => {
+            const own = value(el.dataset.previewFrom);
+            const text = own || (el.dataset.previewFallback ? value(el.dataset.previewFallback) : "");
+            el.textContent = text;
+            if (el.hasAttribute("data-preview-desc")) {
+                el.hidden = text === "";
+            }
+        });
+        preview.querySelectorAll("[data-preview-price]").forEach((el) => {
+            el.textContent = yen(value("price_yen"));
+        });
+        const sold = field("is_sold_out");
+        preview.querySelectorAll("[data-preview-soldout]").forEach((el) => {
+            el.hidden = !(sold && sold.checked);
+        });
+        // The ticked allergen and dietary tags, as the guest
+        // card draws them (icons), and "Allergens: ask staff"
+        // while the allergens are not confirmed.
+        const ticked = Array.from(region.querySelectorAll("input[type=checkbox][name^='tag_']:checked"));
+        preview.querySelectorAll("[data-preview-tags]").forEach((box) => {
+            box.replaceChildren(...ticked.map((input) => {
+                const code = input.name.slice(4);
+                const chip = document.createElement("span");
+                chip.className = "item-preview-tag";
+                chip.setAttribute("role", "img");
+                const label = (input.closest("label") ? input.closest("label").textContent : code).trim();
+                chip.setAttribute("aria-label", label);
+                chip.title = label;
+                const icon = document.createElement("span");
+                icon.className = "tag-icon tag-" + code;
+                chip.appendChild(icon);
+                return chip;
+            }));
+            box.hidden = ticked.length === 0;
+        });
+        const confirmed = field("allergens_checked");
+        preview.querySelectorAll("[data-preview-ask]").forEach((el) => {
+            el.hidden = !confirmed || confirmed.checked;
+        });
+    };
+    region.addEventListener("input", render);
+    region.addEventListener("change", render);
+    document.body.addEventListener("htmx:afterSwap", (event) => {
+        if (event.target === region || region.contains(event.target)) {
+            render();
+        }
+    });
+    render();
+})();
+
+// UX-C8: the slip's Undo toast lives for its window, then
+// leaves (the server refuses an Undo after it anyway). A new
+// removal's toast replaces the old one and restarts the clock.
+(() => {
+    let timer = null;
+    const arm = () => {
+        const toast = document.querySelector("#pos-undo [data-undo-toast]");
+        if (!toast || toast.dataset.armed) {
+            return;
+        }
+        toast.dataset.armed = "1";
+        window.clearTimeout(timer);
+        const ms = parseInt(toast.dataset.undoMs || "5000", 10);
+        timer = window.setTimeout(() => {
+            const slot = document.getElementById("pos-undo");
+            if (slot && slot.contains(toast)) {
+                slot.innerHTML = "";
+            }
+        }, ms);
+    };
+    document.body.addEventListener("htmx:oobAfterSwap", arm);
+    document.body.addEventListener("htmx:afterSwap", arm);
 })();
 
 // Item sheet: backdrop click and Escape close it (the sheet
@@ -2059,6 +2335,33 @@ document.addEventListener("input", (event) => {
     box.querySelector("[data-diff-amount]").textContent =
         (diff < 0 ? "-" : "") + "\uFFE5" + Math.abs(diff).toLocaleString("en-US");
 });
+
+// UX-M4: the day-end's step 3 ("Count the drawer") reads
+// done once any count is typed; re-read after the X-check's
+// answer redraws the step row. Display only: the server
+// decides whether a close may go ahead (W4-R8).
+const syncClosingCountStep = () => {
+    const step = document.querySelector('[data-closing-step="count"]');
+    const form = document.getElementById("closing-form");
+    if (!step || !form) {
+        return;
+    }
+    const counted = Array.from(form.querySelectorAll('input[name="counted_total"], input[name^="count_"]'))
+        .some((input) => input.value.trim() !== "");
+    step.classList.toggle("is-done", counted);
+    const state = step.querySelector("[data-closing-step-state]");
+    if (state) {
+        state.textContent = counted ? step.dataset.textDone : step.dataset.textTodo;
+    }
+};
+document.addEventListener("input", (event) => {
+    if (event.target.closest && event.target.closest("#closing-form")) {
+        syncClosingCountStep();
+    }
+});
+document.body.addEventListener("htmx:oobAfterSwap", syncClosingCountStep);
+document.addEventListener("DOMContentLoaded", syncClosingCountStep);
+syncClosingCountStep();
 
 // Item sheet: quantity steppers and the live total. The
 // total is display only — (base + chosen option deltas)
@@ -3001,7 +3304,9 @@ document.body.addEventListener("htmx:afterSettle", () => {
         return /\bevery\b/.test(elt.getAttribute("hx-trigger") || "");
     };
     const connectionLost = (event) => {
-        if (isBackground(event.detail && event.detail.elt)) {
+        // UX-X6: the connection bar speaks for a lost
+        // connection where the page carries it.
+        if (window.timuruConnection || isBackground(event.detail && event.detail.elt)) {
             return;
         }
         show(host.dataset.toastConnError || "", true);

@@ -57,6 +57,8 @@ Layout `staff/layouts/base.html`.
 
 ---
 
+**Wave 4 🟠 (UX-X6, W4-R8, UQ4-7).** A slim "Reconnecting…" bar while requests fail; reads and polls retry; a failed write is never re-sent — the page checks the outcome with the server ("Checking…") and then shows it. The guest pages carry the same bar. Workbook W4-43…45.
+
 ## S-01 Sign in — `/admin` (signed out)
 
 Template `login.html`.
@@ -195,6 +197,8 @@ manager."
 | PD-5 | An account with no permissions sees an empty Home with no explanation |
 
 ---
+
+**Wave 4 🟠 (UX-M2, W4-R7, UQ4-1, UQ4-2).** A setup checklist card leads Home for anyone who can fix an open step: seven steps, "n of 7 done", each fixable step a link; Not applicable per step (audited, undoable); gone when complete; reopened from Settings (`/admin/setup`). Workbook W4-31…37.
 
 ## S-03 Change password — `/admin/account/password`
 

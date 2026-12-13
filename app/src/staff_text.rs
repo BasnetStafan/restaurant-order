@@ -934,6 +934,118 @@ pub struct StaffText {
     pub board_card_order_id: &'static str,
     /// Order card Rail: the always-visible alert line of an order whose print job failed.
     pub board_card_print_failed: &'static str,
+    /// UX-K3: the label leading the all-day strip (kitchen display and orders board).
+    pub all_day_label: &'static str,
+    /// UX-K5: the service view's per-table section heading.
+    pub svc_tables: &'static str,
+    /// UX-K5: a table card's order count; {} = how many orders to serve.
+    pub svc_card_serve: &'static str,
+    /// UX-K5: a table card's calls; {} = the call reasons.
+    pub svc_card_call: &'static str,
+    /// UX-C8: the slip's Undo toast after removing one line.
+    pub pos_undo_removed_one: &'static str,
+    /// UX-C8: the Undo toast after removing several lines; {} = how many.
+    pub pos_undo_removed_many: &'static str,
+    /// UX-C8: the Undo toast's button.
+    pub pos_undo_button: &'static str,
+    /// UX-C8: Undo refused (window passed, or the cart was placed or closed).
+    pub pos_undo_too_late: &'static str,
+    /// UX-C5: a scanned code no tile carries; {} = the code.
+    pub pos_scan_not_found: &'static str,
+    /// UX-C5: a scanned code of a sold-out item (never added); {} = the item.
+    pub pos_scan_sold_out: &'static str,
+    /// UX-M5: the item form's folded Advanced section.
+    pub item_form_advanced: &'static str,
+    /// UX-M5: what Advanced holds, after its title.
+    pub item_form_advanced_hint: &'static str,
+    /// UX-M5: the codes, cost and printer group inside Advanced.
+    pub item_form_codes_printing: &'static str,
+    /// UX-M5: the guest preview beside the item form (wide screens).
+    pub item_preview_title: &'static str,
+    /// UX-M5: under the preview title.
+    pub item_preview_note: &'static str,
+    /// UX-M5: the Japanese preview card's label.
+    pub item_preview_ja: &'static str,
+    /// UX-M5: the English preview card's label.
+    pub item_preview_en: &'static str,
+    /// UX-M2: the setup checklist's title (Home card and page).
+    pub setup_title: &'static str,
+    /// UX-M2: the Settings tile that reopens the checklist.
+    pub setup_tile_desc: &'static str,
+    /// UX-M2: progress; {1} done of {2}.
+    pub setup_progress: &'static str,
+    /// UX-M2 step.
+    pub setup_step_shop: &'static str,
+    /// UX-M2 step.
+    pub setup_step_invoice: &'static str,
+    /// UX-M2 step.
+    pub setup_step_day_start: &'static str,
+    /// UX-M2 step.
+    pub setup_step_printers: &'static str,
+    /// UX-M2 step.
+    pub setup_step_menu: &'static str,
+    /// UX-M2 step.
+    pub setup_step_tables: &'static str,
+    /// UX-M2 step.
+    pub setup_step_staff: &'static str,
+    /// UX-M2 state chip.
+    pub setup_state_done: &'static str,
+    /// UX-M2 state chip.
+    pub setup_state_na: &'static str,
+    /// UX-M2 state chip.
+    pub setup_state_open: &'static str,
+    /// UX-M2 button.
+    pub setup_mark_na: &'static str,
+    /// UX-M2 button.
+    pub setup_unmark_na: &'static str,
+    /// UX-M2 Home card link to the full page.
+    pub setup_open_page: &'static str,
+    /// UX-M2 page, every step settled.
+    pub setup_all_done: &'static str,
+    /// UX-M2 page intro.
+    pub setup_page_help: &'static str,
+    /// UX-M2 step another role fixes.
+    pub setup_no_fix: &'static str,
+    /// UX-M2 audit sentence; {1} who, {3} step.
+    pub audit_s_setup_na: &'static str,
+    /// UX-M2 audit sentence; {1} who, {3} step.
+    pub audit_s_setup_applicable: &'static str,
+    /// UX-X6: the bar while the connection is down.
+    pub conn_reconnecting: &'static str,
+    /// UX-X6: the bar while a send that failed is checked with the server.
+    pub conn_checking: &'static str,
+    /// UX-M4: the progress row's accessible name.
+    pub closing_steps_label: &'static str,
+    /// UX-M4 step 1.
+    pub closing_step_bills: &'static str,
+    /// UX-M4 step 1 settled.
+    pub closing_step_bills_none: &'static str,
+    /// UX-M4 step 1; {} = open bills.
+    pub closing_step_bills_count: &'static str,
+    /// UX-M4 step 2.
+    pub closing_step_check: &'static str,
+    /// UX-M4 step 3.
+    pub closing_step_count: &'static str,
+    /// UX-M4 step 4.
+    pub closing_step_close: &'static str,
+    /// UX-M4 step state.
+    pub closing_step_done: &'static str,
+    /// UX-M4 step state.
+    pub closing_step_todo: &'static str,
+    /// UX-M4 step state for the X-check.
+    pub closing_step_optional: &'static str,
+    /// UX-M4: opens the no-count reason.
+    pub closing_no_count_summary: &'static str,
+    /// UX-M4: the reason field's label.
+    pub closing_no_count_reason: &'static str,
+    /// UX-M4: under the reason field.
+    pub closing_no_count_help: &'static str,
+    /// UX-M4: the server refusal.
+    pub closing_count_or_reason: &'static str,
+    /// UX-M4: stored note prefix; {} = reason.
+    pub closing_uncounted_note: &'static str,
+    /// UX-M4 audit sentence; {1} who, {2} date, {3} reason.
+    pub audit_s_close_uncounted: &'static str,
     /// Order card Rail: the Reprint pill on the print-failed line when the order has one failed job.
     pub board_card_reprint: &'static str,
     /// Order card Rail: the preparation-time row label inside the details block.
@@ -4190,6 +4302,101 @@ pub fn texts(locale: Locale) -> StaffText {
         board_tabs_label: p("Order views", "注文の表示"),
         board_card_order_id: p("Order ID", "注文番号"),
         board_card_print_failed: p("Print failed", "印刷に失敗しました"),
+        all_day_label: p("All day", "注文済み・調理中の合計"),
+        svc_tables: p("At the tables", "テーブル対応"),
+        svc_card_serve: p("Serve {}", "提供 {}件"),
+        svc_card_call: p("Call: {}", "呼び出し: {}"),
+        pos_undo_removed_one: p("Removed 1 line", "1行を削除しました"),
+        pos_undo_removed_many: p("Removed {} lines", "{}行を削除しました"),
+        pos_undo_button: p("Undo", "元に戻す"),
+        pos_undo_too_late: p("Too late to undo.", "元に戻せる時間を過ぎました。"),
+        pos_scan_not_found: p(
+            "No item with barcode {}",
+            "バーコード {} の商品はありません",
+        ),
+        pos_scan_sold_out: p("{} is sold out", "{}は売り切れです"),
+        item_form_advanced: p("Advanced", "詳細設定"),
+        item_form_advanced_hint: p(
+            "Codes, cost, printer, display, availability, stock",
+            "コード・原価・プリンター・表示・提供時間・在庫",
+        ),
+        item_form_codes_printing: p("Codes and printing", "コードと印刷"),
+        item_preview_title: p("Guest preview", "お客様の画面"),
+        item_preview_note: p("Updates as you type.", "入力に合わせて変わります。"),
+        item_preview_ja: p("Japanese", "日本語"),
+        item_preview_en: p("English", "英語"),
+        setup_title: p("Set up this branch", "この店舗の準備"),
+        setup_tile_desc: p("Steps to get this branch ready", "開店までの設定項目"),
+        setup_progress: p("{1} of {2} done", "{2}項目中 {1}項目 完了"),
+        setup_step_shop: p(
+            "Shop details: name, address and phone",
+            "店舗情報（店名・住所・電話番号）",
+        ),
+        setup_step_invoice: p("Invoice registration number", "インボイス登録番号"),
+        setup_step_day_start: p("Business-day start time", "営業日の切り替え時刻"),
+        setup_step_printers: p(
+            "Printers: a test print that printed",
+            "プリンター（テスト印刷の成功）",
+        ),
+        setup_step_menu: p(
+            "Menu: at least one item on sale",
+            "メニュー（販売中の商品1品以上）",
+        ),
+        setup_step_tables: p("Tables and QR codes", "テーブルとQRコード"),
+        setup_step_staff: p("Staff: at least two accounts", "スタッフ（2名以上）"),
+        setup_state_done: p("Done", "完了"),
+        setup_state_na: p("Not applicable", "対象外"),
+        setup_state_open: p("To do", "未完了"),
+        setup_mark_na: p("Mark not applicable", "対象外にする"),
+        setup_unmark_na: p("Undo", "取り消す"),
+        setup_open_page: p("Open the checklist", "チェックリストを開く"),
+        setup_all_done: p(
+            "Every step is done or marked not applicable.",
+            "すべての項目が完了または対象外です。",
+        ),
+        setup_page_help: p(
+            "Each step ticks itself when the work is done. Mark a step not applicable if it does not apply to this branch.",
+            "各項目は設定が済むと自動で完了になります。この店舗に当てはまらない項目は「対象外」にできます。",
+        ),
+        setup_no_fix: p("Another role sets this", "別の権限の担当者が設定します"),
+        audit_s_setup_na: p(
+            "{1} marked “{3}” not applicable on the setup checklist",
+            "{1}が準備チェックリストの「{3}」を対象外にしました",
+        ),
+        audit_s_setup_applicable: p(
+            "{1} undid “not applicable” for “{3}” on the setup checklist",
+            "{1}が準備チェックリストの「{3}」の対象外を取り消しました",
+        ),
+        conn_reconnecting: p("Reconnecting…", "再接続しています…"),
+        conn_checking: p(
+            "Checking whether that went through…",
+            "送信できたか確認しています…",
+        ),
+        closing_steps_label: p("Day-end steps", "締め作業の手順"),
+        closing_step_bills: p("Open bills", "未会計の伝票"),
+        closing_step_bills_none: p("None open", "未会計なし"),
+        closing_step_bills_count: p("{} open", "{}件 未会計"),
+        closing_step_check: p("X-check", "点検（X）"),
+        closing_step_count: p("Count the drawer", "レジ内の現金を数える"),
+        closing_step_close: p("Close (Z)", "締め（Z）"),
+        closing_step_done: p("Done", "完了"),
+        closing_step_todo: p("To do", "未完了"),
+        closing_step_optional: p("Optional", "任意"),
+        closing_no_count_summary: p("Can't count the drawer?", "現金を数えられない場合"),
+        closing_no_count_reason: p("Reason for closing without a count", "数えずに締める理由"),
+        closing_no_count_help: p(
+            "The close records ¥0 counted, and the reason goes in the note and the audit log.",
+            "計数は0円として記録され、理由はメモと操作履歴に残ります。",
+        ),
+        closing_count_or_reason: p(
+            "Count the drawer, or give a reason for closing without a count.",
+            "現金を数えるか、数えずに締める理由を入力してください。",
+        ),
+        closing_uncounted_note: p("Not counted: {}", "未計数: {}"),
+        audit_s_close_uncounted: p(
+            "{1} closed {2} without counting the drawer: {3}",
+            "{1}が{2}を現金を数えずに締めました: {3}",
+        ),
         board_card_reprint: p("Reprint", "再印刷"),
         board_card_prep: p("Preparation", "調理時間"),
         board_card_details: p("Details", "詳細"),
@@ -6725,6 +6932,21 @@ pub const QR_SCAN_LINE_JA: &str =
 pub const QR_SCAN_LINE_EN: &str = "Scan with your phone to open this table's ordering page.";
 
 impl StaffText {
+    /// UX-M2: a setup checklist step's label (the key itself
+    /// for an unknown step).
+    pub fn setup_step_label(&self, key: &str) -> &'static str {
+        match key {
+            "shop" => self.setup_step_shop,
+            "invoice" => self.setup_step_invoice,
+            "day_start" => self.setup_step_day_start,
+            "printers" => self.setup_step_printers,
+            "menu" => self.setup_step_menu,
+            "tables" => self.setup_step_tables,
+            "staff" => self.setup_step_staff,
+            _ => "",
+        }
+    }
+
     /// A confirm text with the subject filled in (DV-16):
     /// `template` holds one `{}`.
     pub fn fill(&self, template: &str, subject: &str) -> String {
@@ -7139,6 +7361,62 @@ mod tests {
             ja.board_tab_empty,
             ja.board_card_order_id,
             ja.board_card_print_failed,
+            ja.all_day_label,
+            ja.svc_tables,
+            ja.svc_card_serve,
+            ja.svc_card_call,
+            ja.pos_undo_removed_one,
+            ja.pos_undo_removed_many,
+            ja.pos_undo_button,
+            ja.pos_undo_too_late,
+            ja.pos_scan_not_found,
+            ja.pos_scan_sold_out,
+            ja.item_form_advanced,
+            ja.item_form_advanced_hint,
+            ja.item_form_codes_printing,
+            ja.item_preview_title,
+            ja.item_preview_note,
+            ja.item_preview_ja,
+            ja.item_preview_en,
+            ja.setup_title,
+            ja.setup_tile_desc,
+            ja.setup_progress,
+            ja.setup_step_shop,
+            ja.setup_step_invoice,
+            ja.setup_step_day_start,
+            ja.setup_step_printers,
+            ja.setup_step_menu,
+            ja.setup_step_tables,
+            ja.setup_step_staff,
+            ja.setup_state_done,
+            ja.setup_state_na,
+            ja.setup_state_open,
+            ja.setup_mark_na,
+            ja.setup_unmark_na,
+            ja.setup_open_page,
+            ja.setup_all_done,
+            ja.setup_page_help,
+            ja.setup_no_fix,
+            ja.audit_s_setup_na,
+            ja.audit_s_setup_applicable,
+            ja.conn_reconnecting,
+            ja.conn_checking,
+            ja.closing_steps_label,
+            ja.closing_step_bills,
+            ja.closing_step_bills_none,
+            ja.closing_step_bills_count,
+            ja.closing_step_check,
+            ja.closing_step_count,
+            ja.closing_step_close,
+            ja.closing_step_done,
+            ja.closing_step_todo,
+            ja.closing_step_optional,
+            ja.closing_no_count_summary,
+            ja.closing_no_count_reason,
+            ja.closing_no_count_help,
+            ja.closing_count_or_reason,
+            ja.closing_uncounted_note,
+            ja.audit_s_close_uncounted,
             ja.board_card_reprint,
             ja.board_card_prep,
             ja.board_card_details,

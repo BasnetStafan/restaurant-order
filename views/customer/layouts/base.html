@@ -7,10 +7,12 @@
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/design.css?v={{ asset_version }}">
+<script src="/assets/js/connection.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/htmx.min.js" defer></script>
 <script src="/assets/js/app.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="customer-body">
+<div class="conn-bar" id="conn-bar" role="status" aria-live="polite" hidden data-text-reconnecting="{{ t.conn_reconnecting }}" data-text-checking="{{ t.conn_checking }}"></div>
 <a class="skip-link" href="#main-content">{{ t.skip_to_content }}</a>
 {% block content %}{% endblock %}
 </body>

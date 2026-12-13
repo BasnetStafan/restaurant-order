@@ -19,6 +19,7 @@
 {% if is_closed %}
 <p class="admin-flash">{{ text.ui_this_business_day_is_already_2 }}</p>
 {% endif %}
+{% include "staff/parts/closing_steps.html" %}
 {% include "staff/parts/closing_summary.html" %}
 {% if !open_bills.is_empty() || open_empty_sessions > 0 || open_drafts > 0 %}
 <section class="admin-section" aria-labelledby="closing-open-heading" id="closing-open">
@@ -73,6 +74,13 @@
     <label>{{ text.ui_note }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="text" name="note" maxlength="200">
     </label>
+    <details class="closing-no-count">
+      <summary>{{ text.closing_no_count_summary }}</summary>
+      <label>{{ text.closing_no_count_reason }}
+        <input type="text" name="no_count_reason" maxlength="200" autocomplete="off">
+      </label>
+      <p class="admin-field-help">{{ text.closing_no_count_help }}</p>
+    </details>
     <label class="admin-check">
       <input type="checkbox" name="carry_forward" value="1"> {{ text.ui_carry_the_counted_amount_forward }}
     </label>

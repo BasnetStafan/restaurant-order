@@ -1,0 +1,3 @@
+{% if !all_day.is_empty() %}
+<p class="all-day-strip" data-board-section="all-day"><span class="all-day-label">{{ text.all_day_label }}</span> {% for count in all_day %}<span class="all-day-item">{{ count.name }} <strong>×{{ count.quantity }}</strong></span>{% if !loop.last %}<span class="all-day-sep" aria-hidden="true">·</span>{% endif %}{% endfor %}</p>
+{% endif %}

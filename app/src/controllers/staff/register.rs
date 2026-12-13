@@ -475,6 +475,10 @@ pub struct ClosingForm {
     pub carry_forward: Option<String>,
     /// "I have checked the open bills" (DV-6; close only).
     pub open_bills_checked: Option<String>,
+    /// UX-M4: why the drawer was not counted (close only): a
+    /// close with no count needs one (W4-40, W4-41).
+    #[serde(default)]
+    pub no_count_reason: String,
 }
 
 impl ClosingForm {
@@ -526,6 +530,26 @@ impl ClosingForm {
             Err(crate::staff_text::current()
                 .msg_enter_the_counted_amount_by
                 .to_string())
+        }
+    }
+
+    /// UX-M4: whether any count was typed (a denomination or
+    /// the single total).
+    fn has_count(&self) -> bool {
+        !self.counted_total.trim().is_empty()
+            || self
+                .counts()
+                .iter()
+                .any(|(_, text)| !text.trim().is_empty())
+    }
+
+    /// UX-M4: the "not counted" reason, trimmed and capped.
+    fn no_count_reason(&self) -> Option<String> {
+        let reason: String = self.no_count_reason.trim().chars().take(200).collect();
+        if reason.is_empty() {
+            None
+        } else {
+            Some(reason)
         }
     }
 
@@ -668,6 +692,7 @@ async fn build_closing(
         business_date_text: date.format("%Y/%m/%d").to_string(),
         is_current: date == current,
         is_closed: closings.iter().any(|closing| closing.kind == "close"),
+        has_check: closings.iter().any(|closing| closing.kind == "check"),
         notice,
         float_missing: !summary.float_set,
         float_text: display_price(summary.float_yen),
@@ -819,6 +844,9 @@ fn closing_fragments(
 ) -> String {
     use crate::views::staff::register::{ClosingHistoryTemplate, ClosingSummaryTemplate};
     let mut html = super::fragment(ClosingSummaryTemplate::from_page(template));
+    html.push_str(&super::fragment(
+        crate::views::staff::register::ClosingStepsTemplate::from_page(template),
+    ));
     html.push_str(&super::fragment(ClosingHistoryTemplate::from_page(
         template,
     )));
@@ -933,14 +961,39 @@ pub async fn closing_close(
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let page = "/admin/register/closing";
-    let (date, counted) = match form.date().and_then(|date| {
-        form.counted()
-            .map(|(counted, denominations)| (date, (counted, denominations)))
-    }) {
-        Ok(pair) => pair,
+    // UX-M4 (W4-R8): a Z needs the drawer counted, unless a
+    // reason is recorded; then it closes with ¥0 counted (as a
+    // typed 0 does) and the reason rides in the closing's note
+    // and in its own audit entry.
+    let uncounted = if form.has_count() {
+        None
+    } else {
+        match form.no_count_reason() {
+            Some(reason) => Some(reason),
+            None => {
+                let text = crate::session::staff_text(&session).await;
+                return back_to(page, text.closing_count_or_reason);
+            }
+        }
+    };
+    let date = match form.date() {
+        Ok(date) => date,
         Err(message) => return back_to(page, &message),
     };
-    let (counted_yen, denominations) = counted;
+    let (counted_yen, denominations, note) = match &uncounted {
+        None => match form.counted() {
+            Ok((counted, denominations)) => (counted, denominations, form.note()),
+            Err(message) => return back_to(page, &message),
+        },
+        Some(reason) => {
+            let text = crate::session::staff_text(&session).await;
+            let mut note = text.fill1(text.closing_uncounted_note, reason);
+            if let Some(extra) = form.note() {
+                note = format!("{note} / {extra}");
+            }
+            (0, None, Some(note))
+        }
+    };
     match register_service::record_close(
         &pool,
         branch_id,
@@ -948,7 +1001,7 @@ pub async fn closing_close(
         date,
         counted_yen,
         denominations,
-        form.note(),
+        note,
         form.carry_forward.is_some(),
         form.open_bills_checked.is_some(),
     )
@@ -958,15 +1011,31 @@ pub async fn closing_close(
             let text = crate::session::staff_text(&session).await;
             back_to(page, text.closing_open_bills_unconfirmed)
         }
-        Ok(register_service::CloseOutcome::Closed(closing)) => back_to(
-            page,
-            &crate::staff_text::current().fill3(
-                crate::staff_text::current().msg_day_closed_expected_counted_difference,
-                display_price(closing.expected_yen),
-                display_price(closing.counted_yen),
-                display_price(closing.difference_yen),
-            ),
-        ),
+        Ok(register_service::CloseOutcome::Closed(closing)) => {
+            if let Some(reason) = &uncounted {
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "register.close_uncounted",
+                    Some("register_closing"),
+                    Some(closing.id),
+                    Some(&format!(
+                        "closing {} on {date} closed without a count: {reason}",
+                        closing.id
+                    )),
+                )
+                .await;
+            }
+            back_to(
+                page,
+                &crate::staff_text::current().fill3(
+                    crate::staff_text::current().msg_day_closed_expected_counted_difference,
+                    display_price(closing.expected_yen),
+                    display_price(closing.counted_yen),
+                    display_price(closing.difference_yen),
+                ),
+            )
+        }
         Err(AppError::Conflict(message)) => back_to(page, &message),
         Err(e) => super::server_error("close failed", &e),
     }

@@ -147,6 +147,10 @@ highlighted. "Receipts ({n})" links to S-10.
 
 ---
 
+**Wave 4 🟠.**
+- **Undo (UX-C8, W4-R3, UQ4-9).** Remove and Delete selected act at once and show "Removed n lines · Undo" for 5 s; Undo restores the exact lines; the server refuses it after the window or once the cart is placed or closed. Workbook W4-11…16.
+- **Keys and scanner (UX-C5, W4-R4, UQ4-8).** `/` search, ↓/↑ highlight, Enter acts as a tap, a scanned barcode acts on its tile; unknown → "No item with barcode {code}", stays in search; sold-out → never added; F9 presses the slip's main button. Counter entry only. Workbook W4-17…22.
+
 ## S-09 Counter item sheet — `/admin/counter-entry/item/{id}`
 
 Template `parts/item_sheet.html` (sheet) or

@@ -1,0 +1,26 @@
+{% if is_current && !is_closed %}
+<ol class="closing-steps" id="closing-steps" hx-swap-oob="true" aria-label="{{ text.closing_steps_label }}">
+  <li class="closing-step{% if open_bills.is_empty() %} is-done{% else %} is-open{% endif %}">
+    <span class="closing-step-num" aria-hidden="true">1</span>
+    <span class="closing-step-body"><span class="closing-step-name">{{ text.closing_step_bills }}</span>
+    <span class="closing-step-state">{% if open_bills.is_empty() %}{{ text.closing_step_bills_none }}{% else %}<a href="#closing-open">{{ text.fill1(text.closing_step_bills_count, open_bills.len()) }}</a>{% endif %}</span></span>
+  </li>
+  <li class="closing-step{% if has_check %} is-done{% endif %}">
+    <span class="closing-step-num" aria-hidden="true">2</span>
+    <span class="closing-step-body"><span class="closing-step-name">{{ text.closing_step_check }}</span>
+    <span class="closing-step-state">{% if has_check %}{{ text.closing_step_done }}{% else %}{{ text.closing_step_optional }}{% endif %}</span></span>
+  </li>
+  <li class="closing-step" data-closing-step="count" data-text-done="{{ text.closing_step_done }}" data-text-todo="{{ text.closing_step_todo }}">
+    <span class="closing-step-num" aria-hidden="true">3</span>
+    <span class="closing-step-body"><span class="closing-step-name"><a href="#closing-form">{{ text.closing_step_count }}</a></span>
+    <span class="closing-step-state" data-closing-step-state>{{ text.closing_step_todo }}</span></span>
+  </li>
+  <li class="closing-step is-last">
+    <span class="closing-step-num" aria-hidden="true">4</span>
+    <span class="closing-step-body"><span class="closing-step-name">{{ text.closing_step_close }}</span>
+    <span class="closing-step-state">{{ text.closing_step_todo }}</span></span>
+  </li>
+</ol>
+{% else %}
+<ol class="closing-steps" id="closing-steps" hx-swap-oob="true" hidden></ol>
+{% endif %}

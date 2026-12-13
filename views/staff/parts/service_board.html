@@ -1,22 +1,48 @@
 {% if let Some(error) = page_error %}<p class="admin-error" role="alert">{{ error }}</p>{% endif %}
 
-{% if !open_calls.is_empty() %}
-<section class="admin-panel">
-  <h2 class="admin-h2">{{ text.svc_open_calls }}</h2>
-  <ul class="admin-call-list">
-    {% for call in open_calls %}
-    <li data-alert-id="{{ call.alert_key }}">
-      <span>{{ call.table_label }} — {{ call.time_text }}</span>
-      <span class="call-reason-chip">{% for code in call.reasons %}<span class="call-reason-icon call-reason-{{ code }}" aria-hidden="true"></span>{% endfor %}{{ call.reasons_text }}</span>
-      <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form" hx-post="/admin/calls/{{ call.id }}/resolve" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-        <input type="hidden" name="ret" value="service">
-        <button type="submit" class="secondary-button">{{ text.svc_resolve }}</button>
-      </form>
+<section class="admin-panel status-bar status-bar-cooking">
+  <h2 class="admin-h2">{{ text.svc_tables }}</h2>
+  {% if tables.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
+  <ul class="svc-tables" role="list">
+    {% for card in tables %}
+    <li class="svc-table-card">
+      <h3 class="svc-table-head"><span class="svc-table-label">{{ card.table_label }}</span> <span class="svc-table-summary">{{ card.summary }}</span></h3>
+      {% if !card.calls.is_empty() %}
+      <ul class="svc-table-calls" role="list">
+        {% for call in card.calls %}
+        <li data-alert-id="{{ call.alert_key }}">
+          <span class="call-reason-chip">{% for code in call.reasons %}<span class="call-reason-icon call-reason-{{ code }}" aria-hidden="true"></span>{% endfor %}{{ call.reasons_text }}</span>
+          <span class="svc-table-time">{{ call.time_text }}</span>
+          <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form" hx-post="/admin/calls/{{ call.id }}/resolve" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+            <input type="hidden" name="ret" value="service">
+            <button type="submit" class="secondary-button">{{ text.svc_resolve }}</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if !card.orders.is_empty() %}
+      <ul class="svc-table-orders" role="list">
+        {% for row in card.orders %}
+        <li>
+          <div class="svc-table-order">
+            <span>{{ row.items_text }}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}</span>
+            <span class="svc-table-time">{{ row.age_text }}</span>
+          </div>
+          <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+            <input type="hidden" name="to" value="served">
+            <input type="hidden" name="ret" value="service">
+            <button type="submit" class="primary-button">{{ text.svc_mark_served }}</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>
+  {% endif %}
 </section>
-{% endif %}
 
 <section class="admin-panel status-bar status-bar-ready">
   <h2 class="admin-h2">{{ text.svc_ready_for_pickup }}</h2>
@@ -54,31 +80,6 @@
             </form>
           </details>
           {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-</section>
-
-<section class="admin-panel status-bar status-bar-cooking">
-  <h2 class="admin-h2">{{ text.svc_to_serve }}</h2>
-  {% if to_serve.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
-  <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
-    <thead><tr><th>{{ text.kds_dine_in }}</th><th></th></tr></thead>
-    <tbody>
-      {% for row in to_serve %}
-      <tr>
-        <td data-label="{{ text.kds_dine_in }}"><strong>{{ row.place_label }}</strong>{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}<br>{{ row.items_text }}<br>{{ row.age_text }}</td>
-        <td>
-          <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-            <input type="hidden" name="to" value="served">
-            <input type="hidden" name="ret" value="service">
-            <button type="submit" class="primary-button">{{ text.svc_mark_served }}</button>
-          </form>
         </td>
       </tr>
       {% endfor %}

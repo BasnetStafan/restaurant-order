@@ -6,6 +6,16 @@
 {% if no_areas %}
 <p class="admin-empty home-no-areas">{{ text.home_no_areas }}</p>
 {% endif %}
+{% if let Some(card) = setup %}
+<section class="admin-panel setup-card" aria-labelledby="setup-card-title">
+  <div class="setup-card-head">
+    <h2 class="admin-h2" id="setup-card-title">{{ text.setup_title }}</h2>
+    <a class="setup-card-open" href="/admin/setup">{{ text.setup_open_page }}</a>
+  </div>
+  {% let all_settled = false %}
+  {% include "staff/parts/setup_list.html" %}
+</section>
+{% endif %}
 {% include "staff/parts/home_groups.html" %}
 
 {% endblock %}

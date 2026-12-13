@@ -2009,3 +2009,41 @@ textarea:focus-visible {
 .takeout-branch strong {
     color: var(--ink);
 }
+
+/* UX-X6: the connection bar (staff and guest pages alike).
+   Pinned to the top edge over everything, so it is seen
+   whatever is scrolled; "Checking…" in the accent. */
+.conn-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    padding: 10px 16px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    text-align: center;
+    font-weight: 700;
+    font-size: 0.9375rem;
+    background: var(--ink, #2A1A1E);
+    color: var(--surface, #FFFBF5);
+    box-shadow: 0 2px 12px rgba(42, 26, 30, 0.25);
+}
+.conn-bar[hidden] { display: none; }
+.conn-bar[data-state="checking"] { background: var(--accent, #7F1D2D); color: var(--on-primary, #FFF7E8); }
+.conn-bar::before {
+    content: "";
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    margin-right: 0.6em;
+    vertical-align: -0.05em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: conn-spin 0.9s linear infinite;
+}
+@keyframes conn-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .conn-bar::before { animation: none; border-right-color: currentColor; opacity: 0.6; }
+}
+.is-conn-checking button[type="submit"] { cursor: progress; }

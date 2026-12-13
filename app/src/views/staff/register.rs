@@ -223,6 +223,38 @@ pub struct RegisterClosingTemplate {
     pub denominations: Vec<DenominationRow>,
     /// The viewed date's checks and close, oldest first.
     pub closings: Vec<ClosingRow>,
+    /// UX-M4: an X-check is on record for the date (step 2).
+    pub has_check: bool,
+}
+
+/// UX-M4: the guided day-end's progress row, alone, for the
+/// check's htmx answer (out of band).
+#[derive(Template)]
+#[template(path = "staff/parts/closing_steps.html")]
+pub struct ClosingStepsTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// Whether the steps show (today, not yet closed).
+    pub is_current: bool,
+    /// The date is closed.
+    pub is_closed: bool,
+    /// Open bills to settle (step 1).
+    pub open_bills: Vec<OpenBillRowView>,
+    /// An X-check is on record (step 2).
+    pub has_check: bool,
+}
+
+impl ClosingStepsTemplate {
+    /// The progress row of a built page.
+    pub fn from_page(page: &RegisterClosingTemplate) -> Self {
+        Self {
+            text: page.text.clone(),
+            is_current: page.is_current,
+            is_closed: page.is_closed,
+            open_bills: page.open_bills.clone(),
+            has_check: page.has_check,
+        }
+    }
 }
 
 /// The closing page's day-summary section (postback
@@ -317,6 +349,7 @@ impl ClosingHistoryTemplate {
 }
 
 /// One open bill row on the closing page (DV-6).
+#[derive(Clone)]
 pub struct OpenBillRowView {
     /// The table session (links to its bill).
     pub session_id: i64,

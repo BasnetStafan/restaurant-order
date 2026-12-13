@@ -1,6 +1,7 @@
 //! Business services: controllers call services, services call
 //! repositories.
 
+pub mod all_day;
 pub mod audit_text;
 pub mod billing_service;
 pub mod branch_admin;
@@ -19,6 +20,7 @@ pub mod print_service;
 pub mod printer_settings;
 pub mod refund_service;
 pub mod register_service;
+pub mod setup_checklist;
 pub mod staff_admin;
 pub mod staff_auth;
 pub mod stock_admin;

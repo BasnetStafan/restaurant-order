@@ -2481,3 +2481,29 @@ main:has(> .hero) {
 .customer-body .tag-none {
     margin: 0 0 4px;
 }
+
+/* UX-G8: "Saved on this phone · Clear" under the takeout
+   checkout fields. */
+.customer-body .remember-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin: 4px 0 8px;
+    font-size: 0.875rem;
+    color: var(--muted-strong);
+}
+.customer-body .remember-note[hidden] { display: none; }
+.customer-body .remember-clear {
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.customer-body .remember-clear:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 4px; }

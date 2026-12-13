@@ -33,7 +33,7 @@
         <button type="submit" form="register-delete-selected-form" class="pos-text-button">{{ text.pos_delete_selected }}</button>
         {% if let Some(href) = billing_href %}<a class="pos-text-button" href="{{ href }}">{{ text.ui_separate_accounting }}</a>{% endif %}
       </div>
-      <form method="post" action="/admin/counter-entry/delete-selected" id="register-delete-selected-form" hx-confirm="{{ text.confirm_delete_selected }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" hx-post="/admin/counter-entry/delete-selected" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button">
+      <form method="post" action="/admin/counter-entry/delete-selected" id="register-delete-selected-form" hx-post="/admin/counter-entry/delete-selected" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button">
         <input type="hidden" name="mode" value="{{ mode }}">
         {% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}
         {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}

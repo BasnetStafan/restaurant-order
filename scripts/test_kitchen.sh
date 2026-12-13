@@ -475,8 +475,8 @@ CALLID=$(db1 "SELECT c.id FROM staff_calls c JOIN table_sessions s ON s.id = c.t
 curl -s -b $JV "$BASE/admin/service" | tr -d '\n' > /tmp/t1_k_uwcs.html
 if grep -q 'data-sound-toggle="service-sound" aria-pressed="false"' /tmp/t1_k_uwcs.html && grep -q 'data-alert-scope="service-sound"' /tmp/t1_k_uwcs.html \
    && grep -q "<tr data-alert-id=\"o$C_R\">" /tmp/t1_k_uwcs.html && [ -n "$CALLID" ] && grep -q "<li data-alert-id=\"c$CALLID-1\">" /tmp/t1_k_uwcs.html \
-   && grep -q 'status-bar status-bar-cooking">  <h2 class="admin-h2">To serve' /tmp/t1_k_uwcs.html; then
-  ok "UW1-25 S-07 has a separate service-sound toggle; pickup rows and open calls carry alert ids; To serve has the Cooking bar"
+   && grep -q 'status-bar status-bar-cooking">  <h2 class="admin-h2">At the tables' /tmp/t1_k_uwcs.html; then
+  ok "UW1-25 S-07 has a separate service-sound toggle; pickup rows and open calls carry alert ids; the per-table section (UX-K5, was To serve) has the Cooking bar"
 else ng "UW1-25 service alert markup (call id '$CALLID')"; fi
 [ -n "$CALLID" ] && spost $JA "/admin/calls/$CALLID/resolve" "/admin/orders" >/dev/null
 

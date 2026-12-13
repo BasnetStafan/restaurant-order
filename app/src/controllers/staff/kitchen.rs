@@ -75,17 +75,7 @@ async fn build_board(
     // night's pre-cutoff orders and anything older —
     // collect in the leftovers strip instead of ageing
     // inside today's columns.
-    let cutoff = crate::repositories::register_repository::business_day_start(pool, branch_id)
-        .await
-        .unwrap_or_default();
-    let business_today = crate::models::jst::business_date_of(chrono::Utc::now(), cutoff);
-    let business_start = chrono::TimeZone::from_local_datetime(
-        &crate::models::jst::jst(),
-        &business_today.and_time(cutoff),
-    )
-    .single()
-    .map(|local| local.with_timezone(&chrono::Utc))
-    .unwrap_or_else(chrono::Utc::now);
+    let business_start = crate::services::all_day::business_day_start(pool, branch_id).await;
     let older_rows = match order_repository::list_open_orders_before(
         pool,
         branch_id,
@@ -122,6 +112,18 @@ async fn build_board(
     let mut cooking = Vec::new();
     let mut ready = Vec::new();
     let mut leftovers = Vec::new();
+    // UX-K3: today's Placed + Cooking lines for the all-day
+    // strip (leftovers and Ready are never counted).
+    let all_day = crate::services::all_day::tally(
+        rows.iter()
+            .filter(|row| {
+                row.created_at >= business_start
+                    && matches!(row.status.as_str(), "placed" | "cooking")
+            })
+            .filter_map(|row| items_by_order.get(&row.id))
+            .flat_map(|lines| lines.iter().map(|line| &line.item)),
+        true,
+    );
     for row in rows {
         let is_leftover = row.created_at < business_start;
         // The kitchen cooks kitchen-target lines; an
@@ -237,6 +239,7 @@ async fn build_board(
         ready,
         leftovers,
         leftovers_hidden,
+        all_day,
     })
 }
 
@@ -252,6 +255,7 @@ fn board_html(template: &KitchenTemplate) -> String {
         ready: template.ready.clone(),
         leftovers: template.leftovers.clone(),
         leftovers_hidden: template.leftovers_hidden,
+        all_day: template.all_day.clone(),
     })
 }
 

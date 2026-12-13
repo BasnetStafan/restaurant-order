@@ -870,3 +870,21 @@ pub async fn set_priority(pool: &PgPool, id: i64, priority: &str) -> Result<bool
         .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// UX-C8: how many orders a table session has placed since a
+/// moment (an Undo is refused once the cart it would refill
+/// has been placed).
+pub async fn session_orders_since(
+    pool: &PgPool,
+    table_session_id: i64,
+    since: chrono::DateTime<chrono::Utc>,
+) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM orders WHERE table_session_id = $1 AND created_at >= $2",
+    )
+    .bind(table_session_id)
+    .bind(since)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}

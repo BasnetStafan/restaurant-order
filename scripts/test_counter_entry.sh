@@ -402,11 +402,15 @@ if [ -n "$HB" ] && ! echo "$HB" | grep -q 'disabled' && ! grep -q 'pos-hold-reas
   ok "UW1-50 with a line on the slip Hold is enabled and the reason line is gone"
 else ng "UW1-50 Hold with a line ($HB)"; fi
 
-echo "== UW1-62: Delete slip and Delete selected carry the confirm sheet; a confirmed delete empties the slip"
+# UX Wave 4 (UQ4-9, W4-13): Delete selected removes at once
+# and offers a 5-second Undo instead of the confirm sheet;
+# Delete slip keeps its sheet.
+echo "== UW1-62: Delete slip carries the confirm sheet, Delete selected the Undo path; a confirmed delete empties the slip"
 if grep -qF 'form="register-discard-form" class="pos-btn pos-btn-delete" data-confirm="Delete this slip?" data-confirm-detail="All its lines are discarded. Nothing is charged." data-confirm-action="Delete slip" data-confirm-tone="danger"' /tmp/t1_ce_uw50.html \
-   && grep -qF 'id="register-delete-selected-form" hx-confirm="Delete the selected lines?" data-confirm-action="Delete" data-confirm-tone="danger"' /tmp/t1_ce_uw50.html \
+   && grep -qF 'id="register-delete-selected-form" hx-post=' /tmp/t1_ce_uw50.html \
+   && ! grep -qF 'id="register-delete-selected-form" hx-confirm=' /tmp/t1_ce_uw50.html \
    && grep -q 'form="register-delete-selected-form" class="pos-text-button">Delete selected<' /tmp/t1_ce_uw50.html; then
-  ok "UW1-62 both deletes carry the sheet's title, consequence, action and danger tone"
+  ok "UW1-62 Delete slip carries the sheet's title, consequence, action and danger tone; Delete selected posts at once (Undo follows)"
 else ng "UW1-62 delete confirm attributes"; fi
 spost $JK "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout" --data-urlencode "mode=takeout" >/dev/null
 take_page /tmp/t1_ce_uw62.html

@@ -191,6 +191,8 @@ safety information, not an advanced setting.
 
 ---
 
+**Wave 4 🟠 (UX-M5, W4-R6, UQ4-4).** Basics open (category, names, descriptions, price, tax class, active, sold out, then the allergen and dietary tags); Advanced folded (code, barcode, cost, printer station, highlight, display order, availability, stock), opening itself on an error inside. At ≥ 1180px the guest card previews in Japanese and English side by side as you type. Quick register unchanged. Workbook W4-28…30.
+
 ## S-20 Item options — `/admin/items/{id}/options`
 
 Template `item_options.html` + `parts/item_options_body.html`.

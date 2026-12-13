@@ -17,6 +17,7 @@ use crate::repositories::{order_repository, staff_call_repository};
 use crate::session::CurrentStaff;
 use crate::views::staff::jst_text;
 use crate::views::staff::orders::OpenCallView;
+use crate::views::staff::service::TableCard;
 use crate::views::staff::service::{ServiceRow, ServiceTemplate};
 
 /// The service view query: only a refusal carried over
@@ -163,26 +164,29 @@ async fn build_view(
         })
         .collect();
 
-    let to_serve: Vec<ServiceRow> = cooking_rows
+    let to_serve: Vec<(chrono::DateTime<chrono::Utc>, ServiceRow)> = cooking_rows
         .iter()
         .filter(|row| row.kind == "dine_in")
         .map(|row| {
             let (age_text, _) = crate::views::staff::age_badge(&text, row.created_at);
-            ServiceRow {
-                id: row.id,
-                place_label: row.table_label.clone().unwrap_or_else(|| "-".to_string()),
-                customer_name: None,
-                items_text: items_text(row.id),
-                age_text,
-                urgent: row.priority == "urgent",
-                payment_label: None,
-                needs_pickup_payment: false,
-                can_comp: false,
-                prep_text: None,
-                time_text: jst_text(row.created_at),
-                due_text: String::new(),
-                due_yen: 0,
-            }
+            (
+                row.created_at,
+                ServiceRow {
+                    id: row.id,
+                    place_label: row.table_label.clone().unwrap_or_else(|| "-".to_string()),
+                    customer_name: None,
+                    items_text: items_text(row.id),
+                    age_text,
+                    urgent: row.priority == "urgent",
+                    payment_label: None,
+                    needs_pickup_payment: false,
+                    can_comp: false,
+                    prep_text: None,
+                    time_text: jst_text(row.created_at),
+                    due_text: String::new(),
+                    due_yen: 0,
+                },
+            )
         })
         .collect();
 
@@ -205,16 +209,19 @@ async fn build_view(
         })
         .collect();
 
-    let open_calls = match staff_call_repository::list_open(pool, branch_id).await {
-        Ok(calls) => calls
-            .into_iter()
-            .map(|call| {
-                let time_text = jst_text(call.created_at);
-                OpenCallView::from_call(call, time_text)
-            })
-            .collect(),
-        Err(e) => return Err(super::server_error("staff calls load failed", &e)),
-    };
+    let open_calls: Vec<(chrono::DateTime<chrono::Utc>, OpenCallView)> =
+        match staff_call_repository::list_open(pool, branch_id).await {
+            Ok(calls) => calls
+                .into_iter()
+                .map(|call| {
+                    let at = call.created_at;
+                    let time_text = jst_text(at);
+                    (at, OpenCallView::from_call(call, time_text))
+                })
+                .collect(),
+            Err(e) => return Err(super::server_error("staff calls load failed", &e)),
+        };
+    let tables = table_cards(&text, open_calls, to_serve);
 
     let can_counter_entry = staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE);
     let can_settings = staff.has_permission(crate::models::staff::PERMISSION_SETTINGS);
@@ -231,10 +238,80 @@ async fn build_view(
         branches,
         page_error: error,
         pickups,
-        to_serve,
+        tables,
         just_served,
-        open_calls,
     })
+}
+
+/// UX-K5 (W4-R2): groups the open calls and the dine-in
+/// orders to serve by table, one card each, the card with
+/// the oldest unhandled event (a call's time, an order's
+/// placement) first; inside a card, oldest first.
+fn table_cards(
+    text: &crate::staff_text::StaffText,
+    calls: Vec<(chrono::DateTime<chrono::Utc>, OpenCallView)>,
+    orders: Vec<(chrono::DateTime<chrono::Utc>, ServiceRow)>,
+) -> Vec<TableCard> {
+    type Group = (
+        chrono::DateTime<chrono::Utc>,
+        Vec<(chrono::DateTime<chrono::Utc>, OpenCallView)>,
+        Vec<(chrono::DateTime<chrono::Utc>, ServiceRow)>,
+    );
+    let mut groups: Vec<(String, Group)> = Vec::new();
+    fn slot<'a>(
+        groups: &'a mut Vec<(String, Group)>,
+        label: &str,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> &'a mut Group {
+        let index = match groups.iter().position(|(key, _)| key == label) {
+            Some(index) => index,
+            None => {
+                groups.push((label.to_string(), (at, Vec::new(), Vec::new())));
+                groups.len() - 1
+            }
+        };
+        let group = &mut groups[index].1;
+        if at < group.0 {
+            group.0 = at;
+        }
+        group
+    }
+    for (at, call) in calls {
+        let label = call.table_label.clone();
+        slot(&mut groups, &label, at).1.push((at, call));
+    }
+    for (at, row) in orders {
+        let label = row.place_label.clone();
+        slot(&mut groups, &label, at).2.push((at, row));
+    }
+    groups.sort_by(|a, b| a.1.0.cmp(&b.1.0).then_with(|| a.0.cmp(&b.0)));
+    groups
+        .into_iter()
+        .map(|(table_label, (_, mut calls, mut orders))| {
+            calls.sort_by_key(|(at, call)| (*at, call.id));
+            orders.sort_by_key(|(at, row)| (*at, row.id));
+            let mut parts: Vec<String> = Vec::new();
+            if !orders.is_empty() {
+                parts.push(
+                    text.svc_card_serve
+                        .replacen("{}", &orders.len().to_string(), 1),
+                );
+            }
+            if !calls.is_empty() {
+                let reasons: Vec<&str> = calls
+                    .iter()
+                    .map(|(_, call)| call.reasons_text.as_str())
+                    .collect();
+                parts.push(text.svc_card_call.replacen("{}", &reasons.join(" · "), 1));
+            }
+            TableCard {
+                table_label,
+                summary: parts.join(" · "),
+                calls: calls.into_iter().map(|(_, call)| call).collect(),
+                orders: orders.into_iter().map(|(_, row)| row).collect(),
+            }
+        })
+        .collect()
 }
 
 /// The board fragment for a built view (the poll and
@@ -245,9 +322,8 @@ fn board_html(template: &ServiceTemplate) -> String {
         text: template.text.clone(),
         page_error: template.page_error.clone(),
         pickups: template.pickups.clone(),
-        to_serve: template.to_serve.clone(),
+        tables: template.tables.clone(),
         just_served: template.just_served.clone(),
-        open_calls: template.open_calls.clone(),
     })
 }
 

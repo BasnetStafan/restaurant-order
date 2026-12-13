@@ -393,6 +393,8 @@ pub fn create_router(
             get(staff::printers::show).post(staff::printers::save),
         )
         .route("/admin/printers/test", post(staff::printers::test_print))
+        .route("/admin/setup", get(staff::setup::page))
+        .route("/admin/setup/mark", post(staff::setup::mark))
         .route(
             "/admin/printers/test/{id}",
             get(staff::printers::test_state),
@@ -445,6 +447,10 @@ pub fn create_router(
         .route(
             "/admin/counter-entry/delete-selected",
             post(staff::counter_entry::delete_selected),
+        )
+        .route(
+            "/admin/counter-entry/undo",
+            post(staff::counter_entry::undo),
         )
         .route(
             "/admin/calls/{id}/resolve",

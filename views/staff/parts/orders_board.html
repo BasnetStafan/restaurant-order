@@ -112,6 +112,7 @@
 {% if rows.is_empty() %}
 <p class="admin-empty">{{ text.empty_orders }}{% if !kind_value.is_empty() || !status_value.is_empty() || !table_value.is_empty() %} <a href="/admin/orders">{{ text.empty_orders_clear }}</a>{% endif %}</p>
 {% else %}
+{% include "staff/parts/all_day_strip.html" %}
 <ul class="rail-list" role="list">
   {% for row in rows %}
   <li class="rail-card{% if row.next.is_none() %} rail-card-final{% endif %}" data-board-row data-status="{{ row.status }}" data-kind="{{ row.kind }}"{% if row.in_flight %} data-board-inflight{% endif %}{% if !row.failed_jobs.is_empty() %} data-board-print-failed{% endif %}>

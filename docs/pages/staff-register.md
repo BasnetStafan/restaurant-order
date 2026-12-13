@@ -142,3 +142,5 @@ only for dates that have historical online-payment sales
 | PD-16 | The Z button uses an inline `onclick` confirm instead of the confirm pattern (P6) |
 | PD-17 | All labels are hard-coded English (DV-16) |
 | PD-18 | "Still open" shows counts only; there is no per-session list and no confirmation tick (DV-6) |
+
+**Wave 4 🟠 (UX-M4, W4-R9, UQ4-3).** Four steps with a progress row — ① Open bills ② X-check ③ Count ④ Close (Z) — each marked done, waiting or blocked; the same posts and DV-6 rules; steps in any order, Close last. **Rule:** the server refuses a Z with no count unless a reason is given; the reason goes into the closing's note and the audit. A closed date shows its record without steps. Workbook W4-38…42.

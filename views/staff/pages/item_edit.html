@@ -9,8 +9,36 @@
 {% if let Some(message) = stale_message %}
 <p class="admin-flash">{{ message }}</p>
 {% endif %}
+<div class="item-edit-layout">
 <div id="item-form-region">
 {% include "staff/parts/item_form.html" %}
+</div>
+<aside class="item-preview" data-item-preview data-yen-symbol="{{ yen_symbol }}" aria-labelledby="item-preview-title">
+  <h2 class="admin-h2" id="item-preview-title">{{ text.item_preview_title }}</h2>
+  <p class="admin-field-help">{{ text.item_preview_note }}</p>
+  <div class="item-preview-pair">
+    <figure class="item-preview-card" data-preview-card data-preview-lang="ja" lang="ja">
+      <figcaption class="item-preview-lang">{{ text.item_preview_ja }}</figcaption>
+      <div class="item-preview-photo">{% if let Some(src) = image_thumb %}<img src="{{ src }}" alt="">{% else %}<img src="/assets/images/no-image.svg" alt="">{% endif %}</div>
+      <p class="item-preview-name" data-preview-name data-preview-from="name">{{ name }}</p>
+      <p class="item-preview-price"><span data-preview-price>{{ price_yen }}</span><span class="item-preview-tax">{{ guest_ja.tax_suffix }}</span></p>
+      <p class="item-preview-desc" data-preview-desc data-preview-from="description"></p>
+      <p class="item-preview-soldout" data-preview-soldout hidden>{{ guest_ja.sold_out }}</p>
+      <p class="item-preview-tags" data-preview-tags></p>
+      <p class="item-preview-ask" data-preview-ask hidden>{{ guest_ja.tags_ask_staff }}</p>
+    </figure>
+    <figure class="item-preview-card" data-preview-card data-preview-lang="en" lang="en">
+      <figcaption class="item-preview-lang">{{ text.item_preview_en }}</figcaption>
+      <div class="item-preview-photo">{% if let Some(src) = image_thumb %}<img src="{{ src }}" alt="">{% else %}<img src="/assets/images/no-image.svg" alt="">{% endif %}</div>
+      <p class="item-preview-name" data-preview-name data-preview-from="name_en" data-preview-fallback="name">{{ name }}</p>
+      <p class="item-preview-price"><span data-preview-price>{{ price_yen }}</span><span class="item-preview-tax">{{ guest_en.tax_suffix }}</span></p>
+      <p class="item-preview-desc" data-preview-desc data-preview-from="description_en" data-preview-fallback="description"></p>
+      <p class="item-preview-soldout" data-preview-soldout hidden>{{ guest_en.sold_out }}</p>
+      <p class="item-preview-tags" data-preview-tags></p>
+      <p class="item-preview-ask" data-preview-ask hidden>{{ guest_en.tags_ask_staff }}</p>
+    </figure>
+  </div>
+</aside>
 </div>
 {% if let Some(item_id) = item_id %}
 <div id="item-stock-block">

@@ -546,7 +546,13 @@ async fn build_list(
         ],
         query.kind.as_deref().unwrap_or(""),
     );
+    // UX-K3: counted over the whole of today, not this page.
+    let all_day = match crate::services::all_day::load(pool, branch_id, !text.ja).await {
+        Ok(counts) => counts,
+        Err(e) => return Err(super::server_error("all-day counts load failed", &e)),
+    };
     Ok(StaffOrdersTemplate {
+        all_day,
         asset_version: crate::asset_fingerprint().to_string(),
         role_preset: match staff.role.as_deref() {
             Some(crate::models::staff::ROLE_KITCHEN) => "kitchen",
@@ -643,6 +649,7 @@ fn board_html(template: StaffOrdersTemplate) -> String {
         inflight_print_jobs: template.inflight_print_jobs,
         open_calls: template.open_calls,
         rows: template.rows,
+        all_day: template.all_day,
         pager: template.pager,
         kind_value: template.kind_value,
         status_value: template.status_value,

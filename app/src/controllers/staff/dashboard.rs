@@ -290,6 +290,16 @@ async fn home_groups(
             "pages",
         ));
     }
+    // UX-M2: the setup checklist reopens from Settings for
+    // anyone who can fix one of its steps.
+    if super::setup::can_use(staff) {
+        settings.push(tile(
+            "/admin/setup",
+            text.setup_title,
+            text.setup_tile_desc,
+            "setup",
+        ));
+    }
     // The audit log closes the settings group, as in the
     // sidebar (Directive #3 parity: it carries no gate
     // there, so it carries none here).
@@ -329,7 +339,20 @@ pub async fn dashboard(
     // PD-5: an account with no permission sees why Home holds
     // only the audit log.
     let no_areas = staff.permissions.is_empty();
+    // UX-M2: the setup card shows while a step this account
+    // can fix is open; a read failure only hides the card.
+    let setup = match crate::services::setup_checklist::load(&pool, branch_id, &staff).await {
+        Ok(steps) if crate::services::setup_checklist::show_on_home(&steps) => {
+            Some(super::setup::card_view(&text, &steps))
+        }
+        Ok(_) => None,
+        Err(e) => {
+            tracing::warn!("setup checklist load failed: {e}");
+            None
+        }
+    };
     render(DashboardTemplate {
+        setup,
         no_areas,
         asset_version: crate::asset_fingerprint().to_string(),
         text,

@@ -134,6 +134,9 @@ pub struct StaffOrdersTemplate {
     pub q_value: String,
     /// The filtered rows, newest first.
     pub rows: Vec<StaffOrderRowView>,
+    /// UX-K3: the all-day counts above the cards (All and
+    /// Kitchen presets); empty hides the strip.
+    pub all_day: Vec<crate::services::all_day::AllDayCount>,
     /// Board tab counts over this page's rendered rows
     /// (all / in flight / printing problems).
     pub tab_all_count: i64,
@@ -304,6 +307,9 @@ pub struct OrdersBoardTemplate {
     pub open_calls: Vec<OpenCallView>,
     /// The order rows of this page.
     pub rows: Vec<StaffOrderRowView>,
+    /// UX-K3: the all-day counts above the cards (All and
+    /// Kitchen presets); empty hides the strip.
+    pub all_day: Vec<crate::services::all_day::AllDayCount>,
     /// Board tab counts over this page's rendered rows
     /// (all / in flight / printing problems).
     pub tab_all_count: i64,

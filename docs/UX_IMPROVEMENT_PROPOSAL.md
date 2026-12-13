@@ -133,7 +133,7 @@ work too.
 | UX-G5 | **Shared-cart awareness**: when another phone at the table changes the cart, a toast "Your table updated the cart" and the cart bar refreshes | ●● | S | — | C-07 |
 | UX-G6 | **Bill page hand-off**: after "Pay at the register", show a large card with the table label and the amount, to show to the cashier | ●● | S | — | C-09 |
 | UX-G7 | **Takeout "ready" signal**: while the status page is open, a status change to Ready plays a short vibration (where supported) and turns the page marigold with a large "Ready for pickup" | ●● | S | — | C-14 |
-| UX-G8 | **Remember name and phone** for takeout on this phone (session only, never shared), prefilled at checkout | ● | S | — | C-12 |
+| UX-G8 | **Remember name and phone** for takeout on this phone (kept in the browser's storage on that phone only, never sent anywhere else; written after a successful order; a visible "Saved on this phone · Clear" control; never auto-submitted — owner UQ4-10, 2026-12-12, replacing the earlier "session only" wording), prefilled at checkout | ● | S | — | C-12 |
 | UX-G9 | **Typical wait** on takeout done/status: "Usually ready in about 15 min", from the last 7 days' prep times (order status events) | ●● | M | 📄 | C-13, C-14 |
 | UX-G10 | **Language by browser on the first visit**: EN when the phone's language isn't Japanese; the toggle still wins | ● | S | 📄 (JA-default rule) | C-05 |
 

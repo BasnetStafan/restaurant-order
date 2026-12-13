@@ -609,3 +609,222 @@ pub async fn record_takeout_cart(
     .await?;
     Ok(())
 }
+
+/// UX-C8: a removed cart line exactly as it was stored, kept
+/// for the slip's Undo window. Timestamps are kept as epoch
+/// microseconds (the database's own precision), so a restore
+/// puts back the identical row.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RemovedLine {
+    /// The line's id, restored as is (its place in the list).
+    pub id: i64,
+    /// Owner: table session.
+    pub table_session_id: Option<i64>,
+    /// Owner: takeout cart key.
+    pub cart_key: Option<String>,
+    /// Owner: register draft.
+    pub draft_id: Option<i64>,
+    /// The menu item (None for a custom line).
+    pub item_id: Option<i64>,
+    /// Quantity.
+    pub quantity: i32,
+    /// Line note.
+    pub note: Option<String>,
+    /// Created, epoch microseconds.
+    pub created_us: i64,
+    /// Updated, epoch microseconds.
+    pub updated_us: i64,
+    /// Item discount kind.
+    pub discount_kind: Option<String>,
+    /// Item discount entered value.
+    pub discount_value: Option<i64>,
+    /// Item discount resolved yen.
+    pub discount_yen: i64,
+    /// Eat-in / takeout tax kind.
+    pub tax_kind: Option<String>,
+    /// Custom line name.
+    pub custom_name: Option<String>,
+    /// Custom line price.
+    pub custom_price_yen: Option<i64>,
+    /// Custom line tax rate.
+    pub custom_tax_rate: Option<i32>,
+    /// Custom line tax class.
+    pub custom_tax_class: Option<String>,
+    /// The line's chosen options.
+    pub options: Vec<RemovedOption>,
+}
+
+/// UX-C8: one chosen option of a removed line, as stored.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct RemovedOption {
+    /// The option row's id, restored as is.
+    pub id: i64,
+    /// Its line.
+    pub cart_line_id: i64,
+    /// The chosen value.
+    pub option_value_id: i64,
+    /// Option name snapshot.
+    pub option_name: String,
+    /// Value name snapshot.
+    pub value_name: String,
+    /// Price delta.
+    pub price_delta_yen: i64,
+    /// English option name.
+    pub option_name_en: Option<String>,
+    /// English value name.
+    pub value_name_en: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct RemovedLineRow {
+    id: i64,
+    table_session_id: Option<i64>,
+    cart_key: Option<String>,
+    draft_id: Option<i64>,
+    item_id: Option<i64>,
+    quantity: i32,
+    note: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    discount_kind: Option<String>,
+    discount_value: Option<i64>,
+    discount_yen: i64,
+    tax_kind: Option<String>,
+    custom_name: Option<String>,
+    custom_price_yen: Option<i64>,
+    custom_tax_rate: Option<i32>,
+    custom_tax_class: Option<String>,
+}
+
+/// UX-C8: removes the named lines of one owner and returns
+/// them exactly as stored, options included, in list order.
+/// One transaction, so what is returned is precisely what
+/// was deleted.
+pub async fn take_lines(
+    pool: &PgPool,
+    owner: &CartOwner,
+    line_ids: &[i64],
+) -> Result<Vec<RemovedLine>, AppError> {
+    if line_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (ts, key, draft) = owner.binds();
+    let mut tx = pool.begin().await?;
+    let rows = sqlx::query_as::<_, RemovedLineRow>(&format!(
+        "SELECT id, table_session_id, cart_key, draft_id, item_id, quantity, note, created_at, \
+         updated_at, discount_kind, discount_value, discount_yen, tax_kind, custom_name, \
+         custom_price_yen, custom_tax_rate, custom_tax_class \
+         FROM cart_lines WHERE id = ANY($4) AND {OWNER_WHERE} ORDER BY id FOR UPDATE"
+    ))
+    .bind(ts)
+    .bind(key)
+    .bind(draft)
+    .bind(line_ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    let options = sqlx::query_as::<_, RemovedOption>(
+        "SELECT id, cart_line_id, option_value_id, option_name, value_name, price_delta_yen, \
+         option_name_en, value_name_en FROM cart_line_options WHERE cart_line_id = ANY($1) ORDER BY id",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM cart_lines WHERE id = ANY($1)")
+        .bind(&ids)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| RemovedLine {
+            options: options
+                .iter()
+                .filter(|option| option.cart_line_id == row.id)
+                .cloned()
+                .collect(),
+            id: row.id,
+            table_session_id: row.table_session_id,
+            cart_key: row.cart_key,
+            draft_id: row.draft_id,
+            item_id: row.item_id,
+            quantity: row.quantity,
+            note: row.note,
+            created_us: row.created_at.timestamp_micros(),
+            updated_us: row.updated_at.timestamp_micros(),
+            discount_kind: row.discount_kind,
+            discount_value: row.discount_value,
+            discount_yen: row.discount_yen,
+            tax_kind: row.tax_kind,
+            custom_name: row.custom_name,
+            custom_price_yen: row.custom_price_yen,
+            custom_tax_rate: row.custom_tax_rate,
+            custom_tax_class: row.custom_tax_class,
+        })
+        .collect())
+}
+
+/// UX-C8: puts removed lines back exactly — same ids (so the
+/// same place in the list), same fields, same options — in
+/// one transaction. A line already back (a repeated Undo) is
+/// left alone, so restoring twice restores once. Returns how
+/// many lines came back.
+pub async fn restore_lines(pool: &PgPool, lines: &[RemovedLine]) -> Result<usize, AppError> {
+    let mut tx = pool.begin().await?;
+    let mut restored = 0;
+    for line in lines {
+        let created = DateTime::from_timestamp_micros(line.created_us).unwrap_or_else(Utc::now);
+        let updated = DateTime::from_timestamp_micros(line.updated_us).unwrap_or(created);
+        let inserted = sqlx::query(
+            "INSERT INTO cart_lines (id, table_session_id, cart_key, draft_id, item_id, quantity, \
+             note, created_at, updated_at, discount_kind, discount_value, discount_yen, tax_kind, \
+             custom_name, custom_price_yen, custom_tax_rate, custom_tax_class) \
+             OVERRIDING SYSTEM VALUE \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(line.id)
+        .bind(line.table_session_id)
+        .bind(&line.cart_key)
+        .bind(line.draft_id)
+        .bind(line.item_id)
+        .bind(line.quantity)
+        .bind(&line.note)
+        .bind(created)
+        .bind(updated)
+        .bind(&line.discount_kind)
+        .bind(line.discount_value)
+        .bind(line.discount_yen)
+        .bind(&line.tax_kind)
+        .bind(&line.custom_name)
+        .bind(line.custom_price_yen)
+        .bind(line.custom_tax_rate)
+        .bind(&line.custom_tax_class)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if inserted == 0 {
+            continue;
+        }
+        restored += 1;
+        for option in &line.options {
+            sqlx::query(
+                "INSERT INTO cart_line_options (id, cart_line_id, option_value_id, option_name, \
+                 value_name, price_delta_yen, option_name_en, value_name_en) OVERRIDING SYSTEM VALUE \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING",
+            )
+            .bind(option.id)
+            .bind(option.cart_line_id)
+            .bind(option.option_value_id)
+            .bind(&option.option_name)
+            .bind(&option.value_name)
+            .bind(option.price_delta_yen)
+            .bind(&option.option_name_en)
+            .bind(&option.value_name_en)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(restored)
+}

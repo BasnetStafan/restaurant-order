@@ -28,6 +28,7 @@ pub use crate::views::jst_text;
 pub mod register;
 pub mod reports;
 pub mod service;
+pub mod setup;
 
 /// Which gated sections the sidebar and the home tiles
 /// show the signed-in member (W2). Display only: every

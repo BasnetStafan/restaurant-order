@@ -352,6 +352,12 @@ async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCate
                 unavailable: menu_repository::availability_at(item, category, parent, now)
                     == menu_repository::Availability::OutOfWindow,
                 has_options: with_options.contains(&item.id),
+                barcode: item
+                    .barcode
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string(),
             })
             .collect()
     };
@@ -1919,6 +1925,34 @@ pub async fn update_line(
             home_href(mode, form.table_id, Some("Enter a quantity."), None, None),
         );
     };
+    if quantity <= 0 {
+        // UX-C8: a removal is answered with the Undo toast.
+        let tax_context = valid_tax_context(form.tax_context.as_deref());
+        let href = with_tax_context(
+            home_href_d(mode, form.table_id, draft_id, None, None, None),
+            tax_context,
+        );
+        return match remove_with_undo(&pool, &tower_session, &owner, &[form.line_id]).await {
+            Ok(removed) if hx => {
+                slip_answer_undo(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    UndoContext {
+                        mode,
+                        table_id: form.table_id,
+                        draft_id,
+                        tax_context,
+                    },
+                    removed,
+                    href,
+                )
+                .await
+            }
+            Ok(_) => Redirect::to(&href).into_response(),
+            Err(e) => super::server_error("register line remove failed", &e),
+        };
+    }
     match cart_repository::set_quantity(&pool, &owner, form.line_id, quantity).await {
         Ok(()) => {
             let href = with_tax_context(
@@ -2858,23 +2892,25 @@ pub async fn delete_selected(
         .filter_map(|key| key.strip_prefix("sel_"))
         .filter_map(|suffix| suffix.parse().ok())
         .collect();
-    match cart_repository::delete_lines(&pool, &owner, &line_ids).await {
-        Ok(()) => {
+    // UX-C8: no confirm sheet; the removal answers with Undo.
+    match remove_with_undo(&pool, &tower_session, &owner, &line_ids).await {
+        Ok(removed) => {
             let href = with_tax_context(
                 home_href_d(mode, table_id, draft_id, None, None, None),
                 tax_context,
             );
             if hx {
-                slip_answer(
+                slip_answer_undo(
                     &pool,
                     &tower_session,
                     &staff,
-                    mode,
-                    table_id,
-                    draft_id,
-                    tax_context,
-                    None,
-                    None,
+                    UndoContext {
+                        mode,
+                        table_id,
+                        draft_id,
+                        tax_context,
+                    },
+                    removed,
                     href,
                 )
                 .await
@@ -2883,5 +2919,319 @@ pub async fn delete_selected(
             }
         }
         Err(e) => super::server_error("register delete selected failed", &e),
+    }
+}
+
+/* ---------------------------------------------------------
+UX-C8 undo-safe line removal (W4-R3, UQ4-9). A removal
+takes the lines out at once and keeps them, exactly as
+stored, in the staff session for the Undo window; Undo
+puts the same rows back. Only unplaced cart lines (a
+draft's or a table's counter cart) are ever on the slip.
+--------------------------------------------------------- */
+
+/// The staff-session key of the last removal's snapshot.
+const POS_UNDO_KEY: &str = "pos_undo";
+/// How long the slip offers Undo (the toast's life).
+const UNDO_WINDOW_MS: i64 = 5_000;
+/// Server-side allowance past the window for the tap's
+/// round trip; after it Undo is refused.
+const UNDO_GRACE_MS: i64 = 2_000;
+
+/// The last removal, kept for Undo.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct UndoSnapshot {
+    /// The toast's token: Undo must name it.
+    token: String,
+    /// When the lines were removed, epoch milliseconds.
+    at_ms: i64,
+    /// Set once restored, so a repeated Undo is a no-op.
+    restored: bool,
+    /// The removed lines.
+    lines: Vec<cart_repository::RemovedLine>,
+}
+
+/// What a removal answer needs to rebuild the slip.
+struct UndoContext<'a> {
+    mode: &'a str,
+    table_id: Option<i64>,
+    draft_id: Option<i64>,
+    tax_context: Option<&'a str>,
+}
+
+/// The removal just made: how many lines and the token.
+struct Removed {
+    count: usize,
+    token: String,
+}
+
+/// Removes the owner's lines and keeps them for Undo
+/// (replacing any earlier snapshot: only the last removal
+/// can be undone).
+async fn remove_with_undo(
+    pool: &PgPool,
+    tower_session: &Session,
+    owner: &CartOwner,
+    line_ids: &[i64],
+) -> Result<Removed, AppError> {
+    let lines = cart_repository::take_lines(pool, owner, line_ids).await?;
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let count = lines.len();
+    if count > 0 {
+        let snapshot = UndoSnapshot {
+            token: token.clone(),
+            at_ms: chrono::Utc::now().timestamp_millis(),
+            restored: false,
+            lines,
+        };
+        if let Err(e) = tower_session.insert(POS_UNDO_KEY, snapshot).await {
+            // The lines are gone either way; without the
+            // snapshot an Undo answers "too late".
+            tracing::warn!("counter undo snapshot not kept: {e}");
+        }
+    }
+    Ok(Removed { count, token })
+}
+
+/// The toast fragment (swapped out of band into the slot
+/// beside the slip, so slip refreshes never drop it).
+fn undo_toast_html(
+    text: &crate::staff_text::StaffText,
+    ctx: &UndoContext<'_>,
+    removed: &Removed,
+) -> String {
+    if removed.count == 0 {
+        return "<div id=\"pos-undo\" hx-swap-oob=\"innerHTML\"></div>".to_string();
+    }
+    let message = if removed.count == 1 {
+        text.pos_undo_removed_one.to_string()
+    } else {
+        text.pos_undo_removed_many
+            .replacen("{}", &removed.count.to_string(), 1)
+    };
+    let mut hidden = format!(
+        "<input type=\"hidden\" name=\"mode\" value=\"{}\"><input type=\"hidden\" name=\"token\" value=\"{}\">",
+        escape_fragment_text(ctx.mode),
+        escape_fragment_text(&removed.token)
+    );
+    if let Some(id) = ctx.table_id {
+        hidden.push_str(&format!(
+            "<input type=\"hidden\" name=\"table_id\" value=\"{id}\">"
+        ));
+    }
+    if let Some(id) = ctx.draft_id {
+        hidden.push_str(&format!(
+            "<input type=\"hidden\" name=\"draft_id\" value=\"{id}\">"
+        ));
+    }
+    if let Some(tax) = ctx.tax_context {
+        hidden.push_str(&format!(
+            "<input type=\"hidden\" name=\"tax_context\" value=\"{}\">",
+            escape_fragment_text(tax)
+        ));
+    }
+    format!(
+        "<div id=\"pos-undo\" hx-swap-oob=\"innerHTML\"><div class=\"pos-undo\" role=\"status\" data-undo-toast data-undo-ms=\"{UNDO_WINDOW_MS}\">\
+         <span class=\"pos-undo-text\">{}</span>\
+         <form method=\"post\" action=\"/admin/counter-entry/undo\" class=\"pos-undo-form\" hx-post=\"/admin/counter-entry/undo\" hx-target=\"#current-order\" hx-swap=\"outerHTML\" hx-disabled-elt=\"button[type=submit]\">{hidden}\
+         <button type=\"submit\" class=\"pos-undo-button\">{}</button></form></div></div>",
+        escape_fragment_text(&message),
+        escape_fragment_text(text.pos_undo_button)
+    )
+}
+
+/// The slip answer after a removal: the slip, then the
+/// Undo toast.
+async fn slip_answer_undo(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    ctx: UndoContext<'_>,
+    removed: Removed,
+    fallback_href: String,
+) -> Response {
+    let query = ContextQuery {
+        mode: Some(ctx.mode.to_string()),
+        table_id: ctx.table_id,
+        draft_id: ctx.draft_id,
+        msg: None,
+        placed: None,
+        added: None,
+        pickup: None,
+        name: None,
+        phone: None,
+        tax_context: ctx.tax_context.map(str::to_string),
+    };
+    match build_home(pool, session, staff, &query).await {
+        Ok(template) => {
+            let mut html = slip_html(&template, None);
+            html.push_str(&undo_toast_html(&template.text, &ctx, &removed));
+            super::fragment_response(html)
+        }
+        Err(_) => super::hx_full_redirect(Redirect::to(&fallback_href).into_response()),
+    }
+}
+
+/// The Undo form.
+#[derive(Debug, Deserialize)]
+pub struct UndoForm {
+    /// "dine_in" or "takeout".
+    pub mode: String,
+    /// The dine-in table (dine-in mode).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
+    pub table_id: Option<i64>,
+    /// The takeout working draft.
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
+    pub draft_id: Option<i64>,
+    /// The slip's tax context, carried back.
+    pub tax_context: Option<String>,
+    /// The toast's token.
+    #[serde(default)]
+    pub token: String,
+}
+
+/// Why an Undo cannot run.
+fn undo_refusal(
+    snapshot: Option<&UndoSnapshot>,
+    token: &str,
+    owner: &CartOwner,
+    now_ms: i64,
+) -> Option<&'static str> {
+    let Some(snapshot) = snapshot else {
+        return Some("late");
+    };
+    if snapshot.token != token {
+        return Some("late");
+    }
+    if snapshot.restored {
+        return None;
+    }
+    if now_ms - snapshot.at_ms > UNDO_WINDOW_MS + UNDO_GRACE_MS {
+        return Some("late");
+    }
+    let same_owner = snapshot.lines.iter().all(|line| match owner {
+        CartOwner::TableSession(id) => line.table_session_id == Some(*id),
+        CartOwner::Draft(id) => line.draft_id == Some(*id),
+        CartOwner::Key(key) => line.cart_key.as_deref() == Some(key.as_str()),
+    });
+    if !same_owner {
+        return Some("late");
+    }
+    None
+}
+
+/// POST /admin/counter-entry/undo — UX-C8: puts the last
+/// removal's lines back exactly, within the window, while the
+/// cart they came from is still open and unplaced. A repeated
+/// Undo restores nothing more. Anything else is refused with
+/// "Too late to undo".
+pub async fn undo(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Form(form): Form<UndoForm>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let hx = super::is_hx(&headers);
+    let tower_session = session.clone();
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let mode = if form.mode == "takeout" {
+        "takeout"
+    } else {
+        "dine_in"
+    };
+    let tax_context = valid_tax_context(form.tax_context.as_deref());
+    let late = crate::staff_text::current().pos_undo_too_late.to_string();
+    let href_with = |msg: Option<&str>, draft_id: Option<i64>| {
+        with_tax_context(
+            home_href_d(mode, form.table_id, draft_id, msg, None, None),
+            tax_context,
+        )
+    };
+    let (owner, table_session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        form.table_id,
+        form.draft_id,
+    )
+    .await
+    {
+        Ok(Some(found)) => found,
+        Ok(None) | Err(AppError::Conflict(_)) => {
+            return refuse_answer(hx, href_with(Some(&late), form.draft_id));
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
+    let snapshot: Option<UndoSnapshot> = tower_session.get(POS_UNDO_KEY).await.ok().flatten();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut refusal =
+        undo_refusal(snapshot.as_ref(), &form.token, &owner, now_ms).map(|_| late.clone());
+    // The cart must still be the one the lines left: an open
+    // table session with no order placed since, or a draft
+    // that still exists (placing a draft removes it).
+    if refusal.is_none()
+        && let Some(snap) = &snapshot
+        && !snap.restored
+    {
+        if let Some(ts) = &table_session {
+            let since = chrono::DateTime::from_timestamp_millis(snap.at_ms)
+                .unwrap_or_else(chrono::Utc::now);
+            let placed =
+                crate::repositories::order_repository::session_orders_since(&pool, ts.id, since)
+                    .await
+                    .unwrap_or(1);
+            if ts.status != "open" || placed > 0 {
+                refusal = Some(late.clone());
+            }
+        }
+        if let CartOwner::Draft(id) = owner
+            && !matches!(cart_repository::find_draft(&pool, id).await, Ok(Some(_)))
+        {
+            refusal = Some(late.clone());
+        }
+    }
+    if refusal.is_none()
+        && let Some(mut snap) = snapshot
+        && !snap.restored
+    {
+        match cart_repository::restore_lines(&pool, &snap.lines).await {
+            Ok(_) => {
+                snap.restored = true;
+                let _ = tower_session.insert(POS_UNDO_KEY, snap).await;
+            }
+            Err(e) => {
+                tracing::error!("counter undo restore failed: {e}");
+                refusal = Some(late.clone());
+            }
+        }
+    }
+    let href = href_with(refusal.as_deref(), draft_id);
+    if !hx {
+        return Redirect::to(&href).into_response();
+    }
+    let query = ContextQuery {
+        mode: Some(mode.to_string()),
+        table_id: form.table_id,
+        draft_id,
+        msg: None,
+        placed: None,
+        added: None,
+        pickup: None,
+        name: None,
+        phone: None,
+        tax_context: tax_context.map(str::to_string),
+    };
+    match build_home(&pool, &tower_session, &staff, &query).await {
+        Ok(template) => {
+            let mut html = slip_html(&template, refusal.as_deref());
+            html.push_str("<div id=\"pos-undo\" hx-swap-oob=\"innerHTML\"></div>");
+            super::fragment_response(html)
+        }
+        Err(_) => super::hx_full_redirect(Redirect::to(&href).into_response()),
     }
 }

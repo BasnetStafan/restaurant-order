@@ -133,6 +133,8 @@ menu. The checkout block is hidden.
 
 ---
 
+**Wave 4 🟠 (UX-G8, W4-R5, UQ4-10).** Name and phone are prefilled from this phone's storage, written only after a successful order (C-13), with a visible "Saved on this phone · Clear" control; never auto-submitted; nothing stored on the server. This replaces the earlier "session only" wording. Workbook W4-23…27.
+
 ## C-13 Takeout done — `/takeout/done`
 
 Template `takeout_done.html`.

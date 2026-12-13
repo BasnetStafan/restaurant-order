@@ -154,6 +154,8 @@ View: [ All ] [ Kitchen ] [ Service ]          ← segmented control, aria-press
 
 ---
 
+**Wave 4 🟠 (UX-K3, W4-R1).** Under the All and Kitchen presets the cards are led by the all-day strip: today's Placed + Cooking kitchen lines per item, most first, in the account's language. Hidden under Service. Workbook W4-06.
+
 ## S-06 Kitchen display — `/admin/kitchen`
 
 Template `kitchen.html` + `parts/kds_board.html` +
@@ -290,6 +292,8 @@ read from the line's snapshot (never the live item).
 
 ---
 
+**Wave 4 🟠 (UX-K3, W4-R1, UQ4-5).** Above the columns, the all-day strip: "Butter chicken ×7 · Naan ×12", today's Placed + Cooking kitchen lines summed per menu item (options rolled in), most first, rebuilt on every 5-second poll; leftovers and Ready lines are not counted; no strip when nothing is counted. Workbook W4-01…05.
+
 ## S-07 Service view — `/admin/service`
 
 Template `service.html` + `parts/service_board.html`.
@@ -345,3 +349,5 @@ Empty sections show "Nothing here right now."
 | S07-A5 🔵 | A cash Picked up with tendered ¥3,000 on ¥2,500 shows the change card with ¥500 (UW1-47) |
 | S07-A6 🟤 | A call made with "Question" reads "Question" on an EN account and 「質問」 on a JA account, on S-07 and S-05 |
 | S07-A7 🟤 | A second reason added to an open call (UQ5-5) shows both reasons and alerts like a new call when the sound is on |
+
+**Wave 4 🟠 (UX-K5, W4-R2, UQ4-6).** Open calls and To serve become one card per table, ordered by the table's oldest unhandled event: heading "Table 5 · Serve 2 · Call: water", then the calls (reason chips, On my way) and the orders (items, age, Mark served). A new call joins its table's card and still alerts once. Ready for pickup and Just served are unchanged. Workbook W4-07…10.

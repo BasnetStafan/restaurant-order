@@ -393,3 +393,4 @@ pub fn hx_full_redirect(response: Response) -> Response {
 pub mod register;
 pub mod reports;
 pub mod service;
+pub mod setup;

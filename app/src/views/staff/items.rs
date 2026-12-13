@@ -260,6 +260,12 @@ pub struct ItemEditTemplate {
     pub diet_ticks: Vec<(String, String, bool)>,
     /// The "allergens checked" box (UQ5-6).
     pub allergens_checked: bool,
+    /// UX-M5: the guest strings in Japanese, for the preview card.
+    pub guest_ja: crate::customer_text::UiText,
+    /// UX-M5: the guest strings in English, for the preview card.
+    pub guest_en: crate::customer_text::UiText,
+    /// UX-M5: the configured yen symbol, for the live preview price.
+    pub yen_symbol: String,
 }
 
 /// The item form region (postback conversion): the edit
@@ -446,4 +452,29 @@ pub struct SoldOutsTemplate {
     pub updated_text: Option<String>,
     /// The stale refusal, when the last save was refused.
     pub stale_text: Option<String>,
+}
+
+/// UX-M5: the fields the item form folds into Advanced.
+const ADVANCED_FIELDS: &[&str] = &[
+    "code",
+    "barcode",
+    "cost_price_yen",
+    "printer_target",
+    "highlight",
+    "display_order",
+    "available_from",
+    "available_to",
+    "available_start_time",
+    "available_end_time",
+    "low_stock_threshold",
+    "initial_stock",
+];
+
+/// UX-M5 (W4-R6): Advanced opens itself when any field inside
+/// it carries an error, so a refused save never hides the
+/// reason.
+pub fn advanced_error(errors: &[FieldError]) -> bool {
+    errors
+        .iter()
+        .any(|e| ADVANCED_FIELDS.contains(&e.field) || e.field.starts_with("avail_"))
 }

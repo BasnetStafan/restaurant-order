@@ -27,6 +27,9 @@ pub struct RegisterItem {
     /// plain item adds instantly (the reference
     /// register's own split).
     pub has_options: bool,
+    /// UX-C5: the item's barcode (trimmed; empty when none),
+    /// for the counter's scanner lookup.
+    pub barcode: String,
 }
 
 /// One menu category with its orderable items.

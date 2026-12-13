@@ -6773,3 +6773,289 @@ html {
 .rail-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding-bottom: 12px; }
 .rail-detail-actions .admin-inline-form { background: transparent; padding: 0; margin: 0; }
 .admin-body .rail-detail-actions .board-ghost { min-height: 44px; }
+
+/* ---------------------------------------------------------
+   UX-K3 all-day strip (kitchen display; orders board under
+   the All and Kitchen presets): what the kitchen still owes
+   today, per item, most first.
+   --------------------------------------------------------- */
+.all-day-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 1rem;
+    line-height: 1.45;
+}
+.all-day-strip[hidden] { display: none; }
+.all-day-label { font-size: 0.8125rem; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.all-day-item { white-space: nowrap; }
+.all-day-item strong { font-weight: 800; font-variant-numeric: tabular-nums; }
+.all-day-sep { color: var(--muted); }
+.kds-body .all-day-strip { font-size: 1.25rem; }
+.kds-body .all-day-label { font-size: 0.9375rem; }
+.kds-body.kds-dark .all-day-strip { background: var(--kd-card); border-color: var(--kd-rule); color: var(--kd-text); }
+.kds-body.kds-dark .all-day-label,
+.kds-body.kds-dark .all-day-sep { color: var(--kd-muted); }
+
+/* ---------------------------------------------------------
+   UX-K5 service view by table: one card per table holding
+   its calls and its orders to serve.
+   --------------------------------------------------------- */
+.svc-tables { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 768px) {
+    .svc-tables { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+}
+.svc-table-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 12px 14px; min-width: 0; }
+.svc-table-head { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 1.0625rem; }
+.svc-table-label { font-weight: 800; overflow-wrap: anywhere; }
+.svc-table-summary { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+.svc-table-calls,
+.svc-table-orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.svc-table-calls + .svc-table-orders { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-strong); }
+.svc-table-calls > li,
+.svc-table-orders > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.svc-table-calls > li .admin-inline-form,
+.svc-table-orders > li .admin-inline-form { margin-left: auto; background: transparent; padding: 0; }
+.svc-table-order { display: grid; gap: 2px; min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; }
+.svc-table-time { font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.svc-table-card .primary-button,
+.svc-table-card .secondary-button { min-height: 44px; }
+
+/* ---------------------------------------------------------
+   UX-C8 Undo toast on the counter slip: "Removed n lines ·
+   Undo" for 5 s, floating above the action bar.
+   --------------------------------------------------------- */
+.pos-undo-slot:empty { display: none; }
+.pos-undo-slot {
+    position: fixed;
+    left: 50%;
+    bottom: 96px;
+    transform: translateX(-50%);
+    z-index: 60;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+}
+/* Where the action bar is pinned to the bottom (<= 900px)
+   the toast sits under the header instead, never over
+   "Place order". */
+@media (max-width: 900px) {
+    .pos-undo-slot { bottom: auto; top: 76px; }
+}
+.pos-undo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 8px 8px 16px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: var(--surface);
+    box-shadow: 0 6px 20px rgba(42, 26, 30, 0.25);
+    font-weight: 600;
+}
+.pos-undo-form { margin: 0; }
+.admin-body .pos-undo-button {
+    min-height: 44px;
+    padding: 6px 16px;
+    border: 1px solid var(--gold, #E8A317);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--gold, #E8A317);
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+}
+.admin-body .pos-undo-button:hover { background: rgba(232, 163, 23, 0.16); }
+.admin-body .pos-undo-button:focus-visible { outline: 3px solid var(--surface); outline-offset: 2px; }
+.admin-body .pos-undo-button:disabled { opacity: 0.6; cursor: progress; }
+
+/* UX-C5: the keyboard highlight over a counter tile. */
+.pos-tile.is-key-highlight,
+.pos-list-row.is-key-highlight { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+
+/* ---------------------------------------------------------
+   UX-M5 item form: Basics first, Advanced folded; a JA/EN
+   guest preview beside the form from 1180px.
+   --------------------------------------------------------- */
+.admin-form-advanced {
+    margin: 8px 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+.admin-form-advanced-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    min-height: 48px;
+    padding: 12px 16px;
+    cursor: pointer;
+    font-weight: 800;
+    color: var(--ink);
+}
+.admin-form-advanced-summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+.admin-form-advanced-hint { font-weight: 500; font-size: 0.875rem; color: var(--muted-strong); }
+.admin-form-advanced[open] > .admin-form-advanced-summary { border-bottom: 1px solid var(--line); }
+.admin-form-advanced > .admin-form-section { padding: 0 16px; }
+.item-preview { display: none; }
+@media (min-width: 1180px) {
+    .item-edit-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: 32px;
+        align-items: start;
+    }
+    .item-preview {
+        display: block;
+        position: sticky;
+        top: 16px;
+    }
+}
+.item-preview-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.item-preview-card {
+    margin: 0;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--paper, #FBF6EF);
+    min-width: 0;
+}
+.item-preview-lang {
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted-strong);
+    margin-bottom: 6px;
+}
+.item-preview-photo img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 8px;
+    background: var(--tint);
+}
+.item-preview-name { margin: 8px 0 2px; font-weight: 800; color: var(--ink); overflow-wrap: anywhere; }
+.item-preview-price { margin: 0; font-weight: 800; color: var(--accent); }
+.item-preview-tax { margin-left: 4px; font-size: 0.75rem; font-weight: 500; color: var(--muted-strong); }
+.item-preview-desc { margin: 6px 0 0; font-size: 0.8125rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+.item-preview-soldout {
+    display: inline-block;
+    margin: 6px 0 0;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+.item-preview-soldout[hidden] { display: none; }
+.item-preview-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; }
+.item-preview-tags[hidden], .item-preview-ask[hidden] { display: none; }
+.item-preview-tag {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--tint); color: var(--ink);
+}
+.item-preview-ask { margin: 6px 0 0; font-size: 0.75rem; font-weight: 700; color: var(--accent); }
+
+/* ---------------------------------------------------------
+   UX-M2 setup checklist: the Home card and /admin/setup.
+   --------------------------------------------------------- */
+.setup-card { margin-bottom: 24px; border-left: 4px solid var(--gold, #E8A317); }
+.setup-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.setup-card-head .admin-h2 { margin: 0; }
+.setup-card-open { font-weight: 700; color: var(--accent); min-height: 44px; display: inline-flex; align-items: center; }
+.setup-progress { display: flex; align-items: center; gap: 12px; margin: 12px 0; font-weight: 700; color: var(--ink); }
+.setup-progress-bar { flex: 1 1 auto; max-width: 240px; height: 8px; border-radius: 999px; background: var(--tint-strong, #F1E0D2); overflow: hidden; }
+.setup-progress-fill { display: block; height: 100%; border-radius: 999px; background: var(--gold, #E8A317); }
+.setup-all-done { margin: 0 0 12px; color: var(--ink-soft); }
+.setup-steps { list-style: none; margin: 0; padding: 0; }
+.setup-step {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas: "mark label state" ". form form";
+    align-items: center;
+    gap: 6px 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+}
+.setup-step:first-child { border-top: 0; }
+.setup-step-mark {
+    grid-area: mark;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    font-size: 0.8125rem; font-weight: 800;
+    border: 1.5px solid var(--line); color: var(--muted-strong); background: var(--surface);
+}
+.setup-step.is-done .setup-step-mark { background: var(--accent); border-color: var(--accent); color: var(--on-primary, #FFF7E8); }
+.setup-step.is-na .setup-step-mark { background: var(--tint); }
+.setup-step-label { grid-area: label; min-width: 0; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.setup-step.is-done .setup-step-label, .setup-step.is-na .setup-step-label { color: var(--muted-strong); font-weight: 500; }
+.setup-step-label a { color: var(--accent); font-weight: 700; text-underline-offset: 3px; }
+.setup-step-who { display: block; font-size: 0.8125rem; font-weight: 500; color: var(--muted-strong); }
+.setup-step-state { grid-area: state; font-size: 0.8125rem; font-weight: 700; color: var(--muted-strong); white-space: nowrap; }
+.setup-step.is-open .setup-step-state { color: var(--accent); }
+.setup-step-form { grid-area: form; margin: 0; }
+.admin-body .setup-step-button { min-height: 44px; padding: 6px 14px; font-size: 0.875rem; }
+@media (min-width: 768px) {
+    .setup-step { grid-template-columns: 28px minmax(0, 1fr) auto auto; grid-template-areas: "mark label state form"; }
+}
+
+/* ---------------------------------------------------------
+   UX-M4 guided day-end: the four-step progress row and the
+   "can't count" reason.
+   --------------------------------------------------------- */
+.closing-steps {
+    list-style: none;
+    margin: 16px 0 20px;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+.closing-step {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    min-width: 0;
+}
+.closing-step-num {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    font-weight: 800; font-size: 0.8125rem;
+    border: 1.5px solid var(--line); color: var(--muted-strong); background: var(--surface);
+}
+.closing-step.is-done .closing-step-num { background: var(--accent); border-color: var(--accent); color: var(--on-primary, #FFF7E8); }
+.closing-step.is-open { border-color: var(--gold, #E8A317); background: #FFF6E0; }
+.closing-step-body { display: flex; flex-direction: column; min-width: 0; }
+.closing-step-name { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.closing-step-name a, .closing-step-state a { color: var(--accent); text-underline-offset: 3px; }
+.closing-step-state { font-size: 0.8125rem; color: var(--muted-strong); }
+.closing-step.is-open .closing-step-state a { font-weight: 800; }
+@media (max-width: 767px) {
+    .closing-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.closing-no-count { margin: 4px 0 12px; }
+.closing-no-count > summary {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--accent);
+}
+.closing-no-count[open] > summary { margin-bottom: 4px; }

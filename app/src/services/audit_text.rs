@@ -551,6 +551,19 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
                 text.fill1(text.audit_t_print_job, original),
             )
         }
+        "setup.not_applicable" | "setup.applicable" => {
+            let step = detail.strip_prefix("setup step ")?.split(' ').next()?;
+            let label = text.setup_step_label(step);
+            if label.is_empty() {
+                return None;
+            }
+            let template = if entry.action == "setup.not_applicable" {
+                text.audit_s_setup_na
+            } else {
+                text.audit_s_setup_applicable
+            };
+            text.fill3(template, who, "", label)
+        }
         "print.test" => {
             let station = if detail.starts_with("test print to the kitchen") {
                 text.audit_station_kitchen
@@ -595,6 +608,11 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
         "register.check" => {
             let (date, figures) = closing(text, detail, "check")?;
             text.fill3(text.audit_s_register_check, who, date, figures)
+        }
+        "register.close_uncounted" => {
+            let rest = detail.split_once(" on ")?.1;
+            let (date, reason) = rest.split_once(" closed without a count: ")?;
+            text.fill3(text.audit_s_close_uncounted, who, date, reason)
         }
         "register.close" => {
             let (date, figures) = closing(text, detail, "close")?;

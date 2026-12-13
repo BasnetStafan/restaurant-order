@@ -303,7 +303,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     document.addEventListener("htmx:responseError", showErrorToast);
-    document.addEventListener("htmx:sendError", showErrorToast);
+    // UX-X6: a request that never reached the server is the
+    // connection bar's to report (it says "Checking…" for a
+    // send); a toast here would only repeat it.
+    document.addEventListener("htmx:sendError", function () {
+        if (!window.timuruConnection) {
+            showErrorToast();
+        }
+    });
 
 // Language toggle return path (C-05): the layouts render a
 // hidden "next" field in each language form; fill it with the
@@ -690,6 +697,97 @@ document.addEventListener("DOMContentLoaded", function () {
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
             document.querySelectorAll("[data-call-sheet][open]").forEach(close);
+        }
+    });
+})();
+
+// UX-G8: takeout name and phone remembered on this phone only
+// (W4-R5, UQ4-10). The values typed at checkout wait in this
+// tab's sessionStorage and move to localStorage only when the
+// done page proves the order went through; the next checkout
+// prefills them (never over what is already typed) and shows
+// "Saved on this phone · Clear". Nothing is ever submitted by
+// this code, and nothing leaves the phone but the normal post.
+(() => {
+    const SAVED = "timuru-takeout-guest";
+    const PENDING = "timuru-takeout-guest-pending";
+    const read = (store, key) => {
+        try {
+            const value = JSON.parse(store.getItem(key) || "null");
+            return value && typeof value === "object" ? value : null;
+        } catch (e) {
+            return null;
+        }
+    };
+    const clean = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+    document.addEventListener("DOMContentLoaded", () => {
+        if (document.querySelector("[data-takeout-done]")) {
+            const pending = read(window.sessionStorage, PENDING);
+            if (pending) {
+                const name = clean(pending.name, 50);
+                const phone = clean(pending.phone, 20);
+                try {
+                    if (name || phone) {
+                        window.localStorage.setItem(SAVED, JSON.stringify({ name, phone }));
+                    }
+                    window.sessionStorage.removeItem(PENDING);
+                } catch (e) {
+                    // Storage unavailable (private mode): nothing kept.
+                }
+            }
+            return;
+        }
+        const form = document.querySelector("form[data-remember-guest]");
+        if (!form) {
+            return;
+        }
+        const nameInput = form.querySelector("input[name='name']");
+        const phoneInput = form.querySelector("input[name='phone']");
+        const note = form.querySelector("[data-remember-note]");
+        const saved = read(window.localStorage, SAVED);
+        if (saved) {
+            if (nameInput && !nameInput.value && clean(saved.name, 50)) {
+                nameInput.value = clean(saved.name, 50);
+            }
+            if (phoneInput && !phoneInput.value && clean(saved.phone, 20)) {
+                phoneInput.value = clean(saved.phone, 20);
+            }
+        }
+        if (note) {
+            note.hidden = !(saved && (clean(saved.name, 50) || clean(saved.phone, 20)));
+        }
+        form.addEventListener("submit", () => {
+            try {
+                window.sessionStorage.setItem(PENDING, JSON.stringify({
+                    name: nameInput ? nameInput.value : "",
+                    phone: phoneInput ? phoneInput.value : "",
+                }));
+            } catch (e) {
+                // Storage unavailable: the order still goes through.
+            }
+        });
+        const clear = form.querySelector("[data-remember-clear]");
+        if (clear) {
+            clear.addEventListener("click", () => {
+                try {
+                    window.localStorage.removeItem(SAVED);
+                    window.sessionStorage.removeItem(PENDING);
+                } catch (e) {
+                    // Nothing stored to clear.
+                }
+                if (nameInput) {
+                    nameInput.value = "";
+                }
+                if (phoneInput) {
+                    phoneInput.value = "";
+                }
+                if (note) {
+                    note.hidden = true;
+                }
+                if (nameInput) {
+                    nameInput.focus();
+                }
+            });
         }
     });
 })();

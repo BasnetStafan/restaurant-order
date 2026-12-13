@@ -7,11 +7,13 @@
 <link rel="icon" href="/assets/images/favicon.svg">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
+<script src="/assets/js/connection.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/htmx.min.js?v={{ asset_version }}" defer></script>
 <script src="/assets/js/admin.js?v={{ asset_version }}" defer></script>
 </head>
 <body class="admin-body kds-body">
 <script>try{if(window.localStorage.getItem("kds-dark")==="1"){document.body.classList.add("kds-dark");}}catch(e){}</script>
+<div class="conn-bar" id="conn-bar" role="status" aria-live="polite" hidden data-text-reconnecting="{{ text.conn_reconnecting }}" data-text-checking="{{ text.conn_checking }}"></div>
 <header class="kds-topbar">
   <h1 class="kds-heading">{{ text.kds_title }}</h1>
   <span class="kds-branch">{{ branch_name }}</span>

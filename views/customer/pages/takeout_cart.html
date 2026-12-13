@@ -8,13 +8,14 @@
 {% if has_lines %}
 <div id="takeout-checkout">
 <h2 class="customer-h2">{{ t.checkout_title }}</h2>
-<form method="post" action="/takeout/checkout" class="customer-form">
+<form method="post" action="/takeout/checkout" class="customer-form" data-remember-guest>
   <label>{{ t.name_label }}
-    <input type="text" name="name" value="{{ name_value }}" maxlength="50">
+    <input type="text" name="name" value="{{ name_value }}" maxlength="50" autocomplete="name">
   </label>
   <label>{{ t.phone_label }}
-    <input type="tel" name="phone" value="{{ phone_value }}" placeholder="090-1234-5678">
+    <input type="tel" name="phone" value="{{ phone_value }}" placeholder="090-1234-5678" autocomplete="tel">
   </label>
+  <p class="remember-note" data-remember-note hidden><span>{{ t.remember_saved }}</span> <button type="button" class="remember-clear" data-remember-clear>{{ t.remember_clear }}</button></p>
   <p class="bill-note">{{ t.payment_method }}: {{ t.pay_at_counter_option }}</p>
   <button type="submit" class="primary-button">{{ t.checkout_button }}</button>
 </form>

@@ -97,6 +97,10 @@ pub struct KitchenTemplate {
     /// so a pathological backlog cannot bloat the board
     /// past the CSRF middleware's page budget).
     pub leftovers_hidden: i64,
+    /// UX-K3: the all-day counts (today's Placed + Cooking
+    /// kitchen lines per item, most first); empty hides the
+    /// strip.
+    pub all_day: Vec<crate::services::all_day::AllDayCount>,
 }
 
 /// The KDS board fragment (HTMX build): the columns,
@@ -122,4 +126,8 @@ pub struct KdsBoardTemplate {
     /// so a pathological backlog cannot bloat the board
     /// past the CSRF middleware's page budget).
     pub leftovers_hidden: i64,
+    /// UX-K3: the all-day counts (today's Placed + Cooking
+    /// kitchen lines per item, most first); empty hides the
+    /// strip.
+    pub all_day: Vec<crate::services::all_day::AllDayCount>,
 }

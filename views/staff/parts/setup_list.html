@@ -1,0 +1,19 @@
+<div class="setup-list" id="setup-list">
+  <p class="setup-progress"><span class="setup-progress-text">{{ card.progress_text }}</span><span class="setup-progress-bar" aria-hidden="true"><span class="setup-progress-fill" style="width: {{ card.settled * 100 / card.total }}%"></span></span></p>
+  {% if all_settled %}<p class="setup-all-done">{{ text.setup_all_done }}</p>{% endif %}
+  <ol class="setup-steps">
+    {% for step in card.steps %}
+    <li class="setup-step is-{{ step.state }}">
+      <span class="setup-step-mark" aria-hidden="true">{% if step.state == "done" %}✓{% else if step.state == "na" %}–{% else %}{{ loop.index }}{% endif %}</span>
+      <span class="setup-step-label">{% if step.can_fix && step.state == "open" %}<a href="{{ step.href }}">{{ step.label }}</a>{% else %}{{ step.label }}{% endif %}{% if !step.can_fix && step.state == "open" %}<span class="setup-step-who">{{ text.setup_no_fix }}</span>{% endif %}</span>
+      <span class="setup-step-state">{{ step.state_text }}</span>
+      {% if step.can_fix && step.state != "done" %}
+      <form method="post" action="/admin/setup/mark" class="setup-step-form" hx-post="/admin/setup/mark" hx-target="#setup-list" hx-swap="outerHTML" hx-disabled-elt="find button">
+        <input type="hidden" name="step" value="{{ step.key }}">
+        {% if step.state == "na" %}<input type="hidden" name="not_applicable" value="0"><button type="submit" class="secondary-button setup-step-button">{{ text.setup_unmark_na }}</button>{% else %}<input type="hidden" name="not_applicable" value="1"><button type="submit" class="secondary-button setup-step-button">{{ text.setup_mark_na }}</button>{% endif %}
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</div>

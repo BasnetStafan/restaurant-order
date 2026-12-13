@@ -280,6 +280,10 @@ pub struct UiText {
     pub checkout_title: &'static str,
     /// Checkout submit button.
     pub checkout_button: &'static str,
+    /// UX-G8: shown under the checkout fields when name and phone were prefilled from this phone.
+    pub remember_saved: &'static str,
+    /// UX-G8: the control that forgets the saved name and phone.
+    pub remember_clear: &'static str,
     /// Checkout name field label.
     pub name_label: &'static str,
     /// Phone field label (checkout / status lookup).
@@ -319,6 +323,10 @@ pub struct UiText {
     /// The htmx failure toast (C-03): a dropped connection
     /// or an error status on a quick-add.
     pub connection_error: &'static str,
+    /// UX-X6: the bar while the connection is down.
+    pub conn_reconnecting: &'static str,
+    /// UX-X6: the bar while a send that failed is checked with the server.
+    pub conn_checking: &'static str,
     /// Quantity stepper: decrease button label (C-12).
     pub decrease_quantity: &'static str,
     /// Quantity stepper: increase button label (C-12).
@@ -464,6 +472,8 @@ pub fn texts(en: bool) -> UiText {
             status_title: "Order status",
             checkout_title: "Checkout",
             checkout_button: "Place order",
+            remember_saved: "Saved on this phone",
+            remember_clear: "Clear",
             name_label: "Name",
             phone_label: "Phone number",
             payment_method: "Payment method",
@@ -483,6 +493,8 @@ pub fn texts(en: bool) -> UiText {
             pay_at_register: "Pay at the register",
             register_note: "Our staff will settle your bill at the register.",
             connection_error: "Connection failed. Please wait a moment and try again.",
+            conn_reconnecting: "Reconnecting…",
+            conn_checking: "Checking whether that went through…",
             decrease_quantity: "Decrease quantity",
             increase_quantity: "Increase quantity",
             back_to_top: "Back to top",
@@ -604,6 +616,8 @@ pub fn texts(en: bool) -> UiText {
             status_title: "注文状況",
             checkout_title: "ご注文手続き",
             checkout_button: "注文を確定する",
+            remember_saved: "この端末に保存しています",
+            remember_clear: "消去",
             name_label: "お名前",
             phone_label: "電話番号",
             payment_method: "お支払い方法",
@@ -623,6 +637,8 @@ pub fn texts(en: bool) -> UiText {
             pay_at_register: "レジで支払う",
             register_note: "スタッフがレジでお会計を承ります。",
             connection_error: "通信に失敗しました。時間をおいて再度お試しください。",
+            conn_reconnecting: "再接続しています…",
+            conn_checking: "送信できたか確認しています…",
             decrease_quantity: "数量を減らす",
             increase_quantity: "数量を増やす",
             back_to_top: "トップに戻る",

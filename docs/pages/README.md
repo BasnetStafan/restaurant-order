@@ -358,6 +358,27 @@ a permission-rule change reviewed with money-change care.
 | Not entered | An item whose allergens are not checked (UQ5-6) shows "Allergens: ask staff" and is hidden by every allergen chip; it is never treated as free of anything |
 | Catalogue | Every label, the note and the legend title come from `customer_text.rs` (guests) and `staff_text.rs` (item form, slip) |
 
+### 1.8 Shared rules 🟠 (UX Wave 4)
+
+Approved by the owner 2026-12-12 (Waves 2–4, spec §17); the
+how-questions UQ4-1…UQ4-10 settled the same day. Built from
+`docs/workbooks/WORKBOOK_UX_WAVE4.md`. 🟠 marks Wave 4 additions
+in the area files. **No Wave 4 item changes how money is
+calculated.** One closing rule is added (M4, UQ4-3) and is
+recorded in spec §17.
+
+| # | Item | Rule |
+|---|---|---|
+| W4-R1 | K3 | The **all-day strip** sums today's Placed + Cooking kitchen-target lines **per menu item**, options rolled in, most first, e.g. "Butter chicken ×7 · Naan ×12". Ready lines and the leftovers strip (open orders from before the business day) are not counted. It sits above the kitchen display's columns (English, as the display) and above the orders board's cards under the **All** and **Kitchen** presets (account language); it is hidden under Service and when nothing is counted |
+| W4-R2 | K5 | The service view shows **one card per table** for dine-in work: the table's open calls (reasons, Resolve) and its orders to serve (Mark served), headed "Table 5 · Serve 2 · Call: water". Cards are ordered by the table's **oldest unhandled event** (a call's time, an order's placement time). Takeout pickups and Just served keep their own panels. Actions, posts and permissions are today's |
+| W4-R3 | C8 | On the counter slip, Remove and Delete selected act **without a confirm** and show "Removed n lines · Undo" for **5 seconds**. Undo restores the **same** lines exactly (item, quantity, options, note, discount, tax kind, custom fields, place in the list). The server holds the removed lines for the window in the staff session and refuses Undo after it, or when the cart has since been placed or closed. Placed-order lines are never on the slip and keep their audited path |
+| W4-R4 | C5 | **Counter entry only**, keyboard and scanner: `/` focuses search; ↓/↑ move a highlight over the visible tiles; Enter acts on it as a tap; a barcode typed by a scanner (fast keys + Enter) acts on the tile carrying that barcode; an unknown code shows "No item with barcode {code}" and stays in search; a **sold-out item is never added by a scan** (its note shows instead); F9 presses the slip's main button. No other page takes these keys |
+| W4-R5 | G8 | Takeout name and phone are kept **on the guest's phone** (browser storage), written only after a successful order, prefilled next time with a visible "Saved on this phone · Clear" control, never submitted by themselves, never sent anywhere but the normal checkout |
+| W4-R6 | M5 | The item form has **Basics** open (category, name, English name, descriptions, price, tax class, active, sold out, then the allergen and dietary tags) and **Advanced** folded (code, barcode, cost, printer station, highlight, display order, availability, stock); Advanced opens itself when a field inside has an error. At ≥ 1180px a live preview of the guest card shows **Japanese and English side by side**. Quick register is unchanged |
+| W4-R7 | M2 | A **setup checklist** card leads Home for any staff member who can fix at least one open step; each step they can fix is a link to its fix. Steps: Shop details (name, address, phone), Invoice number, Business-day start (saved once), Printers (a test print that **printed**), Menu (≥ 1 active item), Tables and QR (≥ 1 table), Staff (≥ 2 active accounts). Every step can be marked **not applicable** (audited, undoable). The card disappears when every step is done or not applicable and reopens from Settings |
+| W4-R8 | X6 | While requests fail, a slim **"Reconnecting…"** bar shows on staff and guest pages. Reads and polls retry with back-off. **A write is never re-sent by itself** (UQ4-7): the page shows "Checking…", blocks further sends, waits until the server answers, then reloads itself from the server, so what shows is what the server did (done, or not done with the button live again). Carts, slips and drafts live on the server and are never lost; a field typed but not yet sent is not kept across that reload |
+| W4-R9 | M4 | Day closing is presented as **four steps** with a progress row: ① Open bills ② X-check ③ Count ④ Close (Z). The posts, DV-6 rules and the open-bills acknowledgement are today's; steps go in any order with Close last. A Z needs a **count, or a reason** for not counting; the reason is kept in the closing's note and the audit |
+
 ## 2. Detail spec template
 
 Every page in the area files follows this order:
