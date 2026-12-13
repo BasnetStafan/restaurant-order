@@ -14,7 +14,7 @@
 {% endfor %}
 </ul>
 {% endif %}
-<p>{{ t.total }}: {{ total_text }}</p>
+<p>{{ t.total }}: <span class="fig">{{ total_text }}</span></p>
 <p>{{ t.done_note }}</p>
 <p>{{ t.done_status_before }}<a href="/takeout/status">{{ t.status_title }}</a>{{ t.done_status_after }}</p>
 {% endblock %}

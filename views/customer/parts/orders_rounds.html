@@ -17,7 +17,7 @@
     <li>{{ line }}</li>
     {% endfor %}
   </ul>
-  <p class="order-round-total">{{ t.total }}: {{ round.total_text }}</p>
+  <p class="order-round-total">{{ t.total }}: <span class="fig">{{ round.total_text }}</span></p>
   {% if round.reorderable %}
   <form method="post" action="/orders/{{ round.id }}/reorder" class="reorder-form">
     <button type="submit" class="secondary-button">{{ t.reorder }}</button>
@@ -25,5 +25,5 @@
   {% endif %}
 </section>
 {% endfor %}
-<p class="cart-total">{{ t.total }}: {{ grand_total_text }}</p>
+<p class="cart-total">{{ t.total }}: <span class="fig">{{ grand_total_text }}</span></p>
 {% endif %}

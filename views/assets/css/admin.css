@@ -2115,10 +2115,17 @@ a.register-tile:hover {
     border-radius: 10px;
     cursor: pointer;
 }
-/* The quick-cash keys keep their amount on one line (DV-11). */
+/* The quick-cash keys keep their amount on one line (DV-11),
+   sized to the keypad's own width rather than the screen's:
+   on the orders board the keypad is narrow at every screen
+   size, and "+￥10,000" outgrew its key (WORKBOOK_FIGURE_NOWRAP). */
+.tender-numpad {
+    container-type: inline-size;
+    width: 100%;
+}
 .tender-numpad [data-pad-key^="+"] {
     white-space: nowrap;
-    font-size: clamp(0.78rem, 3.4vw, 0.95rem);
+    font-size: clamp(0.72rem, 5.6cqi, 0.95rem);
     padding-inline: 2px;
 }
 .tender-numpad .tender-numpad-exact {
@@ -7059,3 +7066,28 @@ html {
     color: var(--accent);
 }
 .closing-no-count[open] > summary { margin-bottom: 4px; }
+
+/* Figures never wrap (WORKBOOK_FIGURE_NOWRAP): on phones the
+   KPI strip gives each card room for a whole yen figure.
+   Three cards to a row (not four), the ⓘ keeps its corner
+   but only the label steps aside for it, and the figure
+   scales to its card's width with a floor, so ￥1,234,567
+   shrinks a little rather than breaking or being cut. */
+@media (max-width: 560px) {
+    .admin-cards {
+        grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    }
+    .admin-stat-card {
+        container-type: inline-size;
+    }
+    .admin-stat-card:has(> .info-tip) {
+        padding-right: 10px;
+    }
+    .admin-stat-card:has(> .info-tip) .admin-stat-label {
+        padding-right: 26px;
+    }
+    .admin-stat-value {
+        overflow-wrap: normal;
+        font-size: clamp(0.78rem, 17cqi, 1.02rem);
+    }
+}

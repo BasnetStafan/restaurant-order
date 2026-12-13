@@ -2047,3 +2047,40 @@ textarea:focus-visible {
     .conn-bar::before { animation: none; border-right-color: currentColor; opacity: 0.6; }
 }
 .is-conn-checking button[type="submit"] { cursor: progress; }
+
+/* ---- Figures never wrap (prices, sales, totals) ----
+   The shop's ￥ is a full-width sign, which line breaking
+   treats as an ideograph: without this a browser may break
+   between ￥ and the digits (or before 円), and a narrow
+   cell may split the digits themselves. A figure is one
+   unit; where room is short the figure shrinks or its
+   neighbour gives way (rules beside each surface's own
+   styles), never the figure. Loaded by every surface. */
+.fig,
+td.num,
+th.num,
+.admin-stat-value,
+.billing-hero-amount,
+.billing-tile-total,
+.pay-panel-amount,
+.bill-price-figure,
+.billing-change-amount,
+.change-card-amount,
+.handoff-amount,
+.cart-line-total,
+.cart-bar-total,
+.detail-price,
+.pos-line-price,
+.pos-list-price,
+.pos-slip-total,
+.rail-total,
+.receipt-line-amount,
+.review-line-total,
+[data-change-amount] {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+/* A cell holding a phrase with figures in it (the bill's
+   per-rate line): the phrase may wrap between its words,
+   each figure inside it stays whole. */
+td.num.num-phrase { white-space: normal; }

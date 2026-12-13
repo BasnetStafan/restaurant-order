@@ -21,7 +21,7 @@
       <tr><th>{{ text.ui_bill_discount }}</th><td>{{ note_text }}</td></tr>
       {% endif %}
       {% for (rate, subtotal, tax) in tax_rows %}
-      <tr><th>{{ text.fill1(text.ui_items, rate) }}</th><td class="num">{{ text.fill2(text.ui_tax_included, subtotal, tax) }}</td></tr>
+      <tr><th>{{ text.fill1(text.ui_items, rate) }}</th><td class="num num-phrase">{% for (figure, part) in text.figure_parts2(text.ui_tax_included, subtotal, tax) %}{% if figure %}<span class="fig">{{ part }}</span>{% else %}{{ part }}{% endif %}{% endfor %}</td></tr>
       {% endfor %}
       {% if let Some(note_text) = tendered_text %}
       <tr><th>{{ text.ui_tendered }}</th><td class="num">{{ note_text }}</td></tr>

@@ -52,7 +52,7 @@
   {% endif %}
   {% if remaining_yen > 0 %}
   <div class="receipt-line">
-    <span>残額（合計 {{ total_text }} / お支払い {{ paid_text }}）</span>
+    <span>残額（合計 <span class="fig">{{ total_text }}</span> / お支払い <span class="fig">{{ paid_text }}</span>）</span>
     <span>{{ remaining_text }}</span>
   </div>
   {% endif %}

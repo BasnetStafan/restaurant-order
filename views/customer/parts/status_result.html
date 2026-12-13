@@ -10,7 +10,7 @@
     <p class="ready-card-status">{{ status }}</p>
     <p class="ready-card-number">{{ pickup }}</p>
     <p class="ready-card-guidance">{{ t.ready_guidance }}</p>
-    <p class="ready-card-total">{{ t.total }}: {{ total }}</p>
+    <p class="ready-card-total">{{ t.total }}: <span class="fig">{{ total }}</span></p>
   </div>
   {% else %}
   <p>{{ t.pickup_number }}: <strong>{{ pickup }}</strong></p>
@@ -18,7 +18,7 @@
   {% if let Some(line) = wait_line %}
   <div class="wait-line"><p class="wait-line-main">{{ line }}</p><p class="wait-line-note">{{ t.wait_note }}</p></div>
   {% endif %}
-  <p>{{ t.total }}: {{ total }}</p>
+  <p>{{ t.total }}: <span class="fig">{{ total }}</span></p>
   {% endif %}
   {% if let Some(oid) = found_order_id %}
   <form method="post" action="/takeout/reorder/{{ oid }}" class="reorder-form">

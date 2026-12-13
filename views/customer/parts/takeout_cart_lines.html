@@ -33,7 +33,7 @@
   </li>
   {% endfor %}
 </ul>
-<p class="cart-total">{{ t.total }} <strong>{{ total_text }}</strong></p>
+<p class="cart-total">{{ t.total }} <strong class="fig">{{ total_text }}</strong></p>
 {% if !tax_rows.is_empty() %}
 <div class="cart-tax-summary">
   {% for row in tax_rows %}

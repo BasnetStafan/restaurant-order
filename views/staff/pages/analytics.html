@@ -100,7 +100,7 @@
     <text x="{{ bar.label_x }}" y="{{ chart.label_y }}" class="dash-chart-label" text-anchor="middle">{{ bar.label }}</text>
     {% endfor %}
   </svg>
-  <p class="admin-note">{{ text.dash_chart_last14 }}: <strong>{{ chart_last14_text }}</strong> · {{ text.dash_chart_prev14 }}: <strong>{{ chart_prev14_text }}</strong> ({{ chart_change_text }})</p>
+  <p class="admin-note">{{ text.dash_chart_last14 }}: <strong class="fig">{{ chart_last14_text }}</strong> · {{ text.dash_chart_prev14 }}: <strong class="fig">{{ chart_prev14_text }}</strong> ({{ chart_change_text }})</p>
   <p class="admin-note">{{ text.dash_today }}: <strong>{{ chart_today_text }}</strong> · {{ text.dash_same_weekday }}: <strong>{{ chart_last_week_text }}</strong></p>
 </section>
 

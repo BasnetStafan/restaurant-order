@@ -36,7 +36,7 @@
   </li>
   {% endfor %}
 </ul>
-<p class="cart-total">{{ t.total }}: {{ total_text }}</p>
+<p class="cart-total">{{ t.total }}: <span class="fig">{{ total_text }}</span></p>
 {% if !tax_rows.is_empty() %}
 <div class="cart-tax-summary">
   {% for row in tax_rows %}

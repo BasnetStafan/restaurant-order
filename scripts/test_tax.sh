@@ -52,7 +52,11 @@ tax_rows_present() { # file class_subtotal tax class_subtotal tax (customer page
   grep -q "$2" "$1" && grep -q "内消費税 $3" "$1" && grep -q "$4" "$1" && grep -q "内消費税 $5" "$1"
 }
 staff_tax_rows_present() { # file — the staff billing page is English
-  grep -q "￥500" "$1" && grep -q "tax included: ￥37" "$1" && grep -q "￥5,600" "$1" && grep -q "tax included: ￥509" "$1"
+  # Read as shown: each figure sits in its own no-wrap span
+  # (WORKBOOK_FIGURE_NOWRAP), so the spans are dropped first.
+  local shown=/tmp/t1_tx_shown.html
+  sed 's|<span class="fig">||g; s|</span>||g' "$1" > $shown
+  grep -q "￥500" $shown && grep -q "tax included: ￥37" $shown && grep -q "￥5,600" $shown && grep -q "tax included: ￥509" $shown
 }
 
 echo "== setup"

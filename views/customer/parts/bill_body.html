@@ -30,7 +30,7 @@
     </li>
     {% endfor %}
   </ul>
-  <p class="bill-order-total">{{ t.subtotal }}: {{ order.total_text }}</p>
+  <p class="bill-order-total">{{ t.subtotal }}: <span class="fig">{{ order.total_text }}</span></p>
 </section>
 {% endfor %}
 
@@ -43,12 +43,12 @@
   </div>
   {% endif %}
   {% if let Some(subtotal) = subtotal_text %}
-  <p>{{ t.subtotal }}: {{ subtotal }}</p>
+  <p>{{ t.subtotal }}: <span class="fig">{{ subtotal }}</span></p>
   {% endif %}
   {% if let Some(dtext) = bill_discount_text %}
   <p>{{ dtext }}</p>
   {% endif %}
-  <p class="cart-total">{{ t.total }} <strong>{{ total_text }}</strong></p>
+  <p class="cart-total">{{ t.total }} <strong class="fig">{{ total_text }}</strong></p>
   {% if !payments.is_empty() %}
   <ul class="payment-list">
     {% for payment in payments %}

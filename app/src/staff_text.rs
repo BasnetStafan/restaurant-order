@@ -7090,6 +7090,39 @@ impl StaffText {
             .replace("{2}", &b.to_string())
     }
 
+    /// [`Self::fill2`] as pieces for a template that keeps each
+    /// figure whole: `(true, text)` is a filled slot, `(false,
+    /// text)` the words around it, in the pattern's own order
+    /// (the languages may order the slots differently).
+    pub fn figure_parts2(
+        &self,
+        template: &str,
+        a: impl std::fmt::Display,
+        b: impl std::fmt::Display,
+    ) -> Vec<(bool, String)> {
+        let slots = [("{1}", a.to_string()), ("{2}", b.to_string())];
+        let mut parts = Vec::new();
+        let mut rest = template;
+        loop {
+            let next = slots
+                .iter()
+                .filter_map(|(slot, value)| rest.find(slot).map(|at| (at, *slot, value)))
+                .min_by_key(|(at, _, _)| *at);
+            let Some((at, slot, value)) = next else {
+                break;
+            };
+            if at > 0 {
+                parts.push((false, rest[..at].to_string()));
+            }
+            parts.push((true, value.clone()));
+            rest = &rest[at + slot.len()..];
+        }
+        if !rest.is_empty() {
+            parts.push((false, rest.to_string()));
+        }
+        parts
+    }
+
     /// Fills the numbered slots `{1}`, `{2}` and `{3}` (UX-X1).
     pub fn fill3(
         &self,
@@ -7184,6 +7217,29 @@ pub fn format_date(locale: Locale, date: NaiveDate) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn figure_parts_follow_the_pattern_order() {
+        let text = super::texts(super::Locale::En);
+        assert_eq!(
+            text.figure_parts2("{1} (tax included: {2})", "￥1,100", "￥100"),
+            vec![
+                (true, "￥1,100".to_string()),
+                (false, " (tax included: ".to_string()),
+                (true, "￥100".to_string()),
+                (false, ")".to_string()),
+            ]
+        );
+        assert_eq!(
+            text.figure_parts2("x {2} y {1}", 1, 2),
+            vec![
+                (false, "x ".to_string()),
+                (true, "2".to_string()),
+                (false, " y ".to_string()),
+                (true, "1".to_string()),
+            ]
+        );
+    }
+
     use super::*;
 
     #[test]
