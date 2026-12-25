@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIMuRu Homepage Mockups — 5 Versions (2026-12-16)</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#2b2b2e; font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif; }
+  .vlabel { max-width:1100px; margin:34px auto 0; padding:14px 22px; background:#17171a; color:#f5f0e6;
+    border-radius:12px 12px 0 0; display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  .vlabel h2 { font-size:19px; letter-spacing:.02em; }
+  .vlabel h2 span { color:#E8A317; }
+  .vlabel p { font-size:12.5px; color:#b9b3a4; }
+  .page { max-width:1100px; margin:0 auto 10px; border-radius:0 0 12px 12px; overflow:hidden; box-shadow:0 12px 40px rgba(0,0,0,.45); }
+  img { display:block; width:100%; height:100%; object-fit:cover; }
+  .btn { display:inline-block; text-decoration:none; font-weight:700; border-radius:999px; padding:12px 26px; font-size:15px; }
+
+  /* ---------- V1 HERITAGE ---------- */
+  .v1 { background:#FBF6EF; color:#2A2320; font-family:"Hiragino Mincho ProN","Yu Mincho",serif; }
+  .v1-top { background:#7F1D2D; color:#FFF7E8; font-family:sans-serif; font-size:12.5px; padding:8px 28px; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .v1-nav { display:flex; justify-content:space-between; align-items:center; padding:18px 28px; }
+  .v1-logo { font-size:30px; font-weight:700; color:#7F1D2D; letter-spacing:.06em; }
+  .v1-logo small { display:block; font-size:11px; letter-spacing:.34em; color:#B07D2B; font-family:sans-serif; }
+  .v1-nav nav { font-family:sans-serif; font-size:14px; display:flex; gap:22px; color:#4a3f36; }
+  .v1-hero { position:relative; height:480px; }
+  .v1-hero::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg, rgba(43,16,20,.78) 0%, rgba(43,16,20,.45) 46%, rgba(43,16,20,0) 75%); }
+  .v1-hero-txt { position:absolute; z-index:2; left:44px; top:50%; transform:translateY(-50%); color:#FFF7E8; max-width:520px; }
+  .v1-hero-txt .kick { font-family:sans-serif; letter-spacing:.3em; font-size:12px; color:#E8A317; margin-bottom:14px; }
+  .v1-hero-txt h1 { font-size:44px; line-height:1.25; margin-bottom:14px; }
+  .v1-hero-txt p { font-size:16px; line-height:1.8; margin-bottom:24px; color:#f3e7cf; }
+  .v1 .btn-a { background:#E8A317; color:#3a2403; }
+  .v1 .btn-b { border:1.5px solid #FFF7E8; color:#FFF7E8; margin-left:10px; }
+  .v1-sec { padding:52px 44px; }
+  .v1-sec h3 { font-size:13px; letter-spacing:.3em; color:#B07D2B; font-family:sans-serif; margin-bottom:8px; }
+  .v1-sec h2 { font-size:29px; color:#7F1D2D; margin-bottom:18px; }
+  .v1-sec p.lead { font-size:16px; line-height:2; max-width:640px; }
+  .v1-cards { display:grid; grid-template-columns:repeat(3,1fr); gap:22px; margin-top:30px; }
+  .v1-card { background:#fff; border:1px solid #eee0c8; border-radius:10px; overflow:hidden; }
+  .v1-card .ph { height:170px; }
+  .v1-card .tx { padding:16px 18px 20px; }
+  .v1-card h4 { font-size:18px; margin-bottom:4px; }
+  .v1-card .en { font-family:sans-serif; font-size:11.5px; letter-spacing:.14em; color:#B07D2B; text-transform:uppercase; margin-bottom:8px; }
+  .v1-card p { font-size:13.5px; line-height:1.75; color:#5a4c40; font-family:sans-serif; }
+  .v1-card .pr { margin-top:10px; font-size:16px; color:#7F1D2D; font-weight:700; }
+  .v1-story { background:#7F1D2D; color:#FFF7E8; display:grid; grid-template-columns:1.1fr 1fr; }
+  .v1-story .tx { padding:52px 44px; }
+  .v1-story h2 { font-size:28px; margin-bottom:16px; }
+  .v1-story p { line-height:2; font-size:15px; color:#f3e2cd; }
+  .v1-info { display:grid; grid-template-columns:repeat(3,1fr); gap:22px; padding:44px; background:#FFF7E8; font-family:sans-serif; }
+  .v1-info h5 { font-size:12px; letter-spacing:.24em; color:#B07D2B; margin-bottom:10px; }
+  .v1-info p { font-size:14.5px; line-height:1.9; }
+  .v1-foot { background:#2A2320; color:#cbbfa9; text-align:center; padding:22px; font-family:sans-serif; font-size:12.5px; }
+
+  /* ---------- V2 ORDER-FIRST ---------- */
+  .v2 { background:#fff; color:#22242a; }
+  .v2-open { background:#1d7a3a; color:#fff; text-align:center; font-size:13.5px; font-weight:700; padding:8px 12px; }
+  .v2-nav { display:flex; justify-content:space-between; align-items:center; padding:14px 26px; border-bottom:1px solid #eee; }
+  .v2-logo { font-size:26px; font-weight:900; color:#7F1D2D; letter-spacing:.04em; }
+  .v2-nav .call { font-size:13px; color:#555; }
+  .v2-nav .call b { color:#222; font-size:15px; }
+  .v2-hero { display:grid; grid-template-columns:1.05fr 1fr; }
+  .v2-hero .tx { padding:52px 40px; }
+  .v2-hero h1 { font-size:42px; line-height:1.2; font-weight:900; margin-bottom:14px; }
+  .v2-hero h1 em { font-style:normal; color:#E8A317; }
+  .v2-hero p { font-size:16px; color:#555; line-height:1.7; margin-bottom:26px; }
+  .v2 .btn-a { background:#7F1D2D; color:#fff; font-size:17px; padding:15px 32px; }
+  .v2 .btn-b { background:#fff; border:2px solid #22242a; color:#22242a; margin-left:10px; padding:13px 26px; }
+  .v2-hero .meta { margin-top:22px; font-size:13.5px; color:#666; display:flex; gap:18px; flex-wrap:wrap; }
+  .v2-hero .ph { min-height:340px; }
+  .v2-sec { padding:40px; }
+  .v2-sec h2 { font-size:26px; font-weight:900; margin-bottom:6px; }
+  .v2-sec .sub { color:#777; font-size:14px; margin-bottom:24px; }
+  .v2-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; }
+  .v2-card { border:1px solid #eee; border-radius:14px; overflow:hidden; }
+  .v2-card .ph { height:130px; }
+  .v2-card .tx { padding:12px 14px 16px; }
+  .v2-card h4 { font-size:15.5px; margin-bottom:2px; }
+  .v2-card .en { font-size:11px; color:#999; text-transform:uppercase; letter-spacing:.1em; margin-bottom:10px; }
+  .v2-card .row { display:flex; justify-content:space-between; align-items:center; }
+  .v2-card .pr { font-weight:900; font-size:16px; }
+  .v2-add { background:#E8A317; border:none; width:34px; height:34px; border-radius:50%; font-size:20px; font-weight:900; color:#3a2403; cursor:pointer; }
+  .v2-diet { background:#FBF6EF; padding:26px 40px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .v2-diet b { font-size:15px; }
+  .v2-chip { background:#fff; border:1.5px solid #7F1D2D; color:#7F1D2D; border-radius:999px; padding:6px 14px; font-size:13px; font-weight:700; }
+  .v2-strip { display:grid; grid-template-columns:repeat(3,1fr); text-align:center; }
+  .v2-strip div { padding:26px 10px; }
+  .v2-strip .n { font-size:26px; font-weight:900; color:#7F1D2D; }
+  .v2-strip .l { font-size:12.5px; color:#777; margin-top:4px; }
+  .v2-foot { background:#22242a; color:#aaa; padding:26px 40px; font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+
+  /* ---------- V3 MAGAZINE ---------- */
+  .v3 { background:#FAF8F4; color:#1c1a17; font-family:"Hiragino Mincho ProN","Yu Mincho",serif; }
+  .v3-nav { display:flex; justify-content:space-between; align-items:center; padding:26px 48px; }
+  .v3-logo { font-size:24px; letter-spacing:.42em; font-weight:600; }
+  .v3-nav nav { font-family:sans-serif; font-size:12px; letter-spacing:.22em; display:flex; gap:30px; color:#6b655b; }
+  .v3-hero { padding:10px 48px 0; }
+  .v3-hero .ph { height:430px; }
+  .v3-hero h1 { font-size:37px; font-weight:500; line-height:1.5; text-align:center; padding:44px 90px 6px; }
+  .v3-hero .sub { text-align:center; font-family:sans-serif; font-size:12px; letter-spacing:.3em; color:#9a917f; padding-bottom:38px; }
+  .v3-quote { padding:20px 140px 44px; text-align:center; }
+  .v3-quote p { font-size:21px; line-height:1.9; font-style:italic; color:#3d382f; }
+  .v3-quote cite { display:block; margin-top:14px; font-style:normal; font-family:sans-serif; font-size:11.5px; letter-spacing:.24em; color:#9a917f; }
+  .v3-rooms { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; padding:0 48px; }
+  .v3-rooms figure { position:relative; height:230px; }
+  .v3-rooms figcaption { position:absolute; left:14px; bottom:12px; color:#fff; font-family:sans-serif; font-size:12px; letter-spacing:.22em; text-shadow:0 1px 8px rgba(0,0,0,.6); }
+  .v3-about { padding:52px 140px; text-align:center; }
+  .v3-about h2 { font-size:13px; letter-spacing:.34em; font-family:sans-serif; color:#9a917f; margin-bottom:18px; }
+  .v3-about p { font-size:16.5px; line-height:2.1; }
+  .v3-visit { border-top:1px solid #e4ded2; margin:0 48px; padding:36px 0 46px; display:grid; grid-template-columns:repeat(3,1fr); gap:20px; font-family:sans-serif; }
+  .v3-visit h5 { font-size:11px; letter-spacing:.28em; color:#9a917f; margin-bottom:10px; }
+  .v3-visit p { font-size:14px; line-height:1.9; }
+  .v3-foot { text-align:center; padding:0 0 30px; font-family:sans-serif; font-size:11.5px; color:#b3ab9a; letter-spacing:.18em; }
+
+  /* ---------- V4 MOMO ---------- */
+  .v4 { background:#FFF3D6; color:#33241a; }
+  .v4-nav { display:flex; justify-content:space-between; align-items:center; padding:16px 28px; }
+  .v4-logo { font-size:27px; font-weight:900; color:#7F1D2D; }
+  .v4-logo span { color:#E8A317; }
+  .v4-nav .tag { font-size:12.5px; font-weight:700; background:#7F1D2D; color:#FFF7E8; padding:6px 14px; border-radius:999px; }
+  .v4-hero { text-align:center; padding:26px 30px 0; }
+  .v4-hero .kick { font-weight:900; letter-spacing:.26em; font-size:13px; color:#B07D2B; }
+  .v4-hero h1 { font-size:52px; font-weight:900; line-height:1.15; margin:12px 0; }
+  .v4-hero h1 em { font-style:normal; color:#7F1D2D; }
+  .v4-hero p { font-size:16px; color:#6b5136; }
+  .v4-hero .ph { height:330px; border-radius:20px; overflow:hidden; margin:26px auto 0; max-width:880px; border:5px solid #7F1D2D; }
+  .v4-matrix { max-width:880px; margin:34px auto 0; background:#fff; border-radius:16px; padding:26px 30px; box-shadow:0 6px 24px rgba(127,29,45,.12); }
+  .v4-matrix h2 { font-size:21px; font-weight:900; margin-bottom:16px; }
+  .v4-matrix table { width:100%; border-collapse:collapse; font-size:15px; }
+  .v4-matrix th, .v4-matrix td { padding:11px 8px; border-bottom:1px dashed #e6d3ae; text-align:left; }
+  .v4-matrix th { font-size:12px; letter-spacing:.14em; color:#B07D2B; }
+  .v4-matrix td.pr { text-align:right; font-weight:900; color:#7F1D2D; }
+  .v4-matrix .note { font-size:12.5px; color:#8a7350; margin-top:12px; }
+  .v4-counters { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; max-width:880px; margin:26px auto 0; text-align:center; }
+  .v4-counters div { background:#7F1D2D; color:#FFF7E8; border-radius:14px; padding:20px 6px; }
+  .v4-counters .n { font-size:27px; font-weight:900; color:#E8A317; }
+  .v4-counters .l { font-size:12px; margin-top:4px; }
+  .v4-foot { text-align:center; padding:34px 20px 38px; font-size:13.5px; color:#6b5136; }
+  .v4 .btn-a { background:#7F1D2D; color:#fff; margin-top:20px; }
+
+  /* ---------- V5 TOKYO LOCAL ---------- */
+  .v5 { background:#fff; color:#333; }
+  .v5-notice { background:#7F1D2D; color:#fff; font-size:13.5px; padding:9px 20px; text-align:center; }
+  .v5-notice b { background:#E8A317; color:#3a2403; border-radius:4px; padding:1px 8px; margin-right:10px; font-size:12px; }
+  .v5-nav { display:flex; justify-content:space-between; align-items:center; padding:14px 26px; border-bottom:3px solid #7F1D2D; }
+  .v5-logo { font-size:25px; font-weight:900; color:#7F1D2D; }
+  .v5-logo small { font-size:11px; color:#888; font-weight:400; margin-left:8px; }
+  .v5-nav nav { font-size:13.5px; display:flex; gap:20px; }
+  .v5-hero { display:grid; grid-template-columns:1fr 340px; }
+  .v5-hero .ph { height:330px; position:relative; }
+  .v5-hero .badge { position:absolute; left:18px; bottom:18px; background:rgba(255,255,255,.95); border-radius:10px; padding:12px 18px; }
+  .v5-hero .badge .t { font-size:12px; color:#7F1D2D; font-weight:700; }
+  .v5-hero .badge .p { font-size:26px; font-weight:900; }
+  .v5-hero .badge .p small { font-size:13px; font-weight:400; color:#777; }
+  .v5-side { padding:24px; background:#FBF6EF; }
+  .v5-side h2 { font-size:19px; margin-bottom:14px; color:#7F1D2D; }
+  .v5-side table { width:100%; font-size:13.5px; border-collapse:collapse; }
+  .v5-side th, .v5-side td { padding:8px 4px; border-bottom:1px solid #eadfc6; text-align:left; vertical-align:top; }
+  .v5-side th { color:#8a7350; font-weight:700; width:74px; }
+  .v5 .btn-a { background:#7F1D2D; color:#fff; width:100%; text-align:center; margin-top:16px; }
+  .v5-cats { padding:30px 26px 6px; display:flex; gap:10px; flex-wrap:wrap; }
+  .v5-cat { border:1.5px solid #ddd; border-radius:999px; padding:7px 16px; font-size:13.5px; }
+  .v5-cat.on { background:#7F1D2D; color:#fff; border-color:#7F1D2D; font-weight:700; }
+  .v5-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; padding:18px 26px 34px; }
+  .v5-card { border:1px solid #eee; border-radius:10px; overflow:hidden; }
+  .v5-card .ph { height:120px; }
+  .v5-card .tx { padding:10px 12px 14px; }
+  .v5-card h4 { font-size:14.5px; }
+  .v5-card .pr { color:#7F1D2D; font-weight:900; margin-top:4px; }
+  .v5-foot { background:#f7f4ee; padding:24px 26px; font-size:12.5px; color:#777; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+  @media (max-width:760px) {
+    .v1-cards,.v2-grid,.v3-rooms,.v5-grid,.v4-counters,.v1-info,.v2-strip,.v3-visit { grid-template-columns:1fr 1fr; }
+    .v1-story,.v2-hero,.v5-hero { grid-template-columns:1fr; }
+    .v1-hero-txt h1 { font-size:32px; } .v2-hero h1 { font-size:32px; } .v4-hero h1 { font-size:36px; }
+    .v3-hero h1 { font-size:27px; padding:34px 20px 6px; } .v3-quote,.v3-about { padding-left:26px; padding-right:26px; }
+    .v1-sec,.v2-sec { padding:34px 22px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= V1 ================= -->
+<div class="vlabel"><h2>Version 1 — <span>Heritage</span>（カトマンズ型）</h2><p>物語と伝統が主役。タカリ料理の世界観で「体験」を売る、観光客にも刺さる王道。</p></div>
+<section class="page v1" id="v1">
+  <div class="v1-top"><span>営業時間 11:00–22:00（L.O. 21:30）</span><span>東京都小金井市 ／ 042-XXX-XXXX</span></div>
+  <div class="v1-nav"><div class="v1-logo">TIMuRu<small>NEPALI KITCHEN</small></div>
+    <nav><span>お品書き</span><span>物語</span><span>店舗情報</span><span>テイクアウト</span></nav></div>
+  <div class="v1-hero"><img src="assets/dal-bhat.jpg" alt="Dal Bhat Set">
+    <div class="v1-hero-txt">
+      <div class="kick">A CULINARY JOURNEY THROUGH THE HIMALAYAS</div>
+      <h1>ヒマラヤの食卓を、<br>そのまま東京へ。</h1>
+      <p>ダルバートはネパールの毎日のごちそう。豆のスープ、炊きたてのご飯、季節のタルカリとアチャールを真鍮の器に盛り、家族のレシピでお出しします。</p>
+      <a class="btn btn-a" href="#">お品書きを見る</a><a class="btn btn-b" href="#">テイクアウト注文</a>
+    </div></div>
+  <div class="v1-sec">
+    <h3>SIGNATURE</h3><h2>看板料理</h2>
+    <p class="lead">まずはこの3品を。どれも、ネパールでは「ごちそう」の中心にある料理です。</p>
+    <div class="v1-cards">
+      <div class="v1-card"><div class="ph"><img src="assets/dal-bhat.jpg" alt=""></div><div class="tx">
+        <h4>ダルバートセット</h4><div class="en">Dal Bhat Set</div>
+        <p>ご飯・ダル・カレー・青菜・漬物の定食。おかわり自由のダルとご飯で、ネパールの家庭そのままに。</p><div class="pr">¥1,300</div></div></div>
+      <div class="v1-card"><div class="ph"><img src="assets/momo-jhol.jpg" alt=""></div><div class="tx">
+        <h4>ジョールモモ</h4><div class="en">Jhol Momo</div>
+        <p>ゴマとトマトの冷たいスープに浸した蒸しモモ。TIMuRuの隠れた一番人気です。</p><div class="pr">¥800</div></div></div>
+      <div class="v1-card"><div class="ph"><img src="assets/sekuwa.jpg" alt=""></div><div class="tx">
+        <h4>セクワ</h4><div class="en">Sekuwa</div>
+        <p>スパイスに漬け込んだ肉の炭火焼き。ティムールの香りがふわりと立ちます。</p><div class="pr">¥850</div></div></div>
+    </div>
+  </div>
+  <div class="v1-story">
+    <div class="tx"><h2>私たちの物語</h2>
+      <p>カトマンズの台所では、食事は家族をつなぐ時間です。TIMuRuはその台所を東京に移してきました。モモは毎日店内で包み、スパイスは石臼の香りを残して挽き、ダルは朝いちばんに炊き上げます。「バンチャ・ガル（家の台所）」の心でお迎えします。</p></div>
+    <div><img src="assets/mixed-grill.jpg" alt=""></div>
+  </div>
+  <div class="v1-info">
+    <div><h5>HOURS</h5><p>ランチ 11:00–15:00<br>ディナー 17:00–22:00<br>（L.O. 21:30）年中無休</p></div>
+    <div><h5>ADDRESS</h5><p>東京都小金井市本町<br>JR武蔵小金井駅 徒歩5分</p></div>
+    <div><h5>CONTACT</h5><p>TEL 042-XXX-XXXX<br>テイクアウトはお電話でも<br>承ります</p></div>
+  </div>
+  <div class="v1-foot">© TIMuRu Nepali Kitchen — ヒマラヤの家庭料理を、東京で。</div>
+</section>
+
+<!-- ================= V2 ================= -->
+<div class="vlabel"><h2>Version 2 — <span>Order-First</span>（アメリカ型）</h2><p>注文が主役。「今すぐテイクアウト」を最短距離に置き、人気メニューと価格で背中を押す。</p></div>
+<section class="page v2" id="v2">
+  <div class="v2-open">● 営業中 — 本日 22:00 まで（テイクアウト受付中）</div>
+  <div class="v2-nav"><div class="v2-logo">TIMuRu</div><div class="call">電話注文 <b>042-XXX-XXXX</b></div></div>
+  <div class="v2-hero">
+    <div class="tx">
+      <h1>本場ネパールの味を、<br><em>今夜の食卓</em>に。</h1>
+      <p>蒸したてモモ、スパイスの効いたカレー、真鍮のターリー。オンライン注文で、出来たてをお渡しします。</p>
+      <a class="btn btn-a" href="#">テイクアウトを注文</a><a class="btn btn-b" href="#">メニュー</a>
+      <div class="meta"><span>受け取り目安 15–25分</span><span>店頭支払いOK</span><span>ベジタリアン対応</span></div>
+    </div>
+    <div class="ph"><img src="assets/momo-steam.jpg" alt="Steamed Momo"></div>
+  </div>
+  <div class="v2-sec">
+    <h2>Popular right now</h2><div class="sub">いま注文が多いメニュー</div>
+    <div class="v2-grid">
+      <div class="v2-card"><div class="ph"><img src="assets/butter-chicken.jpg" alt=""></div><div class="tx"><h4>バターチキンカレー</h4><div class="en">Butter Chicken</div><div class="row"><span class="pr">¥1,280</span><button class="v2-add">+</button></div></div></div>
+      <div class="v2-card"><div class="ph"><img src="assets/momo-steam.jpg" alt=""></div><div class="tx"><h4>モモ（蒸し）</h4><div class="en">Steamed Momo</div><div class="row"><span class="pr">¥680</span><button class="v2-add">+</button></div></div></div>
+      <div class="v2-card"><div class="ph"><img src="assets/thali-dinner.jpg" alt=""></div><div class="tx"><h4>ディナーターリー</h4><div class="en">Dinner Thali Set</div><div class="row"><span class="pr">¥1,650</span><button class="v2-add">+</button></div></div></div>
+      <div class="v2-card"><div class="ph"><img src="assets/biryani.jpg" alt=""></div><div class="tx"><h4>チキンビリヤニ</h4><div class="en">Chicken Biryani</div><div class="row"><span class="pr">¥1,250</span><button class="v2-add">+</button></div></div></div>
+    </div>
+  </div>
+  <div class="v2-diet"><b>食事の好みに合わせて:</b><span class="v2-chip">ベジタリアン</span><span class="v2-chip">ヴィーガン対応</span><span class="v2-chip">辛さ調整可</span><span class="v2-chip">キッズセット ¥700</span></div>
+  <div class="v2-strip">
+    <div><div class="n">43品</div><div class="l">全メニュー写真つき</div></div>
+    <div><div class="n">15–25分</div><div class="l">受け取り目安</div></div>
+    <div><div class="n">11:00–22:00</div><div class="l">年中無休</div></div>
+  </div>
+  <div class="v2-foot"><span>TIMuRu — 東京都小金井市本町（武蔵小金井駅 徒歩5分）</span><span>042-XXX-XXXX</span></div>
+</section>
+
+<!-- ================= V3 ================= -->
+<div class="vlabel"><h2>Version 3 — <span>Magazine</span>（シドニー高級型）</h2><p>余白と写真で魅せる編集デザイン。価格は載せず、世界観と「行ってみたい」で選ばせる。</p></div>
+<section class="page v3" id="v3">
+  <div class="v3-nav"><div class="v3-logo">TIMuRu</div>
+    <nav><span>ABOUT</span><span>MENU</span><span>VISIT</span><span>TAKEOUT</span></nav></div>
+  <div class="v3-hero">
+    <div class="ph"><img src="assets/mixed-grill.jpg" alt=""></div>
+    <h1>カトマンズの台所の流儀で、<br>静かに、丁寧に。</h1>
+    <div class="sub">NEPALI KITCHEN — KOGANEI, TOKYO</div>
+  </div>
+  <div class="v3-quote">
+    <p>「薄い皮、しっかりした餡、そして何よりソースに味がある。街の中心で、きちんとしたネパール料理に出会える場所。」</p>
+    <cite>— PRESS QUOTE（掲載時に実物へ差し替え）</cite>
+  </div>
+  <div class="v3-rooms">
+    <figure><img src="assets/thali-dinner.jpg" alt=""><figcaption>THE TABLE</figcaption></figure>
+    <figure><img src="assets/cheese-naan.jpg" alt=""><figcaption>FROM THE TANDOOR</figcaption></figure>
+    <figure><img src="assets/mango-lassi.jpg" alt=""><figcaption>TO FINISH</figcaption></figure>
+  </div>
+  <div class="v3-about">
+    <h2>ABOUT</h2>
+    <p>TIMuRuは、カトマンズ盆地の台所の作法で料理します。セクワは炭火で、モモは手で包み、チャトパトはティムールとマスタードオイルで鮮やかに。その土台の隣に、インドの定番を静かに添えます。</p>
+  </div>
+  <div class="v3-visit">
+    <div><h5>ADDRESS</h5><p>東京都小金井市本町<br>JR武蔵小金井駅より徒歩5分</p></div>
+    <div><h5>HOURS</h5><p>11:00 – 15:00<br>17:00 – 22:00（L.O. 21:30）</p></div>
+    <div><h5>CONTACT</h5><p>042-XXX-XXXX<br>テイクアウトのご注文は<br>オンラインでも承ります</p></div>
+  </div>
+  <div class="v3-foot">© TIMuRu</div>
+</section>
+
+<!-- ================= V4 ================= -->
+<div class="vlabel"><h2>Version 4 — <span>Momo Bar</span>（モモ専門型）</h2><p>モモを看板に一点突破。調理法マトリクスと数字カウンタで「選ぶ楽しさ」を前面に。</p></div>
+<section class="page v4" id="v4">
+  <div class="v4-nav"><div class="v4-logo">TIMuRu <span>MOMO</span></div><div class="tag">本日 11:00–22:00 営業中</div></div>
+  <div class="v4-hero">
+    <div class="kick">NAMASTE, FOODIE</div>
+    <h1>モモは、<em>包みたて</em>が<br>いちばんうまい。</h1>
+    <p>毎日店内で包む手作りモモ。蒸す、揚げる、スープに浸す — 食べ方はあなた次第。</p>
+    <div class="ph"><img src="assets/momo-steam.jpg" alt="Steamed Momo"></div>
+    <div class="v4-matrix">
+      <h2>食べ方を選ぶ</h2>
+      <table>
+        <tr><th>スタイル</th><th>説明</th><th style="text-align:right">価格</th></tr>
+        <tr><td><b>蒸しモモ</b></td><td>ふわりと柔らかく、ジューシー。ネパールで最も愛される定番。</td><td class="pr">¥680</td></tr>
+        <tr><td><b>フライドモモ</b></td><td>香ばしく揚げて、外はカリッと中は肉汁たっぷり。</td><td class="pr">¥750</td></tr>
+        <tr><td><b>ジョールモモ</b></td><td>ゴマ×トマトの冷製スープに浸した、TIMuRuの隠れ人気。</td><td class="pr">¥800</td></tr>
+      </table>
+      <p class="note">すべてのモモに自家製アチャール（トマトとゴマのソース）つき。モモ以外のネパール料理・カレーも全43品そろっています。</p>
+    </div>
+    <div class="v4-counters">
+      <div><div class="n">3種</div><div class="l">モモの食べ方</div></div>
+      <div><div class="n">43品</div><div class="l">全メニュー</div></div>
+      <div><div class="n">毎日</div><div class="l">店内で手包み</div></div>
+      <div><div class="n">¥680〜</div><div class="l">モモ1皿</div></div>
+    </div>
+    <a class="btn btn-a" href="#">テイクアウトでモモを注文</a>
+  </div>
+  <div class="v4-foot">TIMuRu — 東京都小金井市本町 ／ 11:00–22:00 ／ 042-XXX-XXXX</div>
+</section>
+
+<!-- ================= V5 ================= -->
+<div class="vlabel"><h2>Version 5 — <span>Tokyo Local</span>（日本の地域店型）</h2><p>お知らせ・ランチ・店舗情報を最優先。近所の人が「今日行けるか」を3秒で判断できる実用設計。</p></div>
+<section class="page v5" id="v5">
+  <div class="v5-notice"><b>お知らせ</b>ランチタイムはターリーセットがお得です（11:00–15:00）／ テイクアウト受付中</div>
+  <div class="v5-nav"><div class="v5-logo">TIMuRu<small>ネパール料理 ／ 小金井</small></div>
+    <nav><span>メニュー</span><span>ランチ</span><span>テイクアウト</span><span>アクセス</span></nav></div>
+  <div class="v5-hero">
+    <div class="ph"><img src="assets/thali-lunch.jpg" alt="Lunch Thali Set">
+      <div class="badge"><div class="t">平日ランチ</div><div class="p">¥1,100 <small>ランチターリーセット</small></div></div>
+    </div>
+    <aside class="v5-side">
+      <h2>店舗情報</h2>
+      <table>
+        <tr><th>営業時間</th><td>11:00–22:00（L.O. 21:30）<br>ランチ 11:00–15:00</td></tr>
+        <tr><th>定休日</th><td>年中無休</td></tr>
+        <tr><th>住所</th><td>東京都小金井市本町<br>JR武蔵小金井駅 徒歩5分</td></tr>
+        <tr><th>電話</th><td>042-XXX-XXXX</td></tr>
+        <tr><th>支払い</th><td>現金・カード（店頭）</td></tr>
+      </table>
+      <a class="btn btn-a" href="#">テイクアウトを注文する</a>
+    </aside>
+  </div>
+  <div class="v5-cats">
+    <span class="v5-cat on">セット</span><span class="v5-cat">カレー</span><span class="v5-cat">ネパール料理</span><span class="v5-cat">前菜</span><span class="v5-cat">タンドール</span><span class="v5-cat">ナン・ライス</span><span class="v5-cat">ドリンク</span><span class="v5-cat">デザート</span>
+  </div>
+  <div class="v5-grid">
+    <div class="v5-card"><div class="ph"><img src="assets/thali-lunch.jpg" alt=""></div><div class="tx"><h4>ランチターリーセット</h4><div class="pr">¥1,100</div></div></div>
+    <div class="v5-card"><div class="ph"><img src="assets/dal-bhat.jpg" alt=""></div><div class="tx"><h4>ダルバートセット</h4><div class="pr">¥1,300</div></div></div>
+    <div class="v5-card"><div class="ph"><img src="assets/chowmein.jpg" alt=""></div><div class="tx"><h4>チャウミン</h4><div class="pr">¥900</div></div></div>
+    <div class="v5-card"><div class="ph"><img src="assets/momo-jhol.jpg" alt=""></div><div class="tx"><h4>ジョールモモ</h4><div class="pr">¥800</div></div></div>
+  </div>
+  <div class="v5-foot"><span>© TIMuRu（ネパール料理）東京都小金井市本町</span><span>営業時間 11:00–22:00 ／ 042-XXX-XXXX</span></div>
+</section>
+
+</body>
+</html>

@@ -972,6 +972,21 @@ async fn build_detail(
         change_label,
         remaining_text: display_price(bill.remaining),
         remaining_yen: bill.remaining,
+        square_configured: crate::config::CONFIG.square_configured(),
+        square_pending: bill
+            .payments
+            .iter()
+            .filter(|p| p.method == PaymentMethod::Square && p.status == PaymentStatus::Pending)
+            .map(|p| (p.id, display_price(p.amount_yen)))
+            .collect(),
+        square_collect_yen: (bill.remaining
+            - bill
+                .payments
+                .iter()
+                .filter(|p| p.method == PaymentMethod::Square && p.status == PaymentStatus::Pending)
+                .map(|p| p.amount_yen)
+                .sum::<i64>())
+        .max(0),
         collect_text: display_price(collect_yen(&bill)),
         collect_yen: collect_yen(&bill),
         register_text,
@@ -981,6 +996,10 @@ async fn build_detail(
         {
             Ok(job) => job.map(|job| job.id),
             Err(e) => return Err(super::server_error("receipt job load failed", &e)),
+        },
+        formal_issued: match billing_service::formal_receipt_count(pool, id).await {
+            Ok(count) => count > 0,
+            Err(e) => return Err(super::server_error("formal receipt load failed", &e)),
         },
         can_refund: staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN),
         session_voided: session.voided_at.is_some(),
@@ -1095,6 +1114,128 @@ pub async fn reprint_receipt(
         }
         Err(e) => super::server_error("receipt reprint queue failed", &e),
     }
+}
+
+/// POST /admin/billing/{id}/bill-slip — queues another bill
+/// slip (お会計票) of a bill_requested session at the counter
+/// printer: a second copy when the first is lost. The same
+/// queue rule as the bill request (no counter printer, no
+/// job).
+pub async fn print_bill_slip(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    let text = crate::staff_text::current();
+    let refusal = match billing_service::queue_bill_slip(&pool, id).await {
+        Ok(Ok(job_id)) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "print.bill_slip",
+                Some("print_job"),
+                Some(job_id),
+                Some(&format!("bill slip of session #{id}")),
+            )
+            .await;
+            if hx {
+                return flash_only(text.msg_bill_slip_queued, false);
+            }
+            return Redirect::to(&format!(
+                "/admin/billing/{id}?notice={}",
+                urlencoding(text.msg_bill_slip_queued)
+            ))
+            .into_response();
+        }
+        Ok(Err(billing_service::BillSlipRefusal::NotRequested)) => {
+            text.msg_session_is_not_awaiting_payment
+        }
+        Ok(Err(billing_service::BillSlipRefusal::NoPrinter)) => text.msg_station_printer_not_set_up,
+        Err(e) => return super::server_error("bill slip queue failed", &e),
+    };
+    if hx {
+        return flash_only(refusal, true);
+    }
+    back(&format!("/admin/billing/{id}"), Some(refusal.to_string()))
+}
+
+/// The formal-receipt form: who the paper is made out
+/// to (empty prints 上様) and its 但し書き line (empty
+/// falls back to お食事代 in the service).
+#[derive(Deserialize)]
+pub struct FormalReceiptForm {
+    /// 宛名: the recipient name.
+    pub recipient_name: String,
+    /// 但し書き: what the payment was for.
+    pub description: String,
+}
+
+/// POST /admin/billing/{id}/formal-receipt — issues the
+/// formal receipt (正式な領収書) of a settled session at
+/// the counter printer, recording who it was made out to.
+pub async fn issue_formal_receipt(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+    Form(form): Form<FormalReceiptForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    let text = crate::staff_text::current();
+    let refusal = match billing_service::queue_formal_receipt(
+        &pool,
+        id,
+        staff.id,
+        &form.recipient_name,
+        &form.description,
+    )
+    .await
+    {
+        Ok(Ok(job_id)) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "print.formal_receipt",
+                Some("print_job"),
+                Some(job_id),
+                Some(&format!("formal receipt of session #{id}")),
+            )
+            .await;
+            if hx {
+                return flash_only(text.msg_formal_receipt_queued, false);
+            }
+            return Redirect::to(&format!(
+                "/admin/billing/{id}?notice={}",
+                urlencoding(text.msg_formal_receipt_queued)
+            ))
+            .into_response();
+        }
+        Ok(Err(billing_service::FormalReceiptRefusal::NotSettled)) => text.msg_formal_not_settled,
+        Ok(Err(billing_service::FormalReceiptRefusal::NoPrinter)) => {
+            text.msg_station_printer_not_set_up
+        }
+        Err(e) => return super::server_error("formal receipt queue failed", &e),
+    };
+    if hx {
+        return flash_only(refusal, true);
+    }
+    back(&format!("/admin/billing/{id}"), Some(refusal.to_string()))
 }
 
 /// POST /admin/billing/{id}/start — staff starts billing for
@@ -1723,5 +1864,156 @@ pub async fn refund(
         }
         Err(crate::error::AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("billing refund failed", &e),
+    }
+}
+
+/// The Square start form: just the part amount, as typed.
+#[derive(serde::Deserialize)]
+pub struct SquarePayForm {
+    /// The part to send to the terminal (DV-20 shape):
+    /// empty means the whole balance still collectable;
+    /// anything that is not a whole yen amount of at
+    /// least 1 is refused.
+    #[serde(default)]
+    pub amount_yen: Option<String>,
+}
+
+/// POST /admin/billing/{id}/square — sends a payment to
+/// the Square terminal. The payment settles later, through
+/// Square's verified webhook or the reconcile sweep; this
+/// handler only starts it and re-renders the bill body,
+/// which then shows the waiting panel.
+pub async fn square_start(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+    Form(form): Form<SquarePayForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    let text = crate::session::staff_text(&session).await;
+    let refuse = |message: String| async {
+        if hx {
+            bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
+        } else {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        }
+    };
+    let amount = match form.amount_yen.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(raw) => match raw.parse::<i64>() {
+            Ok(value) if value >= 1 => Some(value),
+            _ => {
+                let remaining = billing_service::compute_bill(&pool, id)
+                    .await
+                    .map(|bill| bill.remaining)
+                    .unwrap_or(0);
+                return refuse(
+                    text.pay_amount_invalid
+                        .replace("{}", &display_price(remaining)),
+                )
+                .await;
+            }
+        },
+    };
+    match crate::services::square_service::start_session_payment(&pool, staff.id, id, amount).await
+    {
+        Ok(crate::services::square_service::SquareStart::Started { .. }) => {
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, None, false).await
+            } else {
+                back(&format!("/admin/billing/{id}"), None)
+            }
+        }
+        Ok(crate::services::square_service::SquareStart::Refused { remaining }) => {
+            refuse(
+                text.pay_amount_invalid
+                    .replace("{}", &display_price(remaining)),
+            )
+            .await
+        }
+        Ok(crate::services::square_service::SquareStart::TerminalUnreachable) => {
+            refuse(text.square_unreachable.to_string()).await
+        }
+        Err(crate::error::AppError::Conflict(message)) => refuse(message).await,
+        Err(e) => {
+            tracing::error!("square start failed for session {id}: {e:?}");
+            refuse(text.square_unreachable.to_string()).await
+        }
+    }
+}
+
+/// GET /admin/billing/{id}/square/status — the waiting
+/// panel's poll: re-checks this session's pending Square
+/// checkouts against Square, then re-renders the bill
+/// body. A lost webhook is healed here within seconds,
+/// even before the reconcile worker's next sweep.
+pub async fn square_status(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    if let Ok(bill) = billing_service::compute_bill(&pool, id).await {
+        for payment in &bill.payments {
+            if payment.method == PaymentMethod::Square
+                && payment.status == PaymentStatus::Pending
+                && let Some(checkout_id) = &payment.square_checkout_id
+            {
+                let _ = crate::services::square_service::apply_checkout_status(
+                    &pool,
+                    checkout_id,
+                    "poll",
+                )
+                .await;
+            }
+        }
+    }
+    bill_body_answer(&pool, &session, &staff, id, None, false).await
+}
+
+/// POST /admin/billing/{id}/square/{payment_id}/cancel —
+/// cancels the pending checkout on the terminal and
+/// re-renders the bill body (back to the pay panel).
+pub async fn square_cancel(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path((id, payment_id)): Path<(i64, i64)>,
+) -> Response {
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    let owned = crate::repositories::payment_repository::find(&pool, payment_id)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|p| p.table_session_id == Some(id) && p.method == PaymentMethod::Square);
+    if !owned {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    }
+    let _ = crate::services::square_service::cancel_session_payment(&pool, payment_id).await;
+    let hx = super::is_hx(&headers);
+    if hx {
+        bill_body_answer(&pool, &session, &staff, id, None, false).await
+    } else {
+        back(&format!("/admin/billing/{id}"), None)
     }
 }

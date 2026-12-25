@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-25T17:20:00+09:00",
+  "title": "Design System: TIMuRu",
+  "extensions": {
+    "colorMeta": {
+      "maroon": {
+        "role": "primary",
+        "displayName": "Festival Maroon",
+        "canonical": "#7F1D2D",
+        "tonalRamp": [
+          "#3A0A12",
+          "#5C1220",
+          "#7F1D2D",
+          "#8C2438",
+          "#A9485A",
+          "#C9808C",
+          "#E7BFC4",
+          "#F8E1DC"
+        ]
+      },
+      "marigold": {
+        "role": "secondary",
+        "displayName": "Marigold",
+        "canonical": "#E8A317",
+        "tonalRamp": [
+          "#3D2A02",
+          "#5F3B00",
+          "#8F6000",
+          "#C08410",
+          "#E8A317",
+          "#F0BF55",
+          "#F6D27A",
+          "#FBEBC4"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#FBF6EF",
+        "tonalRamp": [
+          "#2A1A1E",
+          "#5F4750",
+          "#7A5F66",
+          "#9A8082",
+          "#D8BBAE",
+          "#E7D5CC",
+          "#F7EBE3",
+          "#FBF6EF"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#FFFBF5"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#2A1A1E"
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#DC2626",
+        "tonalRamp": [
+          "#450A0A",
+          "#7F1D1D",
+          "#9B1C1C",
+          "#B91C1C",
+          "#DC2626",
+          "#F07A6E",
+          "#F3C1BA",
+          "#FDE3E0"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Success",
+        "canonical": "#1E7A34",
+        "tonalRamp": [
+          "#0B2E14",
+          "#14532D",
+          "#1E7A34",
+          "#2F9447",
+          "#5BB06C",
+          "#9CCFA4",
+          "#C9E4CB",
+          "#DDEEDD"
+        ]
+      },
+      "urgent": {
+        "role": "status",
+        "displayName": "Urgent",
+        "canonical": "#E63E12"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "English brand, guest page titles and the hero. Never Japanese headings."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles on guest and staff screens."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text and rows."
+      },
+      "label-mono": {
+        "displayName": "Label Mono",
+        "purpose": "Order numbers, codes and printer diagnostics."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-card",
+        "value": "0 1px 2px rgb(42 26 30 / 0.05), 0 10px 30px -14px rgb(42 26 30 / 0.22)",
+        "purpose": "Guest cards."
+      },
+      {
+        "name": "shadow-float",
+        "value": "0 12px 32px -8px rgb(42 26 30 / 0.30), 0 2px 8px rgb(42 26 30 / 0.10)",
+        "purpose": "Floating guest UI: bottom navigation, sheets."
+      },
+      {
+        "name": "shadow-sm",
+        "value": "0 1px 3px 0 rgb(42 26 30 / 0.07), 0 1px 2px -1px rgb(42 26 30 / 0.07)",
+        "purpose": "Staff buttons."
+      },
+      {
+        "name": "shadow-md",
+        "value": "0 4px 6px -1px rgb(42 26 30 / 0.08), 0 2px 4px -2px rgb(42 26 30 / 0.08)",
+        "purpose": "Staff popovers."
+      },
+      {
+        "name": "shadow-lg",
+        "value": "0 10px 15px -3px rgb(42 26 30 / 0.10), 0 4px 6px -4px rgb(42 26 30 / 0.10)",
+        "purpose": "Staff dialogs."
+      },
+      {
+        "name": "focus-ring-staff",
+        "value": "0 0 0 3px rgb(127 29 45 / 0.6)",
+        "purpose": "Staff field focus, 3.5:1 on surface."
+      }
+    ],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "xs",
+        "value": "560px"
+      },
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "860px"
+      },
+      {
+        "name": "admin-sidebar",
+        "value": "1180px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Guest Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary-guest",
+      "description": "Main guest action such as adding to the order or sending it to the kitchen.",
+      "html": "<button class=\"ds-btn-guest\">Send to kitchen</button>",
+      "css": ".ds-btn-guest { background: #7F1D2D; color: #FFF7E8; border: 1px solid #7F1D2D; border-radius: 999px; padding: 12px 22px; font: 600 15px/1.2 Inter, 'Noto Sans JP', sans-serif; cursor: pointer; } .ds-btn-guest:hover { background: #8C2438; } .ds-btn-guest:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(127 29 45 / 0.6); } .ds-btn-guest:active { background: #5C1220; } .ds-btn-guest:disabled { background: #D8C4BC; border-color: #D8C4BC; }"
+    },
+    {
+      "name": "Staff Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary-staff",
+      "description": "Main staff action on task screens, e.g. Record payment.",
+      "html": "<button class=\"ds-btn-staff\">Record payment</button>",
+      "css": ".ds-btn-staff { background: #7F1D2D; color: #FFF7E8; border: 1px solid #7F1D2D; border-radius: 8px; padding: 10px 16px; font: 600 15px/1.2 Inter, 'Noto Sans JP', sans-serif; box-shadow: 0 1px 3px 0 rgb(42 26 30 / 0.07), 0 1px 2px -1px rgb(42 26 30 / 0.07); cursor: pointer; } .ds-btn-staff:hover { background: #8C2438; } .ds-btn-staff:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(127 29 45 / 0.6); } .ds-btn-staff:active { background: #5C1220; } .ds-btn-staff:disabled { background: #D8C4BC; border-color: #D8C4BC; box-shadow: none; }"
+    },
+    {
+      "name": "Staff Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary-staff",
+      "description": "Secondary staff action beside a primary.",
+      "html": "<button class=\"ds-btn-secondary\">Reprint all</button>",
+      "css": ".ds-btn-secondary { background: #FFFBF5; color: #2A1A1E; border: 1px solid #D8BBAE; border-radius: 8px; padding: 10px 16px; font: 600 15px/1.2 Inter, 'Noto Sans JP', sans-serif; cursor: pointer; } .ds-btn-secondary:hover { background: #F7EBE3; } .ds-btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(127 29 45 / 0.6); } .ds-btn-secondary:active { background: #F1E0D2; }"
+    },
+    {
+      "name": "Staff Input",
+      "kind": "input",
+      "refersTo": "input-staff",
+      "description": "Text field on admin forms.",
+      "html": "<input class=\"ds-input\" placeholder=\"Amount received\">",
+      "css": ".ds-input { background: #FFFBF5; color: #2A1A1E; border: 1px solid #9A8082; border-radius: 8px; padding: 9px 12px; font: 400 15px/1.4 Inter, 'Noto Sans JP', sans-serif; } .ds-input:hover { border-color: #7A5F66; } .ds-input:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(127 29 45 / 0.6); }"
+    },
+    {
+      "name": "Order Status Chips",
+      "kind": "chip",
+      "refersTo": "chip-cooking",
+      "description": "The shared order-status vocabulary: placed, cooking, ready, served, cancelled.",
+      "html": "<span class=\"ds-chip ds-placed\">Placed</span> <span class=\"ds-chip ds-cooking\">Cooking</span> <span class=\"ds-chip ds-ready\">Ready</span> <span class=\"ds-chip ds-served\">Served</span> <span class=\"ds-chip ds-cancelled\">Cancelled</span>",
+      "css": ".ds-chip { display: inline-block; border-radius: 999px; padding: 2px 10px; border: 2px solid transparent; font: 600 13px/1.4 Inter, 'Noto Sans JP', sans-serif; } .ds-placed { background: #FFFBF5; color: #2A1A1E; border-color: #E8A317; } .ds-cooking { background: #F6D27A; color: #5F3B00; border-color: #F6D27A; } .ds-ready { background: #D9EAD3; color: #245C2E; border-color: #D9EAD3; } .ds-served { background: #E8E0D8; color: #5E554E; border-color: #E8E0D8; } .ds-cancelled { background: transparent; color: #7F1D2D; border-color: #7F1D2D; }"
+    },
+    {
+      "name": "Guest Product Card",
+      "kind": "card",
+      "refersTo": "card-guest",
+      "description": "Photo-forward menu card on guest screens.",
+      "html": "<article class=\"ds-card\"><div class=\"ds-card-photo\"></div><h3 class=\"ds-card-title\">Momo (8)</h3><p class=\"ds-card-price\">￥980 <small>tax incl.</small></p></article>",
+      "css": ".ds-card { background: #FFFBF5; border: 1px solid #E7D5CC; border-radius: 16px; box-shadow: 0 1px 2px rgb(42 26 30 / 0.05), 0 10px 30px -14px rgb(42 26 30 / 0.22); padding: 12px; width: 220px; color: #2A1A1E; font: 400 15px/1.6 Inter, 'Noto Sans JP', sans-serif; } .ds-card-photo { height: 120px; border-radius: 12px; background: #F1E0D2; } .ds-card-title { font: 600 18px/1.3 Inter, 'Noto Sans JP', sans-serif; letter-spacing: -0.01em; margin: 10px 0 4px; } .ds-card-price { margin: 0; font-weight: 700; white-space: nowrap; } .ds-card-price small { color: #7A5F66; font-weight: 400; }"
+    },
+    {
+      "name": "Kitchen Ticket (dark)",
+      "kind": "custom",
+      "description": "Signature: a kitchen display ticket on the dark device theme.",
+      "html": "<div class=\"ds-kds\"><div class=\"ds-kds-card\"><div class=\"ds-kds-head\">T7 · 12:05 <span class=\"ds-kds-late\">11 min</span></div><div class=\"ds-kds-line\">2 × Momo</div><div class=\"ds-kds-note\">No coriander</div></div></div>",
+      "css": ".ds-kds { background: #1C1215; padding: 16px; } .ds-kds-card { background: #2A1A1E; color: #FFF7E8; border: 1px solid #4A3439; border-radius: 12px; padding: 12px 14px; width: 240px; font: 600 16px/1.4 Inter, 'Noto Sans JP', sans-serif; } .ds-kds-head { color: #D9C6BC; font-weight: 500; display: flex; justify-content: space-between; } .ds-kds-late { color: #FF7A66; font-weight: 700; } .ds-kds-line { font-size: 20px; margin-top: 6px; } .ds-kds-note { margin-top: 8px; padding-left: 8px; border-left: 3px solid #E8A317; color: #D9C6BC; font-weight: 500; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Festival Table",
+    "overview": "TIMuRu is set like a table laid for a festival. The ground is deep maroon on warm\ncream paper. Marigold appears the way a garland does: a single bright thread that\nmarks what is happening right now. The mood takes its character from Nepali festival\ncolour, from the depth of the rhododendron to the garlands of Dashain and Tihar. It\nshows up as colour and warmth, never as ornament stamped onto the interface.\n\nThe table changes with who sits at it. Guests on their phones get generosity: soft\nlifted cards, pill buttons, photo-forward menus and a serif voice for English\nheadings. Staff get the same palette held tight: smaller radii, faint shadows, dense\nrows and short labels, because the kitchen, the floor and the register work under\ntime pressure. The kitchen display can switch to a dark maroon-black ground for the\npass.",
+    "keyCharacteristics": [
+      "Deep maroon primary on warm cream paper, with marigold as the one bright accent.",
+      "Two densities from one palette: generous for guests, compact for staff.",
+      "Japanese and English are equal: Japanese headings stay in the sans, because the\n  serif has no kana.",
+      "Order status is a fixed chip vocabulary that every staff screen shares.",
+      "Money figures never wrap."
+    ],
+    "rules": [
+      {
+        "name": "The One Garland Rule",
+        "body": "Marigold marks state or attention, once per region. It is\nnever a decorative fill, a second brand colour or text on cream.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink-on-Tint Rule",
+        "body": "Text on any tint uses that tint's ink token (Danger Ink,\nSuccess Ink, Maroon Tint Ink), never the saturated base colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Kana Rule",
+        "body": "When `lang=\"ja\"`, headings use the sans family. The serif is only\nfor English.",
+        "section": "typography"
+      },
+      {
+        "name": "The Warm Shadow Rule",
+        "body": "Every shadow is tinted with the ink colour (42 26 30).\nThere are no grey or chromatic halos.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** take every colour from the Marigold & Maroon tokens. Change\n  `docs/themes/theme-marigold.css` first, then the guest and staff stylesheets.",
+      "**Do** keep guest screens generous (16px cards, pill buttons) and staff screens\n  compact (8px).",
+      "**Do** show money in full-width yen with separators (￥2,754), and never let a figure\n  wrap.",
+      "**Do** put text on a tint in that tint's ink token.",
+      "**Do** meet WCAG 2.2 AA: 4.5:1 for text, 3:1 for field edges and focus rings."
+    ],
+    "donts": [
+      "**Don't** replace Marigold & Maroon with a new look unless the owner asks for it.",
+      "**Don't** use marigold as a fill, a gradient or text on cream.",
+      "**Don't** set Japanese headings in Fraunces.",
+      "**Don't** add coloured glows. Shadows are warm ink only.",
+      "**Don't** add a sidebar to the admin at 1180px or narrower."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "a1cd6c35cd79113a8a274a5888d22e6c03a08b7cb4ce675a93766e2f3772d9ae"
+  }
+}

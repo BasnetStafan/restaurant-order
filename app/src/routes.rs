@@ -401,6 +401,7 @@ pub fn create_router(
             get(staff::tables::list).post(staff::tables::create),
         )
         .route("/admin/tables/qr", get(staff::tables::qr_sheet))
+        .route("/admin/tables/print-qr", post(staff::tables::print_qr))
         .route(
             "/admin/tables/regenerate-all",
             post(staff::tables::regenerate_all),
@@ -515,7 +516,27 @@ pub fn create_router(
         .route("/admin/billing/{id}/receipt", get(staff::billing::receipt))
         .route("/admin/billing/{id}/start", post(staff::billing::start))
         .route("/admin/billing/{id}/pay", post(staff::billing::pay))
+        .route(
+            "/admin/billing/{id}/square",
+            post(staff::billing::square_start),
+        )
+        .route(
+            "/admin/billing/{id}/square/status",
+            get(staff::billing::square_status),
+        )
+        .route(
+            "/admin/billing/{id}/square/{payment_id}/cancel",
+            post(staff::billing::square_cancel),
+        )
         .route("/admin/billing/{id}/unlock", post(staff::billing::unlock))
+        .route(
+            "/admin/billing/{id}/bill-slip",
+            post(staff::billing::print_bill_slip),
+        )
+        .route(
+            "/admin/billing/{id}/formal-receipt",
+            post(staff::billing::issue_formal_receipt),
+        )
         .route(
             "/admin/billing/{id}/reprint-receipt",
             post(staff::billing::reprint_receipt),
@@ -671,12 +692,29 @@ pub fn create_router(
             logging::request_log,
         ));
 
+    // Payment surface: Square webhooks. No session, no
+    // CSRF — the handler verifies Square's HMAC signature;
+    // request logging under the Printer surface (the other
+    // no-session machine surface).
+    let square: Router = Router::new()
+        .route(
+            "/square/webhook",
+            post(crate::controllers::square_webhook::webhook)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .with_state(pool.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            Surface::Printer,
+            logging::request_log,
+        ));
+
     Router::new()
         .merge(health)
         .merge(assets)
         .merge(customer)
         .merge(staff_router)
         .merge(cloudprnt)
+        .merge(square)
         .fallback(top_not_found)
 }
 

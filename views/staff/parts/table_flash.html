@@ -2,5 +2,8 @@
   <p><strong>{{ text.fill1(text.ui_ordering_url_for_shown_once, flash.label) }}</strong></p>
   <p><code class="table-url">{{ flash.url }}</code></p>
   <p class="qr-inline">{{ flash.qr_svg|safe }}</p>
+  {% let qr_ticket = flash.print_ticket.clone() %}
+  {% let qr_button = text.ui_qr_print_on_printer %}
+  {% include "staff/parts/table_qr_print_form.html" %}
   <p><a href="/admin/tables/qr">{{ text.ui_open_the_printable_qr_sheet }}</a> {{ text.ui_opening_it_ends_this_one }}</p>
 </div>

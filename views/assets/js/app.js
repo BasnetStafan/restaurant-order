@@ -791,3 +791,26 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 })();
+
+/* Homepage reveal-on-scroll: .rv elements start hidden only
+   when this block runs (it adds .motion-ok to the body), so
+   no-JS and reduced-motion visitors always see everything. */
+(() => {
+    const items = document.querySelectorAll(".rv");
+    if (!items.length || !("IntersectionObserver" in window)) {
+        return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        return;
+    }
+    document.body.classList.add("motion-ok");
+    const io = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+                entry.target.classList.add("in");
+                io.unobserve(entry.target);
+            }
+        });
+    }, { threshold: 0.12 });
+    items.forEach((el) => io.observe(el));
+})();

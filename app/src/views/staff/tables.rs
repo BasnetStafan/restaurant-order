@@ -50,6 +50,9 @@ pub struct TableFlashView {
     pub label: String,
     /// The QR code for the URL, as an SVG document.
     pub qr_svg: String,
+    /// The QR print ticket (a key into the in-memory link
+    /// hold, never a link); "" hides the print form.
+    pub print_ticket: String,
 }
 
 /// The printable QR sheet for one table's ordering URL
@@ -95,6 +98,9 @@ pub struct TableQrTemplate {
     pub scan_ja: &'static str,
     /// The guest scan line in English (PD-23).
     pub scan_en: &'static str,
+    /// The QR print ticket (a key into the in-memory link
+    /// hold, never a link); "" hides the print form.
+    pub print_ticket: String,
 }
 
 /// The dining-table page: create form, the one-time token URL
@@ -295,4 +301,7 @@ pub struct TableQrAllTemplate {
     pub scan_ja: &'static str,
     /// The guest scan line in English (PD-23).
     pub scan_en: &'static str,
+    /// The QR print ticket (a key into the in-memory link
+    /// hold, never a link); "" hides the print form.
+    pub print_ticket: String,
 }

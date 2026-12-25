@@ -25,6 +25,7 @@ pub mod guest_lang;
 pub mod hmac_util;
 pub mod image_paths;
 pub mod logging;
+pub mod logo_raster;
 pub mod messages;
 pub mod models;
 pub mod pagination;

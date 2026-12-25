@@ -77,9 +77,48 @@ fn qr_svg(url: &str) -> String {
     }
 }
 
+/// The one-time link as an absolute URL on the address
+/// this request was browsed on (DV-21), so the QR shown,
+/// sheeted and printed from it opens on a phone.
+fn browsed_link(headers: &axum::http::HeaderMap, path: &str) -> String {
+    crate::services::table_qr_print::absolute_url(
+        &crate::services::table_qr_print::request_base_url(headers),
+        path,
+    )
+}
+
 /// Builds the table page from explicit pieces: the list
 /// itself plus whichever notices the caller carries.
 /// The fragment answers reuse the same build.
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::result_large_err)]
+/// The session key of the latest QR print ticket: the key
+/// into the in-memory link hold (services::table_qr_print),
+/// never a link itself.
+const QR_PRINT_TICKET: &str = "table_qr_print_ticket";
+
+/// Holds freshly shown links for printing and remembers the
+/// ticket in the session; returns the ticket.
+async fn remember_print_ticket(
+    session: &Session,
+    branch_id: i64,
+    links: Vec<(String, String)>,
+) -> String {
+    let ticket = crate::services::table_qr_print::hold_links(branch_id, links);
+    let _ = session.insert(QR_PRINT_TICKET, ticket.clone()).await;
+    ticket
+}
+
+/// The session's latest QR print ticket ("" when none).
+async fn print_ticket(session: &Session) -> String {
+    session
+        .get::<String>(QR_PRINT_TICKET)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::result_large_err)]
 async fn build_list_template(
@@ -375,12 +414,14 @@ pub async fn list(
     // on this page until the printable QR sheet is opened
     // (which consumes the flash) or another table's URL
     // replaces it.
+    let ticket = print_ticket(&session).await;
     let flash = super::peek_flash_table_url(&session)
         .await
         .map(|flash| TableFlashView {
             qr_svg: qr_svg(&flash.url),
             url: flash.url,
             label: flash.label,
+            print_ticket: ticket,
         });
     render_list(
         &pool,
@@ -421,15 +462,22 @@ pub async fn create(
             )
             .await;
             let flash = super::TableUrlFlash {
-                url: created.order_url,
+                url: browsed_link(&headers, &created.order_url),
                 label: form.label.trim().to_string(),
             };
             super::set_flash_table_url(&session, flash.clone()).await;
+            let ticket = remember_print_ticket(
+                &session,
+                branch_id,
+                vec![(flash.label.clone(), flash.url.clone())],
+            )
+            .await;
             if hx {
                 let flash_view = TableFlashView {
                     qr_svg: qr_svg(&flash.url),
                     url: flash.url,
                     label: flash.label,
+                    print_ticket: ticket,
                 };
                 return body_answer(
                     &pool,
@@ -651,15 +699,22 @@ pub async fn regenerate(
                 _ => String::new(),
             };
             let flash = super::TableUrlFlash {
-                url: order_url,
+                url: browsed_link(&headers, &order_url),
                 label,
             };
             super::set_flash_table_url(&session, flash.clone()).await;
+            let ticket = remember_print_ticket(
+                &session,
+                branch_id,
+                vec![(flash.label.clone(), flash.url.clone())],
+            )
+            .await;
             if hx {
                 let flash_view = TableFlashView {
                     qr_svg: qr_svg(&flash.url),
                     url: flash.url,
                     label: flash.label,
+                    print_ticket: ticket,
                 };
                 return row_answer(
                     &pool,
@@ -759,6 +814,7 @@ pub async fn regenerate_all(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
+    headers: axum::http::HeaderMap,
     Form(form): Form<RegenAllForm>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
@@ -829,7 +885,10 @@ pub async fn regenerate_all(
         .await;
     }
     let urls = match tables_admin::regenerate_all(&pool, branch_id, staff.id).await {
-        Ok(urls) => urls,
+        Ok(urls) => urls
+            .into_iter()
+            .map(|(label, url)| (label, browsed_link(&headers, &url)))
+            .collect::<Vec<_>>(),
         Err(e) => return super::server_error("regenerate all failed", &e),
     };
     // A2: the audit row carries the count only, never a link.
@@ -842,6 +901,7 @@ pub async fn regenerate_all(
         Some(&urls.len().to_string()),
     )
     .await;
+    remember_print_ticket(&session, branch_id, urls.clone()).await;
     super::set_flash_table_urls(
         &session,
         urls.into_iter()
@@ -903,6 +963,7 @@ pub async fn qr_sheet(
                 .collect(),
             scan_ja: crate::staff_text::QR_SCAN_LINE_JA,
             scan_en: crate::staff_text::QR_SCAN_LINE_EN,
+            print_ticket: print_ticket(&session).await,
         });
     }
     let Some(flash) = super::take_flash_table_url(&session).await else {
@@ -938,5 +999,96 @@ pub async fn qr_sheet(
         scan_en: crate::staff_text::QR_SCAN_LINE_EN,
         label: flash.label,
         url: flash.url,
+        print_ticket: print_ticket(&session).await,
     })
+}
+
+/// The print-on-printer form of the one-time panel and the
+/// QR sheets.
+#[derive(Deserialize)]
+pub struct PrintQrForm {
+    /// The print ticket the page carried.
+    pub ticket: String,
+    /// "counter" (the receipt printer, the default) or
+    /// "kitchen".
+    #[serde(default)]
+    pub station: String,
+    /// One table only: its position on the all-tables sheet
+    /// (absent: every table the ticket holds).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
+    pub only: Option<i64>,
+}
+
+/// POST /admin/tables/print-qr — prints the shown QR(s) on
+/// a shop printer: one `table_qr` slip per held link of the
+/// ticket, at the receipt printer unless the kitchen was
+/// chosen. The links come from the in-memory hold, never
+/// from the form or the database.
+pub async fn print_qr(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    Form(form): Form<PrintQrForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    let text = crate::session::staff_text(&session).await;
+    let station = match form.station.trim() {
+        "" => "counter",
+        other => other,
+    };
+    use crate::services::table_qr_print::{QrPrintRefusal, queue_print};
+    let only = match form.only {
+        Some(index) => match usize::try_from(index) {
+            Ok(index) => Some(index),
+            Err(_) => return super::not_found(),
+        },
+        None => None,
+    };
+    let (message, is_error) =
+        match queue_print(&pool, branch_id, form.ticket.trim(), station, only).await {
+            Ok(Ok(ids)) => {
+                // The audit row carries the count and the
+                // station, never a link (A2).
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "tables.print_qr",
+                    Some("branch"),
+                    Some(branch_id),
+                    Some(&format!("{} to {station}", ids.len())),
+                )
+                .await;
+                (text.fill1(text.msg_qr_print_queued, ids.len()), false)
+            }
+            Ok(Err(QrPrintRefusal::NotHeld)) => (text.msg_qr_link_not_held.to_string(), true),
+            Ok(Err(QrPrintRefusal::NoPrinter | QrPrintRefusal::UnknownStation)) => {
+                (text.msg_station_printer_not_set_up.to_string(), true)
+            }
+            Err(e) => return super::server_error("table QR print failed", &e),
+        };
+    if hx {
+        return super::fragment_response(super::oob_flash(&message, is_error));
+    }
+    // Without htmx: a refusal shows on the list page; a
+    // queued print returns to the list.
+    if is_error {
+        return render_list(
+            &pool,
+            &staff,
+            &session,
+            None,
+            Some(message),
+            String::new(),
+            Vec::new(),
+            None,
+            1,
+        )
+        .await;
+    }
+    Redirect::to("/admin/tables").into_response()
 }

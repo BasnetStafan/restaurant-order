@@ -718,6 +718,14 @@ pub struct StaffText {
     pub pay_method_cash: &'static str,
     /// Counter payment: external card terminal.
     pub pay_method_card: &'static str,
+    pub pay_method_square: &'static str,
+    pub square_send_button: &'static str,
+    pub square_waiting_title: &'static str,
+    pub square_waiting_note: &'static str,
+    pub square_cancel_button: &'static str,
+    pub square_unreachable: &'static str,
+    pub msg_square_refund_unconfirmed: &'static str,
+    pub msg_square_refund_failed: &'static str,
     /// Counter payment: the cash tendered field.
     pub pay_tendered_label: &'static str,
     /// Counter payment: the submit button.
@@ -1316,6 +1324,10 @@ pub struct StaffText {
     pub print_kind_report: &'static str,
     /// Print job kind: a test print.
     pub print_kind_test: &'static str,
+    /// Print job kind: the pre-payment bill slip.
+    pub print_kind_bill: &'static str,
+    /// Print job kind: a table's QR slip.
+    pub print_kind_table_qr: &'static str,
     /// Permission name: counter order entry.
     pub perm_order_update: &'static str,
     /// Permission name: billing.
@@ -1726,6 +1738,16 @@ pub struct StaffText {
     pub msg_no_receipt_was_printed_for: &'static str,
     /// UX-X1 message: Receipt reprint queued at the counter printer.
     pub msg_receipt_reprint_queued_at_the: &'static str,
+    /// Notice: a bill slip went to the counter printer.
+    pub msg_bill_slip_queued: &'static str,
+    /// Notice: table QR slips went to a printer ({} = count).
+    pub msg_qr_print_queued: &'static str,
+    /// Refusal: the QR print ticket's links are no longer held.
+    pub msg_qr_link_not_held: &'static str,
+    /// Notice: a formal receipt went to the counter printer.
+    pub msg_formal_receipt_queued: &'static str,
+    /// Refusal: a formal receipt needs a settled bill.
+    pub msg_formal_not_settled: &'static str,
     /// UX-X1 message: Cash payment recorded. Change to return: {}
     pub msg_cash_payment_recorded_change_to: &'static str,
     /// UX-X1 message: Payment recorded.
@@ -2434,7 +2456,7 @@ pub struct StaffText {
     pub ui_age: &'static str,
     /// UX-X1: Recall
     pub ui_recall: &'static str,
-    /// UX-X1: {} — TIMuRu Admin
+    /// UX-X1: {} — Timmur Admin
     pub ui_timuru_admin: &'static str,
     /// UX-X1: Back to the admin home
     pub ui_back_to_the_admin_home: &'static str,
@@ -2718,6 +2740,32 @@ pub struct StaffText {
     pub ui_session_closed: &'static str,
     /// UX-X1: Reprint receipt
     pub ui_reprint_receipt: &'static str,
+    /// Button: print the bill slip of a requested bill.
+    pub ui_print_bill_slip: &'static str,
+    /// Button: print the shown table QR(s) on a shop printer.
+    pub ui_qr_print_on_printer: &'static str,
+    /// Button: print one table's QR from the all-tables sheet
+    /// ({} = the table label).
+    pub ui_qr_print_this_table: &'static str,
+    /// Button: print every table's QR from the all-tables sheet.
+    pub ui_qr_print_all_tables: &'static str,
+    /// Label: the printer a table QR prints on.
+    pub ui_qr_print_station: &'static str,
+    /// Option: the receipt (counter) printer — the default.
+    pub ui_qr_station_counter: &'static str,
+    /// Option: the kitchen printer.
+    pub ui_qr_station_kitchen: &'static str,
+    /// Heading: the formal receipt panel.
+    pub ui_formal_receipt: &'static str,
+    /// Label: who a formal receipt is made out to.
+    pub ui_formal_recipient: &'static str,
+    /// Label: a formal receipt's description line.
+    pub ui_formal_description: &'static str,
+    /// Button: issue a formal receipt.
+    pub ui_formal_issue: &'static str,
+    /// Note: a formal receipt was already issued; the
+    /// next prints as a reissue.
+    pub ui_formal_reissue_note: &'static str,
     /// UX-X1: Hide settled sessions
     pub ui_hide_settled_sessions: &'static str,
     /// UX-X1: Show settled (closed today)
@@ -4127,6 +4175,26 @@ pub fn texts(locale: Locale) -> StaffText {
         pay_method_label: p("Method", "支払方法"),
         pay_method_cash: p("Cash", "現金"),
         pay_method_card: p("Card (external terminal)", "カード（外部端末）"),
+        pay_method_square: p("Card (Square)", "カード（Square）"),
+        square_send_button: p("Send to terminal", "端末へ送信"),
+        square_waiting_title: p("Waiting for the terminal", "端末でのお支払い待ち"),
+        square_waiting_note: p(
+            "The amount is showing on the terminal. This page updates on its own when the guest pays.",
+            "金額は端末に表示されています。お客様のお支払いが完了すると、この画面は自動で更新されます。",
+        ),
+        square_cancel_button: p("Cancel the terminal payment", "端末の支払いを取り消す"),
+        square_unreachable: p(
+            "The terminal could not be reached. Check it is on and online, then try again.",
+            "端末に接続できませんでした。端末の電源と通信状態を確認して、もう一度お試しください。",
+        ),
+        msg_square_refund_unconfirmed: p(
+            "This Square payment has no confirmed payment ID at Square yet, so it cannot be refunded.",
+            "このSquare支払いは、Square側の決済IDがまだ確認できていないため返金できません。",
+        ),
+        msg_square_refund_failed: p(
+            "Square did not accept the refund, so nothing was recorded. Please try again or check the Square dashboard.",
+            "Squareが返金を受け付けなかったため、返金は記録されていません。もう一度お試しいただくか、Squareの管理画面でご確認ください。",
+        ),
         pay_tendered_label: p("Tendered (cash only, yen)", "お預かり（現金のみ・円）"),
         pay_record_button: p("Record payment", "支払いを記録"),
         pay_amount_invalid: p(
@@ -4636,6 +4704,8 @@ pub fn texts(locale: Locale) -> StaffText {
         print_kind_drawer: p("Drawer open", "ドロワー開放"),
         print_kind_report: p("Report", "レポート"),
         print_kind_test: p("Test print", "テスト印刷"),
+        print_kind_bill: p("Bill slip", "お会計票"),
+        print_kind_table_qr: p("Table QR", "テーブルQR"),
         perm_order_update: p("Counter order entry", "注文入力"),
         perm_billing: p("Billing", "会計"),
         perm_orders: p("Orders board", "注文ボード"),
@@ -5071,6 +5141,26 @@ pub fn texts(locale: Locale) -> StaffText {
         msg_receipt_reprint_queued_at_the: p(
             "Receipt reprint queued at the counter printer.",
             "カウンタープリンターにレシートの再印刷を送りました。",
+        ),
+        msg_bill_slip_queued: p(
+            "Bill slip queued at the counter printer.",
+            "カウンタープリンターにお会計票を送りました。",
+        ),
+        msg_qr_print_queued: p(
+            "QR slips sent to the printer: {}.",
+            "QR票をプリンターに送りました（{}枚）。",
+        ),
+        msg_qr_link_not_held: p(
+            "This QR link is no longer held for printing. Regenerate the QR to print it.",
+            "このQRのリンクは印刷用に保持されていません。印刷するにはQRを再発行してください。",
+        ),
+        msg_formal_receipt_queued: p(
+            "Formal receipt queued at the counter printer.",
+            "カウンタープリンターに正式な領収書を送りました。",
+        ),
+        msg_formal_not_settled: p(
+            "A formal receipt can be issued once the bill is settled.",
+            "正式な領収書は、お会計が完了した伝票にのみ発行できます。",
         ),
         msg_cash_payment_recorded_change_to: p(
             "Cash payment recorded. Change to return: {}",
@@ -5939,7 +6029,7 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_total: p("Total", "合計"),
         ui_age: p("Age", "経過時間"),
         ui_recall: p("Recall", "呼び出す"),
-        ui_timuru_admin: p("{} — TIMuRu Admin", "{} — TIMuRu 管理画面"),
+        ui_timuru_admin: p("{} — Timmur Admin", "{} — Timmur 管理画面"),
         ui_back_to_the_admin_home: p("Back to the admin home", "管理ホームに戻る"),
         ui_who_can_do_this: p("Who can do this", "この操作ができるアカウント"),
         ui_this_screen_needs_the: p("This screen needs the", "この画面には"),
@@ -6177,6 +6267,24 @@ pub fn texts(locale: Locale) -> StaffText {
         ),
         ui_session_closed: p("Session closed.", "セッションを終了しました。"),
         ui_reprint_receipt: p("Reprint receipt", "レシートを再印刷"),
+        ui_print_bill_slip: p("Print bill slip", "伝票印刷"),
+        ui_qr_print_on_printer: p("Print on printer", "プリンターで印刷"),
+        ui_qr_print_this_table: p("Print {} only", "{}だけ印刷"),
+        ui_qr_print_all_tables: p(
+            "Print all tables on printer",
+            "全テーブルをプリンターで印刷",
+        ),
+        ui_qr_print_station: p("Printer", "プリンター"),
+        ui_qr_station_counter: p("Receipt printer", "レシートプリンター"),
+        ui_qr_station_kitchen: p("Kitchen printer", "キッチンプリンター"),
+        ui_formal_receipt: p("Formal receipt", "正式な領収書"),
+        ui_formal_recipient: p("Made out to", "宛名"),
+        ui_formal_description: p("Description", "但し書き"),
+        ui_formal_issue: p("Issue formal receipt", "領収書を発行する"),
+        ui_formal_reissue_note: p(
+            "Already issued — the next copy prints marked as a reissue.",
+            "発行済みです。次の発行分には「再発行」と印刷されます。",
+        ),
         ui_hide_settled_sessions: p("Hide settled sessions", "精算済みのセッションを隠す"),
         ui_show_settled_closed_today: p(
             "Show settled (closed today)",
@@ -7063,6 +7171,8 @@ impl StaffText {
             "drawer" => self.print_kind_drawer,
             "report" => self.print_kind_report,
             "test" => self.print_kind_test,
+            "bill" => self.print_kind_bill,
+            "table_qr" => self.print_kind_table_qr,
             other => other,
         }
     }
@@ -7143,6 +7253,7 @@ impl StaffText {
         match method {
             "cash" => self.pay_method_cash,
             "card_external" => self.pay_method_card,
+            "square" => self.pay_method_square,
             "komoju" => self.dash_method_komoju,
             _ => "-",
         }
@@ -7686,6 +7797,8 @@ mod tests {
             ja.print_kind_drawer,
             ja.print_kind_report,
             ja.print_kind_test,
+            ja.print_kind_bill,
+            ja.print_kind_table_qr,
             ja.perm_order_update,
             ja.perm_billing,
             ja.perm_orders,
@@ -7891,6 +8004,11 @@ mod tests {
             ja.msg_the_receipt_can_be_reprinted,
             ja.msg_no_receipt_was_printed_for,
             ja.msg_receipt_reprint_queued_at_the,
+            ja.msg_bill_slip_queued,
+            ja.msg_qr_print_queued,
+            ja.msg_qr_link_not_held,
+            ja.msg_formal_receipt_queued,
+            ja.msg_formal_not_settled,
             ja.msg_cash_payment_recorded_change_to,
             ja.msg_payment_recorded,
             ja.msg_refunds_need_the_register_admin,
@@ -8387,6 +8505,18 @@ mod tests {
             ja.ui_start_billing_freeze_ordering,
             ja.ui_session_closed,
             ja.ui_reprint_receipt,
+            ja.ui_print_bill_slip,
+            ja.ui_qr_print_on_printer,
+            ja.ui_qr_print_this_table,
+            ja.ui_qr_print_all_tables,
+            ja.ui_qr_print_station,
+            ja.ui_qr_station_counter,
+            ja.ui_qr_station_kitchen,
+            ja.ui_formal_receipt,
+            ja.ui_formal_recipient,
+            ja.ui_formal_description,
+            ja.ui_formal_issue,
+            ja.ui_formal_reissue_note,
             ja.ui_hide_settled_sessions,
             ja.ui_show_settled_closed_today,
             ja.ui_session_2,

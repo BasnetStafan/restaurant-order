@@ -1,12 +1,16 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ text.qr_title }}{% endblock %}
 {% block content %}
+<div id="hx-flash" class="no-print" aria-live="polite"></div>
 <div class="no-print qr-all-head">
   <p class="admin-note"><strong>{{ head_text }}</strong></p>
   <p>
     <button type="button" class="primary-button" data-print-page>{{ text.qr_print }}</button>
     <a href="/admin/tables">{{ text.qr_back }}</a>
   </p>
+  {% let qr_ticket = print_ticket.clone() %}
+  {% let qr_button = text.ui_qr_print_all_tables %}
+  {% include "staff/parts/table_qr_print_form.html" %}
 </div>
 {% for page in pages %}
 <section class="qr-sheet qr-page">
@@ -16,6 +20,19 @@
   <p class="qr-scan" lang="ja">{{ scan_ja }}</p>
   <p class="qr-scan" lang="en">{{ scan_en }}</p>
   <p><code class="table-url">{{ page.url }}</code></p>
+  {% if !print_ticket.is_empty() %}
+  <form method="post" action="/admin/tables/print-qr" class="qr-print-form qr-print-one no-print" hx-post="/admin/tables/print-qr" hx-swap="none" hx-disabled-elt="button[type=submit]">
+    <input type="hidden" name="ticket" value="{{ print_ticket }}">
+    <input type="hidden" name="only" value="{{ loop.index0 }}">
+    <label>{{ text.ui_qr_print_station }}
+      <select name="station" data-styled-select>
+        <option value="counter" selected>{{ text.ui_qr_station_counter }}</option>
+        <option value="kitchen">{{ text.ui_qr_station_kitchen }}</option>
+      </select>
+    </label>
+    <button type="submit" class="secondary-button">{{ text.fill1(text.ui_qr_print_this_table, page.label) }}</button>
+  </form>
+  {% endif %}
 </section>
 {% endfor %}
 {% endblock %}

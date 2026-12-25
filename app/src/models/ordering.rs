@@ -385,6 +385,10 @@ pub struct Payment {
     pub komoju_session_id: Option<String>,
     /// The provider payment ID, once sighted.
     pub komoju_payment_id: Option<String>,
+    /// Square's checkout ID (Square payments).
+    pub square_checkout_id: Option<String>,
+    /// Square's payment ID, once sighted.
+    pub square_payment_id: Option<String>,
     /// pending / captured / failed / cancelled.
     pub status: PaymentStatus,
     /// When the payment row was created.
@@ -468,6 +472,8 @@ text_enum! {
         Cash => "cash",
         /// A card on the shop's own terminal.
         CardExternal => "card_external",
+        /// A card via the Square Terminal integration.
+        Square => "square",
     }
 }
 

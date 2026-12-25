@@ -19,7 +19,22 @@ start_printer() {
   sleep 1
 }
 stop_printer() { [ -n "$FP_PID" ] && kill $FP_PID 2>/dev/null; FP_PID=""; sleep 1; }
-trap stop_printer EXIT
+# Branch 1's printer settings row can point a station at the
+# shop's live printer (a CloudPRNT MAC, a StarPRNT format): the
+# suite's tickets would then print on real paper and miss the
+# fake printer. The row is snapshotted, both stations are pinned
+# to the fake ESC/POS printer for the run, and exit restores
+# exactly what entry found (the test_printer_settings pattern).
+SETTINGS_SAVED=''
+SETTINGS_COLS=$(db1 "SELECT string_agg(column_name, ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'printer_settings' AND column_name <> 'id'")
+restore_settings_row() {
+  [ -n "$SETTINGS_SAVED" ] || return 0
+  db "UPDATE printer_settings SET ($SETTINGS_COLS) = (SELECT $SETTINGS_COLS FROM json_populate_record(NULL::printer_settings, \$ps\$${SETTINGS_SAVED}\$ps\$::json)) WHERE id = 1" >/dev/null 2>&1
+}
+pin_fake_printer() {
+  db "UPDATE printer_settings SET kitchen_channel = 'tcp', kitchen_host = '127.0.0.1', kitchen_port = 9100, kitchen_format = 'escpos', counter_channel = 'tcp', counter_host = '127.0.0.1', counter_port = 9100, counter_format = 'escpos' WHERE id = 1" >/dev/null
+}
+trap 'stop_printer; restore_settings_row' EXIT
 
 spost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
@@ -50,6 +65,15 @@ wait_new_cap() { # previous_count timeout -> newest capture basename once count 
   done
   return 1
 }
+wait_new_with() { # marker-file text timeout -> newest capture (.bin) written after the marker that contains text
+  local mark=$1 want=$2 t=${3:-25} i=0 f
+  while [ $i -lt $t ]; do
+    f=$(find "$CAP" -name 'conn_*.txt' -newer "$mark" -exec grep -l "$want" {} + 2>/dev/null | xargs -r ls -t | head -1)
+    if [ -n "$f" ]; then sleep 0.3; echo "${f%.txt}.bin"; return 0; fi
+    sleep 1; i=$((i+1))
+  done
+  return 1
+}
 has_kick() { python3 -c "import sys; sys.exit(0 if b'\x1b\x70\x00\x3c\x78' in open(sys.argv[1],'rb').read() else 1)" "$1"; }
 new_session_order() { # label jar item qty -> sets OID SID
   local TOKEN_X=$(create_table $JA "$1")
@@ -63,6 +87,8 @@ new_session_order() { # label jar item qty -> sets OID SID
 
 echo "== setup"
 admin_login $JA
+SETTINGS_SAVED=$(db1 "SELECT row_to_json(p)::text FROM printer_settings p WHERE id = 1")
+pin_fake_printer
 ORDMARK=$(db1 "SELECT coalesce(max(id),0) FROM orders")
 CAT=$(create_category $JA "T1 Printing $RUN" "T1 Printing $RUN")
 KP=$(create_item $JA "$CAT" "T1 PrintKitchen $RUN" "T1 PrintKitchen EN $RUN" 600 10 kitchen)
@@ -113,11 +139,13 @@ if [ -n "$PN" ] && wait_cap "TAKEOUT  Pickup $PN" 25; then
 else ng "P-03 takeout ticket with pickup number (got $PN)"; fi
 
 echo "== P-06/P-07: drawer kick only for cash"
-PREV=$(cap_count)
+# Starting the bill now prints the bill slip as well, so the
+# receipt is found by its heading, not as the newest capture.
+MARK=$CAP/mark_p06; touch $MARK
 spost $JA "/admin/billing/$SID/start" "/admin/billing/$SID" >/dev/null
 spost $JA "/admin/billing/$SID/pay" "/admin/billing/$SID" \
   --data-urlencode "method=cash" --data-urlencode "tendered_yen=850" >/dev/null
-NEWBIN=$(wait_new_cap $PREV 25)
+NEWBIN=$(wait_new_with $MARK '領収書' 25)
 if [ -n "$NEWBIN" ] && has_kick "$NEWBIN"; then
   ok "P-06 cash receipt carries the drawer kick"
 else ng "P-06 cash receipt carries the drawer kick"; fi
@@ -132,10 +160,10 @@ if [ -n "$NEWBIN" ] && grep -q "$SHOPNOW" "$NEWTXT"; then
   ok "P-06 receipt shows the shop profile's name"
 else ng "P-06 receipt shows the shop profile's name (profile: $SHOPNOW)"; fi
 J=/tmp/t1_pr_c2.txt; new_session_order "T1PR2-$RUN" $J $KC 1
-PREV=$(cap_count)
+MARK=$CAP/mark_p07; touch $MARK
 spost $JA "/admin/billing/$SID/start" "/admin/billing/$SID" >/dev/null
 spost $JA "/admin/billing/$SID/pay" "/admin/billing/$SID" --data-urlencode "method=card_external" >/dev/null
-NEWBIN=$(wait_new_cap $PREV 25)
+NEWBIN=$(wait_new_with $MARK '領収書' 25)
 if [ -n "$NEWBIN" ] && ! has_kick "$NEWBIN"; then
   ok "P-07 card receipt has no drawer kick"
 else ng "P-07 card receipt has no drawer kick"; fi
@@ -168,12 +196,12 @@ spost $JA "/admin/print-jobs/999999999/reprint" "/admin/orders" >/dev/null
 
 echo "== P-28: a receipt reprint keeps the receipt kind"
 RJ0=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'receipt' ORDER BY id DESC LIMIT 1")
-PREV=$(cap_count)
+MARK=$CAP/mark_p28; touch $MARK
 spost $JA "/admin/print-jobs/$RJ0/reprint" "/admin/orders" >/dev/null
 RJ1=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'receipt' AND id > $RJ0 ORDER BY id DESC LIMIT 1")
 NREP=$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $SID AND kind = 'reprint'")
 if [ -n "$RJ1" ] && [ "$NREP" = "0" ]; then
-  NEWBIN=$(wait_new_cap $PREV 25)
+  NEWBIN=$(wait_new_with $MARK '領収書' 25)
   NEWTXT="${NEWBIN%.bin}.txt"
   if [ -n "$NEWBIN" ] && grep -q '合計' "$NEWTXT" && ! grep -q '再印刷' "$NEWTXT"; then
     ok "P-28 receipt reprint is a new receipt-kind job and prints the receipt again"
@@ -262,11 +290,17 @@ spost $JA "/admin/billing/$SID/pay" "/admin/billing/$SID" \
 # fake printer restarts its connection numbering when
 # P-12 restarts it, so the file count does not grow
 # (run evidence: the receipt overwrote conn_0005).
-# The registration line exists on no other receipt.
+# The registration line exists on no other receipt. The bill
+# slip (お会計票) printed at Start billing carries the same
+# shop header, so the receipt is the capture with both the
+# registration line and 領収書.
 NEWBIN=""
-if wait_cap '登録番号 T1234567890123' 30; then
-  NEWBIN=$(grep -l '登録番号 T1234567890123' "$CAP"/conn_*.txt | head -1)
-fi
+i=0
+while [ $i -lt 30 ]; do
+  NEWBIN=$(grep -l '登録番号 T1234567890123' "$CAP"/conn_*.txt 2>/dev/null | xargs -r grep -l '領収書' | head -1)
+  [ -n "$NEWBIN" ] && break
+  sleep 1; i=$((i+1))
+done
 NEWTXT="$NEWBIN"
 db "UPDATE shop_profile SET address = '$P_ADDR', phone = '$P_PHONE', invoice_registration_number = '$P_INV' WHERE id = 1" >/dev/null
 if [ -n "$NEWBIN" ] && grep -q "T1住所 $RUN" "$NEWTXT" && grep -q '03-0000-0000' "$NEWTXT" && grep -q '登録番号 T1234567890123' "$NEWTXT"; then
@@ -283,6 +317,219 @@ if [ -n "$NEWBIN" ] && grep -q 'お預かり' "$NEWTXT" && grep -q '￥1,000' "$
   ok "P-30 tendered and change both print (1000 tendered, 292 change on a 708 bill)"
 else ng "P-30 tendered/change lines"; fi
 
+echo "== BS-01..BS-06: the bill slip (お会計票) on bill request"
+yen() { python3 -c "import sys; print('￥{:,}'.format(int(sys.argv[1])))" "$1"; }
+bill_jobs() { db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $SID AND kind = 'bill'"; }
+has_star_kick() { python3 -c "import sys; sys.exit(0 if b'\x1b\x07\x0c\x18\x07' in open(sys.argv[1],'rb').read() else 1)" "$1"; }
+J=/tmp/t1_pr_bs1.txt; new_session_order "T1PRBS1-$RUN" $J $KP 2
+MARK=$CAP/mark_bs01; touch $MARK
+cpost $J /bill/request /bill >/dev/null
+BJ1=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'bill' ORDER BY id LIMIT 1")
+TGT=$(db1 "SELECT target FROM print_jobs WHERE id = ${BJ1:-0}")
+if [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SID")" = "bill_requested" ] && [ "$(bill_jobs)" = "1" ] && [ "$TGT" = "counter" ] \
+   && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $SID")" = "1" ]; then
+  ok "BS-01 a guest bill request queues exactly one bill job, for the counter station"
+else ng "BS-01 bill job on guest request (bill jobs $(bill_jobs), target $TGT)"; fi
+FROZEN=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID")
+FT=$(yen "$FROZEN")
+SLIP=$(wait_new_with $MARK 'お会計票' 25)
+STXT="${SLIP%.bin}.txt"
+if [ -n "$SLIP" ] && grep -q "合計.*$FT" "$STXT" && grep -q "T1 PrintKitchen $RUN ×2" "$STXT" && grep -q "テーブル T1PRBS1-$RUN" "$STXT" \
+   && grep -q '内消費税' "$STXT" && ! grep -q '領収書' "$STXT" && ! grep -q 'お預かり' "$STXT" && ! grep -q 'お釣り' "$STXT"; then
+  ok "BS-02 the served slip reads お会計票 with the frozen total $FT, items and tax, and no 領収書 or payment lines"
+else ng "BS-02 bill slip content (file: $SLIP, frozen $FT)"; fi
+if [ -n "$SLIP" ] && ! has_kick "$SLIP" && ! has_star_kick "$SLIP"; then
+  ok "BS-02 the bill slip carries no drawer-kick sequence"
+else ng "BS-02 bill slip has no drawer kick (file: $SLIP)"; fi
+wait_db "SELECT status FROM print_jobs WHERE id = ${BJ1:-0}" printed 25 >/dev/null \
+  && ok "BS-02 the bill job is recorded printed" || ng "BS-02 bill job recorded printed"
+
+echo "== BS-03: a refreeze after an unlock queues a fresh slip with the new total"
+spost $JA "/admin/billing/$SID/unlock" "/admin/billing/$SID" >/dev/null
+cpost $J "/item/$KC/add" "/item/$KC" --data-urlencode "quantity=1" >/dev/null
+cpost $J /order /cart >/dev/null
+MARK=$CAP/mark_bs03; touch $MARK
+cpost $J /bill/request /bill >/dev/null
+FROZEN2=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID")
+FT2=$(yen "$FROZEN2")
+SLIP2=$(wait_new_with $MARK "合計.*$FT2" 25)
+if [ "$(bill_jobs)" = "2" ] && [ "$FROZEN2" -gt "$FROZEN" ] && [ -n "$SLIP2" ] && grep -q 'お会計票' "${SLIP2%.bin}.txt" \
+   && grep -q "T1 PrintCounter $RUN ×1" "${SLIP2%.bin}.txt"; then
+  ok "BS-03 the refreeze queued a second slip showing the new frozen total $FT2 (was $FT)"
+else ng "BS-03 refreeze slip (bill jobs $(bill_jobs), totals $FROZEN -> $FROZEN2, file $SLIP2)"; fi
+
+echo "== BS-04: the staff 伝票印刷 button queues one more slip"
+curl -s -b $JA "$BASE/admin/billing/$SID" -o /tmp/t1_pr_bs4.html
+if grep -q "action=\"/admin/billing/$SID/bill-slip\"" /tmp/t1_pr_bs4.html \
+   && grep -A1 "/admin/billing/$SID/bill-slip\" hx-post" /tmp/t1_pr_bs4.html | grep -q 'hx-disabled-elt="button\[type=submit\]"'; then
+  ok "BS-04 the bill_requested billing page offers the bill-slip button (disables in flight)"
+else ng "BS-04 bill-slip button on the billing page"; fi
+MARK=$CAP/mark_bs04; touch $MARK
+CODE=$(spost $JA "/admin/billing/$SID/bill-slip" "/admin/billing/$SID")
+BJ3=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'bill' ORDER BY id DESC LIMIT 1")
+AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'print.bill_slip' AND target_id = ${BJ3:-0}")
+if [ "$(bill_jobs)" = "3" ] && [ "$AUD" = "1" ] && wait_new_with $MARK "合計.*$FT2" 25 >/dev/null; then
+  ok "BS-04 the button queued exactly one more bill job (#$BJ3, audited) and it printed the same frozen total"
+else ng "BS-04 staff bill slip (http $CODE, bill jobs $(bill_jobs), audit $AUD)"; fi
+
+echo "== BS-05: the generic reprint path reprints a bill slip as a bill slip"
+MARK=$CAP/mark_bs05; touch $MARK
+spost $JA "/admin/print-jobs/$BJ3/reprint" "/admin/orders" >/dev/null
+BJ4=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'bill' AND id > ${BJ3:-0} ORDER BY id DESC LIMIT 1")
+NREP=$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $SID AND kind = 'reprint'")
+if [ -n "$BJ4" ] && [ "$NREP" = "0" ] && wait_db "SELECT status FROM print_jobs WHERE id = $BJ4" printed 25 >/dev/null \
+   && wait_new_with $MARK "合計.*$FT2" 25 >/dev/null; then
+  ok "BS-05 /admin/print-jobs/$BJ3/reprint queued bill-kind job #$BJ4, which printed the slip"
+else ng "BS-05 bill slip reprint (new job $BJ4, reprint-kind rows $NREP)"; fi
+
+echo "== BS-06: no counter printer, no bill job"
+db "UPDATE printer_settings SET counter_host = '' WHERE id = 1" >/dev/null
+J=/tmp/t1_pr_bs6.txt; new_session_order "T1PRBS6-$RUN" $J $KP 1
+cpost $J /bill/request /bill >/dev/null
+ST38=$(db1 "SELECT status FROM table_sessions WHERE id = $SID")
+NB38=$(bill_jobs)
+spost $JA "/admin/billing/$SID/bill-slip" "/admin/billing/$SID" >/dev/null
+NB38B=$(bill_jobs)
+pin_fake_printer
+if [ "$ST38" = "bill_requested" ] && [ "$NB38" = "0" ] && [ "$NB38B" = "0" ]; then
+  ok "BS-06 with the counter station unconfigured the bill still freezes, and neither the request nor the button queues a job"
+else ng "BS-06 unconfigured counter (session $ST38, bill jobs $NB38 then $NB38B)"; fi
+
+echo "== FR-01..FR-05: the formal receipt"
+formal_jobs() { db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $SID AND kind = 'formal_receipt'"; }
+formal_rows() { db1 "SELECT count(*) FROM formal_receipts WHERE table_session_id = $SID"; }
+has_logo_raster() { python3 -c "import sys; sys.exit(0 if b'\x1d\x76\x30\x00' in open(sys.argv[1],'rb').read() else 1)" "$1"; }
+J=/tmp/t1_pr_fr1.txt; new_session_order "T1PRFR1-$RUN" $J $KP 2
+spost $JA "/admin/billing/$SID/start" "/admin/billing/$SID" >/dev/null
+spost $JA "/admin/billing/$SID/pay" "/admin/billing/$SID" \
+  --data-urlencode "method=cash" --data-urlencode "tendered_yen=2000" >/dev/null
+FTOT=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID")
+FAMT=$(yen "$FTOT")
+MARK=$CAP/mark_fr01; touch $MARK
+spost $JA "/admin/billing/$SID/formal-receipt" "/admin/billing/$SID" \
+  --data-urlencode "recipient_name=T1法人 $RUN" --data-urlencode "description=お食事代" >/dev/null
+sleep 0.2
+FJ1=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'formal_receipt' ORDER BY id LIMIT 1")
+FR1=$(db1 "SELECT id FROM formal_receipts WHERE table_session_id = $SID ORDER BY id LIMIT 1")
+LINK=$(db1 "SELECT formal_receipt_id FROM print_jobs WHERE id = ${FJ1:-0}")
+AMT=$(db1 "SELECT amount_yen FROM formal_receipts WHERE id = ${FR1:-0}")
+RECIP=$(db1 "SELECT recipient_name FROM formal_receipts WHERE id = ${FR1:-0}")
+AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'print.formal_receipt' AND target_id = ${FJ1:-0}")
+if [ "$(formal_jobs)" = "1" ] && [ "$(formal_rows)" = "1" ] && [ "$LINK" = "$FR1" ] && [ "$AMT" = "$FTOT" ] && [ "$RECIP" = "T1法人 $RUN" ] && [ "$AUD" = "1" ]; then
+  ok "FR-01 issuing queues one formal job linked to a stored record for the settled total $FAMT (audited)"
+else ng "FR-01 formal issue (jobs $(formal_jobs), rows $(formal_rows), link $LINK vs $FR1, amount $AMT vs $FTOT, recipient $RECIP, audit $AUD)"; fi
+FCAP=$(wait_new_with $MARK '上記正に領収いたしました' 25)
+FTXT="${FCAP%.bin}.txt"
+if [ -n "$FCAP" ] && grep -q '領収書' "$FTXT" && grep -q "T1法人 $RUN 様" "$FTXT" && grep -q "金 $FAMT ―" "$FTXT" \
+   && grep -q '但し お食事代 として' "$FTXT" && grep -q '内消費税' "$FTXT" && ! grep -q '（再発行）' "$FTXT"; then
+  ok "FR-02 the formal paper carries recipient, amount $FAMT, description and tax, with no reissue mark"
+else ng "FR-02 formal content (file: $FCAP)"; fi
+if [ -n "$FCAP" ] && has_logo_raster "$FCAP"; then
+  ok "FR-02 the formal paper carries the logo as raster graphics"
+else ng "FR-02 formal logo raster (file: $FCAP)"; fi
+if [ -n "$FCAP" ] && ! has_kick "$FCAP" && ! has_star_kick "$FCAP"; then
+  ok "FR-02 the formal paper carries no drawer kick"
+else ng "FR-02 formal receipt has no drawer kick (file: $FCAP)"; fi
+wait_db "SELECT status FROM print_jobs WHERE id = ${FJ1:-0}" printed 25 >/dev/null \
+  && ok "FR-02 the formal job is recorded printed" || ng "FR-02 formal job recorded printed"
+
+echo "== FR-03: a second issue is a new record, printed as a reissue"
+MARK=$CAP/mark_fr03; touch $MARK
+spost $JA "/admin/billing/$SID/formal-receipt" "/admin/billing/$SID" \
+  --data-urlencode "recipient_name=" --data-urlencode "description=" >/dev/null
+FCAP2=$(wait_new_with $MARK '（再発行）' 25)
+if [ "$(formal_rows)" = "2" ] && [ "$(formal_jobs)" = "2" ] && [ -n "$FCAP2" ] && grep -q '上様' "${FCAP2%.bin}.txt" && grep -q '但し お食事代 として' "${FCAP2%.bin}.txt"; then
+  ok "FR-03 the second issue stored a second record, printed （再発行）, blank recipient as 上様 and the default description"
+else ng "FR-03 reissue (rows $(formal_rows), jobs $(formal_jobs), file $FCAP2)"; fi
+
+echo "== FR-04: an unsettled bill refuses the formal receipt"
+J=/tmp/t1_pr_fr4.txt; new_session_order "T1PRFR4-$RUN" $J $KP 1
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$SID/formal-receipt" "/admin/billing/$SID" \
+  --data-urlencode "recipient_name=T1法人 $RUN" --data-urlencode "description=お食事代" >/dev/null
+if [ "$(formal_rows)" = "0" ] && [ "$(formal_jobs)" = "0" ]; then
+  ok "FR-04 a bill_requested session stores no record and queues no formal job"
+else ng "FR-04 unsettled refusal (rows $(formal_rows), jobs $(formal_jobs))"; fi
+
+echo "== FR-05: the generic reprint path reprints a formal receipt as a formal receipt"
+SIDKEEP=$SID
+J=/tmp/t1_pr_fr5.txt; new_session_order "T1PRFR5-$RUN" $J $KP 1
+NEWSID=$SID; SID=$SIDKEEP
+MARK=$CAP/mark_fr05; touch $MARK
+spost $JA "/admin/print-jobs/$FJ1/reprint" "/admin/orders" >/dev/null
+FJ2=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $SID AND kind = 'formal_receipt' AND id > ${FJ1:-0} ORDER BY id DESC LIMIT 1")
+LINK2=$(db1 "SELECT formal_receipt_id FROM print_jobs WHERE id = ${FJ2:-0}")
+if [ -n "$FJ2" ] && [ "$LINK2" = "$FR1" ] && wait_db "SELECT status FROM print_jobs WHERE id = $FJ2" printed 25 >/dev/null \
+   && wait_new_with $MARK '上記正に領収いたしました' 25 >/dev/null; then
+  ok "FR-05 /admin/print-jobs/$FJ1/reprint queued formal job #$FJ2 for the same record, which printed"
+else ng "FR-05 formal reprint (new job $FJ2, link $LINK2 vs $FR1)"; fi
+SID=$NEWSID
+
+echo "== TQ-01..TQ-07: a table's QR on the shop printer"
+# The link is held in memory only: the page carries a print
+# ticket, the job row carries no link (workbook
+# WORKBOOK_TABLE_QR_PRINT.md). Regenerate-all (TQ-04) is not
+# run here: on branch 1 it would void the shop's real table QRs.
+qr_page_ticket() { grep -o 'name="ticket" value="[0-9a-f]*"' "$1" | head -1 | sed 's/.*value="//;s/"$//'; }
+qr_jobs() { db1 "SELECT count(*) FROM print_jobs WHERE kind = 'table_qr' AND id > $QMARK"; }
+QMARK=$(db1 "SELECT coalesce(max(id), 0) FROM print_jobs")
+create_table $JA "T1PRQR-$RUN" >/dev/null
+QTID=$(db1 "SELECT id FROM dining_tables WHERE label = 'T1PRQR-$RUN' ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/tables/$QTID/regenerate" /admin/tables >/dev/null
+curl -s -b $JA $BASE/admin/tables -o /tmp/t1_pr_tq.html
+QWANT=$(db1 "SELECT token_hash FROM dining_tables WHERE id = $QTID")
+QTOK=""
+for tok in $(grep -o '/t/[a-f0-9]\{64\}' /tmp/t1_pr_tq.html | sed 's|/t/||' | sort -u); do
+  [ "$(printf %s "$tok" | sha256sum | cut -d' ' -f1)" = "$QWANT" ] && QTOK=$tok
+done
+QTICKET=$(qr_page_ticket /tmp/t1_pr_tq.html)
+QBASE=$(grep -E '^public_base_url' "$ROOT/config.toml" | sed 's/.*= *"//;s/"$//;s:/$::')
+QURL="$QBASE/t/$QTOK"
+if [ -n "$QTOK" ] && [ -n "$QTICKET" ] && grep -q 'action="/admin/tables/print-qr"' /tmp/t1_pr_tq.html \
+   && grep -q '<option value="counter" selected>' /tmp/t1_pr_tq.html \
+   && grep -q 'action="/admin/tables/print-qr".*hx-disabled-elt="button\[type=submit\]"' /tmp/t1_pr_tq.html; then
+  ok "TQ-00 the one-time panel offers Print on printer, receipt printer selected, disabling in flight"
+else ng "TQ-00 print form on the panel (token ${QTOK:0:8}, ticket ${QTICKET:0:8})"; fi
+AMARK=$(db1 "SELECT coalesce(max(id), 0) FROM staff_audit_logs")
+MARK=$CAP/mark_tq01; touch $MARK
+spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$QTICKET" >/dev/null
+QJ1=$(db1 "SELECT id FROM print_jobs WHERE kind = 'table_qr' AND id > $QMARK ORDER BY id LIMIT 1")
+QCAP=$(wait_new_with $MARK "テーブル T1PRQR-$RUN" 25)
+if [ "$(qr_jobs)" = "1" ] && [ "$(db1 "SELECT target FROM print_jobs WHERE id = ${QJ1:-0}")" = "counter" ] && [ -n "$QCAP" ] \
+   && python3 -c "import sys; b=open(sys.argv[1],'rb').read(); u=sys.argv[2].encode(); n=len(u)+3; sys.exit(0 if bytes([0x1D,0x28,0x6B,n%256,n//256,0x31,0x50,0x30])+u in b else 1)" "$QCAP" "$QURL" \
+   && grep -q 'Scan with your phone' "${QCAP%.bin}.txt" && ! has_kick "$QCAP"; then
+  ok "TQ-01 the default prints one slip at the receipt printer: label, native QR of $QBASE/t/<new token>, scan lines, no kick"
+else ng "TQ-01 default print (jobs $(qr_jobs), job $QJ1, capture $QCAP)"; fi
+spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$QTICKET" --data-urlencode "station=kitchen" >/dev/null
+QJ2=$(db1 "SELECT id FROM print_jobs WHERE kind = 'table_qr' AND id > ${QJ1:-0} ORDER BY id LIMIT 1")
+if [ "$(qr_jobs)" = "2" ] && [ "$(db1 "SELECT target FROM print_jobs WHERE id = ${QJ2:-0}")" = "kitchen" ] \
+   && wait_db "SELECT status FROM print_jobs WHERE id = ${QJ2:-0}" printed 25 >/dev/null; then
+  ok "TQ-02 choosing the kitchen printer queues the slip there, and it prints"
+else ng "TQ-02 kitchen station (jobs $(qr_jobs), job $QJ2)"; fi
+LEAK=$(db1 "SELECT (SELECT count(*) FROM print_jobs p WHERE row_to_json(p)::text LIKE '%$QTOK%') + (SELECT count(*) FROM staff_audit_logs a WHERE row_to_json(a)::text LIKE '%$QTOK%')")
+AUDQ=$(db1 "SELECT string_agg(detail, ',' ORDER BY id) FROM staff_audit_logs WHERE action = 'tables.print_qr' AND id > $AMARK")
+if [ -n "$QTOK" ] && [ "$LEAK" = "0" ] && [ "$AUDQ" = "1 to counter,1 to kitchen" ]; then
+  ok "TQ-03 no print_jobs or audit row holds the token; the two audit rows carry only count and station"
+else ng "TQ-03 token leak check (rows with token $LEAK, audit rows $AUDQ)"; fi
+MARK=$CAP/mark_tq05; touch $MARK
+spost $JA "/admin/print-jobs/${QJ1:-0}/reprint" /admin/orders >/dev/null
+QJ5=$(db1 "SELECT id FROM print_jobs WHERE reprint_of = ${QJ1:-0} ORDER BY id DESC LIMIT 1")
+if [ -n "$QJ5" ] && [ "$(db1 "SELECT kind FROM print_jobs WHERE id = $QJ5")" = "table_qr" ] \
+   && wait_db "SELECT status FROM print_jobs WHERE id = $QJ5" printed 25 >/dev/null \
+   && wait_new_with $MARK "テーブル T1PRQR-$RUN" 25 >/dev/null; then
+  ok "TQ-05 a reprint of the slip is a table_qr job (#$QJ5) and prints the same QR"
+else ng "TQ-05 table QR reprint (copy $QJ5)"; fi
+N6=$(qr_jobs)
+spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=00000000000000000000000000000000" >/dev/null
+[ "$(qr_jobs)" = "$N6" ] && ok "TQ-06 an unknown ticket queues nothing" || ng "TQ-06 unknown ticket"
+db "UPDATE printer_settings SET counter_host = '' WHERE id = 1" >/dev/null
+spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$QTICKET" -H 'HX-Request: true' >/dev/null
+N7=$(qr_jobs)
+pin_fake_printer
+if [ "$N7" = "$N6" ] && grep -q 'form-error' /tmp/t1_pr_sresp.html; then
+  ok "TQ-07 with no receipt printer set up nothing is queued and the answer is an error"
+else ng "TQ-07 unconfigured counter (jobs $N6 -> $N7)"; fi
+
 # --- UX Wave 1, Batch A: today's print failures first (UX-K7) ---
 # A fixture branch keeps the counts exact (it has no printer
 # of its own, as SA-9's fixture branch); the jobs and their
@@ -294,6 +541,49 @@ spost $JA /admin/branches /admin/branches/new \
 PB=$(db1 "SELECT id FROM branches WHERE name = 'PRN Annex' ORDER BY id DESC LIMIT 1")
 spost $JA /admin/branch /admin --data-urlencode "branch_id=$PB" >/dev/null
 [ -n "$PB" ] && ok "setup: fixture branch $PB" || ng "setup: fixture branch"
+
+echo "== TQ-04: regenerate all, then print one table or all of them (fixture branch)"
+# On the fixture branch, never branch 1: regenerating all there
+# would void the shop's real table QRs. The annex gets a printer
+# row for this check only (removed before UW1, which needs none).
+create_table $JA "T1PRQA-$RUN" >/dev/null
+create_table $JA "T1PRQB-$RUN" >/dev/null
+db "INSERT INTO printer_settings (id, branch_id, kitchen_channel, kitchen_host, kitchen_port, kitchen_format, counter_channel, counter_host, counter_port, counter_format) VALUES ((SELECT max(id) + 1 FROM printer_settings), $PB, 'tcp', '127.0.0.1', 9100, 'escpos', 'tcp', '127.0.0.1', 9100, 'escpos')" >/dev/null
+# The regenerate-all form's own ticket, posted with the CSRF
+# token of the same page: re-fetching the page (as spost does)
+# would issue a fresh ticket.
+curl -s -b $JA $BASE/admin/tables -o /tmp/t1_pr_tq4.html
+FT=$(tr -d '\n' < /tmp/t1_pr_tq4.html | grep -o 'action="/admin/tables/regenerate-all".\{0,400\}' | grep -o 'name="form_ticket" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/tables/regenerate-all --data-urlencode "form_ticket=$FT" \
+  --data-urlencode "confirm_name=PRN Annex" --data-urlencode "$CTF=$(csrf /tmp/t1_pr_tq4.html)"
+curl -s -b $JA $BASE/admin/tables/qr -o /tmp/t1_pr_tq4s.html
+Q4T=$(qr_page_ticket /tmp/t1_pr_tq4s.html)
+NONE=$(grep -c 'name="only" value="' /tmp/t1_pr_tq4s.html)
+L1=$(grep -o '<h1 class="admin-h1">[^<]*</h1>' /tmp/t1_pr_tq4s.html | sed -n 2p | sed 's/<[^>]*>//g')
+L0=$(grep -o '<h1 class="admin-h1">[^<]*</h1>' /tmp/t1_pr_tq4s.html | sed -n 1p | sed 's/<[^>]*>//g')
+if [ -n "$Q4T" ] && [ "$NONE" = "2" ] && grep -q "Print all tables on printer" /tmp/t1_pr_tq4s.html && grep -q "Print $L1 only" /tmp/t1_pr_tq4s.html; then
+  ok "TQ-04 the all-tables sheet offers Print all tables plus one Print <table> only form per table (2)"
+else ng "TQ-04 all-tables sheet forms (ticket ${Q4T:0:8}, per-table forms $NONE, labels $L0/$L1)"; fi
+Q4M=$(db1 "SELECT coalesce(max(id), 0) FROM print_jobs")
+MARK=$CAP/mark_tq04a; touch $MARK
+spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$Q4T" --data-urlencode "only=1" >/dev/null
+N1=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'table_qr' AND id > $Q4M")
+C1=$(wait_new_with $MARK "テーブル $L1" 25)
+if [ "$N1" = "1" ] && [ -n "$C1" ] && ! grep -q "テーブル $L0" "${C1%.bin}.txt"; then
+  ok "TQ-04 printing one table queues exactly its slip ($L1)"
+else ng "TQ-04 one table (jobs $N1, capture $C1)"; fi
+MARK=$CAP/mark_tq04b; touch $MARK
+spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$Q4T" >/dev/null
+N2=$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'table_qr' AND id > $Q4M")
+if [ "$N2" = "3" ] && wait_new_with $MARK "テーブル $L0" 25 >/dev/null && wait_new_with $MARK "テーブル $L1" 25 >/dev/null; then
+  ok "TQ-04 printing all queues one slip per table, each with its own label"
+else ng "TQ-04 print all (jobs $N2)"; fi
+spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$Q4T" --data-urlencode "only=7" >/dev/null
+[ "$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'table_qr' AND id > $Q4M")" = "3" ] \
+  && ok "TQ-04 a table position outside the ticket queues nothing" || ng "TQ-04 out-of-range position"
+wait_db "SELECT count(*) FROM print_jobs WHERE branch_id = $PB AND status IN ('pending', 'claimed')" 0 25 >/dev/null
+db "DELETE FROM print_jobs WHERE branch_id = $PB AND kind = 'table_qr'" >/dev/null
+db "DELETE FROM printer_settings WHERE branch_id = $PB" >/dev/null
 pboard() { curl -s -b $JA $BASE/admin/orders | tr -d '\n' > /tmp/t1_pr_uw.html; }
 fail_job() { # created_at expression -> id
   db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error, created_at) VALUES ('kitchen', 'kitchen', 'failed', $PB, 8, 'UW1 connect refused', $1) RETURNING id"

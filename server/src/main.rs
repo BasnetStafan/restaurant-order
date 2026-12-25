@@ -98,6 +98,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // Square reconcile (WORKBOOK_SQUARE_PAYMENTS): pending
+    // terminal checkouts re-read from Square every 30 s, so
+    // a lost webhook never strands a paid bill.
+    let square_task = supervise("square reconcile", shutdown_rx.clone(), {
+        let pool = pool.clone();
+        let rx = shutdown_rx.clone();
+        move || {
+            Some(tokio::spawn(
+                app::services::square_service::run_reconcile_worker(pool.clone(), rx.clone()),
+            ))
+        }
+    });
+
     let app = routes::create_router(pool, staff_session_layer, customer_session_layer);
     let addr: SocketAddr = format!("{}:{}", CONFIG.bind_host, CONFIG.port).parse()?;
 
@@ -117,6 +130,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     drain_background("expired session cleanup", Some(session_task)).await;
     drain_background("print worker", Some(print_task)).await;
     drain_background("day rollover", Some(rollover_task)).await;
+    drain_background("square reconcile", Some(square_task)).await;
     Ok(())
 }
 

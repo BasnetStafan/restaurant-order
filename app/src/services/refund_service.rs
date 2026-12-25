@@ -63,7 +63,13 @@ pub async fn refundable_remainder(pool: &PgPool, payment_id: i64) -> Result<i64,
     let payment = payment_repository::find(pool, payment_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    if !payment_is_refundable(&payment) {
+    // Square payments refund through Square, not the
+    // drawer, but they are refundable (create_item_return
+    // routes them); the counter-only predicate would
+    // hide them from the refund panel.
+    let refundable = payment_is_refundable(&payment)
+        || (payment.status == PaymentStatus::Captured && payment.method == PaymentMethod::Square);
+    if !refundable {
         return Ok(0);
     }
     let refunded = refund_repository::sum_for_payment(pool, payment_id).await?;
@@ -181,7 +187,34 @@ pub async fn create_item_return(
                 .to_string(),
         ));
     }
-    if !payment_is_refundable(&payment) {
+    // Square payments refund through Square (asked
+    // inside this transaction, before the insert): the money never
+    // touched the drawer, so the counter rule does not
+    // apply — but the payment must be captured and carry
+    // Square's payment id.
+    let is_square = payment.method == PaymentMethod::Square;
+    let square_payment_id = if is_square {
+        if payment.status != PaymentStatus::Captured {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_only_a_captured_cash_or
+                    .to_string(),
+            ));
+        }
+        match payment.square_payment_id.clone() {
+            Some(id) => Some(id),
+            None => {
+                return Err(AppError::Conflict(
+                    crate::staff_text::current()
+                        .msg_square_refund_unconfirmed
+                        .to_string(),
+                ));
+            }
+        }
+    } else {
+        None
+    };
+    if !is_square && !payment_is_refundable(&payment) {
         return Err(AppError::Conflict(
             crate::staff_text::current()
                 .msg_only_a_captured_cash_or
@@ -265,19 +298,92 @@ pub async fn create_item_return(
             remainder,
         )));
     }
+    // Square (WORKBOOK_SQUARE_PAYMENTS 3.4): ask Square
+    // BEFORE anything is written. This transaction holds
+    // the payment row's lock, so no second refund on this
+    // payment can interleave while Square answers; a
+    // refusal (or Square being unconfigured/unreachable)
+    // returns Err and the rollback leaves the ledgers
+    // untouched — the refund row below is born with
+    // Square's answer attached, so refunds stay
+    // append-only. The idempotency key names the payment,
+    // the amount and the returned lines, so a retry of
+    // the same refund after a crash mid-call returns
+    // Square's original refund instead of a second one.
+    let square_refund = match (is_square, &square_payment_id) {
+        (true, Some(spid)) => {
+            let mut key = format!("sq-ref-{payment_id}-{total}-");
+            for (item_id, qty, _) in &computed {
+                key.push_str(&format!("{item_id}x{qty},"));
+            }
+            match crate::services::square_service::SquareClient::from_config() {
+                Some(client) => client.create_refund(&key, spid, total).await.ok(),
+                None => None,
+            }
+        }
+        _ => None,
+    };
+    if is_square && square_refund.is_none() {
+        // The refusal itself is audited on its own
+        // transaction: this refund's transaction is about
+        // to roll back, and a refused money movement
+        // should still leave a trace.
+        let (target_type, target_id) = match &owner {
+            RefundOwner::Order(id) => ("order", *id),
+            RefundOwner::Session(id) => ("table_session", *id),
+        };
+        let mut audit_tx = pool.begin().await?;
+        crate::repositories::audit_repository::record(
+            &mut *audit_tx,
+            Some(staff_id),
+            "refund.square_failed",
+            Some(target_type),
+            Some(target_id),
+            Some(&format!(
+                "square refund of payment #{payment_id} ({total} yen) was not accepted; nothing recorded"
+            )),
+        )
+        .await?;
+        audit_tx.commit().await?;
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_square_refund_failed
+                .to_string(),
+        ));
+    }
     let (order_id, session_id) = owner.ids();
-    let refund_id = refund_repository::insert_refund_in_tx(
-        &mut tx,
-        payment_id,
-        order_id,
-        session_id,
-        "return",
-        total,
-        reason,
-        business_date,
-        staff_id,
-    )
-    .await?;
+    let refund_id = match &square_refund {
+        Some((sq_refund_id, sq_status)) => {
+            refund_repository::insert_square_refund_in_tx(
+                &mut tx,
+                payment_id,
+                order_id,
+                session_id,
+                "return",
+                total,
+                reason,
+                business_date,
+                staff_id,
+                sq_refund_id,
+                sq_status,
+            )
+            .await?
+        }
+        None => {
+            refund_repository::insert_refund_in_tx(
+                &mut tx,
+                payment_id,
+                order_id,
+                session_id,
+                "return",
+                total,
+                reason,
+                business_date,
+                staff_id,
+            )
+            .await?
+        }
+    };
     for (order_item_id, quantity, amount) in &computed {
         refund_repository::insert_refund_item_in_tx(
             &mut tx,
@@ -592,6 +698,7 @@ pub async fn render_refund_job(
     let method_label = match payment.method {
         PaymentMethod::Cash => crate::print_text::REFUND_METHOD_CASH,
         PaymentMethod::CardExternal => crate::print_text::REFUND_METHOD_CARD,
+        PaymentMethod::Square => crate::print_text::REFUND_METHOD_CARD,
         PaymentMethod::Komoju => crate::print_text::REFUND_METHOD_OTHER,
     };
     let kick = payment.method == PaymentMethod::Cash;

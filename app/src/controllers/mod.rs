@@ -3,6 +3,7 @@
 pub mod cloudprnt;
 pub mod customer;
 pub mod home;
+pub mod square_webhook;
 pub mod staff;
 
 use askama::Template;

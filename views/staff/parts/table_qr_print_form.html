@@ -1,0 +1,12 @@
+{% if !qr_ticket.is_empty() %}
+<form method="post" action="/admin/tables/print-qr" class="qr-print-form no-print" hx-post="/admin/tables/print-qr" hx-swap="none" hx-disabled-elt="button[type=submit]">
+  <input type="hidden" name="ticket" value="{{ qr_ticket }}">
+  <label>{{ text.ui_qr_print_station }}
+    <select name="station" data-styled-select>
+      <option value="counter" selected>{{ text.ui_qr_station_counter }}</option>
+      <option value="kitchen">{{ text.ui_qr_station_kitchen }}</option>
+    </select>
+  </label>
+  <button type="submit" class="secondary-button">{{ qr_button }}</button>
+</form>
+{% endif %}

@@ -50,6 +50,18 @@
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
+  {% if !square_pending.is_empty() %}
+  <div class="square-waiting" hx-get="/admin/billing/{{ session_id }}/square/status" hx-trigger="every 2s" hx-target="#bill-body" hx-swap="innerHTML">
+    <p class="square-waiting-title">{{ text.square_waiting_title }}</p>
+    {% for (payment_id, amount) in square_pending %}
+    <p class="square-waiting-line">{{ amount }}</p>
+    <form method="post" action="/admin/billing/{{ session_id }}/square/{{ payment_id }}/cancel" hx-post="/admin/billing/{{ session_id }}/square/{{ payment_id }}/cancel" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+      <button type="submit" class="secondary-button">{{ text.square_cancel_button }}</button>
+    </form>
+    {% endfor %}
+    <p class="admin-note">{{ text.square_waiting_note }}</p>
+  </div>
+  {% else %}
   <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form pay-panel" data-pay-panel data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}" data-split-session="{{ session_id }}" data-split-text="{{ text.split_evenly }}" data-split-people="{{ text.split_people }}" data-split-fewer="{{ text.split_fewer }}" data-split-more="{{ text.split_more }}" data-split-part="{{ text.split_part }}" data-split-paid="{{ text.split_part_paid }}" data-split-cancel="{{ text.split_cancel }}" data-split-hint="{{ text.split_hint }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <p class="pay-panel-collect"><span class="billing-hero-label">{{ text.pay_to_collect }}</span><strong class="pay-panel-amount" data-pay-collect aria-live="polite">{{ collect_text }}</strong></p>
     <label class="pay-panel-method">{{ text.pay_method_label }}
@@ -73,10 +85,24 @@
       <button type="submit" class="primary-button" data-pay-submit aria-describedby="pay-change-{{ session_id }}">{{ text.pay_record_button }}</button>
     </div>
   </form>
+  {% if square_configured %}
+  <form method="post" action="/admin/billing/{{ session_id }}/square" class="admin-form square-pay-form" hx-post="/admin/billing/{{ session_id }}/square" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <label>{{ text.pay_amount_label }}
+      <input data-yen type="text" inputmode="numeric" name="amount_yen" value="{{ square_collect_yen }}" autocomplete="off">
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">{{ text.square_send_button }}</button>
+    </div>
+  </form>
+  {% endif %}
+  {% endif %}
 {% endif %}
 {% if remaining_yen > 0 && collect_yen == 0 %}
 <p class="admin-note">{{ text.ui_the_rest_of_this_bill }}</p>
 {% endif %}
+  <form method="post" action="/admin/billing/{{ session_id }}/bill-slip" hx-post="/admin/billing/{{ session_id }}/bill-slip" hx-swap="none" hx-disabled-elt="button[type=submit]">
+    <button type="submit" class="secondary-button">{{ text.ui_print_bill_slip }}</button>
+  </form>
   <form method="post" action="/admin/billing/{{ session_id }}/unlock" hx-post="/admin/billing/{{ session_id }}/unlock" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="secondary-button">{{ text.ui_unlock_back_to_ordering }}</button>
   </form>
@@ -229,5 +255,20 @@
     <button type="submit" class="secondary-button">{{ text.ui_reprint_receipt }}</button>
   </form>
   {% endif %}
+  <form method="post" action="/admin/billing/{{ session_id }}/formal-receipt" class="admin-form" hx-post="/admin/billing/{{ session_id }}/formal-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
+    <h3 class="admin-h3">{{ text.ui_formal_receipt }}</h3>
+    <label>{{ text.ui_formal_recipient }}
+      <input type="text" name="recipient_name" autocomplete="off">
+    </label>
+    <label>{{ text.ui_formal_description }}
+      <input type="text" name="description" value="お食事代" autocomplete="off">
+    </label>
+    {% if formal_issued %}
+    <p class="admin-note">{{ text.ui_formal_reissue_note }}</p>
+    {% endif %}
+    <div class="admin-form-actions">
+      <button type="submit" class="secondary-button">{{ text.ui_formal_issue }}</button>
+    </div>
+  </form>
 </section>
 {% endif %}

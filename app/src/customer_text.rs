@@ -245,6 +245,24 @@ pub struct UiText {
     pub landing_guidance: &'static str,
     /// Landing page takeout call to action.
     pub landing_takeout_cta: &'static str,
+    /// Homepage hero kicker (cuisine identity line).
+    pub landing_tagline: &'static str,
+    /// Homepage hero headline.
+    pub landing_hero_title: &'static str,
+    /// Homepage hero secondary action (scrolls to signatures).
+    pub landing_see_menu: &'static str,
+    /// Homepage signatures section heading.
+    pub landing_signatures_title: &'static str,
+    /// Homepage popular section heading.
+    pub landing_popular_title: &'static str,
+    /// Homepage story section heading.
+    pub landing_story_title: &'static str,
+    /// Homepage story paragraph.
+    pub landing_story_body: &'static str,
+    /// Homepage visit (shop profile) section heading.
+    pub landing_visit_title: &'static str,
+    /// Homepage marquee strip words (dish names, decorative).
+    pub landing_marquee: &'static str,
     /// Reorder partial notice (some lines unavailable).
     pub reorder_skipped: &'static str,
     /// Card button for items with options (EC's wording).
@@ -492,9 +510,18 @@ pub fn texts(en: bool) -> UiText {
             modal_label: "Item details",
             menu_empty: "No menu items are available right now.",
             bill_empty: "No orders yet. When you place an order it will appear here.",
-            landing_title: "TIMuRu",
+            landing_title: "Timmur",
             landing_guidance: "To order in the restaurant, please scan the QR code at your table.",
             landing_takeout_cta: "Order takeout here",
+            landing_tagline: "Nepali home cooking",
+            landing_hero_title: "The Himalayan table, brought to Tokyo.",
+            landing_see_menu: "See our signatures",
+            landing_signatures_title: "Signatures",
+            landing_popular_title: "Popular",
+            landing_story_title: "Our story",
+            landing_story_body: "In a Kathmandu kitchen, a meal is how a family gathers. Timmur brings that kitchen to Tokyo: momo folded by hand every day, spices ground to keep their aroma, dal simmered fresh each morning. Dal bhat, sekuwa, jhol momo - the everyday feast of Nepal, served the home-style way.",
+            landing_visit_title: "Visit",
+            landing_marquee: "STEAM MOMO • DAL BHAT • SEKUWA • THUKPA • TANDOORI • CHOWMEIN • JHOL MOMO • LASSI • ",
             reorder_skipped: "Some items are not available right now.",
             choose_options: "Choose options",
             popular: "Popular",
@@ -648,9 +675,18 @@ pub fn texts(en: bool) -> UiText {
             modal_label: "商品詳細",
             menu_empty: "ただいま表示できるメニューがありません。",
             bill_empty: "まだ注文がありません。注文するとここに表示されます。",
-            landing_title: "TIMuRu",
+            landing_title: "Timmur",
             landing_guidance: "店内でのご注文は、お席のQRコードからお願いします。",
             landing_takeout_cta: "テイクアウトのご注文はこちら",
+            landing_tagline: "ネパール家庭料理",
+            landing_hero_title: "ヒマラヤの食卓を、そのまま東京へ。",
+            landing_see_menu: "看板料理を見る",
+            landing_signatures_title: "看板料理",
+            landing_popular_title: "人気メニュー",
+            landing_story_title: "私たちの物語",
+            landing_story_body: "カトマンズの台所では、食事は家族が集う時間です。Timmurはその台所を東京に移してきました。モモは毎日店内で手包みし、スパイスは香りを残して挽き、ダルは朝いちばんに炊き上げます。ダルバート、セクワ、ジョールモモ——ネパールの毎日のごちそうを、家庭の味のままお出しします。",
+            landing_visit_title: "店舗情報",
+            landing_marquee: "STEAM MOMO • DAL BHAT • SEKUWA • THUKPA • TANDOORI • CHOWMEIN • JHOL MOMO • LASSI • ",
             reorder_skipped: "一部は現在ご注文いただけませんでした。",
             choose_options: "選択する",
             popular: "人気",

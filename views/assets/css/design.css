@@ -1311,7 +1311,7 @@ html[lang="en"] .customer-body .hero h1 {
 /* Header: brand, table chip, language toggle — the
    navigation moved to the floating bar below. */
 .customer-body .customer-brand {
-    font-size: 19px;
+    font-size: 23px;
     font-weight: 700;
     color: var(--ink);
     text-decoration: none;
@@ -2507,3 +2507,435 @@ main:has(> .hero) {
     cursor: pointer;
 }
 .customer-body .remember-clear:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 4px; }
+
+/* Homepage (WORKBOOK_HOMEPAGE): V1 Heritage structure with
+   modern spacing and motion. Scoped under .home so no other
+   customer page is affected. Brand colours are the shop
+   theme's maroon/gold/cream. */
+.customer-body .home {
+    --home-maroon: #7F1D2D;
+    --home-gold: #E8A317;
+    --home-cream: #FFF7E8;
+    background-color: #FBF6EF;
+    color: var(--ink);
+}
+
+.customer-body .home-head {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background-color: rgb(255 247 232 / 0.9);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid #EFE3CB;
+}
+
+.customer-body .home-head-in {
+    box-sizing: border-box;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.customer-body .home-brand {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--home-maroon);
+}
+
+.customer-body .home-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.customer-body .home-head-cta {
+    padding: 9px 18px;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+.customer-body .home-notices {
+    background-color: var(--home-maroon);
+    color: var(--home-cream);
+    text-align: center;
+    padding: 10px 20px;
+    font-size: 14px;
+}
+
+.customer-body .home-hero {
+    position: relative;
+    min-height: 82svh;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    background-color: #2B1014;
+}
+
+.customer-body .home-hero-media {
+    position: absolute;
+    inset: 0;
+}
+
+.customer-body .home-hero-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: home-kenburns 26s ease-in-out infinite alternate;
+}
+
+@keyframes home-kenburns {
+    from { transform: scale(1); }
+    to { transform: scale(1.09); }
+}
+
+.customer-body .home-hero-shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgb(43 16 20 / 0.8) 0%, rgb(43 16 20 / 0.45) 52%, rgb(43 16 20 / 0.05) 82%),
+        linear-gradient(0deg, rgb(43 16 20 / 0.55) 0%, rgb(43 16 20 / 0) 40%);
+}
+
+.customer-body .home-hero-in {
+    box-sizing: border-box;
+    position: relative;
+    z-index: 2;
+    max-width: 1100px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 56px 48px 64px;
+    color: var(--home-cream);
+}
+
+.customer-body .home-kicker {
+    letter-spacing: 0.32em;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--home-gold);
+    margin-bottom: 16px;
+}
+
+.customer-body .home-hero h1 {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+    font-size: clamp(34px, 6vw, 58px);
+    line-height: 1.25;
+    max-width: 640px;
+    margin-bottom: 16px;
+}
+
+.customer-body .home-guidance {
+    font-size: 16px;
+    line-height: 1.8;
+    color: #F3E7CF;
+    max-width: 520px;
+    margin-bottom: 28px;
+}
+
+.customer-body .home-ctas {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.customer-body .home-btn-ghost {
+    display: inline-block;
+    border: 1.5px solid var(--home-cream);
+    color: var(--home-cream);
+    border-radius: 999px;
+    padding: 12px 26px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.customer-body .home-rise {
+    animation: home-rise 0.9s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+
+.customer-body .home-rise.d1 { animation-delay: 0.12s; }
+.customer-body .home-rise.d2 { animation-delay: 0.24s; }
+.customer-body .home-rise.d3 { animation-delay: 0.36s; }
+
+@keyframes home-rise {
+    from { opacity: 0; transform: translateY(22px); }
+    to { opacity: 1; transform: none; }
+}
+
+.customer-body .home-marquee {
+    background-color: var(--home-maroon);
+    color: var(--home-cream);
+    overflow: hidden;
+    padding: 13px 0;
+}
+
+.customer-body .home-marquee-track {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    white-space: nowrap;
+    width: max-content;
+    animation: home-marquee 32s linear infinite;
+}
+
+.customer-body .home-marquee-track span {
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    font-size: 14px;
+    padding-right: 30px;
+}
+
+.customer-body .home-marquee-track i {
+    color: var(--home-gold);
+    font-style: normal;
+}
+
+@keyframes home-marquee {
+    to { transform: translateX(-50%); }
+}
+
+.customer-body .home-sec {
+    box-sizing: border-box;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 64px 48px;
+}
+
+.customer-body .home-sec h2,
+.customer-body .home-visit h2 {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+    font-size: 30px;
+    color: var(--home-maroon);
+    margin-bottom: 26px;
+}
+
+.customer-body .home-sec h2::before,
+.customer-body .home-visit h2::before {
+    content: "";
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 2px;
+    background-color: var(--home-gold);
+    margin-bottom: 14px;
+}
+
+.customer-body .home-sig-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 24px;
+}
+
+.customer-body .home-sig-card {
+    background-color: var(--surface);
+    border: 1px solid #EEE0C8;
+    border-radius: var(--r-xl);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.35s ease, box-shadow 0.35s ease;
+}
+
+.customer-body .home-sig-card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-md);
+}
+
+.customer-body .home-sig-ph {
+    height: 210px;
+}
+
+.customer-body .home-sig-ph img,
+.customer-body .home-pop-ph img,
+.customer-body .home-story-ph img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.customer-body .home-sig-tx {
+    padding: 20px 22px 24px;
+}
+
+.customer-body .home-sig-tx h3 {
+    font-size: 20px;
+    margin-bottom: 2px;
+}
+
+.customer-body .home-sig-en {
+    font-size: 11.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #B07D2B;
+    margin-bottom: 10px;
+}
+
+.customer-body .home-sig-desc {
+    font-size: 14px;
+    line-height: 1.8;
+    color: var(--muted-strong);
+}
+
+.customer-body .home-price {
+    color: var(--home-maroon);
+    font-weight: 900;
+    font-size: 18px;
+    margin-top: 12px;
+}
+
+.customer-body .home-story {
+    background-color: var(--home-maroon);
+    color: var(--home-cream);
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+}
+
+.customer-body .home-story-tx {
+    box-sizing: border-box;
+    padding: 60px 48px;
+    max-width: 620px;
+    justify-self: end;
+    width: 100%;
+}
+
+.customer-body .home-story-tx h2 {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+    font-size: 29px;
+    margin-bottom: 18px;
+}
+
+.customer-body .home-story-tx p {
+    line-height: 2.05;
+    font-size: 15.5px;
+    color: #F3E2CD;
+}
+
+.customer-body .home-story-ph {
+    min-height: 320px;
+}
+
+.customer-body .home-pop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 18px;
+}
+
+.customer-body .home-pop-card {
+    display: flex;
+    flex-direction: column;
+    background-color: var(--surface);
+    border: 1px solid #EEE0C8;
+    border-radius: var(--r-xl);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    text-decoration: none;
+    color: var(--ink);
+    transition: transform 0.35s ease, box-shadow 0.35s ease;
+}
+
+.customer-body .home-pop-card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-md);
+}
+
+.customer-body .home-pop-ph {
+    height: 130px;
+    display: block;
+}
+
+.customer-body .home-pop-tx {
+    padding: 14px 16px 18px;
+    display: block;
+}
+
+.customer-body .home-pop-name {
+    font-weight: 600;
+    font-size: 15.5px;
+    display: block;
+}
+
+.customer-body .home-pop-tx .home-price {
+    margin-top: 6px;
+    display: block;
+}
+
+.customer-body .home-visit {
+    box-sizing: border-box;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 8px 48px 64px;
+}
+
+.customer-body .home-visit-name {
+    font-size: 21px;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.customer-body .home-visit p {
+    line-height: 1.9;
+    color: var(--muted-strong);
+}
+
+.customer-body .home-foot {
+    background-color: #2A2320;
+    color: #CBBFA9;
+    text-align: center;
+    padding: 22px;
+    font-size: 12.5px;
+}
+
+/* Reveal on scroll: hidden state exists only under
+   body.motion-ok, which app.js adds when IntersectionObserver
+   is available and reduced motion is not preferred. */
+.customer-body.motion-ok .rv {
+    opacity: 0;
+    transform: translateY(26px);
+    transition: opacity 0.7s ease, transform 0.7s ease;
+}
+
+.customer-body.motion-ok .rv.in {
+    opacity: 1;
+    transform: none;
+}
+
+@media (max-width: 640px) {
+    /* The hero carries the same takeout action; the header
+       keeps brand + language so the row fits a phone. */
+    .customer-body .home-head-cta { display: none; }
+}
+
+@media (max-width: 860px) {
+    .customer-body .home-hero-in { padding: 40px 22px 48px; }
+    .customer-body .home-sec { padding: 44px 22px; }
+    .customer-body .home-visit { padding: 8px 22px 48px; }
+    .customer-body .home-story { grid-template-columns: 1fr; }
+    .customer-body .home-story-tx { padding: 44px 22px; justify-self: stretch; }
+    .customer-body .home-story-ph { min-height: 240px; order: -1; }
+    .customer-body .home-head-in { padding: 10px 16px; }
+    .customer-body .home-brand { font-size: 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .customer-body .home-hero-media img,
+    .customer-body .home-marquee-track,
+    .customer-body .home-rise {
+        animation: none !important;
+    }
+}
+
+/* Shop logo (owner-supplied emblem, 2026-12-19): the
+   header marks on the homepage and the guest pages. */
+.home-logo { width: 56px; height: 56px; border-radius: 50%; flex: none; }
+.brand-logo { width: 36px; height: 36px; border-radius: 50%; vertical-align: -8px; margin-right: 8px; }
+
+/* Small screens: keep the language toggle on one line
+   beside the larger brand (2026-12-19). */
+@media (max-width: 480px) {
+    .home-logo { width: 48px; height: 48px; }
+    .customer-body .lang-toggle, .customer-body .lang-toggle form { flex: none; }
+    .customer-body .lang-button { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+}

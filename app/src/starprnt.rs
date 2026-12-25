@@ -61,6 +61,50 @@ impl TicketBuilder for StarTicket {
         self
     }
 
+    /// The shop emblem (ESC GS S: raster graphics,
+    /// m=1 monochrome; x = bytes per row, y = dots,
+    /// n=0 black; the shared packed rows follow).
+    fn logo(&mut self) -> &mut Self {
+        let raster = crate::logo_raster::logo_raster();
+        if raster.height_dots == 0 {
+            return self;
+        }
+        self.bytes.extend_from_slice(&[0x1B, 0x1D, 0x53, 0x01]);
+        self.bytes
+            .extend_from_slice(&raster.bytes_per_row.to_le_bytes());
+        self.bytes
+            .extend_from_slice(&raster.height_dots.to_le_bytes());
+        self.bytes.push(0x00);
+        self.bytes.extend_from_slice(&raster.data);
+        self
+    }
+
+    /// ESC GS y: model 2, error correction M, cell size,
+    /// store the data (m = 0), print.
+    fn qr(&mut self, data: &str) -> &mut Self {
+        let len = data.len();
+        self.bytes
+            .extend_from_slice(&[0x1B, 0x1D, 0x79, 0x53, 0x30, 0x02]);
+        self.bytes
+            .extend_from_slice(&[0x1B, 0x1D, 0x79, 0x53, 0x31, 0x01]);
+        self.bytes
+            .extend_from_slice(&[0x1B, 0x1D, 0x79, 0x53, 0x32, crate::escpos::QR_CELL_DOTS]);
+        self.bytes.extend_from_slice(&[
+            0x1B,
+            0x1D,
+            0x79,
+            0x44,
+            0x31,
+            0x00,
+            (len % 256) as u8,
+            (len / 256) as u8,
+        ]);
+        self.bytes.extend_from_slice(data.as_bytes());
+        self.bytes.extend_from_slice(&[0x1B, 0x1D, 0x79, 0x50]);
+        self.bytes.push(0x0A);
+        self
+    }
+
     /// The cash-drawer kick for external device 1
     /// (§2.3.26, External Device Drive): ESC BEL sets
     /// the pulse width in 10 ms units — 12 on (120 ms)
@@ -94,10 +138,12 @@ impl Default for StarTicket {
 mod tests {
     use super::StarTicket;
     use crate::escpos::test_support::{
-        contains, padded_row, push_line, sample_order, sample_receipt_lines, sample_receipt_shop,
-        sjis,
+        contains, padded_row, push_line, push_logo_starprnt, sample_order, sample_receipt_lines,
+        sample_receipt_shop, sjis,
     };
-    use crate::escpos::{TicketBuilder, render_kitchen_ticket, render_receipt};
+    use crate::escpos::{
+        TicketBuilder, render_formal_receipt, render_kitchen_ticket, render_receipt,
+    };
 
     /// The StarPRNT initialisation prefix: ESC @, then
     /// ESC $ 1 switching Shift_JIS kanji mode on.
@@ -177,7 +223,6 @@ mod tests {
     fn star_kitchen_ticket_bytes() {
         let order = sample_order();
         let bytes = render_kitchen_ticket::<StarTicket>(
-            "レストラン",
             "T-3",
             "2026/11/20 21:00",
             &order,
@@ -186,9 +231,6 @@ mod tests {
             48,
         );
         let mut expected = INIT.to_vec();
-        expected.extend([0x1B, 0x1D, 0x61, 0x01]);
-        push_line(&mut expected, "レストラン");
-        expected.extend([0x1B, 0x1D, 0x61, 0x00]);
         push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45]);
         push_line(&mut expected, "T-3");
@@ -213,7 +255,6 @@ mod tests {
         let mut order = sample_order();
         order.order.status = "cancelled".to_string();
         let bytes = render_kitchen_ticket::<StarTicket>(
-            "レストラン",
             "T-3",
             "2026/11/20 21:00",
             &order,
@@ -231,6 +272,33 @@ mod tests {
     /// The full receipt in StarPRNT, same layout and
     /// 42-column rows as the ESC/POS pin (padding counts
     /// 37 / 28 / 31 — see the escpos tests).
+    /// The formal receipt in StarPRNT: the emblem rides
+    /// as ESC GS S raster graphics (never the ESC/POS
+    /// GS v 0), the layout lines match the ESC/POS
+    /// rendering, and there is no drawer kick.
+    #[test]
+    fn star_formal_receipt_layout_and_no_kick() {
+        let bytes = render_formal_receipt::<StarTicket>(
+            &sample_receipt_shop(),
+            "2026年12月19日",
+            "株式会社テスト",
+            "お食事代",
+            5670,
+            &[(10, 5670, 515)],
+            false,
+            46,
+        );
+        assert!(contains(&bytes, &[0x1B, 0x1D, 0x53, 0x01]));
+        assert!(!contains(&bytes, &[0x1D, 0x76, 0x30]));
+        assert!(contains(&bytes, &sjis("領収書")));
+        assert!(contains(&bytes, &sjis("株式会社テスト 様")));
+        assert!(contains(&bytes, &sjis("金 ￥5,670 ―")));
+        assert!(contains(&bytes, &sjis("但し お食事代 として")));
+        // StarPRNT kicks with an ESC BEL pulse train;
+        // the full sequence is absent here.
+        assert!(!contains(&bytes, &[0x1B, 0x07, 0x0C, 0x18, 0x07]));
+    }
+
     #[test]
     fn star_receipt_bytes() {
         let bytes = render_receipt::<StarTicket>(
@@ -247,6 +315,7 @@ mod tests {
         );
         let mut expected = INIT.to_vec();
         expected.extend([0x1B, 0x1D, 0x61, 0x01]);
+        push_logo_starprnt(&mut expected);
         push_line(&mut expected, "レストラン");
         push_line(&mut expected, "領収書");
         expected.extend([0x1B, 0x1D, 0x61, 0x00]);
@@ -285,7 +354,6 @@ mod tests {
         let mut order = sample_order();
         order.order.status = "cancelled".to_string();
         let kitchen = render_kitchen_ticket::<StarTicket>(
-            "レストラン",
             "T-3",
             "2026/11/20 21:00",
             &order,

@@ -770,8 +770,59 @@ pub async fn request_bill(
     if affected == 0 {
         return Ok(Err(BillRefusal::AlreadyStarted));
     }
+    // The bill slip (お会計票) is queued with the freeze, so
+    // every freeze — a refreeze after an unlock included —
+    // has its own slip, and none exists without one. An
+    // unconfigured counter station queues nothing.
+    crate::services::print_service::queue_in_tx(
+        &mut tx,
+        session.branch_id,
+        None,
+        Some(table_session_id),
+        "counter",
+        "bill",
+    )
+    .await?;
     tx.commit().await?;
     Ok(Ok(()))
+}
+
+/// Why a staff bill-slip print was refused: the controller
+/// words it from the staff catalogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BillSlipRefusal {
+    /// The session is not awaiting payment, so it has no
+    /// frozen bill to print.
+    NotRequested,
+    /// The counter station has no printer set up.
+    NoPrinter,
+}
+
+/// Queues another bill slip for a bill_requested session
+/// (the staff 伝票印刷 button: a second copy when the first
+/// is lost), through the same queue rule as the request.
+pub async fn queue_bill_slip(
+    pool: &PgPool,
+    table_session_id: i64,
+) -> Result<Result<i64, BillSlipRefusal>, AppError> {
+    let mut tx = pool.begin().await?;
+    let session = table_session_repository::find_by_id_in_tx(&mut tx, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if session.status != "bill_requested" || session.frozen_total_yen.is_none() {
+        return Ok(Err(BillSlipRefusal::NotRequested));
+    }
+    let queued = crate::services::print_service::queue_in_tx(
+        &mut tx,
+        session.branch_id,
+        None,
+        Some(table_session_id),
+        "counter",
+        "bill",
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(queued.ok_or(BillSlipRefusal::NoPrinter))
 }
 
 /// Staff unlock: bill_requested → open (ordering resumes);
@@ -1059,6 +1110,109 @@ pub async fn render_receipt_job(
         return render_order_receipt_job(pool, printers, job).await;
     };
     let bill = compute_bill(pool, session_id).await?;
+    let paper = session_paper(pool, session_id, &bill).await?;
+    let payment_rows: Vec<(String, i64)> = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == PaymentStatus::Captured)
+        .map(|p| (payment_label(p.method.as_str()).to_string(), p.amount_yen))
+        .collect();
+    let change: i64 = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == PaymentStatus::Captured)
+        .filter_map(|p| p.change_yen)
+        .sum();
+    // What the customer handed over (RP-14): the sum of
+    // the captured payments' tendered amounts; the
+    // receipt prints it as お預かり ahead of the change.
+    let tendered: i64 = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == PaymentStatus::Captured)
+        .filter_map(|p| p.tendered_yen)
+        .sum();
+    // DQ-4-1: the receipt opens the drawer when the part
+    // that closed the bill was cash; an earlier cash part of
+    // a split already opened it with its own drawer job.
+    // For a single payment this is the old "paid in cash".
+    let kick = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == PaymentStatus::Captured)
+        .max_by_key(|p| p.id)
+        .is_some_and(|p| p.method == PaymentMethod::Cash);
+    // The receipt's clock is the job's queue time, not
+    // the render time (CR-06): a CloudPRNT re-fetch must
+    // serve byte-identical paper, and a first render and
+    // a printer's second fetch can be minutes apart.
+    let time = crate::views::jst_text(job.created_at);
+    let shop = receipt_shop(pool, job.branch_id).await;
+    // The counter station's configured format picks
+    // the command set; the receipt layout is shared
+    // (see escpos::TicketBuilder).
+    match printers.station(&job.target).format {
+        crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_receipt_ext::<
+            crate::starprnt::StarTicket,
+        >(
+            &shop,
+            &paper.place,
+            &time,
+            &paper.lines,
+            &bill.tax_rows,
+            bill.total,
+            &payment_rows,
+            tendered,
+            change,
+            kick,
+            paper.subtotal_gross,
+            paper.bill_discount(),
+            crate::escpos::starprnt_columns(printers.station(&job.target).paper_mm),
+        )),
+        crate::config::PrinterFormat::EscPos => {
+            Ok(crate::escpos::render_receipt_ext::<crate::escpos::Ticket>(
+                &shop,
+                &paper.place,
+                &time,
+                &paper.lines,
+                &bill.tax_rows,
+                bill.total,
+                &payment_rows,
+                tendered,
+                change,
+                kick,
+                paper.subtotal_gross,
+                paper.bill_discount(),
+                crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
+            ))
+        }
+    }
+}
+
+/// The itemised half of a session's paper, shared by the
+/// receipt and the bill slip: the place line, the lines
+/// (GROSS, each item discount under its amount) and the
+/// discount presentation of design section 3.6.
+struct SessionPaper {
+    place: String,
+    lines: Vec<crate::escpos::ReceiptLine>,
+    subtotal_gross: Option<i64>,
+    bill_discount: Option<(String, i64)>,
+}
+
+impl SessionPaper {
+    fn bill_discount(&self) -> Option<(&str, i64)> {
+        self.bill_discount
+            .as_ref()
+            .map(|(label, yen)| (label.as_str(), *yen))
+    }
+}
+
+async fn session_paper(
+    pool: &PgPool,
+    session_id: i64,
+    bill: &Bill,
+) -> Result<SessionPaper, AppError> {
     let session = table_session_repository::find_by_id(pool, session_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -1116,86 +1270,255 @@ pub async fn render_receipt_job(
     } else {
         None
     };
-    let payment_rows: Vec<(String, i64)> = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .map(|p| (payment_label(p.method.as_str()).to_string(), p.amount_yen))
-        .collect();
-    let change: i64 = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .filter_map(|p| p.change_yen)
-        .sum();
-    // What the customer handed over (RP-14): the sum of
-    // the captured payments' tendered amounts; the
-    // receipt prints it as お預かり ahead of the change.
-    let tendered: i64 = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .filter_map(|p| p.tendered_yen)
-        .sum();
-    // DQ-4-1: the receipt opens the drawer when the part
-    // that closed the bill was cash; an earlier cash part of
-    // a split already opened it with its own drawer job.
-    // For a single payment this is the old "paid in cash".
-    let kick = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .max_by_key(|p| p.id)
-        .is_some_and(|p| p.method == PaymentMethod::Cash);
-    // The receipt's clock is the job's queue time, not
-    // the render time (CR-06): a CloudPRNT re-fetch must
-    // serve byte-identical paper, and a first render and
-    // a printer's second fetch can be minutes apart.
+    Ok(SessionPaper {
+        place,
+        lines,
+        subtotal_gross: receipt_subtotal,
+        bill_discount: receipt_bill_discount,
+    })
+}
+
+/// Renders a bill-slip job (お会計票): the session's FROZEN
+/// bill — the total, tax rows and discount frozen when the
+/// bill was requested — in the receipt's layout, with no
+/// payment lines and no drawer kick. A session whose freeze
+/// is gone (unlocked since) has no bill to print: the job
+/// fails rather than print live figures.
+pub async fn render_bill_job(
+    pool: &PgPool,
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    job: &PrintJob,
+) -> Result<Vec<u8>, AppError> {
+    let session_id = job
+        .table_session_id
+        .ok_or_else(|| AppError::Conflict("bill job without a session".to_string()))?;
+    let session = table_session_repository::find_by_id(pool, session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if session.frozen_total_yen.is_none() {
+        return Err(AppError::Conflict(
+            "bill job for a session with no frozen bill".to_string(),
+        ));
+    }
+    let bill = compute_bill(pool, session_id).await?;
+    let paper = session_paper(pool, session_id, &bill).await?;
+    // The slip's clock is the job's queue time — the freeze
+    // committed with it — so a re-fetch is byte-identical.
     let time = crate::views::jst_text(job.created_at);
     let shop = receipt_shop(pool, job.branch_id).await;
-    // The counter station's configured format picks
-    // the command set; the receipt layout is shared
-    // (see escpos::TicketBuilder).
-    match printers.station(&job.target).format {
-        crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_receipt_ext::<
-            crate::starprnt::StarTicket,
-        >(
-            &shop,
-            &place,
-            &time,
-            &lines,
-            &bill.tax_rows,
-            bill.total,
-            &payment_rows,
-            tendered,
-            change,
-            kick,
-            receipt_subtotal,
-            receipt_bill_discount
-                .as_ref()
-                .map(|(label, yen)| (label.as_str(), *yen)),
-            crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
-        )),
-        crate::config::PrinterFormat::EscPos => {
-            Ok(crate::escpos::render_receipt_ext::<crate::escpos::Ticket>(
+    let station = printers.station(&job.target);
+    Ok(match station.format {
+        crate::config::PrinterFormat::StarPrnt => {
+            crate::escpos::render_bill_slip::<crate::starprnt::StarTicket>(
                 &shop,
-                &place,
+                &paper.place,
                 &time,
-                &lines,
+                &paper.lines,
                 &bill.tax_rows,
                 bill.total,
-                &payment_rows,
-                tendered,
-                change,
-                kick,
-                receipt_subtotal,
-                receipt_bill_discount
-                    .as_ref()
-                    .map(|(label, yen)| (label.as_str(), *yen)),
-                crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
-            ))
+                paper.subtotal_gross,
+                paper.bill_discount(),
+                crate::escpos::starprnt_columns(station.paper_mm),
+            )
         }
+        crate::config::PrinterFormat::EscPos => {
+            crate::escpos::render_bill_slip::<crate::escpos::Ticket>(
+                &shop,
+                &paper.place,
+                &time,
+                &paper.lines,
+                &bill.tax_rows,
+                bill.total,
+                paper.subtotal_gross,
+                paper.bill_discount(),
+                crate::escpos::paper_columns(station.paper_mm),
+            )
+        }
+    })
+}
+
+/// Why a formal receipt was refused: the controller
+/// words it from the staff catalogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormalReceiptRefusal {
+    /// The session is not settled, so there is no paid
+    /// total to receipt.
+    NotSettled,
+    /// The counter station has no printer set up.
+    NoPrinter,
+}
+
+/// One issued formal receipt (migration 63): the record
+/// the paper renders from.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct FormalReceipt {
+    /// Surrogate ID.
+    pub id: i64,
+    /// The branch that issued it.
+    pub branch_id: i64,
+    /// The settled session it receipts.
+    pub table_session_id: i64,
+    /// 宛名: who the paper is made out to ("" prints 上様).
+    pub recipient_name: String,
+    /// 但し書き: what the payment was for.
+    pub description: String,
+    /// The settled bill total at issuance, whole yen.
+    pub amount_yen: i64,
+    /// When it was issued.
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Queues a formal receipt (正式な領収書) for a settled
+/// session: the issuance record and its counter print
+/// job commit together, so paper never exists without a
+/// record of who it was made out to. The amount is the
+/// settled bill total; a session's second and later
+/// issuances render as reissues (再発行).
+pub async fn queue_formal_receipt(
+    pool: &PgPool,
+    table_session_id: i64,
+    staff_id: i64,
+    recipient_name: &str,
+    description: &str,
+) -> Result<Result<i64, FormalReceiptRefusal>, AppError> {
+    let session = table_session_repository::find_by_id(pool, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if session.status != "closed" {
+        return Ok(Err(FormalReceiptRefusal::NotSettled));
     }
+    let bill = compute_bill(pool, table_session_id).await?;
+    if bill.total <= 0 {
+        return Ok(Err(FormalReceiptRefusal::NotSettled));
+    }
+    let description = {
+        let trimmed = description.trim();
+        if trimmed.is_empty() {
+            "お食事代"
+        } else {
+            trimmed
+        }
+    };
+    let mut tx = pool.begin().await?;
+    let formal_id: i64 = sqlx::query_scalar(
+        "INSERT INTO formal_receipts (branch_id, table_session_id, recipient_name, description, amount_yen, issued_by) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+    )
+    .bind(session.branch_id)
+    .bind(table_session_id)
+    .bind(recipient_name.trim())
+    .bind(description)
+    .bind(bill.total)
+    .bind(staff_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let queued = crate::services::print_service::queue_in_tx(
+        &mut tx,
+        session.branch_id,
+        None,
+        Some(table_session_id),
+        "counter",
+        "formal_receipt",
+    )
+    .await?;
+    let Some(job_id) = queued else {
+        tx.rollback().await?;
+        return Ok(Err(FormalReceiptRefusal::NoPrinter));
+    };
+    sqlx::query("UPDATE print_jobs SET formal_receipt_id = $1 WHERE id = $2")
+        .bind(formal_id)
+        .bind(job_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Ok(job_id))
+}
+
+/// How many formal receipts a session has had issued:
+/// the bill page warns that the next one prints as a
+/// reissue.
+pub async fn formal_receipt_count(pool: &PgPool, table_session_id: i64) -> Result<i64, AppError> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM formal_receipts WHERE table_session_id = $1")
+            .bind(table_session_id)
+            .fetch_one(pool)
+            .await?;
+    Ok(count)
+}
+
+/// Renders one formal-receipt job from its issuance
+/// record. The date on the paper is the day the money
+/// was received (the newest captured payment), not the
+/// day a copy happens to print, so a reprint is
+/// byte-identical to the first printing.
+pub async fn render_formal_job(
+    pool: &PgPool,
+    printers: &crate::services::printer_settings::EffectivePrinters,
+    job: &PrintJob,
+) -> Result<Vec<u8>, AppError> {
+    let formal_id: Option<i64> =
+        sqlx::query_scalar("SELECT formal_receipt_id FROM print_jobs WHERE id = $1")
+            .bind(job.id)
+            .fetch_one(pool)
+            .await?;
+    let formal_id = formal_id.ok_or_else(|| {
+        AppError::Conflict("formal receipt job without an issuance record".to_string())
+    })?;
+    let record = sqlx::query_as::<_, FormalReceipt>(
+        "SELECT id, branch_id, table_session_id, recipient_name, description, amount_yen, created_at \
+         FROM formal_receipts WHERE id = $1",
+    )
+    .bind(formal_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let reissue: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM formal_receipts WHERE table_session_id = $1 AND id < $2)",
+    )
+    .bind(record.table_session_id)
+    .bind(record.id)
+    .fetch_one(pool)
+    .await?;
+    let bill = compute_bill(pool, record.table_session_id).await?;
+    let paid_at: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT MAX(created_at) FROM payments WHERE table_session_id = $1 AND status = 'captured'",
+    )
+    .bind(record.table_session_id)
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    let jst = paid_at
+        .unwrap_or(record.created_at)
+        .with_timezone(&chrono::FixedOffset::east_opt(9 * 3600).expect("JST offset"));
+    let date_text = jst.format("%Y年%m月%d日").to_string();
+    let shop = receipt_shop(pool, record.branch_id).await;
+    let station = printers.station(&job.target);
+    Ok(match station.format {
+        crate::config::PrinterFormat::StarPrnt => {
+            crate::escpos::render_formal_receipt::<crate::starprnt::StarTicket>(
+                &shop,
+                &date_text,
+                &record.recipient_name,
+                &record.description,
+                record.amount_yen,
+                &bill.tax_rows,
+                reissue,
+                crate::escpos::starprnt_columns(station.paper_mm),
+            )
+        }
+        crate::config::PrinterFormat::EscPos => {
+            crate::escpos::render_formal_receipt::<crate::escpos::Ticket>(
+                &shop,
+                &date_text,
+                &record.recipient_name,
+                &record.description,
+                record.amount_yen,
+                &bill.tax_rows,
+                reissue,
+                crate::escpos::paper_columns(station.paper_mm),
+            )
+        }
+    })
 }
 
 /// The receipt's paper label for a payment method.
@@ -1348,7 +1671,7 @@ async fn render_order_receipt_job(
                 false,
                 subtotal,
                 discount,
-                crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
+                crate::escpos::starprnt_columns(printers.station(&job.target).paper_mm),
             )
         }
         crate::config::PrinterFormat::EscPos => {

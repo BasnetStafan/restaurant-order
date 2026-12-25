@@ -1,0 +1,49 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  CLAUDE.md holds the non-negotiable project rules; every artifact must respect them.
+  Money is BIGINT yen end-to-end (i64). Any change to a money rule (pricing, tax,
+  rounding, refunds, totals) must be named explicitly in the proposal; never silent.
+  All user-facing copy is bilingual EN+JA via the text catalogues
+  (app/src/customer_text.rs, app/src/staff_text.rs); no hard-coded strings.
+  Spec and design artifacts are written in English.
+  The workbook rule still applies: a feature's expected results live in
+  docs/workbooks/WORKBOOK_<NAME>.md before building, and outcomes are recorded there.
+  The OpenSpec change plans the work; the workbook is the verification record.
+  docs/RESTAURANT_ORDER_SPEC.md, docs/SYSTEM_ARCHITECTURE.md and
+  docs/RESTAURANT_FEATURE_MATRIX.md remain product truth until a capability is
+  captured under openspec/specs/; keep them consistent with any spec change.
+  No artifact, comment, file name or copy may attribute or mention external
+  reference sources.
+
+rules:
+  proposal:
+    - State what is out of scope.
+    - Say whether the change touches money rules, the database (migrations), or UI; each has its own gate in CLAUDE.md.
+    - List any existing functionality that would be removed; removal needs the owner's approval.
+  specs:
+    - Name capabilities after product areas already used in the repo (dine-in, takeout, kitchen, billing, register, printing, rbac, menu, stock, i18n, ...).
+    - Scenarios for user-facing behaviour cover both EN and JA where copy matters.
+    - Money scenarios state exact yen amounts and the tax class shown.
+  design:
+    - UI work stays inside the Marigold & Maroon design language (docs/themes/theme-marigold.css); no sidebar at <=1180px on admin.
+    - Per-table dine-in links stay hash-only tokens; never weaken them.
+    - A schema change notes the migration file name and the pg_dump + scratch-restore backup step.
+  tasks:
+    - First task creates or updates the matching docs/workbooks/WORKBOOK_*.md with expected results.
+    - Include the relevant scripts/test_*.sh suites, run standalone, followed by scripts/cleanup_fixtures.sh and the showcase-data check.
+    - UI tasks include real-browser verification at 390/768/1440 in EN and JA.
+    - End with a self-review pass over the final diff, then present for owner review. No commit task without approval; never push.
+
+operations:
+  apply:
+    guidance:
+      - Follow CLAUDE.md commands exactly (scripts/check.sh, restart only via scripts/lib.sh restart_app; never broad pkill).
+      - Before any database-touching rebuild or reset, take the pg_dump backup to ~/backups/restaurant-order/ and prove it with a scratch restore.
+      - Do not hand-probe login endpoints; reuse one session cookie jar.
+      - Record outcomes in the change's workbook as tasks complete.
+  archive:
+    guidance:
+      - Archive only after the owner has approved the change.
+      - Confirm the workbook records the final outcomes and the product docs agree with the merged specs.

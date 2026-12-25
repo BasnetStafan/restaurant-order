@@ -1,23 +1,136 @@
 {% extends "customer/layouts/base.html" %}
 {% block title %}{{ t.landing_title }}{% endblock %}
 {% block content %}
-<main id="main-content">
-  <section class="hero">
-    <h1>{{ t.landing_title }}</h1>
-    <p>{{ t.landing_guidance }}</p>
-    <p><a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a></p>
-    <div class="hero-photo" aria-hidden="true"><img src="{% if let Some(src) = hero_image %}{{ src }}{% else %}/assets/images/no-image.svg{% endif %}" alt=""></div>
+<main id="main-content" class="home">
+  <header class="home-head">
+    <div class="home-head-in">
+      <img class="home-logo" src="/assets/images/logo.png" alt="">
+      <span class="home-brand">{{ chrome.shop_name }}</span>
+      <div class="home-head-actions">
+        <div class="lang-toggle">
+          <form method="post" action="/lang">
+            <input type="hidden" name="lang" value="ja">
+            <input type="hidden" name="next" data-lang-next>
+            <button type="submit" class="lang-button{% if !en %} lang-active{% endif %}"{% if !en %} aria-current="true"{% endif %}>日本語</button>
+          </form>
+          <form method="post" action="/lang">
+            <input type="hidden" name="lang" value="en">
+            <input type="hidden" name="next" data-lang-next>
+            <button type="submit" class="lang-button{% if en %} lang-active{% endif %}"{% if en %} aria-current="true"{% endif %}>English</button>
+          </form>
+        </div>
+        <a class="primary-button home-head-cta" href="/takeout">{{ t.landing_takeout_cta }}</a>
+      </div>
+    </div>
+  </header>
+
+  {% if !notices.is_empty() %}
+  <div class="home-notices">
+    {% for n in notices %}
+    <p class="home-notice">{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <section class="home-hero">
+    {% if let Some(src) = hero_image %}
+    <div class="home-hero-media" aria-hidden="true"><img src="{{ src }}" alt=""></div>
+    {% endif %}
+    <div class="home-hero-shade" aria-hidden="true"></div>
+    <div class="home-hero-in">
+      <p class="home-kicker home-rise">{{ t.landing_tagline }}</p>
+      <h1 class="home-rise d1">{{ t.landing_hero_title }}</h1>
+      <p class="home-guidance home-rise d2">{{ t.landing_guidance }}</p>
+      <p class="home-ctas home-rise d3">
+        <a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a>
+        <a class="home-btn-ghost" href="#signatures">{{ t.landing_see_menu }}</a>
+      </p>
+    </div>
   </section>
-  <section class="shop-profile">
-    <h2>{{ chrome.shop_name }}</h2>
-    {% if !chrome.address.is_empty() %}<p>{{ chrome.address }}</p>{% endif %}
-    {% if !chrome.phone.is_empty() %}<p>{{ chrome.phone }}</p>{% endif %}
-    {% if !chrome.opening_hours.is_empty() %}<p>{{ chrome.opening_hours }}</p>{% endif %}
+
+  <div class="home-marquee" aria-hidden="true">
+    <div class="home-marquee-track">
+      <span>{{ t.landing_marquee }}</span><span>{{ t.landing_marquee }}</span>
+    </div>
+  </div>
+
+  {% if !signatures.is_empty() %}
+  <section class="home-sec" id="signatures">
+    <h2 class="rv">{{ t.landing_signatures_title }}</h2>
+    <div class="home-sig-grid">
+      {% for dish in signatures %}
+      <article class="home-sig-card rv">
+        {% if let Some(img) = dish.image %}
+        <div class="home-sig-ph"><img src="{{ img }}" alt=""></div>
+        {% endif %}
+        <div class="home-sig-tx">
+          <h3>{{ dish.name }}</h3>
+          {% if !dish.sub_name.is_empty() %}
+          <p class="home-sig-en">{{ dish.sub_name }}</p>
+          {% endif %}
+          {% if !dish.description.is_empty() %}
+          <p class="home-sig-desc">{{ dish.description }}</p>
+          {% endif %}
+          <p class="home-price">{{ dish.price_label }}</p>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="home-story">
+    <div class="home-story-tx rv">
+      <h2>{{ t.landing_story_title }}</h2>
+      <p>{{ t.landing_story_body }}</p>
+    </div>
+    {% if let Some(img) = story_image %}
+    <div class="home-story-ph rv"><img src="{{ img }}" alt=""></div>
+    {% endif %}
+  </section>
+
+  {% if !popular.is_empty() %}
+  <section class="home-sec">
+    <h2 class="rv">{{ t.landing_popular_title }}</h2>
+    <div class="home-pop-grid">
+      {% for dish in popular %}
+      <a class="home-pop-card rv" href="/takeout">
+        {% if let Some(img) = dish.image %}
+        <span class="home-pop-ph"><img src="{{ img }}" alt=""></span>
+        {% endif %}
+        <span class="home-pop-tx">
+          <span class="home-pop-name">{{ dish.name }}</span>
+          <span class="home-price">{{ dish.price_label }}</span>
+        </span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="home-visit">
+    <h2 class="rv">{{ t.landing_visit_title }}</h2>
+    <p class="home-visit-name">{{ chrome.shop_name }}</p>
+    {% if !chrome.address.is_empty() %}
+    <p>{{ chrome.address }}</p>
+    {% endif %}
+    {% if !chrome.phone.is_empty() %}
+    <p>{{ chrome.phone }}</p>
+    {% endif %}
+    {% if !chrome.opening_hours.is_empty() %}
+    <p>{{ chrome.opening_hours }}</p>
+    {% endif %}
     {% if !chrome.info_links.is_empty() %}
     <ul class="footer-nav-list">
-      {% for link in chrome.info_links %}<li><a href="{{ link.href }}">{{ link.label }}</a></li>{% endfor %}
+      {% for link in chrome.info_links %}
+      <li><a href="{{ link.href }}">{{ link.label }}</a></li>
+      {% endfor %}
     </ul>
     {% endif %}
   </section>
+
+  <footer class="home-foot">
+    <span>{{ chrome.shop_name }}</span>
+  </footer>
 </main>
 {% endblock %}

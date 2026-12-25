@@ -78,6 +78,16 @@ pub trait TicketBuilder {
     /// Alignment: 0 left, 1 centre, 2 right.
     fn align(&mut self, mode: u8) -> &mut Self;
 
+    /// The shop emblem as raster graphics, at the
+    /// current alignment. Prints nothing when the emblem
+    /// asset failed to decode.
+    fn logo(&mut self) -> &mut Self;
+
+    /// A QR code (model 2, error correction M) of `data`
+    /// in the printer's native QR command, at the current
+    /// alignment, followed by a line feed.
+    fn qr(&mut self, data: &str) -> &mut Self;
+
     /// The cash-drawer kick. Rides a counter receipt
     /// when cash changed hands.
     fn drawer_kick(&mut self) -> &mut Self;
@@ -131,8 +141,52 @@ impl TicketBuilder for Ticket {
         self
     }
 
+    /// The shop emblem (GS v 0: raster bit image at
+    /// normal density; x = bytes per row, y = dots,
+    /// the shared packed rows follow).
+    fn logo(&mut self) -> &mut Self {
+        let raster = crate::logo_raster::logo_raster();
+        if raster.height_dots == 0 {
+            return self;
+        }
+        self.bytes.extend_from_slice(&[0x1D, 0x76, 0x30, 0x00]);
+        self.bytes
+            .extend_from_slice(&raster.bytes_per_row.to_le_bytes());
+        self.bytes
+            .extend_from_slice(&raster.height_dots.to_le_bytes());
+        self.bytes.extend_from_slice(&raster.data);
+        self
+    }
+
     /// The cash-drawer kick (ESC p): pin 2, a standard
     /// pulse of 120 ms on / 240 ms off.
+    /// GS ( k (function 165/167/169/180/181): model 2,
+    /// cell size 8, error correction M, store, print.
+    fn qr(&mut self, data: &str) -> &mut Self {
+        let len = data.len() + 3;
+        self.bytes
+            .extend_from_slice(&[0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]);
+        self.bytes
+            .extend_from_slice(&[0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, QR_CELL_DOTS]);
+        self.bytes
+            .extend_from_slice(&[0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31]);
+        self.bytes.extend_from_slice(&[
+            0x1D,
+            0x28,
+            0x6B,
+            (len % 256) as u8,
+            (len / 256) as u8,
+            0x31,
+            0x50,
+            0x30,
+        ]);
+        self.bytes.extend_from_slice(data.as_bytes());
+        self.bytes
+            .extend_from_slice(&[0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]);
+        self.bytes.push(0x0A);
+        self
+    }
+
     fn drawer_kick(&mut self) -> &mut Self {
         self.bytes
             .extend_from_slice(&[0x1B, 0x70, 0x00, 0x3C, 0x78]);
@@ -153,11 +207,32 @@ impl Default for Ticket {
     }
 }
 
+/// The QR code's cell size in dots, on both command sets:
+/// a table link (about 80 characters, version 5, 37
+/// modules) prints about 37 mm wide on the 80 mm roll.
+pub const QR_CELL_DOTS: u8 = 8;
+
 /// The text columns of one paper width at font A (12-dot
 /// glyphs): 576 printable dots on 80mm paper, 384 on 58mm.
 /// Any width other than 58 is the 80mm roll.
 pub fn paper_columns(paper_mm: u16) -> usize {
     if paper_mm == 58 { 32 } else { 48 }
+}
+
+/// The StarPRNT layout width for a paper size: two
+/// columns narrower than the ESC/POS width. On the
+/// mC-Print3 in kanji mode, a composed line runs wider
+/// on paper than its column count when it carries a
+/// full-width glyph (one extra column) and wider again
+/// when the amount is negative (the minus sign runs one
+/// more column wide) — seen live 2026-12-19, when every
+/// receipt amount shed its final digit onto the next
+/// line and the discount line shed two. StarPRNT
+/// tickets are composed two columns inside the paper
+/// width so the widest line (a negative amount) still
+/// fits.
+pub fn starprnt_columns(paper_mm: u16) -> usize {
+    paper_columns(paper_mm).saturating_sub(2)
 }
 
 /// The order slip's place line, in English (owner decision
@@ -193,9 +268,10 @@ pub fn slip_place_label(
 /// is set. Option names and the customer's note are printed
 /// as stored. `columns` is the station's paper width in
 /// text columns (see [`paper_columns`]); the rules run the
-/// full width and the shop name is centred by the printer.
+/// full width. There is no shop-name header: the kitchen
+/// knows where it works, and the line only ate paper
+/// (owner call 2026-12-19).
 pub fn render_kitchen_ticket<T: TicketBuilder>(
-    shop_name: &str,
     place_label: &str,
     time_text: &str,
     order: &OrderWithItems,
@@ -205,7 +281,6 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
 ) -> Vec<u8> {
     let rule = "-".repeat(columns);
     let mut ticket = T::new();
-    ticket.align(1).line(shop_name).align(0);
     ticket.line(&rule);
     ticket.bold(true).line(place_label).bold(false);
     ticket.line(&format!("Order #{}  {}", order.order.id, time_text));
@@ -374,8 +449,111 @@ pub fn render_receipt_ext<T: TicketBuilder>(
     bill_discount: Option<(&str, i64)>,
     columns: usize,
 ) -> Vec<u8> {
+    render_bill_layout::<T>(
+        "領収書",
+        shop,
+        place_label,
+        time_text,
+        lines,
+        tax_rows,
+        total_yen,
+        payment_rows,
+        tendered_yen,
+        change_yen,
+        kick_drawer,
+        subtotal_gross,
+        bill_discount,
+        columns,
+    )
+}
+
+/// Renders the pre-payment bill slip (お会計票): the
+/// receipt's layout from the shop header through the
+/// total, headed お会計票 instead of 領収書. No payment has
+/// happened yet, so it carries no payment rows, no
+/// tendered or change lines, and never kicks the drawer.
+/// Every figure is the caller's frozen bill.
+#[allow(clippy::too_many_arguments)]
+pub fn render_bill_slip<T: TicketBuilder>(
+    shop: &ReceiptShop,
+    place_label: &str,
+    time_text: &str,
+    lines: &[ReceiptLine],
+    tax_rows: &[(i32, i64, i64)],
+    total_yen: i64,
+    subtotal_gross: Option<i64>,
+    bill_discount: Option<(&str, i64)>,
+    columns: usize,
+) -> Vec<u8> {
+    render_bill_layout::<T>(
+        "お会計票",
+        shop,
+        place_label,
+        time_text,
+        lines,
+        tax_rows,
+        total_yen,
+        &[],
+        0,
+        0,
+        false,
+        subtotal_gross,
+        bill_discount,
+        columns,
+    )
+}
+
+/// Renders the formal receipt (正式な領収書): the paper a
+/// business guest asks for, with the recipient name (宛名)
+/// and the description (但し書き) written on it. The
+/// classic layout: emblem and title, the date, the
+/// recipient, the amount large with the anti-tamper dash,
+/// the description, the tax breakdown (内訳), and the
+/// issuer block. No item lines (the description replaces
+/// them), and never a drawer kick: no cash moves when a
+/// formal receipt is issued. A reissue says so on its
+/// face (再発行), so the same expense cannot be claimed
+/// twice on two originals.
+#[allow(clippy::too_many_arguments)]
+pub fn render_formal_receipt<T: TicketBuilder>(
+    shop: &ReceiptShop,
+    date_text: &str,
+    recipient_name: &str,
+    description: &str,
+    amount_yen: i64,
+    tax_rows: &[(i32, i64, i64)],
+    reissue: bool,
+    columns: usize,
+) -> Vec<u8> {
     let rule = "-".repeat(columns);
     let mut ticket = T::new();
+    ticket.align(1).logo();
+    ticket.double(true).line("領収書").double(false);
+    if reissue {
+        ticket.line("（再発行）");
+    }
+    ticket.align(2).line(date_text).align(0);
+    let recipient = recipient_name.trim();
+    if recipient.is_empty() {
+        ticket.line("上様");
+    } else {
+        ticket.line(&format!("{recipient} 様"));
+    }
+    ticket.line(&rule);
+    ticket
+        .align(1)
+        .double(true)
+        .line(&format!("金 {} ―", display_price(amount_yen)))
+        .double(false)
+        .align(0);
+    ticket.line(&format!("但し {} として", description.trim()));
+    ticket.line("上記正に領収いたしました");
+    ticket.line(&rule);
+    for (rate, subtotal, tax) in tax_rows {
+        ticket.line(&receipt_row(&format!("{rate}%対象"), *subtotal, columns));
+        ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
+    }
+    ticket.line(&rule);
     ticket.align(1).line(&shop.name);
     for part in shop.address.lines() {
         let part = part.trim();
@@ -389,7 +567,46 @@ pub fn render_receipt_ext<T: TicketBuilder>(
     if !shop.invoice_number.is_empty() {
         ticket.line(&format!("登録番号 {}", shop.invoice_number));
     }
-    ticket.line("領収書").align(0);
+    ticket.cut()
+}
+
+/// The one layout behind the receipt and the bill slip:
+/// `heading` names the paper (領収書 / お会計票); the
+/// payment rows, tendered, change and drawer kick print
+/// only when the caller passes them.
+#[allow(clippy::too_many_arguments)]
+fn render_bill_layout<T: TicketBuilder>(
+    heading: &str,
+    shop: &ReceiptShop,
+    place_label: &str,
+    time_text: &str,
+    lines: &[ReceiptLine],
+    tax_rows: &[(i32, i64, i64)],
+    total_yen: i64,
+    payment_rows: &[(String, i64)],
+    tendered_yen: i64,
+    change_yen: i64,
+    kick_drawer: bool,
+    subtotal_gross: Option<i64>,
+    bill_discount: Option<(&str, i64)>,
+    columns: usize,
+) -> Vec<u8> {
+    let rule = "-".repeat(columns);
+    let mut ticket = T::new();
+    ticket.align(1).logo().line(&shop.name);
+    for part in shop.address.lines() {
+        let part = part.trim();
+        if !part.is_empty() {
+            ticket.line(part);
+        }
+    }
+    if !shop.phone.is_empty() {
+        ticket.line(&shop.phone);
+    }
+    if !shop.invoice_number.is_empty() {
+        ticket.line(&format!("登録番号 {}", shop.invoice_number));
+    }
+    ticket.line(heading).align(0);
     ticket.line(&rule);
     ticket.line(place_label);
     ticket.line(time_text);
@@ -467,6 +684,44 @@ pub struct ReceiptLine {
     /// None when the line carries no discount. The
     /// line_total_yen above is then the GROSS total.
     pub discount_text: Option<String>,
+}
+
+/// Renders a table's QR slip: the shop emblem and name,
+/// the table label large (and the branch in a multi-branch
+/// shop), the ordering link as the printer's native QR
+/// code, and the guest scan lines in Japanese and English.
+/// No URL text and no drawer kick. `url` is the one-time
+/// ordering link, held in memory only (see
+/// services::table_qr_print); it is never stored.
+pub fn render_table_qr<T: TicketBuilder>(
+    shop_name: &str,
+    label: &str,
+    branch_name: &str,
+    url: &str,
+    scan_ja: &str,
+    scan_en: &str,
+    columns: usize,
+) -> Vec<u8> {
+    let rule = "-".repeat(columns);
+    let mut ticket = T::new();
+    ticket.align(1).logo().line(shop_name);
+    ticket.line(&rule);
+    ticket
+        .double(true)
+        .bold(true)
+        .line(&format!("テーブル {label}"))
+        .bold(false)
+        .double(false);
+    if !branch_name.is_empty() {
+        ticket.line(branch_name);
+    }
+    ticket.blank();
+    ticket.qr(url);
+    ticket.blank();
+    ticket.line(scan_ja);
+    ticket.line(scan_en);
+    ticket.align(0).line(&rule);
+    ticket.cut()
 }
 
 /// A bare drawer kick (design section 4.2): the bytes of
@@ -587,6 +842,28 @@ pub(crate) mod test_support {
     pub(crate) fn push_line(bytes: &mut Vec<u8>, text: &str) {
         bytes.extend(sjis(text));
         bytes.push(0x0A);
+    }
+
+    /// The emblem segment of an ESC/POS ticket: the
+    /// GS v 0 header and the shared raster rows.
+    pub(crate) fn push_logo_escpos(bytes: &mut Vec<u8>) {
+        let raster = crate::logo_raster::logo_raster();
+        bytes.extend([0x1D, 0x76, 0x30, 0x00]);
+        bytes.extend(raster.bytes_per_row.to_le_bytes());
+        bytes.extend(raster.height_dots.to_le_bytes());
+        bytes.extend(&raster.data);
+    }
+
+    /// The emblem segment of a StarPRNT ticket: the
+    /// ESC GS S header (m=1 monochrome, n=0 black) and
+    /// the shared raster rows.
+    pub(crate) fn push_logo_starprnt(bytes: &mut Vec<u8>) {
+        let raster = crate::logo_raster::logo_raster();
+        bytes.extend([0x1B, 0x1D, 0x53, 0x01]);
+        bytes.extend(raster.bytes_per_row.to_le_bytes());
+        bytes.extend(raster.height_dots.to_le_bytes());
+        bytes.push(0x00);
+        bytes.extend(&raster.data);
     }
 
     /// An expected receipt row: label, the hand-computed
@@ -711,10 +988,12 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{
-        contains, padded_row, push_line, sample_order, sample_receipt_lines, sample_receipt_shop,
-        sjis,
+        contains, padded_row, push_line, push_logo_escpos, sample_order, sample_receipt_lines,
+        sample_receipt_shop, sjis,
     };
-    use super::{Ticket, encode_ticket_text, render_kitchen_ticket, render_receipt};
+    use super::{
+        Ticket, encode_ticket_text, render_formal_receipt, render_kitchen_ticket, render_receipt,
+    };
 
     /// Byte-stability pin: the trait refactor must not
     /// change one byte of what Epson stations receive.
@@ -743,7 +1022,6 @@ mod tests {
     fn escpos_kitchen_ticket_bytes_are_pinned() {
         let order = sample_order();
         let bytes = render_kitchen_ticket::<Ticket>(
-            "レストラン",
             "T-3",
             "2026/11/20 21:00",
             &order,
@@ -752,9 +1030,6 @@ mod tests {
             48,
         );
         let mut expected: Vec<u8> = vec![0x1B, 0x40, 0x1C, 0x26];
-        expected.extend([0x1B, 0x61, 0x01]);
-        push_line(&mut expected, "レストラン");
-        expected.extend([0x1B, 0x61, 0x00]);
         push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45, 0x01]);
         push_line(&mut expected, "T-3");
@@ -781,9 +1056,10 @@ mod tests {
     fn slip_width_follows_paper_and_falls_back_to_the_stored_name() {
         assert_eq!(super::paper_columns(80), 48);
         assert_eq!(super::paper_columns(58), 32);
+        assert_eq!(super::starprnt_columns(80), 46);
+        assert_eq!(super::starprnt_columns(58), 30);
         let order = sample_order();
         let narrow = render_kitchen_ticket::<Ticket>(
-            "TIMuRu",
             "Table 3",
             "2026/11/20 21:00",
             &order,
@@ -796,7 +1072,6 @@ mod tests {
         assert!(contains(&narrow, &rule));
         assert!(!contains(&narrow, &"-".repeat(33).into_bytes()));
         let counter = render_kitchen_ticket::<Ticket>(
-            "TIMuRu",
             "Table 3",
             "2026/11/20 21:00",
             &order,
@@ -847,6 +1122,77 @@ mod tests {
         assert!(contains(&wide, &sjis("領収書")));
     }
 
+    /// The bill slip is the receipt's layout up to the total,
+    /// headed お会計票: no 領収書, no payment, tendered or
+    /// change rows, and no drawer kick on either command set.
+    #[test]
+    fn bill_slip_is_the_receipt_without_payment() {
+        let shop = sample_receipt_shop();
+        let lines = sample_receipt_lines();
+        let tax = [(10, 1100, 100)];
+        let slip = super::render_bill_slip::<Ticket>(
+            &shop,
+            "テーブル 3",
+            "2026/11/20 21:00",
+            &lines,
+            &tax,
+            1100,
+            Some(1200),
+            Some(("", 100)),
+            48,
+        );
+        let receipt = super::render_receipt_ext::<Ticket>(
+            &shop,
+            "テーブル 3",
+            "2026/11/20 21:00",
+            &lines,
+            &tax,
+            1100,
+            &[],
+            0,
+            0,
+            false,
+            Some(1200),
+            Some(("", 100)),
+            48,
+        );
+        assert!(contains(&slip, &sjis("お会計票")));
+        assert!(!contains(&slip, &sjis("領収書")));
+        assert!(!contains(&slip, &sjis("お預かり")));
+        assert!(!contains(&slip, &sjis("お釣り")));
+        // The full kick sequence: emblem raster bytes may
+        // carry any shorter pattern by chance.
+        assert!(!contains(&slip, &[0x1B, 0x70, 0x00, 0x3C, 0x78]));
+        assert!(contains(&slip, &sjis(&padded_row("合計", 37, "￥1,100"))));
+        assert!(contains(&slip, &sjis(&padded_row("小計", 37, "￥1,200"))));
+        // Only the heading differs from a payment-less receipt.
+        let swap = |bytes: &[u8], from: &str, to: &str| {
+            let (from, to) = (sjis(from), sjis(to));
+            let at = bytes
+                .windows(from.len())
+                .position(|w| w == from.as_slice())
+                .expect("heading present");
+            let mut out = bytes[..at].to_vec();
+            out.extend(to);
+            out.extend(&bytes[at + from.len()..]);
+            out
+        };
+        assert_eq!(swap(&receipt, "領収書", "お会計票"), slip);
+        let star = super::render_bill_slip::<crate::starprnt::StarTicket>(
+            &shop,
+            "テーブル 3",
+            "2026/11/20 21:00",
+            &lines,
+            &tax,
+            1100,
+            None,
+            None,
+            super::starprnt_columns(80),
+        );
+        assert!(contains(&star, &sjis("お会計票")));
+        assert!(!contains(&star, &[0x1B, 0x07, 0x0C, 0x18, 0x07]));
+    }
+
     /// An option prints its English names, each half falling
     /// back to the stored (Japanese) name when none is set.
     #[test]
@@ -876,7 +1222,6 @@ mod tests {
         order.items[0].item.allergen_tags = vec!["egg".to_string(), "wheat".to_string()];
         for columns in [48usize, 32] {
             let bytes = render_kitchen_ticket::<Ticket>(
-                "TIMuRu",
                 "Table 3",
                 "2026/11/20 21:00",
                 &order,
@@ -896,7 +1241,6 @@ mod tests {
             assert!(contains(&bytes, &box_bytes), "box at {columns} columns");
         }
         let plain = render_kitchen_ticket::<Ticket>(
-            "TIMuRu",
             "Table 3",
             "2026/11/20 21:00",
             &sample_order(),
@@ -916,7 +1260,6 @@ mod tests {
     fn reprint_stamp_is_english() {
         let order = sample_order();
         let bytes = render_kitchen_ticket::<Ticket>(
-            "TIMuRu",
             "Table 3",
             "2026/11/20 21:00",
             &order,
@@ -935,7 +1278,6 @@ mod tests {
         let mut order = sample_order();
         order.order.status = "cancelled".to_string();
         let bytes = render_kitchen_ticket::<Ticket>(
-            "レストラン",
             "T-3",
             "2026/11/20 21:00",
             &order,
@@ -955,6 +1297,57 @@ mod tests {
     /// (￥600 is 5 columns wide), the tax and total rows
     /// to 28 and 31 (labels 7 and 4 columns, ￥1,100 is
     /// 7). The yen symbol is the configured ￥.
+    /// The formal receipt: recipient, large amount with
+    /// the anti-tamper dash, description, the received
+    /// line, the tax breakdown and the issuer block — and
+    /// never a drawer kick (no cash moves at issuance).
+    #[test]
+    fn formal_receipt_layout_and_no_kick() {
+        let bytes = render_formal_receipt::<Ticket>(
+            &sample_receipt_shop(),
+            "2026年12月19日",
+            "株式会社テスト",
+            "お食事代",
+            5670,
+            &[(10, 5670, 515)],
+            false,
+            48,
+        );
+        assert!(contains(&bytes, &sjis("領収書")));
+        assert!(contains(&bytes, &sjis("株式会社テスト 様")));
+        assert!(contains(&bytes, &sjis("金 ￥5,670 ―")));
+        assert!(contains(&bytes, &sjis("但し お食事代 として")));
+        assert!(contains(&bytes, &sjis("上記正に領収いたしました")));
+        assert!(contains(&bytes, &sjis("2026年12月19日")));
+        assert!(contains(&bytes, &sjis("10%対象")));
+        // The emblem rides as GS v 0 raster graphics.
+        assert!(contains(&bytes, &[0x1D, 0x76, 0x30, 0x00]));
+        // No drawer kick: the full ESC p pulse sequence
+        // is absent (a 2-byte probe could collide with
+        // the raster data by chance; the pulse cannot).
+        assert!(!contains(&bytes, &[0x1B, 0x70, 0x00, 0x3C, 0x78]));
+        // A first issuance is not marked as a reissue.
+        assert!(!contains(&bytes, &sjis("（再発行）")));
+    }
+
+    /// A blank recipient prints 上様 (the paper form's
+    /// convention), and a reissue says so on its face.
+    #[test]
+    fn formal_receipt_blank_recipient_and_reissue() {
+        let bytes = render_formal_receipt::<Ticket>(
+            &sample_receipt_shop(),
+            "2026年12月19日",
+            "",
+            "お食事代",
+            1080,
+            &[(8, 1080, 80)],
+            true,
+            48,
+        );
+        assert!(contains(&bytes, &sjis("上様")));
+        assert!(contains(&bytes, &sjis("（再発行）")));
+    }
+
     #[test]
     fn escpos_receipt_bytes_are_pinned() {
         let bytes = render_receipt::<Ticket>(
@@ -971,6 +1364,7 @@ mod tests {
         );
         let mut expected: Vec<u8> = vec![0x1B, 0x40, 0x1C, 0x26];
         expected.extend([0x1B, 0x61, 0x01]);
+        push_logo_escpos(&mut expected);
         push_line(&mut expected, "レストラン");
         push_line(&mut expected, "領収書");
         expected.extend([0x1B, 0x61, 0x00]);
@@ -1048,6 +1442,7 @@ mod tests {
         );
         let mut expected: Vec<u8> = vec![0x1B, 0x40, 0x1C, 0x26];
         expected.extend([0x1B, 0x61, 0x01]);
+        push_logo_escpos(&mut expected);
         push_line(&mut expected, "レストラン");
         push_line(&mut expected, "東京都小金井市1-2-3");
         push_line(&mut expected, "042-000-0000");

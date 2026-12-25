@@ -8,7 +8,8 @@ use crate::error::AppError;
 use crate::models::ordering::Payment;
 
 const COLUMNS: &str = "id, branch_id, table_session_id, order_id, method, amount_yen, tendered_yen, \
-    change_yen, komoju_session_id, komoju_payment_id, status, created_at, updated_at";
+    change_yen, komoju_session_id, komoju_payment_id, square_checkout_id, \
+    square_payment_id, status, created_at, updated_at";
 
 /// Creates an already-captured counter payment (staff-recorded
 /// cash / external card).
@@ -177,4 +178,123 @@ pub async fn paid_order_ids(
     .fetch_all(pool)
     .await?;
     Ok(ids.into_iter().collect())
+}
+
+/// Creates a pending Square payment against a session: it
+/// captures only through the verified Square paths.
+pub async fn insert_pending_square(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+    amount_yen: i64,
+) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO payments (table_session_id, method, amount_yen, status, branch_id) \
+         SELECT $1, 'square', $2, 'pending', \
+                (SELECT branch_id FROM table_sessions WHERE id = $1) \
+         RETURNING id",
+    )
+    .bind(table_session_id)
+    .bind(amount_yen)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// Stores Square's checkout id on a pending payment.
+pub async fn attach_square_checkout(
+    conn: &mut sqlx::PgConnection,
+    payment_id: i64,
+    checkout_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE payments SET square_checkout_id = $2 WHERE id = $1")
+        .bind(payment_id)
+        .bind(checkout_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Finds the payment a Square checkout belongs to.
+pub async fn find_by_square_checkout(
+    pool: &PgPool,
+    checkout_id: &str,
+) -> Result<Option<Payment>, AppError> {
+    let payment = sqlx::query_as::<_, Payment>(&format!(
+        "SELECT {COLUMNS} FROM payments WHERE square_checkout_id = $1"
+    ))
+    .bind(checkout_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(payment)
+}
+
+/// Applies a Square outcome to a payment row: the status
+/// Square reported, and its payment id once known.
+pub async fn apply_square_outcome_in_tx(
+    conn: &mut sqlx::PgConnection,
+    payment_id: i64,
+    status: &str,
+    square_payment_id: Option<&str>,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE payments SET status = $2, \
+         square_payment_id = COALESCE($3, square_payment_id) WHERE id = $1",
+    )
+    .bind(payment_id)
+    .bind(status)
+    .bind(square_payment_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Still-pending Square payments, oldest first: the
+/// reconcile sweep's work list.
+pub async fn list_pending_square(pool: &PgPool, limit: i64) -> Result<Vec<Payment>, AppError> {
+    let payments = sqlx::query_as::<_, Payment>(&format!(
+        "SELECT {COLUMNS} FROM payments \
+         WHERE method = 'square' AND status = 'pending' \
+         ORDER BY id LIMIT $1"
+    ))
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(payments)
+}
+
+/// The total of a session's still-pending Square
+/// payments: money the terminal is currently collecting,
+/// which a second start must not promise again.
+pub async fn pending_square_sum_in_tx(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+) -> Result<i64, AppError> {
+    let sum: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_yen), 0)::bigint FROM payments \
+         WHERE table_session_id = $1 AND method = 'square' AND status = 'pending'",
+    )
+    .bind(table_session_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(sum)
+}
+
+/// Raises a payment alert (the KOMOJU-era safety net): a
+/// human looks; money state does not move on its own.
+pub async fn insert_alert(
+    conn: &mut sqlx::PgConnection,
+    payment_id: i64,
+    reason: &str,
+    detail: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO payment_alerts (payment_id, reason, detail, status) \
+         VALUES ($1, $2, $3, 'open')",
+    )
+    .bind(payment_id)
+    .bind(reason)
+    .bind(detail)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }

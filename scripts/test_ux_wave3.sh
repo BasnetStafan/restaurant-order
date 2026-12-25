@@ -105,7 +105,7 @@ else ng "UW3-07 typed data on a JA screen"; fi
 echo "== X1 lint G7"
 python3 "$ROOT/scripts/lint_templates.py" > /tmp/t1_uw3_lint.txt 2>&1 && R1=0 || R1=1
 PROBE="$ROOT/views/staff/parts/zz_uw3_probe.html"
-printf '<p>Hard coded words</p>\n<input placeholder="Search here">\n<p>{{ text.ui_audit_intro }} TIMuRu CSV</p>\n' > "$PROBE"
+printf '<p>Hard coded words</p>\n<input placeholder="Search here">\n<p>{{ text.ui_audit_intro }} Timmur CSV</p>\n' > "$PROBE"
 python3 "$ROOT/scripts/lint_templates.py" > /tmp/t1_uw3_lint2.txt 2>&1 && R2=0 || R2=1
 rm -f "$PROBE"
 if grep -q 'lint_templates.py' "$ROOT/scripts/check.sh" && [ $R1 = 0 ] && [ $R2 = 1 ] \

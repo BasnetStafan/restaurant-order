@@ -125,13 +125,14 @@ fn connect_options(user: &str, password: &str) -> PgConnectOptions {
 /// business table with full DML. The staff audit log (Session 1)
 /// is this project's first ledger; the list names it before its
 /// table exists so the grant class is decided in one place.
-const APPEND_ONLY_TABLES: [&str; 6] = [
+const APPEND_ONLY_TABLES: [&str; 7] = [
     "staff_audit_logs",
     "refunds",
     "refund_items",
     "register_closings",
     "stock_movements",
     "cash_movements",
+    "formal_receipts",
 ];
 
 /// Executes one DDL statement on the owner's connection.

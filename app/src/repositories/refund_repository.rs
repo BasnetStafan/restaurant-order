@@ -379,3 +379,42 @@ pub async fn void_session_orders_in_tx(
     .await?;
     Ok(())
 }
+
+/// Inserts a Square refund row, born complete: Square has
+/// already accepted, so its refund id and status are part
+/// of the row from the start (refunds stay append-only —
+/// the runtime role never updates or deletes them).
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_square_refund_in_tx(
+    conn: &mut sqlx::PgConnection,
+    payment_id: i64,
+    order_id: Option<i64>,
+    table_session_id: Option<i64>,
+    kind: &str,
+    amount_yen: i64,
+    reason: &str,
+    business_date: NaiveDate,
+    staff_id: i64,
+    square_refund_id: &str,
+    provider_status: &str,
+) -> Result<i64, AppError> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO refunds (payment_id, order_id, table_session_id, kind, amount_yen, \
+         reason, business_date, staff_id, branch_id, square_refund_id, provider_status) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, \
+                (SELECT branch_id FROM payments WHERE id = $1), $9, $10 RETURNING id",
+    )
+    .bind(payment_id)
+    .bind(order_id)
+    .bind(table_session_id)
+    .bind(kind)
+    .bind(amount_yen)
+    .bind(reason)
+    .bind(business_date)
+    .bind(staff_id)
+    .bind(square_refund_id)
+    .bind(provider_status)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(id)
+}

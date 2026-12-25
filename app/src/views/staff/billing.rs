@@ -189,10 +189,24 @@ pub struct BillingBodyTemplate {
     pub collect_text: String,
     /// The same, in yen.
     pub collect_yen: i64,
+    /// Whether Square terminal payments are configured:
+    /// the bill page then offers "Send to terminal".
+    pub square_configured: bool,
+    /// Pending Square payments as (payment id, amount):
+    /// while any exist, the pay panel is replaced by the
+    /// terminal waiting panel.
+    pub square_pending: Vec<(i64, String)>,
+    /// What a Square payment would collect right now:
+    /// the remaining balance minus in-flight Square amounts.
+    pub square_collect_yen: i64,
     /// The pay-at-the-register intent line, when set.
     pub register_text: Option<String>,
     /// The session's newest receipt job, when one exists.
     pub receipt_job_id: Option<i64>,
+    /// Whether a formal receipt was already issued for
+    /// this session (the form warns the next prints as a
+    /// reissue).
+    pub formal_issued: bool,
     /// Whether the member holds register_admin.
     pub can_refund: bool,
     /// Whether the session's bill was voided.
@@ -243,8 +257,12 @@ impl BillingBodyTemplate {
             remaining_yen: t.remaining_yen,
             collect_text: t.collect_text.clone(),
             collect_yen: t.collect_yen,
+            square_configured: t.square_configured,
+            square_pending: t.square_pending.clone(),
+            square_collect_yen: t.square_collect_yen,
             register_text: t.register_text.clone(),
             receipt_job_id: t.receipt_job_id,
+            formal_issued: t.formal_issued,
             can_refund: t.can_refund,
             session_voided: t.session_voided,
             refund_payments: t.refund_payments.clone(),
@@ -363,6 +381,16 @@ pub struct BillingDetailTemplate {
     pub collect_text: String,
     /// The same, in yen (form guards).
     pub collect_yen: i64,
+    /// Whether Square terminal payments are configured:
+    /// the bill page then offers "Send to terminal".
+    pub square_configured: bool,
+    /// Pending Square payments as (payment id, amount):
+    /// while any exist, the pay panel is replaced by the
+    /// terminal waiting panel.
+    pub square_pending: Vec<(i64, String)>,
+    /// What a Square payment would collect right now:
+    /// the remaining balance minus in-flight Square amounts.
+    pub square_collect_yen: i64,
     /// The pay-at-the-register intent line ("Paying at
     /// register - ..."), when the customer chose it.
     pub register_text: Option<String>,
@@ -375,6 +403,9 @@ pub struct BillingDetailTemplate {
     /// the closed page's Reprint receipt action re-queues
     /// it (RP-01).
     pub receipt_job_id: Option<i64>,
+    /// Whether a formal receipt was already issued for
+    /// this session.
+    pub formal_issued: bool,
     /// Whether the signed-in member holds register_admin
     /// (the refund/void actions render only for them).
     pub can_refund: bool,

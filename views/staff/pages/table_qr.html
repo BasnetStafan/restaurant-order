@@ -1,6 +1,7 @@
 {% extends "staff/layouts/base.html" %}
 {% block title %}{{ text.qr_title }}{% endblock %}
 {% block content %}
+<div id="hx-flash" class="no-print" aria-live="polite"></div>
 <div class="qr-sheet">
   <h1 class="admin-h1">{{ label }}</h1>
   {% if !branch_name.is_empty() %}<p class="qr-branch">{{ branch_name }}</p>{% endif %}
@@ -12,6 +13,9 @@
     <button type="button" class="primary-button" data-print-page>{{ text.qr_print }}</button>
     <a href="/admin/tables">{{ text.qr_back }}</a>
   </p>
+  {% let qr_ticket = print_ticket.clone() %}
+  {% let qr_button = text.ui_qr_print_on_printer %}
+  {% include "staff/parts/table_qr_print_form.html" %}
   <p class="no-print admin-note">{{ text.qr_one_time_note }}</p>
 </div>
 {% endblock %}

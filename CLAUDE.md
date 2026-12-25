@@ -53,6 +53,26 @@ kitchen KDS, register/billing, RBAC, bilingual EN+JA). Brand name: **TIMuRu**.
   sources. Spec/design docs may be English; all user-facing UI is EN+JA via the
   text catalogues (no hard-coded strings).
 
+## OpenSpec (spec-driven changes)
+- CLI: `~/.local/bin/openspec` (standalone binary, no Node). Run with
+  `OPENSPEC_TELEMETRY=0`. Project rules for artifacts live in `openspec/config.yaml`.
+- Workflow skills: `openspec-explore` → `openspec-propose` → (owner reviews plan)
+  → `openspec-apply-change` → owner approval → `openspec-archive-change`.
+  Changes in `openspec/changes/<name>/`; merged specs in `openspec/specs/`.
+- OpenSpec plans the change; the workbook stays the verification record, so the
+  workbook-first rule still applies.
+
+## Impeccable (design skill)
+- Skill in `.claude/skills/impeccable` (+ agents in `.claude/agents/impeccable-*`);
+  hooks in `.claude/settings.local.json` check UI files after Edit/Write and on Stop.
+  Telemetry is off on this machine.
+- Context: `PRODUCT.md` (product truth for design) and `DESIGN.md` + sidecar
+  `.impeccable/design.json` (Marigold & Maroon, documented from the shipped CSS).
+  After a token change, update `docs/themes/theme-marigold.css`, both stylesheets
+  and `DESIGN.md`, then run `impeccable design-sidecar stamp`.
+- Detector ignores live in `.impeccable/config.json` (brand fonts + paper, owner-confirmed).
+  Low-contrast and other real findings are defects, not ignores.
+
 ## Pointers
 - `docs/RESTAURANT_ORDER_SPEC.md`, `docs/SYSTEM_ARCHITECTURE.md`,
   `docs/RESTAURANT_FEATURE_MATRIX.md` — product truth.

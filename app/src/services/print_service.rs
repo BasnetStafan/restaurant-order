@@ -6,8 +6,9 @@
 //!   never mutated, so the paper trail shows exactly what
 //!   was sent, when, and how often. A kitchen job's copy is
 //!   stamped `reprint` (the stamp belongs on the ticket);
-//!   a receipt job's copy keeps kind `receipt`, because its
-//!   render is session-based and has no stamp (RP-01).
+//!   a receipt or bill-slip job's copy keeps its kind,
+//!   because its render is session-based and has no stamp
+//!   (RP-01).
 //! - A cancellation is announced on paper by queueing a fresh
 //!   kitchen job for the cancelled order; the renderer prints
 //!   any kitchen job whose order is cancelled as a
@@ -59,10 +60,18 @@ pub async fn queue_in_tx(
 /// order_id a receipt job never has — the copy could only
 /// fail (RP-01). Shared by Reprint and Reprint all (UX-K7).
 pub fn reprint_kind(kind: &str) -> &'static str {
-    if kind == "receipt" {
-        "receipt"
-    } else {
-        "reprint"
+    match kind {
+        "receipt" => "receipt",
+        // A bill slip renders from the session like a
+        // receipt: its copy keeps kind "bill" too.
+        "bill" => "bill",
+        // A formal receipt re-renders from its issuance
+        // record: its copy keeps the kind too.
+        "formal_receipt" => "formal_receipt",
+        // A table QR re-renders from the original job's
+        // held link (followed through reprint_of).
+        "table_qr" => "table_qr",
+        _ => "reprint",
     }
 }
 
@@ -74,7 +83,7 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
         .ok_or(AppError::NotFound)?;
     let kind = reprint_kind(&original.kind);
     let mut conn = pool.acquire().await?;
-    queue_in_tx(
+    let new_id = queue_in_tx(
         &mut conn,
         original.branch_id,
         original.order_id,
@@ -89,7 +98,19 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
                 .msg_station_printer_not_set_up
                 .to_string(),
         )
-    })
+    })?;
+    if original.kind == "formal_receipt" {
+        // The copy renders from the same issuance record.
+        sqlx::query(
+            "UPDATE print_jobs SET formal_receipt_id = \
+             (SELECT formal_receipt_id FROM print_jobs WHERE id = $1) WHERE id = $2",
+        )
+        .bind(original.id)
+        .bind(new_id)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(new_id)
 }
 
 /// The distinct kitchen targets an order's jobs went
@@ -214,8 +235,6 @@ pub(crate) async fn render_job_bytes(
                 .ok_or("order not found")?;
             let place = place_label(pool, &order.order).await;
             let time = crate::views::jst_text(order.order.created_at);
-            let shop_name =
-                crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
             // The target station's configured format
             // picks the command set and its paper the
             // width; the ticket layout is shared (see
@@ -225,7 +244,6 @@ pub(crate) async fn render_job_bytes(
             Ok(match station.format {
                 crate::config::PrinterFormat::StarPrnt => {
                     crate::escpos::render_kitchen_ticket::<crate::starprnt::StarTicket>(
-                        &shop_name,
                         &place,
                         &time,
                         &order,
@@ -236,7 +254,6 @@ pub(crate) async fn render_job_bytes(
                 }
                 crate::config::PrinterFormat::EscPos => {
                     crate::escpos::render_kitchen_ticket::<crate::escpos::Ticket>(
-                        &shop_name,
                         &place,
                         &time,
                         &order,
@@ -246,6 +263,15 @@ pub(crate) async fn render_job_bytes(
                     )
                 }
             })
+        }
+        "table_qr" => crate::services::table_qr_print::render_job(pool, printers, job).await,
+        "bill" => crate::services::billing_service::render_bill_job(pool, printers, job)
+            .await
+            .map_err(|e| e.to_string()),
+        "formal_receipt" => {
+            crate::services::billing_service::render_formal_job(pool, printers, job)
+                .await
+                .map_err(|e| e.to_string())
         }
         "receipt" => crate::services::billing_service::render_receipt_job(pool, printers, job)
             .await

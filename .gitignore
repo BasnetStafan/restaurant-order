@@ -10,3 +10,7 @@ tools/
 *.pem
 *.key
 backups/
+
+# Impeccable runtime state (hook cache, per-machine overrides)
+.impeccable/hook.cache.json
+.impeccable/config.local.json

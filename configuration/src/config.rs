@@ -305,6 +305,38 @@ pub struct Config {
     /// variable at load, never from config.toml.
     #[serde(skip)]
     pub cloudprnt_username: Option<String>,
+    /// Square access token (sandbox or production). A
+    /// credential: it comes from the SQUARE_ACCESS_TOKEN
+    /// environment variable at load, never from config.toml.
+    #[serde(skip)]
+    pub square_access_token: Option<String>,
+    /// Square location id the terminal checkout is created
+    /// under (SQUARE_LOCATION_ID).
+    #[serde(skip)]
+    pub square_location_id: Option<String>,
+    /// Square Terminal device id checkouts are pushed to
+    /// (SQUARE_DEVICE_ID).
+    #[serde(skip)]
+    pub square_device_id: Option<String>,
+    /// Square webhook signature key (SQUARE_WEBHOOK_SIGNATURE_KEY):
+    /// verifies that a webhook really came from Square.
+    #[serde(skip)]
+    pub square_webhook_signature_key: Option<String>,
+    /// `sandbox` or `production` (SQUARE_ENVIRONMENT);
+    /// anything else counts as sandbox.
+    #[serde(skip)]
+    pub square_environment: Option<String>,
+    /// Square API base URL override (SQUARE_API_BASE), for
+    /// tests and the stub only; never set in production.
+    #[serde(skip)]
+    pub square_api_base: Option<String>,
+    /// The public URL of the Square webhook endpoint,
+    /// exactly as registered with Square
+    /// (SQUARE_WEBHOOK_URL): webhook signatures are
+    /// computed over this string, so it must match
+    /// byte for byte.
+    #[serde(skip)]
+    pub square_webhook_url: Option<String>,
     /// Whether `X-Forwarded-For` / `X-Forwarded-Proto` from
     /// the peer are trusted (the AWS/ALB deployment). Read
     /// once at load from the TRUST_PROXY_HEADERS environment
@@ -626,6 +658,30 @@ impl Config {
         self.cloudprnt_username.is_some() && self.cloudprnt_credential.is_some()
     }
 
+    /// Whether Square terminal payments are configured
+    /// (token, location and device all present). Without
+    /// them the bill page offers record-only card exactly
+    /// as before: no half-enabled payment state.
+    pub fn square_configured(&self) -> bool {
+        self.square_access_token.is_some()
+            && self.square_location_id.is_some()
+            && self.square_device_id.is_some()
+    }
+
+    /// The Square API base URL: the explicit override when
+    /// set (tests/stub), else the sandbox or production
+    /// endpoint by SQUARE_ENVIRONMENT.
+    pub fn square_base_url(&self) -> &str {
+        if let Some(base) = &self.square_api_base {
+            return base;
+        }
+        if self.square_environment.as_deref() == Some("production") {
+            "https://connect.squareup.com"
+        } else {
+            "https://connect.squareupsandbox.com"
+        }
+    }
+
     /// The expired-session cleanup interval as a
     /// duration, parsed from `session_cleanup_interval`.
     /// Same load-time validation guarantee as the
@@ -841,6 +897,13 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     let mut config = config;
     config.cloudprnt_username = non_empty_env("CLOUDPRNT_USERNAME");
     config.cloudprnt_credential = non_empty_env("CLOUDPRNT_PASSWORD");
+    config.square_access_token = non_empty_env("SQUARE_ACCESS_TOKEN");
+    config.square_location_id = non_empty_env("SQUARE_LOCATION_ID");
+    config.square_device_id = non_empty_env("SQUARE_DEVICE_ID");
+    config.square_webhook_signature_key = non_empty_env("SQUARE_WEBHOOK_SIGNATURE_KEY");
+    config.square_environment = non_empty_env("SQUARE_ENVIRONMENT");
+    config.square_api_base = non_empty_env("SQUARE_API_BASE");
+    config.square_webhook_url = non_empty_env("SQUARE_WEBHOOK_URL");
     config.trust_proxy_headers = std::env::var("TRUST_PROXY_HEADERS").as_deref() == Ok("1");
     config.validate();
     eprintln!("Loaded configuration from {}", config_path.display());

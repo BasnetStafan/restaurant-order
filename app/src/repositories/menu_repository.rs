@@ -1080,6 +1080,65 @@ pub async fn hero_image_path(pool: &PgPool, branch_id: i64) -> Option<String> {
     .flatten()
 }
 
+/// One highlighted item for the public homepage: the fields
+/// the signature and popular cards render, nothing more.
+#[derive(sqlx::FromRow)]
+pub struct HighlightedItem {
+    /// Display name (Japanese).
+    pub name: String,
+    /// English name, when registered.
+    pub name_en: Option<String>,
+    /// Card text (Japanese), when registered.
+    pub description: Option<String>,
+    /// Card text (English), when registered.
+    pub description_en: Option<String>,
+    /// Tax-inclusive price in yen.
+    pub price_yen: i64,
+    /// Stored dish photo path, when the item has one.
+    pub image_path: Option<String>,
+}
+
+/// The branch's active items carrying one highlight kind
+/// ("recommended" or "popular"), in menu order. Powers the
+/// homepage's signature and popular sections; an empty vec
+/// hides the section, and a lookup failure degrades to
+/// empty for the same reason the hero lookup does.
+pub async fn highlighted_items(
+    pool: &PgPool,
+    branch_id: i64,
+    highlight: &str,
+) -> Vec<HighlightedItem> {
+    sqlx::query_as(
+        "SELECT name, name_en, description, description_en, price_yen, image_path \
+         FROM menu_items \
+         WHERE branch_id = $1 AND is_active AND highlight = $2 \
+         ORDER BY display_order, id",
+    )
+    .bind(branch_id)
+    .bind(highlight)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
+/// The stored photo path of one named item of the branch
+/// (the homepage story photo). None when the item or its
+/// photo is missing; failures degrade to None as above.
+pub async fn item_image_path(pool: &PgPool, branch_id: i64, name_en: &str) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT image_path FROM menu_items \
+         WHERE branch_id = $1 AND name_en = $2 AND is_active \
+         AND image_path IS NOT NULL AND image_path <> '' \
+         LIMIT 1",
+    )
+    .bind(branch_id)
+    .bind(name_en)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+}
+
 /// Outcome of a sold-outs list save (UX-M6).
 pub enum SoldOutsSave {
     /// Every requested change applied: the IDs that changed

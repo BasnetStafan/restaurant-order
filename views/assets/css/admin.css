@@ -7091,3 +7091,15 @@ html {
         font-size: clamp(0.78rem, 17cqi, 1.02rem);
     }
 }
+
+/* Shop logo (owner-supplied emblem, 2026-12-19): the
+   sidebar brand and the login card. */
+.admin-logo { width: 46px; height: 46px; border-radius: 50%; display: block; margin-bottom: 8px; }
+.admin-login-logo { width: 84px; height: 84px; border-radius: 50%; display: block; margin: 0 auto 12px; }
+
+/* Table QR on the shop printer: station select + button,
+   one row on wide screens, wrapping on a phone. */
+.qr-print-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 12px 0; }
+.qr-print-form label { display: flex; flex-direction: column; gap: 4px; }
+.qr-sheet .qr-print-form { justify-content: center; }
+.qr-sheet .qr-print-form label { align-items: center; }

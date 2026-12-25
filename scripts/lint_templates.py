@@ -90,7 +90,7 @@ if multi:
             findings.append(f"G4 {path.relative_to(ROOT)}:{line} '{m.group(1)}' has 2+ placeholders; use replacen(.., 1)")
 
 # G7 (UX-X1): no hard-coded English in templates.
-G7_ALLOW = {"TIMuRu", "CloudPRNT", "Star", "mC", "Print", "TCP", "MAC", "IP", "QR", "CSV",
+G7_ALLOW = {"Timmur", "CloudPRNT", "Star", "mC", "Print", "TCP", "MAC", "IP", "QR", "CSV",
             "PDF", "JST", "ID", "URL", "X", "Z", "EN", "JA", "HTTPS", "VPS", "HTML"}
 # Whole values that are format examples or marks, not words:
 # the printer MAC example, the invoice-number example, the

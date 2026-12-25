@@ -86,3 +86,29 @@ Star to poll the tunnel.
 | P-42 | Placement, payment, refund, drawer, report or reprint for a station with no printer set up (D) | No job row; drawer/report/reprint say so (msg_counter_printer_not_set_up / msg_station_printer_not_set_up); orders and payments still complete | ✓ build + TM-U16c (annex now needs a printer row to queue); 0 pending residue to drain |
 | P-43 | PS-07 no-credential poll (E1) | 404 from a scratch instance on :3201 with no CLOUDPRNT_* in its environment; the live app stopped meanwhile; the suite restores the settings row it found | ✓ printer_settings 21/21 |
 | P-44 | Real Star: one dine-in and one takeout order, then a receipt (C, A, B) | Exactly one full-width English slip per order; receipt at 48 columns | ⏳ Star not polling |
+
+## Bill slip on bill request (お会計票, owner brief 2026-12-19)
+
+Every point was decided in the brief. A pre-payment bill
+slip prints at the counter when a bill is frozen. It is
+rendered at serve time from the session's frozen bill, in
+the receipt's layout.
+
+| ID | Case | Expected | Outcome |
+|---|---|---|---|
+| BS-01 | A guest requests the bill (POST /bill/request) with the counter station set up | One print job of kind `bill`, target `counter`, table_session_id set, is queued in the freeze's transaction. A staff Start billing takes the same service path | ✓ printing run 4 (42/42) |
+| BS-02 | The bill job is served (TCP or CloudPRNT) | The heading is お会計票 and never 領収書. It shows the shop header, the table label, the job's queue time, item lines with options and per-line discounts, the gross subtotal and bill-discount line, per-rate tax rows, and the FROZEN total. It has no payment rows, no お預かり/お釣り and no drawer-kick bytes (ESC p / Star ESC BEL), and it is Japanese. It uses starprnt_columns on StarPRNT and paper_columns on ESC/POS | ✓ printing run 4: frozen ￥1,200, no kick |
+| BS-03 | Unlock, order more, request again | A second bill job is queued, and its slip shows the new frozen total | ✓ ￥1,200 → ￥1,450 |
+| BS-04 | Staff 伝票印刷 / Print bill slip on a bill_requested billing page | The button sits beside Unlock and disables in flight. It queues exactly one more bill job through the same rule and audits it as `print.bill_slip`. On a session that is not bill_requested it is refused with "not awaiting payment" | ✓ suite; browser 390/768/1440 EN+JA |
+| BS-05 | Generic reprint POST /admin/print-jobs/{id}/reprint of a bill job | A new job of kind `bill` (not `reprint`) is queued and prints the slip again | ✓ new job kind bill |
+| BS-06 | The counter station is not set up | The bill still freezes. Neither the request nor the button queues a job, and the button answers "station printer not set up" | ✓ suite |
+| BS-07 | A bill job served after its session was unlocked (no freeze) | The render fails, so the job retries and then fails, and no live figures are printed | by construction (render_bill_job refuses without a freeze); not exercised by a suite |
+| BS-08 | Unit: render_bill_slip vs render_receipt_ext | The slip equals a payment-less receipt byte for byte except for the heading, and has no kick on either command set | ✓ unit bill_slip_is_the_receipt_without_payment |
+
+Notes:
+- The receipt renderer and the bill slip share one layout
+  function (`render_bill_layout`). The receipt's bytes are
+  unchanged, and the existing receipt pins still pass.
+- A comp on a frozen bill (refreeze_in_tx) is not a bill
+  request, so it queues no slip. Staff reprint one with
+  伝票印刷 if they need it.
