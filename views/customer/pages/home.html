@@ -96,7 +96,7 @@
   {% if !glance.is_empty() %}
   <section class="home-sec home-menu" id="menu">
     <h2 class="rv">{{ t.landing_menu_title }}</h2>
-    <ul class="home-menu-grid" role="list">
+    <ul class="home-menu-grid" id="menu-row" role="list" data-autoslide>
       {% for cat in glance %}
       <li class="home-menu-card rv">
         {% if let Some(img) = cat.image %}
@@ -129,6 +129,7 @@
       </li>
       {% endfor %}
     </ul>
+    <p class="home-row-toggle" hidden><button type="button" class="home-btn-line" aria-controls="menu-row" aria-expanded="false" data-autoslide-toggle data-label-more="{{ t.landing_view_all }}" data-label-less="{{ t.landing_show_less }}">{{ t.landing_view_all }}</button></p>
   </section>
   {% endif %}
 
@@ -138,7 +139,7 @@
       <h2 class="rv" id="section-{{ sec.id }}-title">{{ sec.name }}</h2>
       {% if !sec.story.is_empty() %}<p class="home-feature-story rv">{{ sec.story }}</p>{% endif %}
     </div>
-    <ul class="home-feature-rail" role="list" tabindex="0" aria-labelledby="section-{{ sec.id }}-title">
+    <ul class="home-feature-rail" id="section-{{ sec.id }}-row" role="list" tabindex="0" data-autoslide aria-labelledby="section-{{ sec.id }}-title">
       {% for dish in sec.dishes %}
       <li class="home-feature-dish rv">
         <span class="home-feature-ph">{% if let Some(img) = dish.image %}<img src="{{ img }}" alt="" loading="lazy" decoding="async">{% endif %}{% if let Some(badge) = dish.badge %}<span class="home-dish-badge">{{ badge }}</span>{% endif %}</span>
@@ -148,9 +149,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% if sec.total > sec.dishes.len() %}
-    <p class="home-feature-more"><button type="button" class="home-btn-line" popovertarget="dishes-{{ sec.id }}" aria-haspopup="dialog">{{ t.landing_see_all.replace("{}", sec.count_label.as_str()) }}<span aria-hidden="true"> ›</span></button></p>
-    {% endif %}
+    <p class="home-feature-more home-row-toggle" hidden><button type="button" class="home-btn-line" aria-controls="section-{{ sec.id }}-row" aria-expanded="false" data-autoslide-toggle data-label-more="{{ t.landing_see_all.replace("{}", sec.count_label.as_str()) }}" data-label-less="{{ t.landing_show_less }}">{{ t.landing_see_all.replace("{}", sec.count_label.as_str()) }}</button></p>
   </section>
   {% endfor %}
 

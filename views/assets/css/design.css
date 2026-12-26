@@ -3862,3 +3862,53 @@ html[lang="ja"] .customer-body .home-story-tx h2 { font-family: inherit; }
     .customer-body main { padding-top: 12px; }
     .customer-body .menu-category:first-of-type { margin-top: 16px; }
 }
+
+/* Auto-sliding dish rows (app.js adds .is-autosliding only
+   while a row slides): snapping would fight the steady
+   movement, so it is off for those rows, and the scrollbar
+   is hidden so its thumb does not jump back at each loop;
+   manual swipes still scroll freely. */
+.customer-body .home-menu-grid.is-autosliding,
+.customer-body .home-feature-rail.is-autosliding {
+    scroll-snap-type: none;
+    scroll-behavior: auto;
+    scrollbar-width: none;
+}
+
+.customer-body .home-menu-grid.is-autosliding::-webkit-scrollbar,
+.customer-body .home-feature-rail.is-autosliding::-webkit-scrollbar { display: none; }
+
+/* "View all": the row is laid out in full and stops sliding. */
+.customer-body .home-row-toggle { margin-top: 8px; }
+.customer-body .home-row-toggle[hidden] { display: none; }
+
+.customer-body .home-menu-grid.is-expanded,
+.customer-body .home-feature-rail.is-expanded {
+    grid-auto-flow: row;
+    overflow: visible;
+    scroll-snap-type: none;
+}
+
+.customer-body .home-feature-rail.is-expanded {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    grid-auto-columns: auto;
+    margin: 0;
+    padding: 4px 0 20px;
+}
+
+@media (max-width: 860px) {
+    .customer-body .home-feature-rail.is-expanded {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+}
+
+@media (max-width: 640px) {
+    .customer-body .home-menu-grid.is-expanded {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-columns: auto;
+        gap: 12px;
+        margin: 0;
+        padding: 4px 0 18px;
+    }
+}

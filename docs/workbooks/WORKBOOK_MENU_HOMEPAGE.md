@@ -119,3 +119,16 @@ Suites (throwaway branch, admin language en during runs, ja after): menu 40/40, 
 - Gate ALL CHECKS PASSED; suites homepage 40/40, cms 34/34, menu 40/40, i18n 25/25, reskin 46/46; cleanup and showcase 43/8/18/Timmur, admin lang ja.
 - Dev backup before migration 73: restaurant_order-20261226-170015.sql (proven).
 - Staging rebuilt from bundle timuru-9941c06-dirty (sha256 c78eb640…fab52e): 73 migrations, seed 87 items / 4 sections, second run 0.
+
+## Addendum: dish rows slide on their own (2026-12-26)
+
+Owner request: the homepage's horizontally scrolling dish rows ("Our menu" where it scrolls, and each food & drink section's row) slide left by themselves. Homepage only.
+
+| # | Check | Expected | Outcome |
+|---|---|---|---|
+| MH-26 | Auto-slide | A row that overflows moves left steadily at about 35 px/s and loops back to the start with no visible jump  | PASS (390/768/1440: 70 px in 2 s; wraps with no visible jump — the copy renders identically, scrollbar hidden while sliding) |
+| MH-27 | Pause and resume | Hovering, touching, holding, focusing or manually scrolling a row pauses it; it resumes about 3 s after the visitor lets go  | PASS (touch at 390, hover at 768/1440: still at 1.5 s after release, moving again after ~3 s) |
+| MH-28 | Taps still work | Tapping an "Our menu" card mid-slide opens its dish list exactly as before (looped copies open the same list); swipe and drag keep working  | PASS (tap mid-slide opens the 13-dish list; tapping a looped copy opens the same list) |
+| MH-29 | When not to slide | No slide with prefers-reduced-motion, when a row's dishes all fit, or with JavaScript off (rows stay static and scrollable, as before)  | PASS (reduced motion: no slide, no copies; JS off: no copies, no buttons, rows scroll; desktop "Our menu" fits: no slide) |
+| MH-30 | No side effects | No layout shift; no new dependency; the guest menu page and admin are unchanged; homepage suite and gate pass  | PASS (no page overflow at any width, no console errors, no new dependency; gate ALL CHECKS PASSED, homepage suite 40/40) |
+| MH-31 | View all (owner request) | A row shows "View all" ("View all 7 dishes" on a section) only while some dishes are out of view; it lays every dish out in place and stops the slide; "Show less" restores the sliding row. Sections now carry all their dishes, not the first 8 | PASS (390/768/1440: Choila section 7 dishes laid out, slide stopped, label "Show less"/折りたたむ; buttons hidden where the row fits) |

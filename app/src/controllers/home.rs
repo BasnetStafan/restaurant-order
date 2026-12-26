@@ -176,12 +176,7 @@ pub async fn home(State(pool): State<PgPool>, session: Session) -> Response {
                 id: section.category_id,
                 name: pick_text(&section.name, section.name_en.as_deref(), en).to_string(),
                 story: LandingCopy::pick(&section.story, &section.story_en, en).to_string(),
-                dishes: list
-                    .iter()
-                    .take(8)
-                    .map(|dish| dish_view(dish, en, &t))
-                    .collect(),
-                total,
+                dishes: list.iter().map(|dish| dish_view(dish, en, &t)).collect(),
                 count_label: count_label(&t, total),
             })
         })

@@ -297,8 +297,12 @@ pub struct UiText {
     pub landing_menu_count_one: &'static str,
     /// Closes a homepage dish list.
     pub landing_dishes_close: &'static str,
-    /// Opens a category's full dish list; {} is "13 dishes".
+    /// Lays a sliding row out in full; {} is "13 dishes".
     pub landing_see_all: &'static str,
+    /// Lays the sliding "Our menu" row out in full.
+    pub landing_view_all: &'static str,
+    /// Puts a laid-out row back into its sliding row.
+    pub landing_show_less: &'static str,
     /// Menu-at-a-glance lowest price; {} is the price.
     pub landing_from_price: &'static str,
     /// Visit section link to the maps page.
@@ -578,7 +582,9 @@ pub fn texts(en: bool) -> UiText {
             landing_menu_count: "{} dishes",
             landing_menu_count_one: "1 dish",
             landing_dishes_close: "Close",
-            landing_see_all: "See all {}",
+            landing_see_all: "View all {}",
+            landing_view_all: "View all",
+            landing_show_less: "Show less",
             landing_from_price: "from {}",
             landing_map_open: "Open in maps",
             landing_map_alt: "Map to the shop",
@@ -761,7 +767,9 @@ pub fn texts(en: bool) -> UiText {
             landing_menu_count: "{}品",
             landing_menu_count_one: "1品",
             landing_dishes_close: "閉じる",
-            landing_see_all: "{}をすべて見る",
+            landing_see_all: "{}をすべて表示",
+            landing_view_all: "すべて表示",
+            landing_show_less: "折りたたむ",
             landing_from_price: "{}〜",
             landing_map_open: "地図で開く",
             landing_map_alt: "お店までの地図",

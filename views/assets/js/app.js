@@ -846,3 +846,238 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
         button.textContent = paused ? button.getAttribute("data-text-play") : button.getAttribute("data-text-pause");
     });
 });
+
+/* Homepage dish rows slide left on their own (owner request
+   2026-12-26). Only rows marked [data-autoslide] that overflow
+   move; a copy of the row's cards is appended so the loop
+   wraps without a jump. Hover, touch, focus or a manual
+   scroll pauses a row; it resumes 3 s after the visitor lets
+   go. Taps are never intercepted. Without JavaScript, or with
+   reduced motion, rows stay static and scrollable. A row that
+   overflows also shows its "View all" button: it lays every
+   dish out in place and stops the slide; "Show less" puts the
+   row back. The button shows only while the row overflows. */
+(() => {
+    const rails = document.querySelectorAll("[data-autoslide]");
+    if (!rails.length) {
+        return;
+    }
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const SPEED = 35;
+    const RESUME_MS = 3000;
+
+    function makeSlider(rail) {
+        const state = {
+            pos: 0,
+            last: 0,
+            loop: 0,
+            held: 0,
+            timer: 0,
+            frame: 0,
+            stamp: 0,
+            visible: false,
+            active: false,
+            expanded: false,
+        };
+        const toggle = rail.id
+            ? document.querySelector('[data-autoslide-toggle][aria-controls="' + rail.id + '"]')
+            : null;
+        const toggleBox = toggle ? toggle.closest(".home-row-toggle") || toggle : null;
+
+        function removeClones() {
+            rail.querySelectorAll("[data-autoslide-copy]").forEach((el) => el.remove());
+        }
+
+        function addClones() {
+            const originals = Array.from(rail.children);
+            originals.forEach((item) => {
+                const copy = item.cloneNode(true);
+                copy.setAttribute("data-autoslide-copy", "");
+                copy.setAttribute("aria-hidden", "true");
+                copy.classList.remove("rv");
+                copy.querySelectorAll("[popover]").forEach((el) => el.remove());
+                copy.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+                copy.querySelectorAll("[aria-describedby],[aria-labelledby]").forEach((el) => {
+                    el.removeAttribute("aria-describedby");
+                    el.removeAttribute("aria-labelledby");
+                });
+                copy.querySelectorAll("button,a,[tabindex]").forEach((el) => el.setAttribute("tabindex", "-1"));
+                copy.querySelectorAll("img").forEach((img) => { img.loading = "eager"; });
+                rail.appendChild(copy);
+            });
+            return originals[0];
+        }
+
+        function layout() {
+            const wasActive = state.active;
+            stop();
+            removeClones();
+            rail.classList.remove("is-autosliding");
+            state.active = false;
+            if (state.expanded) {
+                return;
+            }
+            const overflows = rail.scrollWidth > rail.clientWidth + 1;
+            if (toggleBox) {
+                // The button shows only while some dishes are out
+                // of view and need scrolling to reach.
+                toggleBox.hidden = !overflows;
+            }
+            if (reduce.matches || !overflows) {
+                return;
+            }
+            const first = addClones();
+            const firstCopy = rail.querySelector("[data-autoslide-copy]");
+            state.loop = firstCopy.offsetLeft - first.offsetLeft;
+            if (state.loop <= 0) {
+                removeClones();
+                return;
+            }
+            rail.classList.add("is-autosliding");
+            state.active = true;
+            state.pos = rail.scrollLeft % state.loop;
+            rail.scrollLeft = state.pos;
+            state.last = rail.scrollLeft;
+            if (wasActive || state.visible) {
+                start();
+            }
+        }
+
+        function step(now) {
+            state.frame = 0;
+            if (!state.active || state.held || !state.visible) {
+                return;
+            }
+            const dt = state.stamp ? Math.min(now - state.stamp, 50) : 0;
+            state.stamp = now;
+            state.pos += (SPEED * dt) / 1000;
+            if (state.pos >= state.loop) {
+                state.pos -= state.loop;
+            }
+            rail.scrollLeft = state.pos;
+            state.last = rail.scrollLeft;
+            state.frame = requestAnimationFrame(step);
+        }
+
+        function start() {
+            if (!state.active || state.held || !state.visible || state.frame) {
+                return;
+            }
+            state.pos = rail.scrollLeft;
+            if (state.pos >= state.loop) {
+                state.pos -= state.loop;
+                rail.scrollLeft = state.pos;
+            }
+            state.last = rail.scrollLeft;
+            state.stamp = 0;
+            state.frame = requestAnimationFrame(step);
+        }
+
+        function stop() {
+            if (state.frame) {
+                cancelAnimationFrame(state.frame);
+                state.frame = 0;
+            }
+        }
+
+        function hold() {
+            state.held += 1;
+            clearTimeout(state.timer);
+            stop();
+        }
+
+        function release() {
+            state.held = Math.max(0, state.held - 1);
+            if (!state.held) {
+                later();
+            }
+        }
+
+        function later() {
+            clearTimeout(state.timer);
+            stop();
+            state.timer = setTimeout(start, RESUME_MS);
+        }
+
+        rail.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") hold(); });
+        rail.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") release(); });
+        rail.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") hold(); });
+        ["pointerup", "pointercancel"].forEach((type) => {
+            rail.addEventListener(type, (e) => { if (e.pointerType !== "mouse") release(); });
+        });
+        if (toggle) {
+            toggle.addEventListener("click", () => {
+                state.expanded = !state.expanded;
+                toggle.setAttribute("aria-expanded", state.expanded ? "true" : "false");
+                toggle.textContent = state.expanded ? toggle.dataset.labelLess : toggle.dataset.labelMore;
+                rail.classList.toggle("is-expanded", state.expanded);
+                if (state.expanded) {
+                    rail.scrollLeft = 0;
+                }
+                layout();
+                if (!state.expanded) {
+                    const top = rail.getBoundingClientRect().top;
+                    if (top < 0) {
+                        rail.scrollIntoView({ block: "center" });
+                    }
+                }
+            });
+        }
+
+        let keyboardHold = false;
+        rail.addEventListener("focusin", (e) => {
+            let keyboard = false;
+            try { keyboard = e.target.matches(":focus-visible"); } catch (_) { keyboard = false; }
+            if (keyboard && !keyboardHold) {
+                keyboardHold = true;
+                hold();
+            }
+        });
+        rail.addEventListener("focusout", (e) => {
+            if (keyboardHold && !rail.contains(e.relatedTarget)) {
+                keyboardHold = false;
+                release();
+            }
+        });
+        rail.addEventListener("scroll", () => {
+            if (state.active && Math.abs(rail.scrollLeft - state.last) > 1) {
+                state.last = rail.scrollLeft;
+                if (!state.held) {
+                    later();
+                }
+            }
+        }, { passive: true });
+
+        if ("IntersectionObserver" in window) {
+            new IntersectionObserver((entries) => {
+                state.visible = entries[entries.length - 1].isIntersecting;
+                if (state.visible) {
+                    start();
+                } else {
+                    stop();
+                }
+            }).observe(rail);
+        } else {
+            state.visible = true;
+        }
+
+        let width = rail.clientWidth;
+        if ("ResizeObserver" in window) {
+            new ResizeObserver(() => {
+                if (rail.clientWidth !== width) {
+                    width = rail.clientWidth;
+                    layout();
+                }
+            }).observe(rail);
+        }
+        reduce.addEventListener("change", layout);
+        layout();
+    }
+
+    const go = () => rails.forEach(makeSlider);
+    if (document.readyState === "complete") {
+        go();
+    } else {
+        window.addEventListener("load", go, { once: true });
+    }
+})();

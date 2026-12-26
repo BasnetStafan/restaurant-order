@@ -63,10 +63,8 @@ pub struct SectionCard {
     pub name: String,
     /// The story in the active language; may be empty.
     pub story: String,
-    /// Up to eight dishes, badges first.
+    /// Every visible dish, badges first.
     pub dishes: Vec<HomeDishView>,
-    /// How many visible dishes the category has in all.
-    pub total: usize,
     /// "13 dishes" / "13品".
     pub count_label: String,
 }
