@@ -47,6 +47,18 @@ fn default_log_retention_days() -> u32 {
     30
 }
 
+/// Returns the default worker thread stack, in MiB (release
+/// audit B6): the async runtime's own 2 MiB default has
+/// overflowed on deep template renders.
+fn default_worker_stack_mib() -> u32 {
+    8
+}
+
+/// Returns the default database pool size.
+fn default_db_max_connections() -> u32 {
+    15
+}
+
 fn default_image_thumb_max_px() -> u32 {
     480
 }
@@ -378,6 +390,15 @@ pub struct Config {
     /// server's retention pass. Zero keeps everything.
     #[serde(default = "default_log_retention_days")]
     pub log_retention_days: u32,
+    /// Stack size of each async worker thread, in MiB
+    /// (release audit B6). Clamped to 2..=64; see
+    /// [`Config::worker_stack_bytes`].
+    #[serde(default = "default_worker_stack_mib")]
+    pub worker_stack_mib: u32,
+    /// Most connections the database pool opens. Clamped to
+    /// 2..=100; see [`Config::db_pool_size`].
+    #[serde(default = "default_db_max_connections")]
+    pub db_max_connections: u32,
     /// Host/interface the HTTP server binds to.
     #[serde(default = "default_bind_host")]
     pub bind_host: String,
@@ -715,6 +736,28 @@ impl Config {
     ///
     /// Panics naming the offending key: a misconfigured
     /// deployment must not start silently.
+    /// Whether this installation runs with the production
+    /// gate (`environment = "production"`).
+    #[must_use]
+    pub fn is_production(&self) -> bool {
+        self.environment == "production"
+    }
+
+    /// The worker thread stack in bytes: `worker_stack_mib`
+    /// clamped to 2..=64 MiB, so a typo cannot leave the
+    /// runtime with a useless or enormous stack.
+    #[must_use]
+    pub fn worker_stack_bytes(&self) -> usize {
+        clamp_stack_mib(self.worker_stack_mib) * 1024 * 1024
+    }
+
+    /// The database pool size: `db_max_connections` clamped
+    /// to 2..=100.
+    #[must_use]
+    pub fn db_pool_size(&self) -> u32 {
+        clamp_pool_size(self.db_max_connections)
+    }
+
     pub fn validate(&self) {
         let mut problems: Vec<String> = Vec::new();
         if !matches!(self.db_ssl_mode.as_str(), "disable" | "require") {
@@ -747,6 +790,10 @@ impl Config {
                     || self.square_device_id.is_some(),
                 self.square_payments_approved,
                 self.square_api_base.as_deref(),
+            ));
+            problems.extend(path_production_problems(
+                &self.log_dir,
+                self.uploads_dir.as_deref(),
             ));
         }
         problems.extend(printer_string_problems(
@@ -999,6 +1046,46 @@ fn production_problems(
     problems
 }
 
+/// The production gate's path checks (release audit B6): a
+/// relative path resolves against the build machine's
+/// source tree, which does not exist on the shop's host, so
+/// production names its log and upload directories
+/// absolutely. (`ASSETS_DIR` is an environment value; the
+/// server checks it at startup.)
+fn path_production_problems(log_dir: &str, uploads_dir: Option<&str>) -> Vec<String> {
+    let mut problems = Vec::new();
+    if !std::path::Path::new(log_dir.trim()).is_absolute() {
+        problems.push(format!(
+            "log_dir is not an absolute path ({log_dir}) while environment is \
+             \"production\"; name the host's log directory, e.g. /var/log/timuru"
+        ));
+    }
+    match uploads_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
+        Some(dir) if std::path::Path::new(dir).is_absolute() => {}
+        Some(dir) => problems.push(format!(
+            "uploads_dir is not an absolute path ({dir}) while environment is \
+             \"production\"; name the host's upload directory, e.g. /var/lib/timuru/uploads"
+        )),
+        None => problems.push(
+            "uploads_dir is unset while environment is \"production\"; uploaded \
+             photos would land inside the release bundle and be lost on the next \
+             deploy"
+                .to_string(),
+        ),
+    }
+    problems
+}
+
+/// `db_max_connections` clamped to 2..=100.
+fn clamp_pool_size(size: u32) -> u32 {
+    size.clamp(2, 100)
+}
+
+/// `worker_stack_mib` clamped to 2..=64, as a byte-count base.
+fn clamp_stack_mib(mib: u32) -> usize {
+    usize::try_from(mib.clamp(2, 64)).unwrap_or(8)
+}
+
 /// Whether one allowlist entry covers more than a /8 (IPv4)
 /// or a /32 (IPv6). A bare address is a single host.
 fn allowlist_entry_too_broad(entry: &str) -> bool {
@@ -1066,8 +1153,9 @@ fn is_loopback_base_url(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        PrinterChannel, PrinterFormat, is_loopback_base_url, parse_ttl, printer_string_problems,
-        production_problems, square_production_problems, station_for_mac_in,
+        PrinterChannel, PrinterFormat, clamp_pool_size, clamp_stack_mib, is_loopback_base_url,
+        parse_ttl, path_production_problems, printer_string_problems, production_problems,
+        square_production_problems, station_for_mac_in,
     };
     use std::time::Duration;
 
@@ -1194,6 +1282,37 @@ mod tests {
             square_production_problems(false, false, Some("http://x")).len(),
             1
         );
+    }
+
+    /// OR-06 (WORKBOOK_OPERABLE_RELEASE): production names
+    /// its log and upload directories absolutely.
+    #[test]
+    fn production_gate_paths() {
+        let problems = path_production_problems("logs", None);
+        assert_eq!(problems.len(), 2);
+        assert!(problems[0].contains("log_dir"));
+        assert!(problems[1].contains("uploads_dir"));
+        assert_eq!(
+            path_production_problems("/var/log/timuru", Some("uploads")).len(),
+            1
+        );
+        assert!(path_production_problems("/var/log/timuru", Some("/var/lib/timuru/up")).is_empty());
+        assert_eq!(
+            path_production_problems("/var/log/timuru", Some("  ")).len(),
+            1
+        );
+    }
+
+    /// OR-02: the stack is clamped to 2..=64 MiB.
+    #[test]
+    fn worker_stack_clamps() {
+        assert_eq!(clamp_stack_mib(8), 8);
+        assert_eq!(clamp_stack_mib(0), 2);
+        assert_eq!(clamp_stack_mib(1), 2);
+        assert_eq!(clamp_stack_mib(999), 64);
+        assert_eq!(clamp_pool_size(15), 15);
+        assert_eq!(clamp_pool_size(0), 2);
+        assert_eq!(clamp_pool_size(1000), 100);
     }
 
     #[test]

@@ -1,0 +1,18 @@
+# Nightly proven backup of the TIMuRu database and uploaded photos.
+# Started by timuru-backup.timer; run by hand with
+#   systemctl start timuru-backup
+# The job fails (and the unit shows failed) unless the dump restores
+# into a scratch database with matching row counts. Retention and
+# the off-machine copy come from /etc/timuru/timuru.env.
+[Unit]
+Description=TIMuRu proven database backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=timuru
+Group=timuru
+EnvironmentFile=/etc/timuru/timuru.env
+ExecStart=/opt/timuru/current/scripts/backup_db.sh
+Nice=10
+IOSchedulingClass=idle

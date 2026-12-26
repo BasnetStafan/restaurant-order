@@ -31,9 +31,19 @@
 -- stock movements, staff calls, table sessions, and
 -- option groups left attached to nothing.
 --
--- Never touched: staff accounts, branches, shop
--- profile, printer settings, register closings and
--- cash movements.
+-- Suite fixture staff accounts and branches are
+-- deactivated, never deleted (release audit B7): an
+-- account is a fixture when its email is @example.com
+-- and carries a run stamp (a run of six or more digits:
+-- every suite names its accounts and branches with its
+-- run's date or time); a branch when its name carries
+-- one. The owner account (id 1) and branch 1 are never
+-- touched, and the showcase staff carry no stamp.
+-- Requests re-check is_active, so a deactivated
+-- fixture's open session stops working at once.
+--
+-- Never touched: shop profile, printer settings,
+-- register closings and cash movements.
 --
 -- Safety rails: the transaction aborts unless the
 -- allowlist matches exactly 43 items, 8 menu
@@ -336,5 +346,25 @@ DELETE FROM dining_tables WHERE id IN (SELECT id FROM doomed_tables);
 DELETE FROM notices WHERE id IN (SELECT id FROM doomed_notices);
 
 DELETE FROM content_pages WHERE id IN (SELECT id FROM doomed_pages);
+
+-- Fixture accounts and branches (release audit B7).
+UPDATE staff SET is_active = false
+WHERE is_active
+  AND id <> 1
+  AND email LIKE '%@example.com'
+  AND email ~ '[0-9]{6,}';
+
+UPDATE branches SET is_active = false
+WHERE is_active
+  AND id <> 1
+  AND name ~ '[0-9]{6,}';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM staff WHERE id = 1 AND is_active)
+     OR NOT EXISTS (SELECT 1 FROM branches WHERE id = 1 AND is_active) THEN
+    RAISE EXCEPTION 'cleanup would leave the owner account or branch 1 inactive';
+  END IF;
+END $$;
 
 COMMIT;

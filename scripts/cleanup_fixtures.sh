@@ -53,4 +53,8 @@ SELECT 'notices kept: ' || count(*) FROM notices
 UNION ALL
 SELECT 'content pages kept: ' || count(*) FROM content_pages
 UNION ALL
-SELECT 'held drafts (all hold items): ' || count(*) FROM register_drafts"
+SELECT 'held drafts (all hold items): ' || count(*) FROM register_drafts
+UNION ALL
+SELECT 'active staff accounts: ' || count(*) FROM staff WHERE is_active
+UNION ALL
+SELECT 'active branches: ' || count(*) FROM branches WHERE is_active"

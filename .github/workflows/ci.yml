@@ -1,0 +1,37 @@
+# The local gate, on every push and pull request: template and
+# catalogue lint, fmt, clippy, unit tests, docs, dependency audit
+# (scripts/check.sh). The toolchain comes from rust-toolchain.toml.
+# The HTTP suites (scripts/test_*.sh) need a running app and a
+# database; they stay a local step until they can target a
+# throwaway database (WORKBOOK_OPERABLE_RELEASE follow-up).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: scripts/check.sh
+        run: scripts/check.sh

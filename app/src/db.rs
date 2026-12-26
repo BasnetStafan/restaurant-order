@@ -24,21 +24,71 @@ const ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 /// One helper, so a future second pool cannot drift to different
 /// bounds; today [`init_pool`] creates the only pool and both
 /// session layers clone it. 15 connections serve page queries, the
-/// session store and search transactions together.
+/// session store and search transactions together by default;
+/// `db_max_connections` in the config changes it (release
+/// audit B6).
 fn pool_options() -> PgPoolOptions {
     PgPoolOptions::new()
-        .max_connections(15)
+        .max_connections(CONFIG.db_pool_size())
         .acquire_timeout(ACQUIRE_TIMEOUT)
 }
 
-/// Creates the connection pool and runs migrations.
+/// What startup does with migrations the database lacks
+/// (release audit B6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MigrationPolicy {
+    /// Apply them (dev boot, and `server --provision`).
+    Apply,
+    /// Refuse to start, naming them (production boot): in
+    /// production migrations run only through the deploy
+    /// script, after a proven backup.
+    RefusePending,
+}
+
+impl MigrationPolicy {
+    /// The policy for an ordinary start: production refuses
+    /// pending migrations, dev applies them.
+    #[must_use]
+    pub fn for_environment() -> Self {
+        if CONFIG.is_production() {
+            Self::RefusePending
+        } else {
+            Self::Apply
+        }
+    }
+}
+
+/// The pool plus the migrations this start applied.
+pub struct PoolInit {
+    /// The runtime-role pool every request uses.
+    pub pool: PgPool,
+    /// "version description" of each migration applied now.
+    pub applied: Vec<String>,
+}
+
+/// Creates the connection pool, handling migrations by the
+/// environment's policy ([`MigrationPolicy::for_environment`]).
 ///
 /// # Errors
 ///
-/// Returns [`sqlx::Error`] when the database cannot be reached or a
-/// migration fails; startup stops rather than serve against a
-/// missing or outdated schema.
+/// Returns [`sqlx::Error`] when the database cannot be reached, a
+/// migration fails, or (production) a migration is pending;
+/// startup stops rather than serve against a missing or outdated
+/// schema.
 pub async fn init_pool() -> Result<PgPool, sqlx::Error> {
+    Ok(init_pool_with(MigrationPolicy::for_environment())
+        .await?
+        .pool)
+}
+
+/// Creates the connection pool under an explicit migration
+/// policy.
+///
+/// # Errors
+///
+/// As [`init_pool`]; under [`MigrationPolicy::RefusePending`] a
+/// pending migration is a configuration error naming each one.
+pub async fn init_pool_with(policy: MigrationPolicy) -> Result<PoolInit, sqlx::Error> {
     let db = &CONFIG.database;
     // Fail fast, no fallback: a missing DB_PASSWORD stops startup
     // here rather than panicking later. (The server binary's startup
@@ -88,7 +138,22 @@ pub async fn init_pool() -> Result<PgPool, sqlx::Error> {
             .to_string(),
     )
     .await?;
-    sqlx::migrate!("../migrations").run(&owner_pool).await?;
+    let migrator = sqlx::migrate!("../migrations");
+    let pending = pending_migrations(&owner_pool, &migrator).await?;
+    if policy == MigrationPolicy::RefusePending && !pending.is_empty() {
+        owner_pool.close().await;
+        return Err(sqlx::Error::Configuration(
+            std::io::Error::other(format!(
+                "{} migration(s) pending while environment is \"production\": {}. \
+                 Production never migrates at boot: run scripts/deploy.sh, which takes \
+                 a proven backup and then runs `server --provision`",
+                pending.len(),
+                pending.join(", ")
+            ))
+            .into(),
+        ));
+    }
+    migrator.run(&owner_pool).await?;
     ensure_runtime_role(&owner_pool, &db.app_user, &app_password).await?;
     owner_pool.close().await;
 
@@ -98,7 +163,48 @@ pub async fn init_pool() -> Result<PgPool, sqlx::Error> {
     let pool = pool_options()
         .connect_with(connect_options(&db.app_user, &app_password))
         .await?;
-    Ok(pool)
+    Ok(PoolInit {
+        pool,
+        applied: pending,
+    })
+}
+
+/// The installation's staff-account and branch counts, for
+/// the `server --provision` summary.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] when the database cannot be read.
+pub async fn installation_counts(pool: &PgPool) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as("SELECT (SELECT count(*) FROM staff), (SELECT count(*) FROM branches)")
+        .fetch_one(pool)
+        .await
+}
+
+/// The embedded migrations the database has not applied
+/// successfully, as "version description", oldest first. A
+/// database without the migrations table lacks all of them.
+async fn pending_migrations(
+    owner_pool: &PgPool,
+    migrator: &sqlx::migrate::Migrator,
+) -> Result<Vec<String>, sqlx::Error> {
+    let has_table: bool =
+        sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
+            .fetch_one(owner_pool)
+            .await?;
+    let applied: Vec<i64> = if has_table {
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+            .fetch_all(owner_pool)
+            .await?
+    } else {
+        Vec::new()
+    };
+    Ok(migrator
+        .iter()
+        .filter(|m| !m.migration_type.is_down_migration())
+        .filter(|m| !applied.contains(&m.version))
+        .map(|m| format!("{} {}", m.version, m.description))
+        .collect())
 }
 
 /// Builds the connect options for one database user.

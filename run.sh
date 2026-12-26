@@ -5,7 +5,7 @@
 #   1. Starts the PostgreSQL container (docker compose up -d).
 #   2. Waits until the database accepts connections.
 #   3. Builds and starts the server on http://localhost:3200
-#      (migrations and test data are applied automatically at startup).
+#      (migrations are applied automatically at startup; there is no test data).
 #   4. Opens the top page in your Windows default browser.
 #
 # Stop with Ctrl+C. The database container keeps running afterwards;

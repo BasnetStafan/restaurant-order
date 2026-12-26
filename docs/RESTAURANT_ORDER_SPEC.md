@@ -123,13 +123,18 @@ register and back office from a browser.
  Day reconciled at the register close
 ```
 
-### 2.5 Deployment constraint
+### 2.5 Deployment
 
-The server runs on a PC in the shop's LAN and listens on
-port 3200. This is a hard requirement: kitchen printers
-are reachable only inside the LAN, and phones cannot print.
-A CloudPRNT printer may poll the server over HTTPS, but
-the server always stays the shop's own.
+One installation serves one shop (decision 2026-12-26,
+D2). The server is a hosted Linux machine (VPS) behind a
+TLS reverse proxy, listening on 127.0.0.1:3200 (decision
+2026-12-26, D1). Printers reach it over CloudPRNT: each
+printer polls the server over HTTPS, so no printer needs
+to be reachable from outside the shop. A server on a PC
+in the shop's LAN remains supported and may also push to
+printers directly (raw TCP 9100). Phones never print.
+Install, deploy, backup and restore are in
+docs/OPERATIONS.md.
 
 ---
 
@@ -1083,7 +1088,7 @@ separate upgrade.
 | Native app | Out of scope; the browser is the app |
 | Ingredient / recipe stock | Future, needs approval (only item counts today) |
 | Fixed-price size variants | Future; sizes are option values with a price delta |
-| Cloud-hosted server | Out of scope (printers are on the shop LAN) |
+| Multi-tenant hosting (many shops in one installation) | Out of scope; one installation per shop (2026-12-26, D2) |
 | Online payment (pay by phone, takeout prepay) | Removed 2026-12-05. All payments are taken in the shop (§10) |
 
 ---
@@ -1092,6 +1097,7 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-26 | **Overnight decisions taken on the owner's behalf** (`docs/AUTONOMOUS_DECISIONS_2026-12-26.md`, for the owner's morning review): D1 hosted server (VPS) with CloudPRNT printers, LAN install still supported (§2.5); D2 one installation per shop (§16); D3 TIMuRu is the product name, the shop name is shop-profile data; D4 release with Square off; D5 audit log needs `reports`, scoped to the branch. Phase 2: production never migrates at boot (`server --provision` after a proven backup), release bundle, service units, nightly proven backups, restore runbook (docs/OPERATIONS.md) | Built, awaiting owner review |
 | 2026-12-25 | **Phase 1 safety fixes, owner rulings** (`openspec/changes/phase-1-safety-fixes/`, `WORKBOOK_SAFETY_FIXES.md`, release audit `docs/RELEASE_AUDIT_2026-12-25.md`). **Money rules:** a return refunds the line's discounted share (§8.5); a void is refused on an open or bill-requested bill (§6.1); a return followed by a void is counted once. **Reprints:** customer paper needs `billing`, reports `register_admin`; no reprint opens the drawer; drawer openings cannot be reprinted; customer paper and reports are stamped 【再印刷】, kitchen copies keep "** REPRINT **" (O3). Also: unlock needs a reason; no formal receipt or receipt reprint on a voided or fully refunded bill; every branch has a printer settings row; the floor screens use the business date; counter entry writes nothing on a page view; `CF-Connecting-IP` is trusted only with `TRUST_CF_CONNECTING_IP=1` and a named proxy; the production gate refuses allowlist ranges wider than /8 (IPv4) or /32 (IPv6), and Square without `SQUARE_PAYMENTS_APPROVED` or with `SQUARE_API_BASE` | Approved by owner; built, uncommitted, for owner review |
 | 2026-12-13 | **App review fixes, owner answers AR-1…AR-4** (`WORKBOOK_APP_REVIEW_FIXES.md`, review `docs/APP_REVIEW_2026-12-13.md`). AR-1: after the Z-close a bill left open is refused at the counter (no payment into a closed date); the close and every money write share a per-branch register lock. AR-2: option price deltas are read live until placement, as item prices are. AR-3: the refactors land as first slices (payment status and method enums; catalogue moves). AR-4: `reqwest` kept until its removal is confirmed. No other money rule changes | Approved by owner; built, uncommitted, for owner review |
 | 2026-12-12 | **UX Wave 4 owner answers UQ4-1…UQ4-10** (`WORKBOOK_UX_WAVE4.md` §1). M2: the setup checklist shows on Home to anyone who can fix an open step, links each fix, vanishes when complete, reopens from Settings; a printer is done only after a test print that printed; every step can be marked not applicable. M4: the guided day-end wraps the existing closing endpoints and DV-6 rules (no second implementation), steps in any order with Z last; **closing rule added: a Z needs a drawer count unless a reason is recorded** (kept in the closing's note and the audit); open bills keep the DV-6 warning. M5: the item preview shows the guest card in JA and EN side by side; quick register unchanged. K3: all-day counts = Placed + Cooking per item, options rolled in, on the kitchen display and the Kitchen and All presets. K5: one card per table, ordered by the oldest unhandled event. **X6 hard rule: only reads and polls are retried; a write is never re-sent, its outcome is checked with the server.** C5: keyboard and scanner on counter entry only; unknown barcode shows not-found and stays in search; a sold-out item is never added by scan. C8: undo covers draft and counter lines only (5 s, exact lines restored); placed-order removals keep their audited path. G8: takeout name and phone stored on the device (browser storage), prefilled with a visible clear control, never auto-submitted — correcting the proposal's "session only" wording. Build order K3 → K5 → C8 → G8 → C5 → M5 → M2 → X6 → M4, after the Wave 5 commit, on the main tree | Approved by owner |

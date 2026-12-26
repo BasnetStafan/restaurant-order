@@ -21,17 +21,97 @@ use background::{drain_background, start_log_retention, supervise};
 use app::config::CONFIG;
 use app::routes;
 
+/// How the binary was asked to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Serve HTTP until a shutdown signal (the default).
+    Serve,
+    /// Apply migrations, prepare the runtime role, create the
+    /// owner account on an empty staff table, report, exit
+    /// (release audit B6/B7).
+    Provision,
+}
+
+const USAGE: &str = "usage: server [--provision]\n\
+    \n\
+    (no argument)  serve HTTP; in production, refuse to start while a migration is pending\n\
+    --provision    apply pending migrations, prepare the runtime database role, create the\n\
+    \x20              owner account from STAFF_EMAIL/STAFF_PASSWORD when no staff exist, and exit";
+
+/// Reads the command line: `--provision`, `--help`, or nothing.
+fn parse_mode(args: impl IntoIterator<Item = String>) -> Result<Option<Mode>, String> {
+    let mut mode = Mode::Serve;
+    for arg in args {
+        match arg.as_str() {
+            "--provision" => mode = Mode::Provision,
+            "--help" | "-h" => return Ok(None),
+            other => return Err(format!("unknown argument: {other}\n{USAGE}")),
+        }
+    }
+    Ok(Some(mode))
+}
+
+/// Builds the runtime with the configured worker stack (release
+/// audit B6: the 2 MiB default overflowed) and runs the mode.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mode = match parse_mode(std::env::args().skip(1))? {
+        Some(mode) => mode,
+        None => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(CONFIG.worker_stack_bytes())
+        .build()?;
+    match mode {
+        Mode::Serve => runtime.block_on(serve()),
+        Mode::Provision => runtime.block_on(provision()),
+    }
+}
+
+/// `server --provision`: migrations, the runtime role and the
+/// owner bootstrap, then a summary on stdout. Logs go to the
+/// console only, so a fresh host gets no stray log directory.
+async fn provision() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .try_init();
+    validate_environment()?;
+    let init = app::db::init_pool_with(app::db::MigrationPolicy::Apply).await?;
+    app::services::staff_auth::bootstrap_staff(&init.pool).await?;
+    let (staff, branches) = app::db::installation_counts(&init.pool).await?;
+    println!("provision: {} migration(s) applied now", init.applied.len());
+    for migration in &init.applied {
+        println!("  {migration}");
+    }
+    println!("provision: staff accounts {staff}, branches {branches}");
+    if staff == 0 {
+        println!(
+            "provision: no staff account exists; set STAFF_EMAIL and STAFF_PASSWORD and run again"
+        );
+    }
+    init.pool.close().await;
+    Ok(())
+}
+
 /// Starts the HTTP server and blocks until a shutdown signal arrives.
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let _guards = init_tracing()?;
 
     // Fail fast on missing secrets: a variable read lazily inside a
     // request would panic mid-traffic instead.
     validate_environment()?;
+    validate_production_assets()?;
     warn_on_open_config();
 
-    // One shared pool for every request; init_pool also runs the migrations.
+    // One shared pool for every request. In dev init_pool also
+    // runs the migrations; in production it refuses to start
+    // while one is pending (release audit B6).
     let pool = app::db::init_pool().await?;
 
     // Bootstraps the first staff account from the environment,
@@ -168,6 +248,44 @@ fn validate_environment() -> Result<(), Box<dyn std::error::Error>> {
         .into());
     }
     Ok(())
+}
+
+/// Production names its asset directory explicitly (release
+/// audit B6): without `ASSETS_DIR` the server would look for
+/// assets in the build machine's source tree.
+///
+/// # Errors
+///
+/// Returns an error naming the problem with `ASSETS_DIR`.
+fn validate_production_assets() -> Result<(), Box<dyn std::error::Error>> {
+    if !CONFIG.is_production() {
+        return Ok(());
+    }
+    let dir = std::env::var("ASSETS_DIR").unwrap_or_default();
+    let problem = assets_dir_problem(dir.trim(), |path| Path::new(path).is_dir());
+    match problem {
+        Some(problem) => Err(format!("{problem}; refusing to start").into()),
+        None => Ok(()),
+    }
+}
+
+/// What is wrong with a production `ASSETS_DIR`, if anything.
+fn assets_dir_problem(dir: &str, is_dir: impl Fn(&str) -> bool) -> Option<String> {
+    if dir.is_empty() {
+        Some(
+            "ASSETS_DIR is unset while environment is \"production\"; point it at the \
+             release bundle's assets directory"
+                .to_string(),
+        )
+    } else if !Path::new(dir).is_absolute() {
+        Some(format!(
+            "ASSETS_DIR is not an absolute path ({dir}) while environment is \"production\""
+        ))
+    } else if !is_dir(dir) {
+        Some(format!("ASSETS_DIR ({dir}) is not a directory"))
+    } else {
+        None
+    }
 }
 
 /// Sets up tracing with one daily rolling file per surface.
@@ -320,5 +438,45 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {},
         () = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Mode, assets_dir_problem, parse_mode};
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| (*arg).to_string()).collect()
+    }
+
+    #[test]
+    fn command_line_modes() {
+        assert_eq!(parse_mode(args(&[])), Ok(Some(Mode::Serve)));
+        assert_eq!(
+            parse_mode(args(&["--provision"])),
+            Ok(Some(Mode::Provision))
+        );
+        assert_eq!(parse_mode(args(&["--help"])), Ok(None));
+        assert!(parse_mode(args(&["--migrate"])).is_err());
+    }
+
+    /// OR-06 (WORKBOOK_OPERABLE_RELEASE): production names its
+    /// asset directory absolutely, and it must exist.
+    #[test]
+    fn production_assets_dir_rules() {
+        let exists = |_: &str| true;
+        let missing = |_: &str| false;
+        assert!(assets_dir_problem("", exists).unwrap().contains("unset"));
+        assert!(
+            assets_dir_problem("views/assets", exists)
+                .unwrap()
+                .contains("absolute")
+        );
+        assert!(
+            assets_dir_problem("/opt/timuru/assets", missing)
+                .unwrap()
+                .contains("not a directory")
+        );
+        assert!(assets_dir_problem("/opt/timuru/assets", exists).is_none());
     }
 }

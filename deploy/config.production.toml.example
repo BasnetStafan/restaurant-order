@@ -1,0 +1,84 @@
+# TIMuRu production configuration (template).
+# Copy to /etc/timuru/config.toml and edit every value marked EDIT.
+# Secrets never go here: they live in /etc/timuru/timuru.env
+# (see timuru.env.example). This file is read once at startup;
+# restart the service after editing.
+#
+# With environment = "production" the server refuses to start on
+# unsafe settings and names each one: a staff allowlist wider than
+# /8 (IPv4) or /32 (IPv6), cookie_secure = false, a loopback
+# public_base_url, a relative log_dir, an unset or relative
+# uploads_dir, an unset ASSETS_DIR, Square settings without
+# SQUARE_PAYMENTS_APPROVED=1, and any pending migration (run
+# scripts/deploy.sh, which backs up first).
+environment = "production"
+
+# Shown until the shop profile in Settings names the shop.
+shop_name = "レストラン"                       # EDIT
+customer_notice = ""
+
+# Printers. On a VPS the printers poll the server (CloudPRNT):
+# set each station's channel to "cloudprnt", its format to
+# "starprnt" and its MAC (printed on the printer's self-test
+# slip). Direct "tcp" printing only works when the server is on
+# the shop's LAN. Branch settings saved in Admin > Printers
+# override these values.
+kitchen_printer_channel = "cloudprnt"         # EDIT
+counter_printer_channel = "cloudprnt"         # EDIT
+kitchen_printer_format = "starprnt"
+counter_printer_format = "starprnt"
+kitchen_printer_mac = ""                      # EDIT
+counter_printer_mac = ""                      # EDIT
+kitchen_printer_host = ""
+counter_printer_host = ""
+printer_port = 9100
+kitchen_printer_paper_mm = 80
+counter_printer_paper_mm = 80
+cloudprnt_claim_timeout_secs = 600
+
+form_ticket_limit = 8192
+yen_symbol = "￥"
+
+# The server listens on loopback; the reverse proxy (TLS) in
+# front of it forwards to this port.
+port = 3200
+bind_host = "127.0.0.1"
+# The address customers' phones use (the QR codes encode it).
+public_base_url = "https://order.example.jp"  # EDIT
+cookie_secure = true
+
+# Absolute paths on the host (required in production).
+log_dir = "/var/log/timuru"
+uploads_dir = "/var/lib/timuru/uploads"
+log_retention_days = 30
+
+# Runtime sizing.
+worker_stack_mib = 8
+db_max_connections = 15
+
+db_ssl_mode = "disable"                       # "require" for a managed database
+tax_rounding = "floor"
+staff_per_page = 20
+
+# Addresses allowed to reach /admin: the shop's own public
+# address(es). EDIT before the first start; production refuses
+# anything wider than /8 (IPv4) or /32 (IPv6).
+staff_allowed_ips = ["203.0.113.10/32"]       # EDIT
+# The proxy in front of the server, when it sets X-Forwarded-For
+# or CF-Connecting-IP (see docs/HARDWARE.md). Loopback is not
+# trusted unless listed here.
+# trusted_proxy_ips = ["127.0.0.1/32"]
+
+image_thumb_max_px = 480
+image_medium_max_px = 1024
+image_jpeg_quality = 82
+staff_session_ttl = "8h"
+session_cleanup_interval = "20m"
+customer_session_ttl = "12h"
+
+[database]
+host = "localhost"                            # EDIT
+port = 5432
+name = "timuru"                               # EDIT
+user = "timuru_owner"                         # EDIT (owns the schema; runs migrations)
+app_user = "timuru_app"                       # EDIT (runtime role, least privilege)

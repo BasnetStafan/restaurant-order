@@ -1,0 +1,45 @@
+# TIMuRu application service.
+# Install: /etc/systemd/system/timuru.service, then
+#   systemctl daemon-reload && systemctl enable --now timuru
+# Layout (docs/OPERATIONS.md): bundles under /opt/timuru/<release>,
+# /opt/timuru/current -> the live one; config and secrets in
+# /etc/timuru; data in /var/lib/timuru; logs in /var/log/timuru.
+[Unit]
+Description=TIMuRu restaurant ordering
+Wants=network-online.target
+After=network-online.target postgresql.service
+# A refused start (bad config, pending migration) must not spin:
+# after 5 failed starts in 2 minutes systemd stops trying and the
+# unit shows failed until an operator fixes it.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=timuru
+Group=timuru
+EnvironmentFile=/etc/timuru/timuru.env
+Environment=CONFIG_PATH=/etc/timuru/config.toml
+Environment=ASSETS_DIR=/opt/timuru/current/assets
+WorkingDirectory=/var/lib/timuru
+ExecStart=/opt/timuru/current/bin/server
+# Restart on every exit, crash or not (release audit B6).
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Hardening: the service writes only its logs and uploads.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/timuru /var/lib/timuru
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

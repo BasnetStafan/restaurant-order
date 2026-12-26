@@ -1,0 +1,13 @@
+# Runs timuru-backup.service every night at 03:30 local time, and
+# at the next boot when the machine was off at that time.
+#   systemctl enable --now timuru-backup.timer
+[Unit]
+Description=Nightly TIMuRu backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
