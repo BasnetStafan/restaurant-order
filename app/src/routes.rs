@@ -586,6 +586,10 @@ pub fn create_router(
             get(staff::content::shop_page).post(staff::content::shop_save),
         )
         .route(
+            "/admin/content/homepage",
+            get(staff::content::homepage_page).post(staff::content::homepage_save),
+        )
+        .route(
             "/admin/content/notices",
             get(staff::content::notices_list).post(staff::content::notice_create),
         )

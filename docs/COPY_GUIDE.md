@@ -30,6 +30,7 @@
 | C8 | One term per thing, in every screen (§4). A new term needs a glossary line first |
 | C9 | Product and protocol names stay as they are: TIMuRu, CloudPRNT, Star mC-Print, TCP, MAC, QR, CSV, JST (§5) |
 | C10 | No comment, file name or string mentions an outside source or product it was modelled on |
+| C11 | Shop words are shop data, not catalogue text: the shop name, homepage tagline, hero, story and moving band come from Settings → Shop and Homepage words. The catalogue holds only product copy and neutral defaults (phase 4, 2026-12-26) |
 
 ## 3. Japanese specifics
 

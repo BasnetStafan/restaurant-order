@@ -462,3 +462,53 @@ impl ContentPageRowsTemplate {
         }
     }
 }
+
+/// The homepage-copy settings form (phase 4, B8).
+#[derive(Template)]
+#[template(path = "staff/pages/homepage_settings.html")]
+pub struct HomepageSettingsTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member.
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The working branch (layout switcher).
+    pub branch_id: i64,
+    /// The active branches (layout switcher).
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// Whether to show the "saved" notice.
+    pub saved: bool,
+    /// Whether the branch has no shop profile yet (the
+    /// shop page must be saved first).
+    pub no_profile: bool,
+    /// The field values, as stored or as typed.
+    pub form: crate::services::cms_admin::LandingForm,
+    /// The story-photo choices: (item id, label).
+    pub choices: Vec<(i64, String)>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+}
+
+impl HomepageSettingsTemplate {
+    /// The error message for one field, if any.
+    pub fn error_for(&self, field: &str) -> Option<&str> {
+        self.errors
+            .iter()
+            .find(|e| e.field == field)
+            .map(|e| e.message.as_str())
+    }
+
+    /// Whether `id` is the selected story item.
+    pub fn is_story_item(&self, id: &i64) -> bool {
+        self.form.landing_story_item_id.trim() == id.to_string()
+    }
+}

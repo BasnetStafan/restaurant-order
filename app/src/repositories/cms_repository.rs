@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
-use crate::models::cms::{ContentPage, Notice, ShopProfile};
+use crate::models::cms::{ContentPage, LandingCopy, Notice, ShopProfile};
 
 const PROFILE_COLUMNS: &str =
     "shop_name, phone, address, opening_hours, invoice_registration_number, updated_at";
@@ -343,4 +343,91 @@ pub async fn slug_taken(
     .fetch_one(pool)
     .await?;
     Ok(taken)
+}
+
+const LANDING_COLUMNS: &str = "landing_tagline, landing_tagline_en, landing_hero_title, \
+    landing_hero_title_en, landing_story_title, landing_story_title_en, landing_story_body, \
+    landing_story_body_en, landing_marquee, landing_marquee_en, landing_story_item_id";
+
+/// One branch's homepage copy (phase 4); all empty when the
+/// branch has no profile row yet. Failures degrade to empty,
+/// so the homepage still renders with the neutral defaults.
+pub async fn get_landing(pool: &PgPool, branch_id: i64) -> LandingCopy {
+    sqlx::query_as::<_, LandingCopy>(&format!(
+        "SELECT {LANDING_COLUMNS} FROM shop_profile WHERE branch_id = $1"
+    ))
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
+/// Saves one branch's homepage copy. The branch's profile
+/// row must exist (the shop page saves it first); returns
+/// the rows written, 0 when there is no row.
+pub async fn update_landing(
+    pool: &PgPool,
+    branch_id: i64,
+    copy: &LandingCopy,
+    updated_by: i64,
+) -> Result<u64, AppError> {
+    let rows = sqlx::query(
+        "UPDATE shop_profile SET landing_tagline = $1, landing_tagline_en = $2, \
+         landing_hero_title = $3, landing_hero_title_en = $4, landing_story_title = $5, \
+         landing_story_title_en = $6, landing_story_body = $7, landing_story_body_en = $8, \
+         landing_marquee = $9, landing_marquee_en = $10, landing_story_item_id = $11, \
+         updated_by = $12 WHERE branch_id = $13",
+    )
+    .bind(&copy.landing_tagline)
+    .bind(&copy.landing_tagline_en)
+    .bind(&copy.landing_hero_title)
+    .bind(&copy.landing_hero_title_en)
+    .bind(&copy.landing_story_title)
+    .bind(&copy.landing_story_title_en)
+    .bind(&copy.landing_story_body)
+    .bind(&copy.landing_story_body_en)
+    .bind(&copy.landing_marquee)
+    .bind(&copy.landing_marquee_en)
+    .bind(copy.landing_story_item_id)
+    .bind(updated_by)
+    .bind(branch_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(rows)
+}
+
+/// The branch's active items that have a photo, for the
+/// story-photo picker: (id, label) with the English name in
+/// brackets when there is one.
+pub async fn story_photo_choices(pool: &PgPool, branch_id: i64) -> Vec<(i64, String)> {
+    sqlx::query_as::<_, (i64, String, Option<String>)>(
+        "SELECT id, name, name_en FROM menu_items \
+         WHERE branch_id = $1 AND is_active \
+         AND image_path IS NOT NULL AND image_path <> '' \
+         ORDER BY display_order, id",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(
+        |(id, name, name_en)| match name_en.filter(|n| !n.trim().is_empty()) {
+            Some(en) => (id, format!("{name} ({en})")),
+            None => (id, name),
+        },
+    )
+    .collect()
+}
+
+/// Whether the branch has its shop-profile row.
+pub async fn profile_exists(pool: &PgPool, branch_id: i64) -> bool {
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM shop_profile WHERE branch_id = $1)")
+        .bind(branch_id)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(false)
 }

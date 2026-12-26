@@ -1,0 +1,94 @@
+{% extends "staff/layouts/base.html" %}
+{% block title %}{{ text.hp_title }}{% endblock %}
+{% block content %}
+<p class="admin-back"><a href="/admin/content/shop">{{ text.hp_back_to_shop }}</a></p>
+<h1 class="admin-h1">{{ text.hp_title }}</h1>
+<p class="admin-note">{{ text.hp_intro }} <a href="/" target="_blank" rel="noopener">{{ text.hp_view }}</a></p>
+{% include "staff/parts/saved_flash.html" %}
+{% if no_profile %}
+<p class="admin-flash">{{ text.hp_no_profile }} <a href="/admin/content/shop">{{ text.ui_shop_profile }}</a></p>
+{% else %}
+<div id="hp-form-region">
+<form method="post" action="/admin/content/homepage" class="admin-form" data-unsaved-guard hx-post="/admin/content/homepage" hx-target="#hp-form-region" hx-select="#hp-form-region" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">{{ text.hp_section_top }}</h2>
+    <div class="hp-pair">
+      <label>{{ text.hp_tagline }} <span class="hp-lang">{{ text.hp_ja }}</span>
+      <input type="text" name="landing_tagline" value="{{ form.landing_tagline }}" maxlength="80"{% if error_for("landing_tagline").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_tagline") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+      <label>{{ text.hp_tagline }} <span class="hp-lang">{{ text.hp_en }}</span>
+      <input type="text" name="landing_tagline_en" value="{{ form.landing_tagline_en }}" maxlength="80"{% if error_for("landing_tagline_en").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_tagline_en") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+    </div>
+    <p class="admin-field-help">{{ text.hp_tagline_help }}</p>
+    <div class="hp-pair">
+      <label>{{ text.hp_hero }} <span class="hp-lang">{{ text.hp_ja }}</span>
+      <input type="text" name="landing_hero_title" value="{{ form.landing_hero_title }}" maxlength="120"{% if error_for("landing_hero_title").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_hero_title") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+      <label>{{ text.hp_hero }} <span class="hp-lang">{{ text.hp_en }}</span>
+      <input type="text" name="landing_hero_title_en" value="{{ form.landing_hero_title_en }}" maxlength="120"{% if error_for("landing_hero_title_en").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_hero_title_en") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+    </div>
+    <p class="admin-field-help">{{ text.hp_hero_help }}</p>
+    <div class="hp-pair">
+      <label>{{ text.hp_marquee }} <span class="hp-lang">{{ text.hp_ja }}</span>
+      <input type="text" name="landing_marquee" value="{{ form.landing_marquee }}" maxlength="200"{% if error_for("landing_marquee").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_marquee") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+      <label>{{ text.hp_marquee }} <span class="hp-lang">{{ text.hp_en }}</span>
+      <input type="text" name="landing_marquee_en" value="{{ form.landing_marquee_en }}" maxlength="200"{% if error_for("landing_marquee_en").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_marquee_en") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+    </div>
+    <p class="admin-field-help">{{ text.hp_marquee_help }}</p>
+  </section>
+  <section class="admin-form-section">
+    <h2 class="admin-form-section-title">{{ text.hp_section_story }}</h2>
+    <div class="hp-pair">
+      <label>{{ text.hp_story_title }} <span class="hp-lang">{{ text.hp_ja }}</span>
+      <input type="text" name="landing_story_title" value="{{ form.landing_story_title }}" maxlength="120"{% if error_for("landing_story_title").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_story_title") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+      <label>{{ text.hp_story_title }} <span class="hp-lang">{{ text.hp_en }}</span>
+      <input type="text" name="landing_story_title_en" value="{{ form.landing_story_title_en }}" maxlength="120"{% if error_for("landing_story_title_en").is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(message) = error_for("landing_story_title_en") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+    </div>
+    <div class="hp-pair">
+      <label>{{ text.hp_story_body }} <span class="hp-lang">{{ text.hp_ja }}</span>
+      <textarea name="landing_story_body" rows="6" maxlength="1200"{% if error_for("landing_story_body").is_some() %} aria-invalid="true"{% endif %}>{{ form.landing_story_body }}</textarea>
+      {% if let Some(message) = error_for("landing_story_body") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+      <label>{{ text.hp_story_body }} <span class="hp-lang">{{ text.hp_en }}</span>
+      <textarea name="landing_story_body_en" rows="6" maxlength="1200"{% if error_for("landing_story_body_en").is_some() %} aria-invalid="true"{% endif %}>{{ form.landing_story_body_en }}</textarea>
+      {% if let Some(message) = error_for("landing_story_body_en") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+    </div>
+    <label>{{ text.hp_story_photo }} <span class="badge-optional">{{ text.ui_optional }}</span>
+      <span class="admin-combobox" data-combobox>
+        <span class="admin-combobox-control">
+          <input type="text" data-combobox-input placeholder="{{ text.ui_type_to_search_or_open }}" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.hp_story_photo_open }}"><span aria-hidden="true">▾</span></button>
+        </span>
+        <select name="landing_story_item_id" data-combobox-select>
+          <option value="">{{ text.hp_story_photo_none }}</option>
+          {% for (id, label) in choices %}
+          <option value="{{ id }}"{% if is_story_item(id) %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </span>
+      {% if let Some(message) = error_for("landing_story_item_id") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+  </section>
+  <div class="admin-form-actions sticky-save">
+    <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>
+    <button type="submit" class="primary-button">{{ text.ui_save }}</button>
+  </div>
+</form>
+</div>
+{% endif %}
+{% endblock %}

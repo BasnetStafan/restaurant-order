@@ -20,13 +20,13 @@ use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::cms_repository;
 use crate::repositories::register_repository;
-use crate::services::cms_admin::{self, NoticeForm, PageForm, ShopProfileForm};
+use crate::services::cms_admin::{self, LandingForm, NoticeForm, PageForm, ShopProfileForm};
 use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::content::{
-    ContentPageEditTemplate, ContentPageListTemplate, ContentPageRow, NoticeEditTemplate,
-    NoticeListTemplate, NoticeRow, ShopSettingsTemplate,
+    ContentPageEditTemplate, ContentPageListTemplate, ContentPageRow, HomepageSettingsTemplate,
+    NoticeEditTemplate, NoticeListTemplate, NoticeRow, ShopSettingsTemplate,
 };
 use crate::views::staff::jst_text;
 
@@ -1286,4 +1286,132 @@ pub async fn page_delete(
         return page_rows_answer(&pool, &session).await;
     }
     Redirect::to("/admin/content/pages").into_response()
+}
+
+// --- Homepage copy (phase 4, B8) ---
+
+/// The homepage-copy page's template.
+async fn homepage_template(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    saved: bool,
+    form: Option<LandingForm>,
+    errors: Vec<FieldError>,
+) -> HomepageSettingsTemplate {
+    let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
+    let no_profile = !cms_repository::profile_exists(pool, branch_id).await;
+    let form = match form {
+        Some(form) => form,
+        None => {
+            let copy = cms_repository::get_landing(pool, branch_id).await;
+            LandingForm {
+                landing_tagline: copy.landing_tagline,
+                landing_tagline_en: copy.landing_tagline_en,
+                landing_hero_title: copy.landing_hero_title,
+                landing_hero_title_en: copy.landing_hero_title_en,
+                landing_story_title: copy.landing_story_title,
+                landing_story_title_en: copy.landing_story_title_en,
+                landing_story_body: copy.landing_story_body,
+                landing_story_body_en: copy.landing_story_body_en,
+                landing_marquee: copy.landing_marquee,
+                landing_marquee_en: copy.landing_marquee_en,
+                landing_story_item_id: copy
+                    .landing_story_item_id
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
+            }
+        }
+    };
+    HomepageSettingsTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        text: crate::session::staff_text(session).await,
+        staff_name: staff.display_name.clone(),
+        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
+        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
+        nav_access: crate::views::staff::NavAccess::from_identity(staff),
+        nav: "shop",
+        branch_id,
+        branches,
+        saved,
+        no_profile,
+        form,
+        choices: cms_repository::story_photo_choices(pool, branch_id).await,
+        errors,
+    }
+}
+
+/// The homepage-copy settings page.
+pub async fn homepage_page(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    Query(query): Query<SavedQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    render(
+        homepage_template(
+            &pool,
+            &staff,
+            &session,
+            query.saved.is_some(),
+            None,
+            Vec::new(),
+        )
+        .await,
+    )
+}
+
+/// Saves the homepage copy, back to its own page.
+pub async fn homepage_save(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    Form(form): Form<LandingForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let choices = cms_repository::story_photo_choices(&pool, branch_id).await;
+    let copy = match cms_admin::landing_values(&form, &choices) {
+        Ok(copy) => copy,
+        Err(errors) => {
+            return render(
+                homepage_template(&pool, &staff, &session, false, Some(form), errors).await,
+            );
+        }
+    };
+    match cms_repository::update_landing(&pool, branch_id, &copy, staff.id).await {
+        Ok(0) => {
+            let response = Redirect::to("/admin/content/homepage").into_response();
+            if hx {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
+        Ok(_) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "shop_profile.update",
+                Some("shop_profile"),
+                Some(branch_id),
+                None,
+            )
+            .await;
+            let response = Redirect::to("/admin/content/homepage?saved=1").into_response();
+            if hx {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
+        Err(e) => super::server_error("homepage copy save failed", &e),
+    }
 }

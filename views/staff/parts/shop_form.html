@@ -38,6 +38,7 @@
       {% for e in errors %}{% if e.field == "business_day_start" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
+  <p class="admin-note"><a href="/admin/content/homepage">{{ text.hp_link }}</a></p>
   <p class="admin-note">{{ text.ui_branches_this_profile_belongs_to }} <a href="/admin/branches">{{ text.ui_branches }}</a> {{ text.ui_page }}</p>
   <div class="admin-form-actions sticky-save">
     <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>

@@ -1,5 +1,5 @@
 {% extends "customer/layouts/base.html" %}
-{% block title %}{{ t.landing_title }}{% endblock %}
+{% block title %}{{ chrome.shop_name }}{% endblock %}
 {% block content %}
 <main id="main-content" class="home">
   <header class="home-head">
@@ -38,8 +38,8 @@
     {% endif %}
     <div class="home-hero-shade" aria-hidden="true"></div>
     <div class="home-hero-in">
-      <p class="home-kicker home-rise">{{ t.landing_tagline }}</p>
-      <h1 class="home-rise d1">{{ t.landing_hero_title }}</h1>
+      {% if !landing.tagline.is_empty() %}<p class="home-kicker home-rise">{{ landing.tagline }}</p>{% endif %}
+      <h1 class="home-rise d1">{{ landing.hero_title }}</h1>
       <p class="home-guidance home-rise d2">{{ t.landing_guidance }}</p>
       <p class="home-ctas home-rise d3">
         <a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a>
@@ -48,14 +48,16 @@
     </div>
   </section>
 
+  {% if !landing.marquee.is_empty() %}
   <div class="home-marquee-wrap">
   <button type="button" class="home-marquee-pause" data-marquee-pause aria-pressed="false" data-text-pause="{{ t.marquee_pause }}" data-text-play="{{ t.marquee_play }}">{{ t.marquee_pause }}</button>
   <div class="home-marquee" aria-hidden="true">
     <div class="home-marquee-track">
-      <span>{{ t.landing_marquee }}</span><span>{{ t.landing_marquee }}</span>
+      <span>{{ landing.marquee }}</span><span>{{ landing.marquee }}</span>
     </div>
   </div>
   </div>
+  {% endif %}
 
   {% if !signatures.is_empty() %}
   <section class="home-sec" id="signatures">
@@ -82,15 +84,17 @@
   </section>
   {% endif %}
 
+  {% if !landing.story_body.is_empty() %}
   <section class="home-story">
     <div class="home-story-tx rv">
-      <h2>{{ t.landing_story_title }}</h2>
-      <p>{{ t.landing_story_body }}</p>
+      <h2>{{ landing.story_title }}</h2>
+      <p>{{ landing.story_body }}</p>
     </div>
     {% if let Some(img) = story_image %}
     <div class="home-story-ph rv"><img src="{{ img }}" alt=""></div>
     {% endif %}
   </section>
+  {% endif %}
 
   {% if !popular.is_empty() %}
   <section class="home-sec">

@@ -7488,3 +7488,18 @@ html {
     .admin-table.sp-stack.dash-recent td:nth-child(1),
     .admin-table.sp-stack.dash-recent td:nth-child(3) { font-size: 13px; font-weight: 400; }
 }
+
+/* ---- Homepage words (phase 4) ---- */
+.hp-pair { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 768px) { .hp-pair { grid-template-columns: 1fr 1fr; } }
+.hp-lang {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--surface-2, #F6EDE4);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+.admin-form label > .admin-combobox { min-width: 0; max-width: 100%; }

@@ -29,6 +29,10 @@ bash scripts/backup_db.sh
 echo "== cleanup transaction =="
 docker exec -i agentic-db psql -U agentic -d restaurant_order \
   -v ON_ERROR_STOP=1 -f - < scripts/cleanup_fixtures.sql
+# The showcase shop's homepage copy (phase 4): filled only
+# while branch 1 has none, so an owner's edits stay.
+docker exec -i agentic-db psql -U agentic -d restaurant_order \
+  -v ON_ERROR_STOP=1 -q -f - < scripts/showcase_shop_copy.sql
 
 echo "== showcase state now =="
 docker exec agentic-db psql -U agentic -d restaurant_order -t -A -c "
@@ -57,4 +61,8 @@ SELECT 'held drafts (all hold items): ' || count(*) FROM register_drafts
 UNION ALL
 SELECT 'active staff accounts: ' || count(*) FROM staff WHERE is_active
 UNION ALL
-SELECT 'active branches: ' || count(*) FROM branches WHERE is_active"
+SELECT 'active branches: ' || count(*) FROM branches WHERE is_active
+UNION ALL
+SELECT 'showcase homepage copy (branch 1): '
+  || CASE WHEN landing_hero_title <> '' THEN 'present' ELSE 'MISSING' END
+  FROM shop_profile WHERE branch_id = 1"

@@ -1122,18 +1122,18 @@ pub async fn highlighted_items(
     .unwrap_or_default()
 }
 
-/// The stored photo path of one named item of the branch
-/// (the homepage story photo). None when the item or its
-/// photo is missing; failures degrade to None as above.
-pub async fn item_image_path(pool: &PgPool, branch_id: i64, name_en: &str) -> Option<String> {
+/// The stored photo path of one item of the branch, by id
+/// (the homepage story photo, phase 4). None when the item
+/// is missing, inactive, of another branch or has no photo;
+/// failures degrade to None as above.
+pub async fn item_image_path_by_id(pool: &PgPool, branch_id: i64, item_id: i64) -> Option<String> {
     sqlx::query_scalar(
         "SELECT image_path FROM menu_items \
-         WHERE branch_id = $1 AND name_en = $2 AND is_active \
-         AND image_path IS NOT NULL AND image_path <> '' \
-         LIMIT 1",
+         WHERE branch_id = $1 AND id = $2 AND is_active \
+         AND image_path IS NOT NULL AND image_path <> ''",
     )
     .bind(branch_id)
-    .bind(name_en)
+    .bind(item_id)
     .fetch_optional(pool)
     .await
     .ok()

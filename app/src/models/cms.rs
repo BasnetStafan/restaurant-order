@@ -76,3 +76,45 @@ pub struct ContentPage {
     /// Last update time, maintained by the shared trigger.
     pub updated_at: DateTime<Utc>,
 }
+
+/// One branch's homepage copy (phase 4, B8): the shop's own
+/// words on the guest homepage, Japanese with English twins.
+/// Empty strings are "not set".
+#[derive(Debug, Clone, Default, FromRow)]
+pub struct LandingCopy {
+    /// Short line above the hero title (JA).
+    pub landing_tagline: String,
+    /// Short line above the hero title (EN).
+    pub landing_tagline_en: String,
+    /// The hero title (JA).
+    pub landing_hero_title: String,
+    /// The hero title (EN).
+    pub landing_hero_title_en: String,
+    /// The story heading (JA).
+    pub landing_story_title: String,
+    /// The story heading (EN).
+    pub landing_story_title_en: String,
+    /// The story text (JA).
+    pub landing_story_body: String,
+    /// The story text (EN).
+    pub landing_story_body_en: String,
+    /// The scrolling band's text (JA).
+    pub landing_marquee: String,
+    /// The scrolling band's text (EN).
+    pub landing_marquee_en: String,
+    /// The menu item whose photo illustrates the story.
+    pub landing_story_item_id: Option<i64>,
+}
+
+impl LandingCopy {
+    /// Picks one field in the guest's language: the English
+    /// twin when English is wanted and it is not blank, else
+    /// the Japanese value.
+    pub fn pick<'a>(ja: &'a str, en_value: &'a str, en: bool) -> &'a str {
+        if en && !en_value.trim().is_empty() {
+            en_value.trim()
+        } else {
+            ja.trim()
+        }
+    }
+}

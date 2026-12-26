@@ -1010,6 +1010,52 @@ pub struct StaffText {
     pub setup_open_page: &'static str,
     /// UX-M2 page, every step settled.
     pub setup_all_done: &'static str,
+    /// Phase 4: story item not in the list
+    pub hp_bad_item: &'static str,
+    /// Phase 4: field over its cap; {} is the cap
+    pub hp_too_long: &'static str,
+    /// Phase 4: shop page link to the homepage copy
+    pub hp_link: &'static str,
+    /// Phase 4: field language mark, English
+    pub hp_en: &'static str,
+    /// Phase 4: field language mark, Japanese
+    pub hp_ja: &'static str,
+    /// Phase 4: no story item chosen
+    pub hp_story_photo_none: &'static str,
+    /// Phase 4: story photo list toggle
+    pub hp_story_photo_open: &'static str,
+    /// Phase 4: story photo field
+    pub hp_story_photo: &'static str,
+    /// Phase 4: story text field
+    pub hp_story_body: &'static str,
+    /// Phase 4: story heading field
+    pub hp_story_title: &'static str,
+    /// Phase 4: moving band help
+    pub hp_marquee_help: &'static str,
+    /// Phase 4: moving band field
+    pub hp_marquee: &'static str,
+    /// Phase 4: main title help
+    pub hp_hero_help: &'static str,
+    /// Phase 4: main title field
+    pub hp_hero: &'static str,
+    /// Phase 4: tagline help
+    pub hp_tagline_help: &'static str,
+    /// Phase 4: tagline field
+    pub hp_tagline: &'static str,
+    /// Phase 4: form section, story
+    pub hp_section_story: &'static str,
+    /// Phase 4: form section, top of the page
+    pub hp_section_top: &'static str,
+    /// Phase 4: the branch has no shop profile yet
+    pub hp_no_profile: &'static str,
+    /// Phase 4: back link to the shop profile
+    pub hp_back_to_shop: &'static str,
+    /// Phase 4: link to the guest homepage
+    pub hp_view: &'static str,
+    /// Phase 4: homepage copy page intro
+    pub hp_intro: &'static str,
+    /// Phase 4: homepage copy page title
+    pub hp_title: &'static str,
     /// UX-2: the board filter disclosure on a phone.
     pub board_filters_toggle: &'static str,
     /// UX-2: the disclosure holding the failed print jobs on the board.
@@ -4506,6 +4552,50 @@ pub fn texts(locale: Locale) -> StaffText {
         print_err_details: p("Details", "詳細"),
         print_show_jobs: p("Show the jobs ({})", "ジョブを表示（{}件）"),
         board_filters_toggle: p("Filters", "絞り込み"),
+        hp_title: p("Homepage words", "ホームページの文章"),
+        hp_intro: p(
+            "The words and story photo on your guest homepage. A field left empty is hidden; English falls back to Japanese.",
+            "お客様向けホームページの文章とストーリー写真です。空欄の項目は表示されません。英語が空欄のときは日本語を表示します。",
+        ),
+        hp_view: p("View the homepage", "ホームページを見る"),
+        hp_back_to_shop: p("Back to the shop profile", "店舗情報に戻る"),
+        hp_no_profile: p(
+            "Save the shop profile for this branch first.",
+            "先にこの店舗の店舗情報を保存してください。",
+        ),
+        hp_section_top: p("Top of the page", "ページ上部"),
+        hp_section_story: p("Story", "ストーリー"),
+        hp_tagline: p("Tagline", "キャッチコピー"),
+        hp_tagline_help: p(
+            "A short line above the title, for example the kind of food.",
+            "タイトルの上に出る短い一行です（例：料理のジャンル）。",
+        ),
+        hp_hero: p("Main title", "メインタイトル"),
+        hp_hero_help: p(
+            "Left empty, the page shows a plain ordering line.",
+            "空欄のときは、注文の案内文を表示します。",
+        ),
+        hp_marquee: p("Moving band", "流れる帯の文字"),
+        hp_marquee_help: p(
+            "Words that scroll across the page, for example dish names. Guests can pause it.",
+            "ページを横に流れる文字です（例：料理名）。お客様は止めることができます。",
+        ),
+        hp_story_title: p("Story heading", "ストーリーの見出し"),
+        hp_story_body: p("Story text", "ストーリー本文"),
+        hp_story_photo: p("Story photo", "ストーリーの写真"),
+        hp_story_photo_open: p("Open the item list", "商品一覧を開く"),
+        hp_story_photo_none: p("Use the main photo", "メイン写真を使う"),
+        hp_ja: p("Japanese", "日本語"),
+        hp_en: p("English", "英語"),
+        hp_link: p(
+            "Edit the homepage words and story",
+            "ホームページの文章とストーリーを編集",
+        ),
+        hp_too_long: p("Up to {} characters.", "{}文字以内で入力してください。"),
+        hp_bad_item: p(
+            "Choose an item from the list.",
+            "一覧から商品を選んでください。",
+        ),
         setup_open_page: p("Open the checklist", "チェックリストを開く"),
         setup_all_done: p(
             "Every step is done or marked not applicable.",
@@ -6108,7 +6198,7 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_total: p("Total", "合計"),
         ui_age: p("Age", "経過時間"),
         ui_recall: p("Recall", "呼び出す"),
-        ui_timuru_admin: p("{} — Timmur Admin", "{} — Timmur 管理画面"),
+        ui_timuru_admin: p("{} — TIMuRu Admin", "{} — TIMuRu 管理画面"),
         ui_back_to_the_admin_home: p("Back to the admin home", "管理ホームに戻る"),
         ui_who_can_do_this: p("Who can do this", "この操作ができるアカウント"),
         ui_this_screen_needs_the: p("This screen needs the", "この画面には"),
@@ -7785,6 +7875,29 @@ mod tests {
             ja.setup_unmark_na,
             ja.setup_open_page,
             ja.setup_all_done,
+            ja.hp_bad_item,
+            ja.hp_too_long,
+            ja.hp_link,
+            ja.hp_en,
+            ja.hp_ja,
+            ja.hp_story_photo_none,
+            ja.hp_story_photo_open,
+            ja.hp_story_photo,
+            ja.hp_story_body,
+            ja.hp_story_title,
+            ja.hp_marquee_help,
+            ja.hp_marquee,
+            ja.hp_hero_help,
+            ja.hp_hero,
+            ja.hp_tagline_help,
+            ja.hp_tagline,
+            ja.hp_section_story,
+            ja.hp_section_top,
+            ja.hp_no_profile,
+            ja.hp_back_to_shop,
+            ja.hp_view,
+            ja.hp_intro,
+            ja.hp_title,
             ja.board_filters_toggle,
             ja.print_show_jobs,
             ja.print_err_details,

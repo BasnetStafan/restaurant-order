@@ -14,6 +14,8 @@
 6. **Staff product name.** The literal "TIMuRu" in the staff layout, login, kitchen and service titles (it is on the copy guide's product-name allowlist; the lint allowlist swaps "Timmur" for "TIMuRu"). `ui_timuru_admin` becomes "{} — TIMuRu Admin" / 「{} — TIMuRu 管理画面」.
 7. **Audit.** The shop save handler already writes an audit row; the new fields ride along in it.
 
+8. **Own page (built, D23).** The homepage words are edited on their own page, `/admin/content/homepage`, linked from Settings → Shop, rather than as a section of the shop form: a shop-form post can then never blank them. Same content permission and audit action.
+
 ## Risks / Trade-offs
 
 - [Suites that read the shop page or the homepage] → run cms, branches, i18n, rbac, reskin standalone.

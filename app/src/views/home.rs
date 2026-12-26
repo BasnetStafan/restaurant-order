@@ -45,4 +45,21 @@ pub struct HomeTemplate {
     pub popular: Vec<DishCard>,
     /// Story section photo URL (falls back to the hero).
     pub story_image: Option<String>,
+    /// The shop's homepage copy in the guest's language
+    /// (phase 4): empty fields hide their block.
+    pub landing: HomeLanding,
+}
+
+/// The homepage copy as the page shows it.
+pub struct HomeLanding {
+    /// Line above the hero title; empty hides it.
+    pub tagline: String,
+    /// The hero title (the neutral default when unset).
+    pub hero_title: String,
+    /// The story heading (the catalogue default when unset).
+    pub story_title: String,
+    /// The story text; empty hides the story block.
+    pub story_body: String,
+    /// The moving band text; empty hides the band.
+    pub marquee: String,
 }

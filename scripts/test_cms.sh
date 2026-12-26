@@ -193,5 +193,51 @@ if [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")
   ok "C-17 a malformed registration number is refused with a field error"
 else ng "C-17 malformed number refused"; fi
 
+# --- BS (WORKBOOK_BRAND_SHOP): homepage words are shop data ---
+echo "== BS-02..BS-05: Settings → Homepage words"
+curl -s -b $JA $BASE/admin/content/homepage -o /tmp/t1_cms_hp.html
+grep -q 'name="landing_story_body_en"' /tmp/t1_cms_hp.html && grep -q 'data-combobox-select' /tmp/t1_cms_hp.html \
+  && grep -q 'hx-disabled-elt="button\[type=submit\]"' /tmp/t1_cms_hp.html \
+  && ok "BS-02 the homepage page shows the JA/EN fields, the story-photo combobox and an in-flight guard" \
+  || ng "BS-02 homepage page fields"
+grep -q 'href="/admin/content/homepage"' <(curl -s -b $JA $BASE/admin/content/shop) \
+  && ok "BS-02 the shop page links to the homepage words" || ng "BS-02 shop page link"
+AUD0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'shop_profile.update'")
+CODE=$(spost $JA /admin/content/homepage /admin/content/homepage \
+  --data-urlencode "landing_tagline=BS tag $RUN" --data-urlencode "landing_hero_title=BS hero $RUN" \
+  --data-urlencode "landing_story_body=BS story $RUN" --data-urlencode "landing_marquee=BS band $RUN")
+curl -s $BASE/ -o /tmp/t1_cms_home.html
+AUD1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'shop_profile.update'")
+if [ "$CODE" = "303" ] && grep -q "BS hero $RUN" /tmp/t1_cms_home.html && grep -q "BS story $RUN" /tmp/t1_cms_home.html \
+   && grep -q "BS band $RUN" /tmp/t1_cms_home.html && [ "$AUD1" = "$((AUD0 + 1))" ]; then
+  ok "BS-03 saved homepage words show on the next homepage load; one audit row"
+else ng "BS-03 save (code $CODE, audit $AUD0 -> $AUD1)"; fi
+LONG=$(printf 'x%.0s' $(seq 1 81))
+CODE=$(spost $JA /admin/content/homepage /admin/content/homepage --data-urlencode "landing_tagline=$LONG" --data-urlencode "landing_hero_title=BS refused $RUN")
+if [ "$CODE" = "200" ] && grep -q 'field-error' /tmp/t1_cms_sresp.html && [ "$(db1 "SELECT landing_hero_title FROM shop_profile WHERE branch_id = 1")" = "BS hero $RUN" ]; then
+  ok "BS-04 an 81-character tagline is refused with a field message; nothing saved"
+else ng "BS-04 over-long tagline (code $CODE)"; fi
+OTHER=$(db1 "SELECT id FROM menu_items WHERE branch_id <> 1 LIMIT 1")
+CODE=$(spost $JA /admin/content/homepage /admin/content/homepage --data-urlencode "landing_story_item_id=${OTHER:-999999999}")
+[ "$CODE" = "200" ] && grep -q 'field-error' /tmp/t1_cms_sresp.html \
+  && ok "BS-04 a story item outside the branch's photo items is refused" || ng "BS-04 foreign story item (code $CODE)"
+# BS-05: an account without the content permission (a new account's default role).
+JNP=/tmp/t1_cms_np.txt
+curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_cms_np_form.html
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  --data-urlencode "display_name=BS NoPerm $RUN" --data-urlencode "email=bs-np-$RUN@example.com" \
+  --data-urlencode "$PWF=BsNoPerm-$RUN" --data-urlencode "$CTF=$(csrf /tmp/t1_cms_np_form.html)"
+staff_login $JNP "bs-np-$RUN@example.com" "BsNoPerm-$RUN"
+curl -s -b $JNP $BASE/admin -o /tmp/t1_cms_np_home.html
+C=$(csrf /tmp/t1_cms_np_home.html)
+G=$(curl -s -b $JNP -o /dev/null -w '%{http_code}' $BASE/admin/content/homepage)
+P=$(curl -s -b $JNP -o /dev/null -w '%{http_code}' -X POST $BASE/admin/content/homepage --data-urlencode "landing_hero_title=BS np $RUN" --data-urlencode "$CTF=$C")
+if [ "$G" = "403" ] && [ "$P" = "403" ] && [ "$(db1 "SELECT landing_hero_title FROM shop_profile WHERE branch_id = 1")" = "BS hero $RUN" ]; then
+  ok "BS-05 without the content permission: page and save are 403; nothing saved"
+else ng "BS-05 no permission (GET $G, POST $P)"; fi
+# Back to the showcase copy (the script fills it while the hero is empty).
+db "UPDATE shop_profile SET landing_hero_title = '' WHERE branch_id = 1" >/dev/null
+docker exec -i agentic-db psql -U agentic -d restaurant_order -q -f - < "$ROOT/scripts/showcase_shop_copy.sql" >/dev/null
+
 result
 [ "$FAIL" = "0" ]

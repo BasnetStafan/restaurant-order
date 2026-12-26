@@ -389,3 +389,157 @@ pub async fn update_page(
     }
     Ok(())
 }
+
+/// The homepage-copy form as posted (phase 4).
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct LandingForm {
+    /// Tagline (JA).
+    #[serde(default)]
+    pub landing_tagline: String,
+    /// Tagline (EN).
+    #[serde(default)]
+    pub landing_tagline_en: String,
+    /// Hero title (JA).
+    #[serde(default)]
+    pub landing_hero_title: String,
+    /// Hero title (EN).
+    #[serde(default)]
+    pub landing_hero_title_en: String,
+    /// Story heading (JA).
+    #[serde(default)]
+    pub landing_story_title: String,
+    /// Story heading (EN).
+    #[serde(default)]
+    pub landing_story_title_en: String,
+    /// Story text (JA).
+    #[serde(default)]
+    pub landing_story_body: String,
+    /// Story text (EN).
+    #[serde(default)]
+    pub landing_story_body_en: String,
+    /// Moving band text (JA).
+    #[serde(default)]
+    pub landing_marquee: String,
+    /// Moving band text (EN).
+    #[serde(default)]
+    pub landing_marquee_en: String,
+    /// The story photo's item id, as posted; blank for none.
+    #[serde(default)]
+    pub landing_story_item_id: String,
+}
+
+/// Longest tagline, in characters.
+pub const MAX_LANDING_TAGLINE: usize = 80;
+/// Longest hero or story heading, in characters.
+pub const MAX_LANDING_TITLE: usize = 120;
+/// Longest story text, in characters.
+pub const MAX_LANDING_STORY: usize = 1200;
+/// Longest moving-band text, in characters.
+pub const MAX_LANDING_MARQUEE: usize = 200;
+
+/// One trimmed copy field, with a catalogue message when it
+/// runs over its cap.
+fn landing_text(
+    errors: &mut Vec<FieldError>,
+    field: &'static str,
+    raw: &str,
+    max: usize,
+) -> String {
+    let value = raw.trim().to_string();
+    if value.chars().count() > max {
+        let text = crate::staff_text::current();
+        errors.push(FieldError::new(field, &text.fill1(text.hp_too_long, max)));
+    }
+    value
+}
+
+/// Validates the homepage-copy form against the branch's
+/// photo items: every field within its cap, the story item
+/// one of `choices` (or none).
+pub fn landing_values(
+    form: &LandingForm,
+    choices: &[(i64, String)],
+) -> Result<crate::models::cms::LandingCopy, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let story_item = match form.landing_story_item_id.trim() {
+        "" => None,
+        raw => match raw.parse::<i64>() {
+            Ok(id) if choices.iter().any(|(choice, _)| *choice == id) => Some(id),
+            _ => {
+                errors.push(FieldError::new(
+                    "landing_story_item_id",
+                    crate::staff_text::current().hp_bad_item,
+                ));
+                None
+            }
+        },
+    };
+    let copy = crate::models::cms::LandingCopy {
+        landing_tagline: landing_text(
+            &mut errors,
+            "landing_tagline",
+            &form.landing_tagline,
+            MAX_LANDING_TAGLINE,
+        ),
+        landing_tagline_en: landing_text(
+            &mut errors,
+            "landing_tagline_en",
+            &form.landing_tagline_en,
+            MAX_LANDING_TAGLINE,
+        ),
+        landing_hero_title: landing_text(
+            &mut errors,
+            "landing_hero_title",
+            &form.landing_hero_title,
+            MAX_LANDING_TITLE,
+        ),
+        landing_hero_title_en: landing_text(
+            &mut errors,
+            "landing_hero_title_en",
+            &form.landing_hero_title_en,
+            MAX_LANDING_TITLE,
+        ),
+        landing_story_title: landing_text(
+            &mut errors,
+            "landing_story_title",
+            &form.landing_story_title,
+            MAX_LANDING_TITLE,
+        ),
+        landing_story_title_en: landing_text(
+            &mut errors,
+            "landing_story_title_en",
+            &form.landing_story_title_en,
+            MAX_LANDING_TITLE,
+        ),
+        landing_story_body: landing_text(
+            &mut errors,
+            "landing_story_body",
+            &form.landing_story_body,
+            MAX_LANDING_STORY,
+        ),
+        landing_story_body_en: landing_text(
+            &mut errors,
+            "landing_story_body_en",
+            &form.landing_story_body_en,
+            MAX_LANDING_STORY,
+        ),
+        landing_marquee: landing_text(
+            &mut errors,
+            "landing_marquee",
+            &form.landing_marquee,
+            MAX_LANDING_MARQUEE,
+        ),
+        landing_marquee_en: landing_text(
+            &mut errors,
+            "landing_marquee_en",
+            &form.landing_marquee_en,
+            MAX_LANDING_MARQUEE,
+        ),
+        landing_story_item_id: story_item,
+    };
+    if errors.is_empty() {
+        Ok(copy)
+    } else {
+        Err(errors)
+    }
+}

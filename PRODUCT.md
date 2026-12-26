@@ -9,7 +9,8 @@ web
 ## Users
 
 TIMuRu is a product installed for many restaurants. Every shop sets its own name;
-the showcase shop is also called TIMuRu. Users, from `docs/RESTAURANT_ORDER_SPEC.md` §2.2:
+the showcase shop is called Timmur. Shop name, homepage words and story photo are
+shop data (Settings → Shop, Homepage words); staff surfaces name the product. Users, from `docs/RESTAURANT_ORDER_SPEC.md` §2.2:
 
 - **Dine-in guest**, on their own phone: scans the table QR, orders in rounds with the
   table, requests the bill. Many guests are foreign visitors or don't speak Japanese.
