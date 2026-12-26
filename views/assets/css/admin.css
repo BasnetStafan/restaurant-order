@@ -7625,3 +7625,74 @@ html {
 .pay-alerts form {
     margin: 0;
 }
+
+/* Homepage pictures chosen in admin (WORKBOOK_MENU_HOMEPAGE):
+   the hero photo preview and the visit-section map preview. */
+.hp-hero-preview,
+.shop-map-preview {
+    margin: 4px 0 12px;
+    max-width: 320px;
+}
+.hp-hero-preview img,
+.shop-map-preview img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background-color: var(--tint);
+}
+.hp-hero-preview figcaption,
+.shop-map-preview figcaption {
+    margin-top: 6px;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+.shop-map > form + form { margin-top: 12px; }
+
+/* Homepage food-and-drink sections (WORKBOOK_MENU_HOMEPAGE, D10):
+   one card per section, the add form below. */
+.hp-sections { scroll-margin-top: 80px; }
+.hp-section-list {
+    list-style: none;
+    margin: 12px 0;
+    padding: 0;
+    display: grid;
+    gap: 12px;
+}
+.hp-section-row,
+.hp-section-add {
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 14px 16px;
+    min-width: 0;
+}
+.hp-section-add { margin-top: 16px; background: var(--tint); }
+.hp-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+}
+.hp-section-name {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.hp-section-name small { font-weight: 500; color: var(--muted); margin-left: 6px; }
+.hp-section-add .hp-section-name { margin-bottom: 10px; }
+.hp-section-head form { margin: 0; }
+.hp-section-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-top: 10px;
+}
+.hp-section-order { flex: 0 1 12rem; min-width: 0; }
+.hp-section-order input { max-width: 8rem; }

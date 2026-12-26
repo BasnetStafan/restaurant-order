@@ -124,6 +124,7 @@ fn from_kitchen_screen(req: &axum::extract::Request) -> bool {
 /// for everyone (owner decision 2026-12-12), so its page and
 /// the actions sent from it run in English.
 async fn staff_locale_scope(
+    axum::extract::State(pool): axum::extract::State<sqlx::PgPool>,
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -135,7 +136,17 @@ async fn staff_locale_scope(
             None => crate::staff_text::Locale::En,
         }
     };
-    crate::staff_text::with_request_locale(locale, next.run(req)).await
+    // The admin shell names the shop (Shop settings), not a
+    // fixed brand.
+    let branch_id = crate::repositories::branch_repository::default_branch_id(&pool)
+        .await
+        .unwrap_or(1);
+    let shop_name = crate::repositories::cms_repository::display_shop_name(&pool, branch_id).await;
+    crate::staff_text::with_request_shop_name(
+        shop_name,
+        crate::staff_text::with_request_locale(locale, next.run(req)),
+    )
+    .await
 }
 
 /// The error backstop for the human surfaces: a
@@ -618,8 +629,29 @@ pub fn create_router(
             get(staff::content::shop_page).post(staff::content::shop_save),
         )
         .route(
+            "/admin/content/shop/map",
+            post(staff::content::shop_map_save)
+                .layer(axum::extract::DefaultBodyLimit::max(21 * 1024 * 1024)),
+        )
+        .route(
+            "/admin/content/shop/map/remove",
+            post(staff::content::shop_map_remove),
+        )
+        .route(
             "/admin/content/homepage",
             get(staff::content::homepage_page).post(staff::content::homepage_save),
+        )
+        .route(
+            "/admin/content/homepage/sections",
+            post(staff::content::homepage_section_add),
+        )
+        .route(
+            "/admin/content/homepage/sections/{id}",
+            post(staff::content::homepage_section_save),
+        )
+        .route(
+            "/admin/content/homepage/sections/{id}/remove",
+            post(staff::content::homepage_section_remove),
         )
         .route(
             "/admin/content/notices",
@@ -700,7 +732,10 @@ pub fn create_router(
                 crate::csrf::protect,
             ))
             .layer(axum::middleware::from_fn(error_backstop))
-            .layer(axum::middleware::from_fn(staff_locale_scope)),
+            .layer(axum::middleware::from_fn_with_state(
+                pool.clone(),
+                staff_locale_scope,
+            )),
         &pool,
         Surface::Staff,
     )

@@ -55,6 +55,12 @@ pub struct ShopSettingsTemplate {
     pub business_day_start: String,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// The visit-section map image's preview path, when set.
+    pub map_thumb: Option<String>,
+    /// The maps link, as stored or as typed.
+    pub map_link_url: String,
+    /// The map form's refusal (upload or link), when any.
+    pub map_error: Option<String>,
     /// The one-time form ticket the edit form carries
     /// (empty where no guard applies).
     pub form_ticket: String,
@@ -511,6 +517,28 @@ pub struct HomepageSettingsTemplate {
     pub form: crate::services::cms_admin::LandingForm,
     /// The story-photo choices: (item id, label).
     pub choices: Vec<(i64, String)>,
+    /// The hero-photo choices: (served path, label).
+    pub hero_choices: Vec<(String, String)>,
+    /// The hero photo's preview path, when one is chosen.
+    pub hero_preview: Option<String>,
+    /// Per-field validation errors.
+    pub errors: Vec<FieldError>,
+    /// The branch's food-and-drink sections, in display order.
+    pub sections: Vec<crate::models::cms::HomepageSectionRow>,
+    /// The add picker's categories: (id, label).
+    pub section_choices: Vec<(i64, String)>,
+    /// A refused section form, shown again with its errors.
+    pub section_draft: Option<SectionDraft>,
+}
+
+/// A homepage-section form that was refused: which form it
+/// was, the values as typed and the field errors.
+#[derive(Debug, Clone)]
+pub struct SectionDraft {
+    /// The section saved, or None for the add form.
+    pub target: Option<i64>,
+    /// The values as typed.
+    pub form: crate::services::cms_admin::HomepageSectionForm,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
 }
@@ -524,8 +552,73 @@ impl HomepageSettingsTemplate {
             .map(|e| e.message.as_str())
     }
 
+    /// Whether `path` is the selected hero photo.
+    pub fn is_hero(&self, path: &str) -> bool {
+        self.form.landing_hero_image.trim() == path
+    }
+
     /// Whether `id` is the selected story item.
     pub fn is_story_item(&self, id: &i64) -> bool {
         self.form.landing_story_item_id.trim() == id.to_string()
+    }
+
+    /// The refused draft of one section form: `target` is the
+    /// section id, or None for the add form.
+    fn draft_for(&self, target: Option<i64>) -> Option<&SectionDraft> {
+        self.section_draft
+            .as_ref()
+            .filter(|draft| draft.target == target)
+    }
+
+    /// The add form's error message for one field, if any.
+    pub fn add_error(&self, field: &str) -> Option<&str> {
+        self.draft_for(None).and_then(|draft| {
+            draft
+                .errors
+                .iter()
+                .find(|e| e.field == field)
+                .map(|e| e.message.as_str())
+        })
+    }
+
+    /// One section form's error message for one field, if any.
+    pub fn row_error(&self, id: &i64, field: &str) -> Option<&str> {
+        self.draft_for(Some(*id)).and_then(|draft| {
+            draft
+                .errors
+                .iter()
+                .find(|e| e.field == field)
+                .map(|e| e.message.as_str())
+        })
+    }
+
+    /// The add form's typed values (empty when not refused).
+    pub fn add_form(&self) -> crate::services::cms_admin::HomepageSectionForm {
+        self.draft_for(None)
+            .map(|draft| draft.form.clone())
+            .unwrap_or_default()
+    }
+
+    /// Whether `id` is the add form's typed category.
+    pub fn is_add_category(&self, id: &i64) -> bool {
+        self.draft_for(None)
+            .is_some_and(|draft| draft.form.category_id.trim() == id.to_string())
+    }
+
+    /// One section form's values: as typed when that form was
+    /// refused, else as stored.
+    pub fn row_form(
+        &self,
+        row: &crate::models::cms::HomepageSectionRow,
+    ) -> crate::services::cms_admin::HomepageSectionForm {
+        match self.draft_for(Some(row.id)) {
+            Some(draft) => draft.form.clone(),
+            None => crate::services::cms_admin::HomepageSectionForm {
+                category_id: row.category_id.to_string(),
+                story: row.story.clone(),
+                story_en: row.story_en.clone(),
+                display_order: row.display_order.to_string(),
+            },
+        }
     }
 }

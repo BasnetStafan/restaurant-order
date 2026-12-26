@@ -1,0 +1,84 @@
+<section class="admin-form-section hp-sections" id="hp-sections" aria-labelledby="hp-sections-title">
+  <h2 class="admin-form-section-title" id="hp-sections-title">{{ text.hp_sections_title }}</h2>
+  <p class="admin-field-help">{{ text.hp_sections_help }}</p>
+  {% if sections.is_empty() %}
+  <p class="admin-note">{{ text.hp_sections_empty }}</p>
+  {% else %}
+  <ol class="hp-section-list">
+    {% for row in sections %}
+    {% let f = row_form(row) %}
+    <li class="hp-section-row" id="hp-section-{{ row.id }}">
+      <div class="hp-section-head">
+        <h3 class="hp-section-name">{{ row.category_name }}{% if let Some(en) = row.english_name() %} <small>{{ en }}</small>{% endif %}</h3>
+        <form method="post" action="/admin/content/homepage/sections/{{ row.id }}/remove" class="admin-inline-form" hx-post="/admin/content/homepage/sections/{{ row.id }}/remove" hx-target="#hp-sections" hx-select="#hp-sections" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+          <button type="submit" class="secondary-button danger" data-confirm="{{ text.hp_sections_remove_confirm }}" data-confirm-detail="{{ text.hp_sections_remove_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger">{{ text.ui_remove }}</button>
+        </form>
+      </div>
+      <form method="post" action="/admin/content/homepage/sections/{{ row.id }}" class="admin-form hp-section-form" hx-post="/admin/content/homepage/sections/{{ row.id }}" hx-target="#hp-sections" hx-select="#hp-sections" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+        <div class="hp-pair">
+          <label>{{ text.hp_sections_story }} <span class="hp-lang">{{ text.hp_ja }}</span>
+            <textarea name="story" rows="4" maxlength="1000"{% if row_error(row.id, "story").is_some() %} aria-invalid="true"{% endif %}>{{ f.story }}</textarea>
+            {% if let Some(message) = row_error(row.id, "story") %}<span class="field-error">{{ message }}</span>{% endif %}
+          </label>
+          <label>{{ text.hp_sections_story }} <span class="hp-lang">{{ text.hp_en }}</span>
+            <textarea name="story_en" rows="4" maxlength="1000"{% if row_error(row.id, "story_en").is_some() %} aria-invalid="true"{% endif %}>{{ f.story_en }}</textarea>
+            {% if let Some(message) = row_error(row.id, "story_en") %}<span class="field-error">{{ message }}</span>{% endif %}
+          </label>
+        </div>
+        <div class="hp-section-foot">
+          <label class="hp-section-order">{{ text.ui_display_order }}
+            <input type="number" name="display_order" value="{{ f.display_order }}" min="0" max="9999" step="1" inputmode="numeric"{% if row_error(row.id, "display_order").is_some() %} aria-invalid="true"{% endif %}>
+            {% if let Some(message) = row_error(row.id, "display_order") %}<span class="field-error">{{ message }}</span>{% endif %}
+          </label>
+          <button type="submit" class="primary-button">{{ text.ui_save }}</button>
+        </div>
+      </form>
+    </li>
+    {% endfor %}
+  </ol>
+  <p class="admin-field-help">{{ text.hp_sections_story_help }} {{ text.hp_sections_order_help }}</p>
+  {% endif %}
+  {% let add = add_form() %}
+  <form method="post" action="/admin/content/homepage/sections" class="admin-form hp-section-add" hx-post="/admin/content/homepage/sections" hx-target="#hp-sections" hx-select="#hp-sections" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+    <h3 class="hp-section-name">{{ text.hp_sections_add_title }}</h3>
+    {% if section_choices.is_empty() %}
+    <p class="admin-note">{{ text.hp_sections_no_choices }}</p>
+    {% if let Some(message) = add_error("category_id") %}<span class="field-error">{{ message }}</span>{% endif %}
+    {% else %}
+    <label>{{ text.ui_category }}
+      <span class="admin-combobox" data-combobox>
+        <span class="admin-combobox-control">
+          <input type="text" data-combobox-input placeholder="{{ text.ui_type_to_search_or_open }}" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.hp_sections_category_open }}"><span aria-hidden="true">▾</span></button>
+        </span>
+        <select name="category_id" data-combobox-select{% if add_error("category_id").is_some() %} aria-invalid="true"{% endif %}>
+          <option value="">{{ text.hp_sections_category_none }}</option>
+          {% for (id, label) in section_choices %}
+          <option value="{{ id }}"{% if is_add_category(id) %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </span>
+      {% if let Some(message) = add_error("category_id") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+    <div class="hp-pair">
+      <label>{{ text.hp_sections_story }} <span class="hp-lang">{{ text.hp_ja }}</span> <span class="badge-optional">{{ text.ui_optional }}</span>
+        <textarea name="story" rows="4" maxlength="1000"{% if add_error("story").is_some() %} aria-invalid="true"{% endif %}>{{ add.story }}</textarea>
+        {% if let Some(message) = add_error("story") %}<span class="field-error">{{ message }}</span>{% endif %}
+      </label>
+      <label>{{ text.hp_sections_story }} <span class="hp-lang">{{ text.hp_en }}</span> <span class="badge-optional">{{ text.ui_optional }}</span>
+        <textarea name="story_en" rows="4" maxlength="1000"{% if add_error("story_en").is_some() %} aria-invalid="true"{% endif %}>{{ add.story_en }}</textarea>
+        {% if let Some(message) = add_error("story_en") %}<span class="field-error">{{ message }}</span>{% endif %}
+      </label>
+    </div>
+    <p class="admin-field-help">{{ text.hp_sections_story_help }}</p>
+    <div class="hp-section-foot">
+      <label class="hp-section-order">{{ text.ui_display_order }}
+        <input type="number" name="display_order" value="{{ add.display_order }}" min="0" max="9999" step="1" inputmode="numeric"{% if add_error("display_order").is_some() %} aria-invalid="true"{% endif %}>
+        <span class="admin-field-help">{{ text.hp_sections_order_help }}</span>
+        {% if let Some(message) = add_error("display_order") %}<span class="field-error">{{ message }}</span>{% endif %}
+      </label>
+      <button type="submit" class="primary-button">{{ text.hp_sections_add }}</button>
+    </div>
+    {% endif %}
+  </form>
+</section>

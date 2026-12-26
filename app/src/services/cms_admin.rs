@@ -439,6 +439,10 @@ pub struct LandingForm {
     /// The story photo's item id, as posted; blank for none.
     #[serde(default)]
     pub landing_story_item_id: String,
+    /// The hero photo's served path, as posted; blank picks
+    /// automatically.
+    #[serde(default)]
+    pub landing_hero_image: String,
 }
 
 /// Longest tagline, in characters.
@@ -468,12 +472,25 @@ fn landing_text(
 
 /// Validates the homepage-copy form against the branch's
 /// photo items: every field within its cap, the story item
-/// one of `choices` (or none).
+/// one of `choices` and the hero photo one of
+/// `hero_choices` (or none).
 pub fn landing_values(
     form: &LandingForm,
     choices: &[(i64, String)],
+    hero_choices: &[(String, String)],
 ) -> Result<crate::models::cms::LandingCopy, Vec<FieldError>> {
     let mut errors = Vec::new();
+    let hero = form.landing_hero_image.trim();
+    let landing_hero_image = if hero.is_empty() || hero_choices.iter().any(|(path, _)| path == hero)
+    {
+        hero.to_string()
+    } else {
+        errors.push(FieldError::new(
+            "landing_hero_image",
+            crate::staff_text::current().hp_bad_hero,
+        ));
+        String::new()
+    };
     let story_item = match form.landing_story_item_id.trim() {
         "" => None,
         raw => match raw.parse::<i64>() {
@@ -549,11 +566,238 @@ pub fn landing_values(
             MAX_LANDING_MARQUEE,
         ),
         landing_story_item_id: story_item,
+        landing_hero_image,
     };
     if errors.is_empty() {
         Ok(copy)
     } else {
         Err(errors)
+    }
+}
+
+/// The add and save forms of one homepage section
+/// (WORKBOOK_MENU_HOMEPAGE, D10), as posted. The save form
+/// carries no category: a section keeps its category.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct HomepageSectionForm {
+    /// The category id, as posted (add form only).
+    #[serde(default)]
+    pub category_id: String,
+    /// Story (JA).
+    #[serde(default)]
+    pub story: String,
+    /// Story (EN).
+    #[serde(default)]
+    pub story_en: String,
+    /// Display order, as typed; blank means 0.
+    #[serde(default)]
+    pub display_order: String,
+}
+
+/// Longest section story, in characters (each language).
+pub const MAX_SECTION_STORY: usize = 1000;
+/// Highest section display order.
+pub const MAX_SECTION_ORDER: i32 = 9999;
+
+/// Validates a section's story and order fields: each story
+/// within its cap (trimmed) and the order a whole number in
+/// 0..=9999, blank meaning 0. The save form's whole check;
+/// the add form's after the category.
+pub fn section_values(
+    form: &HomepageSectionForm,
+) -> Result<cms_repository::HomepageSectionValues, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let values = section_fields(&mut errors, form);
+    if errors.is_empty() {
+        Ok(values)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Validates the add-a-section form against the branch:
+/// the category must be one of `choices` (the branch's
+/// non-system categories without a section); a category in
+/// `taken` (already has a section) gets its own message.
+/// Returns the category id and the values.
+pub fn section_add_values(
+    form: &HomepageSectionForm,
+    choices: &[(i64, String)],
+    taken: &[i64],
+) -> Result<(i64, cms_repository::HomepageSectionValues), Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let text = crate::staff_text::current();
+    let category = form.category_id.trim().parse::<i64>().ok();
+    let category_id = match category {
+        Some(id) if choices.iter().any(|(choice, _)| *choice == id) => id,
+        Some(id) if taken.contains(&id) => {
+            errors.push(FieldError::new("category_id", text.hp_sections_taken));
+            0
+        }
+        _ => {
+            errors.push(FieldError::new(
+                "category_id",
+                text.hp_sections_bad_category,
+            ));
+            0
+        }
+    };
+    let values = section_fields(&mut errors, form);
+    if errors.is_empty() {
+        Ok((category_id, values))
+    } else {
+        Err(errors)
+    }
+}
+
+/// The story and order checks both section forms share.
+fn section_fields(
+    errors: &mut Vec<FieldError>,
+    form: &HomepageSectionForm,
+) -> cms_repository::HomepageSectionValues {
+    let story = landing_text(errors, "story", &form.story, MAX_SECTION_STORY);
+    let story_en = landing_text(errors, "story_en", &form.story_en, MAX_SECTION_STORY);
+    let raw = form.display_order.trim();
+    let display_order = if raw.is_empty() {
+        0
+    } else {
+        match raw.parse::<i32>() {
+            Ok(value) if (0..=MAX_SECTION_ORDER).contains(&value) => value,
+            _ => {
+                errors.push(FieldError::new(
+                    "display_order",
+                    crate::staff_text::current().hp_sections_bad_order,
+                ));
+                0
+            }
+        }
+    };
+    cms_repository::HomepageSectionValues {
+        display_order,
+        story,
+        story_en,
+    }
+}
+
+#[cfg(test)]
+mod section_tests {
+    use super::{HomepageSectionForm, section_add_values, section_values};
+
+    fn form(category: &str, story: &str, story_en: &str, order: &str) -> HomepageSectionForm {
+        HomepageSectionForm {
+            category_id: category.to_string(),
+            story: story.to_string(),
+            story_en: story_en.to_string(),
+            display_order: order.to_string(),
+        }
+    }
+
+    fn fields(errors: &[crate::validation::FieldError]) -> Vec<&'static str> {
+        errors.iter().map(|e| e.field).collect()
+    }
+
+    #[test]
+    fn story_and_order_are_trimmed_capped_and_ranged() {
+        let values = section_values(&form("", "  モモ  ", " Momo ", "")).unwrap();
+        assert_eq!(values.story, "モモ");
+        assert_eq!(values.story_en, "Momo");
+        assert_eq!(values.display_order, 0);
+        assert_eq!(
+            section_values(&form("", "", "", " 9999 "))
+                .unwrap()
+                .display_order,
+            9999
+        );
+        let at_cap = "字".repeat(1000);
+        assert!(section_values(&form("", &at_cap, &at_cap, "1")).is_ok());
+        let over = "字".repeat(1001);
+        let errors = section_values(&form("", &over, &over, "1")).unwrap_err();
+        assert_eq!(fields(&errors), vec!["story", "story_en"]);
+        for bad in ["abc", "-1", "10000", "1.5", "99999999999"] {
+            let errors = section_values(&form("", "", "", bad)).unwrap_err();
+            assert_eq!(fields(&errors), vec!["display_order"], "order {bad}");
+        }
+    }
+
+    #[test]
+    fn the_category_must_be_a_listed_choice() {
+        let choices = vec![(7, "モモ (Momo)".to_string())];
+        let taken = vec![9];
+        let (id, values) =
+            section_add_values(&form(" 7 ", "s", "", "3"), &choices, &taken).unwrap();
+        assert_eq!(id, 7);
+        assert_eq!(values.display_order, 3);
+        let text = crate::staff_text::current();
+        let repeat = section_add_values(&form("9", "", "", ""), &choices, &taken).unwrap_err();
+        assert_eq!(fields(&repeat), vec!["category_id"]);
+        assert_eq!(repeat[0].message, text.hp_sections_taken);
+        for bad in ["", "abc", "8", "-7"] {
+            let errors = section_add_values(&form(bad, "", "", ""), &choices, &taken).unwrap_err();
+            assert_eq!(fields(&errors), vec!["category_id"], "category {bad:?}");
+            assert_eq!(errors[0].message, text.hp_sections_bad_category);
+        }
+        let all = section_add_values(&form("8", &"x".repeat(1001), "", "abc"), &choices, &taken)
+            .unwrap_err();
+        assert_eq!(fields(&all), vec!["category_id", "story", "display_order"]);
+    }
+}
+
+/// Longest maps link, in characters.
+pub const MAX_MAP_LINK: usize = 500;
+
+/// Validates the visit section's maps link: blank, or an
+/// http(s) URL without spaces or quotes within the cap. The
+/// link is rendered as an `href`, so anything that could run
+/// as script (`javascript:`) or break out of the attribute is
+/// refused.
+pub fn map_link_value(raw: &str) -> Result<String, FieldError> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    let lower = value.to_ascii_lowercase();
+    let scheme_ok = lower.starts_with("https://") || lower.starts_with("http://");
+    let host_ok = value
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(""))
+        .is_some_and(|host| !host.is_empty());
+    let clean = !value
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '<' | '>' | '\\'));
+    if !scheme_ok || !host_ok || !clean {
+        return Err(FieldError::new(
+            "map_link_url",
+            crate::staff_text::current().shop_map_link_bad,
+        ));
+    }
+    if value.chars().count() > MAX_MAP_LINK {
+        let text = crate::staff_text::current();
+        return Err(FieldError::new(
+            "map_link_url",
+            &text.fill1(text.hp_too_long, MAX_MAP_LINK),
+        ));
+    }
+    Ok(value.to_string())
+}
+
+#[cfg(test)]
+mod map_link_tests {
+    use super::map_link_value;
+
+    #[test]
+    fn only_blank_or_http_urls_pass() {
+        assert_eq!(map_link_value("  ").unwrap(), "");
+        assert_eq!(
+            map_link_value(" https://maps.example.com/?q=shop ").unwrap(),
+            "https://maps.example.com/?q=shop"
+        );
+        assert!(map_link_value("http://example.com").is_ok());
+        assert!(map_link_value("javascript:alert(1)").is_err());
+        assert!(map_link_value("https://").is_err());
+        assert!(map_link_value("maps.example.com").is_err());
+        assert!(map_link_value("https://a.b/x y").is_err());
+        assert!(map_link_value("https://a.b/\"onmouseover").is_err());
+        assert!(map_link_value(&format!("https://a.b/{}", "x".repeat(600))).is_err());
     }
 }
 

@@ -1,0 +1,259 @@
+{
+  "about": "The shop's printed menu (docs/Menu-images, 18 pages), transcribed for the release seed. Read by `server --seed-menu`. Each item names its photo; each photo names the page it was cut from and the crop box on that page (x0, y0, x1, y1 in page pixels).",
+  "pages": {
+    "p01": "2cab80b9-6446-44f3-a1cb-2a4539f85bfa.jpg",
+    "p02": "3b17a7b4-fd2c-4127-aa46-62221b025c0b.jpg",
+    "p03": "3e3ae648-111f-4abb-a132-c706a41a20ad.jpg",
+    "p04": "578eb687-ec5f-4017-a70d-2473bab98b71.jpg",
+    "p05": "5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg",
+    "p06": "76a13941-ad58-48ed-9cb9-115961981262.jpg",
+    "p07": "7ae3bd0f-ff44-4b0e-b9b2-13f9b9d54e07.jpg",
+    "p08": "80117e50-c96a-4a51-a860-23aa460648ef.jpg",
+    "p09": "84b75f91-7e2c-4596-a6ad-d459d4be82c8.jpg",
+    "p10": "96a31922-8ca3-4aec-99eb-9771ee769ad1.jpg",
+    "p11": "9d8b8c83-a511-4251-8f03-408224be0edf.jpg",
+    "p12": "c006e1c8-f5a8-4147-bd88-03e53bc52550.jpg",
+    "p13": "c7fbb522-2be9-4453-872c-d48d20f4c6d6.jpg",
+    "p14": "d72861b6-fd60-483b-b10f-219daf042cb4.jpg",
+    "p15": "dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg",
+    "p16": "eddd93f4-76e1-444d-93a2-6ac714ec1c96.jpg",
+    "p17": "f441682e-f44d-4262-9c59-e6b076d3322a.jpg",
+    "p18": "f7506bba-dbae-424d-9c5a-40c94891ae6a.jpg"
+  },
+  "photos": {
+    "potato-fry": {"page": "p01", "box": [860, 540, 1150, 765]},
+    "sausage-fry": {"page": "p01", "box": [860, 770, 1150, 980]},
+    "veg-pakoda": {"page": "p01", "box": [860, 1015, 1150, 1218]},
+    "alu-chop": {"page": "p01", "box": [855, 1248, 1162, 1465]},
+    "fried-chicken": {"page": "p01", "box": [860, 1490, 1150, 1705]},
+    "steam-momo": {"page": "p02", "box": [810, 478, 1192, 782]},
+    "fire-soup-momo": {"page": "p02", "box": [240, 795, 705, 1218]},
+    "fire-momo-sukuti": {"page": "p02", "box": [925, 1135, 1296, 1518], "exact": true},
+    "everest-momo": {"page": "p02", "box": [222, 1448, 650, 1830]},
+    "mula-ko-achar": {"page": "p03", "box": [872, 442, 1148, 648]},
+    "alu-timmur-jeera": {"page": "p03", "box": [848, 662, 1162, 872]},
+    "chatpate": {"page": "p03", "box": [852, 888, 1162, 1112]},
+    "gilo-chatpate": {"page": "p03", "box": [858, 1132, 1162, 1368]},
+    "pani-puri": {"page": "p03", "box": [852, 1392, 1162, 1602]},
+    "dahi-puri": {"page": "p03", "box": [848, 1628, 1162, 1888]},
+    "dry-laphing": {"page": "p04", "box": [618, 698, 1202, 1118]},
+    "jhol-laphing": {"page": "p04", "box": [618, 1252, 1192, 1698]},
+    "chicken-curry": {"page": "p05", "box": [230, 1342, 478, 1524]},
+    "vegetable-curry": {"page": "p05", "box": [483, 1342, 727, 1524]},
+    "keema-curry": {"page": "p05", "box": [733, 1342, 977, 1524]},
+    "dal-curry": {"page": "p05", "box": [983, 1342, 1228, 1524]},
+    "mutton-curry": {"page": "p05", "box": [343, 1588, 592, 1772]},
+    "saag-chicken-curry": {"page": "p05", "box": [603, 1588, 852, 1772]},
+    "butter-chicken": {"page": "p05", "box": [863, 1588, 1112, 1772]},
+    "bhatmas-sadheko": {"page": "p06", "box": [850, 414, 1158, 667], "exact": true},
+    "wai-wai-sadheko": {"page": "p06", "box": [843, 668, 1152, 888]},
+    "samosa": {"page": "p06", "box": [840, 900, 1150, 1130]},
+    "samosa-chaat": {"page": "p06", "box": [858, 1158, 1152, 1382]},
+    "pangra-sadheko": {"page": "p06", "box": [853, 1388, 1152, 1618]},
+    "jibro-fry": {"page": "p06", "box": [518, 1638, 817, 1862]},
+    "pangra-fry": {"page": "p06", "box": [853, 1638, 1152, 1862]},
+    "fried-rice": {"page": "p07", "box": [252, 552, 1140, 1190]},
+    "thukpa": {"page": "p08", "box": [378, 518, 1062, 1148]},
+    "a-set": {"page": "p09", "box": [588, 468, 1182, 978]},
+    "biryani": {"page": "p10", "box": [318, 578, 1128, 1198]},
+    "stick-salad": {"page": "p11", "box": [220, 1085, 565, 1320]},
+    "green-salad": {"page": "p11", "box": [568, 1085, 892, 1312]},
+    "timmur-special-salad": {"page": "p11", "box": [903, 1108, 1228, 1318]},
+    "fry-momo": {"page": "p12", "box": [788, 452, 1222, 778]},
+    "chilli-momo": {"page": "p12", "box": [238, 858, 618, 1172]},
+    "timmur-momo-sadheko": {"page": "p12", "box": [798, 1362, 1212, 1692]},
+    "chowmein": {"page": "p13", "box": [338, 588, 1062, 1118]},
+    "potato-chilli": {"page": "p14", "box": [853, 598, 1152, 798]},
+    "sausage-chilli": {"page": "p14", "box": [853, 878, 1152, 1082]},
+    "chicken-chilli": {"page": "p14", "box": [840, 1125, 1165, 1395]},
+    "chicken-lollipop": {"page": "p14", "box": [823, 1418, 1182, 1648]},
+    "soybean-choila": {"page": "p15", "box": [928, 482, 1162, 682]},
+    "chicken-choila": {"page": "p15", "box": [918, 701, 1172, 886], "exact": true},
+    "mutton-choila": {"page": "p15", "box": [918, 897, 1172, 1080], "exact": true},
+    "pork-choila": {"page": "p15", "box": [918, 1089, 1172, 1290], "exact": true},
+    "chicken-sekuwa": {"page": "p15", "box": [925, 1361, 1168, 1544], "exact": true},
+    "mutton-sekuwa": {"page": "p15", "box": [925, 1551, 1168, 1721], "exact": true},
+    "pork-sekuwa": {"page": "p15", "box": [925, 1731, 1168, 1892], "exact": true},
+    "khaja-set": {"page": "p16", "box": [813, 418, 1218, 772]},
+    "samay-baji-set": {"page": "p16", "box": [268, 758, 622, 1072]},
+    "khana-set": {"page": "p16", "box": [823, 1132, 1218, 1478]},
+    "fish-curry-set": {"page": "p16", "box": [298, 1538, 662, 1858]},
+    "bhuja": {"page": "p17", "box": [258, 1262, 447, 1422]},
+    "chiura": {"page": "p17", "box": [510, 1262, 699, 1422]},
+    "papad": {"page": "p17", "box": [738, 1262, 977, 1422]},
+    "plain-rice": {"page": "p17", "box": [1008, 1262, 1207, 1422]},
+    "plain-naan": {"page": "p17", "box": [228, 1508, 477, 1692]},
+    "butter-naan": {"page": "p17", "box": [478, 1508, 727, 1692]},
+    "cheese-naan": {"page": "p17", "box": [743, 1508, 977, 1692]},
+    "garlic-naan": {"page": "p17", "box": [983, 1508, 1232, 1692]},
+    "timmur-special-set": {"page": "p18", "box": [608, 662, 1238, 1148]},
+    "dhido-set": {"page": "p18", "box": [208, 1078, 802, 1552]}
+  },
+  "categories": [
+    {
+      "name": "モモ（ネパール餃子）",
+      "name_en": "Momo (Dumplings)",
+      "section_order": 1,
+      "story": "モモは、ネパールでいちばん愛されている餃子です。カトマンズ盆地では、小さな茶屋から家庭の台所まで、街のいたるところで蒸し器から湯気が立ちのぼります。手で包んだ薄い皮の中には、生姜やにんにく、コリアンダー、そしてほんのりティムルを効かせたジューシーな具。トマトと胡麻の鮮やかなアチャールにつけてお召し上がりください。蒸しモモや揚げモモのほか、温かく酸味のある胡麻のスープに浸したジョルモモもおすすめです。",
+      "story_en": "Momo are the dumplings Nepal loves most. In the Kathmandu valley they steam in stacked trays on almost every street, from tiny tea shops to busy family kitchens. Thin, hand-folded wrappers hold a juicy filling seasoned with ginger, garlic, coriander and a hint of timur, and each one is dipped in a bright tomato and sesame achar. Try them steamed, fried, or as jhol momo, bathed in a warm, tangy sesame broth.",
+      "items": [
+        {"key": "steam-momo-veg", "name": "スチームモモ（ベジタブル）", "name_en": "Steam Momo (Veg)", "price_yen": 550, "photo": "steam-momo", "description": "みじん切り野菜、小麦粉の皮、ネパールスパイス", "description_en": "Minced vegetables, flour wrapper, Nepali spices"},
+        {"key": "steam-momo-chicken", "name": "スチームモモ（チキン）", "name_en": "Steam Momo (Chicken)", "price_yen": 600, "photo": "steam-momo", "description": "鶏ひき肉、ハーブ、小麦粉の皮、ネパールスパイス", "description_en": "Minced chicken, herbs, flour wrapper, Nepali spices"},
+        {"key": "fire-soup-momo-veg", "name": "ファイヤースープモモ（ベジタブル）", "name_en": "Fire Soup Momo (Veg)", "price_yen": 600, "photo": "fire-soup-momo", "description": "ベジモモ、激辛チリスープ", "description_en": "Veg momo, spicy chili broth"},
+        {"key": "fire-soup-momo-chicken", "name": "ファイヤースープモモ（チキン）", "name_en": "Fire Soup Momo (Chicken)", "price_yen": 700, "photo": "fire-soup-momo", "description": "チキンモモ、激辛チリスープ", "description_en": "Chicken momo, spicy chili broth"},
+        {"key": "fire-momo-sukuti-soup", "name": "ファイヤーモモ・スクティスープ", "name_en": "Fire Momo Sukuti Soup", "price_yen": 850, "photo": "fire-momo-sukuti", "description": "モモ、干し肉（スクティ）スープ、スパイス", "description_en": "Momo, dried meat (sukuti) soup broth, spices"},
+        {"key": "everest-momo-veg", "name": "エベレストモモ（ベジタブル）", "name_en": "Everest Momo (Veg)", "price_yen": 650, "photo": "everest-momo", "description": "ベジモモ、特製胡麻トマトスープ", "description_en": "Veg momo, signature sesame tomato soup"},
+        {"key": "everest-momo-chicken", "name": "エベレストモモ（チキン）", "name_en": "Everest Momo (Chicken)", "price_yen": 750, "photo": "everest-momo", "description": "チキンモモ、特製胡麻トマトスープ", "description_en": "Chicken momo, signature sesame tomato soup"},
+        {"key": "fry-momo-veg", "name": "フライモモ（ベジタブル）", "name_en": "Fry Momo (Veg)", "price_yen": 600, "photo": "fry-momo", "description": "揚げベジモモ", "description_en": "Deep-fried veg momo"},
+        {"key": "fry-momo-chicken", "name": "フライモモ（チキン）", "name_en": "Fry Momo (Chicken)", "price_yen": 650, "photo": "fry-momo", "description": "揚げチキンモモ", "description_en": "Deep-fried chicken momo"},
+        {"key": "chilli-momo-veg", "name": "チリモモ（ベジタブル）", "name_en": "Chilli Momo (Veg)", "price_yen": 700, "photo": "chilli-momo", "description": "ベジモモ、パプリカ、玉ねぎ、チリソース", "description_en": "Veg momo, bell peppers, onions, spicy chili sauce"},
+        {"key": "chilli-momo-chicken", "name": "チリモモ（チキン）", "name_en": "Chilli Momo (Chicken)", "price_yen": 850, "photo": "chilli-momo", "description": "チキンモモ、パプリカ、玉ねぎ、チリソース", "description_en": "Chicken momo, bell peppers, onions, spicy chili sauce"},
+        {"key": "timmur-momo-sadheko-veg", "name": "ティムル・モモサデコ（ベジタブル）", "name_en": "Timmur Momo Sadheko (Veg)", "price_yen": 800, "photo": "timmur-momo-sadheko", "description": "ベジモモ、ティムル（ティムールペッパー）、ハーブ、マスタードオイル和え", "description_en": "Veg momo, timmur spice, herbs, mustard oil marination"},
+        {"key": "timmur-momo-sadheko-chicken", "name": "ティムル・モモサデコ（チキン）", "name_en": "Timmur Momo Sadheko (Chicken)", "price_yen": 900, "photo": "timmur-momo-sadheko", "description": "チキンモモ、ティムル（ティムールペッパー）、ハーブ、マスタードオイル和え", "description_en": "Chicken momo, timmur spice, herbs, mustard oil marination"}
+      ]
+    },
+    {
+      "name": "スナック＆ストリートフード",
+      "name_en": "Snacks & Street Food",
+      "items": [
+        {"key": "mula-ko-achar", "name": "ムラコアチャール", "name_en": "Mula Ko Achar", "price_yen": 350, "photo": "mula-ko-achar", "description": "発酵大根、マスタードオイル、胡麻、ネパールスパイス", "description_en": "Fermented radish, mustard oil, sesame seeds, Nepali spices"},
+        {"key": "alu-timmur-jeera", "name": "アル・ティムル・ジーラ", "name_en": "Alu Timmur Jeera", "price_yen": 500, "photo": "alu-timmur-jeera", "description": "ボイルじゃがいも、クミンシード、ティムールペッパー、マスタードオイル", "description_en": "Boiled potatoes, cumin seeds, timmur pepper, mustard oil"},
+        {"key": "chatpate", "name": "チャットパット", "name_en": "Chatpate", "price_yen": 500, "photo": "chatpate", "description": "ポン菓子、乾燥麺、角切りじゃがいも、玉ねぎ、レモン汁、唐辛子", "description_en": "Puffed rice, dry noodles, diced potatoes, onions, lemon juice, chili"},
+        {"key": "gilo-chatpate-timmur", "name": "ドライ／ギロ・チャットパット（ティムル入り）", "name_en": "Dry / Gilo Chatpate with Timmur", "price_yen": 600, "photo": "gilo-chatpate", "description": "ポン菓子ミックス、甘酸っぱいソース、スパイス、ティムールペッパー", "description_en": "Puffed rice mix, tangy sauce/spices, timmur pepper"},
+        {"key": "pani-puri", "name": "パニプリ", "name_en": "Pani Puri", "price_yen": 500, "photo": "pani-puri", "description": "空洞の揚げプーリ、ジャガイモとひよこ豆の餡、スパイシーミントタマリンドウォーター", "description_en": "Hollow fried puri shells, potato-chickpea filling, spicy mint tamarind water"},
+        {"key": "dahi-puri", "name": "ダヒプリ", "name_en": "Dahi Puri", "price_yen": 600, "photo": "dahi-puri", "description": "揚げプーリ、ジャガイモ餡、甘いヨーグルト、チャトニー、セブ（細揚げ麺）", "description_en": "Hollow puri shells, potato filling, sweetened yogurt, chutneys, sev"},
+        {"key": "bhatmas-sadheko", "name": "バトマスサデコ", "name_en": "Bhatmas Sadheko", "price_yen": 500, "photo": "bhatmas-sadheko", "description": "炒り大豆、みじん切り玉ねぎ、生姜、ニンニク、マスタードオイル、レモン汁", "description_en": "Roasted soybeans, chopped onions, ginger, garlic, mustard oil, lemon juice"},
+        {"key": "wai-wai-sadheko", "name": "ワイワイサデコ", "name_en": "Wai Wai Sadheko", "price_yen": 500, "photo": "wai-wai-sadheko", "description": "インスタントラーメン、玉ねぎ、トマト、青唐辛子、調味スパイス、マスタードオイル", "description_en": "Instant noodles, onions, tomatoes, green chilies, seasoning mix, mustard oil"},
+        {"key": "samosa", "name": "サモサ（2個）", "name_en": "Samosa (2 pcs)", "price_yen": 500, "photo": "samosa", "description": "揚げ生地皮、スパイシーなジャガイモとグリーンピースの餡", "description_en": "Fried pastry shell, spiced potato and green pea filling"},
+        {"key": "samosa-chaat", "name": "サモサチャート", "name_en": "Samosa Chaat", "price_yen": 600, "photo": "samosa-chaat", "description": "", "description_en": ""},
+        {"key": "pangra-sadheko", "name": "パングラサデコ", "name_en": "Pangra Sadheko", "price_yen": 600, "photo": "pangra-sadheko", "description": "マリネ砂肝、玉ねぎ、スパイス、マスタードオイル", "description_en": "Marinated gizzard, onions, spices, mustard oil"},
+        {"key": "pangra-fry", "name": "パングラフライ", "name_en": "Pangra Fry", "price_yen": 600, "photo": "pangra-fry", "description": "砂肝の素揚げ、調味料", "description_en": "Deep-fried chicken gizzard, seasoning"},
+        {"key": "jibro-fry", "name": "ジブロフライ", "name_en": "Jibro Fry", "price_yen": 600, "photo": "jibro-fry", "description": "タンのソテー、スパイス、ハーブ", "description_en": "Pan-fried tongue, spices, herbs"}
+      ]
+    },
+    {
+      "name": "麺類＆ラフィング",
+      "name_en": "Noodles & Laphing (Thukpa & Chowmein)",
+      "section_order": 2,
+      "story": "ヒマラヤの寒い山あいで、心と体を温めてくれるのがトゥクパです。やさしくスパイスの香る熱々のスープに、麺と野菜、お肉がたっぷり入った一杯です。その対極にあるのがラフィング。つるりとした緑豆の冷たい麺に、ラー油とにんにく、醤油と酢のたれを絡めた屋台の味で、刺激的な辛さが食欲を呼び覚まします。そして強火で野菜とスパイスを炒め合わせるチャウミンは、ネパールの人々が時間を問わず手に取る、毎日の定番です。",
+      "story_en": "In the cold Himalayan hills, a bowl of thukpa is comfort itself: noodles in a steaming, gently spiced broth with vegetables and meat, made to warm you from the inside out. Laphing is its lively opposite, a cold street snack of slippery mung-bean noodles tossed in chilli oil, garlic and a soy-vinegar dressing, sharp enough to wake every sense. And chowmein, stir-fried over a roaring flame with vegetables and spice, is the everyday favourite Nepal reaches for at any hour.",
+      "items": [
+        {"key": "dry-laphing", "name": "ドライラフィング", "name_en": "Dry Laphing", "price_yen": 650, "photo": "dry-laphing", "description": "緑豆デンプン麺、醤油酢ソース、ラー油、ニンニク、グルテン", "description_en": "Mung bean jelly noodles, soy-vinegar sauce, chili oil, garlic, gluten chunks"},
+        {"key": "jhol-laphing", "name": "ジョルラフィング", "name_en": "Jhol Laphing", "price_yen": 700, "photo": "jhol-laphing", "description": "緑豆デンプン麺、スパイシーな冷製醤油酢スープ、ニンニク、ラー油", "description_en": "Mung bean jelly noodles, spicy chilled soy-vinegar broth, garlic, chili oil"},
+        {"key": "veg-thukpa", "name": "ベジタブルトゥクパ", "name_en": "Veg Thukpa", "price_yen": 550, "photo": "thukpa", "description": "麺、ミックス野菜、精進スープ", "description_en": "Noodles, mixed vegetables, vegetarian soup broth"},
+        {"key": "chicken-thukpa", "name": "チキントゥクパ", "name_en": "Chicken Thukpa", "price_yen": 600, "photo": "thukpa", "description": "麺、鶏肉、野菜、チキンスープ", "description_en": "Noodles, chicken, vegetables, chicken soup broth"},
+        {"key": "pork-thukpa", "name": "ポークトゥクパ", "name_en": "Pork Thukpa", "price_yen": 650, "photo": "thukpa", "description": "麺、豚肉、野菜、旨味スープ", "description_en": "Noodles, pork, vegetables, savory soup broth"},
+        {"key": "sukuti-thukpa", "name": "スクティトゥクパ", "name_en": "Sukuti Thukpa", "price_yen": 700, "photo": "thukpa", "description": "麺、干し肉（スクティ）、野菜、スパイススープ", "description_en": "Noodles, dried meat (sukuti), vegetables, spiced broth"},
+        {"key": "timmur-special-dharan-thukpa", "name": "ティムルスペシャル・ダラントゥクパ", "name_en": "Timmur Special Dharan Thukpa", "price_yen": 900, "photo": "thukpa", "description": "麺、ミックス肉、野菜、特製スープ、ティムールペッパー", "description_en": "Noodles, mixed meats, vegetables, house soup broth, timmur pepper"},
+        {"key": "veg-chowmein", "name": "ベジタブル チャウミン", "name_en": "Veg Chowmein", "price_yen": 600, "photo": "chowmein", "description": "炒め麺、ミックス野菜、ネパールスパイス", "description_en": "Stir-fried noodles, mixed vegetables, Nepali spices"},
+        {"key": "chicken-chowmein", "name": "チキンチャウミン", "name_en": "Chicken Chowmein", "price_yen": 700, "photo": "chowmein", "description": "炒め麺、鶏肉、野菜、ネパールスパイス", "description_en": "Stir-fried noodles, chicken, vegetables, Nepali spices"},
+        {"key": "sukuti-chowmein", "name": "スクティチャウミン", "name_en": "Sukuti Chowmein", "price_yen": 800, "photo": "chowmein", "description": "炒め麺、干し肉（スクティ）、野菜、スパイス", "description_en": "Stir-fried noodles, dried meat (sukuti), vegetables, spices"},
+        {"key": "timmur-mix-chowmein", "name": "ティムルミックス チャウミン", "name_en": "Timmur Mix Chowmein", "price_yen": 900, "photo": "chowmein", "description": "炒め麺、ミックス肉、野菜、ティムルスパイス", "description_en": "Stir-fried noodles, mixed meats, vegetables, timmur spices"}
+      ]
+    },
+    {
+      "name": "揚げ物＆チリスペシャル",
+      "name_en": "Fried Items & Chilli Specials",
+      "items": [
+        {"key": "potato-fry", "name": "ポテトフライ", "name_en": "Potato Fry", "price_yen": 350, "photo": "potato-fry", "description": "揚げポテト、塩、スパイス", "description_en": "Deep-fried potato sticks, salt, spices"},
+        {"key": "sausage-fry", "name": "ソーセージフライ", "name_en": "Sausage Fry", "price_yen": 400, "photo": "sausage-fry", "description": "焼きソーセージ、調味料", "description_en": "Pan-fried sausages, seasonings"},
+        {"key": "mixed-veg-pakoda", "name": "ミックスベジパコダ", "name_en": "Mixed Veg Pakoda", "price_yen": 450, "photo": "veg-pakoda", "description": "ミックス野菜、ひよこ豆粉衣、スパイス、かき揚げ", "description_en": "Mixed vegetables, chickpea flour batter, spices, deep-fried"},
+        {"key": "alu-chop", "name": "アルチョップ（4個）", "name_en": "Alu Chop (4 pcs)", "price_yen": 500, "photo": "alu-chop", "description": "スパイスマッシュポテト、ひよこ豆粉衣、コロッケ", "description_en": "Spiced mashed potato patties, chickpea flour batter, deep-fried"},
+        {"key": "fried-chicken", "name": "フライドチキン（4個）", "name_en": "Fried Chicken (4 pcs)", "price_yen": 600, "photo": "fried-chicken", "description": "味付けフライドチキン", "description_en": "Marinated deep-fried chicken pieces"},
+        {"key": "potato-chilli", "name": "ポテトチリ", "name_en": "Potato Chilli", "price_yen": 450, "photo": "potato-chilli", "description": "揚げポテト、パプリカ、玉ねぎ、チリソース", "description_en": "Fried potatoes, bell peppers, onions, spicy chili sauce"},
+        {"key": "sausage-chilli", "name": "ソーセージチリ", "name_en": "Sausage Chilli", "price_yen": 500, "photo": "sausage-chilli", "description": "スライスソーセージ、パプリカ、玉ねぎ、チリソース", "description_en": "Sliced sausages, bell peppers, onions, spicy chili sauce"},
+        {"key": "chicken-chilli", "name": "チキンチリ", "name_en": "Chicken Chilli", "price_yen": 700, "photo": "chicken-chilli", "description": "味付け鶏肉、パプリカ、玉ねぎ、チリソース", "description_en": "Marinated chicken pieces, bell peppers, onions, spicy chili sauce"},
+        {"key": "chicken-lollipop", "name": "チキンロリポップ", "name_en": "Chicken Lollipop", "price_yen": 800, "photo": "chicken-lollipop", "description": "手羽元のフライドチキン、スパイシーレッド調味料", "description_en": "Frenched chicken winglets, spicy red marinade, deep-fried"}
+      ]
+    },
+    {
+      "name": "カリー",
+      "name_en": "Curry Items",
+      "items": [
+        {"key": "chicken-curry", "name": "チキンカレー", "name_en": "Chicken Curry", "price_yen": null, "photo": "chicken-curry", "description": "鶏肉、玉ねぎとトマトのベース、ネパールカレーのスパイス", "description_en": "Chicken pieces, onion tomato gravy base, Nepali curry spices"},
+        {"key": "vegetable-curry", "name": "ベジタブルカレー", "name_en": "Vegetable Curry", "price_yen": null, "photo": "vegetable-curry", "description": "季節の野菜ミックス、特製カレーソース、ハーブ", "description_en": "Assorted seasonal vegetables, house curry sauce, herbs"},
+        {"key": "keema-curry", "name": "キーマカレー", "name_en": "Keema Curry", "price_yen": null, "photo": "keema-curry", "description": "ひき肉、玉ねぎ、ニンニク、生姜、芳香カレースパイス", "description_en": "Minced meat, onions, garlic, ginger, aromatic curry spices"},
+        {"key": "dal-curry", "name": "豆カレー", "name_en": "Dal Curry", "price_yen": null, "photo": "dal-curry", "description": "黄色レンズ豆、クミン、ニンニク、ハーブ、ギー", "description_en": "Yellow lentils, cumin temper, garlic, herbs, ghee"},
+        {"key": "mutton-curry", "name": "マトンカレー", "name_en": "Mutton Curry", "price_yen": null, "photo": "mutton-curry", "description": "柔らかいマトン肉、濃厚グレービーソース、伝統スパイス", "description_en": "Tender mutton pieces, rich gravy sauce, traditional spices"},
+        {"key": "saag-chicken-curry", "name": "ほうれん草チキンカレー", "name_en": "Saag Chicken Curry", "price_yen": null, "photo": "saag-chicken-curry", "description": "鶏肉、ほうれん草ピューレ、生クリーム、マイルドカレースパイス", "description_en": "Chicken, spinach puree, cream, mild curry spices"},
+        {"key": "butter-chicken", "name": "バターチキンカレー", "name_en": "Butter Chicken", "price_yen": null, "photo": "butter-chicken", "description": "鶏肉、トマトソース、生クリーム、バター、マイルドスパイス", "description_en": "Chicken, tomato sauce, cream, butter, mild spices"}
+      ]
+    },
+    {
+      "name": "ライス＆ビリヤニ",
+      "name_en": "Rice & Biryani",
+      "items": [
+        {"key": "veg-fried-rice", "name": "ベジタブルフライドライス", "name_en": "Veg Fried Rice", "price_yen": 500, "photo": "fried-rice", "description": "炒飯、ミックス野菜、ネパールスパイス", "description_en": "Stir-fried rice, mixed vegetables, spices"},
+        {"key": "chicken-fried-rice", "name": "チキンフライドライス", "name_en": "Chicken Fried Rice", "price_yen": 600, "photo": "fried-rice", "description": "炒飯、鶏肉、野菜、卵、ネパールスパイス", "description_en": "Stir-fried rice, chicken, vegetables, eggs, spices"},
+        {"key": "mixed-fried-rice", "name": "ミックスフライドライス", "name_en": "Mixed Fried Rice", "price_yen": 700, "photo": "fried-rice", "description": "炒飯、ミックス肉、野菜、卵、ネパールスパイス", "description_en": "Stir-fried rice, mixed meats, vegetables, eggs, spices"},
+        {"key": "veg-biryani", "name": "ベジタブルビリヤニ", "name_en": "Veg Biryani", "price_yen": 850, "photo": "biryani", "description": "バスマティライス、芳香スパイス、ミックス野菜、ハーブ", "description_en": "Basmati rice, aromatic biryani spices, mixed vegetables, herbs"},
+        {"key": "chicken-biryani", "name": "チキンビリヤニ", "name_en": "Chicken Biryani", "price_yen": 950, "photo": "biryani", "description": "バスマティライス、芳香スパイス、鶏肉、ハーブ", "description_en": "Basmati rice, aromatic biryani spices, chicken, herbs"},
+        {"key": "mutton-biryani", "name": "マトンビリヤニ", "name_en": "Mutton Biryani", "price_yen": 1050, "photo": "biryani", "description": "バスマティライス、芳香スパイス、肉または野菜、ハーブ", "description_en": "Basmati rice, aromatic biryani spices, meat/vegetables, herbs"}
+      ]
+    },
+    {
+      "name": "チョイラ・セクワ・スクティ・ブトン",
+      "name_en": "Choila, Sekuwa, Sukuti & Bhuton",
+      "section_order": 3,
+      "story": "チョイラは、カトマンズ盆地に暮らすネワールの人々の料理です。直火で香ばしく焼き上げたお肉を、温かいうちにマスタードオイル、にんにく、生姜、唐辛子、そして砕いたティムルで和えます。舌がしびれるような刺激と豊かな香りは、ネワールの祝いの席に欠かせない味です。スパイスに漬けたお肉を串に刺して火であぶるセクワは東ネパールの誇りで、ダランの煙立つ屋台がよく知られています。干し肉のスクティ、スパイスで炒めたブトンとともに、炎の香りをお楽しみください。",
+      "story_en": "Choila comes from the Newar kitchens of the Kathmandu valley: meat grilled over an open flame until smoky and charred, then dressed while still warm with mustard oil, garlic, ginger, chilli and crushed timur. Bold, tingling and fragrant, it is a dish of Newari feasts, shared slowly over conversation. Sekuwa, spiced meat on skewers roasted over fire, is the pride of eastern Nepal, and the smoky grills of Dharan are famous for it. Sukuti, dried meat, and bhuton, spiced and fried, complete this table of fire-kissed flavours.",
+      "items": [
+        {"key": "soybean-choila", "name": "大豆チョイラ", "name_en": "Soybean Choila", "price_yen": 500, "photo": "soybean-choila", "description": "炒り大豆、スパイシーマスタードオイル、ニンニク、生姜、ハーブ", "description_en": "Roasted soybeans, spiced mustard oil, garlic, ginger, herbs"},
+        {"key": "chicken-choila", "name": "チキンチョイラ", "name_en": "Chicken Choila", "price_yen": 700, "photo": "chicken-choila", "description": "直火焼きチキン、スパイシーマスタードオイル、ニンニク、生姜、ハーブ", "description_en": "Grilled chicken, spiced mustard oil, garlic, ginger, herbs"},
+        {"key": "mutton-choila", "name": "マトンチョイラ", "name_en": "Mutton Choila", "price_yen": 800, "photo": "mutton-choila", "description": "直火焼きマトン、スパイシーマスタードオイル、ニンニク、生姜、ハーブ", "description_en": "Grilled mutton, spiced mustard oil, garlic, ginger, herbs"},
+        {"key": "pork-choila", "name": "ポークチョイラ", "name_en": "Pork Choila", "price_yen": 800, "photo": "pork-choila", "description": "直火焼き肉、スパイシーマスタードオイル、ニンニク、生姜、ハーブ", "description_en": "Grilled meat, spiced mustard oil, garlic, ginger, herbs"},
+        {"key": "chicken-sekuwa", "name": "チキンセクワ", "name_en": "Chicken Sekuwa", "price_yen": 700, "photo": "chicken-sekuwa", "description": "串焼きマリネチキン、天然スパイス", "description_en": "Charcoal-skewered marinated chicken, natural spices"},
+        {"key": "mutton-sekuwa", "name": "マトンセクワ", "name_en": "Mutton Sekuwa", "price_yen": 750, "photo": "mutton-sekuwa", "description": "串焼きマリネマトン、天然スパイス", "description_en": "Charcoal-skewered marinated mutton, natural spices"},
+        {"key": "pork-sekuwa", "name": "ポークセクワ", "name_en": "Pork Sekuwa", "price_yen": 800, "photo": "pork-sekuwa", "description": "串焼きマリネ肉、天然スパイス", "description_en": "Charcoal-skewered marinated meat, natural spices"}
+      ]
+    },
+    {
+      "name": "サラダ",
+      "name_en": "Salads",
+      "items": [
+        {"key": "stick-salad", "name": "スティックサラダ", "name_en": "Stick Salad", "price_yen": 600, "photo": "stick-salad", "description": "生野菜スティック、ディップソース", "description_en": "Fresh vegetable sticks, dip"},
+        {"key": "green-salad", "name": "グリーンサラダ", "name_en": "Green Salad", "price_yen": 600, "photo": "green-salad", "description": "ミックスリーフ、きゅうり、トマト、特製ドレッシング", "description_en": "Mixed leafy greens, cucumber, tomato, house dressing"},
+        {"key": "timmur-special-salad", "name": "ティムルスペシャルサラダ", "name_en": "Timmur Special Salad", "price_yen": 700, "photo": "timmur-special-salad", "description": "ミックス生野菜、特製ティムールドレッシング", "description_en": "Mixed fresh vegetables, house timmur dressing"}
+      ]
+    },
+    {
+      "name": "セットメニュー（タリ＆カジャセット）",
+      "name_en": "Set Meals (Thali & Khaja Sets)",
+      "section_order": 4,
+      "story": "ネパールの毎日の食事といえば、ダルバートです。炊いたご飯に豆のスープ、野菜のカレー、青菜のサーグ、きりっとしたアチャールを添え、おかわりしながらお腹いっぱいいただきます。「ダルバート・パワー、24アワー」という言葉があるほど元気の源として親しまれるその味を、一枚のお盆にまとめたのがタリです。カジャセットはネワールの軽食の盛り合わせで、平たく押しつぶした米、チウラを中心に、スパイスの効いたじゃがいもやチョイラ、漬物、炒り大豆がにぎやかに並びます。ひと皿で、さまざまな味わいの旅をお楽しみください。",
+      "story_en": "Across Nepal, the everyday meal is dal bhat: steamed rice with lentil soup, a vegetable curry, greens and a sharp achar, eaten together and refilled until you are full. \"Dal bhat power, 24 hour,\" as the saying goes, and the thali brings that same balance to a single tray. The khaja set is its Newari cousin, a generous snack platter built around chiura, crisp beaten rice, surrounded by spiced potatoes, choila, pickles and roasted soybeans. Every plate is a small journey through many flavours at once.",
+      "items": [
+        {"key": "khaja-set", "name": "カジャセット", "name_en": "Khaja Set", "price_yen": 1350, "photo": "khaja-set", "description": "内容：アル・ティムル、ボディフライ、マトンチョイラ または チキンチョイラ、ミックスアチャール、サーグ、ブトン、バトマスサデコ、チウラ", "description_en": "Includes: Alu Timmur, Bodi Fry, Mutton Choila / Chicken Choila, Mix Achar, Saag, Bhuton, Bhatmas Sadheko, Chiura"},
+        {"key": "samay-baji-set", "name": "サマイバジセット", "name_en": "Samay Baji Set", "price_yen": 1500, "photo": "samay-baji-set", "description": "内容：カジャセットの内容 ＋ 卵、バラ、アルタマカレー（ブトンなし）", "description_en": "Includes: Khaja Set items + Egg, Bara, Alu Tama Curry (without Bhuton)"},
+        {"key": "khana-set-veg", "name": "カナセット（野菜）", "name_en": "Khana Set (Veg)", "price_yen": 800, "photo": "khana-set", "description": "内容：お好みのカレー1種、ダル、ライス、ネパールサラダ、サーグ、ムラコアチャール、ティムルチャトニー", "description_en": "Includes: 1 Curry Choice, Dal, Rice, Nepali Salad, Saag, Mula ko Achar, Timmur Chutney"},
+        {"key": "khana-set-chicken", "name": "カナセット（チキン）", "name_en": "Khana Set (Chicken)", "price_yen": 900, "photo": "khana-set", "description": "内容：お好みのカレー1種、ダル、ライス、ネパールサラダ、サーグ、ムラコアチャール、ティムルチャトニー", "description_en": "Includes: 1 Curry Choice, Dal, Rice, Nepali Salad, Saag, Mula ko Achar, Timmur Chutney"},
+        {"key": "khana-set-mutton", "name": "カナセット（マトン）", "name_en": "Khana Set (Mutton)", "price_yen": 1000, "photo": "khana-set", "description": "内容：お好みのカレー1種、ダル、ライス、ネパールサラダ、サーグ、ムラコアチャール、ティムルチャトニー", "description_en": "Includes: 1 Curry Choice, Dal, Rice, Nepali Salad, Saag, Mula ko Achar, Timmur Chutney"},
+        {"key": "khana-set-pork", "name": "カナセット（ポーク）", "name_en": "Khana Set (Pork)", "price_yen": 1000, "photo": "khana-set", "description": "内容：お好みのカレー1種、ダル、ライス、ネパールサラダ、サーグ、ムラコアチャール、ティムルチャトニー", "description_en": "Includes: 1 Curry Choice, Dal, Rice, Nepali Salad, Saag, Mula ko Achar, Timmur Chutney"},
+        {"key": "fish-curry-set", "name": "フィッシュカレーセット", "name_en": "Fish Curry Set", "price_yen": 1000, "photo": "fish-curry-set", "description": "フィッシュカレー、ダル、ライス、ネパールサラダ、サーグ、ムラコアチャール、ティムルチャトニー", "description_en": "Fish curry, dal, rice, Nepali salad, saag, mula ko achar, timmur chutney"},
+        {"key": "timmur-special-set", "name": "ティムルスペシャルセット", "name_en": "Timmur Special Set", "price_yen": 1300, "photo": "timmur-special-set", "description": "内容：お好みのカレー2種（野菜・チキン・マトン・ポーク）、ダル、ライス、ネパールサラダ、サーグ、ムラコアチャール、ティムルチャトニー／アチャール、グンドゥルック、ギー、パパド、ダヒ", "description_en": "Includes: 2 Choice Curries (Veg, Chicken, Mutton, Pork), Dal, Rice, Nepali Salad, Saag, Mula ko Achar, Timmur Chutney / Achar, Gundruk, Ghee, Papad, Dahi"},
+        {"key": "dhido-set", "name": "ディドセット", "name_en": "Dhido Set", "price_yen": 1350, "photo": "dhido-set", "description": "内容：お好みのカレー1種、ダル、ディド、グンドゥルック、ムラコアチャール、サーグ、ティムルチャトニー、ギー、パパド、ダヒ、ネパールサラダ", "description_en": "Includes: 1 Curry Choice, Dal, Dhido, Gundruk, Mula ko Achar, Saag, Timmur Chutney, Ghee, Papad, Dahi, Nepali Salad"}
+      ]
+    },
+    {
+      "name": "セットメニュー",
+      "name_en": "Set Menu Options",
+      "items": [
+        {"key": "a-set", "name": "Aセット", "name_en": "A Set", "price_yen": 950, "photo": "a-set", "description": "選べる1種類のカレー（1〜4）・ナン または ライス・サラダ・ソフトドリンク", "description_en": "1 Choice of Curry (Items 1–4) · Naan or Rice · Salad & Soft Drink"}
+      ]
+    },
+    {
+      "name": "追加・サイドメニュー＆ナン",
+      "name_en": "Extras & Naan",
+      "items": [
+        {"key": "bhuja", "name": "ブジャ", "name_en": "Bhuja", "price_yen": 200, "photo": "bhuja", "description": "ポン菓子", "description_en": "Puffed rice"},
+        {"key": "chiura", "name": "チウラ", "name_en": "Chiura", "price_yen": 250, "photo": "chiura", "description": "チウラ（つぶし米）", "description_en": "Beaten rice"},
+        {"key": "papad", "name": "パパド", "name_en": "Papad", "price_yen": 250, "photo": "papad", "description": "レンズ豆の極薄せんべい", "description_en": "Crispy lentil wafer"},
+        {"key": "plain-rice", "name": "プレーンライス", "name_en": "Plain Rice", "price_yen": 300, "photo": "plain-rice", "description": "ライス", "description_en": "Steamed rice"},
+        {"key": "plain-naan", "name": "プレーンナン", "name_en": "Plain Naan", "price_yen": 350, "photo": "plain-naan", "description": "小麦粉生地の焼き立てナン", "description_en": "Baked flour flatbread"},
+        {"key": "butter-naan", "name": "バターナン", "name_en": "Butter Naan", "price_yen": 380, "photo": "butter-naan", "description": "バターを塗った焼き立てナン", "description_en": "Baked flour flatbread topped with butter"},
+        {"key": "cheese-naan", "name": "チーズナン", "name_en": "Cheese Naan", "price_yen": 550, "photo": "cheese-naan", "description": "小麦粉生地、とろけるチーズ餡", "description_en": "Flour dough, melted cheese filling"},
+        {"key": "garlic-naan", "name": "ガーリックナン", "name_en": "Garlic Naan", "price_yen": 500, "photo": "garlic-naan", "description": "刻みニンニクをのせて焼き上げたナン", "description_en": "Baked flour flatbread with minced garlic"}
+      ]
+    }
+  ]
+}

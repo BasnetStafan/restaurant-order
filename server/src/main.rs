@@ -22,7 +22,7 @@ use app::config::CONFIG;
 use app::routes;
 
 /// How the binary was asked to run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Mode {
     /// Serve HTTP until a shutdown signal (the default).
     Serve,
@@ -30,20 +30,33 @@ enum Mode {
     /// owner account on an empty staff table, report, exit
     /// (release audit B6/B7).
     Provision,
+    /// Load the release menu from a seed directory into the
+    /// default branch, insert-only (WORKBOOK_MENU_HOMEPAGE D1).
+    SeedMenu(std::path::PathBuf),
 }
 
-const USAGE: &str = "usage: server [--provision]\n\
+const USAGE: &str = "usage: server [--provision | --seed-menu <dir>]\n\
     \n\
     (no argument)  serve HTTP; in production, refuse to start while a migration is pending\n\
     --provision    apply pending migrations, prepare the runtime database role, create the\n\
-    \x20              owner account from STAFF_EMAIL/STAFF_PASSWORD when no staff exist, and exit";
+    \x20              owner account from STAFF_EMAIL/STAFF_PASSWORD when no staff exist, and exit\n\
+    --seed-menu <dir>  add the menu in <dir>/menu.json (photos in <dir>/photos) to the default\n\
+    \x20              branch; what already exists is left alone, so a second run changes nothing";
 
-/// Reads the command line: `--provision`, `--help`, or nothing.
+/// Reads the command line: `--provision`, `--seed-menu <dir>`,
+/// `--help`, or nothing.
 fn parse_mode(args: impl IntoIterator<Item = String>) -> Result<Option<Mode>, String> {
     let mut mode = Mode::Serve;
-    for arg in args {
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--provision" => mode = Mode::Provision,
+            "--seed-menu" => match args.next() {
+                Some(dir) if !dir.starts_with("--") => {
+                    mode = Mode::SeedMenu(std::path::PathBuf::from(dir));
+                }
+                _ => return Err(format!("--seed-menu needs a directory\n{USAGE}")),
+            },
             "--help" | "-h" => return Ok(None),
             other => return Err(format!("unknown argument: {other}\n{USAGE}")),
         }
@@ -68,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match mode {
         Mode::Serve => runtime.block_on(serve()),
         Mode::Provision => runtime.block_on(provision()),
+        Mode::SeedMenu(dir) => runtime.block_on(seed_menu(dir)),
     }
 }
 
@@ -99,6 +113,38 @@ async fn provision() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     init.pool.close().await;
+    Ok(())
+}
+
+/// Loads the release menu (WORKBOOK_MENU_HOMEPAGE D1): the
+/// schema must be current (run `--provision` first), and the
+/// whole seed is validated before anything is written.
+async fn seed_menu(dir: std::path::PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
+        )
+        .with_writer(std::io::stderr)
+        .try_init();
+    validate_environment()?;
+    let init = app::db::init_pool_with(app::db::MigrationPolicy::RefusePending).await?;
+    let result = app::services::menu_seed::seed_menu(&init.pool, &dir).await;
+    init.pool.close().await;
+    let report = result?;
+    println!("seed-menu: branch {}", report.branch_id);
+    println!(
+        "seed-menu: categories created {}, already present {}",
+        report.categories_created, report.categories_kept
+    );
+    println!(
+        "seed-menu: items created {} ({} hidden until priced), already present {}",
+        report.items_created, report.items_hidden, report.items_kept
+    );
+    println!("seed-menu: photo files written {}", report.photos_written);
+    println!(
+        "seed-menu: homepage sections created {}",
+        report.sections_created
+    );
     Ok(())
 }
 
@@ -474,6 +520,12 @@ mod tests {
         );
         assert_eq!(parse_mode(args(&["--help"])), Ok(None));
         assert!(parse_mode(args(&["--migrate"])).is_err());
+        assert_eq!(
+            parse_mode(args(&["--seed-menu", "seed/menu"])),
+            Ok(Some(Mode::SeedMenu("seed/menu".into())))
+        );
+        assert!(parse_mode(args(&["--seed-menu"])).is_err());
+        assert!(parse_mode(args(&["--seed-menu", "--provision"])).is_err());
     }
 
     /// OR-06 (WORKBOOK_OPERABLE_RELEASE): production names its

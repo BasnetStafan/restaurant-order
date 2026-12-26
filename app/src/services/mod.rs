@@ -13,6 +13,7 @@ pub mod discount_shares;
 pub mod form_ticket_service;
 pub mod image_upload;
 pub mod menu_bulk;
+pub mod menu_seed;
 pub mod options_admin;
 pub mod ordering_service;
 pub mod password;

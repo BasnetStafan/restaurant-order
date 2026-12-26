@@ -32,23 +32,27 @@
   </div>
   {% endif %}
 
-  <section class="home-hero">
+  <section class="home-hero{% if hero_image.is_some() %} home-hero-has-plate{% endif %}">
     {% if let Some(src) = hero_image %}
-    <div class="home-hero-media" aria-hidden="true"><img src="{{ src }}" alt=""></div>
+    <div class="home-hero-plate" aria-hidden="true">
+      <span class="home-hero-sun"></span>
+      <img src="{{ src }}" alt="" fetchpriority="high" decoding="async">
+    </div>
     {% endif %}
-    <div class="home-hero-shade" aria-hidden="true"></div>
     <div class="home-hero-in">
       {% if !landing.tagline.is_empty() %}<p class="home-kicker home-rise">{{ landing.tagline }}</p>{% endif %}
       <h1 class="home-rise d1">{{ landing.hero_title }}</h1>
       <p class="home-guidance home-rise d2">{{ t.landing_guidance }}</p>
+      {% if chrome.takeout_on || menu_anchor.is_some() %}
       <p class="home-ctas home-rise d3">
         {% if chrome.takeout_on %}
         <a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a>
-        <a class="home-btn-ghost" href="#signatures">{{ t.landing_see_menu }}</a>
-        {% else %}
-        <a class="primary-button" href="#signatures">{{ t.landing_see_menu }}</a>
+        {% endif %}
+        {% if let Some(anchor) = menu_anchor %}
+        <a class="{% if chrome.takeout_on %}home-btn-ghost{% else %}primary-button{% endif %}" href="{{ anchor }}">{% if anchor == &"#menu" %}{{ t.landing_see_full_menu }}{% else %}{{ t.landing_see_menu }}{% endif %}</a>
         {% endif %}
       </p>
+      {% endif %}
     </div>
   </section>
 
@@ -69,8 +73,9 @@
     <div class="home-sig-grid">
       {% for dish in signatures %}
       <article class="home-sig-card rv">
+        <span class="home-sig-no" aria-hidden="true">{{ "{:02}"|format(loop.index) }}</span>
         {% if let Some(img) = dish.image %}
-        <div class="home-sig-ph"><img src="{{ img }}" alt=""></div>
+        <div class="home-sig-ph"><img src="{{ img }}" alt="" loading="lazy" decoding="async"></div>
         {% endif %}
         <div class="home-sig-tx">
           <h3>{{ dish.name }}</h3>
@@ -88,14 +93,75 @@
   </section>
   {% endif %}
 
+  {% if !glance.is_empty() %}
+  <section class="home-sec home-menu" id="menu">
+    <h2 class="rv">{{ t.landing_menu_title }}</h2>
+    <ul class="home-menu-grid" role="list">
+      {% for cat in glance %}
+      <li class="home-menu-card rv">
+        {% if let Some(img) = cat.image %}
+        <span class="home-menu-ph"><img src="{{ img }}" alt="" loading="lazy" decoding="async"></span>
+        {% endif %}
+        <span class="home-menu-tx">
+          <span class="home-menu-name" id="cat-{{ cat.id }}-name">{{ cat.name }}</span>
+          <span class="home-menu-meta"><button type="button" class="home-menu-count" popovertarget="dishes-{{ cat.id }}" aria-haspopup="dialog" aria-describedby="cat-{{ cat.id }}-name">{{ cat.count_label }}<span class="home-menu-count-arrow" aria-hidden="true">›</span></button><span class="home-menu-from">{{ cat.from_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span></span>
+        </span>
+        <div class="home-dishes" id="dishes-{{ cat.id }}" popover role="dialog" aria-labelledby="dishes-{{ cat.id }}-title">
+          <div class="home-dishes-head">
+            <h3 id="dishes-{{ cat.id }}-title">{{ cat.name }}</h3>
+            <span class="home-dishes-count">{{ cat.count_label }}</span>
+            <button type="button" class="home-dishes-close" popovertarget="dishes-{{ cat.id }}" popovertargetaction="hide" aria-label="{{ t.landing_dishes_close }}"><span aria-hidden="true">×</span></button>
+          </div>
+          <ul class="home-dishes-list" role="list">
+            {% for dish in cat.dishes %}
+            <li class="home-dish">
+              <span class="home-dish-ph">{% if let Some(img) = dish.image %}<img src="{{ img }}" alt="" loading="lazy" decoding="async">{% endif %}</span>
+              <span class="home-dish-tx">
+                <span class="home-dish-name">{{ dish.name }}{% if let Some(badge) = dish.badge %} <span class="home-dish-badge">{{ badge }}</span>{% endif %}</span>
+                {% if !dish.sub_name.is_empty() %}<span class="home-dish-sub">{{ dish.sub_name }}</span>{% endif %}
+                {% if !dish.description.is_empty() %}<span class="home-dish-desc">{{ dish.description }}</span>{% endif %}
+              </span>
+              <span class="home-dish-price">{{ dish.price_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% for sec in sections %}
+  <section class="home-sec home-feature" id="section-{{ sec.id }}" aria-labelledby="section-{{ sec.id }}-title">
+    <div class="home-feature-head">
+      <h2 class="rv" id="section-{{ sec.id }}-title">{{ sec.name }}</h2>
+      {% if !sec.story.is_empty() %}<p class="home-feature-story rv">{{ sec.story }}</p>{% endif %}
+    </div>
+    <ul class="home-feature-rail" role="list" tabindex="0" aria-labelledby="section-{{ sec.id }}-title">
+      {% for dish in sec.dishes %}
+      <li class="home-feature-dish rv">
+        <span class="home-feature-ph">{% if let Some(img) = dish.image %}<img src="{{ img }}" alt="" loading="lazy" decoding="async">{% endif %}{% if let Some(badge) = dish.badge %}<span class="home-dish-badge">{{ badge }}</span>{% endif %}</span>
+        <span class="home-feature-name">{{ dish.name }}</span>
+        {% if !dish.sub_name.is_empty() %}<span class="home-feature-sub">{{ dish.sub_name }}</span>{% endif %}
+        <span class="home-price">{{ dish.price_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if sec.total > sec.dishes.len() %}
+    <p class="home-feature-more"><button type="button" class="home-btn-line" popovertarget="dishes-{{ sec.id }}" aria-haspopup="dialog">{{ t.landing_see_all.replace("{}", sec.count_label.as_str()) }}<span aria-hidden="true"> ›</span></button></p>
+    {% endif %}
+  </section>
+  {% endfor %}
+
   {% if !landing.story_body.is_empty() %}
-  <section class="home-story">
+  <section class="home-story{% if story_image.is_some() %} home-story-has-plate{% endif %}">
     <div class="home-story-tx rv">
       <h2>{{ landing.story_title }}</h2>
       <p>{{ landing.story_body }}</p>
     </div>
     {% if let Some(img) = story_image %}
-    <div class="home-story-ph rv"><img src="{{ img }}" alt=""></div>
+    <div class="home-story-ph rv"><span class="home-story-disc"><img src="{{ img }}" alt="" loading="lazy" decoding="async"></span></div>
     {% endif %}
   </section>
   {% endif %}
@@ -103,11 +169,11 @@
   {% if !popular.is_empty() %}
   <section class="home-sec">
     <h2 class="rv">{{ t.landing_popular_title }}</h2>
-    <div class="home-pop-grid">
+    <div class="home-pop-grid" tabindex="0" aria-label="{{ t.landing_popular_title }}">
       {% for dish in popular %}
       {% if chrome.takeout_on %}<a class="home-pop-card rv" href="/takeout">{% else %}<div class="home-pop-card rv">{% endif %}
         {% if let Some(img) = dish.image %}
-        <span class="home-pop-ph"><img src="{{ img }}" alt=""></span>
+        <span class="home-pop-ph"><img src="{{ img }}" alt="" loading="lazy" decoding="async"></span>
         {% endif %}
         <span class="home-pop-tx">
           <span class="home-pop-name">{{ dish.name }}</span>
@@ -119,8 +185,9 @@
   </section>
   {% endif %}
 
-  {% if !chrome.address.is_empty() || !chrome.phone.is_empty() || !chrome.opening_hours.is_empty() %}
-  <section class="home-visit">
+  {% if has_visit() %}
+  <section class="home-visit{% if map.is_some() %} home-visit-has-map{% endif %}">
+    <div class="home-visit-tx">
     <h2 class="rv">{{ t.landing_visit_title }}</h2>
     <p class="home-visit-name">{{ chrome.shop_name }}</p>
     {% if !chrome.address.is_empty() %}
@@ -132,12 +199,23 @@
     {% if !chrome.opening_hours.is_empty() %}
     <p>{{ chrome.opening_hours }}</p>
     {% endif %}
+    {% if let Some(link) = map_link %}
+    <p><a class="home-map-link" href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ t.landing_map_open }}</a></p>
+    {% endif %}
     {% if !chrome.info_links.is_empty() %}
     <ul class="footer-nav-list">
       {% for link in chrome.info_links %}
       <li><a href="{{ link.href }}">{{ link.label }}</a></li>
       {% endfor %}
     </ul>
+    {% endif %}
+    </div>
+    {% if let Some(m) = map %}
+    <figure class="home-map rv">
+      {% if let Some(link) = m.link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{% endif %}
+      <img src="{{ m.image }}" alt="{{ t.landing_map_alt }}" loading="lazy" decoding="async">
+      {% if m.link.is_some() %}</a>{% endif %}
+    </figure>
     {% endif %}
   </section>
   {% endif %}

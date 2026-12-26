@@ -41,6 +41,12 @@ The service runs as the unprivileged user `timuru`. The server listens on `127.0
    sudo -u timuru bash -c 'set -a; . /etc/timuru/timuru.env; set +a; /opt/timuru/current/bin/server --provision'
    ```
    It prints the migrations applied and `staff accounts 1, branches 1`. Then remove `STAFF_EMAIL` and `STAFF_PASSWORD` from the env file.
+
+   To start with the shop's printed menu (11 categories, 87 dishes with their photos), seed it once:
+   ```sh
+   sudo -u timuru bash -c 'set -a; . /etc/timuru/timuru.env; set +a; /opt/timuru/current/bin/server --seed-menu /opt/timuru/current/seed/menu'
+   ```
+   It prints what it created. The seven curries arrive hidden at ¥0 until they are priced in admin, and every dish's allergen check is left for the owner. Running it again changes nothing: what exists is matched by English name and left alone.
 7. **Services:**
    ```sh
    cp /opt/timuru/current/deploy/timuru.service /opt/timuru/current/deploy/timuru-backup.* /etc/systemd/system/

@@ -41,6 +41,10 @@ install -m 0644 deploy/timuru.service deploy/timuru-backup.service \
   deploy/timuru-backup.timer deploy/timuru.env.example "$OUT/deploy/"
 install -m 0755 scripts/backup_db.sh scripts/deploy.sh "$OUT/scripts/"
 install -m 0644 docs/OPERATIONS.md "$OUT/OPERATIONS.md"
+# The release menu seed (server --seed-menu <bundle>/seed/menu).
+mkdir -p "$OUT/seed/menu/photos"
+install -m 0644 seed/menu/menu.json "$OUT/seed/menu/"
+install -m 0644 seed/menu/photos/*.jpg "$OUT/seed/menu/photos/"
 {
   echo "commit $(git rev-parse HEAD)$DIRTY"
   echo "built $(date -Is)"

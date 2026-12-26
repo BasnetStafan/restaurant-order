@@ -111,6 +111,20 @@ pub struct LandingCopy {
     pub landing_marquee_en: String,
     /// The menu item whose photo illustrates the story.
     pub landing_story_item_id: Option<i64>,
+    /// The hero photo picked from the branch's uploaded item
+    /// photos (a served upload path); empty picks automatically.
+    pub landing_hero_image: String,
+}
+
+/// The visit section's map (WORKBOOK_MENU_HOMEPAGE): an
+/// uploaded image and an optional maps link, both empty when
+/// unset.
+#[derive(Debug, Clone, Default, sqlx::FromRow)]
+pub struct ShopMap {
+    /// Served upload path of the map image, or empty.
+    pub map_image_path: String,
+    /// The maps link (http/https), or empty.
+    pub map_link_url: String,
 }
 
 impl LandingCopy {
@@ -123,5 +137,38 @@ impl LandingCopy {
         } else {
             ja.trim()
         }
+    }
+}
+
+/// One food-and-drink section of a branch's homepage
+/// (WORKBOOK_MENU_HOMEPAGE, D9): a category the admin picked,
+/// its story in both languages and its place in the order.
+/// Listed on Homepage settings with the category's names.
+#[derive(Debug, Clone, FromRow)]
+pub struct HomepageSectionRow {
+    /// Surrogate section ID.
+    pub id: i64,
+    /// The category the section shows.
+    pub category_id: i64,
+    /// The category's name (JA).
+    pub category_name: String,
+    /// The category's English name; may be absent.
+    pub category_name_en: Option<String>,
+    /// Sort key among the branch's sections.
+    pub display_order: i32,
+    /// The story (JA); empty when not written.
+    pub story: String,
+    /// The story (EN); empty when not written.
+    pub story_en: String,
+}
+
+impl HomepageSectionRow {
+    /// The category's English name, or None when it has none
+    /// (blank counts as none).
+    pub fn english_name(&self) -> Option<&str> {
+        self.category_name_en
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
     }
 }

@@ -1080,6 +1080,126 @@ pub async fn hero_image_path(pool: &PgPool, branch_id: i64) -> Option<String> {
     .flatten()
 }
 
+/// One category for the homepage's menu at a glance: its
+/// names, how many visible items it holds, the lowest price
+/// among them and a lead photo.
+#[derive(sqlx::FromRow)]
+pub struct GlanceCategory {
+    /// The category's id (links a card to its dish list).
+    pub id: i64,
+    /// Display name (Japanese).
+    pub name: String,
+    /// English name, when registered.
+    pub name_en: Option<String>,
+    /// Visible items in the category.
+    pub items: i64,
+    /// Lowest tax-inclusive price among them, in yen.
+    pub min_price_yen: i64,
+    /// The lead photo: a recommended item's, else a popular
+    /// one's, else the first item with a photo.
+    pub image_path: Option<String>,
+}
+
+/// The branch's visible categories that hold at least one
+/// visible item, in menu order (WORKBOOK_MENU_HOMEPAGE MH-13).
+/// Hidden items and hidden categories never count. Failures
+/// degrade to an empty list: the section is then omitted.
+pub async fn glance_categories(pool: &PgPool, branch_id: i64) -> Vec<GlanceCategory> {
+    sqlx::query_as(
+        "SELECT c.id, c.name, c.name_en, count(i.id) AS items, min(i.price_yen) AS min_price_yen, \
+         (SELECT p.image_path FROM menu_items p \
+          WHERE p.category_id = c.id AND p.branch_id = $1 AND p.is_active \
+          AND p.image_path LIKE '/assets/images/uploads/%' \
+          ORDER BY CASE p.highlight WHEN 'recommended' THEN 0 WHEN 'popular' THEN 1 ELSE 2 END, \
+          p.display_order, p.id LIMIT 1) AS image_path \
+         FROM menu_categories c \
+         JOIN menu_items i ON i.category_id = c.id AND i.branch_id = $1 AND i.is_active \
+         LEFT JOIN menu_categories parent ON parent.id = c.parent_id \
+         WHERE c.branch_id = $1 AND c.is_active AND COALESCE(parent.is_active, true) \
+         GROUP BY c.id ORDER BY c.display_order, c.id",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
+/// One visible dish for the homepage's dish lists (the menu
+/// at a glance and the food and drink sections).
+#[derive(sqlx::FromRow)]
+pub struct HomeDish {
+    /// The dish's category.
+    pub category_id: i64,
+    /// Display name (Japanese).
+    pub name: String,
+    /// English name, when registered.
+    pub name_en: Option<String>,
+    /// Card text (Japanese), when registered.
+    pub description: Option<String>,
+    /// Card text (English), when registered.
+    pub description_en: Option<String>,
+    /// Tax-inclusive price in yen.
+    pub price_yen: i64,
+    /// Stored dish photo path, when the item has one.
+    pub image_path: Option<String>,
+    /// '' | 'popular' | 'recommended'.
+    pub highlight: String,
+}
+
+/// Every visible dish of the branch's visible categories, in
+/// menu order (category order, then item order). Failures
+/// degrade to empty: the lists are then omitted.
+pub async fn home_dishes(pool: &PgPool, branch_id: i64) -> Vec<HomeDish> {
+    sqlx::query_as(
+        "SELECT i.category_id, i.name, i.name_en, i.description, i.description_en, \
+         i.price_yen, i.image_path, i.highlight \
+         FROM menu_items i \
+         JOIN menu_categories c ON c.id = i.category_id AND c.branch_id = $1 AND c.is_active \
+         LEFT JOIN menu_categories parent ON parent.id = c.parent_id \
+         WHERE i.branch_id = $1 AND i.is_active AND COALESCE(parent.is_active, true) \
+         ORDER BY c.display_order, c.id, i.display_order, i.id",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
+/// One food and drink section of the homepage: a category
+/// the shop picked, with its story.
+#[derive(sqlx::FromRow)]
+pub struct HomeSection {
+    /// The section's category.
+    pub category_id: i64,
+    /// Category name (Japanese).
+    pub name: String,
+    /// Category name (English), when registered.
+    pub name_en: Option<String>,
+    /// The story (Japanese); may be empty.
+    pub story: String,
+    /// The story (English); may be empty.
+    pub story_en: String,
+}
+
+/// The branch's homepage sections whose category is visible,
+/// in the shop's order. Whether a section has dishes to show
+/// is decided by the caller from `home_dishes`. Failures
+/// degrade to empty.
+pub async fn home_sections(pool: &PgPool, branch_id: i64) -> Vec<HomeSection> {
+    sqlx::query_as(
+        "SELECT s.category_id, c.name, c.name_en, s.story, s.story_en \
+         FROM homepage_sections s \
+         JOIN menu_categories c ON c.id = s.category_id AND c.branch_id = $1 AND c.is_active \
+         LEFT JOIN menu_categories parent ON parent.id = c.parent_id \
+         WHERE s.branch_id = $1 AND COALESCE(parent.is_active, true) \
+         ORDER BY s.display_order, s.id",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
 /// One highlighted item for the public homepage: the fields
 /// the signature and popular cards render, nothing more.
 #[derive(sqlx::FromRow)]

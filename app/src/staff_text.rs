@@ -1140,6 +1140,70 @@ pub struct StaffText {
     pub msg_square_refund_confirming: &'static str,
     /// Phase 4: story item not in the list
     pub hp_bad_item: &'static str,
+    /// Homepage: hero photo not in the list
+    pub hp_bad_hero: &'static str,
+    /// Homepage: hero photo field
+    pub hp_hero_photo: &'static str,
+    /// Homepage: no hero photo chosen
+    pub hp_hero_photo_auto: &'static str,
+    /// Homepage: hero photo list toggle
+    pub hp_hero_photo_open: &'static str,
+    /// Homepage: hero photo help
+    pub hp_hero_photo_help: &'static str,
+    /// Homepage: hero photo preview caption
+    pub hp_hero_photo_current: &'static str,
+    /// Homepage: food and drink sections heading
+    pub hp_sections_title: &'static str,
+    /// Homepage: what a section is and when it shows
+    pub hp_sections_help: &'static str,
+    /// Homepage: no sections yet
+    pub hp_sections_empty: &'static str,
+    /// Homepage: section story field
+    pub hp_sections_story: &'static str,
+    /// Homepage: section story help
+    pub hp_sections_story_help: &'static str,
+    /// Homepage: section order help
+    pub hp_sections_order_help: &'static str,
+    /// Homepage: add-a-section heading
+    pub hp_sections_add_title: &'static str,
+    /// Homepage: section category list toggle
+    pub hp_sections_category_open: &'static str,
+    /// Homepage: section category not chosen
+    pub hp_sections_category_none: &'static str,
+    /// Homepage: every category already has a section
+    pub hp_sections_no_choices: &'static str,
+    /// Homepage: add-section button
+    pub hp_sections_add: &'static str,
+    /// Homepage: remove-section confirmation title
+    pub hp_sections_remove_confirm: &'static str,
+    /// Homepage: remove-section confirmation detail
+    pub hp_sections_remove_detail: &'static str,
+    /// Homepage: section category not in the list
+    pub hp_sections_bad_category: &'static str,
+    /// Homepage: section category already used
+    pub hp_sections_taken: &'static str,
+    /// Homepage: section order not a number in range
+    pub hp_sections_bad_order: &'static str,
+    /// Shop: map section heading
+    pub shop_map_heading: &'static str,
+    /// Shop: map section help
+    pub shop_map_help: &'static str,
+    /// Shop: map image field
+    pub shop_map_image: &'static str,
+    /// Shop: current map image caption
+    pub shop_map_current: &'static str,
+    /// Shop: maps link field
+    pub shop_map_link: &'static str,
+    /// Shop: maps link help
+    pub shop_map_link_help: &'static str,
+    /// Shop settings: the maps link field's placeholder.
+    pub shop_map_link_placeholder: &'static str,
+    /// Shop: maps link refused
+    pub shop_map_link_bad: &'static str,
+    /// Shop: map save button
+    pub shop_map_save: &'static str,
+    /// Shop: map image remove button
+    pub shop_map_remove: &'static str,
     /// Phase 4: field over its cap; {} is the cap
     pub hp_too_long: &'static str,
     /// Phase 4: shop page link to the homepage copy
@@ -2650,8 +2714,6 @@ pub struct StaffText {
     pub ui_age: &'static str,
     /// UX-X1: Recall
     pub ui_recall: &'static str,
-    /// UX-X1: {} — Timmur Admin
-    pub ui_timuru_admin: &'static str,
     /// UX-X1: Back to the admin home
     pub ui_back_to_the_admin_home: &'static str,
     /// UX-X1: Who can do this
@@ -3860,6 +3922,31 @@ tokio::task_local! {
     /// away from the session still speak the member's
     /// language.
     static REQUEST_LOCALE: Locale;
+    /// The shop's name (the default branch's profile, else the
+    /// configured name) for the staff request being handled:
+    /// the admin shell names the shop, not a fixed brand.
+    static REQUEST_SHOP_NAME: String;
+}
+
+/// Runs a staff request's handling with the shop's name in
+/// scope.
+pub async fn with_request_shop_name<F: std::future::Future>(name: String, work: F) -> F::Output {
+    REQUEST_SHOP_NAME.scope(name, work).await
+}
+
+/// The shop's name for the request being handled; the
+/// configured name outside a staff request.
+pub fn shop_name() -> String {
+    REQUEST_SHOP_NAME
+        .try_with(Clone::clone)
+        .unwrap_or_else(|_| crate::config::CONFIG.shop_name.clone())
+}
+
+impl StaffText {
+    /// The shop's name, for templates (`{{ text.shop() }}`).
+    pub fn shop(&self) -> String {
+        shop_name()
+    }
 }
 
 /// Runs a staff request's handling with its language in
@@ -4724,6 +4811,86 @@ pub fn texts(locale: Locale) -> StaffText {
             "Choose an item from the list.",
             "一覧から商品を選んでください。",
         ),
+        hp_bad_hero: p(
+            "Choose a photo from the list.",
+            "一覧から写真を選んでください。",
+        ),
+        hp_hero_photo: p("Main photo", "メイン写真"),
+        hp_hero_photo_auto: p(
+            "Choose automatically (a recommended dish)",
+            "自動で選ぶ（おすすめの料理）",
+        ),
+        hp_hero_photo_open: p("Open the photo list", "写真一覧を開く"),
+        hp_hero_photo_help: p(
+            "Photos come from your menu items. Add or change them on each item's page.",
+            "写真は商品に登録したものから選べます。追加・変更は各商品の画面で行います。",
+        ),
+        hp_hero_photo_current: p("Current main photo", "現在のメイン写真"),
+        hp_sections_title: p("Food & drink sections", "料理・ドリンクのセクション"),
+        hp_sections_help: p(
+            "Each section shows one category on the homepage: its name, your story and a row of its dishes. A section shows only while its category has dishes guests can see, so a Drinks section appears once drinks are added.",
+            "各セクションは、ホームページに一つのカテゴリーを表示します（名前・ストーリー・料理の写真の列）。お客様に見える料理がそのカテゴリーにあるときだけ表示されるため、ドリンクのセクションはドリンクを追加すると表示されます。",
+        ),
+        hp_sections_empty: p(
+            "No sections yet. Add one below.",
+            "まだセクションはありません。下から追加してください。",
+        ),
+        hp_sections_story: p("Story", "ストーリー"),
+        hp_sections_story_help: p(
+            "Up to 1000 characters each. English guests see the Japanese story when the English one is empty.",
+            "それぞれ1000文字まで。英語が空欄のときは、英語のお客様にも日本語のストーリーを表示します。",
+        ),
+        hp_sections_order_help: p(
+            "0 to 9999. Lower numbers come first.",
+            "0〜9999。小さい数字ほど先に表示します。",
+        ),
+        hp_sections_add_title: p("Add a section", "セクションを追加"),
+        hp_sections_category_open: p("Open the category list", "カテゴリー一覧を開く"),
+        hp_sections_category_none: p("Choose a category", "カテゴリーを選んでください"),
+        hp_sections_no_choices: p(
+            "Every category already has a section.",
+            "すべてのカテゴリーにセクションがあります。",
+        ),
+        hp_sections_add: p("Add section", "セクションを追加"),
+        hp_sections_remove_confirm: p("Remove this section?", "このセクションを削除しますか？"),
+        hp_sections_remove_detail: p(
+            "Only the section leaves the homepage. The category and its dishes stay.",
+            "ホームページからセクションだけを外します。カテゴリーと料理はそのまま残ります。",
+        ),
+        hp_sections_bad_category: p(
+            "Choose a category from the list.",
+            "一覧からカテゴリーを選んでください。",
+        ),
+        hp_sections_taken: p(
+            "This category already has a section.",
+            "このカテゴリーにはすでにセクションがあります。",
+        ),
+        hp_sections_bad_order: p(
+            "Enter a whole number from 0 to 9999.",
+            "0〜9999の整数で入力してください。",
+        ),
+        shop_map_heading: p("Map on the homepage", "ホームページの地図"),
+        shop_map_help: p(
+            "Shown with the address on the homepage. Without a map, the address shows on its own.",
+            "ホームページの住所と一緒に表示します。地図がないときは住所だけを表示します。",
+        ),
+        shop_map_image: p(
+            "Map image (PNG, JPEG or WebP)",
+            "地図の画像（PNG・JPEG・WebP）",
+        ),
+        shop_map_current: p("Current map image", "現在の地図の画像"),
+        shop_map_link: p("Maps link", "地図のリンク"),
+        shop_map_link_placeholder: p("https://", "https://"),
+        shop_map_link_help: p(
+            "A link to your shop on a maps site, starting with https://. Guests open it in a new tab.",
+            "地図サイトのお店のページへのリンク（https:// で始まるもの）。お客様は新しいタブで開きます。",
+        ),
+        shop_map_link_bad: p(
+            "Enter a link that starts with https:// or http://.",
+            "https:// または http:// で始まるリンクを入力してください。",
+        ),
+        shop_map_save: p("Save map", "地図を保存"),
+        shop_map_remove: p("Remove map image", "地図の画像を削除"),
         msg_square_refund_confirming: p(
             "The card refund is recorded and is being confirmed with Square. It shows its status here once Square answers.",
             "カード返金を記録しました。Squareに確認中です。Squareから回答があり次第、ここに状況が表示されます。",
@@ -6495,7 +6662,6 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_total: p("Total", "合計"),
         ui_age: p("Age", "経過時間"),
         ui_recall: p("Recall", "呼び出す"),
-        ui_timuru_admin: p("{} — TIMuRu Admin", "{} — TIMuRu 管理画面"),
         ui_back_to_the_admin_home: p("Back to the admin home", "管理ホームに戻る"),
         ui_who_can_do_this: p("Who can do this", "この操作ができるアカウント"),
         ui_this_screen_needs_the: p("This screen needs the", "この画面には"),
@@ -8251,6 +8417,38 @@ mod tests {
             ja.msg_void_square_outstanding,
             ja.msg_square_refund_confirming,
             ja.hp_bad_item,
+            ja.hp_bad_hero,
+            ja.hp_hero_photo,
+            ja.hp_hero_photo_auto,
+            ja.hp_hero_photo_open,
+            ja.hp_hero_photo_help,
+            ja.hp_hero_photo_current,
+            ja.hp_sections_title,
+            ja.hp_sections_help,
+            ja.hp_sections_empty,
+            ja.hp_sections_story,
+            ja.hp_sections_story_help,
+            ja.hp_sections_order_help,
+            ja.hp_sections_add_title,
+            ja.hp_sections_category_open,
+            ja.hp_sections_category_none,
+            ja.hp_sections_no_choices,
+            ja.hp_sections_add,
+            ja.hp_sections_remove_confirm,
+            ja.hp_sections_remove_detail,
+            ja.hp_sections_bad_category,
+            ja.hp_sections_taken,
+            ja.hp_sections_bad_order,
+            ja.shop_map_heading,
+            ja.shop_map_help,
+            ja.shop_map_image,
+            ja.shop_map_current,
+            ja.shop_map_link,
+            ja.shop_map_link_help,
+            ja.shop_map_link_placeholder,
+            ja.shop_map_link_bad,
+            ja.shop_map_save,
+            ja.shop_map_remove,
             ja.hp_too_long,
             ja.hp_link,
             ja.hp_en,
@@ -9063,7 +9261,6 @@ mod tests {
             ja.ui_total,
             ja.ui_age,
             ja.ui_recall,
-            ja.ui_timuru_admin,
             ja.ui_back_to_the_admin_home,
             ja.ui_who_can_do_this,
             ja.ui_this_screen_needs_the,

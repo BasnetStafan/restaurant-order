@@ -34,6 +34,28 @@
     </label>
     </div>
     <p class="admin-field-help">{{ text.hp_hero_help }}</p>
+    <label>{{ text.hp_hero_photo }} <span class="badge-optional">{{ text.ui_optional }}</span>
+      <span class="admin-combobox" data-combobox>
+        <span class="admin-combobox-control">
+          <input type="text" data-combobox-input placeholder="{{ text.ui_type_to_search_or_open }}" autocomplete="off">
+          <button type="button" class="admin-combobox-toggle" data-combobox-toggle aria-label="{{ text.hp_hero_photo_open }}"><span aria-hidden="true">▾</span></button>
+        </span>
+        <select name="landing_hero_image" data-combobox-select{% if error_for("landing_hero_image").is_some() %} aria-invalid="true"{% endif %}>
+          <option value="">{{ text.hp_hero_photo_auto }}</option>
+          {% for (path, label) in hero_choices %}
+          <option value="{{ path }}"{% if is_hero(path) %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </span>
+      <span class="admin-field-help">{{ text.hp_hero_photo_help }}</span>
+      {% if let Some(message) = error_for("landing_hero_image") %}<span class="field-error">{{ message }}</span>{% endif %}
+    </label>
+    {% if let Some(src) = hero_preview %}
+    <figure class="hp-hero-preview">
+      <img src="{{ src }}" alt="">
+      <figcaption>{{ text.hp_hero_photo_current }}</figcaption>
+    </figure>
+    {% endif %}
     <div class="hp-pair">
       <label>{{ text.hp_marquee }} <span class="hp-lang">{{ text.hp_ja }}</span>
       <input type="text" name="landing_marquee" value="{{ form.landing_marquee }}" maxlength="200"{% if error_for("landing_marquee").is_some() %} aria-invalid="true"{% endif %}>
@@ -90,5 +112,6 @@
   </div>
 </form>
 </div>
+{% include "staff/parts/homepage_sections.html" %}
 {% endif %}
 {% endblock %}

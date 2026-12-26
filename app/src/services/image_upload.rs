@@ -219,6 +219,16 @@ fn generate_small_derivative(
     generate_derivatives(bytes, uploads_dir, stem, &only_small)
 }
 
+/// Whether a served upload path names a file that is on disk
+/// now (a homepage picture chosen in admin may have been
+/// deleted since with its item's photo).
+pub fn upload_exists(served_path: &str) -> bool {
+    is_upload_path(served_path)
+        && served_path
+            .strip_prefix("/assets/images/uploads/")
+            .is_some_and(|name| crate::routes::uploads_dir().join(name).is_file())
+}
+
 /// Whether a path names a file in the uploads store: it
 /// must sit under the uploads prefix as one bare raster
 /// filename - a crafted value can neither invent a path nor

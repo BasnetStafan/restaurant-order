@@ -5,7 +5,9 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
-use crate::models::cms::{ContentPage, LandingCopy, Notice, ShopProfile};
+use crate::models::cms::{
+    ContentPage, HomepageSectionRow, LandingCopy, Notice, ShopMap, ShopProfile,
+};
 
 const PROFILE_COLUMNS: &str = "shop_name, phone, address, opening_hours, invoice_registration_number, \
      invoice_issuer_name, takeout_enabled, updated_at";
@@ -379,7 +381,8 @@ pub async fn slug_taken(
 
 const LANDING_COLUMNS: &str = "landing_tagline, landing_tagline_en, landing_hero_title, \
     landing_hero_title_en, landing_story_title, landing_story_title_en, landing_story_body, \
-    landing_story_body_en, landing_marquee, landing_marquee_en, landing_story_item_id";
+    landing_story_body_en, landing_marquee, landing_marquee_en, landing_story_item_id, \
+    landing_hero_image";
 
 /// One branch's homepage copy (phase 4); all empty when the
 /// branch has no profile row yet. Failures degrade to empty,
@@ -410,7 +413,7 @@ pub async fn update_landing(
          landing_hero_title = $3, landing_hero_title_en = $4, landing_story_title = $5, \
          landing_story_title_en = $6, landing_story_body = $7, landing_story_body_en = $8, \
          landing_marquee = $9, landing_marquee_en = $10, landing_story_item_id = $11, \
-         updated_by = $12 WHERE branch_id = $13",
+         updated_by = $12, landing_hero_image = $14 WHERE branch_id = $13",
     )
     .bind(&copy.landing_tagline)
     .bind(&copy.landing_tagline_en)
@@ -425,6 +428,7 @@ pub async fn update_landing(
     .bind(copy.landing_story_item_id)
     .bind(updated_by)
     .bind(branch_id)
+    .bind(&copy.landing_hero_image)
     .execute(pool)
     .await?
     .rows_affected();
@@ -455,6 +459,79 @@ pub async fn story_photo_choices(pool: &PgPool, branch_id: i64) -> Vec<(i64, Str
     .collect()
 }
 
+/// The branch's uploaded item photos, for the hero picker:
+/// (served path, label) - one entry per distinct photo, its
+/// label the names of the items that use it. Inactive items
+/// count too: a hidden dish can still make a fine hero.
+pub async fn hero_photo_choices(pool: &PgPool, branch_id: i64) -> Vec<(String, String)> {
+    sqlx::query_as::<_, (String, String)>(
+        "SELECT image_path, string_agg(CASE WHEN COALESCE(btrim(name_en), '') = '' THEN name \
+         ELSE name || ' (' || name_en || ')' END, ' / ' ORDER BY display_order, id) \
+         FROM menu_items \
+         WHERE branch_id = $1 AND image_path LIKE '/assets/images/uploads/%' \
+         GROUP BY image_path ORDER BY min(display_order), min(id)",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|(path, _)| crate::services::image_upload::is_upload_path(path))
+    .collect()
+}
+
+/// One branch's visit-section map; empty when unset or when
+/// the branch has no profile row.
+pub async fn get_map(pool: &PgPool, branch_id: i64) -> ShopMap {
+    sqlx::query_as::<_, ShopMap>(
+        "SELECT map_image_path, map_link_url FROM shop_profile WHERE branch_id = $1",
+    )
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
+/// Saves the map image path (empty clears it); returns the
+/// rows written, 0 when the branch has no profile row.
+pub async fn set_map_image(
+    pool: &PgPool,
+    branch_id: i64,
+    path: &str,
+    updated_by: i64,
+) -> Result<u64, AppError> {
+    Ok(sqlx::query(
+        "UPDATE shop_profile SET map_image_path = $1, updated_by = $2 WHERE branch_id = $3",
+    )
+    .bind(path)
+    .bind(updated_by)
+    .bind(branch_id)
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+/// Saves the maps link (empty clears it); returns the rows
+/// written, 0 when the branch has no profile row.
+pub async fn set_map_link(
+    pool: &PgPool,
+    branch_id: i64,
+    url: &str,
+    updated_by: i64,
+) -> Result<u64, AppError> {
+    Ok(sqlx::query(
+        "UPDATE shop_profile SET map_link_url = $1, updated_by = $2 WHERE branch_id = $3",
+    )
+    .bind(url)
+    .bind(updated_by)
+    .bind(branch_id)
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
 /// Whether the branch has its shop-profile row.
 pub async fn profile_exists(pool: &PgPool, branch_id: i64) -> bool {
     sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM shop_profile WHERE branch_id = $1)")
@@ -462,4 +539,142 @@ pub async fn profile_exists(pool: &PgPool, branch_id: i64) -> bool {
         .fetch_one(pool)
         .await
         .unwrap_or(false)
+}
+
+/// The editable values of one homepage section, validated
+/// (WORKBOOK_MENU_HOMEPAGE, D10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomepageSectionValues {
+    /// Sort key among the branch's sections (0..=9999).
+    pub display_order: i32,
+    /// The story (JA), trimmed; may be empty.
+    pub story: String,
+    /// The story (EN), trimmed; may be empty.
+    pub story_en: String,
+}
+
+/// The column list every section read shares.
+const SECTION_SELECT: &str = "SELECT s.id, s.category_id, c.name AS category_name, \
+    c.name_en AS category_name_en, s.display_order, s.story, s.story_en \
+    FROM homepage_sections s JOIN menu_categories c ON c.id = s.category_id";
+
+/// The branch's homepage sections in display order, with
+/// their categories' names, for Homepage settings. A failed
+/// read degrades to an empty list.
+pub async fn list_sections(pool: &PgPool, branch_id: i64) -> Vec<HomepageSectionRow> {
+    sqlx::query_as::<_, HomepageSectionRow>(&format!(
+        "{SECTION_SELECT} WHERE s.branch_id = $1 ORDER BY s.display_order, s.id"
+    ))
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
+/// One section of the branch, or None when the id belongs to
+/// no section of that branch.
+pub async fn find_section(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+) -> Result<Option<HomepageSectionRow>, AppError> {
+    Ok(sqlx::query_as::<_, HomepageSectionRow>(&format!(
+        "{SECTION_SELECT} WHERE s.branch_id = $1 AND s.id = $2"
+    ))
+    .bind(branch_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// The branch's categories that may get a section, for the
+/// add picker: non-system categories without a section yet,
+/// as (id, label) with the English name in brackets when
+/// there is one. A failed read degrades to an empty list.
+pub async fn section_category_choices(pool: &PgPool, branch_id: i64) -> Vec<(i64, String)> {
+    sqlx::query_as::<_, (i64, String, Option<String>)>(
+        "SELECT c.id, c.name, c.name_en FROM menu_categories c \
+         WHERE c.branch_id = $1 AND NOT c.is_system \
+         AND NOT EXISTS (SELECT 1 FROM homepage_sections s \
+             WHERE s.branch_id = c.branch_id AND s.category_id = c.id) \
+         ORDER BY c.display_order, c.id",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(
+        |(id, name, name_en)| match name_en.filter(|n| !n.trim().is_empty()) {
+            Some(en) => (id, format!("{name} ({en})")),
+            None => (id, name),
+        },
+    )
+    .collect()
+}
+
+/// Adds a section for one of the branch's categories. The
+/// insert re-checks in SQL that the category is a non-system
+/// category of the branch and has no section yet; returns the
+/// new id, or None when it does not qualify (nothing written).
+pub async fn insert_section(
+    pool: &PgPool,
+    branch_id: i64,
+    category_id: i64,
+    values: &HomepageSectionValues,
+    updated_by: i64,
+) -> Result<Option<i64>, AppError> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "INSERT INTO homepage_sections \
+             (branch_id, category_id, display_order, story, story_en, updated_by) \
+         SELECT c.branch_id, c.id, $3, $4, $5, $6 FROM menu_categories c \
+         WHERE c.id = $2 AND c.branch_id = $1 AND NOT c.is_system \
+         ON CONFLICT (branch_id, category_id) DO NOTHING \
+         RETURNING id",
+    )
+    .bind(branch_id)
+    .bind(category_id)
+    .bind(values.display_order)
+    .bind(&values.story)
+    .bind(&values.story_en)
+    .bind(updated_by)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// Saves one section's story and order; returns the rows
+/// written, 0 when the id is no section of the branch.
+pub async fn update_section(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+    values: &HomepageSectionValues,
+    updated_by: i64,
+) -> Result<u64, AppError> {
+    Ok(sqlx::query(
+        "UPDATE homepage_sections SET display_order = $3, story = $4, story_en = $5, \
+         updated_by = $6, updated_at = now() WHERE branch_id = $1 AND id = $2",
+    )
+    .bind(branch_id)
+    .bind(id)
+    .bind(values.display_order)
+    .bind(&values.story)
+    .bind(&values.story_en)
+    .bind(updated_by)
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+/// Deletes one section (never its category); returns the rows
+/// deleted, 0 when the id is no section of the branch.
+pub async fn delete_section(pool: &PgPool, branch_id: i64, id: i64) -> Result<u64, AppError> {
+    Ok(
+        sqlx::query("DELETE FROM homepage_sections WHERE branch_id = $1 AND id = $2")
+            .bind(branch_id)
+            .bind(id)
+            .execute(pool)
+            .await?
+            .rows_affected(),
+    )
 }

@@ -275,6 +275,8 @@ pub struct UiText {
     /// Homepage hero headline when the shop profile has none
     /// (phase 4: a neutral product line, not shop copy).
     pub landing_hero_title: &'static str,
+    /// Default hero title while takeout is switched off.
+    pub landing_hero_title_dine_in: &'static str,
     /// Homepage hero secondary action (scrolls to signatures).
     pub landing_see_menu: &'static str,
     /// Homepage signatures section heading.
@@ -285,6 +287,24 @@ pub struct UiText {
     pub landing_story_title: &'static str,
     /// Homepage visit (shop profile) section heading.
     pub landing_visit_title: &'static str,
+    /// Homepage menu-at-a-glance heading.
+    pub landing_menu_title: &'static str,
+    /// Hero button to the menu at a glance.
+    pub landing_see_full_menu: &'static str,
+    /// Menu-at-a-glance dish count; {} is the count.
+    pub landing_menu_count: &'static str,
+    /// Menu at a glance: a category holding one dish.
+    pub landing_menu_count_one: &'static str,
+    /// Closes a homepage dish list.
+    pub landing_dishes_close: &'static str,
+    /// Opens a category's full dish list; {} is "13 dishes".
+    pub landing_see_all: &'static str,
+    /// Menu-at-a-glance lowest price; {} is the price.
+    pub landing_from_price: &'static str,
+    /// Visit section link to the maps page.
+    pub landing_map_open: &'static str,
+    /// Visit section map image alt text.
+    pub landing_map_alt: &'static str,
     /// Reorder partial notice (some lines unavailable).
     pub reorder_skipped: &'static str,
     /// Card button for items with options (EC's wording).
@@ -547,11 +567,21 @@ pub fn texts(en: bool) -> UiText {
             landing_guidance: "To order in the restaurant, please scan the QR code at your table.",
             landing_takeout_cta: "Order takeout here",
             landing_hero_title: "Order at your table or for takeout",
+            landing_hero_title_dine_in: "Order right from your table",
             landing_see_menu: "See our signatures",
             landing_signatures_title: "Signatures",
             landing_popular_title: "Popular",
             landing_story_title: "Our story",
             landing_visit_title: "Visit",
+            landing_menu_title: "Our menu",
+            landing_see_full_menu: "See the menu",
+            landing_menu_count: "{} dishes",
+            landing_menu_count_one: "1 dish",
+            landing_dishes_close: "Close",
+            landing_see_all: "See all {}",
+            landing_from_price: "from {}",
+            landing_map_open: "Open in maps",
+            landing_map_alt: "Map to the shop",
             reorder_skipped: "Some items are not available right now.",
             choose_options: "Choose options",
             popular: "Popular",
@@ -720,11 +750,21 @@ pub fn texts(en: bool) -> UiText {
             landing_guidance: "店内でのご注文は、お席のQRコードからお願いします。",
             landing_takeout_cta: "テイクアウトのご注文はこちら",
             landing_hero_title: "テーブルでもテイクアウトでも、ここからご注文",
+            landing_hero_title_dine_in: "ご注文はお席から、どうぞ",
             landing_see_menu: "看板料理を見る",
             landing_signatures_title: "看板料理",
             landing_popular_title: "人気メニュー",
             landing_story_title: "私たちの物語",
             landing_visit_title: "店舗情報",
+            landing_menu_title: "メニュー",
+            landing_see_full_menu: "メニューを見る",
+            landing_menu_count: "{}品",
+            landing_menu_count_one: "1品",
+            landing_dishes_close: "閉じる",
+            landing_see_all: "{}をすべて見る",
+            landing_from_price: "{}〜",
+            landing_map_open: "地図で開く",
+            landing_map_alt: "お店までの地図",
             reorder_skipped: "一部は現在ご注文いただけませんでした。",
             choose_options: "選択する",
             popular: "人気",

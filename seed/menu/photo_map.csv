@@ -1,0 +1,68 @@
+page,photo,items,crop_box,crop_size,scale,enhanced_file,enhanced_size,crop_file
+2cab80b9-6446-44f3-a1cb-2a4539f85bfa.jpg,potato-fry,potato-fry,"854,530,1154,747",300x217,4,seed/menu/photos/potato-fry.jpg,1200x868,potato-fry.crop.png
+2cab80b9-6446-44f3-a1cb-2a4539f85bfa.jpg,sausage-fry,sausage-fry,"858,765,1155,989",297x224,4,seed/menu/photos/sausage-fry.jpg,1188x896,sausage-fry.crop.png
+2cab80b9-6446-44f3-a1cb-2a4539f85bfa.jpg,veg-pakoda,mixed-veg-pakoda,"854,1004,1154,1225",300x221,4,seed/menu/photos/veg-pakoda.jpg,1200x884,veg-pakoda.crop.png
+2cab80b9-6446-44f3-a1cb-2a4539f85bfa.jpg,alu-chop,alu-chop,"843,1234,1155,1472",312x238,4,seed/menu/photos/alu-chop.jpg,1248x952,alu-chop.crop.png
+2cab80b9-6446-44f3-a1cb-2a4539f85bfa.jpg,fried-chicken,fried-chicken,"855,1482,1155,1711",300x229,4,seed/menu/photos/fried-chicken.jpg,1200x916,fried-chicken.crop.png
+3b17a7b4-fd2c-4127-aa46-62221b025c0b.jpg,steam-momo,steam-momo-veg steam-momo-chicken,"805,464,1184,747",379x283,3,seed/menu/photos/steam-momo.jpg,1137x849,steam-momo.crop.png
+3b17a7b4-fd2c-4127-aa46-62221b025c0b.jpg,fire-soup-momo,fire-soup-momo-veg fire-soup-momo-chicken,"263,797,708,1232",445x435,3,seed/menu/photos/fire-soup-momo.jpg,1335x1305,fire-soup-momo.crop.png
+3b17a7b4-fd2c-4127-aa46-62221b025c0b.jpg,fire-momo-sukuti,fire-momo-sukuti-soup,"931,1148,1296,1518",365x370,3,seed/menu/photos/fire-momo-sukuti.jpg,1095x1110,fire-momo-sukuti.crop.png
+3b17a7b4-fd2c-4127-aa46-62221b025c0b.jpg,everest-momo,everest-momo-veg everest-momo-chicken,"215,1459,658,1821",443x362,3,seed/menu/photos/everest-momo.jpg,1329x1086,everest-momo.crop.png
+3e3ae648-111f-4abb-a132-c706a41a20ad.jpg,mula-ko-achar,mula-ko-achar,"871,428,1139,656",268x228,4,seed/menu/photos/mula-ko-achar.jpg,1072x912,mula-ko-achar.crop.png
+3e3ae648-111f-4abb-a132-c706a41a20ad.jpg,alu-timmur-jeera,alu-timmur-jeera,"840,656,1170,886",330x230,4,seed/menu/photos/alu-timmur-jeera.jpg,1320x920,alu-timmur-jeera.crop.png
+3e3ae648-111f-4abb-a132-c706a41a20ad.jpg,chatpate,chatpate,"846,911,1163,1126",317x215,4,seed/menu/photos/chatpate.jpg,1268x860,chatpate.crop.png
+3e3ae648-111f-4abb-a132-c706a41a20ad.jpg,gilo-chatpate,gilo-chatpate-timmur,"855,1162,1156,1382",301x220,4,seed/menu/photos/gilo-chatpate.jpg,1204x880,gilo-chatpate.crop.png
+3e3ae648-111f-4abb-a132-c706a41a20ad.jpg,pani-puri,pani-puri,"848,1388,1163,1616",315x228,4,seed/menu/photos/pani-puri.jpg,1260x912,pani-puri.crop.png
+3e3ae648-111f-4abb-a132-c706a41a20ad.jpg,dahi-puri,dahi-puri,"841,1617,1169,1886",328x269,4,seed/menu/photos/dahi-puri.jpg,1312x1076,dahi-puri.crop.png
+578eb687-ec5f-4017-a70d-2473bab98b71.jpg,dry-laphing,dry-laphing,"616,684,1210,1130",594x446,2,seed/menu/photos/dry-laphing.jpg,1188x892,dry-laphing.crop.png
+578eb687-ec5f-4017-a70d-2473bab98b71.jpg,jhol-laphing,jhol-laphing,"620,1238,1206,1712",586x474,2,seed/menu/photos/jhol-laphing.jpg,1172x948,jhol-laphing.crop.png
+5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg,chicken-curry,chicken-curry,"228,1337,487,1532",259x195,4,seed/menu/photos/chicken-curry.jpg,1036x780,chicken-curry.crop.png
+5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg,vegetable-curry,vegetable-curry,"480,1337,736,1532",256x195,4,seed/menu/photos/vegetable-curry.jpg,1024x780,vegetable-curry.crop.png
+5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg,keema-curry,keema-curry,"730,1337,987,1532",257x195,4,seed/menu/photos/keema-curry.jpg,1028x780,keema-curry.crop.png
+5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg,dal-curry,dal-curry,"977,1337,1238,1532",261x195,4,seed/menu/photos/dal-curry.jpg,1044x780,dal-curry.crop.png
+5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg,mutton-curry,mutton-curry,"336,1583,602,1779",266x196,4,seed/menu/photos/mutton-curry.jpg,1064x784,mutton-curry.crop.png
+5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg,saag-chicken-curry,saag-chicken-curry,"598,1583,865,1780",267x197,4,seed/menu/photos/saag-chicken-curry.jpg,1068x788,saag-chicken-curry.crop.png
+5b6d09f1-b297-4c95-9299-6ec2b7104aec.jpg,butter-chicken,butter-chicken,"863,1583,1126,1779",263x196,4,seed/menu/photos/butter-chicken.jpg,1052x784,butter-chicken.crop.png
+76a13941-ad58-48ed-9cb9-115961981262.jpg,bhatmas-sadheko,bhatmas-sadheko,"850,414,1158,667",308x253,4,seed/menu/photos/bhatmas-sadheko.jpg,1232x1012,bhatmas-sadheko.crop.png
+76a13941-ad58-48ed-9cb9-115961981262.jpg,wai-wai-sadheko,wai-wai-sadheko,"842,654,1166,902",324x248,4,seed/menu/photos/wai-wai-sadheko.jpg,1296x992,wai-wai-sadheko.crop.png
+76a13941-ad58-48ed-9cb9-115961981262.jpg,samosa,samosa,"855,906,1151,1140",296x234,4,seed/menu/photos/samosa.jpg,1184x936,samosa.crop.png
+76a13941-ad58-48ed-9cb9-115961981262.jpg,samosa-chaat,samosa-chaat,"852,1151,1156,1382",304x231,4,seed/menu/photos/samosa-chaat.jpg,1216x924,samosa-chaat.crop.png
+76a13941-ad58-48ed-9cb9-115961981262.jpg,pangra-sadheko,pangra-sadheko,"848,1387,1162,1624",314x237,4,seed/menu/photos/pangra-sadheko.jpg,1256x948,pangra-sadheko.crop.png
+76a13941-ad58-48ed-9cb9-115961981262.jpg,jibro-fry,jibro-fry,"514,1630,821,1868",307x238,4,seed/menu/photos/jibro-fry.jpg,1228x952,jibro-fry.crop.png
+76a13941-ad58-48ed-9cb9-115961981262.jpg,pangra-fry,pangra-fry,"842,1626,1166,1872",324x246,4,seed/menu/photos/pangra-fry.jpg,1296x984,pangra-fry.crop.png
+7ae3bd0f-ff44-4b0e-b9b2-13f9b9d54e07.jpg,fried-rice,veg-fried-rice chicken-fried-rice mixed-fried-rice,"252,555,1154,1204",902x649,2,seed/menu/photos/fried-rice.jpg,1600x1151,fried-rice.crop.png
+80117e50-c96a-4a51-a860-23aa460648ef.jpg,thukpa,veg-thukpa chicken-thukpa pork-thukpa sukuti-thukpa timmur-special-dharan-thukpa,"370,519,1076,1159",706x640,2,seed/menu/photos/thukpa.jpg,1412x1280,thukpa.crop.png
+84b75f91-7e2c-4596-a6ad-d459d4be82c8.jpg,a-set,a-set,"584,457,1190,984",606x527,2,seed/menu/photos/a-set.jpg,1212x1054,a-set.crop.png
+96a31922-8ca3-4aec-99eb-9771ee769ad1.jpg,biryani,veg-biryani chicken-biryani mutton-biryani,"311,564,1142,1212",831x648,2,seed/menu/photos/biryani.jpg,1600x1248,biryani.crop.png
+9d8b8c83-a511-4251-8f03-408224be0edf.jpg,stick-salad,stick-salad,"224,1085,560,1332",336x247,4,seed/menu/photos/stick-salad.jpg,1344x988,stick-salad.crop.png
+9d8b8c83-a511-4251-8f03-408224be0edf.jpg,green-salad,green-salad,"565,1080,898,1326",333x246,4,seed/menu/photos/green-salad.jpg,1332x984,green-salad.crop.png
+9d8b8c83-a511-4251-8f03-408224be0edf.jpg,timmur-special-salad,timmur-special-salad,"903,1094,1236,1329",333x235,4,seed/menu/photos/timmur-special-salad.jpg,1332x940,timmur-special-salad.crop.png
+c006e1c8-f5a8-4147-bd88-03e53bc52550.jpg,fry-momo,fry-momo-veg fry-momo-chicken,"785,438,1218,784",433x346,3,seed/menu/photos/fry-momo.jpg,1299x1038,fry-momo.crop.png
+c006e1c8-f5a8-4147-bd88-03e53bc52550.jpg,chilli-momo,chilli-momo-veg chilli-momo-chicken,"229,851,615,1186",386x335,3,seed/menu/photos/chilli-momo.jpg,1158x1005,chilli-momo.crop.png
+c006e1c8-f5a8-4147-bd88-03e53bc52550.jpg,timmur-momo-sadheko,timmur-momo-sadheko-veg timmur-momo-sadheko-chicken,"785,1348,1211,1706",426x358,3,seed/menu/photos/timmur-momo-sadheko.jpg,1278x1074,timmur-momo-sadheko.crop.png
+c7fbb522-2be9-4453-872c-d48d20f4c6d6.jpg,chowmein,veg-chowmein chicken-chowmein sukuti-chowmein timmur-mix-chowmein,"335,574,1076,1132",741x558,2,seed/menu/photos/chowmein.jpg,1482x1116,chowmein.crop.png
+d72861b6-fd60-483b-b10f-219daf042cb4.jpg,potato-chilli,potato-chilli,"848,584,1161,806",313x222,4,seed/menu/photos/potato-chilli.jpg,1252x888,potato-chilli.crop.png
+d72861b6-fd60-483b-b10f-219daf042cb4.jpg,sausage-chilli,sausage-chilli,"851,864,1160,1086",309x222,4,seed/menu/photos/sausage-chilli.jpg,1236x888,sausage-chilli.crop.png
+d72861b6-fd60-483b-b10f-219daf042cb4.jpg,chicken-chilli,chicken-chilli,"849,1124,1161,1383",312x259,4,seed/menu/photos/chicken-chilli.jpg,1248x1036,chicken-chilli.crop.png
+d72861b6-fd60-483b-b10f-219daf042cb4.jpg,chicken-lollipop,chicken-lollipop,"821,1418,1188,1653",367x235,3,seed/menu/photos/chicken-lollipop.jpg,1101x705,chicken-lollipop.crop.png
+dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg,soybean-choila,soybean-choila,"922,477,1169,693",247x216,4,seed/menu/photos/soybean-choila.jpg,988x864,soybean-choila.crop.png
+dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg,chicken-choila,chicken-choila,"918,702,1172,886",254x184,4,seed/menu/photos/chicken-choila.jpg,1016x736,chicken-choila.crop.png
+dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg,mutton-choila,mutton-choila,"918,897,1172,1080",254x183,4,seed/menu/photos/mutton-choila.jpg,1016x732,mutton-choila.crop.png
+dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg,pork-choila,pork-choila,"918,1089,1172,1290",254x201,4,seed/menu/photos/pork-choila.jpg,1016x804,pork-choila.crop.png
+dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg,chicken-sekuwa,chicken-sekuwa,"925,1361,1168,1544",243x183,4,seed/menu/photos/chicken-sekuwa.jpg,972x732,chicken-sekuwa.crop.png
+dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg,mutton-sekuwa,mutton-sekuwa,"925,1551,1168,1721",243x170,4,seed/menu/photos/mutton-sekuwa.jpg,972x680,mutton-sekuwa.crop.png
+dc62236c-42fc-4c1a-953f-55df39aa7ab9.jpg,pork-sekuwa,pork-sekuwa,"930,1731,1163,1891",233x160,4,seed/menu/photos/pork-sekuwa.jpg,932x640,pork-sekuwa.crop.png
+eddd93f4-76e1-444d-93a2-6ac714ec1c96.jpg,khaja-set,khaja-set,"807,411,1217,767",410x356,3,seed/menu/photos/khaja-set.jpg,1230x1068,khaja-set.crop.png
+eddd93f4-76e1-444d-93a2-6ac714ec1c96.jpg,samay-baji-set,samay-baji-set,"260,752,625,1086",365x334,4,seed/menu/photos/samay-baji-set.jpg,1460x1336,samay-baji-set.crop.png
+eddd93f4-76e1-444d-93a2-6ac714ec1c96.jpg,khana-set,khana-set-veg khana-set-chicken khana-set-mutton khana-set-pork,"817,1118,1196,1459",379x341,3,seed/menu/photos/khana-set.jpg,1137x1023,khana-set.crop.png
+eddd93f4-76e1-444d-93a2-6ac714ec1c96.jpg,fish-curry-set,fish-curry-set,"284,1524,626,1872",342x348,4,seed/menu/photos/fish-curry-set.jpg,1368x1392,fish-curry-set.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,bhuja,bhuja,"255,1248,452,1430",197x182,4,seed/menu/photos/bhuja.jpg,788x728,bhuja.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,chiura,chiura,"507,1248,704,1430",197x182,4,seed/menu/photos/chiura.jpg,788x728,chiura.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,papad,papad,"734,1248,979,1430",245x182,4,seed/menu/photos/papad.jpg,980x728,papad.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,plain-rice,plain-rice,"1008,1248,1209,1427",201x179,4,seed/menu/photos/plain-rice.jpg,804x716,plain-rice.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,plain-naan,plain-naan,"230,1504,479,1706",249x202,4,seed/menu/photos/plain-naan.jpg,996x808,plain-naan.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,butter-naan,butter-naan,"476,1504,733,1706",257x202,4,seed/menu/photos/butter-naan.jpg,1028x808,butter-naan.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,cheese-naan,cheese-naan,"735,1509,975,1700",240x191,4,seed/menu/photos/cheese-naan.jpg,960x764,cheese-naan.crop.png
+f441682e-f44d-4262-9c59-e6b076d3322a.jpg,garlic-naan,garlic-naan,"983,1503,1236,1706",253x203,4,seed/menu/photos/garlic-naan.jpg,1012x812,garlic-naan.crop.png
+f7506bba-dbae-424d-9c5a-40c94891ae6a.jpg,timmur-special-set,timmur-special-set,"598,648,1241,1162",643x514,2,seed/menu/photos/timmur-special-set.jpg,1286x1028,timmur-special-set.crop.png
+f7506bba-dbae-424d-9c5a-40c94891ae6a.jpg,dhido-set,dhido-set,"214,1200,805,1566",591x366,2,seed/menu/photos/dhido-set.jpg,1182x732,dhido-set.crop.png

@@ -20,13 +20,15 @@ use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::cms_repository;
 use crate::repositories::register_repository;
-use crate::services::cms_admin::{self, LandingForm, NoticeForm, PageForm, ShopProfileForm};
+use crate::services::cms_admin::{
+    self, HomepageSectionForm, LandingForm, NoticeForm, PageForm, ShopProfileForm,
+};
 use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::content::{
     ContentPageEditTemplate, ContentPageListTemplate, ContentPageRow, HomepageSettingsTemplate,
-    NoticeEditTemplate, NoticeListTemplate, NoticeRow, ShopSettingsTemplate,
+    NoticeEditTemplate, NoticeListTemplate, NoticeRow, SectionDraft, ShopSettingsTemplate,
 };
 use crate::views::staff::jst_text;
 
@@ -110,6 +112,7 @@ async fn build_shop_template(
         None,
         branch_id,
         branches,
+        cms_repository::get_map(pool, branch_id).await,
         crate::session::staff_text(session).await,
     ))
 }
@@ -309,9 +312,14 @@ fn profile_template(
     stale_message: Option<String>,
     branch_id: i64,
     branches: Vec<crate::models::branch::BranchOption>,
+    map: crate::models::cms::ShopMap,
     text: crate::staff_text::StaffText,
 ) -> ShopSettingsTemplate {
     ShopSettingsTemplate {
+        map_thumb: (!map.map_image_path.is_empty())
+            .then(|| crate::image_paths::medium_path(&map.map_image_path)),
+        map_link_url: map.map_link_url,
+        map_error: None,
         asset_version: crate::asset_fingerprint().to_string(),
         text,
         staff_name: staff.display_name.clone(),
@@ -476,6 +484,7 @@ pub async fn shop_page(
         stale_message(&query),
         branch_id,
         branches,
+        cms_repository::get_map(&pool, branch_id).await,
         crate::session::staff_text(&session).await,
     ))
 }
@@ -539,6 +548,7 @@ pub async fn shop_save(
                 None,
                 branch_id,
                 branches,
+                cms_repository::get_map(&pool, branch_id).await,
                 crate::session::staff_text(&session).await,
             );
             return if hx {
@@ -621,6 +631,7 @@ pub async fn shop_save(
                 None,
                 branch_id,
                 branches,
+                cms_repository::get_map(&pool, branch_id).await,
                 crate::session::staff_text(&session).await,
             );
             if hx {
@@ -639,6 +650,184 @@ pub async fn shop_save(
         }
         Err(e) => super::server_error("shop profile save failed", &e),
     }
+}
+
+// --- Visit-section map (WORKBOOK_MENU_HOMEPAGE) ---
+
+/// The shop page re-rendered with the map form's refusal,
+/// the profile fields as stored (the map form is its own
+/// form; the profile form keeps a fresh ticket).
+async fn shop_page_with_map_error(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    typed_link: Option<String>,
+    message: String,
+) -> Response {
+    match build_shop_template(pool, staff, session, false).await {
+        Ok(mut template) => {
+            if let Some(link) = typed_link {
+                template.map_link_url = link;
+            }
+            template.map_error = Some(message);
+            render(template)
+        }
+        Err(response) => response,
+    }
+}
+
+/// Back to the shop page after a map change: a full page
+/// load, so the profile form gets a fresh ticket.
+fn map_saved_answer(hx: bool) -> Response {
+    let response = Redirect::to("/admin/content/shop?saved=1#shop-map").into_response();
+    if hx {
+        super::hx_full_redirect(response)
+    } else {
+        response
+    }
+}
+
+/// Saves the visit section's map: an optional new image and
+/// the maps link, from one multipart form (htmx: uploads
+/// carry the CSRF header). Success answers with a full
+/// redirect; a refusal re-renders the page, of which htmx
+/// swaps only the map section.
+pub async fn shop_map_save(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let mut upload: Option<(Option<String>, Vec<u8>)> = None;
+    let mut link_raw = String::new();
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => match field.name() {
+                Some("map_image") => {
+                    let name = field.file_name().map(str::to_string);
+                    match field.bytes().await {
+                        Ok(bytes) if !bytes.is_empty() => upload = Some((name, bytes.to_vec())),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("map image field read failed: {e}"),
+                    }
+                }
+                Some("map_link_url") => link_raw = field.text().await.unwrap_or_default(),
+                _ => {}
+            },
+            Ok(None) => break,
+            Err(e) => {
+                tracing::warn!("map multipart read failed: {e}");
+                break;
+            }
+        }
+    }
+    if !cms_repository::profile_exists(&pool, branch_id).await {
+        return map_saved_answer(hx);
+    }
+    let link = match cms_admin::map_link_value(&link_raw) {
+        Ok(link) => link,
+        Err(error) => {
+            return shop_page_with_map_error(
+                &pool,
+                &staff,
+                &session,
+                Some(link_raw),
+                error.message,
+            )
+            .await;
+        }
+    };
+    let before = cms_repository::get_map(&pool, branch_id).await;
+    if let Some((original_name, bytes)) = upload {
+        match crate::services::image_upload::store_image(original_name.as_deref(), &bytes).await {
+            Ok(stored) => {
+                if let Err(e) =
+                    cms_repository::set_map_image(&pool, branch_id, &stored.path, staff.id).await
+                {
+                    crate::services::image_upload::delete_stored_image(&stored.path);
+                    return super::server_error("map image save failed", &e);
+                }
+                if !before.map_image_path.is_empty() && before.map_image_path != stored.path {
+                    crate::services::image_upload::delete_stored_image(&before.map_image_path);
+                }
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    "shop_profile.map_image",
+                    Some("shop_profile"),
+                    Some(branch_id),
+                    Some(&stored.filename),
+                )
+                .await;
+            }
+            Err(crate::services::image_upload::UploadError::Refused(message)) => {
+                return shop_page_with_map_error(&pool, &staff, &session, Some(link_raw), message)
+                    .await;
+            }
+            Err(crate::services::image_upload::UploadError::Internal) => {
+                return shop_page_with_map_error(
+                    &pool,
+                    &staff,
+                    &session,
+                    Some(link_raw),
+                    crate::messages::IMAGE_STORE_FAILED_MESSAGE.to_string(),
+                )
+                .await;
+            }
+        }
+    }
+    if link != before.map_link_url {
+        if let Err(e) = cms_repository::set_map_link(&pool, branch_id, &link, staff.id).await {
+            return super::server_error("map link save failed", &e);
+        }
+        super::audit(
+            &pool,
+            Some(staff.id),
+            "shop_profile.map_link",
+            Some("shop_profile"),
+            Some(branch_id),
+            Some(&link),
+        )
+        .await;
+    }
+    map_saved_answer(hx)
+}
+
+/// Removes the visit section's map image (the link stays).
+pub async fn shop_map_remove(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let before = cms_repository::get_map(&pool, branch_id).await;
+    if !before.map_image_path.is_empty() {
+        if let Err(e) = cms_repository::set_map_image(&pool, branch_id, "", staff.id).await {
+            return super::server_error("map image remove failed", &e);
+        }
+        crate::services::image_upload::delete_stored_image(&before.map_image_path);
+        super::audit(
+            &pool,
+            Some(staff.id),
+            "shop_profile.map_image_remove",
+            Some("shop_profile"),
+            Some(branch_id),
+            Some(&before.map_image_path),
+        )
+        .await;
+    }
+    map_saved_answer(hx)
 }
 
 // --- Notices ---
@@ -1356,6 +1545,7 @@ async fn homepage_template(
     saved: bool,
     form: Option<LandingForm>,
     errors: Vec<FieldError>,
+    section_draft: Option<SectionDraft>,
 ) -> HomepageSettingsTemplate {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let no_profile = !cms_repository::profile_exists(pool, branch_id).await;
@@ -1378,9 +1568,15 @@ async fn homepage_template(
                     .landing_story_item_id
                     .map(|id| id.to_string())
                     .unwrap_or_default(),
+                landing_hero_image: copy.landing_hero_image,
             }
         }
     };
+    let hero_choices = cms_repository::hero_photo_choices(pool, branch_id).await;
+    let hero_preview = hero_choices
+        .iter()
+        .find(|(path, _)| path == form.landing_hero_image.trim())
+        .map(|(path, _)| crate::image_paths::thumb_path(path));
     HomepageSettingsTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(session).await,
@@ -1395,7 +1591,12 @@ async fn homepage_template(
         no_profile,
         form,
         choices: cms_repository::story_photo_choices(pool, branch_id).await,
+        hero_choices,
+        hero_preview,
         errors,
+        sections: cms_repository::list_sections(pool, branch_id).await,
+        section_choices: cms_repository::section_category_choices(pool, branch_id).await,
+        section_draft,
     }
 }
 
@@ -1417,6 +1618,7 @@ pub async fn homepage_page(
             query.saved.is_some(),
             None,
             Vec::new(),
+            None,
         )
         .await,
     )
@@ -1436,11 +1638,12 @@ pub async fn homepage_save(
     }
     let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
     let choices = cms_repository::story_photo_choices(&pool, branch_id).await;
-    let copy = match cms_admin::landing_values(&form, &choices) {
+    let hero_choices = cms_repository::hero_photo_choices(&pool, branch_id).await;
+    let copy = match cms_admin::landing_values(&form, &choices, &hero_choices) {
         Ok(copy) => copy,
         Err(errors) => {
             return render(
-                homepage_template(&pool, &staff, &session, false, Some(form), errors).await,
+                homepage_template(&pool, &staff, &session, false, Some(form), errors, None).await,
             );
         }
     };
@@ -1471,5 +1674,174 @@ pub async fn homepage_save(
             }
         }
         Err(e) => super::server_error("homepage copy save failed", &e),
+    }
+}
+
+// --- Homepage food-and-drink sections (WORKBOOK_MENU_HOMEPAGE, D10) ---
+
+/// The answer to a section write that went through: back to
+/// the sections with the saved notice (a full redirect for
+/// htmx, like the homepage-copy save).
+fn section_saved(hx: bool) -> Response {
+    let response = Redirect::to("/admin/content/homepage?saved=1#hp-sections").into_response();
+    if hx {
+        super::hx_full_redirect(response)
+    } else {
+        response
+    }
+}
+
+/// The answer to a refused section form: the settings page
+/// again with that form's values and field errors (htmx
+/// swaps in only the sections block).
+async fn section_refused(
+    pool: &PgPool,
+    staff: &StaffIdentity,
+    session: &Session,
+    target: Option<i64>,
+    form: HomepageSectionForm,
+    errors: Vec<FieldError>,
+) -> Response {
+    let draft = SectionDraft {
+        target,
+        form,
+        errors,
+    };
+    render(homepage_template(pool, staff, session, false, None, Vec::new(), Some(draft)).await)
+}
+
+/// Adds a food-and-drink section for one of the working
+/// branch's categories, back to Homepage settings.
+pub async fn homepage_section_add(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    Form(form): Form<HomepageSectionForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let choices = cms_repository::section_category_choices(&pool, branch_id).await;
+    let taken: Vec<i64> = cms_repository::list_sections(&pool, branch_id)
+        .await
+        .iter()
+        .map(|section| section.category_id)
+        .collect();
+    let (category_id, values) = match cms_admin::section_add_values(&form, &choices, &taken) {
+        Ok(checked) => checked,
+        Err(errors) => {
+            return section_refused(&pool, &staff, &session, None, form, errors).await;
+        }
+    };
+    match cms_repository::insert_section(&pool, branch_id, category_id, &values, staff.id).await {
+        Ok(Some(id)) => {
+            let label = choices
+                .iter()
+                .find(|(choice, _)| *choice == category_id)
+                .map(|(_, label)| label.as_str());
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "homepage_section.add",
+                Some("homepage_section"),
+                Some(id),
+                label,
+            )
+            .await;
+            section_saved(hx)
+        }
+        Ok(None) => {
+            let errors = vec![FieldError::new(
+                "category_id",
+                crate::staff_text::current().hp_sections_taken,
+            )];
+            section_refused(&pool, &staff, &session, None, form, errors).await
+        }
+        Err(e) => super::server_error("homepage section add failed", &e),
+    }
+}
+
+/// Saves one section's stories and order, back to Homepage
+/// settings. A section of another branch is not found.
+pub async fn homepage_section_save(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+    Form(form): Form<HomepageSectionForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let section = match cms_repository::find_section(&pool, branch_id, id).await {
+        Ok(Some(section)) => section,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("homepage section load failed", &e),
+    };
+    let values = match cms_admin::section_values(&form) {
+        Ok(values) => values,
+        Err(errors) => {
+            return section_refused(&pool, &staff, &session, Some(id), form, errors).await;
+        }
+    };
+    match cms_repository::update_section(&pool, branch_id, id, &values, staff.id).await {
+        Ok(0) => super::not_found(),
+        Ok(_) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "homepage_section.update",
+                Some("homepage_section"),
+                Some(id),
+                Some(&section.category_name),
+            )
+            .await;
+            section_saved(hx)
+        }
+        Err(e) => super::server_error("homepage section save failed", &e),
+    }
+}
+
+/// Removes one section (its category and dishes stay), back
+/// to Homepage settings. A section of another branch is not
+/// found.
+pub async fn homepage_section_remove(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
+    let section = match cms_repository::find_section(&pool, branch_id, id).await {
+        Ok(Some(section)) => section,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("homepage section load failed", &e),
+    };
+    match cms_repository::delete_section(&pool, branch_id, id).await {
+        Ok(0) => super::not_found(),
+        Ok(_) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "homepage_section.remove",
+                Some("homepage_section"),
+                Some(id),
+                Some(&section.category_name),
+            )
+            .await;
+            section_saved(hx)
+        }
+        Err(e) => super::server_error("homepage section remove failed", &e),
     }
 }

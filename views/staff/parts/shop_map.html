@@ -1,0 +1,28 @@
+<section class="admin-section shop-map" id="shop-map" aria-labelledby="shop-map-title">
+  <h2 class="admin-h2" id="shop-map-title">{{ text.shop_map_heading }}</h2>
+  <p class="admin-field-help">{{ text.shop_map_help }}</p>
+  {% if let Some(message) = map_error %}
+  <p class="form-error" role="alert">{{ message }}</p>
+  {% endif %}
+  {% if let Some(thumb) = map_thumb %}
+  <figure class="shop-map-preview">
+    <img src="{{ thumb }}" alt="">
+    <figcaption>{{ text.shop_map_current }}</figcaption>
+  </figure>
+  <form method="post" action="/admin/content/shop/map/remove" hx-post="/admin/content/shop/map/remove" hx-disabled-elt="button[type=submit]">
+    <button type="submit" class="secondary-button">{{ text.shop_map_remove }}</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/admin/content/shop/map" enctype="multipart/form-data" class="admin-form" hx-post="/admin/content/shop/map" hx-encoding="multipart/form-data" hx-target="#shop-map" hx-select="#shop-map" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+    <label>{{ text.shop_map_image }} <span class="badge-optional">{{ text.ui_optional }}</span>
+      <input type="file" name="map_image" accept="image/png,image/jpeg,image/webp">
+    </label>
+    <label>{{ text.shop_map_link }} <span class="badge-optional">{{ text.ui_optional }}</span>
+      <input type="url" name="map_link_url" value="{{ map_link_url }}" maxlength="500" placeholder="{{ text.shop_map_link_placeholder }}" spellcheck="false" autocapitalize="off">
+      <span class="admin-field-help">{{ text.shop_map_link_help }}</span>
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" class="primary-button">{{ text.shop_map_save }}</button>
+    </div>
+  </form>
+</section>

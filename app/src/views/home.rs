@@ -20,6 +20,66 @@ pub struct DishCard {
     pub image: Option<String>,
 }
 
+/// One category card in the homepage's menu at a glance,
+/// language-resolved by the controller.
+pub struct GlanceCard {
+    /// The category's id (the dish list's element id).
+    pub id: i64,
+    /// Category name in the active language.
+    pub name: String,
+    /// "13 dishes" / "13品".
+    pub count_label: String,
+    /// "from ¥350" / "¥350〜".
+    pub from_label: String,
+    /// Thumbnail URL of the lead photo, when any.
+    pub image: Option<String>,
+    /// The category's visible dishes, shown when the dish
+    /// count is opened.
+    pub dishes: Vec<HomeDishView>,
+}
+
+/// One dish in a homepage dish list, language-resolved.
+pub struct HomeDishView {
+    /// Display name in the active language.
+    pub name: String,
+    /// The other language's name; may be empty.
+    pub sub_name: String,
+    /// Card text in the active language; may be empty.
+    pub description: String,
+    /// Formatted price, e.g. "¥550".
+    pub price_label: String,
+    /// Thumbnail URL, when the dish has a photo.
+    pub image: Option<String>,
+    /// Badge label ("Popular" / "Recommended"), when set.
+    pub badge: Option<&'static str>,
+}
+
+/// One food and drink section: a category the shop picked,
+/// its story and a row of its dishes.
+pub struct SectionCard {
+    /// The category's id (anchor and the full list's id).
+    pub id: i64,
+    /// Category name in the active language.
+    pub name: String,
+    /// The story in the active language; may be empty.
+    pub story: String,
+    /// Up to eight dishes, badges first.
+    pub dishes: Vec<HomeDishView>,
+    /// How many visible dishes the category has in all.
+    pub total: usize,
+    /// "13 dishes" / "13品".
+    pub count_label: String,
+}
+
+/// The visit section's map, when one is set and its file is
+/// on disk.
+pub struct VisitMap {
+    /// Medium map image URL.
+    pub image: String,
+    /// The maps link, when set.
+    pub link: Option<String>,
+}
+
 /// The customer landing page: the public homepage — hero,
 /// signature and popular dishes, the shop story, and the
 /// shop profile with the published content-page links.
@@ -48,6 +108,28 @@ pub struct HomeTemplate {
     /// The shop's homepage copy in the guest's language
     /// (phase 4): empty fields hide their block.
     pub landing: HomeLanding,
+    /// The menu at a glance: one card per visible category.
+    pub glance: Vec<GlanceCard>,
+    /// The food and drink sections, in the shop's order.
+    pub sections: Vec<SectionCard>,
+    /// The visit section's map image, when set.
+    pub map: Option<VisitMap>,
+    /// The maps link when set (shown even without an image).
+    pub map_link: Option<String>,
+    /// Where the hero's menu button points: the menu at a
+    /// glance, else the signatures; None hides the button.
+    pub menu_anchor: Option<&'static str>,
+}
+
+impl HomeTemplate {
+    /// Whether the visit section has anything to show.
+    pub fn has_visit(&self) -> bool {
+        !self.chrome.address.is_empty()
+            || !self.chrome.phone.is_empty()
+            || !self.chrome.opening_hours.is_empty()
+            || self.map.is_some()
+            || self.map_link.is_some()
+    }
 }
 
 /// The homepage copy as the page shows it.
