@@ -148,3 +148,11 @@ Deviation from the request, decided while planning: the request asked for the no
 | MH-36 | Languages and widths | EN and JA, 390/768/1440: lists in the guest language, no horizontal overflow, no console errors; sliding rows and View all behave as before  | WITHDRAWN (passed, committed in 76fd38f, then reverted at the owner's review: the panel was preferred) |
 
 Outcome (2026-12-26): built and verified (gate green, homepage suite 82/82) and committed as 76fd38f, then withdrawn at the owner's review: for the dish count, the original panel was better. The working tree restores the panel exactly as in 76ee577 (markup, styles, catalogue strings, suite); MH-25 stays the record for it.
+
+## Bug: tapping View all also opened a dish panel (2026-12-26)
+
+Owner-reported on the live site (iPhone, Japanese); reproduced at 390 px with touch, never with a mouse. Cause: the View all / Show less toggle activates on pointer release (the glide-tap handling of 76ee577), so the row re-lays out before the browser sends the tap's click; that click then lands on whatever sits under the finger in the new layout, a category's dish count, whose native popover opens. Fix: the activation arms a one-shot guard that cancels the tap's own follow-on click wherever it lands (capture phase, before any element's default action); a new press or key press disarms it, so it is tied to the event order, not a timer. The toggle's old 700 ms double-toggle timer is replaced by the same guard.
+
+| # | Check | Expected | Outcome |
+|---|---|---|---|
+| MH-37 | View all opens no panel | At 390 px with touch, EN and JA: tapping View all on the "Our menu" row and on a section row expands only that row and no popover opens; Show less collapses with no popover; a count tapped afterwards still opens its panel; a mouse click on the toggle expands only; Enter and Space still toggle; a tap that starts on the toggle while the page moves under it still toggles (no panel); a drag that starts on the toggle does not toggle  | PASS (before the fix the same checks failed: every touch tap on a toggle left a panel open; after it, 24/24 on the preview incl. a section row, and 20/20 in the homepage suite on the dev app, whose default branch has no section, noted) |

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Homepage pictures and the menu at a glance (workbook:
-# docs/workbooks/WORKBOOK_MENU_HOMEPAGE.md, checks MH-07..MH-22).
+# docs/workbooks/WORKBOOK_MENU_HOMEPAGE.md, checks MH-07..MH-22 and
+# MH-37).
 # Admin writes go to this run's throwaway branch; the public
 # homepage renders the default branch (branch 1), which is only
 # read here: the guard in result() fails the suite if branch 1
@@ -270,6 +271,26 @@ if [ "$HAS_VISIT" = "t" ]; then grep -q 'class="home-visit' $W/home.html; else !
 [ "$(db1 "SELECT map_image_path = '' FROM shop_profile WHERE branch_id = 1")" = "t" ] && ! grep -q 'class="home-map' $W/home.html \
   && ok "MH-16 no map is set on the default branch, so no map block renders (unset degrades to today's page)" \
   || ng "MH-16 unset map"
+
+
+echo "== MH-37: a tap on View all / Show less opens no dish panel (390 px, touch and mouse, EN and JA)"
+PW_PY=""; PW_LIBS=""
+if [ -x "$HOME/tools/vp-venv/bin/python" ]; then
+  PW_PY="$HOME/tools/vp-venv/bin/python"; PW_LIBS="$HOME/tools/chromelibs/usr/lib/x86_64-linux-gnu"
+fi
+if [ -n "$PW_PY" ]; then
+  LD_LIBRARY_PATH="$PW_LIBS" "$PW_PY" "$(dirname "$0")/homepage_toggle_tap.py" "$BASE/" > $W/toggle_tap.log 2>&1
+  while IFS= read -r LINE; do
+    case "$LINE" in
+      "PASS "*) ok "${LINE#PASS }" ;;
+      "FAIL "*) ng "${LINE#FAIL }" ;;
+      "SKIP "*) echo "  NOTE ${LINE#SKIP }" ;;
+    esac
+  done < $W/toggle_tap.log
+  grep -q '^PASS ' $W/toggle_tap.log || ng "MH-37 browser pass produced no results (see $W/toggle_tap.log)"
+else
+  ng "MH-37 browser pass (playwright venv missing)"
+fi
 
 result
 [ "$FAIL" = "0" ]

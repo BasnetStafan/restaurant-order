@@ -864,6 +864,26 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
     }
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     const SPEED = 35;
+
+    // A toggle that activates on pointer release (see below)
+    // has already changed the layout when the browser sends
+    // the tap's own click. That click is aimed at whatever now
+    // sits under the finger (a category's dish count, say), so
+    // it is cancelled before anything sees it, wherever it
+    // lands. The guard is tied to the event order, not a timer:
+    // it is armed by the activation, spent by the next click,
+    // and dropped when a new press or key press begins (a tap
+    // the browser treats as stopping a glide sends no click).
+    let swallowClick = false;
+    window.addEventListener("click", (e) => {
+        if (swallowClick) {
+            swallowClick = false;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, true);
+    window.addEventListener("pointerdown", () => { swallowClick = false; }, true);
+    window.addEventListener("keydown", () => { swallowClick = false; }, true);
     const RESUME_MS = 3000;
 
     function makeSlider(rail) {
@@ -1007,7 +1027,6 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
         });
         if (toggle) {
             let press = null;
-            let activatedAt = 0;
 
             function activate() {
                 state.expanded = !state.expanded;
@@ -1047,7 +1066,7 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
                 const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
                 press = null;
                 if (moved <= 12) {
-                    activatedAt = Date.now();
+                    swallowClick = true;
                     activate();
                 }
             });
@@ -1056,12 +1075,10 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
                     press = null;
                 }
             });
-            toggle.addEventListener("click", () => {
-                if (Date.now() - activatedAt < 700) {
-                    return;
-                }
-                activate();
-            });
+            // Mouse and keyboard: the plain click. After a pointer
+            // activation the guard above has already cancelled
+            // this tap's click, so the row never toggles twice.
+            toggle.addEventListener("click", activate);
         }
 
         let keyboardHold = false;
