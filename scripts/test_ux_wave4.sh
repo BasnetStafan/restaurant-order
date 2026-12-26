@@ -49,7 +49,7 @@ card_of() { # page label -> that table card's markup (up to the next card)
 pos() { local rest=${1%%"$2"*}; [ "$rest" = "$1" ] && echo -1 || echo ${#rest}; }
 
 admin_login $JA
-switch_branch $JA 1
+suite_branch_use $JA
 # The checks read English labels: the account works in English
 # for the run and gets its own language back at the end.
 ADMIN_EMAIL=$(read_env STAFF_EMAIL)
@@ -290,7 +290,7 @@ AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'register.close_
   && ok "W4-41 with a reason: closed, ¥0 counted, the reason in the note and the audit" || ng "W4-41 reason close ($ROW, audit $AUD)"
 curl -s -b $JA $BASE/admin/register/closing -o /tmp/t1_uw4_close.html
 grep -q 'id="closing-steps" hx-swap-oob="true" hidden' /tmp/t1_uw4_close.html && ok "W4-42 a closed date shows no steps" || ng "W4-42 closed date"
-switch_branch $JA 1
+suite_branch_use $JA
 
 result
 [ "$FAIL" = "0" ]

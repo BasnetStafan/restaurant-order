@@ -460,7 +460,7 @@ spost $JA "/admin/branches/$BDB/active" "/admin/branches/$BDB/edit" --data-urlen
 JM=$SAVE_JM; MID=$SAVE_MID; BID=$SAVE_BID; DAY=$SAVE_DAY
 
 echo "== cleanup: fixture branch retired, manager deactivated"
-switch_branch $JA 1
+suite_branch_use $JA
 spost $JA "/admin/branches/$BID/active" "/admin/branches/$BID/edit" --data-urlencode "active=0" >/dev/null
 db1 "UPDATE staff SET is_active = false WHERE id = $MID" >/dev/null
 [ "$(db1 "SELECT is_active FROM branches WHERE id = $BID")" = "f" ] && ok "cleanup: fixture branch deactivated" || ng "cleanup: fixture branch deactivated"

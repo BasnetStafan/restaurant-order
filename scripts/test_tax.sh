@@ -18,7 +18,10 @@ RUN=$(date +%Y%m%d-%H%M%S)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CAP=/tmp/t1_tx_cap_$RUN
 mkdir -p "$CAP"
-python3 "$ROOT/scripts/fake_printer.py" "$CAP" > /tmp/t1_tx_fp_$RUN.log 2>&1 &
+# Its own capture printer on its own port: the shared suite stub
+# holds 9100, and the receipts must land in this suite's folder.
+TXPORT=9107
+python3 "$ROOT/scripts/fake_printer.py" "$CAP" $TXPORT > /tmp/t1_tx_fp_$RUN.log 2>&1 &
 FPID=$!
 trap 'kill $FPID 2>/dev/null' EXIT
 
@@ -61,6 +64,7 @@ staff_tax_rows_present() { # file — the staff billing page is English
 
 echo "== setup"
 admin_login $JA
+db "UPDATE printer_settings SET kitchen_port = $TXPORT, counter_port = $TXPORT WHERE branch_id = $SUITE_BID" >/dev/null
 CAT=$(create_category $JA "TX Cat $RUN" "TX Cat $RUN")
 IA=$(create_item $JA "$CAT" "TX Eight $RUN" "TX Eight" 500 8 kitchen)
 IB=$(create_item $JA "$CAT" "TX Ten $RUN" "TX Ten" 5100 10 kitchen)
@@ -142,7 +146,7 @@ else ng "TX-06 ESC/POS receipt (cap=$NEWCAP)"; fi
 
 echo "== TX-04/05: per-class beats per-item; the ¥1 edge (takeout cart)"
 JT=/tmp/t1_tx_takeout.txt; rm -f $JT
-curl -s -c $JT -o /dev/null $BASE/takeout
+takeout_enter $JT; curl -s -b $JT -c $JT -o /dev/null $BASE/takeout
 cpost $JT "/takeout/item/$IC/add" "/takeout/item/$IC" --data-urlencode "quantity=3" >/dev/null
 cpost $JT "/takeout/item/$ID/add" "/takeout/item/$ID" --data-urlencode "quantity=1" >/dev/null
 curl -s -b $JT $BASE/takeout/cart -o /tmp/t1_tx_cart2.html
@@ -166,10 +170,14 @@ AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
 [ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
 ADMIN_ROLE_SAVED=$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $AID")
+# The stripped (Custom) account loses its branch reach (DV-4) and
+# works only in its home, so it is homed in the suite branch while
+# stripped; the home is restored with the role.
+ADMIN_HOME_SAVED=$(db1 "SELECT home_branch_id FROM staff WHERE id = $AID")
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_tx_form.html
 C=$(csrf /tmp/t1_tx_form.html)
 GT=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tx_form.html | head -1 | sed 's/.*value="//;s/"$//')
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=$(db1 "SELECT display_name FROM staff WHERE id = $AID")" \
   --data-urlencode "email=$ADMIN_EMAIL" --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_settings=1" --data-urlencode "perm_tables=1" --data-urlencode "perm_billing=1" \
@@ -179,9 +187,9 @@ C=$(csrf /tmp/t1_tx_form.html)
 PT=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_tx_form.html | head -1 | sed 's/.*value="//;s/"$//')
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/printers \
   --data-urlencode "kitchen_channel=tcp" --data-urlencode "kitchen_host=127.0.0.1" \
-  --data-urlencode "kitchen_port=9100" --data-urlencode "kitchen_mac=" --data-urlencode "kitchen_format=escpos" \
+  --data-urlencode "kitchen_port=$TXPORT" --data-urlencode "kitchen_mac=" --data-urlencode "kitchen_format=escpos" \
   --data-urlencode "counter_channel=tcp" --data-urlencode "counter_host=127.0.0.1" \
-  --data-urlencode "counter_port=9100" --data-urlencode "counter_mac=" --data-urlencode "counter_format=starprnt" \
+  --data-urlencode "counter_port=$TXPORT" --data-urlencode "counter_mac=" --data-urlencode "counter_format=starprnt" \
   --data-urlencode "cloudprnt_username=" --data-urlencode "cloudprnt_credential=" \
   --data-urlencode "form_ticket=$PT" --data-urlencode "$CTF=$C"
 # SA-2-08: a phone-only table bill — reduced A eaten in and
@@ -194,8 +202,8 @@ BEFORE=$(cap_count)
 spost $JA "/admin/billing/$SID3/pay" "/admin/billing/$SID3" \
   --data-urlencode "method=cash" --data-urlencode "tendered_yen=5600" >/dev/null
 NEWCAP=$(wait_receipt_cap "$RECEIPT_TABLE")
-db "UPDATE printer_settings SET counter_format = NULL WHERE id = 1" >/dev/null
-db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = NULLIF('$ADMIN_ROLE_SAVED', '') WHERE id = $AID" >/dev/null
+db "UPDATE printer_settings SET counter_format = NULL WHERE branch_id = $SUITE_BID" >/dev/null
+db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = NULLIF('$ADMIN_ROLE_SAVED', ''), home_branch_id = $ADMIN_HOME_SAVED WHERE id = $AID" >/dev/null
 if [ -n "$NEWCAP" ] && grep -q "領収書" "$NEWCAP" \
    && grep -q "10%対象" "$NEWCAP" && grep -q "内消費税 ￥509" "$NEWCAP" \
    && ! grep -q "8%対象" "$NEWCAP" && ! grep -q "※" "$NEWCAP" \

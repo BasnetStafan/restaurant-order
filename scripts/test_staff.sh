@@ -44,7 +44,7 @@ login_try() {
 staff_create() {
   curl -s -b "$1" $BASE/admin/staff/new -o /tmp/t1_s_form.html
   local C=$(csrf /tmp/t1_s_form.html)
-  curl -s -b "$1" -c "$1" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff \
+  curl -s -b "$1" -c "$1" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
     --data-urlencode "display_name=$2" --data-urlencode "email=$3" \
     --data-urlencode "$PWF=$4" --data-urlencode "$CTF=$C"
 }
@@ -56,8 +56,9 @@ staff_edit() {
   local ARGS=(--data-urlencode "display_name=$3" --data-urlencode "email=$4" --data-urlencode "$PWF=$5")
   [ "$6" = "1" ] && ARGS+=(--data-urlencode "is_active=1")
   local J=$1 ID=$2; shift 6
+  fixture_home "$ID" "$@"
   curl -s -b "$J" -c "$J" -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$ID \
-    "${ARGS[@]}" "$@" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
+    "${ARGS[@]}" "${FIXHOME[@]}" "$@" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }
 
 echo "== S-01/S-02: login form, CSRF"
@@ -174,13 +175,13 @@ if [ "$(code -b $JB $BASE/admin/staff)" = "403" ] && [ "$(code -b $JB $BASE/admi
 else ng "S-20 account screens refuse a login without settings"; fi
 curl -s -b $JB $BASE/admin/account/password -o /tmp/t1_s_board.html
 C=$(csrf /tmp/t1_s_board.html)
-CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff \
+CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=T1 Staff Rogue" --data-urlencode "email=t1-rogue-$RUN@example.com" \
   --data-urlencode "$PWF=$FIXPW" --data-urlencode "$CTF=$C")
 if [ -n "$C" ] && [ "$CODE" = "403" ] && [ "$(db1 "SELECT count(*) FROM staff WHERE email = 't1-rogue-$RUN@example.com'")" = "0" ]; then
   ok "S-20 a create POST without settings is refused and creates nothing"
 else ng "S-20 create POST without settings (got $CODE, csrf: ${C:+yes})"; fi
-CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff/$BID \
+CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff/$BID --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=T1 Rogue Rename" --data-urlencode "email=$EMAIL_B" \
   --data-urlencode "$PWF=" --data-urlencode "form_ticket=none" --data-urlencode "$CTF=$C")
 if [ "$CODE" = "403" ] && [ "$(db1 "SELECT display_name FROM staff WHERE id = $BID")" != "T1 Rogue Rename" ]; then
@@ -195,7 +196,7 @@ if grep -q 'name="role"' /tmp/t1_s_form.html && grep -q 'Super Administrator' /t
 else ng "S-28 the account form offers the role picker"; fi
 EMAIL_D="t1-staff-d-$RUN@example.com"
 C=$(csrf /tmp/t1_s_form.html)
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=T1 Staff D" --data-urlencode "email=$EMAIL_D" \
   --data-urlencode "$PWF=$FIXPW" --data-urlencode "role=cashier" --data-urlencode "$CTF=$C"
 DID=$(db1 "SELECT id FROM staff WHERE email = '$EMAIL_D' ORDER BY id DESC LIMIT 1")
@@ -209,7 +210,7 @@ else ng "S-29 choosing a role at register stores the role and its bundle"; fi
 curl -s -b $JA $BASE/admin/staff/$DID/edit -o /tmp/t1_s_form.html
 C=$(csrf /tmp/t1_s_form.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_s_form.html | head -1 | sed 's/.*value="//;s/"$//')
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$DID \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$DID --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=T1 Staff D" --data-urlencode "email=$EMAIL_D" \
   --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_order_update=1" --data-urlencode "perm_billing=1" --data-urlencode "perm_reports=1" \
@@ -222,7 +223,7 @@ else ng "S-30 an edit stores the ticked set, new keys included (CR-20)"; fi
 curl -s -b $JA $BASE/admin/staff/$DID/edit -o /tmp/t1_s_form.html
 C=$(csrf /tmp/t1_s_form.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_s_form.html | head -1 | sed 's/.*value="//;s/"$//')
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$DID \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$DID --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=T1 Staff D" --data-urlencode "email=$EMAIL_D" \
   --data-urlencode "$PWF=" --data-urlencode "is_active=1" --data-urlencode "role=kitchen" \
   --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"

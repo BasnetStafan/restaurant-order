@@ -175,7 +175,7 @@ has $D "DASH-T3-$RUN" "DASH-09 long-open alert names table DASH-T3"
 has $D "Yesterday was not closed" "DASH-09 unclosed-yesterday alert present"
 
 echo "== DASH-10: reports gate"
-CODE=$(spost $JA /admin/staff /admin/staff/new \
+CODE=$(spost $JA /admin/staff /admin/staff/new --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=DASH NoPerm" \
   --data-urlencode "email=dash-noperm-$RUN@example.com" \
   --data-urlencode "password=dash-noperm-pass-123" --data-urlencode "password_confirmation=dash-noperm-pass-123")
@@ -191,10 +191,10 @@ grep -q '/admin/dashboard' /tmp/t_dash_admin_home.html \
   && ok "DASH-10 admin home links the dashboard" || ng "DASH-10 admin home links the dashboard"
 
 echo "== DASH-11: branch isolation"
-switch_branch $JA 1
+suite_branch_use $JA
 curl -s -b $JA $BASE/admin/dashboard -o /tmp/t_dash_main.html
 grep -q 'DASH Item A' /tmp/t_dash_main.html \
-  && ng "DASH-11 annex items absent on the Main dashboard" || ok "DASH-11 annex items absent on the Main dashboard"
+  && ng "DASH-11 annex items absent on another branch's dashboard (the suite branch)" || ok "DASH-11 annex items absent on another branch's dashboard (the suite branch)"
 grep -qF "stat-value\">${Y}9,500<" /tmp/t_dash_main.html \
   && ng "DASH-11 annex gross absent on the Main dashboard" || ok "DASH-11 annex gross absent on the Main dashboard"
 
@@ -295,7 +295,7 @@ if [ "$WALL" -gt 20 ] && [ "$GALL" = "$WALL" ] && [ "$GFLY" = "$WFLY" ] && [ "$R
 else ng "SA-8-01 tab counts (all $GALL want $WALL, in flight $GFLY want $WFLY, rows $ROWS)"; fi
 
 echo "== cleanup: deactivate the suite branch"
-switch_branch $JA 1
+suite_branch_use $JA
 spost $JA "/admin/branches/$BID/active" "/admin/branches/$BID/edit" --data-urlencode "active=0" >/dev/null
 [ "$(db1 "SELECT is_active FROM branches WHERE id = $BID")" = "f" ] \
   && ok "cleanup: suite branch deactivated" || ng "cleanup: suite branch deactivated"

@@ -124,7 +124,7 @@ cpost $JA "/admin/categories/bulk-save" "/admin/categories" \
   && ok "RS-07 category deleted" || ng "RS-07 category deleted"
 # The system category is created by the delete flow
 # itself on a fresh database, so read its id after.
-SYSID=$(db1 "SELECT id FROM menu_categories WHERE is_system AND branch_id = 1 ORDER BY id LIMIT 1")
+SYSID=$(db1 "SELECT id FROM menu_categories WHERE is_system AND branch_id = $SUITE_BID ORDER BY id LIMIT 1")
 [ "$(db1 "SELECT category_id FROM menu_items WHERE id = $IID")" = "$SYSID" ] \
   && ok "RS-07 item moved to the system category" || ng "RS-07 item moved to the system category"
 

@@ -73,7 +73,7 @@ browser() { "$PY" "$ROOT/scripts/uw5_browser_checks.py" "$@" | while read -r ver
   if [ "$verdict" = "OK" ]; then echo "OK $id $text"; else echo "NG $id $text"; fi; done; }
 
 admin_login $JA
-switch_branch $JA 1
+suite_branch_use $JA
 
 echo "== setup: menu fixtures on branch 1"
 CAT=$(create_category $JA "UW5 Cat $RUN" "UW5 Cat $RUN")
@@ -322,7 +322,7 @@ spost $JA "/admin/branches" "/admin/branches/new" --data-urlencode "name=UW5 Ann
   --data-urlencode "name_en=UW5 Annex $RUN" --data-urlencode "address=1-1" --data-urlencode "phone=03-0000-0000" \
   --data-urlencode "display_order=9" >/dev/null
 BID=$(db1 "SELECT id FROM branches WHERE name = 'UW5 Annex $RUN'")
-acct_create "UW5 Owner $RUN" "$E_OWNER" owner 1
+acct_create "UW5 Owner $RUN" "$E_OWNER" owner "$SUITE_BID"
 acct_create "UW5 Manager $RUN" "$E_MGR" branch_manager "$BID"
 acct_create "UW5 Admin $RUN" "$E_ADM" administrator "$BID"
 P_OWNER=$(db1 "SELECT 'qr_reset' = ANY(permissions) FROM staff WHERE email = '$E_OWNER'")
@@ -333,7 +333,7 @@ if [ "$P_OWNER" = "t" ] && [ "$P_MGR" = "f" ] && [ "$P_ADM" = "f" ] \
    && has 'data-perm-locked="qr_reset" disabled' /tmp/t1_uw5_new.html && ! has 'name="perm_qr_reset"' /tmp/t1_uw5_new.html; then
   ok "UW5-48 the Owner preset holds qr_reset, Manager and Administrator do not; the form never offers it as a tick"
 else ng "UW5-48 presets ($P_OWNER $P_MGR $P_ADM)"; fi
-spost $JA /admin/staff /admin/staff/new --data-urlencode "display_name=UW5 Custom $RUN" \
+spost $JA /admin/staff /admin/staff/new --data-urlencode "home_branch_id=$SUITE_BID" --data-urlencode "display_name=UW5 Custom $RUN" \
   --data-urlencode "email=uw5-cust-$RUN@example.com" --data-urlencode "$PWF=$FIXPW" \
   --data-urlencode "perm_tables=1" --data-urlencode "perm_qr_reset=1" >/dev/null
 P_CUST=$(db1 "SELECT permissions::text FROM staff WHERE email = 'uw5-cust-$RUN@example.com'")
@@ -402,7 +402,7 @@ curl -s -b $OJ -c $OJ -o /tmp/t1_uw5_resp.html -X POST $BASE/admin/tables/regene
 if [ "$(hashes)" = "$H1" ] && grep -qE 'already used|使用済み' /tmp/t1_uw5_resp.html; then
   ok "UW5-55 replaying the spent form ticket regenerates nothing"
 else ng "UW5-55 double submit"; fi
-switch_branch $JA 1
+suite_branch_use $JA
 
 result
 [ "$FAIL" = "0" ]

@@ -259,10 +259,10 @@ curl -s -b $JA -H "HX-Request: true" "$BASE/admin/billing?view=tiles" -o /tmp/t1
 grep -q 'billing-tiles' /tmp/t1_b_tiles_frag.html && ok "B-24 the tiles fragment swaps in" || ng "B-24 the tiles fragment swaps in"
 
 echo "== B-25: the floor tile order saves and drives the tile sequence"
-IDS=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = 1 AND is_active")
+IDS=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = $SUITE_BID AND is_active")
 REV=$(echo "$IDS" | awk -F, '{for(i=NF;i>=1;i--) printf "%s%s", $i, (i>1?",":"")}')
 CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencode "order=$REV")
-FIRST=$(db1 "SELECT id FROM dining_tables WHERE branch_id = 1 AND is_active ORDER BY floor_order, label, id LIMIT 1")
+FIRST=$(db1 "SELECT id FROM dining_tables WHERE branch_id = $SUITE_BID AND is_active ORDER BY floor_order, label, id LIMIT 1")
 LASTID=$(echo "$IDS" | awk -F, '{print $NF}')
 { [ "$CODE" = "200" ] && [ "$FIRST" = "$LASTID" ]; } \
   && ok "B-25 a reversed tile order saves and the floor reads it back" \

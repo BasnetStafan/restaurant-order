@@ -245,7 +245,7 @@ fi
 if [ -n "$QB" ]; then
   spost /admin/branch /admin --data-urlencode "branch_id=$QB" >/dev/null
   curl -s -b $J "$BASE/admin/counter-entry?mode=takeout" -o /tmp/t1_uw2_reg_qb.html
-  spost /admin/branch /admin --data-urlencode "branch_id=1" >/dev/null
+  spost /admin/branch /admin --data-urlencode "branch_id=$SUITE_BID" >/dev/null
   if has "<option value=\"$QB\" selected" /tmp/t1_uw2_reg_qb.html && has 'data-pos-search' /tmp/t1_uw2_reg_qb.html \
      && ! has 'data-pos-popular' /tmp/t1_uw2_reg_qb.html \
      && ! has 'Popular today' /tmp/t1_uw2_reg_qb.html; then
@@ -287,7 +287,7 @@ PCHG=$(git -C "$ROOT" diff 94291b0 -- app/src | grep -E '^[-+].*fn (parse_amount
 # UW2-51: a failed test print never adds to the Printers badge.
 curl -s -b $J "$BASE/admin" -o /tmp/t1_uw2_h51a.html
 F0=$(grep -o '[0-9]* failed</span>' /tmp/t1_uw2_h51a.html | head -1 | grep -o '^[0-9]*'); F0=${F0:-0}
-TJ=$(db1 "INSERT INTO print_jobs (target, kind, status, attempts, branch_id, last_error) VALUES ('kitchen', 'test', 'failed', 5, 1, 'T1 UW2 test print $RUN') RETURNING id")
+TJ=$(db1 "INSERT INTO print_jobs (target, kind, status, attempts, branch_id, last_error) VALUES ('kitchen', 'test', 'failed', 5, $SUITE_BID, 'T1 UW2 test print $RUN') RETURNING id")
 curl -s -b $J "$BASE/admin" -o /tmp/t1_uw2_h51b.html
 F1=$(grep -o '[0-9]* failed</span>' /tmp/t1_uw2_h51b.html | head -1 | grep -o '^[0-9]*'); F1=${F1:-0}
 db "DELETE FROM print_jobs WHERE id = $TJ" >/dev/null
@@ -305,7 +305,7 @@ echo "== Batch C setup =="
 make_role_account() { # tag role perms(csv) jar
   curl -s -b $J $BASE/admin/staff/new -o /tmp/t1_uw2_staffnew.html
   local c=$(csrf /tmp/t1_uw2_staffnew.html)
-  curl -s -b $J -c $J -o /dev/null -X POST $BASE/admin/staff \
+  curl -s -b $J -c $J -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
     --data-urlencode "display_name=UW2 $1 $RUN" --data-urlencode "email=uw2-$1-$RUN@example.com" \
     --data-urlencode "$PWF=Uw2Pass-$1-$RUN" --data-urlencode "$CTF=$c"
   db "UPDATE staff SET role = '$2', permissions = string_to_array('$3', ',') WHERE email = 'uw2-$1-$RUN@example.com'" >/dev/null
@@ -336,13 +336,13 @@ echo "== M1 grouped Home with badges =="
 curl -s -b $J "$BASE/admin" -o /tmp/t1_uw2_home2.html
 HEADS=$(grep -o 'class="home-group-title" id="home-group-[0-9]*">[^<]*' /tmp/t1_uw2_home2.html | sed 's/.*">//' | paste -sd'|')
 [ "$HEADS" = "Register|Sales|Products|Settings" ] && ok "UW2-45 Home groups follow the sidebar: $HEADS" || ng "UW2-45 groups: $HEADS"
-TODAY="o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo' AND o.branch_id = 1"
+TODAY="o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo' AND o.branch_id = $SUITE_BID"
 INFL=$(db1 "SELECT count(*) FROM orders o WHERE $TODAY AND o.status IN ('placed','cooking','ready')")
 PLACED=$(db1 "SELECT count(*) FROM orders o WHERE $TODAY AND o.status = 'placed'")
 if has "$INFL in flight</span>" /tmp/t1_uw2_home2.html && has "$PLACED new</span>" /tmp/t1_uw2_home2.html; then
   ok "UW2-47/49 Orders shows $INFL in flight and Kitchen $PLACED new (the board's own counts)"
 else ng "UW2-47 badges (want $INFL in flight, $PLACED new)"; grep -o 'home-op-badge[^<]*<[^<]*<[^<]*' /tmp/t1_uw2_home2.html | head; fi
-BILLS=$(db1 "SELECT count(*) FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.branch_id = 1 AND s.status = 'bill_requested'")
+BILLS=$(db1 "SELECT count(*) FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.branch_id = $SUITE_BID AND s.status = 'bill_requested'")
 if [ "$BILLS" = "0" ]; then ! has 'waiting</span>' /tmp/t1_uw2_home2.html && ok "UW2-48 no Billing badge with no bill waiting" || ng "UW2-48 billing badge at 0"
 else has "$BILLS waiting</span>" /tmp/t1_uw2_home2.html && ok "UW2-47 Billing shows $BILLS waiting" || ng "UW2-47 billing badge ($BILLS)"; fi
 has '<span class="sr-only">, </span>' /tmp/t1_uw2_home2.html && ok "UW2-52 the badge is part of the tile's accessible name" || ng "UW2-52 badge name"
@@ -386,12 +386,12 @@ if [ "$FB2" = "f" ] && grep -qi 'location: /admin/items/sold-outs?stale=1' /tmp/
    && has 'Changed by someone else — reopen the list. Nothing was saved.' /tmp/t1_uw2_so3.html; then
   ok "UW2-56 a stale list (Gamma changed since it was loaded) saves nothing, not even Beta"
 else ng "UW2-56 stale (Beta $FB2)"; fi
-OTHER=$(db1 "SELECT id FROM menu_items WHERE branch_id <> 1 ORDER BY id LIMIT 1")
+OTHER=$(db1 "SELECT id FROM menu_items WHERE branch_id NOT IN (1, $SUITE_BID) ORDER BY id DESC LIMIT 1")
 if [ -n "$OTHER" ]; then
   CODE=$(spost /admin/items/sold-outs /admin/items/sold-outs --data-urlencode "w_$OTHER=0" --data-urlencode "s_$OTHER=1")
   FO=$(db1 "SELECT is_sold_out FROM menu_items WHERE id = $OTHER")
   [ "$CODE" = "404" ] && [ "$FO" = "f" ] && ok "UW2-57 another branch's item → 404, nothing changed" || ng "UW2-57 foreign item ($CODE, $FO)"
-else ok "UW2-57 skipped: no item outside branch 1"; fi
+else ok "UW2-57 skipped: no item outside branch 1 and the suite branch"; fi
 curl -s -b $JC "$BASE/admin/items/sold-outs" -o /tmp/t1_uw2_so_c.html -w '%{http_code}' > /tmp/t1_uw2_so_c.code
 curl -s -b $JC "$BASE/admin/items" -o /tmp/t1_uw2_items_c.html
 if [ "$(cat /tmp/t1_uw2_so_c.code)" = "403" ]; then ok "UW2-58 a Cashier (no menu) is refused the list (403)"

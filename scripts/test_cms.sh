@@ -36,7 +36,10 @@ notice_edit() { # id title body order published(1|"")
 }
 
 admin_login $JA
-P_ID=$(db1 "SELECT id FROM shop_profile WHERE branch_id = 1")
+# Guest view of the suite branch (its shop content is edited below).
+JTO=/tmp/t1_cms_guest.txt
+takeout_enter $JTO
+P_ID=$(db1 "SELECT id FROM shop_profile WHERE branch_id = $SUITE_BID")
 P_NAME=$(db1 "SELECT shop_name FROM shop_profile WHERE id = $P_ID")
 P_PHONE=$(db1 "SELECT coalesce(phone,'') FROM shop_profile WHERE id = $P_ID")
 P_ADDR=$(db1 "SELECT coalesce(address,'') FROM shop_profile WHERE id = $P_ID")
@@ -48,22 +51,28 @@ trap restore_profile EXIT
 [ -n "$P_ID" ] && ok "setup profile snapshot taken (row $P_ID)" || ng "setup profile snapshot taken"
 
 echo "== C-01/C-02: the database profile is what customers see"
+# The customer chrome and the top page show the default branch's
+# profile (branch 1). Suites never write there, so C-01 reads it
+# and C-02 proves the save on the suite branch plus isolation.
+DEF_NAME=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = 1")
 curl -s $BASE/ -o /tmp/t1_cms_home.html
-grep -q "$P_NAME" /tmp/t1_cms_home.html \
+grep -qF "$DEF_NAME" /tmp/t1_cms_home.html \
   && ok "C-01 the stored profile name is shown, not the config fallback" || ng "C-01 stored profile name shown"
 shop_save "T1 Bistro $RUN" "03-0000-0000" "T1 Address $RUN" "T1 Hours $RUN"
 curl -s $BASE/ -o /tmp/t1_cms_home.html
-curl -s $BASE/takeout -o /tmp/t1_cms_to.html
-if grep -q "T1 Bistro $RUN" /tmp/t1_cms_home.html && grep -q "T1 Bistro $RUN" /tmp/t1_cms_to.html; then
-  ok "C-02 saved profile shows on customer pages at once"
-else ng "C-02 saved profile shows on customer pages"; fi
+curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_shop_after.html
+if grep -q "T1 Bistro $RUN" /tmp/t1_cms_shop_after.html \
+   && [ "$(db1 "SELECT shop_name || '|' || address FROM shop_profile WHERE id = $P_ID")" = "T1 Bistro $RUN|T1 Address $RUN" ] \
+   && grep -qF "$DEF_NAME" /tmp/t1_cms_home.html && ! grep -q "T1 Bistro $RUN" /tmp/t1_cms_home.html; then
+  ok "C-02 the saved profile is stored and shown for its branch at once; the default branch's pages are untouched"
+else ng "C-02 saved profile (suite branch row / isolation)"; fi
 
 echo "== C-03..C-06/C-13/C-16: notices on both menus"
 TOKEN=$(create_table $JA "T1CMS-$RUN")
 curl -s -c $JD -o /dev/null $BASE/t/$TOKEN
 notice_create "T1 Notice Alpha $RUN" "Alpha body $RUN" 2 1
 notice_create "T1 Notice Beta $RUN" "Beta body $RUN" 1 1
-curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JTO $BASE/takeout -o /tmp/t1_cms_to.html
 curl -s -b $JD $BASE/menu -o /tmp/t1_cms_menu.html
 if grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_to.html && grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_menu.html; then
   ok "C-03 a published notice appears on both menus"
@@ -73,7 +82,7 @@ P2=$(grep -bo "T1 Notice Beta $RUN" /tmp/t1_cms_to.html | head -1 | cut -d: -f1)
 if [ -n "$P1" ] && [ -n "$P2" ] && [ "$P2" -lt "$P1" ]; then
   ok "C-16 notices render in display_order (Beta order 1 before Alpha order 2)"
 else ng "C-16 notices render in display_order"; fi
-curl -s -c $JC $BASE/takeout -o /dev/null
+takeout_enter $JC; curl -s -b $JC -c $JC $BASE/takeout -o /dev/null
 curl -s -b $JC $BASE/takeout -o /tmp/t1_cms_page.html
 C=$(csrf /tmp/t1_cms_page.html)
 curl -s -b $JC -c $JC -o /dev/null -X POST $BASE/takeout/lang --data-urlencode "lang=en" --data-urlencode "$CTF=$C"
@@ -82,25 +91,25 @@ grep -q "T1 Notice Alpha $RUN EN" /tmp/t1_cms_to_en.html \
   && ok "C-04 EN mode shows the notice's English title" || ng "C-04 EN notice title"
 NID1=$(db1 "SELECT id FROM notices WHERE title = 'T1 Notice Alpha $RUN' ORDER BY id DESC LIMIT 1")
 notice_edit "$NID1" "T1 Notice Alpha $RUN" "Alpha body $RUN" 2 ""
-curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JTO $BASE/takeout -o /tmp/t1_cms_to.html
 curl -s -b $JD $BASE/menu -o /tmp/t1_cms_menu.html
 if ! grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_to.html && ! grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_menu.html; then
   ok "C-05 unpublishing removes the notice from both menus"
 else ng "C-05 unpublishing removes the notice"; fi
 notice_create "T1 Notice Hidden $RUN" "Hidden body $RUN" 0 ""
-curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JTO $BASE/takeout -o /tmp/t1_cms_to.html
 curl -s -b $JD $BASE/menu -o /tmp/t1_cms_menu.html
 if ! grep -q "T1 Notice Hidden $RUN" /tmp/t1_cms_to.html && ! grep -q "T1 Notice Hidden $RUN" /tmp/t1_cms_menu.html; then
   ok "C-06 a never-published notice appears on neither menu"
 else ng "C-06 unpublished notice hidden"; fi
 notice_edit "$NID1" "T1 Notice Alpha $RUN" "Alpha body $RUN" 2 1
-curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JTO $BASE/takeout -o /tmp/t1_cms_to.html
 grep -q "T1 Notice Alpha $RUN" /tmp/t1_cms_to.html && ok "setup notice republished for the delete check" || ng "setup notice republished"
 for T in "T1 Notice Alpha $RUN" "T1 Notice Beta $RUN" "T1 Notice Hidden $RUN"; do
   NIDX=$(db1 "SELECT id FROM notices WHERE title = '$T' ORDER BY id DESC LIMIT 1")
   [ -n "$NIDX" ] && spost $JA "/admin/content/notices/$NIDX/delete" "/admin/content/notices" >/dev/null
 done
-curl -s $BASE/takeout -o /tmp/t1_cms_to.html
+curl -s -b $JTO $BASE/takeout -o /tmp/t1_cms_to.html
 curl -s -b $JA $BASE/admin/content/notices -o /tmp/t1_cms_list.html
 if ! grep -q "T1 Notice" /tmp/t1_cms_to.html && ! grep -q "T1 Notice" /tmp/t1_cms_list.html; then
   ok "C-13 deleted notices are gone from the menus and the staff list"
@@ -119,8 +128,8 @@ else ng "C-07 published info page (code $CODE)"; fi
 if ! grep -q '<script>alert(1)</script>' /tmp/t1_cms_info.html && grep -Eq '&(lt|#60);script' /tmp/t1_cms_info.html; then
   ok "C-08 markup in the body is shown as text, not interpreted"
 else ng "C-08 body markup escaped"; fi
-curl -s $BASE/ -o /tmp/t1_cms_home.html
-grep -q "href=\"/info/$SLUG\"" /tmp/t1_cms_home.html \
+curl -s -b $JTO $BASE/takeout -o /tmp/t1_cms_to_info.html
+grep -q "href=\"/info/$SLUG\"" /tmp/t1_cms_to_info.html \
   && ok "C-09 the published page is linked from the customer chrome" || ng "C-09 page linked from chrome"
 PGID=$(db1 "SELECT id FROM content_pages WHERE slug = '$SLUG' ORDER BY id DESC LIMIT 1")
 spost $JA "/admin/content/pages/$PGID" "/admin/content/pages/$PGID/edit" \
@@ -176,7 +185,7 @@ spost $JA /admin/content/shop /admin/content/shop \
   --data-urlencode "address=x" --data-urlencode "opening_hours=x" \
   --data-urlencode "invoice_registration_number=T1234567890123" \
   --data-urlencode "business_day_start=00:00" >/dev/null
-[ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")" = "T1234567890123" ] \
+[ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID")" = "T1234567890123" ] \
   && ok "C-17 a valid registration number is stored" || ng "C-17 registration number stored"
 curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_shop17.html
 grep -q 'value="T1234567890123"' /tmp/t1_cms_shop17.html \
@@ -189,7 +198,7 @@ spost $JA /admin/content/shop /admin/content/shop \
   --data-urlencode "address=x" --data-urlencode "opening_hours=x" \
   --data-urlencode "invoice_registration_number=T123" \
   --data-urlencode "business_day_start=00:00" >/dev/null
-if [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")" = "T1234567890123" ] && grep -q "T followed by 13 digits" /tmp/t1_cms_sresp.html; then
+if [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID")" = "T1234567890123" ] && grep -q "T followed by 13 digits" /tmp/t1_cms_sresp.html; then
   ok "C-17 a malformed registration number is refused with a field error"
 else ng "C-17 malformed number refused"; fi
 
@@ -208,23 +217,28 @@ CODE=$(spost $JA /admin/content/homepage /admin/content/homepage \
   --data-urlencode "landing_story_body=BS story $RUN" --data-urlencode "landing_marquee=BS band $RUN")
 curl -s $BASE/ -o /tmp/t1_cms_home.html
 AUD1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'shop_profile.update'")
-if [ "$CODE" = "303" ] && grep -q "BS hero $RUN" /tmp/t1_cms_home.html && grep -q "BS story $RUN" /tmp/t1_cms_home.html \
-   && grep -q "BS band $RUN" /tmp/t1_cms_home.html && [ "$AUD1" = "$((AUD0 + 1))" ]; then
-  ok "BS-03 saved homepage words show on the next homepage load; one audit row"
+# The top page renders the default branch (branch 1), which suites
+# never write: the words are proven stored for the suite branch and
+# shown back by its homepage form; the top page stays as it was.
+curl -s -b $JA $BASE/admin/content/homepage -o /tmp/t1_cms_hp_after.html
+if [ "$CODE" = "303" ] && grep -q "BS hero $RUN" /tmp/t1_cms_hp_after.html && grep -q "BS story $RUN" /tmp/t1_cms_hp_after.html \
+   && [ "$(db1 "SELECT landing_marquee FROM shop_profile WHERE branch_id = $SUITE_BID")" = "BS band $RUN" ] \
+   && ! grep -q "BS hero $RUN" /tmp/t1_cms_home.html && [ "$AUD1" = "$((AUD0 + 1))" ]; then
+  ok "BS-03 saved homepage words are stored for the branch and shown by its form; one audit row; the default branch's top page is untouched"
 else ng "BS-03 save (code $CODE, audit $AUD0 -> $AUD1)"; fi
 LONG=$(printf 'x%.0s' $(seq 1 81))
 CODE=$(spost $JA /admin/content/homepage /admin/content/homepage --data-urlencode "landing_tagline=$LONG" --data-urlencode "landing_hero_title=BS refused $RUN")
-if [ "$CODE" = "200" ] && grep -q 'field-error' /tmp/t1_cms_sresp.html && [ "$(db1 "SELECT landing_hero_title FROM shop_profile WHERE branch_id = 1")" = "BS hero $RUN" ]; then
+if [ "$CODE" = "200" ] && grep -q 'field-error' /tmp/t1_cms_sresp.html && [ "$(db1 "SELECT landing_hero_title FROM shop_profile WHERE branch_id = $SUITE_BID")" = "BS hero $RUN" ]; then
   ok "BS-04 an 81-character tagline is refused with a field message; nothing saved"
 else ng "BS-04 over-long tagline (code $CODE)"; fi
-OTHER=$(db1 "SELECT id FROM menu_items WHERE branch_id <> 1 LIMIT 1")
+OTHER=$(db1 "SELECT id FROM menu_items WHERE branch_id NOT IN (1, $SUITE_BID) ORDER BY id DESC LIMIT 1")
 CODE=$(spost $JA /admin/content/homepage /admin/content/homepage --data-urlencode "landing_story_item_id=${OTHER:-999999999}")
 [ "$CODE" = "200" ] && grep -q 'field-error' /tmp/t1_cms_sresp.html \
   && ok "BS-04 a story item outside the branch's photo items is refused" || ng "BS-04 foreign story item (code $CODE)"
 # BS-05: an account without the content permission (a new account's default role).
 JNP=/tmp/t1_cms_np.txt
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_cms_np_form.html
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=BS NoPerm $RUN" --data-urlencode "email=bs-np-$RUN@example.com" \
   --data-urlencode "$PWF=BsNoPerm-$RUN" --data-urlencode "$CTF=$(csrf /tmp/t1_cms_np_form.html)"
 staff_login $JNP "bs-np-$RUN@example.com" "BsNoPerm-$RUN"
@@ -232,11 +246,11 @@ curl -s -b $JNP $BASE/admin -o /tmp/t1_cms_np_home.html
 C=$(csrf /tmp/t1_cms_np_home.html)
 G=$(curl -s -b $JNP -o /dev/null -w '%{http_code}' $BASE/admin/content/homepage)
 P=$(curl -s -b $JNP -o /dev/null -w '%{http_code}' -X POST $BASE/admin/content/homepage --data-urlencode "landing_hero_title=BS np $RUN" --data-urlencode "$CTF=$C")
-if [ "$G" = "403" ] && [ "$P" = "403" ] && [ "$(db1 "SELECT landing_hero_title FROM shop_profile WHERE branch_id = 1")" = "BS hero $RUN" ]; then
+if [ "$G" = "403" ] && [ "$P" = "403" ] && [ "$(db1 "SELECT landing_hero_title FROM shop_profile WHERE branch_id = $SUITE_BID")" = "BS hero $RUN" ]; then
   ok "BS-05 without the content permission: page and save are 403; nothing saved"
 else ng "BS-05 no permission (GET $G, POST $P)"; fi
 # Back to the showcase copy (the script fills it while the hero is empty).
-db "UPDATE shop_profile SET landing_hero_title = '' WHERE branch_id = 1" >/dev/null
+db "UPDATE shop_profile SET landing_hero_title = '' WHERE branch_id = $SUITE_BID" >/dev/null
 docker exec -i agentic-db psql -U agentic -d restaurant_order -q -f - < "$ROOT/scripts/showcase_shop_copy.sql" >/dev/null
 
 result

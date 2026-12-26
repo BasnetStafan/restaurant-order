@@ -218,8 +218,8 @@ else ng "SQ-11 refused refund (rows $BEFORE -> $AFTER, audit $AUDIT)"; fi
 
 # --- Phase 5 (WORKBOOK_SQUARE_SAFETY) ---
 CHECK_FLOOR=$(db1 "SELECT COALESCE(max(id), 0) FROM register_closings")
-TODAY_B=$(db1 "SELECT ((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = 1), '00:00'::time)::interval)::date")
-CLOSES_BEFORE=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'close'")
+TODAY_B=$(db1 "SELECT ((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = $SUITE_BID), '00:00'::time)::interval)::date")
+CLOSES_BEFORE=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY_B' AND kind = 'close'")
 alerts_of() { db1 "SELECT count(*) FROM payment_alerts WHERE payment_id = $1 AND reason = '$2' AND status = 'open'"; }
 wait_for() { # sql expected seconds
   local i=0
@@ -301,7 +301,7 @@ if [ "$(sq_field status $SQ14_PID)" = "pending" ]; then
     --data-urlencode "business_date=$TODAY_B" --data-urlencode "counted_total=0" \
     --data-urlencode "open_bills_checked=1" >/dev/null
 fi
-CLOSES=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'close'")
+CLOSES=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY_B' AND kind = 'close'")
 if [ "$CLOSES" = "$CLOSES_BEFORE" ] && grep -q "payment #$SQ14_PID" /tmp/t1_sq_sresp.html; then
   ok "SQS-11 the close is refused and names the pending Square payment"
 else ng "SQS-11 close with pending (closes $CLOSES_BEFORE -> $CLOSES)"; fi
@@ -369,7 +369,7 @@ if [ "$ST" = "SENDING" ]; then
     --data-urlencode "business_date=$TODAY_B" --data-urlencode "counted_total=0" \
     --data-urlencode "open_bills_checked=1" >/dev/null
 fi
-CLOSES=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'close'")
+CLOSES=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY_B' AND kind = 'close'")
 [ "$CLOSES" = "$CLOSES_BEFORE" ] && grep -q 'still being confirmed' /tmp/t1_sq_sresp.html \
   && ok "SQS-12 the close is refused while a Square refund is SENDING" \
   || ng "SQS-12 close with SENDING (closes $CLOSES_BEFORE -> $CLOSES)"
@@ -418,13 +418,13 @@ else ng "SQS-16 attach (checkout '$CHK', status $(sq_field status $PID))"; fi
 echo "== SQ-21 (SQS-13): Square in the day's figures"
 spost $JA "/admin/register/closing/check" "/admin/register/closing" \
   --data-urlencode "business_date=$TODAY_B" --data-urlencode "counted_total=0" >/dev/null
-SQSALES=$(db1 "SELECT square_sales_yen FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'check' ORDER BY id DESC LIMIT 1")
-LIVE=$(db1 "SELECT COALESCE(SUM(amount_yen),0) FROM payments WHERE branch_id = 1 AND method = 'square' AND status = 'captured' AND ((updated_at AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = 1), '00:00'::time)::interval)::date = '$TODAY_B'")
+SQSALES=$(db1 "SELECT square_sales_yen FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY_B' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+LIVE=$(db1 "SELECT COALESCE(SUM(amount_yen),0) FROM payments WHERE branch_id = $SUITE_BID AND method = 'square' AND status = 'captured' AND ((updated_at AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = $SUITE_BID), '00:00'::time)::interval)::date = '$TODAY_B'")
 curl -s -b $JA "$BASE/admin/register/closing" -o /tmp/t1_sq_closing.html
 if [ -n "$SQSALES" ] && [ "$SQSALES" = "$LIVE" ] && [ "$SQSALES" -gt 0 ] && grep -q 'Card (Square) sales' /tmp/t1_sq_closing.html; then
   ok "SQS-13 the X check records Square sales ($SQSALES, equal to today's captures) and the closing page shows the row"
 else ng "SQS-13 Square in X (check $SQSALES, live $LIVE)"; fi
-CLOSES=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'close'")
+CLOSES=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY_B' AND kind = 'close'")
 [ "$CLOSES" = "$CLOSES_BEFORE" ] && ok "safety: no Z-close was recorded for branch 1 by this suite" || ng "safety: a Z-close row appeared ($CLOSES_BEFORE -> $CLOSES)"
 
 echo "== cleanup"
@@ -441,7 +441,7 @@ for SID in $(db "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id 
   db "DELETE FROM table_sessions WHERE id = $SID" >/dev/null
 done
 db "DELETE FROM dining_tables WHERE label LIKE 'SQ%-$RUN'" >/dev/null
-db "DELETE FROM register_closings WHERE id > $CHECK_FLOOR AND branch_id = 1 AND kind = 'check'" >/dev/null
+db "DELETE FROM register_closings WHERE id > $CHECK_FLOOR AND branch_id = $SUITE_BID AND kind = 'check'" >/dev/null
 db "DELETE FROM menu_items WHERE id IN ($IA, $IB)" >/dev/null
 db "DELETE FROM menu_categories WHERE id = $CAT" >/dev/null
 pkill -f "square_stub" 2>/dev/null

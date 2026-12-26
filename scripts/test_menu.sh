@@ -329,7 +329,9 @@ C=$(csrf /tmp/t1_mn_page.html)
 LOC=$(curl -s -b $JA -c $JA -o /dev/null -D - -X POST $BASE/admin/items/import \
   -H "x-csrf-token: $C" -F "kind=items" -F "file=@/tmp/t1_mn_import.csv" | grep -i '^location:' | tr -d '\r' | awk '{print $2}')
 BID2=$(echo "$LOC" | sed 's|.*/||')
-OTHER_BRANCH=$(db1 "SELECT id FROM branches WHERE id != (SELECT branch_id FROM menu_import_batches WHERE id = $BID2) ORDER BY id LIMIT 1")
+# Any branch but the upload branch proves the guard; never branch 1
+# (suites do not write there): the newest other fixture branch.
+OTHER_BRANCH=$(db1 "SELECT id FROM branches WHERE id NOT IN (1, (SELECT branch_id FROM menu_import_batches WHERE id = $BID2)) ORDER BY id DESC LIMIT 1")
 db "UPDATE menu_import_batches SET branch_id = $OTHER_BRANCH WHERE id = $BID2" >/dev/null
 curl -s -b $JA "$BASE/admin/items/import/$BID2" -o /tmp/t1_mn_page.html
 C=$(csrf /tmp/t1_mn_page.html)

@@ -51,7 +51,8 @@ not500() { [ "$1" != "500" ] && [ "$1" != "000" ]; }
 echo "== setup: branches, menu fixtures, role accounts"
 admin_login $JA
 RUN_START=$(db1 "SELECT now()")
-B1=$(db1 "SELECT id FROM branches ORDER BY id LIMIT 1")
+# The suite branch stands in for "main" (suites never write to branch 1).
+B1=$SUITE_BID
 spost $JA "/admin/branches" "/admin/branches/new" \
   --data-urlencode "name=TM Annex $RUN" --data-urlencode "name_en=TM Annex $RUN" \
   --data-urlencode "address=1-1 Annex" --data-urlencode "phone=03-0000-0000" \
@@ -92,9 +93,11 @@ acct_create() { # name email [extra data args...]
   local name=$1 email=$2; shift 2
   curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_tm_page.html
   local C=$(csrf /tmp/t1_tm_page.html)
+  local home=(--data-urlencode "home_branch_id=$B1")
+  case "$*" in *home_branch_id=*) home=() ;; esac
   curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
     --data-urlencode "display_name=$name" --data-urlencode "email=$email" \
-    --data-urlencode "$PWF=$FIXPW" "$@" --data-urlencode "$CTF=$C"
+    --data-urlencode "$PWF=$FIXPW" "${home[@]}" "$@" --data-urlencode "$CTF=$C"
 }
 acct_create "TM Cashier $RUN" "$E_CASH" --data-urlencode "role=cashier" >/dev/null
 acct_create "TM Kitchen $RUN" "$E_KIT" --data-urlencode "role=kitchen" >/dev/null
@@ -310,7 +313,7 @@ SM1=$(db1 "SELECT count(*) FROM stock_movements WHERE item_id = $IST")
 # A10: the removed takeout pay start (DV-18) answers 404,
 # whatever amount is posted; the order stays pay at pickup
 # with no payment row.
-curl -s -c $TK -o /dev/null $BASE/takeout
+takeout_enter $TK; curl -s -b $TK -c $TK -o /dev/null $BASE/takeout
 cpost $TK "/takeout/item/$IA/add" "/takeout/item/$IA" --data-urlencode "quantity=1" >/dev/null
 cpost $TK /takeout/checkout /takeout/cart \
   --data-urlencode "name=TM Take $RUN" --data-urlencode "phone=09033334444" \
@@ -413,7 +416,7 @@ CL2=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID2")
 
 # I08: takeout reorder of someone else's order, wrong phone.
 TK2=/tmp/t1_tm_takeout2.txt
-curl -s -c $TK2 -o /dev/null $BASE/takeout
+takeout_enter $TK2; curl -s -b $TK2 -c $TK2 -o /dev/null $BASE/takeout
 cpost $TK2 "/takeout/reorder/$OIDT" "/takeout" --data-urlencode "phone=09099998888" >/dev/null
 curl -s -b $TK2 $BASE/takeout/cart -o /tmp/t1_tm_cresp.html
 if grep -q "TM ItemA $RUN" /tmp/t1_tm_cresp.html; then
@@ -654,7 +657,7 @@ RF=$(db1 "SELECT count(*) FROM refunds WHERE payment_id = $PAY1")
   || ng "TM-U05 cashier refund (rows $RF)"
 
 # U06: menu-only account creates a super-admin.
-spost $JMENU "/admin/staff" "/admin/staff/new" \
+spost $JMENU "/admin/staff" "/admin/staff/new" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=TM Evil $RUN" --data-urlencode "email=tm-evil-$RUN@example.com" \
   --data-urlencode "$PWF=$FIXPW" --data-urlencode "role=super_admin" >/dev/null
 EV=$(db1 "SELECT count(*) FROM staff WHERE email = 'tm-evil-$RUN@example.com'")
@@ -839,7 +842,7 @@ GONE3=$(db1 "SELECT count(*) FROM cart_lines WHERE id = $LINE3")
 
 # V05: takeout checkout name/phone matrix.
 TK3=/tmp/t1_tm_takeout3.txt
-curl -s -c $TK3 -o /dev/null $BASE/takeout
+takeout_enter $TK3; curl -s -b $TK3 -c $TK3 -o /dev/null $BASE/takeout
 cpost $TK3 "/takeout/item/$IA/add" "/takeout/item/$IA" --data-urlencode "quantity=1" >/dev/null
 for PH in abc 123 "09011112222
 "; do
@@ -919,7 +922,7 @@ raw_script_leak() { grep -q "<script>alert(1)" "$1"; }
 # X01: item name payload renders escaped everywhere.
 XID=$(create_item $JA "$CAT" "$XSS $RUN" "$XSS $RUN" 100 10 kitchen)
 curl -s -b $JA $BASE/admin/items -o /tmp/t1_tm_x1.html
-curl -s $BASE/takeout -o /tmp/t1_tm_x2.html
+takeout_enter /tmp/t1_tm_x2jar.txt; curl -s -b /tmp/t1_tm_x2jar.txt $BASE/takeout -o /tmp/t1_tm_x2.html
 curl -s -b $JMGR "$BASE/admin/counter-entry/item/$XID?mode=takeout&draft_id=$DR3" -o /tmp/t1_tm_x3.html
 if raw_script_leak /tmp/t1_tm_x1.html || raw_script_leak /tmp/t1_tm_x2.html || raw_script_leak /tmp/t1_tm_x3.html; then
   ng "TM-X01 item-name script payload rendered raw on a surface"
@@ -928,7 +931,7 @@ else
 fi
 # X02: takeout customer name payload on the staff board.
 TK4=/tmp/t1_tm_takeout4.txt
-curl -s -c $TK4 -o /dev/null $BASE/takeout
+takeout_enter $TK4; curl -s -b $TK4 -c $TK4 -o /dev/null $BASE/takeout
 cpost $TK4 "/takeout/item/$IB/add" "/takeout/item/$IB" --data-urlencode "quantity=1" >/dev/null
 cpost $TK4 /takeout/checkout /takeout/cart \
   --data-urlencode "name=$XSS" --data-urlencode "phone=09055556666" \
@@ -1069,7 +1072,7 @@ CODE=$(spost $JA "/admin/billing/999999/pay" "/admin/billing" \
 { [ "$CODE" = "404" ] && ! grep -q 'Failed to deserialize' /tmp/t1_tm_sresp.html; } \
   && ok "TM-O2 empty tendered amount on a missing bill is a clean 404, not a raw error page" \
   || ng "TM-O2 empty tendered amount (code $CODE)"
-SIDO=$(db1 "SELECT id FROM table_sessions WHERE branch_id = 1 AND status IN ('open','bill_requested') ORDER BY id LIMIT 1")
+SIDO=$(db1 "SELECT id FROM table_sessions WHERE branch_id = $SUITE_BID AND status IN ('open','bill_requested') ORDER BY id LIMIT 1")
 if [ -n "$SIDO" ]; then
   BEFORE=$(db1 "SELECT COALESCE(bill_discount_value::text,'NULL') FROM table_sessions WHERE id = $SIDO")
   CODE=$(spost $JA "/admin/billing/$SIDO/discount" "/admin/billing/$SIDO" \
@@ -1102,7 +1105,7 @@ CODE=$(curl -s -o /tmp/t1_tm_cust.html -w '%{http_code}' -X POST "$BASE/cart/lin
   || ng "TM-P3 malformed customer submit (code $CODE)"
 
 echo "== TM-Q: the tile reorder endpoint refuses foreign and partial orders"
-IDS=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = 1 AND is_active")
+IDS=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = $SUITE_BID AND is_active")
 CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencode "order=999999")
 { [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } \
   && ok "TM-Q1 an order naming an unknown table is refused" \
@@ -1112,7 +1115,7 @@ CODE=$(spost $JA "/admin/billing/tiles/reorder" "/admin/billing" --data-urlencod
 { [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } \
   && ok "TM-Q2 a partial order (one table of many) is refused whole" \
   || ng "TM-Q2 partial order (code $CODE)"
-NOW=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = 1 AND is_active")
+NOW=$(db1 "SELECT string_agg(id::text, ',' ORDER BY floor_order, label, id) FROM dining_tables WHERE branch_id = $SUITE_BID AND is_active")
 [ "$NOW" = "$IDS" ] && ok "TM-Q3 refused orders leave the floor order untouched" || ng "TM-Q3 floor order changed by a refused order"
 
 echo "== SA-2-11: the server always computes the tax rate"

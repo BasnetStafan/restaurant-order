@@ -44,6 +44,10 @@ admin_get() { # jar path outfile
 
 echo "== I18N-01 fresh login renders the English shell =="
 admin_login $J
+# A fixture item of the suite branch (a fresh branch has no menu).
+I18N_TAG=$(date +%Y%m%d-%H%M%S)
+I18N_CAT=$(create_category $J "I18N Cat $I18N_TAG" "I18N Cat $I18N_TAG")
+I18N_ITEM=$(create_item $J "$I18N_CAT" "I18N Item $I18N_TAG" "I18N Item EN $I18N_TAG" 800 10 kitchen)
 admin_get $J /admin /tmp/t1_i18n_home.html
 if has 'lang="en"' /tmp/t1_i18n_home.html && has '>Dashboard<' /tmp/t1_i18n_home.html \
    && has 'Log out' /tmp/t1_i18n_home.html && has 'Order entry (tables)' /tmp/t1_i18n_home.html; then
@@ -193,7 +197,7 @@ TOKEN_I=$(create_table $J "I18N Bill Table")
 curl -s -c $JT -o /dev/null $BASE/t/$TOKEN_I
 TID_I=$(db1 "SELECT id FROM dining_tables WHERE label = 'I18N Bill Table' ORDER BY id DESC LIMIT 1")
 SID_I=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID_I ORDER BY id DESC LIMIT 1")
-ITEM_I=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 AND NOT is_sold_out ORDER BY id LIMIT 1")
+ITEM_I=$I18N_ITEM
 curl -s -b $JT $BASE/item/$ITEM_I -o /tmp/t1_i18n_item.html
 CI=$(csrf /tmp/t1_i18n_item.html)
 curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/item/$ITEM_I/add \
@@ -252,14 +256,14 @@ sweep "pages (confirm)" /admin/content/pages /tmp/t1_i18n_pg.html \
 OG_I=$(db1 "SELECT id FROM option_groups ORDER BY id LIMIT 1")
 [ -n "$OG_I" ] && sweep "option values (confirm)" /admin/options/$OG_I/edit /tmp/t1_i18n_og.html \
   'lang="ja"' 'Delete this value?' 'Delete this option group'
-IT_I=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 ORDER BY id LIMIT 1")
+IT_I=$I18N_ITEM
 sweep "item form (sold out)" /admin/items/$IT_I/edit /tmp/t1_i18n_it.html \
   '売り切れ' '> Sold out'
 echo "== UW1-39: the printing panel reads Japanese (UX-K7) =="
 # Still in JA. One failure from today and one from yesterday on
 # the current branch, removed straight after the read.
-UJT=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error) VALUES ('kitchen', 'kitchen', 'failed', 1, 8, 'UW1-39') RETURNING id")
-UJY=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error, created_at) VALUES ('kitchen', 'kitchen', 'failed', 1, 8, 'UW1-39', now() - interval '1 day') RETURNING id")
+UJT=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error) VALUES ('kitchen', 'kitchen', 'failed', $SUITE_BID, 8, 'UW1-39') RETURNING id")
+UJY=$(db1 "INSERT INTO print_jobs (target, kind, status, branch_id, attempts, last_error, created_at) VALUES ('kitchen', 'kitchen', 'failed', $SUITE_BID, 8, 'UW1-39', now() - interval '1 day') RETURNING id")
 admin_get $J /admin/orders /tmp/t1_i18n_uw39.html
 db "DELETE FROM print_jobs WHERE id IN (${UJT:-0}, ${UJY:-0})" >/dev/null
 BAD39=""

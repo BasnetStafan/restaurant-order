@@ -45,7 +45,7 @@ cpost() { # jar url referrer-page [data args...]
 acct_create() { # name email pw role
   curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_k_form.html
   local C=$(csrf /tmp/t1_k_form.html)
-  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
     --data-urlencode "display_name=$1" --data-urlencode "email=$2" \
     --data-urlencode "$PWF=$3" --data-urlencode "role=$4" --data-urlencode "$CTF=$C"
 }
@@ -53,7 +53,7 @@ acct_create_custom() { # name email pw perm-field...
   local name=$1 email=$2 pw=$3; shift 3
   curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_k_form.html
   local C=$(csrf /tmp/t1_k_form.html)
-  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
     --data-urlencode "display_name=$name" --data-urlencode "email=$email" \
     --data-urlencode "$PWF=$pw" "$@" --data-urlencode "$CTF=$C"
 }
@@ -67,7 +67,7 @@ pickup_of() { db1 "SELECT pickup_number FROM orders WHERE id = $1"; }
 # Places a pay-at-pickup takeout order. Args: jar phone item...
 takeout_order() {
   local jar=$1 ph=$2; shift 2
-  curl -s -c "$jar" $BASE/takeout -o /dev/null
+  takeout_enter "$jar"; curl -s -b "$jar" -c "$jar" $BASE/takeout -o /dev/null
   local it
   for it in "$@"; do
     cpost "$jar" "/takeout/item/$it/add" "/takeout/item/$it" --data-urlencode "quantity=1" >/dev/null
@@ -226,7 +226,7 @@ BID=$(db1 "SELECT id FROM branches WHERE name = 'K Annex $RUN'")
 switch_branch $JA $BID
 curl -s -b $JA $BASE/admin/kitchen -o /tmp/t1_k_kds.html
 grep -q "/admin/orders/$OID4/" /tmp/t1_k_kds.html && ISO1=ng || ISO1=ok
-switch_branch $JA 1
+suite_branch_use $JA
 curl -s -b $JA $BASE/admin/kitchen -o /tmp/t1_k_kds.html
 grep -q "/admin/orders/$OID4/" /tmp/t1_k_kds.html && ISO2=ok || ISO2=ng
 [ -n "$BID" ] && [ "$ISO1" = "ok" ] && [ "$ISO2" = "ok" ] \
@@ -306,7 +306,7 @@ if [ "$C6" = "403" ] && [ "$(status_of $OID1)" = "picked_up" ] && [ -z "$(db1 "S
   ok "K-17 the kitchen area is refused at billing and cannot void a paid order"
 else ng "K-17 kitchen limits (billing $C6 status $(status_of $OID1))"; fi
 JC10=/tmp/t1_k_c10.txt
-curl -s -c $JC10 $BASE/takeout -o /dev/null
+takeout_enter $JC10; curl -s -b $JC10 -c $JC10 $BASE/takeout -o /dev/null
 cpost $JC10 "/takeout/item/$KITEM/add" "/takeout/item/$KITEM" --data-urlencode "quantity=1" >/dev/null
 cpost $JC10 /takeout/checkout /takeout/cart \
   --data-urlencode "name=K Crafted $RUN" --data-urlencode "phone=$(phone 10)" \
@@ -488,8 +488,8 @@ else ng "UW1-25 service alert markup (call id '$CALLID')"; fi
 # is back-dated to one minute after last night's cutoff (the previous JST
 # calendar date), then the cutoff is restored.
 echo "== SF-27..SF-29: business-date floor window"
-SF_CUT_SAVED=$(db1 "SELECT business_day_start FROM shop_profile WHERE branch_id = 1")
-restore_cutoff() { db "UPDATE shop_profile SET business_day_start = '$SF_CUT_SAVED' WHERE branch_id = 1" >/dev/null 2>&1; }
+SF_CUT_SAVED=$(db1 "SELECT business_day_start FROM shop_profile WHERE branch_id = $SUITE_BID")
+restore_cutoff() { db "UPDATE shop_profile SET business_day_start = '$SF_CUT_SAVED' WHERE branch_id = $SUITE_BID" >/dev/null 2>&1; }
 trap 'restore_cutoff' EXIT
 SF_H=$(db1 "SELECT extract(hour FROM now() AT TIME ZONE 'Asia/Tokyo')::int")
 if [ "$SF_H" -ge 23 ]; then
@@ -503,7 +503,7 @@ else
   # dine-in only; a takeout order shows once ready for pickup).
   hxadv $JK "/admin/kitchen" $SF_O --data-urlencode "to=cooking" --data-urlencode "ret=kitchen"
   hxadv $JK "/admin/kitchen" $SF_O --data-urlencode "to=ready" --data-urlencode "ret=kitchen"
-  db "UPDATE shop_profile SET business_day_start = '$SF_CUT' WHERE branch_id = 1" >/dev/null
+  db "UPDATE shop_profile SET business_day_start = '$SF_CUT' WHERE branch_id = $SUITE_BID" >/dev/null
   db "UPDATE orders SET created_at = (((now() AT TIME ZONE 'Asia/Tokyo')::date - 1 + '$SF_CUT'::time + interval '1 minute') AT TIME ZONE 'Asia/Tokyo') WHERE id = $SF_O" >/dev/null
   SF_PREV=$(db1 "SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date < (now() AT TIME ZONE 'Asia/Tokyo')::date FROM orders WHERE id = $SF_O")
   curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf27.html
@@ -522,7 +522,7 @@ else
     || ng "SF-29 takeout lookup of last night's order (pickup $SF_PN)"
   # SF-28: back on a midnight start, the same order is yesterday's and is
   # a leftover, exactly as before the change.
-  db "UPDATE shop_profile SET business_day_start = '00:00' WHERE branch_id = 1" >/dev/null
+  db "UPDATE shop_profile SET business_day_start = '00:00' WHERE branch_id = $SUITE_BID" >/dev/null
   curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf28.html
   SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed -n 's/.*<details class="kds-leftovers">//p' | sed 's/<section class="kds-column.*//' | grep -c "/admin/orders/$SF_O/")
   SF_COLS=$(tr -d '\n' < /tmp/t1_k_sf28.html | grep -o '<section class="kds-column.*' | grep -c "/admin/orders/$SF_O/")
@@ -539,7 +539,7 @@ for E in "$E_KIT" "$E_SVC" "$E_SVO" "k-mgr-$RUN@example.com"; do
   curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_k_form.html
   C=$(csrf /tmp/t1_k_form.html)
   T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_k_form.html | head -1 | sed 's/.*value="//;s/"$//')
-  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID \
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID --data-urlencode "home_branch_id=$SUITE_BID" \
     --data-urlencode "display_name=K Fixture $RUN" --data-urlencode "email=$E" \
     --data-urlencode "$PWF=" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 done

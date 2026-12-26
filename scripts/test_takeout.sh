@@ -31,8 +31,10 @@ order_by_phone() { db1 "SELECT id FROM orders WHERE kind = 'takeout' AND custome
 # (the branch's cutoff, Asia/Tokyo). Removing orders
 # (fixture cleanup) never lowers it, so a number is never
 # reissued within a day.
-BIZ_DATE_SQL="((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = 1), '00:00'::time)::interval)::date"
-today_seq_max() { db1 "SELECT coalesce((SELECT last_number FROM pickup_sequences WHERE branch_id = 1 AND business_date = $BIZ_DATE_SQL), 0)"; }
+# (Phase: suites off branch 1) the suite branch's counter; the
+# SQL is built at call time, once the suite branch exists.
+biz_date_sql() { echo "((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = $SUITE_BID), '00:00'::time)::interval)::date"; }
+today_seq_max() { db1 "SELECT coalesce((SELECT last_number FROM pickup_sequences WHERE branch_id = $SUITE_BID AND business_date = $(biz_date_sql)), 0)"; }
 
 echo "== setup"
 admin_login $JA
@@ -42,7 +44,7 @@ K2=$(create_item $JA "$CAT" "T1 Fries $RUN" "T1 Fries EN $RUN" 300 8 kitchen)
 [ -n "$K1" ] && ok "setup items created" || ng "setup items created"
 
 echo "== TO-01..TO-05: menu, cart, checkout validation"
-curl -s -c $JC $BASE/takeout -o /tmp/t1_to_menu.html
+takeout_enter $JC; curl -s -b $JC -c $JC $BASE/takeout -o /tmp/t1_to_menu.html
 grep -q "T1 Burger $RUN" /tmp/t1_to_menu.html && ok "TO-01 takeout menu serves the items" || ng "TO-01 takeout menu serves the items"
 cpost $JC "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=2" >/dev/null
 curl -s -b $JC $BASE/takeout/cart -o /tmp/t1_to_cart.html
@@ -83,7 +85,7 @@ NJ=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID1")
 if [ "$OST" = "placed" ] && [ "$OMETHOD" = "pickup" ] && [ "$PN1" = "$EXP1" ] && [ "$NJ" -ge 1 ] && grep -q "$PN1" /tmp/t1_to_done.html; then
   ok "TO-06 pay-at-pickup placed; pickup number $PN1 shown to the guest and printing"
 else ng "TO-06 pay-at-pickup (status $OST method $OMETHOD number $PN1 want $EXP1 jobs $NJ)"; fi
-curl -s -c $JC2 $BASE/takeout -o /dev/null
+takeout_enter $JC2; curl -s -b $JC2 -c $JC2 $BASE/takeout -o /dev/null
 cpost $JC2 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
 cpost $JC2 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest2 $RUN" --data-urlencode "phone=09022223333" --data-urlencode "payment_method=pickup" >/dev/null
@@ -93,7 +95,7 @@ N1=${PN1#T-}; N2=${PN2#T-}
 [ $((10#$N2)) -eq $((10#$N1 + 1)) ] && ok "TO-07 pickup numbers are sequential ($PN1 -> $PN2)" || ng "TO-07 pickup numbers sequential ($PN1 -> $PN2)"
 spost $JA "/admin/orders/$OID2/cancel" "/admin/orders" --data-urlencode "reason=T1 suite cancel" >/dev/null
 [ "$(db1 "SELECT status FROM orders WHERE id = $OID2")" = "cancelled" ] && ok "setup order 2 cancelled" || ng "setup order 2 cancelled"
-curl -s -c $JC2 $BASE/takeout -o /dev/null
+takeout_enter $JC2; curl -s -b $JC2 -c $JC2 $BASE/takeout -o /dev/null
 cpost $JC2 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
 cpost $JC2 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest3 $RUN" --data-urlencode "phone=09033334444" --data-urlencode "payment_method=pickup" >/dev/null
@@ -111,18 +113,18 @@ echo "== TO-08B: a deleted earlier order never frees a live number"
 # step past both.
 JC3=/tmp/t1_to_jar3.txt; JC4=/tmp/t1_to_jar4.txt; JC5=/tmp/t1_to_jar5.txt
 rm -f $JC3 $JC4 $JC5
-curl -s -c $JC3 $BASE/takeout -o /dev/null
+takeout_enter $JC3; curl -s -b $JC3 -c $JC3 $BASE/takeout -o /dev/null
 cpost $JC3 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
 cpost $JC3 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest5 $RUN" --data-urlencode "phone=09055556666" --data-urlencode "payment_method=pickup" >/dev/null
 OIDA=$(order_by_phone 09055556666); PNA=$(db1 "SELECT pickup_number FROM orders WHERE id = $OIDA")
-curl -s -c $JC4 $BASE/takeout -o /dev/null
+takeout_enter $JC4; curl -s -b $JC4 -c $JC4 $BASE/takeout -o /dev/null
 cpost $JC4 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
 cpost $JC4 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest6 $RUN" --data-urlencode "phone=09066667777" --data-urlencode "payment_method=pickup" >/dev/null
 OIDB=$(order_by_phone 09066667777); PNB=$(db1 "SELECT pickup_number FROM orders WHERE id = $OIDB")
 db "DELETE FROM order_item_options WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $OIDA); DELETE FROM refund_items WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $OIDA); DELETE FROM print_jobs WHERE order_id = $OIDA; DELETE FROM payment_alerts WHERE payment_id IN (SELECT id FROM payments WHERE order_id = $OIDA); DELETE FROM payments WHERE order_id = $OIDA; DELETE FROM order_status_events WHERE order_id = $OIDA; DELETE FROM stock_movements WHERE order_id = $OIDA; DELETE FROM order_items WHERE order_id = $OIDA; DELETE FROM orders WHERE id = $OIDA" >/dev/null
-curl -s -c $JC5 $BASE/takeout -o /dev/null
+takeout_enter $JC5; curl -s -b $JC5 -c $JC5 $BASE/takeout -o /dev/null
 cpost $JC5 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
 cpost $JC5 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest7 $RUN" --data-urlencode "phone=09077778888" --data-urlencode "payment_method=pickup" >/dev/null
@@ -131,7 +133,7 @@ NA=${PNA#T-}; NB=${PNB#T-}; NC=${PNC#T-}
 # Pickup numbers restart each business date, so a still-open
 # order from an earlier day may carry the same number: only
 # the same date counts as a reissue.
-LIVE_DUPES=$(db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND branch_id = 1 AND pickup_number = '$PNC' AND (created_at AT TIME ZONE 'Asia/Tokyo')::date = (SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date FROM orders WHERE id = $OIDC)")
+LIVE_DUPES=$(db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND branch_id = $SUITE_BID AND pickup_number = '$PNC' AND (created_at AT TIME ZONE 'Asia/Tokyo')::date = (SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date FROM orders WHERE id = $OIDC)")
 if [ $((10#$NB)) -eq $((10#$NA + 1)) ] && [ $((10#$NC)) -eq $((10#$NB + 1)) ] && [ "$LIVE_DUPES" = "1" ]; then
   ok "TO-08B after deleting $PNA, the next number steps past live $PNB to $PNC (no reissue)"
 else ng "TO-08B deletion reissue (A $PNA B $PNB C $PNC live-with-C $LIVE_DUPES)"; fi
@@ -141,7 +143,7 @@ if grep -q "T1 Burger $RUN" /tmp/t1_to_done.html && amount_on_page /tmp/t1_to_do
   ok "TO-18 the confirmation lists the order's items and total"
 else ng "TO-18 the confirmation lists items and total"; fi
 JX=/tmp/t1_to_custx.txt; rm -f $JX
-CODE=$(curl -s -c $JX -o /tmp/t1_to_fake.html -w '%{http_code}' "$BASE/takeout/done?pickup=FAKE-1")
+takeout_enter $JX; CODE=$(curl -s -b $JX -c $JX -o /tmp/t1_to_fake.html -w '%{http_code}' "$BASE/takeout/done?pickup=FAKE-1")
 if [ "$CODE" = "303" ] && ! grep -q "FAKE-1" /tmp/t1_to_fake.html; then
   ok "TO-17 an invented pickup number earns no confirmation (redirect)"
 else ng "TO-17 invented pickup number (got $CODE)"; fi
@@ -214,7 +216,7 @@ curl -s -b $JC $BASE/takeout/cart -o /tmp/t1_to_cart.html
 grep -q "T1 Burger $RUN" /tmp/t1_to_cart.html && ok "TO-14 reorder restores the lines to the cart" || ng "TO-14 reorder restores the lines"
 
 echo "== TO-15: lookup throttle (own phone, own order)"
-curl -s -c $JC2 $BASE/takeout -o /dev/null
+takeout_enter $JC2; curl -s -b $JC2 -c $JC2 $BASE/takeout -o /dev/null
 cpost $JC2 "/takeout/item/$K2/add" "/takeout/item/$K2" --data-urlencode "quantity=1" >/dev/null
 cpost $JC2 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest4 $RUN" --data-urlencode "phone=09044445555" --data-urlencode "payment_method=pickup" >/dev/null
@@ -234,7 +236,7 @@ if grep -q '確認の試行が続いています' /tmp/t1_to_cresp.html; then
 else ng "TO-15 repeated failures throttle even the correct pair"; fi
 
 echo "== SA-18-04: a crafted prepay post places a normal pay-at-pickup order"
-curl -s -c $JC2 $BASE/takeout -o /dev/null
+takeout_enter $JC2; curl -s -b $JC2 -c $JC2 $BASE/takeout -o /dev/null
 cpost $JC2 "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
 cpost $JC2 /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Guest5 $RUN" --data-urlencode "phone=09055550000" --data-urlencode "payment_method=komoju" >/dev/null
@@ -325,7 +327,7 @@ echo "== SA-2-03 / SA-2-09: takeout orders are taxed takeout"
 TCUR=$(create_item $JA "$CAT" "T1 TCurry $RUN" "T1 TCurry EN $RUN" 1100 reduced kitchen)
 TBEER=$(create_item $JA "$CAT" "T1 TBeer $RUN" "T1 TBeer EN $RUN" 660 standard counter)
 JTX=/tmp/t1_to_tax.txt; rm -f $JTX
-curl -s -c $JTX $BASE/takeout -o /dev/null
+takeout_enter $JTX; curl -s -b $JTX -c $JTX $BASE/takeout -o /dev/null
 curl -s -b $JTX $BASE/takeout/item/$TCUR -o /tmp/t1_to_curry.html
 grep -q '税込・軽減税率8%' /tmp/t1_to_curry.html && grep -q '￥81' /tmp/t1_to_curry.html \
   && ok "SA-2-03 the takeout item page shows the curry at 8% (tax ¥81)" \
@@ -351,13 +353,13 @@ echo "== PB-02: a pickup number is never reused, even after the order is removed
 # Place an order, remove it the way fixture cleanup does,
 # then place another: the counter must not hand the removed
 # number out again.
-curl -s -c $JC2 $BASE/takeout -o /dev/null
+takeout_enter $JC2; curl -s -b $JC2 -c $JC2 $BASE/takeout -o /dev/null
 cpost $JC2 "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
 cpost $JC2 /takeout/checkout /takeout/cart \
   --data-urlencode "name=PB Gone $RUN" --data-urlencode "phone=09066660001" >/dev/null
 OGONE=$(order_by_phone 09066660001); PGONE=$(db1 "SELECT pickup_number FROM orders WHERE id = $OGONE")
 db "BEGIN; DELETE FROM print_jobs WHERE order_id = $OGONE; DELETE FROM order_status_events WHERE order_id = $OGONE; DELETE FROM stock_movements WHERE order_id = $OGONE; DELETE FROM order_item_options WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $OGONE); DELETE FROM order_items WHERE order_id = $OGONE; DELETE FROM order_discount_shares WHERE order_id = $OGONE; DELETE FROM orders WHERE id = $OGONE; COMMIT;" >/dev/null
-curl -s -c $JC2 $BASE/takeout -o /dev/null
+takeout_enter $JC2; curl -s -b $JC2 -c $JC2 $BASE/takeout -o /dev/null
 cpost $JC2 "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
 cpost $JC2 /takeout/checkout /takeout/cart \
   --data-urlencode "name=PB Next $RUN" --data-urlencode "phone=09066660002" >/dev/null
@@ -397,10 +399,10 @@ JO=/tmp/t1_to_roll_old.txt; JN=/tmp/t1_to_roll_new.txt; rm -f $JO $JN
 # A fresh item: earlier sections attach a required option to K2.
 KR=$(create_item $JA "$CAT" "T1 Rollover $RUN" "T1 Rollover EN $RUN" 200 8 kitchen)
 newest_key() { db1 "SELECT cart_key FROM cart_lines WHERE cart_key IS NOT NULL ORDER BY id DESC LIMIT 1"; }
-curl -s -c $JO -o /dev/null $BASE/takeout
+takeout_enter $JO; curl -s -b $JO -c $JO -o /dev/null $BASE/takeout
 cpost $JO "/takeout/item/$KR/add" "/takeout/item/$KR" --data-urlencode "quantity=1" >/dev/null
 KOLD=$(newest_key)
-curl -s -c $JN -o /dev/null $BASE/takeout
+takeout_enter $JN; curl -s -b $JN -c $JN -o /dev/null $BASE/takeout
 cpost $JN "/takeout/item/$KR/add" "/takeout/item/$KR" --data-urlencode "quantity=1" >/dev/null
 KNEW=$(newest_key)
 # The cart_lines trigger stamps updated_at on every update:
@@ -425,7 +427,7 @@ grep -q "sessions closed 0, session cart lines 0, calls expired 0, takeout cart 
 echo "== SF-33: a refused add says why and keeps the modal open (WORKBOOK_SAFETY_FIXES)"
 SFX=$(create_item $JA "$CAT" "T1 SoldLater $RUN" "T1 SoldLater EN $RUN" 500 8 kitchen)
 JSF=/tmp/t1_to_sf33.txt
-curl -s -c $JSF $BASE/takeout -o /dev/null
+takeout_enter $JSF; curl -s -b $JSF -c $JSF $BASE/takeout -o /dev/null
 curl -s -b $JSF $BASE/takeout/item/$SFX -o /tmp/t1_to_sf33p.html
 SFC=$(csrf /tmp/t1_to_sf33p.html)
 db "UPDATE menu_items SET is_sold_out = true WHERE id = $SFX" >/dev/null
@@ -456,7 +458,7 @@ GLPH="090$(date +%H%M%S)7"
 GLJ=/tmp/t1_to_gl07.txt
 GLW=$(db1 "SELECT coalesce(max(id),0) FROM orders")
 for n in $(seq 1 11); do
-  curl -s -c $GLJ -b $GLJ $BASE/takeout -o /dev/null
+  takeout_enter $GLJ; curl -s -c $GLJ -b $GLJ $BASE/takeout -o /dev/null
   cpost $GLJ "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
   cpost $GLJ /takeout/checkout /takeout/cart \
     --data-urlencode "name=GL Limit $RUN" --data-urlencode "phone=$GLPH" >/dev/null

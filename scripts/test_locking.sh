@@ -91,12 +91,12 @@ shop_save() {
     --data-urlencode "opening_hours=" --data-urlencode "business_day_start=00:00" \
     --data-urlencode "form_ticket=$2"
 }
-ORIG_SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
+ORIG_SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = $SUITE_BID")
 S1=$(shop_ticket $JA); S2=$(shop_ticket $JA)
 R2=$(shop_save $JA "$S2" "LK Shop Tab2 $RUN")
 R1=$(shop_save $JA "$S1" "LK Shop STALE $RUN")
-STORED=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
-db "UPDATE shop_profile SET shop_name = '$ORIG_SHOP' WHERE id = 1" >/dev/null
+STORED=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = $SUITE_BID")
+db "UPDATE shop_profile SET shop_name = '$ORIG_SHOP' WHERE branch_id = $SUITE_BID" >/dev/null
 if echo "$R2" | grep -q "saved=1" && echo "$R1" | grep -q "stale=1" && [ "$STORED" = "LK Shop Tab2 $RUN" ]; then
   ok "LK-05 shop profile: stale tab refused, tab2's name kept (original restored after)"
 else ng "LK-05 shop profile (r2=$R2 r1=$R1 stored=$STORED)"; fi
@@ -104,14 +104,15 @@ else ng "LK-05 shop profile (r2=$R2 r1=$R1 stored=$STORED)"; fi
 echo "== LK-06: staff account, two tabs"
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_lk_form.html
 C=$(csrf /tmp/t1_lk_form.html)
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=LK Target $RUN" --data-urlencode "email=lk-target-$RUN@example.com" \
   --data-urlencode "$PWF=TargetPass-$RUN" --data-urlencode "$CTF=$C"
 TID=$(db1 "SELECT id FROM staff WHERE email = 'lk-target-$RUN@example.com'")
 acct_ticket() { curl -s -b "$1" "$BASE/admin/staff/$TID/edit" -o /tmp/t1_lk_page.html; ticket /tmp/t1_lk_page.html; }
 acct_save() { # jar ticket name [permfield]
   local ARGS=(--data-urlencode "display_name=$3" --data-urlencode "email=lk-target-$RUN@example.com"
-    --data-urlencode "$PWF=" --data-urlencode "is_active=1" --data-urlencode "form_ticket=$2")
+    --data-urlencode "$PWF=" --data-urlencode "is_active=1" --data-urlencode "form_ticket=$2"
+    --data-urlencode "home_branch_id=$SUITE_BID")
   [ -n "$4" ] && ARGS+=(--data-urlencode "$4=1")
   post_form "$1" "/admin/staff/$TID" "/admin/staff/$TID/edit" "${ARGS[@]}"
 }
@@ -134,10 +135,14 @@ AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
 [ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
 ADMIN_ROLE_SAVED=$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $AID")
+# The stripped (Custom) account loses its branch reach (DV-4) and
+# works only in its home, so it is homed in the suite branch while
+# stripped; the home is restored with the role.
+ADMIN_HOME_SAVED=$(db1 "SELECT home_branch_id FROM staff WHERE id = $AID")
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_lk_form.html
 C=$(csrf /tmp/t1_lk_form.html)
 GT=$(ticket /tmp/t1_lk_form.html)
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=$(db1 "SELECT display_name FROM staff WHERE id = $AID")" \
   --data-urlencode "email=$ADMIN_EMAIL" --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_settings=1" --data-urlencode "form_ticket=$GT" --data-urlencode "$CTF=$C"
@@ -153,9 +158,9 @@ ps_save() {
 P1=$(ps_ticket $JA); P2=$(ps_ticket $JA)
 ps_save $JA "$P2" 9102 >/dev/null
 ps_save $JA "$P1" 9103 >/dev/null
-STORED=$(db1 "SELECT kitchen_port FROM printer_settings WHERE id = 1")
-db "UPDATE printer_settings SET kitchen_port = NULL WHERE id = 1" >/dev/null
-db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = NULLIF('$ADMIN_ROLE_SAVED', '') WHERE id = $AID" >/dev/null
+STORED=$(db1 "SELECT kitchen_port FROM printer_settings WHERE branch_id = $SUITE_BID")
+db "UPDATE printer_settings SET kitchen_port = NULL WHERE branch_id = $SUITE_BID" >/dev/null
+db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = NULLIF('$ADMIN_ROLE_SAVED', ''), home_branch_id = $ADMIN_HOME_SAVED WHERE id = $AID" >/dev/null
 if grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "9102" ]; then
   ok "LK-07 printer settings: stale save refused with the explanation, tab2's port kept"
 else ng "LK-07 printer settings (stored=$STORED)"; fi
@@ -183,7 +188,7 @@ PYEOF
 # The tables list is paginated (RP-17): the fresh table sits
 # on whichever page its label sorts to, so the ticket fetch
 # must ask for that page (20 per page, staff_per_page).
-TBLPAGE=$(db1 "SELECT ((rank - 1) / 20) + 1 FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY label, id) AS rank FROM dining_tables WHERE branch_id = 1) r WHERE id = $TID2")
+TBLPAGE=$(db1 "SELECT ((rank - 1) / 20) + 1 FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY label, id) AS rank FROM dining_tables WHERE branch_id = $SUITE_BID) r WHERE id = $TID2")
 tbl_ticket() { # the ticket inside this table's rename form
   curl -s -b "$1" "$BASE/admin/tables?page=$TBLPAGE" -o /tmp/t1_lk_tables.html
   python3 /tmp/tbl_ticket.py "$TID2"

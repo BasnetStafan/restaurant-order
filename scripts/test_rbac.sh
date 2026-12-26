@@ -59,7 +59,8 @@ acct_create() {
   local C=$(csrf /tmp/t1_rb_form.html)
   local ARGS=(--data-urlencode "display_name=$1" --data-urlencode "email=$2" --data-urlencode "$PWF=$3")
   [ -n "$4" ] && ARGS+=(--data-urlencode "role=$4")
-  [ -n "$5" ] && ARGS+=(--data-urlencode "home_branch_id=$5")
+  # Home defaults to the suite branch ("main" here; never branch 1).
+  ARGS+=(--data-urlencode "home_branch_id=${5:-$SUITE_BID}")
   curl -s -b $JA -c $JA -o /tmp/t1_rb_resp.html -w '%{http_code}' -X POST $BASE/admin/staff \
     "${ARGS[@]}" --data-urlencode "$CTF=$C"
 }
@@ -70,9 +71,10 @@ acct_edit() {
   curl -s -b $JA $BASE/admin/staff/$id/edit -o /tmp/t1_rb_form.html
   local C=$(csrf /tmp/t1_rb_form.html)
   local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rb_form.html | head -1 | sed 's/.*value="//;s/"$//')
+  fixture_home "$id" "$@"
   curl -s -b $JA -c $JA -o /tmp/t1_rb_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$id \
     --data-urlencode "display_name=$name" --data-urlencode "email=$email" \
-    --data-urlencode "$PWF=" --data-urlencode "is_active=1" "$@" \
+    --data-urlencode "$PWF=" --data-urlencode "is_active=1" "${FIXHOME[@]}" "$@" \
     --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }
 # Deactivates one account through the real form. Args: id name email
@@ -80,7 +82,8 @@ acct_deactivate() {
   curl -s -b $JA $BASE/admin/staff/$1/edit -o /tmp/t1_rb_form.html
   local C=$(csrf /tmp/t1_rb_form.html)
   local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rb_form.html | head -1 | sed 's/.*value="//;s/"$//')
-  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$1 \
+  fixture_home "$1"
+  curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$1 "${FIXHOME[@]}" \
     --data-urlencode "display_name=$2" --data-urlencode "email=$3" \
     --data-urlencode "$PWF=" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }
@@ -104,7 +107,7 @@ acct_create "RB Cashier $RUN" "$E_CASH"  "$FIXPW" cashier ""        >/dev/null
 acct_create "RB Kitchen $RUN" "$E_KIT"   "$FIXPW" kitchen ""        >/dev/null
 acct_create "RB Service $RUN" "$E_SERV"  "$FIXPW" service ""        >/dev/null
 # The Custom fixture: no role, a single hand-ticked grant.
-spost $JA "/admin/staff" "/admin/staff/new" \
+spost $JA "/admin/staff" "/admin/staff/new" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RB Custom $RUN" --data-urlencode "email=$E_CUST" \
   --data-urlencode "$PWF=$FIXPW" --data-urlencode "perm_menu=1" >/dev/null
 ID_SUPER=$(staff_id "$E_SUPER"); ID_OWNER=$(staff_id "$E_OWNER")
@@ -186,12 +189,12 @@ echo "== RB-12: Branch Manager pinned to the home branch"
 spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=RB-B1-$RUN" >/dev/null
 switch_branch $JA $BID2
 spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=RB-B2-$RUN" >/dev/null
-switch_branch $JA 1
+suite_branch_use $JA
 curl -s -b $JMG $BASE/admin/tables -o /tmp/t1_rb_mgr_tables.html
 if grep -q "RB-B2-$RUN" /tmp/t1_rb_mgr_tables.html && ! grep -q "RB-B1-$RUN" /tmp/t1_rb_mgr_tables.html; then
   ok "RB-12 manager's tables are the home branch's"
 else ng "RB-12 manager's tables are the home branch's"; fi
-RB12CODE=$(spost $JMG "/admin/branch" "/admin" --data-urlencode "branch_id=1")
+RB12CODE=$(spost $JMG "/admin/branch" "/admin" --data-urlencode "branch_id=$SUITE_BID")
 curl -s -b $JMG $BASE/admin/tables -o /tmp/t1_rb_mgr_tables.html
 if grep -q "RB-B2-$RUN" /tmp/t1_rb_mgr_tables.html && ! grep -q "RB-B1-$RUN" /tmp/t1_rb_mgr_tables.html; then
   [ "$RB12CODE" = "403" ] && ok "RB-12 a switch attempt away from home is refused (403) and changes nothing" \
@@ -214,12 +217,14 @@ table_branch() { db1 "SELECT branch_id FROM dining_tables WHERE label = '$1'"; }
 NREF0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE staff_id = $ID_CASH AND action = 'branch.switch_refused' AND target_id = $BID2")
 CODE=$(spost $JC "/admin/branch" "/admin" --data-urlencode "branch_id=$BID2")
 # The draft is born on the first add (BUG-1), in the working branch.
-RBI=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 AND is_active AND NOT is_sold_out ORDER BY id LIMIT 1")
+# A fixture item of the suite branch (a fresh branch has no menu).
+RBCAT=$(create_category $JA "RB Draft Cat $RUN" "RB Draft Cat $RUN")
+RBI=$(create_item $JA "$RBCAT" "RB Draft Item $RUN" "RB Draft Item $RUN" 500 10 kitchen)
 spost $JC "/admin/counter-entry/item/$RBI/add" "/admin/counter-entry/item/$RBI?mode=takeout" \
   --data-urlencode "mode=takeout" --data-urlencode "quantity=1" >/dev/null
 CDB=$(db1 "SELECT branch_id FROM register_drafts WHERE staff_id = $ID_CASH ORDER BY id DESC LIMIT 1")
 NREF1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE staff_id = $ID_CASH AND action = 'branch.switch_refused' AND target_id = $BID2")
-[ "$CODE" = "403" ] && [ "$CDB" = "1" ] \
+[ "$CODE" = "403" ] && [ "$CDB" = "$SUITE_BID" ] \
   && ok "SA-4-01 cashier switch to the annex answers 403; working branch stays main" \
   || ng "SA-4-01 cashier switch (code $CODE, draft branch $CDB)"
 [ "$NREF1" = "$((NREF0 + 1))" ] \
@@ -231,17 +236,17 @@ curl -s -b $JC $BASE/admin -o /tmp/t1_rb_cash_dash.html
   || ng "SA-4-04 cashier switcher rendered"
 # SA-4-02 / SA-4-06: an Administrator with the annex assigned.
 acct_edit $ID_ADM "RB Admin $RUN" "$E_ADM" --data-urlencode "role=administrator" \
-  --data-urlencode "home_branch_id=1" --data-urlencode "extra_branch_$BID2=1" \
+  --data-urlencode "home_branch_id=$SUITE_BID" --data-urlencode "extra_branch_$BID2=1" \
   --data-urlencode "extra_branch_$BID3=1" >/dev/null
 acct_edit $ID_ADM "RB Admin $RUN" "$E_ADM" --data-urlencode "role=administrator" \
-  --data-urlencode "home_branch_id=1" --data-urlencode "extra_branch_$BID2=1" >/dev/null
+  --data-urlencode "home_branch_id=$SUITE_BID" --data-urlencode "extra_branch_$BID2=1" >/dev/null
 ASSIGNED=$(db1 "SELECT string_agg(branch_id::text, ',' ORDER BY branch_id) FROM staff_branches WHERE staff_id = $ID_ADM")
 NAUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE target_id = $ID_ADM AND action = 'staff.update' AND detail LIKE '%branches updated%'")
 [ "$ASSIGNED" = "$BID2" ] && [ "$NAUD" -ge 2 ] \
   && ok "SA-4-06 assignments replaced wholesale on edit ($ASSIGNED) and audited ($NAUD rows)" \
   || ng "SA-4-06 assignments ($ASSIGNED, audit rows $NAUD)"
 curl -s -b $JAD $BASE/admin -o /tmp/t1_rb_adm_dash.html
-SW=$(grep -o "<option value=\"[0-9]*\"" /tmp/t1_rb_adm_dash.html | grep -c -E "\"($BID2|1|$BID3)\"")
+SW=$(grep -o "<option value=\"[0-9]*\"" /tmp/t1_rb_adm_dash.html | grep -c -E "\"($BID2|$SUITE_BID|$BID3)\"")
 CODE_B=$(spost $JAD "/admin/branch" "/admin" --data-urlencode "branch_id=$BID2")
 spost $JAD "/admin/tables" "/admin/tables" --data-urlencode "label=RB-ADM-B-$RUN" >/dev/null
 CODE_C=$(spost $JAD "/admin/branch" "/admin" --data-urlencode "branch_id=$BID3")
@@ -263,9 +268,9 @@ if grep -qF "$ADM_NAME" /tmp/t1_rb_adm_audit.csv && [ -n "$OUT_NAME" ] && ! grep
 else ng "GL-03/GL-04 audit scope (admin '$ADM_NAME', outsider '$OUT_NAME')"; fi
 # SA-4-05: the stored selection stops counting once unassigned.
 acct_edit $ID_ADM "RB Admin $RUN" "$E_ADM" --data-urlencode "role=administrator" \
-  --data-urlencode "home_branch_id=1" >/dev/null
+  --data-urlencode "home_branch_id=$SUITE_BID" >/dev/null
 spost $JAD "/admin/tables" "/admin/tables" --data-urlencode "label=RB-ADM-H-$RUN" >/dev/null
-[ "$(table_branch "RB-ADM-H-$RUN")" = "1" ] \
+[ "$(table_branch "RB-ADM-H-$RUN")" = "$SUITE_BID" ] \
   && ok "SA-4-05 a stale selection of a no-longer-assigned branch resolves to home" \
   || ng "SA-4-05 stale selection (table landed in $(table_branch "RB-ADM-H-$RUN"))"
 # SA-4-03: the owner reaches every active branch.
@@ -274,19 +279,19 @@ spost $JO "/admin/tables" "/admin/tables" --data-urlencode "label=RB-OWN-C-$RUN"
 [ "$(table_branch "RB-OWN-C-$RUN")" = "$BID3" ] \
   && ok "SA-4-03 owner switches to any active branch" \
   || ng "SA-4-03 owner switch (code $CODE, table in $(table_branch "RB-OWN-C-$RUN"))"
-switch_branch $JO 1
+suite_branch_use $JO
 # Custom role: home only, even with the settings permission.
 CODE=$(spost $JU "/admin/branch" "/admin" --data-urlencode "branch_id=$BID2")
 [ "$CODE" = "403" ] && ok "SA-4-01b a Custom account cannot switch away from home (403)" \
   || ng "SA-4-01b custom switch (code $CODE)"
 
 echo "== RB-14..RB-18: POST refusals write nothing; the granted write lands"
-CODE=$(cpost $JK "/admin/staff" "/admin/orders" \
+CODE=$(cpost $JK "/admin/staff" "/admin/orders" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RB Rogue $RUN" --data-urlencode "email=rb-rogue-$RUN@example.com" \
   --data-urlencode "$PWF=$FIXPW")
 [ "$CODE" = "403" ] && [ "$(db1 "SELECT count(*) FROM staff WHERE email = 'rb-rogue-$RUN@example.com'")" = "0" ] \
   && ok "RB-14 kitchen cannot create staff (403, no row)" || ng "RB-14 kitchen cannot create staff (got $CODE)"
-CODE=$(cpost $JC "/admin/staff/$ID_KIT" "/admin/billing" \
+CODE=$(cpost $JC "/admin/staff/$ID_KIT" "/admin/billing" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RB Hacked $RUN" --data-urlencode "email=$E_KIT" --data-urlencode "$PWF=")
 [ "$CODE" = "403" ] && [ "$(db1 "SELECT display_name FROM staff WHERE id = $ID_KIT")" = "RB Kitchen $RUN" ] \
   && ok "RB-15 cashier cannot edit staff (403, unchanged)" || ng "RB-15 cashier cannot edit staff (got $CODE)"
@@ -332,7 +337,7 @@ echo "== RB-22: the last-settings guard"
 db "UPDATE staff SET is_active = false WHERE is_active AND 'settings' = ANY(permissions) AND email LIKE '%@example.com' AND email NOT LIKE 'rb-%' AND id <> $ADMIN_ID" >/dev/null
 acct_deactivate $ID_SUPER "RB Super $RUN" "$E_SUPER"
 acct_deactivate $ID_OWNER "RB Owner $RUN" "$E_OWNER"
-spost $JA "/admin/staff" "/admin/staff/new" \
+spost $JA "/admin/staff" "/admin/staff/new" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RB Guard $RUN" --data-urlencode "email=$E_GUARD" \
   --data-urlencode "$PWF=$FIXPW" --data-urlencode "perm_settings=1" >/dev/null
 ID_GUARD=$(staff_id "$E_GUARD")
@@ -435,7 +440,7 @@ echo "== RB-28/RB-29: audit + the bootstrap admin intact"
 
 echo "== SA-3-01: an orders-only account cannot cancel a served order (DV-3)"
 E_ORD="rb-orders-$RUN@example.com"; JORD=/tmp/t1_rb_ord.txt
-spost $JA "/admin/staff" "/admin/staff/new" \
+spost $JA "/admin/staff" "/admin/staff/new" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RB Orders $RUN" --data-urlencode "email=$E_ORD" \
   --data-urlencode "$PWF=$FIXPW" --data-urlencode "perm_orders=1" >/dev/null
 ID_ORD=$(staff_id "$E_ORD")
@@ -508,7 +513,7 @@ CK17=$(spost $JK "/admin/print-jobs/${KJ:-0}/reprint" "/admin/orders")
   && ok "SF-17 a kitchen account still reprints a kitchen ticket" \
   || ng "SF-17 kitchen ticket reprint by kitchen (job $KJ, code $CK17)"
 spost $JA "/admin/register/cash/drawer" "/admin/register/cash" >/dev/null
-DJ=$(db1 "SELECT id FROM print_jobs WHERE kind = 'drawer' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
+DJ=$(db1 "SELECT id FROM print_jobs WHERE kind = 'drawer' AND branch_id = $SUITE_BID ORDER BY id DESC LIMIT 1")
 C18=$(spost $JA "/admin/print-jobs/${DJ:-0}/reprint" "/admin/orders")
 [ -n "$DJ" ] && { [ "$C18" = "303" ] || [ "$C18" = "200" ]; } && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE reprint_of = $DJ")" = "0" ] \
   && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'reprint' AND order_id IS NULL AND id > $DJ")" = "0" ] \

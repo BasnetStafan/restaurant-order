@@ -31,6 +31,7 @@ ADMIN_PERMS_SAVED='{}'
 # The role too (DV-4): the PS-03 grant saves the account as
 # Custom. '-' means "not read yet": the role is left alone.
 ADMIN_ROLE_SAVED='-'
+ADMIN_HOME_SAVED=''
 # The branch-1 settings row at suite entry, as JSON (print
 # cluster E): the suite rewrites the row, and the row is where
 # the shop's live printer setup and CloudPRNT credential live,
@@ -41,7 +42,7 @@ SETTINGS_SAVED=''
 SETTINGS_COLS=$(db1 "SELECT string_agg(column_name, ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'printer_settings' AND column_name <> 'id'")
 restore_settings_row() {
   [ -n "$SETTINGS_SAVED" ] || return 0
-  db "UPDATE printer_settings SET ($SETTINGS_COLS) = (SELECT $SETTINGS_COLS FROM json_populate_record(NULL::printer_settings, \$ps\$${SETTINGS_SAVED}\$ps\$::json)) WHERE id = 1" >/dev/null 2>&1
+  db "UPDATE printer_settings SET ($SETTINGS_COLS) = (SELECT $SETTINGS_COLS FROM json_populate_record(NULL::printer_settings, \$ps\$${SETTINGS_SAVED}\$ps\$::json)) WHERE branch_id = $SUITE_BID" >/dev/null 2>&1
 }
 # Stops whatever listens on one port, by port only (the
 # scratch instance's 3201; never a sibling app's port).
@@ -54,8 +55,11 @@ stop_port() {
     sleep 1
   done
 }
+restore_admin() {
+  db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = CASE WHEN '$ADMIN_ROLE_SAVED' = '-' THEN role ELSE NULLIF('$ADMIN_ROLE_SAVED', '') END, home_branch_id = coalesce(NULLIF('$ADMIN_HOME_SAVED', '')::bigint, home_branch_id) WHERE email = '$ADMIN_EMAIL'" >/dev/null 2>&1
+}
 cleanup() {
-  db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = CASE WHEN '$ADMIN_ROLE_SAVED' = '-' THEN role ELSE NULLIF('$ADMIN_ROLE_SAVED', '') END WHERE email = '$ADMIN_EMAIL'" >/dev/null 2>&1
+  restore_admin
   restore_settings_row
   stop_port 3201
   restart_app >/dev/null 2>&1
@@ -94,7 +98,7 @@ save_printers() {
     --data-urlencode "counter_format=$CFORMAT" \
     --data-urlencode "cloudprnt_username=$UNAME" --data-urlencode "cloudprnt_credential=$CPW" >/dev/null
 }
-row_text() { db1 "SELECT COALESCE(kitchen_channel,'')||'|'||COALESCE(kitchen_host,'')||'|'||COALESCE(kitchen_port::text,'')||'|'||COALESCE(kitchen_mac,'')||'|'||COALESCE(kitchen_format,'')||'|'||COALESCE(counter_channel,'')||'|'||COALESCE(counter_host,'')||'|'||COALESCE(counter_port::text,'')||'|'||COALESCE(counter_mac,'')||'|'||COALESCE(counter_format,'')||'|'||COALESCE(cloudprnt_username,'')||'|'||COALESCE(cloudprnt_credential,'') FROM printer_settings WHERE id = 1"; }
+row_text() { db1 "SELECT COALESCE(kitchen_channel,'')||'|'||COALESCE(kitchen_host,'')||'|'||COALESCE(kitchen_port::text,'')||'|'||COALESCE(kitchen_mac,'')||'|'||COALESCE(kitchen_format,'')||'|'||COALESCE(counter_channel,'')||'|'||COALESCE(counter_host,'')||'|'||COALESCE(counter_port::text,'')||'|'||COALESCE(counter_mac,'')||'|'||COALESCE(counter_format,'')||'|'||COALESCE(cloudprnt_username,'')||'|'||COALESCE(cloudprnt_credential,'') FROM printer_settings WHERE branch_id = $SUITE_BID"; }
 # One CloudPRNT poll; prints "status jobReady".
 cp_poll() { # mac user pass [port]
   python3 - "$1" "$2" "$3" "${4:-3200}" <<'PYEOF'
@@ -120,16 +124,20 @@ admin_login $JA
 # suites leave page-saved values behind (the locking suite's
 # printers case saves the form), so reset the row to the
 # all-NULL state for the run; exit restores the entry row.
-SETTINGS_SAVED=$(db1 "SELECT row_to_json(p)::text FROM printer_settings p WHERE id = 1")
-db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null
+SETTINGS_SAVED=$(db1 "SELECT row_to_json(p)::text FROM printer_settings p WHERE branch_id = $SUITE_BID")
+db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE branch_id=$SUITE_BID" >/dev/null
 AID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL'")
 ADMIN_PERMS_SAVED=$(db1 "SELECT permissions::text FROM staff WHERE id = $AID")
 [ -n "$ADMIN_PERMS_SAVED" ] || ADMIN_PERMS_SAVED='{}'
 ADMIN_ROLE_SAVED=$(db1 "SELECT coalesce(role, '') FROM staff WHERE id = $AID")
+# The stripped (Custom) account loses its branch reach (DV-4) and
+# works only in its home, so it is homed in the suite branch while
+# stripped; the home is restored with the role.
+ADMIN_HOME_SAVED=$(db1 "SELECT home_branch_id FROM staff WHERE id = $AID")
 # A staff account with no permissions at all.
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_ps_page.html
 C=$(csrf /tmp/t1_ps_page.html)
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=PS NoPerm $RUN" --data-urlencode "email=ps-noperm-$RUN@example.com" \
   --data-urlencode "$PWF=NoPermPass-$RUN" --data-urlencode "$CTF=$C"
 staff_login $JN "ps-noperm-$RUN@example.com" "NoPermPass-$RUN"
@@ -153,7 +161,7 @@ echo "== PS-03/PS-02: grant, then the config-fallback page"
 curl -s -b $JA $BASE/admin/staff/$AID/edit -o /tmp/t1_ps_page.html
 C=$(csrf /tmp/t1_ps_page.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_ps_page.html | head -1 | sed 's/.*value="//;s/"$//')
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$AID --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=$(db1 "SELECT display_name FROM staff WHERE id = $AID")" \
   --data-urlencode "email=$ADMIN_EMAIL" --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_settings=1" --data-urlencode "perm_orders=1" --data-urlencode "perm_tables=1" \
@@ -166,10 +174,11 @@ if [ "$CODE" = "200" ] && grep -q "Config file" /tmp/t1_ps_printers.html \
 else ng "PS-03/PS-02 grant + fallback page (got $CODE)"; fi
 
 echo "== PS-04 setup: CloudPRNT config + sim baseline"
-sed -e 's/^counter_printer_channel = "tcp"/counter_printer_channel = "cloudprnt"/' \
-    -e 's/^counter_printer_format = "escpos"/counter_printer_format = "starprnt"/' \
-    -e "s/^counter_printer_mac = \"\"/counter_printer_mac = \"$MAC_A\"/" \
-    -e 's/^cloudprnt_claim_timeout_secs = 600/cloudprnt_claim_timeout_secs = 5/' \
+# Suites never drive branch 1 (the config file's stations are the
+# default branch's): the config keeps its TCP stations and only
+# shortens the claim timeout; the suite branch's own page-saved
+# counter station is the CloudPRNT printer the sim polls as.
+sed -e 's/^cloudprnt_claim_timeout_secs = 600/cloudprnt_claim_timeout_secs = 5/' \
     "$ROOT/config.toml" > $CFG
 restart_app "CONFIG_PATH=$CFG" "CLOUDPRNT_USERNAME=$CPUSER" "CLOUDPRNT_PASSWORD=$CPPW" || { echo "app did not restart"; exit 1; }
 # The sim's documented precondition: a fake printer on :9100
@@ -179,12 +188,13 @@ fuser -k 9100/tcp 2>/dev/null; sleep 1
 python3 "$ROOT/scripts/fake_printer.py" "$SIMCAP" >/dev/null 2>&1 &
 SIMFP=$!
 sleep 1
-CAP_DIR=$SIMCAP CLOUDPRNT_USERNAME=$CPUSER CLOUDPRNT_PASSWORD=$CPPW python3 "$ROOT/scripts/cloudprnt_sim.py" > /tmp/t1_ps_sim.log 2>&1
+save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=$MAC_A" "UNAME=$CPUSER" "CPW=$CPPW"
+SUITE_BID=$SUITE_BID CAP_DIR=$SIMCAP CLOUDPRNT_USERNAME=$CPUSER CLOUDPRNT_PASSWORD=$CPPW python3 "$ROOT/scripts/cloudprnt_sim.py" > /tmp/t1_ps_sim.log 2>&1
 SIMOUT=$(tail -1 /tmp/t1_ps_sim.log)
 grep "NG" /tmp/t1_ps_sim.log | sed 's/^/  sim: /'
 kill $SIMFP 2>/dev/null
 echo "  sim: $SIMOUT"
-echo "$SIMOUT" | grep -q "0 failed" && ok "PS-02 cloudprnt sim baseline holds against the config MAC" \
+echo "$SIMOUT" | grep -q "0 failed" && ok "PS-02 cloudprnt sim baseline holds against the suite branch's saved MAC" \
   || ng "PS-02 cloudprnt sim baseline ($SIMOUT)"
 
 echo "== PS-10: CloudPRNT auth failure throttling (RP-07)"
@@ -222,7 +232,7 @@ else ng "PS-04 live MAC routing (new=$POLL_B old=$POLL_A)"; fi
 
 echo "== PS-08: MAC canonicalisation"
 save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=AA-BB-CC-DD-EE-FF" "UNAME=$CPUSER"
-STORED=$(db1 "SELECT counter_mac FROM printer_settings WHERE id = 1")
+STORED=$(db1 "SELECT counter_mac FROM printer_settings WHERE branch_id = $SUITE_BID")
 POLL_B2=$(cp_poll "$MAC_B_CANON" "$CPUSER" "$CPPW")
 if [ "$STORED" = "$MAC_B_CANON" ] && [ "${POLL_B2%% *}" = "200" ]; then
   ok "PS-08 dash-spelled MAC stored canonically and routes in lowercase colon form"
@@ -251,7 +261,7 @@ echo "== PS-07: page-owned credentials, masked and live"
 # on the shared database) and restarted after it.
 SCFG=/tmp/t1_ps_scratch_config.toml
 sed -e 's/^port = 3200/port = 3201/' -e 's#^log_dir = .*#log_dir = "/tmp/t1_ps_scratch_logs"#' "$CFG" > "$SCFG"
-db "UPDATE printer_settings SET cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null
+db "UPDATE printer_settings SET cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE branch_id=$SUITE_BID" >/dev/null
 stop_port 3200
 ( cd "$ROOT" && set -a && . ./.env && set +a \
   && env -u CLOUDPRNT_USERNAME -u CLOUDPRNT_PASSWORD CONFIG_PATH="$SCFG" \
@@ -270,9 +280,9 @@ save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=$MAC_B" "UNAME=$CPUSER" "
 curl -s -b $JA $BASE/admin/printers -o /tmp/t1_ps_mask.html
 POLL_WRONG=$(cp_poll "$MAC_B" "$CPUSER" "wrong-credential")
 POLL_RIGHT=$(cp_poll "$MAC_B" "$CPUSER" "$CPPW")
-STORED_CRED=$(db1 "SELECT cloudprnt_credential FROM printer_settings WHERE id = 1")
+STORED_CRED=$(db1 "SELECT cloudprnt_credential FROM printer_settings WHERE branch_id = $SUITE_BID")
 save_printers "CCH=cloudprnt" "CFORMAT=starprnt" "CMAC=$MAC_B" "UNAME=$CPUSER" "CPW="
-STORED_CRED2=$(db1 "SELECT cloudprnt_credential FROM printer_settings WHERE id = 1")
+STORED_CRED2=$(db1 "SELECT cloudprnt_credential FROM printer_settings WHERE branch_id = $SUITE_BID")
 if [ "$SCRATCH_UP" = "yes" ] && [ -n "$SCRATCH_PID" ] && [ "$SCRATCH_ENV" = "0" ] \
    && [ "${POLL_NONE%% *}" = "404" ] && [ "${POLL_WRONG%% *}" = "401" ] && [ "${POLL_RIGHT%% *}" = "200" ] \
    && ! grep -q "$CPPW" /tmp/t1_ps_mask.html && grep -q "Set on this page" /tmp/t1_ps_mask.html \
@@ -283,7 +293,10 @@ else ng "PS-07 credentials (scratch=$SCRATCH_UP pid=$SCRATCH_PID scratch-env=$SC
 
 echo "== PS-05: page-saved TCP port moves the next job"
 restart_app || { echo "app did not restart"; exit 1; }
-db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE id=1" >/dev/null
+db "UPDATE printer_settings SET kitchen_channel=NULL, kitchen_host=NULL, kitchen_port=NULL, kitchen_mac=NULL, kitchen_format=NULL, counter_channel=NULL, counter_host=NULL, counter_port=NULL, counter_mac=NULL, counter_format=NULL, cloudprnt_username=NULL, cloudprnt_credential=NULL, kitchen_cloudprnt_username=NULL, kitchen_cloudprnt_credential=NULL, counter_cloudprnt_username=NULL, counter_cloudprnt_credential=NULL WHERE branch_id=$SUITE_BID" >/dev/null
+# Only the default branch falls back to the config file; the suite
+# branch starts from an explicit TCP station on :9100 instead.
+db "UPDATE printer_settings SET kitchen_channel='tcp', kitchen_host='127.0.0.1', kitchen_port=9100, kitchen_format='escpos', counter_channel='tcp', counter_host='127.0.0.1', counter_port=9100, counter_format='escpos' WHERE branch_id=$SUITE_BID" >/dev/null
 fuser -k 9100/tcp 2>/dev/null; fuser -k 9101/tcp 2>/dev/null; sleep 1
 python3 "$ROOT/scripts/fake_printer.py" "$CAPA" >/dev/null 2>&1 &
 FPA=$!
@@ -431,4 +444,7 @@ if [ "$AUD" = "3" ] && echo "$AUDK" | grep -q "kitchen station, branch $TB" && [
   ok "UW1-58 one print.test row per test, naming the station and branch; no credential in any"
 else ng "UW1-58 audit (rows $AUD detail '$AUDK' leaks $LEAK)"; fi
 
+# The admin account is put back before the closing guard check, not
+# only by the exit trap.
+restore_admin
 result

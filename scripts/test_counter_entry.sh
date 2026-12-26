@@ -93,7 +93,7 @@ curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_ce_page.html
 C=$(csrf /tmp/t1_ce_page.html)
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
   --data-urlencode "display_name=CE Cashier $RUN" --data-urlencode "email=ce-cashier-$RUN@example.com" \
-  --data-urlencode "$PWF=CashierPass-$RUN" --data-urlencode "$CTF=$C"
+  --data-urlencode "$PWF=CashierPass-$RUN" --data-urlencode "home_branch_id=$SUITE_BID" --data-urlencode "$CTF=$C"
 KID=$(db1 "SELECT id FROM staff WHERE email = 'ce-cashier-$RUN@example.com' ORDER BY id DESC LIMIT 1")
 staff_login $JK "ce-cashier-$RUN@example.com" "CashierPass-$RUN"
 [ -n "$IA" ] && [ -n "$KID" ] && ok "setup fixtures ready" || ng "setup fixtures ready"
@@ -102,7 +102,7 @@ grant() { # with|without the permission checkbox
   curl -s -b $JA $BASE/admin/staff/$KID/edit -o /tmp/t1_ce_page.html
   local C=$(csrf /tmp/t1_ce_page.html)
   local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_ce_page.html | head -1 | sed 's/.*value="//;s/"$//')
-  local ARGS=(--data-urlencode "display_name=CE Cashier $RUN" --data-urlencode "email=ce-cashier-$RUN@example.com" --data-urlencode "$PWF=" --data-urlencode "is_active=1")
+  local ARGS=(--data-urlencode "display_name=CE Cashier $RUN" --data-urlencode "email=ce-cashier-$RUN@example.com" --data-urlencode "$PWF=" --data-urlencode "is_active=1" --data-urlencode "home_branch_id=$SUITE_BID")
   [ "$1" = "with" ] && ARGS+=(--data-urlencode "perm_order_update=1")
   curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$KID "${ARGS[@]}" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }

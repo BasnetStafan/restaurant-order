@@ -357,7 +357,9 @@ grep -q "data-name=\"T1 Ramen $RUN T1 Ramen EN $RUN\"" /tmp/t1_di_menu_b3a.html 
 
 # DI-32 (C-07): an unbound phone's refusal page names the shop
 # and offers exits instead of ending at the message.
-SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
+# An unbound phone has no branch: the page names the default
+# branch's shop (a read of branch 1; nothing is written there).
+SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = 1")
 curl -s -c /tmp/t1_di_fresh.txt $BASE/menu -o /tmp/t1_di_refusal.html
 if grep -q 'href="/"' /tmp/t1_di_refusal.html && grep -q 'href="/takeout"' /tmp/t1_di_refusal.html && grep -q "$SHOP" /tmp/t1_di_refusal.html; then
   ok "DI-32 refusal page names the shop and offers exits"

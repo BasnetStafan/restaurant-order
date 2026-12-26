@@ -131,13 +131,17 @@ CODE=$(spost $JM "/admin/register/closing/close" "/admin/register/closing" \
   && [ "$CODE" != "500" ] && ok "AR-H3d a second close is refused (HTTP $CODE), still one close row" \
   || ng "AR-H3d second close (code $CODE)"
 curl -s -b $JM "$BASE/admin/register/cash" | tr -d '\n' > /tmp/t1_ar_cash.html
-switch_branch $JA 1
+suite_branch_use $JA
+# The suite branch starts empty: its own category and item for the
+# sections below (reorder, exports, option deltas).
+SCAT=$(create_category $JA "AR Suite Cat $RUN" "AR Suite Cat $RUN")
+SITEM=$(create_item $JA "$SCAT" "AR Suite Item $RUN" "AR Suite Item EN $RUN" 600 8 kitchen)
 
 echo "== AR-M2: takeout reorder needs the pickup number and the phone"
-GJ=/tmp/t1_ar_guest.txt; rm -f $GJ
-TI=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 AND is_active AND NOT is_sold_out ORDER BY id LIMIT 1")
+GJ=/tmp/t1_ar_guest.txt; takeout_enter $GJ
+TI=$SITEM
 TOID=$(db1 "INSERT INTO orders (branch_id, kind, status, total_yen, customer_name, customer_phone, pickup_number, payment_method)
-  VALUES (1, 'takeout', 'picked_up', 0, 'AR Reorder $RUN', '09099990000', 'AR$RANDOM', 'pickup') RETURNING id" | head -1)
+  VALUES ($SUITE_BID, 'takeout', 'picked_up', 0, 'AR Reorder $RUN', '09099990000', 'AR$RANDOM', 'pickup') RETURNING id" | head -1)
 db "INSERT INTO order_items (order_id, item_id, name, unit_price_yen, quantity, line_total_yen, tax_rate)
   SELECT $TOID, id, name, price_yen, 1, price_yen, 8 FROM menu_items WHERE id = $TI" >/dev/null 2>&1
 PICK=$(db1 "SELECT pickup_number FROM orders WHERE id = $TOID")
@@ -157,7 +161,7 @@ db "INSERT INTO staff_audit_logs (action, target_type, detail) VALUES ('staff.lo
 curl -s -b $JA "$BASE/admin/audit/export?q=login_failed" -o /tmp/t1_ar_audit.csv
 grep -q "'=HYPERLINK" /tmp/t1_ar_audit.csv && ! grep -q ",=HYPERLINK" /tmp/t1_ar_audit.csv \
   && ok "AR-M5 the audit CSV writes the typed formula as text ('=HYPERLINK…)" || ng "AR-M5 audit CSV ($(grep -c HYPERLINK /tmp/t1_ar_audit.csv) rows)"
-FI=$(create_item $JA "$(db1 "SELECT id FROM menu_categories WHERE branch_id = 1 ORDER BY id LIMIT 1")" "=AR Formula $RUN" "@AR Formula EN $RUN" 500 8 kitchen)
+FI=$(create_item $JA "$SCAT" "=AR Formula $RUN" "@AR Formula EN $RUN" 500 8 kitchen)
 curl -s -b $JA "$BASE/admin/items/export" -o /tmp/t1_ar_items.csv
 grep -q "'=AR Formula $RUN" /tmp/t1_ar_items.csv && grep -q "'@AR Formula EN $RUN" /tmp/t1_ar_items.csv \
   && ok "AR-M5 the items CSV guards a name and an English name that start a formula" || ng "AR-M5 items CSV (item $FI)"
@@ -166,8 +170,8 @@ grep -q "'=AR Formula $RUN" /tmp/t1_ar_items.csv && grep -q "'@AR Formula EN $RU
 echo "== AR-M9: an option's price delta is read live in the cart"
 GID=$(db1 "INSERT INTO option_groups (name) VALUES ('AR Opt $RUN') RETURNING id" | head -1)
 VID=$(db1 "INSERT INTO option_values (group_id, name, price_delta_yen) VALUES ($GID, 'AR Extra', 100) RETURNING id" | head -1)
-MI=$(db1 "SELECT m.id FROM menu_items m WHERE m.branch_id = 1 AND m.is_active AND NOT m.is_sold_out
-  AND NOT EXISTS (SELECT 1 FROM item_option_attachments a WHERE a.item_id = m.id) ORDER BY m.id LIMIT 1")
+# Its own item of the suite branch, so no other case's item gains the option.
+MI=$(create_item $JA "$SCAT" "AR Opt Item $RUN" "AR Opt Item EN $RUN" 700 8 kitchen)
 db "INSERT INTO item_option_attachments (item_id, group_id, is_required) VALUES ($MI, $GID, false)" >/dev/null
 TOK=$(create_table $JA "AR-M9-$RUN"); CJ=/tmp/t1_ar_cust.txt; rm -f $CJ
 curl -s -c $CJ -b $CJ $BASE/t/$TOK -o /dev/null

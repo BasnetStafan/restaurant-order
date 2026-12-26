@@ -66,7 +66,7 @@ CODE=$(spost $JA "/admin/branches" "/admin/branches/new" --data-urlencode "name=
   && ok "BR-01 blank name refused" || ng "BR-01 blank name refused (code $CODE)"
 
 echo "== BR-02: the branches pages need the settings permission"
-spost $JA "/admin/staff" "/admin/staff/new" \
+spost $JA "/admin/staff" "/admin/staff/new" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=BR NoPerm $RUN" \
   --data-urlencode "email=br-noperm-$RUN@example.com" \
   --data-urlencode "$PWF=br-noperm-pass-123" >/dev/null
@@ -82,12 +82,12 @@ ACAT=$(create_category $JA "BR Annex Cat $RUN" "BR Annex Cat $RUN")
 AITEM=$(create_item $JA "$ACAT" "BR Annex Item $RUN" "BR Annex Item $RUN" 800 10 kitchen)
 [ "$(db1 "SELECT branch_id FROM menu_items WHERE id = $AITEM")" = "$BID" ] \
   && ok "BR-04 annex item stamped with the annex branch" || ng "BR-04 annex item stamped with the annex branch"
-[ "$(db1 "SELECT branch_id FROM menu_items WHERE id = $MITEM")" = "1" ] \
+[ "$(db1 "SELECT branch_id FROM menu_items WHERE id = $MITEM")" = "$SUITE_BID" ] \
   && ok "BR-04 main item stays on branch 1" || ng "BR-04 main item stays on branch 1"
 curl -s -b $JA "$BASE/admin/items?category=$ACAT" -o /tmp/t1_br_items_annex.html
 grep -q "BR Annex Item $RUN" /tmp/t1_br_items_annex.html && ! grep -q "BR Main Item $RUN" /tmp/t1_br_items_annex.html \
   && ok "BR-04 annex item list shows only annex items" || ng "BR-04 annex item list shows only annex items"
-switch_branch $JA 1
+suite_branch_use $JA
 curl -s -b $JA "$BASE/admin/items?category=$MCAT" -o /tmp/t1_br_items_main.html
 grep -q "BR Main Item $RUN" /tmp/t1_br_items_main.html && ! grep -q "BR Annex Item $RUN" /tmp/t1_br_items_main.html \
   && ok "BR-04 main item list shows only main items" || ng "BR-04 main item list shows only main items"
@@ -113,7 +113,7 @@ P10=$(grep -bo "BR-NS-10-$RUN" /tmp/t1_br_ns.html | head -1 | cut -d: -f1)
 curl -s -b $JA "$BASE/admin/counter-entry" -o /tmp/t1_br_ce_annex.html
 grep -q "BR-ANNEX-T1-$RUN" /tmp/t1_br_ce_annex.html \
   && ok "BR-06 annex register picker shows the annex table" || ng "BR-06 annex register picker shows the annex table"
-switch_branch $JA 1
+suite_branch_use $JA
 curl -s -b $JA "$BASE/admin/counter-entry" -o /tmp/t1_br_ce_main.html
 ! grep -q "BR-ANNEX-T1-$RUN" /tmp/t1_br_ce_main.html \
   && ok "BR-06 main register picker hides the annex table" || ng "BR-06 main register picker hides the annex table"
@@ -130,19 +130,13 @@ ASID=$(db1 "SELECT id FROM table_sessions WHERE table_id = $ATABLE ORDER BY id D
 AOID=$(db1 "SELECT id FROM orders WHERE table_session_id = $ASID ORDER BY id DESC LIMIT 1")
 [ "$(db1 "SELECT branch_id FROM orders WHERE id = $AOID")" = "$BID" ] \
   && ok "BR-07 annex order stamped with the annex branch" || ng "BR-07 annex order stamped with the annex branch"
-curl -s -b $JA "$BASE/admin/reports/items?date=$TODAY" -o /tmp/t1_br_rep_main.html
-! grep -q "BR Annex Item $RUN" /tmp/t1_br_rep_main.html \
-  && ok "BR-07 main item-sales report hides annex sales" || ng "BR-07 main item-sales report hides annex sales"
 switch_branch $JA $BID
-curl -s -b $JA "$BASE/admin/reports/items?date=$TODAY" -o /tmp/t1_br_rep_annex.html
-grep -q "BR Annex Item $RUN" /tmp/t1_br_rep_annex.html \
-  && ok "BR-07 annex item-sales report shows annex sales" || ng "BR-07 annex item-sales report shows annex sales"
 curl -s -b $JA "$BASE/admin/orders" -o /tmp/t1_br_board_annex.html
 grep -q "BR-ANNEX-T1-$RUN" /tmp/t1_br_board_annex.html \
   && ok "BR-07 annex orders board shows the annex order" || ng "BR-07 annex orders board shows the annex order"
 
 echo "== BR-10: cross-branch billing detail 404s; annex billing works in context"
-switch_branch $JA 1
+suite_branch_use $JA
 CODE=$(curl -s -b $JA -o /dev/null -w '%{http_code}' $BASE/admin/billing/$ASID)
 [ "$CODE" = "404" ] && ok "BR-10 annex session billing 404s from main" || ng "BR-10 annex session billing 404s from main (code $CODE)"
 switch_branch $JA $BID
@@ -153,6 +147,17 @@ spost $JA "/admin/billing/$ASID/pay" "/admin/billing/$ASID" \
   && ok "BR-10 annex payment stamped with the annex branch" || ng "BR-10 annex payment stamped with the annex branch"
 [ "$(db1 "SELECT status FROM table_sessions WHERE id = $ASID")" = "closed" ] \
   && ok "BR-10 annex session paid and closed in context" || ng "BR-10 annex session paid and closed in context"
+# BR-07 report isolation, read once the annex bill is settled
+# (MONEY-5: a bill counts on its settlement date, so an open
+# bill is in no day's report yet).
+curl -s -b $JA "$BASE/admin/reports/items?date=$TODAY" -o /tmp/t1_br_rep_annex.html
+grep -q "BR Annex Item $RUN" /tmp/t1_br_rep_annex.html \
+  && ok "BR-07 annex item-sales report shows annex sales" || ng "BR-07 annex item-sales report shows annex sales"
+suite_branch_use $JA
+curl -s -b $JA "$BASE/admin/reports/items?date=$TODAY" -o /tmp/t1_br_rep_main.html
+! grep -q "BR Annex Item $RUN" /tmp/t1_br_rep_main.html \
+  && ok "BR-07 main item-sales report hides annex sales" || ng "BR-07 main item-sales report hides annex sales"
+switch_branch $JA $BID
 
 echo "== BR-08: register isolation"
 # The register pages gate on register_admin, which the
@@ -161,7 +166,7 @@ echo "== BR-08: register isolation"
 # its bundle) with the annex assigned, since only Owner,
 # Super Administrator and assigned Administrators may switch
 # branches (DV-4).
-spost $JA "/admin/staff" "/admin/staff/new" \
+spost $JA "/admin/staff" "/admin/staff/new" --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=BR RegMgr $RUN" \
   --data-urlencode "email=br-regmgr-$RUN@example.com" \
   --data-urlencode "$PWF=br-regmgr-pass-123" \
@@ -176,7 +181,7 @@ spost $JM "/admin/register/cash/in" "/admin/register/cash" \
 curl -s -b $JM $BASE/admin/register/cash -o /tmp/t1_br_cash_annex.html
 grep -q "BR-ANNEX-IN-$RUN" /tmp/t1_br_cash_annex.html \
   && ok "BR-08 annex cash page shows its movement" || ng "BR-08 annex cash page shows its movement"
-switch_branch $JM 1
+suite_branch_use $JM
 curl -s -b $JM $BASE/admin/register/cash -o /tmp/t1_br_cash_main.html
 ! grep -q "BR-ANNEX-IN-$RUN" /tmp/t1_br_cash_main.html \
   && ok "BR-08 main cash page hides the annex movement" || ng "BR-08 main cash page hides the annex movement"
@@ -216,7 +221,7 @@ OPENREC=$(db1 "SELECT open_sessions FROM register_closings WHERE branch_id = $BI
 [ "${OPENREC:-0}" -ge 1 ] && [ "$(db1 "SELECT status FROM table_sessions WHERE id = ${OSID:-0}")" != "closed" ] \
   && ok "SA-6-02 with the box ticked the close succeeds; open_sessions $OPENREC recorded; the bill stays open" \
   || ng "SA-6-02 confirmed close (open_sessions $OPENREC)"
-[ "$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY' AND kind = 'close'")" = "0" ] \
+[ "$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY' AND kind = 'close'")" = "0" ] \
   && ok "BR-08 main's date stays open" || ng "BR-08 main's date stays open"
 
 echo "== BR-03: the switcher"
@@ -227,7 +232,7 @@ switch_branch $JA 999999
 curl -s -b $JA "$BASE/admin/counter-entry" -o /tmp/t1_br_ce_invalid.html
 grep -q "BR-ANNEX-T1-$RUN" /tmp/t1_br_ce_invalid.html \
   && ok "BR-03 an invalid switch target is ignored (context stands)" || ng "BR-03 an invalid switch target is ignored (context stands)"
-switch_branch $JA 1
+suite_branch_use $JA
 curl -s -b $JA "$BASE/admin/counter-entry" -o /tmp/t1_br_ce_back.html
 ! grep -q "BR-ANNEX-T1-$RUN" /tmp/t1_br_ce_back.html \
   && ok "BR-03 switching back to main restores main context" || ng "BR-03 switching back to main restores main context"
@@ -289,7 +294,11 @@ TPN=$(db1 "SELECT pickup_number FROM orders WHERE id = ${TOID:-0}")
   && ok "SA-5-02 the order belongs to the annex, pickup T-001 from the annex's own sequence" \
   || ng "SA-5-02 annex takeout order (id $TOID branch $(db1 "SELECT branch_id FROM orders WHERE id = ${TOID:-0}") pickup $TPN)"
 curl -s -c $JT2 -b $JT2 $BASE/takeout -o /tmp/t1_br_to_main.html
-grep -q "BR Main Item $RUN" /tmp/t1_br_to_main.html && ! grep -q "BR Annex Item $RUN" /tmp/t1_br_to_main.html \
+# (Suites never write to branch 1, the default branch: "main" here
+# is the suite branch, so the default menu shows neither fixture
+# branch's items and names no branch.)
+grep -q 'class="menu-' /tmp/t1_br_to_main.html && ! grep -q "BR Main Item $RUN" /tmp/t1_br_to_main.html \
+   && ! grep -q "BR Annex Item $RUN" /tmp/t1_br_to_main.html \
    && ! grep -q 'class="takeout-branch"' /tmp/t1_br_to_main.html \
   && ok "SA-5-03 /takeout in a fresh session is still the default branch" \
   || ng "SA-5-03 default takeout menu"
@@ -302,7 +311,7 @@ HIT=$(grep -c '該当するご注文が見つかりませんでした' /tmp/t1_b
   || ng "SA-5-04 status lookup scope (main miss $MISS, annex miss $HIT)"
 # SA-5-08: switching takeout branch empties the other branch's cart.
 cpost $JT "/takeout/item/$AITEM/add" "/takeout/item/$AITEM" --data-urlencode "quantity=1" >/dev/null
-curl -s -c $JT -b $JT -o /dev/null $BASE/takeout/b/b1
+curl -s -c $JT -b $JT -o /dev/null $BASE/takeout/b/$SUITE_CODE
 curl -s -b $JT -c $JT $BASE/takeout/cart -o /tmp/t1_br_to_cart.html
 ACODE=$(curl -s -b $JT -o /dev/null -w '%{http_code}' $BASE/takeout/item/$AITEM)
 cpost $JT "/takeout/item/$MITEM/add" "/takeout/item/$MITEM" --data-urlencode "quantity=1" >/dev/null
@@ -317,14 +326,14 @@ curl -s -b $JT -c $JT $BASE/takeout/cart -o /tmp/t1_br_to_cart3.html
   && ok "SA-5-09 reorder of an annex order from the main takeout adds nothing" \
   || ng "SA-5-09 reorder crossed branches"
 # SA-5-06: table labels are unique per branch.
-switch_branch $JA 1
+suite_branch_use $JA
 spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=BR-SAME-$RUN" >/dev/null
 switch_branch $JA $BID
 spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=BR-SAME-$RUN" >/dev/null
 spost $JA "/admin/tables" "/admin/tables" --data-urlencode "label=BR-SAME-$RUN" >/dev/null
-switch_branch $JA 1
+suite_branch_use $JA
 SAME=$(db1 "SELECT string_agg(branch_id::text, ',' ORDER BY branch_id) FROM dining_tables WHERE label = 'BR-SAME-$RUN'")
-[ "$SAME" = "1,$BID" ] \
+[ "$SAME" = "$SUITE_BID,$BID" ] \
   && ok "SA-5-06 the same table label in two branches; a duplicate inside one branch refused" \
   || ng "SA-5-06 table labels per branch ($SAME)"
 
@@ -335,7 +344,7 @@ NULLS=$(db1 "SELECT (SELECT count(*) FROM orders WHERE branch_id IS NULL) + (SEL
   && ok "BR-11 branch 1 is Main" || ng "BR-11 branch 1 is Main"
 
 echo "== cleanup: deactivate the suite branch"
-switch_branch $JA 1
+suite_branch_use $JA
 echo "== SF-21/SF-22: every branch has printer settings, and a new one can print (WORKBOOK_SAFETY_FIXES)"
 [ "$(db1 "SELECT count(*) FROM branches b WHERE NOT EXISTS (SELECT 1 FROM printer_settings p WHERE p.branch_id = b.id)")" = "0" ] \
   && ok "SF-22 every branch has a printer settings row (migration 0065 backfill)" \
@@ -368,7 +377,7 @@ SFOID=$(db1 "SELECT o.id FROM orders o WHERE o.branch_id = ${SFB:-0} ORDER BY o.
    && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $SFOID AND kind = 'kitchen'")" = "1" ] \
   && ok "SF-21 its Printers form saves on first use, and its first order queues a kitchen ticket" \
   || ng "SF-21 new branch printers (saved '$SFSAVED', order $SFOID, kitchen jobs $(db1 "SELECT count(*) FROM print_jobs WHERE order_id = ${SFOID:-0} AND kind = 'kitchen'"))"
-switch_branch $JA 1
+suite_branch_use $JA
 spost $JA "/admin/branches/$SFB/active" "/admin/branches/$SFB/edit" --data-urlencode "active=0" >/dev/null
 
 spost $JA "/admin/branches/$BID/active" "/admin/branches/$BID/edit" --data-urlencode "active=0" >/dev/null

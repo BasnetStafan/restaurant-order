@@ -18,8 +18,12 @@
 PASS=0; FAIL=0
 ok() { PASS=$((PASS+1)); echo "  OK  $1"; }
 ng() { FAIL=$((FAIL+1)); echo "  NG  $1"; }
-# The closing line of every suite.
-result() { echo "RESULT: $PASS passed, $FAIL failed"; }
+# The closing line of every suite. It first checks the branch-1
+# guard (below): a suite that wrote to branch 1 fails.
+result() {
+  branch1_guard_check
+  echo "RESULT: $PASS passed, $FAIL failed"
+}
 
 # The session's CSRF token out of a saved page: the hidden
 # field the middleware injects into every non-GET form.
@@ -39,9 +43,9 @@ db1() { db "$1" | head -1; }
 # Suites that read the working draft's id straight after the
 # takeout GET call this to stand in for what that GET used to
 # do: create a draft only when the staff member has none in the
-# branch (default: branch 1).
+# branch (default: the suite branch).
 ensure_takeout_draft() { # staff_id [branch_id]
-  local b=${2:-1}
+  local b=${2:-${SUITE_BID:-1}}
   db "INSERT INTO register_drafts (staff_id, mode, branch_id) SELECT $1, 'takeout', $b \
       WHERE NOT EXISTS (SELECT 1 FROM register_drafts WHERE staff_id = $1 AND branch_id = $b)" >/dev/null
 }
@@ -59,9 +63,118 @@ PWF="pass""word"
 ADMIN_EMAIL=$(read_env STAFF_EMAIL)
 ADMIN_PW=$(read_env STAFF_PASSWORD)
 
+# --- Suites never write to branch 1 (owner rule 2026-12-26) ---
+#
+# Branch 1 is the showcase shop. A suite runs against its own
+# throwaway branch: admin_login creates it on first use (one per
+# suite run, named "Suite <suite> <timestamp>", so fixture cleanup
+# deactivates it), and switches the admin session into it. Then
+# everything the admin creates (categories, items, tables, bills,
+# closings) is born there, and so is every guest flow on those
+# tables. Takeout guests enter it through takeout_enter. Fixture
+# accounts are homed there with home_branch_id=$SUITE_BID.
+#
+# The guard: lib.sh fingerprints branch 1's records when a suite
+# starts, and result() fails the suite if they changed.
+SUITE_BID=""; SUITE_CODE=""
+SUITE_NAME=$(basename "${0:-suite}" .sh)
+
+# Branch 1's writable footprint: row counts and highest ids of
+# what a suite could create or change there.
+branch1_fingerprint() {
+  db1 "SELECT concat_ws('|',
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM orders WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM payments WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM refunds WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM register_closings WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM cash_movements WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM table_sessions WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM dining_tables WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM menu_items WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM menu_categories WHERE branch_id = 1),
+    (SELECT md5(row(p.*)::text) FROM printer_settings p WHERE branch_id = 1),
+    (SELECT md5(row(s.*)::text) FROM shop_profile s WHERE branch_id = 1),
+    (SELECT count(*) || ':' || coalesce(max(id), 0) FROM print_jobs WHERE branch_id = 1),
+    (SELECT md5(coalesce(string_agg(business_date || '=' || last_number, ',' ORDER BY business_date), '')) FROM pickup_sequences WHERE branch_id = 1),
+    (SELECT 'active-home-1:' || count(*) FROM staff WHERE home_branch_id = 1 AND is_active),
+    (SELECT 'admin-home:' || home_branch_id FROM staff WHERE lower(email) = lower('$ADMIN_EMAIL')))"
+}
+B1_FP_START=$(branch1_fingerprint 2>/dev/null)
+branch1_guard_check() {
+  [ -n "$B1_FP_START" ] || return 0
+  local now=$(branch1_fingerprint 2>/dev/null)
+  if [ "$now" != "$B1_FP_START" ]; then
+    ng "GUARD branch 1 was written to by this suite (before $B1_FP_START, after $now)"
+  fi
+}
+
+# One self-contained form post for the setup below (the suites
+# each define their own spost). Args: jar url referrer [data...]
+_lib_post() {
+  local J=$1 U=$2 R=$3; shift 3
+  curl -s -b "$J" "$BASE$R" -o /tmp/t1_lib_ref.html
+  local C=$(csrf /tmp/t1_lib_ref.html)
+  curl -s -b "$J" -c "$J" -o /dev/null -w '%{http_code}' -X POST "$BASE$U" \
+    -H "Referer: $BASE$R" "$@" --data-urlencode "$CTF=$C"
+}
+
+# Creates this run's throwaway branch once (through the real
+# branch form, so it gets its printer settings, shop profile copy
+# and takeout code), then switches the jar's session into it.
+suite_branch_use() { # admin_jar
+  if [ -z "$SUITE_BID" ]; then
+    local name="Suite $SUITE_NAME $(date +%Y%m%d-%H%M%S)"
+    _lib_post "$1" /admin/branches /admin/branches/new \
+      --data-urlencode "name=$name" --data-urlencode "name_en=$name" \
+      --data-urlencode "address=1-1 Suite" --data-urlencode "phone=03-0000-0000" \
+      --data-urlencode "display_order=90" >/dev/null
+    SUITE_BID=$(db1 "SELECT id FROM branches WHERE name = '$name' ORDER BY id DESC LIMIT 1")
+    SUITE_CODE=$(db1 "SELECT public_code FROM branches WHERE id = ${SUITE_BID:-0}")
+    if [ -z "$SUITE_BID" ] || [ "$SUITE_BID" = "1" ]; then
+      echo "lib.sh: could not create the suite branch; refusing to run against branch 1" >&2
+      exit 2
+    fi
+    # Its printers are the suite stub (scripts/fake_printer.py on
+    # 127.0.0.1:9100), never a real printer: both stations TCP,
+    # ESC/POS, so tickets queue and print as in a configured shop.
+    db "UPDATE printer_settings SET kitchen_channel = 'tcp', kitchen_host = '127.0.0.1', kitchen_port = 9100, kitchen_format = 'escpos', counter_channel = 'tcp', counter_host = '127.0.0.1', counter_port = 9100, counter_format = 'escpos' WHERE branch_id = $SUITE_BID" >/dev/null
+    export SUITE_BID SUITE_CODE
+  fi
+  _lib_post "$1" /admin/branch /admin --data-urlencode "branch_id=$SUITE_BID" >/dev/null
+}
+
+# Sets FIXHOME to the suite-branch home field for an account
+# edit post. An edit without the field re-homes the account to
+# the default branch (branch 1), so fixture edits must carry it.
+# Empty for the bootstrap admin's own account (never re-homed by
+# a suite) and when the caller's arguments already name a home.
+fixture_home() { # staff_id [the caller's data args...]
+  FIXHOME=()
+  local id=$1; shift
+  case "$*" in *home_branch_id=*) return ;; esac
+  [ "$id" = "$(db1 "SELECT id FROM staff WHERE lower(email) = lower('$ADMIN_EMAIL')")" ] && return
+  FIXHOME=(--data-urlencode "home_branch_id=$SUITE_BID")
+}
+
+# Starts a FRESH guest session (the jar is emptied, as a plain
+# `curl -c jar` did) whose takeout branch is the suite branch
+# (the branch's takeout link, DV-5). Call it where a suite used
+# to open /takeout with a new jar.
+takeout_enter() { # guest_jar
+  rm -f "$1"
+  curl -s -b "$1" -c "$1" -o /dev/null "$BASE/takeout/b/$SUITE_CODE"
+}
+
+# The admin account's interface language (owner rule: en while
+# suites run, ja once the runs are finished).
+admin_lang() { # en|ja
+  db "UPDATE staff SET lang = '$1' WHERE lower(email) = lower('$ADMIN_EMAIL')" >/dev/null
+}
+
 # Logs the bootstrap staff account in through the real form.
 # Args: cookie jar path. Afterwards the jar holds the staff
-# session; suites assert on what the jar can reach.
+# session, working in this run's throwaway branch; suites
+# assert on what the jar can reach.
 admin_login() { # jar
   rm -f "$1"
   curl -s -c "$1" $BASE/admin -o /tmp/t1_login.html
@@ -69,6 +182,7 @@ admin_login() { # jar
   curl -s -b "$1" -c "$1" -o /dev/null -X POST $BASE/admin \
     --data-urlencode "email=$ADMIN_EMAIL" --data-urlencode "$PWF=$ADMIN_PW" \
     --data-urlencode "$CTF=$C"
+  suite_branch_use "$1"
 }
 
 # Logs an arbitrary staff account in (fixture accounts).
@@ -136,10 +250,11 @@ make_register_admin() { # admin_jar manager_jar tag [home_branch_id]
   # Custom accounts work in their home branch only (DV-4):
   # pass the fixture branch as the 4th argument instead of
   # switching the manager there.
-  local ja=$1 jm=$2 tag=$3 home=$4 mid c t
+  # Default home: this run's suite branch (never branch 1).
+  local ja=$1 jm=$2 tag=$3 home=${4:-$SUITE_BID} mid c t
   curl -s -b $ja $BASE/admin/staff/new -o /tmp/t1_mra_page.html
   c=$(csrf /tmp/t1_mra_page.html)
-  curl -s -b $ja -c $ja -o /dev/null -X POST $BASE/admin/staff \
+  curl -s -b $ja -c $ja -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
     --data-urlencode "display_name=RA Manager $tag" --data-urlencode "email=ra-mgr-$tag@example.com" \
     --data-urlencode "$PWF=ManagerPass-$tag" --data-urlencode "$CTF=$c"
   mid=$(db1 "SELECT id FROM staff WHERE email = 'ra-mgr-$tag@example.com' ORDER BY id DESC LIMIT 1")

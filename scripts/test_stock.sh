@@ -89,14 +89,14 @@ SE=$(create_item $JA "$CAT" "ST E $RUN" "ST E EN $RUN" 600 10 kitchen)
 SF=$(create_item $JA "$CAT" "ST F $RUN" "ST F EN $RUN" 350 10 kitchen)
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_st_page.html
 C=$(csrf /tmp/t1_st_page.html)
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=ST Manager $RUN" --data-urlencode "email=st-mgr-$RUN@example.com" \
   --data-urlencode "$PWF=ManagerPass-$RUN" --data-urlencode "$CTF=$C"
 MID=$(db1 "SELECT id FROM staff WHERE email = 'st-mgr-$RUN@example.com' ORDER BY id DESC LIMIT 1")
 curl -s -b $JA $BASE/admin/staff/$MID/edit -o /tmp/t1_st_page.html
 C=$(csrf /tmp/t1_st_page.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_st_page.html | head -1 | sed 's/.*value="//;s/"$//')
-curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$MID \
+curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$MID --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=ST Manager $RUN" --data-urlencode "email=st-mgr-$RUN@example.com" \
   --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_order_update=1" --data-urlencode "perm_register_admin=1" \
@@ -118,7 +118,7 @@ if [ "$(stock_of $SA)" = "3" ] && [ "$(sale_sum $SA)" = "-2" ]; then
 else ng "S-01 dine-in decrement (stock=$(stock_of $SA) salesum=$(sale_sum $SA))"; fi
 
 echo "== S-02: takeout placement decrements"
-curl -s -c $JT -o /dev/null $BASE/takeout
+takeout_enter $JT; curl -s -b $JT -c $JT -o /dev/null $BASE/takeout
 cpost $JT "/takeout/item/$SA/add" "/takeout/item/$SA" --data-urlencode "quantity=1" >/dev/null
 OID2=$(takeout_checkout $JT 09011110001)
 if [ "$(stock_of $SA)" = "2" ] && [ "$(sale_sum $SA)" = "-3" ]; then
@@ -140,7 +140,7 @@ if [ "$(stock_of $SA)" = "1" ] && [ "$(sale_sum $SA)" = "-4" ]; then
 else ng "S-03 register decrement (stock=$(stock_of $SA) salesum=$(sale_sum $SA))"; fi
 
 echo "== S-04: at zero, every flow refuses"
-curl -s -c $JT2 -o /dev/null $BASE/takeout
+takeout_enter $JT2; curl -s -b $JT2 -c $JT2 -o /dev/null $BASE/takeout
 cpost $JT2 "/takeout/item/$SA/add" "/takeout/item/$SA" --data-urlencode "quantity=1" >/dev/null
 OID4=$(takeout_checkout $JT2 09011110003)
 [ "$(stock_of $SA)" = "0" ] && ok "setup SA drained to 0" || ng "setup SA drain (stock=$(stock_of $SA))"
@@ -150,7 +150,7 @@ LINES4=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID4 AND
 if [ "$LINES4" = "0" ] && grep -q "現在ご注文いただけません" /tmp/t1_st_cresp.html; then
   ok "S-04 dine-in add at 0 refused with the unavailable message, no cart line"
 else ng "S-04 dine-in refusal (lines=$LINES4)"; fi
-curl -s -c $JT -o /dev/null $BASE/takeout
+takeout_enter $JT; curl -s -b $JT -c $JT -o /dev/null $BASE/takeout
 cpost $JT "/takeout/item/$SA/add" "/takeout/item/$SA" --data-urlencode "quantity=1" >/dev/null
 if grep -q "現在ご注文いただけません" /tmp/t1_st_cresp.html; then
   ok "S-04 takeout add at 0 refused with the unavailable message"
@@ -166,7 +166,7 @@ if [ "$LINES4R" = "0" ] && [ "$(stock_of $SA)" = "0" ]; then
 else ng "S-04 register refusal (lines=$LINES4R stock=$(stock_of $SA))"; fi
 
 echo "== S-05: the cart quantity gate"
-curl -s -c $JT -o /dev/null $BASE/takeout
+takeout_enter $JT; curl -s -b $JT -c $JT -o /dev/null $BASE/takeout
 cpost $JT "/takeout/item/$SB/add" "/takeout/item/$SB" --data-urlencode "quantity=2" >/dev/null
 cpost $JT "/takeout/item/$SB/add" "/takeout/item/$SB" --data-urlencode "quantity=1" >/dev/null
 GATE5=$(grep -c "現在ご注文いただけません" /tmp/t1_st_cresp.html)
@@ -178,9 +178,9 @@ else ng "S-05 cart gate (gate=$GATE5 qty=$Q5 stock=$(stock_of $SB))"; fi
 
 echo "== S-06: two checkouts race for the last unit"
 ORDWM6=$(db1 "SELECT COALESCE(max(id), 0) FROM orders")
-curl -s -c $JT -o /dev/null $BASE/takeout
+takeout_enter $JT; curl -s -b $JT -c $JT -o /dev/null $BASE/takeout
 cpost $JT "/takeout/item/$SC/add" "/takeout/item/$SC" --data-urlencode "quantity=1" >/dev/null
-curl -s -c $JT2 -o /dev/null $BASE/takeout
+takeout_enter $JT2; curl -s -b $JT2 -c $JT2 -o /dev/null $BASE/takeout
 cpost $JT2 "/takeout/item/$SC/add" "/takeout/item/$SC" --data-urlencode "quantity=1" >/dev/null
 curl -s -b $JT $BASE/takeout/cart -o /tmp/t1_st_cart1.html; C1=$(csrf /tmp/t1_st_cart1.html)
 curl -s -b $JT2 $BASE/takeout/cart -o /tmp/t1_st_cart2.html; C2=$(csrf /tmp/t1_st_cart2.html)
@@ -330,7 +330,8 @@ CODE13=$(curl -s -b $JA $BASE/admin/items -o /tmp/t1_st_page.html; C=$(csrf /tmp
   curl -s -b $JA -o /dev/null -w '%{http_code}' -X POST $BASE/admin/items/$SA/stock \
   --data-urlencode "action=set" --data-urlencode "quantity=99" \
   --data-urlencode "reason=cross branch $RUN" --data-urlencode "$CTF=$C")
-MAINB=$(db1 "SELECT id FROM branches ORDER BY id LIMIT 1")
+# The suite branch stands in for "main" (suites never write to branch 1).
+MAINB=$SUITE_BID
 spost $JA "/admin/branch" "/admin" --data-urlencode "branch_id=$MAINB" >/dev/null
 if [ "$(db1 "SELECT branch_id FROM menu_items WHERE id = $SG")" = "$BID" ] && [ "$SGMOVE" = "$BID" ] \
    && [ "$CODE13" = "404" ] && [ "$(stock_of $SA)" = "3" ]; then
@@ -342,7 +343,7 @@ set_stock $SC 0
 SID14=$(new_session $JC "ST14-$RUN")
 curl -s -b $JC $BASE/item/$SC -o /tmp/t1_st_item_sc.html
 curl -s -b $JC $BASE/item/$SD -o /tmp/t1_st_item_sd.html
-curl -s -c $JT -o /dev/null $BASE/takeout
+takeout_enter $JT; curl -s -b $JT -c $JT -o /dev/null $BASE/takeout
 curl -s -b $JT $BASE/takeout/item/$SC -o /tmp/t1_st_titem_sc.html
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /tmp/t1_st_reg.html
 P1=0; grep -q 'sold-out-badge' /tmp/t1_st_item_sc.html && P1=1

@@ -17,7 +17,7 @@ JM=/tmp/t1_rg_manager.txt
 JC=/tmp/t1_rg_customer.txt
 
 restore_cutoff() {
-  local NAME_NOW=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
+  local NAME_NOW=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = $SUITE_BID")
   curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_rg_shop.html
   local C=$(csrf /tmp/t1_rg_shop.html)
   local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_shop.html | head -1 | sed 's/.*value="//;s/"$//')
@@ -58,6 +58,7 @@ RC=$(create_item $JA "$CAT" "RG C $RUN" "RG C EN $RUN" 400 10 kitchen)
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_rg_page.html
 C=$(csrf /tmp/t1_rg_page.html)
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RG Manager $RUN" --data-urlencode "email=rg-mgr-$RUN@example.com" \
   --data-urlencode "$PWF=ManagerPass-$RUN" --data-urlencode "$CTF=$C"
 MID=$(db1 "SELECT id FROM staff WHERE email = 'rg-mgr-$RUN@example.com' ORDER BY id DESC LIMIT 1")
@@ -71,6 +72,7 @@ curl -s -b $JA $BASE/admin/staff/$MID/edit -o /tmp/t1_rg_page.html
 C=$(csrf /tmp/t1_rg_page.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_page.html | head -1 | sed 's/.*value="//;s/"$//')
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$MID \
+  --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RG Manager $RUN" --data-urlencode "email=rg-mgr-$RUN@example.com" \
   --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_order_update=1" --data-urlencode "perm_register_admin=1" \
@@ -88,6 +90,7 @@ JB=/tmp/t1_rg_cashier.txt
 curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_rg_page.html
 C=$(csrf /tmp/t1_rg_page.html)
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff \
+  --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RG Cashier $RUN" --data-urlencode "email=rg-cash-$RUN@example.com" \
   --data-urlencode "$PWF=CashierPass-$RUN" --data-urlencode "$CTF=$C"
 BID=$(db1 "SELECT id FROM staff WHERE email = 'rg-cash-$RUN@example.com' ORDER BY id DESC LIMIT 1")
@@ -95,6 +98,7 @@ curl -s -b $JA $BASE/admin/staff/$BID/edit -o /tmp/t1_rg_page.html
 C=$(csrf /tmp/t1_rg_page.html)
 T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_page.html | head -1 | sed 's/.*value="//;s/"$//')
 curl -s -b $JA -c $JA -o /dev/null -X POST $BASE/admin/staff/$BID \
+  --data-urlencode "home_branch_id=$SUITE_BID" \
   --data-urlencode "display_name=RG Cashier $RUN" --data-urlencode "email=rg-cash-$RUN@example.com" \
   --data-urlencode "$PWF=" --data-urlencode "is_active=1" \
   --data-urlencode "perm_order_update=1" --data-urlencode "perm_billing=1" \
@@ -252,7 +256,7 @@ SNAP7=$(db1 "SELECT oi.tax_rate || '/' || oi.tax_kind FROM order_items oi JOIN o
 
 set_cutoff() { # HH:MM — posts the shop form with every other
   # field carried at its current stored value.
-  local NAME_NOW=$(db1 "SELECT shop_name FROM shop_profile WHERE id = 1")
+  local NAME_NOW=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = $SUITE_BID")
   curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_rg_shop.html
   local C=$(csrf /tmp/t1_rg_shop.html)
   local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rg_shop.html | head -1 | sed 's/.*value="//;s/"$//')
@@ -506,11 +510,11 @@ O195=$(order_named "RG PayLater $RUN")
   || ng "SA-19-05 Pay at pickup (order $O195)"
 
 echo "== SA-1-06: the closing's gross, net and tax per rate equal the Day report"
-TODAY_B=$(db1 "SELECT ((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = 1), '00:00'::time)::interval)::date")
+TODAY_B=$(db1 "SELECT ((now() AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = $SUITE_BID), '00:00'::time)::interval)::date")
 spost $JM "/admin/register/closing/check" "/admin/register/closing" \
   --data-urlencode "business_date=$TODAY_B" --data-urlencode "counted_total=0" >/dev/null
-CK=$(db1 "SELECT gross_sales_yen || '/' || net_sales_yen FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'check' ORDER BY id DESC LIMIT 1")
-CKTAX=$(db1 "SELECT string_agg((r->>'rate_percent') || ':' || (r->>'base_yen') || ':' || (r->>'tax_yen'), ',' ORDER BY (r->>'rate_percent')::int) FROM register_closings c, jsonb_array_elements(c.tax_rows) r WHERE c.id = (SELECT max(id) FROM register_closings WHERE branch_id = 1 AND business_date = '$TODAY_B' AND kind = 'check')")
+CK=$(db1 "SELECT gross_sales_yen || '/' || net_sales_yen FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY_B' AND kind = 'check' ORDER BY id DESC LIMIT 1")
+CKTAX=$(db1 "SELECT string_agg((r->>'rate_percent') || ':' || (r->>'base_yen') || ':' || (r->>'tax_yen'), ',' ORDER BY (r->>'rate_percent')::int) FROM register_closings c, jsonb_array_elements(c.tax_rows) r WHERE c.id = (SELECT max(id) FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$TODAY_B' AND kind = 'check')")
 curl -s -b $JA "$BASE/admin/reports?date=$TODAY_B" -o /tmp/t1_rg_sa16.html
 RNET=$(tr -d '\n' < /tmp/t1_rg_sa16.html | sed -E 's/.*>Net sales<\/p>[^<]*<p class="admin-stat-value">([^<]*)<.*/\1/' | tr -cd '0-9-')
 RTAX=$(tr -d '\n' < /tmp/t1_rg_sa16.html | sed -E 's/.*aria-label="Tax by rate"(.*)<\/section>.*/\1/' | sed -E 's/<\/tr>/\n/g' \
@@ -526,12 +530,12 @@ set_cutoff "23:59"
 # branch 1, the branch this suite's manager operates on. Other
 # suites close their own fixture branches, and an unscoped count
 # once mistook those closes for this branch being closed.
-PRECLOSED=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1")
+PRECLOSED=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = $SUITE_BID")
 if [ "$PRECLOSED" = "0" ]; then
   spost $JM "/admin/register/closing/check" "/admin/register/closing" \
     --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=0" >/dev/null
-  E1=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
-  F1=$(db1 "SELECT float_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
+  E1=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = $SUITE_BID ORDER BY id DESC LIMIT 1")
+  F1=$(db1 "SELECT float_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = $SUITE_BID ORDER BY id DESC LIMIT 1")
   if [ -z "$E1" ]; then
     ng "RG-03 shifted business date accepted for an X-check (cutoff shift did not take?)"
   else
@@ -572,7 +576,7 @@ if [ "$PRECLOSED" = "0" ]; then
       || ng "RG-03 controlled refund (row=$REF3)"
     spost $JM "/admin/register/closing/check" "/admin/register/closing" \
       --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=0" >/dev/null
-    E2=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
+    E2=$(db1 "SELECT expected_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'check' AND branch_id = $SUITE_BID ORDER BY id DESC LIMIT 1")
     # Hand-computed delta: float +10000, in +500, out -200,
     # cash sale +1200, cash refund -400 => +11100.
     if [ "$E2" = "$((E1 + 11100))" ]; then
@@ -581,7 +585,7 @@ if [ "$PRECLOSED" = "0" ]; then
     spost $JM "/admin/register/closing/close" "/admin/register/closing" \
       --data-urlencode "business_date=$YDAY" --data-urlencode "counted_total=$E2" \
   --data-urlencode "open_bills_checked=1" >/dev/null
-    CLOSEROW=$(db1 "SELECT counted_yen || '/' || difference_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
+    CLOSEROW=$(db1 "SELECT counted_yen || '/' || difference_yen FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = $SUITE_BID ORDER BY id DESC LIMIT 1")
     [ "$CLOSEROW" = "$E2/0" ] \
       && ok "RG-03 the Z-close records the counted total with a zero difference" \
       || ng "RG-03 Z-close row ($CLOSEROW vs $E2/0)"
@@ -590,8 +594,8 @@ if [ "$PRECLOSED" = "0" ]; then
   --data-urlencode "open_bills_checked=1" >/dev/null
     spost $JM "/admin/register/cash/in" "/admin/register/cash" \
       --data-urlencode "amount_yen=111" --data-urlencode "reason=RG after close $RUN" >/dev/null
-    NCLOSE=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = 1")
-    NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111 AND branch_id = 1 AND reason = 'RG after close $RUN'")
+    NCLOSE=$(db1 "SELECT count(*) FROM register_closings WHERE business_date = '$YDAY' AND kind = 'close' AND branch_id = $SUITE_BID")
+    NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111 AND branch_id = $SUITE_BID AND reason = 'RG after close $RUN'")
     if [ "$NCLOSE" = "1" ] && [ "$NLATE" = "0" ]; then
       ok "RG-03 a second close and any movement on the closed date are both refused"
     else ng "RG-03 closed-date refusals (closes=$NCLOSE late=$NLATE)"; fi
@@ -599,7 +603,7 @@ if [ "$PRECLOSED" = "0" ]; then
 else
   spost $JM "/admin/register/cash/in" "/admin/register/cash" \
     --data-urlencode "amount_yen=111" --data-urlencode "reason=RG preclosed $RUN" >/dev/null
-  NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111 AND branch_id = 1 AND reason = 'RG preclosed $RUN'")
+  NLATE=$(db1 "SELECT count(*) FROM cash_movements WHERE business_date = '$YDAY' AND amount_yen = 111 AND branch_id = $SUITE_BID AND reason = 'RG preclosed $RUN'")
   [ "$NLATE" = "0" ] \
     && ok "RG-03 the shifted date was already closed by an earlier run; movements on it are refused" \
     || ng "RG-03 pre-closed date refusal"
@@ -651,7 +655,7 @@ IBD=$(yen "$(foot /tmp/t1_rg_pd10i.html | grep -o 'data-report-bill-discounts>.\
 IAFT=$(yen "$(foot /tmp/t1_rg_pd10i.html | grep -o 'data-report-net-after>.\{0,200\}' | grep -o 'class="num">[^<]*' | head -1)")
 CAFT=$(yen "$(foot /tmp/t1_rg_pd10c.html | grep -o 'data-report-net-after>.\{0,200\}' | grep -o 'class="num">[^<]*' | head -1)")
 RNET=$(yen "$(foot /tmp/t1_rg_pd10r.html | grep -o '<th class="num">[^<]*</th></tr>' | tail -1)")
-SHARES=$(db1 "SELECT COALESCE(SUM(s.discount_yen),0) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.branch_id = 1 AND (o.created_at AT TIME ZONE 'Asia/Tokyo')::date = '$TD' AND o.status NOT IN ('cancelled','voided')")
+SHARES=$(db1 "SELECT COALESCE(SUM(s.discount_yen),0) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.branch_id = $SUITE_BID AND (o.created_at AT TIME ZONE 'Asia/Tokyo')::date = '$TD' AND o.status NOT IN ('cancelled','voided')")
 # Range Net deducts returns only (voids leave gross instead,
 # DV-22), and returns are itemised: the identity is exact.
 if [ -n "$INET" ] && [ "$IBD" = "-$SHARES" -o \( "$SHARES" = "0" -a "$IBD" = "0" \) ] && [ "$IAFT" = "$((INET - SHARES))" ] \

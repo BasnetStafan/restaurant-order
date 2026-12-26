@@ -43,6 +43,9 @@ BASE = os.environ.get("BASE", "http://127.0.0.1:3200")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAP_DIR = os.environ.get("CAP_DIR", "/tmp/cloudprnt_cap")
 RUN = str(int(time.time()))
+# The branch whose printer row the sim drives (suites run on a
+# throwaway branch, never branch 1).
+BRANCH = int(os.environ.get("SUITE_BID", "1"))
 
 CP_USER = os.environ.get("CLOUDPRNT_USERNAME", "")
 CP_CRED = os.environ.get("CLOUDPRNT_" + "PASS" + "WORD", "")
@@ -244,16 +247,17 @@ def main():
     # the sim retires what predates it and then owns the
     # counter queue outright.
     retired = db1("SELECT count(*) FROM print_jobs "
-                  "WHERE target = 'counter' AND status = 'pending'")
+                  "WHERE target = 'counter' AND status = 'pending' "
+                  f"AND branch_id = {BRANCH}")
     db("UPDATE print_jobs SET status = 'failed', "
        "last_error = 'retired by cloudprnt_sim setup' "
-       "WHERE target = 'counter' AND status = 'pending'")
+       f"WHERE target = 'counter' AND status = 'pending' AND branch_id = {BRANCH}")
     print(f"  ..  retired {retired} pre-existing pending counter job(s)")
 
     # Receipts print the CMS shop profile's name when one
     # is set (cms_repository::display_shop_name), falling
     # back to config.toml's shop_name.
-    shop_name = db1("SELECT shop_name FROM shop_profile WHERE id = 1")
+    shop_name = db1(f"SELECT shop_name FROM shop_profile WHERE branch_id = {BRANCH}")
     if not shop_name:
         shop_name = "レストラン"
 
@@ -520,7 +524,7 @@ def main():
     _, answer = poll(MAC_POLL)
     token_flip = answer.get("jobToken", "")
     check("third receipt claimed for the flip test", bool(token_flip))
-    db("UPDATE printer_settings SET counter_format = 'escpos' WHERE id = 1")
+    db(f"UPDATE printer_settings SET counter_format = 'escpos' WHERE branch_id = {BRANCH}")
     status, _, _ = fetch(MAC_POLL, token_flip)
     row = db1("SELECT status || '/' || attempts "
               f"FROM print_jobs WHERE id = {job3}")
@@ -528,7 +532,7 @@ def main():
           "and releases the claim",
           status == 404 and row == "pending/1",
           f"(status {status}, db: {row})")
-    db("UPDATE printer_settings SET counter_format = NULL WHERE id = 1")
+    db(f"UPDATE printer_settings SET counter_format = 'starprnt' WHERE branch_id = {BRANCH}")
     check("with the format restored the job prints", drain(job3))
 
     print("== unconfirmed fetch: the claim times out back to the queue")

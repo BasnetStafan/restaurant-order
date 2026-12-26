@@ -23,7 +23,7 @@ finish() {
   fi
   db "DELETE FROM staff_audit_logs WHERE id > $AUDMARK AND detail LIKE '%uw3-$RUN%'" >/dev/null
   db "DELETE FROM staff_audit_logs WHERE id > $AUDMARK AND action LIKE 'uw3.%'" >/dev/null
-  db "DELETE FROM register_closings WHERE branch_id = 1 AND business_date = '$FIXDATE'" >/dev/null
+  db "DELETE FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$FIXDATE'" >/dev/null
 }
 trap finish EXIT
 
@@ -131,9 +131,15 @@ if has '<option value="order"[^>]*>注文<' /tmp/t1_uw3_auditja.html || grep -qP
 else ng "UW3-13 audit family names"; grep -o '<option value="order"[^<]*' /tmp/t1_uw3_auditja.html | head -2; fi
 
 echo "== M8 the audit log in sentences"
-SID=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables d ON d.id = s.table_id WHERE s.branch_id = 1 ORDER BY s.id DESC LIMIT 1")
+# A visit and an order of the suite branch for the audit rows to
+# name (a fresh branch has none): a scanned table and its order.
+UW3_TOKEN=$(create_table $J "UW3-M8-$RUN")
+rm -f /tmp/t1_uw3_m8.txt; curl -s -c /tmp/t1_uw3_m8.txt -o /dev/null $BASE/t/$UW3_TOKEN
+UW3_SID=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables d ON d.id = s.table_id WHERE d.label = 'UW3-M8-$RUN' ORDER BY s.id DESC LIMIT 1")
+db "INSERT INTO orders (kind, table_session_id, status, total_yen, branch_id) VALUES ('dine_in', $UW3_SID, 'placed', 300, $SUITE_BID)" >/dev/null
+SID=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables d ON d.id = s.table_id WHERE s.branch_id = $SUITE_BID ORDER BY s.id DESC LIMIT 1")
 TLABEL=$(db1 "SELECT d.label FROM table_sessions s JOIN dining_tables d ON d.id = s.table_id WHERE s.id = $SID")
-OID=$(db1 "SELECT id FROM orders WHERE branch_id = 1 ORDER BY id DESC LIMIT 1")
+OID=$(db1 "SELECT id FROM orders WHERE branch_id = $SUITE_BID ORDER BY id DESC LIMIT 1")
 DEAD=$(db1 "SELECT coalesce(max(id), 0) + 100000 FROM menu_items")
 db "INSERT INTO staff_audit_logs (staff_id, action, target_type, target_id, detail) VALUES
   ($ADMIN_ID, 'billing.counter_payment', 'table_session', $SID, 'cash 2754 tendered 3000 change 246'),
@@ -186,7 +192,7 @@ lang_post en /admin
 db "INSERT INTO register_closings (business_date, kind, float_yen, cash_sales_yen, cash_in_yen, cash_out_yen, cash_refunds_yen,
   card_sales_yen, komoju_sales_yen, gross_sales_yen, refunds_yen, net_sales_yen, expected_yen, counted_yen, difference_yen,
   open_sessions, staff_id, branch_id, tax_rows)
-  VALUES ('$FIXDATE', 'close', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, $ADMIN_ID, 1, '[]')" >/dev/null
+  VALUES ('$FIXDATE', 'close', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, $ADMIN_ID, $SUITE_BID, '[]')" >/dev/null
 get "/admin/reports?date=$FIXDATE" /tmp/t1_uw3_rep1.html
 lang_post ja /admin
 get "/admin/reports?date=$FIXDATE" /tmp/t1_uw3_rep1ja.html
@@ -196,7 +202,7 @@ if has 'Matches the closing' /tmp/t1_uw3_rep1.html && has '精算と一致' /tmp
 else ng "UW3-29 matches mark"; fi
 lang_post en /admin
 db "UPDATE register_closings SET gross_sales_yen = 1200, net_sales_yen = 1200, card_sales_yen = 1200
-    WHERE branch_id = 1 AND business_date = '$FIXDATE'" >/dev/null
+    WHERE branch_id = $SUITE_BID AND business_date = '$FIXDATE'" >/dev/null
 get "/admin/reports?date=$FIXDATE" /tmp/t1_uw3_rep2.html
 R2=$(text_of /tmp/t1_uw3_rep2.html)
 if has 'Changed after the close' /tmp/t1_uw3_rep2.html && echo "$R2" | grep -q 'Gross sales ￥1,200 ￥0 ￥-1,200' \
@@ -207,9 +213,9 @@ if has 'Changed after the close' /tmp/t1_uw3_rep2.html && echo "$R2" | grep -q '
 else ng "UW3-30 changed mark"; echo "$R2" | grep -o 'Changed after the close.\{0,300\}' | head -1; grep -o 'href="/admin/audit[^"]*' /tmp/t1_uw3_rep2.html | head -2; fi
 # The latest past date with no close on branch 1 (a fixed date
 # stops qualifying once a later run closes it).
-UNCLOSED=$(db1 "SELECT d::date FROM generate_series(current_date - 1, current_date - 400, interval '-1 day') d WHERE NOT EXISTS (SELECT 1 FROM register_closings WHERE branch_id = 1 AND business_date = d::date AND kind = 'close') LIMIT 1")
+UNCLOSED=$(db1 "SELECT d::date FROM generate_series(current_date - 1, current_date - 400, interval '-1 day') d WHERE NOT EXISTS (SELECT 1 FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = d::date AND kind = 'close') LIMIT 1")
 get "/admin/reports?date=$UNCLOSED" /tmp/t1_uw3_rep3.html
-OPEN12=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = 1 AND business_date = '$UNCLOSED' AND kind = 'close'")
+OPEN12=$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $SUITE_BID AND business_date = '$UNCLOSED' AND kind = 'close'")
 if [ "$OPEN12" = "0" ] && ! has 'closing-check' /tmp/t1_uw3_rep3.html; then
   ok "UW3-31 an unclosed date shows no mark"
 else ng "UW3-31 unclosed date (closes=$OPEN12)"; fi

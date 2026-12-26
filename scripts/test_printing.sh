@@ -29,10 +29,10 @@ SETTINGS_SAVED=''
 SETTINGS_COLS=$(db1 "SELECT string_agg(column_name, ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'printer_settings' AND column_name <> 'id'")
 restore_settings_row() {
   [ -n "$SETTINGS_SAVED" ] || return 0
-  db "UPDATE printer_settings SET ($SETTINGS_COLS) = (SELECT $SETTINGS_COLS FROM json_populate_record(NULL::printer_settings, \$ps\$${SETTINGS_SAVED}\$ps\$::json)) WHERE id = 1" >/dev/null 2>&1
+  db "UPDATE printer_settings SET ($SETTINGS_COLS) = (SELECT $SETTINGS_COLS FROM json_populate_record(NULL::printer_settings, \$ps\$${SETTINGS_SAVED}\$ps\$::json)) WHERE branch_id = $SUITE_BID" >/dev/null 2>&1
 }
 pin_fake_printer() {
-  db "UPDATE printer_settings SET kitchen_channel = 'tcp', kitchen_host = '127.0.0.1', kitchen_port = 9100, kitchen_format = 'escpos', counter_channel = 'tcp', counter_host = '127.0.0.1', counter_port = 9100, counter_format = 'escpos' WHERE id = 1" >/dev/null
+  db "UPDATE printer_settings SET kitchen_channel = 'tcp', kitchen_host = '127.0.0.1', kitchen_port = 9100, kitchen_format = 'escpos', counter_channel = 'tcp', counter_host = '127.0.0.1', counter_port = 9100, counter_format = 'escpos' WHERE branch_id = $SUITE_BID" >/dev/null
 }
 trap 'stop_printer; restore_settings_row' EXIT
 
@@ -88,7 +88,7 @@ new_session_order() { # label jar item qty -> sets OID SID
 
 echo "== setup"
 admin_login $JA
-SETTINGS_SAVED=$(db1 "SELECT row_to_json(p)::text FROM printer_settings p WHERE id = 1")
+SETTINGS_SAVED=$(db1 "SELECT row_to_json(p)::text FROM printer_settings p WHERE branch_id = $SUITE_BID")
 pin_fake_printer
 ORDMARK=$(db1 "SELECT coalesce(max(id),0) FROM orders")
 CAT=$(create_category $JA "T1 Printing $RUN" "T1 Printing $RUN")
@@ -129,7 +129,7 @@ wait_db "SELECT count(*) FROM print_jobs WHERE order_id IN ($OID,$OID2) AND stat
 
 echo "== P-03: a pay-at-pickup takeout ticket carries the pickup number"
 JT=/tmp/t1_pr_to.txt
-curl -s -c $JT $BASE/takeout -o /dev/null
+takeout_enter $JT; curl -s -b $JT -c $JT $BASE/takeout -o /dev/null
 cpost $JT "/takeout/item/$KP/add" "/takeout/item/$KP" --data-urlencode "quantity=1" >/dev/null
 cpost $JT /takeout/checkout /takeout/cart \
   --data-urlencode "name=T1 Print Guest $RUN" --data-urlencode "phone=09011110000" --data-urlencode "payment_method=pickup" >/dev/null
@@ -152,7 +152,7 @@ if [ -n "$NEWBIN" ] && has_kick "$NEWBIN"; then
 else ng "P-06 cash receipt carries the drawer kick"; fi
 # W1 made the profile per-branch: the expected name is the
 # MAIN branch's profile, not the newest row (an annex's).
-SHOPNOW=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = 1 ORDER BY id DESC LIMIT 1")
+SHOPNOW=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = $SUITE_BID ORDER BY id DESC LIMIT 1")
 NEWTXT="${NEWBIN%.bin}.txt"
 if [ -n "$NEWBIN" ] && grep -q '税' "$NEWTXT"; then
   ok "P-06 receipt shows the tax breakdown"
@@ -238,7 +238,7 @@ else ng "P-09 the job prints once the printer returns"; fi
 
 echo "== P-10: terminal failure surfaces on the board"
 stop_printer
-JOB10=$(db1 "INSERT INTO print_jobs (order_id, target, kind, status, attempts, next_attempt_at) VALUES ($OID, 'kitchen', 'reprint', 'pending', 7, now()) RETURNING id")
+JOB10=$(db1 "INSERT INTO print_jobs (order_id, target, kind, status, attempts, next_attempt_at, branch_id) VALUES ($OID, 'kitchen', 'reprint', 'pending', 7, now(), $SUITE_BID) RETURNING id")
 if wait_db "SELECT status FROM print_jobs WHERE id = $JOB10" failed 40 >/dev/null; then
   ok "P-10 the job gives up after the final attempt"
 else ng "P-10 terminal failure (status $(db1 "SELECT status FROM print_jobs WHERE id = $JOB10"))"; fi
@@ -277,10 +277,10 @@ echo "== P-30: the complete receipt (RP-14)"
 # Snapshot the profile's receipt fields, set this
 # check's values, and restore them afterwards (the
 # receipt reads the profile at render time).
-P_ADDR=$(db1 "SELECT address FROM shop_profile WHERE id = 1")
-P_PHONE=$(db1 "SELECT phone FROM shop_profile WHERE id = 1")
-P_INV=$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE id = 1")
-db "UPDATE shop_profile SET address = 'T1住所 $RUN', phone = '03-0000-0000', invoice_registration_number = 'T1234567890123' WHERE id = 1" >/dev/null
+P_ADDR=$(db1 "SELECT address FROM shop_profile WHERE branch_id = $SUITE_BID")
+P_PHONE=$(db1 "SELECT phone FROM shop_profile WHERE branch_id = $SUITE_BID")
+P_INV=$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID")
+db "UPDATE shop_profile SET address = 'T1住所 $RUN', phone = '03-0000-0000', invoice_registration_number = 'T1234567890123' WHERE branch_id = $SUITE_BID" >/dev/null
 P8=$(create_item $JA "$CAT" "T1 PrintEight $RUN" "T1 PrintEight EN $RUN" 108 8 kitchen)
 J=/tmp/t1_pr_c30.txt; new_session_order "T1PR30-$RUN" $J $P8 1
 cpost $J "/item/$KP/add" "/item/$KP" --data-urlencode "quantity=1" >/dev/null
@@ -304,7 +304,7 @@ while [ $i -lt 30 ]; do
   sleep 1; i=$((i+1))
 done
 NEWTXT="$NEWBIN"
-db "UPDATE shop_profile SET address = '$P_ADDR', phone = '$P_PHONE', invoice_registration_number = '$P_INV' WHERE id = 1" >/dev/null
+db "UPDATE shop_profile SET address = '$P_ADDR', phone = '$P_PHONE', invoice_registration_number = '$P_INV' WHERE branch_id = $SUITE_BID" >/dev/null
 if [ -n "$NEWBIN" ] && grep -q "T1住所 $RUN" "$NEWTXT" && grep -q '03-0000-0000' "$NEWTXT" && grep -q '登録番号 T1234567890123' "$NEWTXT"; then
   ok "P-30 receipt header prints address, phone and registration number"
 else ng "P-30 receipt header (file: $NEWBIN)"; fi
@@ -384,7 +384,7 @@ if [ -n "$BJ4" ] && [ "$NREP" = "0" ] && wait_db "SELECT status FROM print_jobs 
 else ng "BS-05 bill slip reprint (new job $BJ4, reprint-kind rows $NREP)"; fi
 
 echo "== BS-06: no counter printer, no bill job"
-db "UPDATE printer_settings SET counter_host = '' WHERE id = 1" >/dev/null
+db "UPDATE printer_settings SET counter_host = '' WHERE branch_id = $SUITE_BID" >/dev/null
 J=/tmp/t1_pr_bs6.txt; new_session_order "T1PRBS6-$RUN" $J $KP 1
 cpost $J /bill/request /bill >/dev/null
 ST38=$(db1 "SELECT status FROM table_sessions WHERE id = $SID")
@@ -528,7 +528,7 @@ else ng "TQ-05 table QR reprint (copy $QJ5)"; fi
 N6=$(qr_jobs)
 spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=00000000000000000000000000000000" >/dev/null
 [ "$(qr_jobs)" = "$N6" ] && ok "TQ-06 an unknown ticket queues nothing" || ng "TQ-06 unknown ticket"
-db "UPDATE printer_settings SET counter_host = '' WHERE id = 1" >/dev/null
+db "UPDATE printer_settings SET counter_host = '' WHERE branch_id = $SUITE_BID" >/dev/null
 spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$QTICKET" -H 'HX-Request: true' >/dev/null
 N7=$(qr_jobs)
 pin_fake_printer
@@ -657,7 +657,7 @@ db "DELETE FROM print_jobs WHERE id IN (${JB:-0})" >/dev/null
 echo "== cleanup: UW1 fixture jobs removed, branch deactivated"
 db "DELETE FROM print_jobs WHERE branch_id = $PB AND reprint_of IN ($JT1, $JT2, $JY)" >/dev/null
 db "DELETE FROM print_jobs WHERE branch_id = $PB AND id IN ($JT1, $JT2, $JY)" >/dev/null
-spost $JA /admin/branch /admin --data-urlencode "branch_id=1" >/dev/null
+spost $JA /admin/branch /admin --data-urlencode "branch_id=$SUITE_BID" >/dev/null
 spost $JA "/admin/branches/$PB/active" "/admin/branches/$PB/edit" --data-urlencode "active=0" >/dev/null
 [ "$(db1 "SELECT is_active FROM branches WHERE id = $PB")" = "f" ] && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $PB")" = "0" ] \
   && ok "cleanup: fixture jobs removed, PRN Annex deactivated" || ng "cleanup: PRN Annex"
@@ -724,8 +724,8 @@ echo "== GL-10/GL-11 (phase 6, ROB-5/6): a held counter claim never stalls the k
 # older pending counter job: the oldest due job across both
 # stations is the blocked counter one. Per station, the kitchen
 # job still prints; after 30 s the left-behind claim is released.
-GLHELD=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, cloudprnt_token, cloudprnt_claimed_at) VALUES (1, $SID, 'counter', 'bill', 'claimed', 'gl10-held-$RUN', now()) RETURNING id")
-GLOLD=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, created_at, next_attempt_at) VALUES (1, $SID, 'counter', 'bill', 'pending', now() - interval '1 minute', now() - interval '1 minute') RETURNING id")
+GLHELD=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, cloudprnt_token, cloudprnt_claimed_at) VALUES ($SUITE_BID, $SID, 'counter', 'bill', 'claimed', 'gl10-held-$RUN', now()) RETURNING id")
+GLOLD=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, created_at, next_attempt_at) VALUES ($SUITE_BID, $SID, 'counter', 'bill', 'pending', now() - interval '1 minute', now() - interval '1 minute') RETURNING id")
 J=/tmp/t1_pr_gl10.txt; new_session_order "T1PRGL10-$RUN" $J $KP 1
 if wait_db "SELECT count(*) FROM print_jobs WHERE order_id = $OID AND target = 'kitchen' AND status = 'printed'" 1 20 >/dev/null \
    && [ "$(db1 "SELECT status FROM print_jobs WHERE id = $GLHELD")" = "claimed" ]; then
@@ -736,7 +736,7 @@ if wait_db "SELECT (status <> 'claimed' AND attempts >= 1 AND last_error LIKE '%
 else ng "GL-11 stale TCP claim ($(db1 "SELECT status || '/' || attempts || '/' || COALESCE(last_error, '') FROM print_jobs WHERE id = $GLHELD"))"; fi
 
 echo "== GL-12 (phase 6, ROB-5): a TCP claim present at restart is released at worker start"
-GLRST=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, cloudprnt_token, cloudprnt_claimed_at) VALUES (1, $SID, 'counter', 'bill', 'claimed', 'gl12-held-$RUN', now()) RETURNING id")
+GLRST=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, cloudprnt_token, cloudprnt_claimed_at) VALUES ($SUITE_BID, $SID, 'counter', 'bill', 'claimed', 'gl12-held-$RUN', now()) RETURNING id")
 restart_app > /tmp/t1_pr_gl12_restart.log 2>&1
 admin_login $JA
 if wait_db "SELECT (attempts >= 1 AND last_error LIKE '%stopped worker%')::text FROM print_jobs WHERE id = $GLRST" true 15 >/dev/null; then
