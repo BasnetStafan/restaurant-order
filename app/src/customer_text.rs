@@ -295,8 +295,6 @@ pub struct UiText {
     pub landing_menu_count: &'static str,
     /// Menu at a glance: a category holding one dish.
     pub landing_menu_count_one: &'static str,
-    /// Closes a homepage dish list.
-    pub landing_dishes_close: &'static str,
     /// Lays a sliding row out in full; {} is "13 dishes".
     pub landing_see_all: &'static str,
     /// Lays the sliding "Our menu" row out in full.
@@ -581,7 +579,6 @@ pub fn texts(en: bool) -> UiText {
             landing_see_full_menu: "See the menu",
             landing_menu_count: "{} dishes",
             landing_menu_count_one: "1 dish",
-            landing_dishes_close: "Close",
             landing_see_all: "View all {}",
             landing_view_all: "View all",
             landing_show_less: "Show less",
@@ -766,7 +763,6 @@ pub fn texts(en: bool) -> UiText {
             landing_see_full_menu: "メニューを見る",
             landing_menu_count: "{}品",
             landing_menu_count_one: "1品",
-            landing_dishes_close: "閉じる",
             landing_see_all: "{}をすべて表示",
             landing_view_all: "すべて表示",
             landing_show_less: "折りたたむ",

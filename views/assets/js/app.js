@@ -1121,3 +1121,211 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
         window.addEventListener("load", go, { once: true });
     }
 })();
+
+/* "Our menu": a category's dish count expands its dishes in
+   place (owner request 2026-12-26), one category at a time.
+   On a static grid the open list sits in a full-width slot
+   right after the tapped card's row; where the row slides (or
+   is laid out by View all) it sits right after the row, so the
+   sliding row's own cards are never touched. The tapped
+   control is kept still on screen while lists swap. Without
+   JavaScript each count is a link to its list's anchor. */
+(() => {
+    const grid = document.getElementById("menu-row");
+    const box = document.querySelector(".home-cat-lists");
+    if (!grid || !box) {
+        return;
+    }
+    const section = grid.closest("section") || document;
+    let openId = null;
+    let slot = null;
+    let replaceTimer = 0;
+
+    box.classList.add("js-cats");
+    box.querySelectorAll(".home-cat-list-foot").forEach((foot) => { foot.hidden = false; });
+
+    function controls(id) {
+        return section.querySelectorAll('[data-cat-toggle="' + id + '"]');
+    }
+
+    function originalCard(id) {
+        const control = grid.querySelector('li:not([data-autoslide-copy]) > * [data-cat-toggle="' + id + '"]')
+            || grid.querySelector('li:not([data-autoslide-copy]) [data-cat-toggle="' + id + '"]');
+        return control ? control.closest("li") : null;
+    }
+
+    function listOf(id) {
+        return document.getElementById("dishes-" + id);
+    }
+
+    function setState(id, open) {
+        controls(id).forEach((control) => {
+            control.setAttribute("aria-expanded", open ? "true" : "false");
+            const card = control.closest("li");
+            if (card) {
+                card.classList.toggle("is-open", open);
+            }
+        });
+    }
+
+    function staticGrid() {
+        if (grid.classList.contains("is-autosliding") || grid.classList.contains("is-expanded")) {
+            return false;
+        }
+        return getComputedStyle(grid).gridAutoFlow.indexOf("row") === 0
+            && grid.scrollWidth <= grid.clientWidth + 1;
+    }
+
+    function unplace() {
+        if (slot) {
+            const list = slot.firstElementChild;
+            if (list) {
+                box.appendChild(list);
+            }
+            slot.remove();
+            slot = null;
+        }
+    }
+
+    function place(id) {
+        unplace();
+        const list = listOf(id);
+        const card = originalCard(id);
+        if (!list || !card || !staticGrid()) {
+            return;
+        }
+        let last = card;
+        let next = card.nextElementSibling;
+        while (next && next.offsetTop === card.offsetTop) {
+            last = next;
+            next = next.nextElementSibling;
+        }
+        slot = document.createElement("li");
+        slot.className = "home-cat-slot";
+        slot.setAttribute("role", "none");
+        slot.appendChild(list);
+        last.after(slot);
+    }
+
+    function keepStill(anchor, change) {
+        const before = anchor ? anchor.getBoundingClientRect().top : 0;
+        change();
+        if (anchor && anchor.isConnected) {
+            const shift = anchor.getBoundingClientRect().top - before;
+            if (Math.abs(shift) > 1) {
+                window.scrollBy({ top: shift, left: 0, behavior: "instant" });
+            }
+        }
+    }
+
+    function close(id) {
+        const list = listOf(id);
+        if (list) {
+            list.classList.remove("is-open");
+        }
+        setState(id, false);
+        unplace();
+        if (openId === id) {
+            openId = null;
+        }
+    }
+
+    function open(id) {
+        const list = listOf(id);
+        if (!list) {
+            return;
+        }
+        place(id);
+        list.classList.add("is-open");
+        setState(id, true);
+        openId = id;
+    }
+
+    function toggle(id, anchor) {
+        keepStill(anchor, () => {
+            const wasOpen = openId === id;
+            if (openId !== null) {
+                close(openId);
+            }
+            if (!wasOpen) {
+                open(id);
+            }
+        });
+    }
+
+    section.querySelectorAll("[data-cat-toggle]").forEach((control) => {
+        const id = control.getAttribute("data-cat-toggle");
+        control.setAttribute("role", "button");
+        control.setAttribute("aria-controls", "dishes-" + id);
+        control.setAttribute("aria-expanded", "false");
+    });
+
+    section.addEventListener("click", (e) => {
+        const control = e.target.closest("[data-cat-toggle]");
+        if (control) {
+            e.preventDefault();
+            toggle(control.getAttribute("data-cat-toggle"), control);
+            return;
+        }
+        const shut = e.target.closest("[data-cat-close]");
+        if (shut) {
+            const id = shut.getAttribute("data-cat-close");
+            const card = originalCard(id);
+            close(id);
+            if (card && card.getBoundingClientRect().top < 0) {
+                card.scrollIntoView({ block: "nearest" });
+            }
+            const control = card ? card.querySelector("[data-cat-toggle]") : null;
+            if (control) {
+                control.focus({ preventScroll: true });
+            }
+        }
+    });
+
+    section.addEventListener("keydown", (e) => {
+        const control = e.target.closest("[data-cat-toggle]");
+        if (control && (e.key === " " || e.key === "Spacebar")) {
+            e.preventDefault();
+            toggle(control.getAttribute("data-cat-toggle"), control);
+        }
+    });
+
+    // A width change can turn the grid into a sliding row: the
+    // open list leaves the grid at once (before the row lays
+    // itself out again) and returns to the right place after.
+    window.addEventListener("resize", () => {
+        if (openId === null) {
+            return;
+        }
+        unplace();
+        clearTimeout(replaceTimer);
+        replaceTimer = setTimeout(() => {
+            if (openId !== null) {
+                place(openId);
+            }
+        }, 200);
+    });
+
+    // View all / Show less re-lays the row: keep the open list
+    // outside it while that happens.
+    document.addEventListener("click", (e) => {
+        if (openId !== null && e.target.closest('[data-autoslide-toggle][aria-controls="menu-row"]')) {
+            unplace();
+        }
+    }, true);
+
+    function fromHash() {
+        const match = /^#dishes-(\d+)$/.exec(location.hash);
+        if (match && listOf(match[1]) && openId !== match[1]) {
+            if (openId !== null) {
+                close(openId);
+            }
+            open(match[1]);
+        }
+    }
+    if (document.readyState === "complete") {
+        fromHash();
+    } else {
+        window.addEventListener("load", fromHash, { once: true });
+    }
+})();
