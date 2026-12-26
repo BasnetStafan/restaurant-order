@@ -61,11 +61,10 @@ impl TicketBuilder for StarTicket {
         self
     }
 
-    /// The shop emblem (ESC GS S: raster graphics,
-    /// m=1 monochrome; x = bytes per row, y = dots,
-    /// n=0 black; the shared packed rows follow).
-    fn logo(&mut self) -> &mut Self {
-        let raster = crate::logo_raster::logo_raster();
+    /// A raster (ESC GS S: raster graphics, m=1
+    /// monochrome; x = bytes per row, y = dots, n=0
+    /// black; the packed rows follow).
+    fn raster(&mut self, raster: &crate::logo_raster::LogoRaster) -> &mut Self {
         if raster.height_dots == 0 {
             return self;
         }
@@ -138,8 +137,8 @@ impl Default for StarTicket {
 mod tests {
     use super::StarTicket;
     use crate::escpos::test_support::{
-        contains, padded_row, push_line, push_logo_starprnt, sample_order, sample_receipt_lines,
-        sample_receipt_shop, sjis,
+        contains, padded_row, push_line, push_text_header_starprnt, sample_order,
+        sample_receipt_lines, sample_receipt_shop, sjis,
     };
     use crate::escpos::{
         TicketBuilder, render_formal_receipt, render_kitchen_ticket, render_receipt,
@@ -314,30 +313,31 @@ mod tests {
             true,
         );
         let mut expected = INIT.to_vec();
-        expected.extend([0x1B, 0x1D, 0x61, 0x01]);
-        push_logo_starprnt(&mut expected);
-        push_line(&mut expected, "レストラン");
+        push_text_header_starprnt(&mut expected, "レストラン");
+        expected.push(0x0A);
+        expected.extend([0x1B, 0x1D, 0x61, 0x01, 0x1B, 0x69, 0x01, 0x01]);
         push_line(&mut expected, "領収書");
+        expected.extend([0x1B, 0x69, 0x00, 0x00]);
         expected.extend([0x1B, 0x1D, 0x61, 0x00]);
-        push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, "T-3");
         push_line(&mut expected, "2026/11/20 21:00");
+        push_line(&mut expected, "T-3");
         push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, "唐揚げ定食 ×1");
-        push_line(&mut expected, &padded_row("", 37, "￥600"));
+        push_line(&mut expected, &padded_row("唐揚げ定食 ×1", 23, "￥600"));
         push_line(&mut expected, "ウーロン茶 ×2");
         push_line(&mut expected, "  サイズ: 大盛り");
         push_line(&mut expected, &padded_row("", 37, "￥500"));
         push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, &padded_row("小計 (3点)", 25, "￥1,100"));
+        expected.extend([0x1B, 0x45, 0x1B, 0x69, 0x01, 0x01]);
+        push_line(&mut expected, &padded_row("合計", 10, "￥1,100"));
+        expected.extend([0x1B, 0x69, 0x00, 0x00, 0x1B, 0x46]);
         push_line(&mut expected, &padded_row("10%対象", 28, "￥1,100"));
         push_line(&mut expected, "  (内消費税 ￥100)");
-        expected.extend([0x1B, 0x45]);
-        push_line(&mut expected, &padded_row("合計", 31, "￥1,100"));
-        expected.extend([0x1B, 0x46]);
         push_line(&mut expected, &padded_row("現金", 31, "￥1,100"));
         push_line(&mut expected, &"-".repeat(42));
         expected.extend([0x1B, 0x1D, 0x61, 0x01]);
         push_line(&mut expected, "ありがとうございました");
+        push_line(&mut expected, "またのご来店をお待ちしております");
         expected.extend([0x1B, 0x1D, 0x61, 0x00]);
         expected.extend([0x1B, 0x07, 0x0C, 0x18, 0x07]);
         expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
@@ -422,7 +422,7 @@ mod tests {
         );
         for text in [
             "東京都小金井市1-2-3",
-            "042-000-0000",
+            "TEL 042-000-0000",
             "登録番号 T1234567890123",
             "パン ×1 ※",
             "※は軽減税率対象です",

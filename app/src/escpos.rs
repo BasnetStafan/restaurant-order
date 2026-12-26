@@ -78,10 +78,43 @@ pub trait TicketBuilder {
     /// Alignment: 0 left, 1 centre, 2 right.
     fn align(&mut self, mode: u8) -> &mut Self;
 
-    /// The shop emblem as raster graphics, at the
+    /// A packed 1-bit raster in the printer's native
+    /// raster command, at the current alignment. Prints
+    /// nothing for an empty raster.
+    fn raster(&mut self, raster: &crate::logo_raster::LogoRaster) -> &mut Self;
+
+    /// The large shop emblem as raster graphics, at the
     /// current alignment. Prints nothing when the emblem
     /// asset failed to decode.
-    fn logo(&mut self) -> &mut Self;
+    fn logo(&mut self) -> &mut Self {
+        self.raster(crate::logo_raster::logo_raster())
+    }
+
+    /// The small (receipt) shop emblem, at the current
+    /// alignment.
+    fn small_logo(&mut self) -> &mut Self {
+        self.raster(crate::logo_raster::small_logo_raster())
+    }
+
+    /// The receipt header, left-aligned: the small emblem
+    /// with the shop name beside it in the brand serif. A
+    /// name the embedded font cannot draw (a Japanese name,
+    /// for one) prints as the small emblem and then the name
+    /// in bold double-size printer text.
+    fn header(&mut self, name: &str, columns: usize) -> &mut Self {
+        self.align(0);
+        match crate::logo_raster::header_raster(name, crate::logo_raster::columns_to_dots(columns))
+        {
+            Some(raster) => self.raster(&raster),
+            None => self
+                .small_logo()
+                .bold(true)
+                .double(true)
+                .line(name.trim())
+                .double(false)
+                .bold(false),
+        }
+    }
 
     /// A QR code (model 2, error correction M) of `data`
     /// in the printer's native QR command, at the current
@@ -141,11 +174,10 @@ impl TicketBuilder for Ticket {
         self
     }
 
-    /// The shop emblem (GS v 0: raster bit image at
-    /// normal density; x = bytes per row, y = dots,
-    /// the shared packed rows follow).
-    fn logo(&mut self) -> &mut Self {
-        let raster = crate::logo_raster::logo_raster();
+    /// A raster (GS v 0: raster bit image at normal
+    /// density; x = bytes per row, y = dots, the packed
+    /// rows follow).
+    fn raster(&mut self, raster: &crate::logo_raster::LogoRaster) -> &mut Self {
         if raster.height_dots == 0 {
             return self;
         }
@@ -351,18 +383,19 @@ pub fn allergen_row(tags: &[String]) -> String {
     format!("ALLERGENS: {}", names.join(", "))
 }
 
+/// A line's printed width in half-width columns: each
+/// full-width glyph counts as 2.
+fn text_width(text: &str) -> usize {
+    text.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum()
+}
+
 /// One receipt line: label left, amount right-aligned in the
 /// station's text width (counting each full-width glyph as 2).
 fn receipt_row(label: &str, amount_yen: i64, columns: usize) -> String {
     let amount = display_price(amount_yen);
-    let width = |text: &str| {
-        text.chars()
-            .map(|c| if c.is_ascii() { 1 } else { 2 })
-            .sum::<usize>()
-    };
     let pad = columns
-        .saturating_sub(width(label))
-        .saturating_sub(width(&amount));
+        .saturating_sub(text_width(label))
+        .saturating_sub(text_width(&amount));
     format!("{}{}{}", label, " ".repeat(pad.max(1)), amount)
 }
 
@@ -539,8 +572,8 @@ pub fn render_formal_receipt<T: TicketBuilder>(
 ) -> Vec<u8> {
     let rule = "-".repeat(columns);
     let mut ticket = T::new();
-    ticket.align(1).logo();
-    ticket.double(true).line("領収書").double(false);
+    ticket.align(0).small_logo();
+    ticket.align(1).double(true).line("領収書").double(false);
     if shop.reprint {
         ticket.bold(true).line(REPRINT_STAMP).bold(false);
     }
@@ -624,7 +657,10 @@ fn render_bill_layout<T: TicketBuilder>(
 ) -> Vec<u8> {
     let rule = "-".repeat(columns);
     let mut ticket = T::new();
-    ticket.align(1).logo().line(&shop.name);
+    // The shop block, left-aligned as Japanese shop receipts
+    // open: the small emblem with the name beside it, then
+    // the address, TEL and registration number.
+    ticket.header(&shop.name, columns);
     for part in shop.address.lines() {
         let part = part.trim();
         if !part.is_empty() {
@@ -632,19 +668,19 @@ fn render_bill_layout<T: TicketBuilder>(
         }
     }
     if !shop.phone.is_empty() {
-        ticket.line(&shop.phone);
+        ticket.line(&format!("TEL {}", shop.phone));
     }
     if !shop.invoice_number.is_empty() {
         ticket.line(&format!("登録番号 {}", shop.invoice_number));
     }
-    ticket.line(heading);
+    ticket.blank();
+    ticket.align(1).double(true).line(heading).double(false);
     if shop.reprint {
         ticket.bold(true).line(REPRINT_STAMP).bold(false);
     }
     ticket.align(0);
-    ticket.line(&rule);
-    ticket.line(place_label);
     ticket.line(time_text);
+    ticket.line(place_label);
     ticket.line(&rule);
     for line in lines {
         let marker = if line.tax_rate == REDUCED_TAX_RATE {
@@ -652,38 +688,49 @@ fn render_bill_layout<T: TicketBuilder>(
         } else {
             ""
         };
-        ticket.line(&format!("{} ×{}{}", line.name, line.quantity, marker));
-        for option in &line.options {
-            ticket.line(&format!("  {}: {}", option.0, option.1));
+        // Name and amount share one line when they fit, as on
+        // a register receipt; a long name keeps its own line.
+        let label = format!("{} ×{}{}", line.name, line.quantity, marker);
+        let amount = display_price(line.line_total_yen);
+        if text_width(&label) + 1 + text_width(&amount) <= columns && line.options.is_empty() {
+            ticket.line(&receipt_row(&label, line.line_total_yen, columns));
+        } else {
+            ticket.line(&label);
+            for option in &line.options {
+                ticket.line(&format!("  {}: {}", option.0, option.1));
+            }
+            ticket.line(&receipt_row("", line.line_total_yen, columns));
         }
-        ticket.line(&receipt_row("", line.line_total_yen, columns));
         if let Some(discount_text) = &line.discount_text {
             ticket.line(discount_text);
         }
     }
     ticket.line(&rule);
-    if let Some(gross) = subtotal_gross {
-        ticket.line(&receipt_row("小計", gross, columns));
-        if let Some((label, yen)) = bill_discount {
-            let name = if label.is_empty() {
-                "お会計値引き".to_string()
-            } else {
-                format!("お会計値引き {label}")
-            };
-            ticket.line(&receipt_row(&name, -yen, columns));
-        }
+    let pieces: i64 = lines.iter().map(|line| i64::from(line.quantity)).sum();
+    ticket.line(&receipt_row(
+        &format!("小計 ({pieces}点)"),
+        subtotal_gross.unwrap_or(total_yen),
+        columns,
+    ));
+    if let Some((label, yen)) = bill_discount {
+        let name = if label.is_empty() {
+            "お会計値引き".to_string()
+        } else {
+            format!("お会計値引き {label}")
+        };
+        ticket.line(&receipt_row(&name, -yen, columns));
     }
-    if lines.iter().any(|line| line.tax_rate == REDUCED_TAX_RATE) {
-        ticket.line("※は軽減税率対象です");
-    }
+    // The total in double size: half the columns.
+    ticket
+        .bold(true)
+        .double(true)
+        .line(&receipt_row("合計", total_yen, columns / 2))
+        .double(false)
+        .bold(false);
     for (rate, subtotal, tax) in tax_rows {
         ticket.line(&receipt_row(&format!("{rate}%対象"), *subtotal, columns));
         ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
     }
-    ticket
-        .bold(true)
-        .line(&receipt_row("合計", total_yen, columns))
-        .bold(false);
     for (label, amount) in payment_rows {
         ticket.line(&receipt_row(label, *amount, columns));
     }
@@ -694,7 +741,14 @@ fn render_bill_layout<T: TicketBuilder>(
         ticket.line(&receipt_row("お釣り", change_yen, columns));
     }
     ticket.line(&rule);
-    ticket.align(1).line("ありがとうございました").align(0);
+    if lines.iter().any(|line| line.tax_rate == REDUCED_TAX_RATE) {
+        ticket.line("※は軽減税率対象です");
+    }
+    ticket
+        .align(1)
+        .line("ありがとうございました")
+        .line("またのご来店をお待ちしております")
+        .align(0);
     if kick_drawer {
         ticket.drawer_kick();
     }
@@ -888,26 +942,34 @@ pub(crate) mod test_support {
         bytes.push(0x0A);
     }
 
-    /// The emblem segment of an ESC/POS ticket: the
-    /// GS v 0 header and the shared raster rows.
-    pub(crate) fn push_logo_escpos(bytes: &mut Vec<u8>) {
-        let raster = crate::logo_raster::logo_raster();
+    /// The receipt's shop block for a name the header
+    /// font cannot draw (the samples use レストラン): left
+    /// alignment, the small emblem, the name in bold double
+    /// size.
+    pub(crate) fn push_text_header_escpos(bytes: &mut Vec<u8>, name: &str) {
+        bytes.extend([0x1B, 0x61, 0x00]);
+        let raster = crate::logo_raster::small_logo_raster();
         bytes.extend([0x1D, 0x76, 0x30, 0x00]);
         bytes.extend(raster.bytes_per_row.to_le_bytes());
         bytes.extend(raster.height_dots.to_le_bytes());
         bytes.extend(&raster.data);
+        bytes.extend([0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11]);
+        push_line(bytes, name);
+        bytes.extend([0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00]);
     }
 
-    /// The emblem segment of a StarPRNT ticket: the
-    /// ESC GS S header (m=1 monochrome, n=0 black) and
-    /// the shared raster rows.
-    pub(crate) fn push_logo_starprnt(bytes: &mut Vec<u8>) {
-        let raster = crate::logo_raster::logo_raster();
+    /// The StarPRNT form of `push_text_header_escpos`.
+    pub(crate) fn push_text_header_starprnt(bytes: &mut Vec<u8>, name: &str) {
+        bytes.extend([0x1B, 0x1D, 0x61, 0x00]);
+        let raster = crate::logo_raster::small_logo_raster();
         bytes.extend([0x1B, 0x1D, 0x53, 0x01]);
         bytes.extend(raster.bytes_per_row.to_le_bytes());
         bytes.extend(raster.height_dots.to_le_bytes());
         bytes.push(0x00);
         bytes.extend(&raster.data);
+        bytes.extend([0x1B, 0x45, 0x1B, 0x69, 0x01, 0x01]);
+        push_line(bytes, name);
+        bytes.extend([0x1B, 0x69, 0x00, 0x00, 0x1B, 0x46]);
     }
 
     /// An expected receipt row: label, the hand-computed
@@ -1034,8 +1096,8 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{
-        contains, padded_row, push_line, push_logo_escpos, sample_order, sample_receipt_lines,
-        sample_receipt_shop, sjis,
+        contains, padded_row, push_line, push_text_header_escpos, sample_order,
+        sample_receipt_lines, sample_receipt_shop, sjis,
     };
     use super::{
         Ticket, encode_ticket_text, render_formal_receipt, render_kitchen_ticket, render_receipt,
@@ -1163,8 +1225,14 @@ mod tests {
         rule.push(0x0A);
         assert!(contains(&wide, &rule));
         assert!(!contains(&wide, &"-".repeat(49).into_bytes()));
-        // 合計 is 4 columns, ￥1,100 is 7: 37 spaces between.
-        assert!(contains(&wide, &sjis(&padded_row("合計", 37, "￥1,100"))));
+        // The double-size total spans 24 columns: 合計 is 4,
+        // ￥1,100 is 7, so 13 spaces between.
+        assert!(contains(&wide, &sjis(&padded_row("合計", 13, "￥1,100"))));
+        // 小計 (3点) is 10 columns: 31 spaces at 48.
+        assert!(contains(
+            &wide,
+            &sjis(&padded_row("小計 (3点)", 31, "￥1,100"))
+        ));
         assert!(contains(&wide, &sjis("領収書")));
     }
 
@@ -1209,8 +1277,11 @@ mod tests {
         // The full kick sequence: emblem raster bytes may
         // carry any shorter pattern by chance.
         assert!(!contains(&slip, &[0x1B, 0x70, 0x00, 0x3C, 0x78]));
-        assert!(contains(&slip, &sjis(&padded_row("合計", 37, "￥1,100"))));
-        assert!(contains(&slip, &sjis(&padded_row("小計", 37, "￥1,200"))));
+        assert!(contains(&slip, &sjis(&padded_row("合計", 13, "￥1,100"))));
+        assert!(contains(
+            &slip,
+            &sjis(&padded_row("小計 (3点)", 31, "￥1,200"))
+        ));
         // Only the heading differs from a payment-less receipt.
         let swap = |bytes: &[u8], from: &str, to: &str| {
             let (from, to) = (sjis(from), sjis(to));
@@ -1408,6 +1479,94 @@ mod tests {
         assert!(contains(&bytes, &sjis("（再発行）")));
     }
 
+    /// Writes a sample Timmur receipt (ESC/POS bytes) when
+    /// `RECEIPT_SAMPLE_BIN` names a file: a look at the paper
+    /// without a printer. A no-op otherwise.
+    #[test]
+    fn receipt_sample_on_request() {
+        let Ok(path) = std::env::var("RECEIPT_SAMPLE_BIN") else {
+            return;
+        };
+        let shop = super::ReceiptShop {
+            name: "Timmur".to_string(),
+            address: "〒184-0004\n東京都小金井市本町1-2-3".to_string(),
+            phone: "042-000-0000".to_string(),
+            invoice_number: "T1234567890123".to_string(),
+            issuer_name: String::new(),
+            reprint: false,
+        };
+        let line = |name: &str, quantity: i32, total: i64, rate: i32| super::ReceiptLine {
+            name: name.to_string(),
+            quantity,
+            line_total_yen: total,
+            options: Vec::new(),
+            tax_rate: rate,
+            discount_text: None,
+        };
+        let lines = vec![
+            line("チキンモモ(スチーム)", 2, 1200, 10),
+            line("チキンセクワ", 1, 700, 10),
+            line("マンゴーラッシー", 1, 450, 10),
+        ];
+        let bytes = render_receipt::<Ticket>(
+            &shop,
+            "テーブル 5",
+            "2026年12月26日(土) 19:45",
+            &lines,
+            &[(10, 2350, 213)],
+            2350,
+            &[("現金".to_string(), 2350)],
+            3000,
+            650,
+            false,
+        );
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    /// A Latin shop name prints as the header raster (small
+    /// emblem with the name beside it), left-aligned, and the
+    /// name is never also printed as text; the raster comes
+    /// from the profile's name, so another name draws another
+    /// header.
+    #[test]
+    fn latin_shop_names_print_in_the_header_raster() {
+        let render = |name: &str| {
+            let mut shop = sample_receipt_shop();
+            shop.name = name.to_string();
+            render_receipt::<Ticket>(
+                &shop,
+                "T-3",
+                "2026/11/20 21:00",
+                &sample_receipt_lines(),
+                &[(10, 1100, 100)],
+                1100,
+                &[],
+                0,
+                0,
+                false,
+            )
+        };
+        let timmur = render("Timmur");
+        let raster =
+            crate::logo_raster::header_raster("Timmur", crate::logo_raster::columns_to_dots(42))
+                .unwrap();
+        let mut head = vec![
+            0x1B, 0x40, 0x1C, 0x26, 0x1B, 0x61, 0x00, 0x1D, 0x76, 0x30, 0x00,
+        ];
+        head.extend(raster.bytes_per_row.to_le_bytes());
+        head.extend(raster.height_dots.to_le_bytes());
+        head.extend(&raster.data);
+        assert!(
+            timmur.starts_with(&head),
+            "receipt opens with the left-aligned header raster"
+        );
+        assert!(
+            !contains(&timmur, b"Timmur"),
+            "the name is drawn, not repeated as text"
+        );
+        assert_ne!(render("Momo House"), timmur);
+    }
+
     #[test]
     fn escpos_receipt_bytes_are_pinned() {
         let bytes = render_receipt::<Ticket>(
@@ -1423,30 +1582,31 @@ mod tests {
             true,
         );
         let mut expected: Vec<u8> = vec![0x1B, 0x40, 0x1C, 0x26];
-        expected.extend([0x1B, 0x61, 0x01]);
-        push_logo_escpos(&mut expected);
-        push_line(&mut expected, "レストラン");
+        push_text_header_escpos(&mut expected, "レストラン");
+        expected.push(0x0A);
+        expected.extend([0x1B, 0x61, 0x01, 0x1D, 0x21, 0x11]);
         push_line(&mut expected, "領収書");
+        expected.extend([0x1D, 0x21, 0x00]);
         expected.extend([0x1B, 0x61, 0x00]);
-        push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, "T-3");
         push_line(&mut expected, "2026/11/20 21:00");
+        push_line(&mut expected, "T-3");
         push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, "唐揚げ定食 ×1");
-        push_line(&mut expected, &padded_row("", 37, "￥600"));
+        push_line(&mut expected, &padded_row("唐揚げ定食 ×1", 23, "￥600"));
         push_line(&mut expected, "ウーロン茶 ×2");
         push_line(&mut expected, "  サイズ: 大盛り");
         push_line(&mut expected, &padded_row("", 37, "￥500"));
         push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, &padded_row("小計 (3点)", 25, "￥1,100"));
+        expected.extend([0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11]);
+        push_line(&mut expected, &padded_row("合計", 10, "￥1,100"));
+        expected.extend([0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00]);
         push_line(&mut expected, &padded_row("10%対象", 28, "￥1,100"));
         push_line(&mut expected, "  (内消費税 ￥100)");
-        expected.extend([0x1B, 0x45, 0x01]);
-        push_line(&mut expected, &padded_row("合計", 31, "￥1,100"));
-        expected.extend([0x1B, 0x45, 0x00]);
         push_line(&mut expected, &padded_row("現金", 31, "￥1,100"));
         push_line(&mut expected, &"-".repeat(42));
         expected.extend([0x1B, 0x61, 0x01]);
         push_line(&mut expected, "ありがとうございました");
+        push_line(&mut expected, "またのご来店をお待ちしております");
         expected.extend([0x1B, 0x61, 0x00]);
         expected.extend([0x1B, 0x70, 0x00, 0x3C, 0x78]);
         expected.extend([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
@@ -1503,37 +1663,37 @@ mod tests {
             true,
         );
         let mut expected: Vec<u8> = vec![0x1B, 0x40, 0x1C, 0x26];
-        expected.extend([0x1B, 0x61, 0x01]);
-        push_logo_escpos(&mut expected);
-        push_line(&mut expected, "レストラン");
+        push_text_header_escpos(&mut expected, "レストラン");
         push_line(&mut expected, "東京都小金井市1-2-3");
-        push_line(&mut expected, "042-000-0000");
+        push_line(&mut expected, "TEL 042-000-0000");
         push_line(&mut expected, "登録番号 T1234567890123");
+        expected.push(0x0A);
+        expected.extend([0x1B, 0x61, 0x01, 0x1D, 0x21, 0x11]);
         push_line(&mut expected, "領収書");
+        expected.extend([0x1D, 0x21, 0x00]);
         expected.extend([0x1B, 0x61, 0x00]);
-        push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, "T-3");
         push_line(&mut expected, "2026/11/20 21:00");
+        push_line(&mut expected, "T-3");
         push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, "パン ×1 ※");
-        push_line(&mut expected, &padded_row("", 37, "￥108"));
-        push_line(&mut expected, "唐揚げ定食 ×1");
-        push_line(&mut expected, &padded_row("", 37, "￥600"));
+        push_line(&mut expected, &padded_row("パン ×1 ※", 26, "￥108"));
+        push_line(&mut expected, &padded_row("唐揚げ定食 ×1", 23, "￥600"));
         push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, "※は軽減税率対象です");
+        push_line(&mut expected, &padded_row("小計 (2点)", 27, "￥708"));
+        expected.extend([0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11]);
+        push_line(&mut expected, &padded_row("合計", 12, "￥708"));
+        expected.extend([0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00]);
         push_line(&mut expected, &padded_row("8%対象", 31, "￥108"));
         push_line(&mut expected, "  (内消費税 ￥8)");
         push_line(&mut expected, &padded_row("10%対象", 30, "￥600"));
         push_line(&mut expected, "  (内消費税 ￥54)");
-        expected.extend([0x1B, 0x45, 0x01]);
-        push_line(&mut expected, &padded_row("合計", 33, "￥708"));
-        expected.extend([0x1B, 0x45, 0x00]);
         push_line(&mut expected, &padded_row("現金", 33, "￥708"));
         push_line(&mut expected, &padded_row("お預かり", 27, "￥1,000"));
         push_line(&mut expected, &padded_row("お釣り", 31, "￥292"));
         push_line(&mut expected, &"-".repeat(42));
+        push_line(&mut expected, "※は軽減税率対象です");
         expected.extend([0x1B, 0x61, 0x01]);
         push_line(&mut expected, "ありがとうございました");
+        push_line(&mut expected, "またのご来店をお待ちしております");
         expected.extend([0x1B, 0x61, 0x00]);
         expected.extend([0x1B, 0x70, 0x00, 0x3C, 0x78]);
         expected.extend([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);

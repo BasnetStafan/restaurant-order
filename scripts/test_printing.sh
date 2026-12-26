@@ -157,8 +157,17 @@ NEWTXT="${NEWBIN%.bin}.txt"
 if [ -n "$NEWBIN" ] && grep -q '税' "$NEWTXT"; then
   ok "P-06 receipt shows the tax breakdown"
 else ng "P-06 receipt tax breakdown"; fi
-if [ -n "$NEWBIN" ] && grep -q "$SHOPNOW" "$NEWTXT"; then
-  ok "P-06 receipt shows the shop profile's name"
+# A Latin name is drawn beside the small emblem in the header
+# raster (the unit tests pin that it is drawn from the profile's
+# name); any other name prints as text. The header raster opens
+# the receipt left-aligned and is wider than the 64-dot emblem.
+header_has_name() { python3 -c "
+import sys
+b = open(sys.argv[1], 'rb').read()
+i = b.find(b'\x1b\x61\x00\x1d\x76\x30\x00')
+sys.exit(0 if 0 <= i < 8 and int.from_bytes(b[i+7:i+9], 'little') * 8 > 64 else 1)" "$1"; }
+if [ -n "$NEWBIN" ] && { grep -q "$SHOPNOW" "$NEWTXT" || header_has_name "$NEWBIN"; }; then
+  ok "P-06 receipt shows the shop profile's name (as text, or drawn beside the emblem)"
 else ng "P-06 receipt shows the shop profile's name (profile: $SHOPNOW)"; fi
 J=/tmp/t1_pr_c2.txt; new_session_order "T1PR2-$RUN" $J $KC 1
 MARK=$CAP/mark_p07; touch $MARK

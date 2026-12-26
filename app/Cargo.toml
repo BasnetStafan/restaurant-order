@@ -58,3 +58,6 @@ configuration = { path = "../configuration" }
 # Already in the tree transitively at this version; named
 # directly because csv_xfer decodes Shift_JIS uploads with it.
 encoding_rs = "0.8.44"
+# Sets the shop name in the brand serif beside the small emblem
+# at the head of a receipt (pure Rust, no system fonts).
+fontdue = { version = "0.9.5", default-features = false }

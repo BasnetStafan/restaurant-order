@@ -112,3 +112,14 @@ Notes:
 - A comp on a frozen bill (refreeze_in_tx) is not a bill
   request, so it queues no slip. Staff reprint one with
   伝票印刷 if they need it.
+
+## Receipt header and Japanese layout (owner request, 2026-12-26)
+
+Owner: the logo on the receipt is too large; make it four times smaller, left-aligned, with the shop name beside it ("logo Timmur"), and lay the rest out the way Japanese restaurants' receipts read. Recorded after the build (the workbook-first step was missed; the expected results below are what the owner asked for).
+
+| # | Check | Expected | Outcome |
+|---|---|---|---|
+| RH-01 | Emblem size | Receipts and bill slips print the emblem at 64 dots (a quarter of the 256-dot emblem); the formal receipt's top emblem is the same small mark, left; the table QR card keeps the large emblem | PASS (unit: the_receipt_emblem_is_a_quarter_of_the_large_one; formal FR-02 still finds the raster) |
+| RH-02 | Header | The receipt opens left-aligned with the emblem and the shop name beside it in the brand serif, drawn from the profile's name; a name the Latin font cannot draw (Japanese) prints as the small emblem then the name in bold double-size text; a name too long for the roll falls back the same way | PASS (unit: header tests in logo_raster and escpos; P-06 accepts the name as text or drawn beside the emblem) |
+| RH-03 | Japanese layout | Address lines, TEL, 登録番号; 領収書 / お会計票 centred in double size; date/time then the place; one line per item with the amount on the right when it fits (options keep their own lines); 小計 with the piece count (n点); 合計 in bold double size; then n%対象 with (内消費税); payments, お預かり, お釣り; ※ footnote; ありがとうございました / またのご来店をお待ちしております | PASS (pinned ESC/POS and StarPRNT bytes; sample picture) |
+| RH-04 | Money unchanged | Every amount, tax class and tax figure is the same as before; only placement changed | PASS (tax 7/7, billing 70/70, reconcile 31/31, printing 71/71) |
