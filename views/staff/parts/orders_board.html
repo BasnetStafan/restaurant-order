@@ -112,6 +112,17 @@
 </section>
 {% endif %}
 
+{% if !blocked_attempts.is_empty() %}
+<section class="admin-section board-blocked" data-board-section="blocked" aria-labelledby="board-blocked-title">
+  <h2 class="admin-h2" id="board-blocked-title">{{ text.board_blocked_heading }}</h2>
+  <ul class="board-blocked-list">
+    {% for attempt in blocked_attempts %}
+    <li><strong>{{ attempt.table_label }}</strong> <span>{{ attempt.kind_text }}{% if !attempt.count_text.is_empty() %} <span class="board-blocked-count">{{ attempt.count_text }}</span>{% endif %}</span> <time class="board-blocked-time">{{ attempt.time_text }}</time></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if rows.is_empty() %}
 <p class="admin-empty">{{ text.empty_orders }}{% if !kind_value.is_empty() || !status_value.is_empty() || !table_value.is_empty() %} <a href="/admin/orders">{{ text.empty_orders_clear }}</a>{% endif %}</p>
 {% else %}
@@ -121,7 +132,7 @@
   <li class="rail-card{% if row.next.is_none() %} rail-card-final{% endif %}" data-board-row data-status="{{ row.status }}" data-kind="{{ row.kind }}"{% if row.in_flight %} data-board-inflight{% endif %}{% if !row.failed_jobs.is_empty() %} data-board-print-failed{% endif %}>
     <span class="rail-strip" aria-hidden="true"></span>
     <div class="rail-main">
-      <p class="rail-head" id="rail-head-{{ row.id }}"><span class="rail-id">#{{ row.id }}</span> <strong class="rail-place">{{ row.place_label }}</strong></p>
+      <p class="rail-head" id="rail-head-{{ row.id }}"><span class="rail-id">#{{ row.id }}</span> <strong class="rail-place">{{ row.place_label }}</strong>{% if let Some(who) = row.who_label %} <span class="rail-who">{{ who }}</span>{% endif %}</p>
       {% if !row.lines.is_empty() %}
       <ul class="rail-lines" aria-label="{{ text.board_card_items }}">
         {% for line in row.lines %}<li>{{ line.name }} <span class="rail-qty">×{{ line.quantity }}</span>{% if !line.options_text.is_empty() %} <span class="rail-opts">{{ line.options_text }}</span>{% endif %}</li>{% endfor %}

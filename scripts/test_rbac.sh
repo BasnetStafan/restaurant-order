@@ -520,6 +520,35 @@ C18=$(spost $JA "/admin/print-jobs/${DJ:-0}/reprint" "/admin/orders")
   && ok "SF-18 a drawer job is never reprinted, even by the admin (refused, nothing queued)" \
   || ng "SF-18 drawer reprint refused (job $DJ)"
 
+echo "== TA-09: the phone tools need service or billing; another branch's visit reads as absent (KR-1)"
+TA_TOK=$(create_table $JA "RB-TA-$RUN")
+TA_JAR=/tmp/t1_rb_taphone.txt; rm -f $TA_JAR
+curl -s -c $TA_JAR -o /dev/null $BASE/t/$TA_TOK
+TA_SID=$(db1 "SELECT ts.id FROM table_sessions ts JOIN dining_tables t ON t.id = ts.table_id WHERE t.label = 'RB-TA-$RUN' ORDER BY ts.id DESC LIMIT 1")
+ta_live() { db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = ${TA_SID:-0} AND removed_at IS NULL"; }
+TA_GOT=""
+for pair in "$JS|super|303" "$JO|owner|303" "$JAD|administrator|303" "$JC|cashier|303" "$JV|service|303" \
+            "$JK|kitchen|403" "$JU|custom|403" "$JMG|manager-annex|404"; do
+  IFS='|' read -r jar role want <<< "$pair"
+  got=$(spost "$jar" "/admin/table-sessions/${TA_SID:-0}/phones/99/remove" "/admin")
+  TA_GOT="$TA_GOT $role=$got"
+  [ "$got" = "$want" ] && ok "TA-09 $role: remove a phone -> $want" || ng "TA-09 $role: remove a phone -> $want (got $got)"
+done
+K1=$(spost $JK "/admin/table-sessions/${TA_SID:-0}/phones/1/remove" "/admin")
+K2=$(spost $JU "/admin/table-sessions/${TA_SID:-0}/phones/reset" "/admin")
+K3=$(spost $JMG "/admin/table-sessions/${TA_SID:-0}/phones/reset" "/admin")
+if [ -n "$TA_SID" ] && [ "$K1 $K2 $K3" = "403 403 404" ] && [ "$(ta_live)" = "1" ] \
+   && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action LIKE 'table.phone_%' AND target_id = $TA_SID")" = "0" ]; then
+  ok "TA-09 refused and cross-branch posts change nothing and write no audit row (the unknown phone 99 neither)"
+else ng "TA-09 refusals ($K1 $K2 $K3 live $(ta_live))"; fi
+V1=$(spost $JV "/admin/table-sessions/${TA_SID:-0}/phones/reset" "/admin")
+if [ "$V1" = "303" ] && [ "$(ta_live)" = "0" ] \
+   && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'table.phone_reset' AND target_id = $TA_SID AND staff_id = $ID_SERV")" = "1" ]; then
+  ok "TA-09 a service account resets the phones (audited as theirs)"
+else ng "TA-09 service reset ($V1 live $(ta_live))"; fi
+TA_TID=$(db1 "SELECT id FROM dining_tables WHERE label = 'RB-TA-$RUN'")
+spost $JA "/admin/tables/${TA_TID:-0}/active" "/admin/tables" --data-urlencode "active=0" >/dev/null
+
 echo "== cleanup: fixtures deactivated, annex branch retired"
 for pair in "$ID_SUPER|$E_SUPER|RB Super $RUN" "$ID_OWNER|$E_OWNER|RB Owner $RUN" \
             "$ID_MGR|$E_MGR|RB Manager $RUN" "$ID_ADM|$E_ADM|RB Admin $RUN" \

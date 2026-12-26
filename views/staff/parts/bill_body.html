@@ -190,6 +190,29 @@
   {% endif %}
 </section>
 
+{% if !phones.is_empty() %}
+<section class="admin-section bill-phones" id="bill-phones" aria-label="{{ text.phones_heading }}">
+  <h2 class="admin-h2">{{ text.phones_heading }}</h2>
+  <p class="admin-note">{{ text.phones_help }}</p>
+  <ul class="bill-phone-list">
+    {% for phone in phones %}
+    <li class="bill-phone{% if phone.state_text.is_some() %} is-ended{% endif %}">
+      <span class="bill-phone-name">{{ phone.label }}</span>
+      <span class="bill-phone-joined">{{ phone.joined_text }}</span>
+      {% if let Some(state) = phone.state_text %}<span class="admin-badge">{{ state }}</span>{% else %}
+      <form method="post" action="/admin/table-sessions/{{ session_id }}/phones/{{ phone.phone_no }}/remove" class="admin-inline-form" hx-post="/admin/table-sessions/{{ session_id }}/phones/{{ phone.phone_no }}/remove" hx-target="#bill-body" hx-swap="innerHTML" hx-confirm="{{ text.confirm_phone_remove }}" data-confirm-detail="{{ text.confirm_phone_remove_detail }}" data-confirm-action="{{ text.phones_remove }}" data-confirm-tone="danger" hx-disabled-elt="button[type=submit]">
+        <button type="submit" class="secondary-button danger bill-phone-remove" aria-label="{{ text.phones_remove }} — {{ phone.label }}">{{ text.phones_remove }}</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/admin/table-sessions/{{ session_id }}/phones/reset" class="admin-inline-form bill-phones-reset" hx-post="/admin/table-sessions/{{ session_id }}/phones/reset" hx-target="#bill-body" hx-swap="innerHTML" hx-confirm="{{ text.confirm_phones_reset }}" data-confirm-detail="{{ text.confirm_phones_reset_detail }}" data-confirm-action="{{ text.phones_reset }}" hx-disabled-elt="button[type=submit]">
+    <button type="submit" class="secondary-button">{{ text.phones_reset }}</button>
+  </form>
+</section>
+{% endif %}
+
 {% if !comp_orders.is_empty() %}
 <section class="admin-section" id="bill-comp" aria-label="{{ text.comp_heading }}">
   <h2 class="admin-h2">{{ text.comp_heading }}</h2>

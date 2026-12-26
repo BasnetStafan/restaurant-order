@@ -1166,6 +1166,101 @@ SNAP11=$(db1 "SELECT oi.tax_rate || '/' || oi.tax_kind FROM order_items oi JOIN 
   && ok "SA-2-11 phone: forged rate / mode fields are ignored (placed at 10%, eat_in)" \
   || ng "SA-2-11 phone tax tamper (placed $SNAP11)"
 
+echo "== TM-KR: table access probes (KR-1, WORKBOOK_TABLE_ACCESS §6)"
+kr_loc() { # jar url [data args...] -> "code path"; CSRF from the read-only menu
+  local jar=$1 url=$2; shift 2
+  curl -s -b "$jar" "$BASE/menu" -o /tmp/t1_tm_krpage.html
+  local C=$(csrf /tmp/t1_tm_krpage.html)
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_tm_krresp.html -w '%{http_code} %{redirect_url}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" | sed "s|$BASE||"
+}
+kr_enter() { curl -s -b "$1" -c "$1" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/t/$2" | sed "s|$BASE||"; }
+KRT=$(create_table $JA "TM-KR-$RUN"); KRTB=$(create_table $JA "TM-KRB-$RUN")
+KRTID=$(db1 "SELECT id FROM dining_tables WHERE label = 'TM-KR-$RUN'")
+KRP=/tmp/t1_tm_krp.txt; KRQ=/tmp/t1_tm_krq.txt; KRR=/tmp/t1_tm_krr.txt; KRB=/tmp/t1_tm_krb.txt
+rm -f $KRP $KRQ $KRR $KRB
+kr_enter $KRP "$KRT" >/dev/null
+KRS=$(db1 "SELECT id FROM table_sessions WHERE table_id = $KRTID AND status <> 'closed' ORDER BY id DESC LIMIT 1")
+cust_add $KRP $IA 1 >/dev/null
+cpost $KRP /order /cart >/dev/null
+KRO=$(db1 "SELECT id FROM orders WHERE table_session_id = ${KRS:-0} ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/billing/$KRS/start" "/admin/billing/$KRS" >/dev/null
+spost $JA "/admin/billing/$KRS/pay" "/admin/billing/$KRS" --data-urlencode "method=cash" --data-urlencode "tendered_yen=100000" >/dev/null
+sleep 2
+kr_counts() { echo "$(db1 "SELECT count(*) FROM orders WHERE branch_id = $SUITE_BID")/$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $SUITE_BID")"; }
+kr_events() { db1 "SELECT count(*) FROM table_access_events WHERE table_id = $KRTID"; }
+C0=$(kr_counts); E0=$(kr_events)
+P1=$(kr_loc $KRP "/item/$IA/add" --data-urlencode "quantity=1")
+P2=$(kr_loc $KRP /order)
+P3=$(kr_loc $KRP "/orders/${KRO:-0}/reorder")
+P4=$(kr_loc $KRP /cart/line --data-urlencode "line_id=1" --data-urlencode "quantity=5")
+P5=$(kr_loc $KRP /bill/pay-at-register)
+if [ "$(db1 "SELECT status FROM table_sessions WHERE id = ${KRS:-0}")" = "closed" ] \
+   && [ "$P1|$P2|$P3|$P4|$P5" = "303 /visit-ended|303 /visit-ended|303 /visit-ended|303 /visit-ended|303 /visit-ended" ] \
+   && [ "$(kr_counts)" = "$C0" ] && [ "$(kr_events)" = "$((E0 + 5))" ]; then
+  ok "TM-KR-1a stale link, free table: crafted add, place, reorder, line change and pay-at-register are refused; nothing placed or printed; events written"
+else ng "TM-KR-1a stale link at the free table ($P1|$P2|$P3|$P4|$P5 counts $C0 -> $(kr_counts))"; fi
+kr_enter $KRQ "$KRT" >/dev/null
+KRS2=$(db1 "SELECT id FROM table_sessions WHERE table_id = $KRTID AND status <> 'closed' ORDER BY id DESC LIMIT 1")
+cust_add $KRQ $IB 1 >/dev/null
+Q0=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = ${KRS2:-0}")
+C1=$(kr_counts)
+R1=$(kr_enter $KRP "$KRT")
+R2=$(kr_loc $KRP "/item/$IA/add" --data-urlencode "quantity=3")
+R3=$(kr_loc $KRP /order)
+R4=$(kr_loc $KRP "/orders/${KRO:-0}/reorder")
+if [ -n "$KRS2" ] && [ "$KRS2" != "$KRS" ] && [ "$R1|$R2|$R3|$R4" = "303 /visit-ended|303 /visit-ended|303 /visit-ended|303 /visit-ended" ] \
+   && [ "$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KRS2")" = "$Q0" ] \
+   && [ "$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = $KRS2")" = "1" ] \
+   && [ "$(kr_counts)" = "$C1" ]; then
+  ok "TM-KR-1b stale link during the next party's visit: the paid phone neither joins nor touches their cart or orders"
+else ng "TM-KR-1b stale link, next party ($R1|$R2|$R3|$R4 sid $KRS2)"; fi
+
+# TM-KR-2: replayed cookies from a removed phone; forged binding fields.
+kr_enter $KRR "$KRT" >/dev/null
+RNO=$(db1 "SELECT max(phone_no) FROM table_session_phones WHERE table_session_id = $KRS2")
+cp $KRR /tmp/t1_tm_krr_copy.txt
+spost $JA "/admin/table-sessions/$KRS2/phones/$RNO/remove" "/admin/billing/$KRS2" >/dev/null
+X1=$(kr_loc /tmp/t1_tm_krr_copy.txt "/item/$IB/add" --data-urlencode "quantity=1")
+X2=$(kr_enter /tmp/t1_tm_krr_copy.txt "$KRT")
+kr_enter $KRB "$KRTB" >/dev/null
+KRSB=$(db1 "SELECT ts.id FROM table_sessions ts JOIN dining_tables t ON t.id = ts.table_id WHERE t.label = 'TM-KRB-$RUN' AND ts.status <> 'closed' ORDER BY ts.id DESC LIMIT 1")
+QB0=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = ${KRSB:-0}")
+QA0=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KRS2")
+cust_add $KRB $IB 1 --data-urlencode "table_session_id=$KRS2" --data-urlencode "table_phone_id=1" --data-urlencode "phone_id=1" >/dev/null
+if [ "$X1" = "303 /visit-ended" ] && [ "$X2" = "303 /visit-ended" ] \
+   && [ "$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KRS2")" = "$QA0" ] \
+   && [ "$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = ${KRSB:-0}")" = "$((QB0 + 1))" ]; then
+  ok "TM-KR-2 a removed phone's replayed cookies are refused (add and rescan); forged session/phone fields from table B land only in B's own visit"
+else ng "TM-KR-2 replay/forgery (replay add $X1 rescan $X2 A $QA0 B $QB0)"; fi
+
+# TM-KR-4: a removal that lands while the placement waits on the visit's
+# lock wins: the round is refused inside the transaction.
+kr_enter $KRQ "$KRT" >/dev/null
+QNO=$(db1 "SELECT p.phone_no FROM table_session_phones p WHERE p.table_session_id = $KRS2 AND p.removed_at IS NULL ORDER BY p.phone_no LIMIT 1")
+O0=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $KRS2")
+E1=$(kr_events)
+( docker exec -i agentic-db psql -U agentic -d restaurant_order -q >/dev/null 2>&1 <<SQL
+BEGIN;
+SELECT id FROM table_sessions WHERE id = $KRS2 FOR UPDATE;
+SELECT pg_sleep(3);
+UPDATE table_session_phones SET removed_at = now(), removal = 'removed' WHERE table_session_id = $KRS2 AND phone_no = $QNO;
+COMMIT;
+SQL
+) &
+LOCKER=$!
+sleep 1
+RACE=$(kr_loc $KRQ /order)
+wait $LOCKER
+if [ "$RACE" = "303 /visit-ended" ] && [ "$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $KRS2")" = "$O0" ] \
+   && [ "$(db1 "SELECT count(*) FROM table_access_events WHERE table_id = $KRTID AND kind = 'order_refused' AND id > 0")" -ge 1 ] \
+   && [ "$(kr_events)" = "$((E1 + 1))" ]; then
+  ok "TM-KR-4 a removal racing a placement wins inside the transaction: no order, one order_refused event"
+else ng "TM-KR-4 race ($RACE orders $O0 -> $(db1 "SELECT count(*) FROM orders WHERE table_session_id = $KRS2"))"; fi
+for T in "TM-KR-$RUN" "TM-KRB-$RUN"; do
+  T_ID=$(db1 "SELECT id FROM dining_tables WHERE label = '$T'")
+  spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null
+done
+
 echo "== TM-G: global money invariants after all probes"
 echo "== SA-20-03: counter payment amounts are server-checked (DV-20)"
 TOKP=$(create_table $JA "TM-TP-$RUN"); CP=/tmp/t1_tm_custp.txt

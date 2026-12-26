@@ -330,6 +330,35 @@ read N06 BAD06 < /tmp/t1_i18n_uw06.txt
   && ok "UW1-06 / UW1-17 every guest Wave 1 text (frozen banner, hand-off, ready, review sheet, cart toast) has its own Japanese" \
   || ng "UW1-06 guest JA texts (missing or same as EN: $BAD06)"
 
+echo "== TA-I18N: every table-access string has Japanese of its own (KR-1) =="
+python3 - "$ROOT/app/src/staff_text.rs" "$ROOT/app/src/customer_text.rs" > /tmp/t1_i18n_kr1.txt <<'PY'
+import re, sys
+staff = open(sys.argv[1], encoding="utf-8").read()
+pairs = dict((m.group(1), (m.group(2), m.group(3))) for m in re.finditer(
+    r'\b([a-z0-9_]+): p\(\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",?\s*\)', staff))
+staff_keys = ["tile_phones", "tile_phones_one", "tile_new_phone", "tile_blocked", "who_phone",
+    "who_staff_entry", "phones_heading", "phones_help", "phones_joined", "phones_state_removed",
+    "phones_state_reset", "phones_remove", "phones_reset", "confirm_phone_remove",
+    "confirm_phone_remove_detail", "confirm_phones_reset", "confirm_phones_reset_detail",
+    "msg_phone_removed", "msg_phones_reset", "board_blocked_heading", "blocked_count", "blocked_kind_join",
+    "blocked_kind_add", "blocked_kind_order", "blocked_kind_action", "audit_s_phone_remove",
+    "audit_s_phones_reset"]
+guest = open(sys.argv[2], encoding="utf-8").read()
+body = guest[guest.index("pub fn texts(en: bool)"):]
+en_part, ja_part = body.split("} else {", 1)
+fields = lambda part: dict(re.findall(r'\b([a-z0-9_]+): "((?:[^"\\]|\\.)*)",', part))
+gen, gja = fields(en_part), fields(ja_part)
+guest_keys = ["visit_ended_title", "visit_ended_guidance", "round_phone", "round_staff_entry"]
+jp = re.compile(r"[぀-ヿ一-鿿]")
+bad = [k for k in staff_keys if k not in pairs or pairs[k][0] == pairs[k][1] or not jp.search(pairs[k][1])]
+bad += [k for k in guest_keys if not gja.get(k) or gja.get(k) == gen.get(k) or not jp.search(gja.get(k, ""))]
+print(len(staff_keys) + len(guest_keys), " ".join(bad))
+PY
+read NKR BADKR < /tmp/t1_i18n_kr1.txt
+[ "$NKR" = "31" ] && [ -z "$BADKR" ] \
+  && ok "TA-I18N all 31 table-access strings (27 staff, 4 guest) have their own Japanese" \
+  || ng "TA-I18N table-access JA ($NKR keys; missing or same as EN: $BADKR)"
+
 lang_post $J en /admin >/dev/null
 
 # Restore the bootstrap account's pre-suite preference.

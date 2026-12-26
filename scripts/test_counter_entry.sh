@@ -179,6 +179,18 @@ NSESS=$(db1 "SELECT count(*) FROM table_sessions WHERE table_id = $TID2")
 NORD=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $SID2")
 [ "$NSESS" = "1" ] && [ "$NORD" = "2" ] && ok "CE-06 staff order joins the phone session (one session, two orders)" \
   || ng "CE-06 staff order joins the phone session (sessions=$NSESS orders=$NORD)"
+# KR-1 (TA-08): counter entry needs no phone right, carries no phone,
+# and its round reads "Staff entry" beside the phone's "Phone 1".
+SO=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID2 AND entered_by_staff_id IS NOT NULL ORDER BY id DESC LIMIT 1")
+PO=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID2 AND entered_by_staff_id IS NULL ORDER BY id LIMIT 1")
+curl -s -b $JA "$BASE/admin/billing/$SID2" | tr -d '\n' > /tmp/t1_ce_kbill.html
+curl -s -b $JC "$BASE/orders" | tr -d '\n' > /tmp/t1_ce_korders.html
+if [ -n "$SO" ] && [ -n "$PO" ] && [ "$(db1 "SELECT coalesce(phone_id::text, 'null') FROM orders WHERE id = $SO")" = "null" ] \
+   && [ "$(db1 "SELECT p.phone_no FROM orders o JOIN table_session_phones p ON p.id = o.phone_id WHERE o.id = $PO")" = "1" ] \
+   && grep -q "#$SO · Staff entry · " /tmp/t1_ce_kbill.html && grep -q "#$PO · Phone 1 · " /tmp/t1_ce_kbill.html \
+   && grep -q '<span class="order-who">スタッフ入力</span>' /tmp/t1_ce_korders.html; then
+  ok "TA-08 the counter round carries no phone and reads 'Staff entry' on S-12 and the guests' page; the phone round reads 'Phone 1'"
+else ng "TA-08 counter labels (staff order $SO phone order $PO)"; fi
 
 echo "== CE-07: frozen session refuses staff entry like the phone"
 TOKEN3=$(create_table $JA "CE3-$RUN")

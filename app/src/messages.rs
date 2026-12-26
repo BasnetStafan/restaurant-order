@@ -74,6 +74,13 @@ pub const CUSTOMER_NO_TABLE_SESSION_MESSAGE: &str =
 pub const CUSTOMER_SESSION_FROZEN_MESSAGE: &str =
     "お会計の手続き中のため、新しいご注文はできません。";
 
+/// Customer surface (Japanese): this phone's right to the
+/// table's visit has ended (KR-1: the visit closed, or staff
+/// removed the phone). The dine-in fronts answer it with the
+/// C-04c page.
+pub const CUSTOMER_VISIT_ENDED_MESSAGE: &str =
+    "このテーブルでのご利用は終了しました。ありがとうございました。";
+
 /// The review sheet's placement refusal (UX-G4, UQ-3 (a)):
 /// another phone at the table changed the cart after the
 /// sheet was shown, so nothing was placed.

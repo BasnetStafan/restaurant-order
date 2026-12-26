@@ -4,7 +4,7 @@
 {% for round in rounds %}
 <section class="order-round">
   <h2>{{ t.order_number }}: {{ round.id }} <span class="order-status">{{ round.status_label }}</span></h2>
-  <p class="order-time">{{ round.time_text }}</p>
+  <p class="order-time">{{ round.time_text }}{% if let Some(who) = round.who_text %} · <span class="order-who">{{ who }}</span>{% endif %}</p>
   {% if !round.steps.is_empty() %}
   <ol class="order-steps">
     {% for step in round.steps %}

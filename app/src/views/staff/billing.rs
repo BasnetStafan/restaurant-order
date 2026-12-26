@@ -89,6 +89,19 @@ pub struct BillingListTemplate {
     pub list_href: String,
 }
 
+/// One phone of the visit on the S-12 Phones panel (KR-1).
+#[derive(Clone)]
+pub struct BillPhoneView {
+    /// Its number within the visit (the remove route's key).
+    pub phone_no: i32,
+    /// "Phone n".
+    pub label: String,
+    /// "Joined 19:40".
+    pub joined_text: String,
+    /// "Removed" / "Reset" once ended; None while live.
+    pub state_text: Option<String>,
+}
+
 /// One table on the billing floor: its live state at a
 /// glance. Free tables carry no session; occupied and
 /// bill-requested tiles link straight to the bill.
@@ -109,6 +122,13 @@ pub struct BillingTile {
     pub elapsed_text: Option<String>,
     /// The bill's session (occupied/bill only).
     pub session_id: Option<i64>,
+    /// "{n} phones" at the live visit (KR-1).
+    pub phones_text: Option<String>,
+    /// "New phone · 19:40" when a phone joined late (TQ-2).
+    pub new_phone_text: Option<String>,
+    /// "Blocked attempt · 19:05": a refused attempt at this table
+    /// today (TA-10), free tables included.
+    pub blocked_text: Option<String>,
 }
 
 /// The billing floor tiles (HTMX build): the fragment
@@ -160,6 +180,9 @@ pub struct BillingBodyTemplate {
     pub state_label: String,
     /// Itemised lines across the session's orders.
     pub lines: Vec<String>,
+    /// The visit's phones (KR-1, the Phones panel); empty when
+    /// none joined or the visit is closed.
+    pub phones: Vec<BillPhoneView>,
     /// (rate, subtotal, tax) formatted rows.
     pub tax_rows: Vec<(String, String, String)>,
     /// Formatted grand total.
@@ -248,6 +271,7 @@ impl BillingBodyTemplate {
             state: t.state.clone(),
             state_label: t.state_label.clone(),
             lines: t.lines.clone(),
+            phones: t.phones.clone(),
             tax_rows: t.tax_rows.clone(),
             total_text: t.total_text.clone(),
             payments: t.payments.clone(),
@@ -352,6 +376,9 @@ pub struct BillingDetailTemplate {
     /// preformatted "name ×qty — total" strings with option
     /// sub-lines joined by " / ".
     pub lines: Vec<String>,
+    /// The visit's phones (KR-1, the Phones panel); empty when
+    /// none joined or the visit is closed.
+    pub phones: Vec<BillPhoneView>,
     /// (rate, subtotal, tax) formatted rows.
     pub tax_rows: Vec<(String, String, String)>,
     /// Formatted grand total.

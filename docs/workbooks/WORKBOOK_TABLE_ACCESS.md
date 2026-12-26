@@ -124,4 +124,74 @@ This is about 2–3 days. It touches the same dine-in handlers as Wave 5's G3, s
 
 ## 9. Outcome record
 
-Filled in when built.
+Built 2026-12-26 as OpenSpec change `kr-1-table-access`. Uncommitted; awaits the owner's review.
+
+### 9.1 What was built
+
+- **Migration `20261114000070_table_access.sql`** (the one migration):
+  - `table_session_phones`, written with SELECT/INSERT/UPDATE grants and no DELETE;
+  - `table_access_events`, append-only (SELECT/INSERT);
+  - `orders.phone_id`.
+  - The phones table has one column more than §3: `removal` ('removed' or 'reset'). It lets S-12 and C-04c tell a staff removal from a reset, where a reset phone may scan again.
+- **Rights check** (`controllers/customer/access.rs`), on every changing dine-in action: add, line change, place, reorder, call staff, pay at register and request bill.
+  - A closed visit, or a removed or foreign phone, gets C-04c (`/visit-ended`).
+  - A reset phone is told to scan again.
+  - Each refusal writes a `table_access_events` row. Reads (cart badge, orders page) are refused but not logged; the cart poll stops (htmx 286).
+  - The place transaction re-proves the phone under the session lock (TM-KR-4).
+- **`/t/{token}`**: a phone whose visit to the table ended on the business date, or that staff removed from the open visit, neither opens nor joins (C-04c, `join_refused`). Every other phone joins as the visit's next Phone n.
+- **Orders** carry `phone_id`. Counter entry leaves it empty and is labelled "Staff entry".
+- **Labels and notices**:
+  - S-11 tiles: "{n} phones", "New phone · time" after 15 min (TQ-2), "Blocked attempt · time".
+  - S-12: a "Phones at this table" panel (Remove per phone, Reset phones, both confirm sheets). Each line reads "#id · Phone n ·".
+  - S-05 board: "Blocked attempts today" above the cards, plus the phone label on each dine-in card.
+  - C-08: "Phone n" / "Staff entry" on each round.
+  - All strings come from the EN+JA catalogues: 27 staff strings and 4 guest strings.
+- **Staff tools**: `POST /admin/table-sessions/{id}/phones/{n}/remove` and `/phones/reset`.
+  - They need `service` or `billing` (otherwise 403). Another branch's session gives 404.
+  - Both are audited (`table.phone_remove` with the phone number, `table.phone_reset` with the count).
+
+### 9.2 Clarifications made in the build (spec decision log 2026-12-26)
+
+1. **Which date counts as "today" for TQ-1 (a).** The ended-visit note uses the business date the visit *opened* on, not the date it closed. Without that, a visit that the day rollover closes would block its own phones the next morning, which SA-6-03 caught.
+2. **Where Remove and Reset live.** They sit on S-12, not in a ⋯ menu on the S-11 tile. The tile is a link that re-renders every 30 s, so a menu on it would close mid-tap. The tile keeps the notices.
+3. **The board list groups repeats.** The board's blocked list folds repeats of one kind at one table into one line ("Reopened the table link ×2 · 19:05"; JA "2回"). The browser pass showed six identical lines from one guest. The tile still reads "Blocked attempt · time".
+4. **Owner note vs workbook.** The owner's note mentions "seat/join window/invite" and "TQ-1..TQ-6". This workbook has TQ-1..TQ-4, and §1 and spec §15.4 record that the staff Seat step, join window and invites were dropped (2026-12-12). The build follows this workbook: no Seat step, no join window, no invites. The late-join notice is the TQ-2 answer. The mismatch is flagged in the report.
+
+### 9.3 Expected results
+
+| ID | Result | Where |
+|---|---|---|
+| TA-01 | PASS | dine_in TA-01; browser KB-01 |
+| TA-02 | PASS | dine_in TA-02; browser KB-S11 (×6) |
+| TA-03 | PASS | dine_in TA-03; tamper TM-KR-1a |
+| TA-04 | PASS | dine_in TA-04; tamper TM-KR-1a/1b; browser KB-05/06 |
+| TA-05 | PASS | dine_in TA-05 (next business date via the session dates) |
+| TA-06 | Documented | Residual risk as stated; a fresh context shows as Phone n / New phone |
+| TA-07 | PASS | dine_in TA-07; browser KB-07, KB-S12 (×6) |
+| TA-08 | PASS | dine_in TA-08; counter_entry TA-08; browser KB-03, KB-C08 (×6), KB-S05 (×6) |
+| TA-09 | PASS | rbac TA-09 for every role: super/owner/admin/cashier/service allowed; kitchen and custom 403; annex manager on a branch-1 session 404; audited |
+| TA-10 | PASS | dine_in TA-10: shows on the board and tile, clears at the rollover |
+
+Tamper: TM-KR-1a, 1b, 2 and 4 pass. TM-KR-4 holds the session lock in psql while the removal and the place race; the place is refused.
+
+### 9.4 Gate, suites, browser
+
+- **Gate**: `scripts/check.sh`: ALL CHECKS PASSED.
+- **Suites**: all 28 suites, 1,292 checks, 0 failed, each on a throwaway branch with the branch-1 guard clean.
+  - KR-touched suites: dine_in 96, rbac 172, tamper 111, counter_entry 35, i18n 25.
+  - The others: app_review 15, billing 68, branches 54, cms 29, dashboard 61, kitchen 40, locking 14, menu 40, options 21, printer_settings 21, printing 69, reconcile 31, register 43, reskin 45, square 40, staff 38, stock 29, takeout 45, tax 7, ux_wave2 45, ux_wave3 18, ux_wave4 36, ux_wave5 44.
+- **Browser** (`scripts/kr1_browser_proof.py`, Playwright, a throwaway branch): 41/41 checks pass at 390, 768 and 1440 in EN and JA. Thirty screenshots were reviewed by eye.
+  - Three phones join and order; the bill is paid.
+  - Phone 1 reopens the link at the free table and again during the next party: C-04c both times, and it does not join.
+  - A late phone joins; a removed phone is refused.
+  - The S-11 tile, the S-12 Phones panel (remove tools ≥ 44 px), the S-05 blocked list and labels, C-08 "Phone n", and C-04c (title, guidance, two exits ≥ 44 px, its own language toggle) all show correctly, with no sideways scroll.
+  - Defects found and fixed in the pass:
+    - C-04c had no language toggle, and its exits were small text links. It now has the C-05 toggle, a primary "Order takeout" button and a 44 px "Back to top".
+    - The board repeated identical blocked lines; they are now grouped (9.2 item 3).
+
+### 9.5 Suite changes caused by KR-1
+
+- `test_dine_in.sh` UW1-05: a phone reopening the link after its visit was billed now expects 303 → `/visit-ended`. Before, it expected a fresh session, which is exactly the behaviour TA-4 removes.
+- The dine_in KR section uses its own option-free item ("T1 KR Tea"), because the suite's shared item has a required option group.
+- No other scanning suite needed a fresh jar.
+

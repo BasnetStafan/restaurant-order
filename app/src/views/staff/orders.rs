@@ -18,6 +18,18 @@ pub struct BoardLineView {
     pub options_text: String,
 }
 
+/// One refused table attempt on the board (KR-1, TA-10).
+pub struct BlockedAttemptView {
+    /// The table's label.
+    pub table_label: String,
+    /// What was refused, in the staff language.
+    pub kind_text: String,
+    /// The latest attempt's time, "19:05".
+    pub time_text: String,
+    /// "×5" when the kind repeated today; empty for one attempt.
+    pub count_text: String,
+}
+
 /// One order row on the floor page.
 pub struct StaffOrderRowView {
     /// ``Staff entry · <name>`` for counter-entered
@@ -29,6 +41,10 @@ pub struct StaffOrderRowView {
     pub kind_label: String,
     /// Raw kind (dine_in / takeout) for the board presets (UX-K6).
     pub kind: String,
+    /// Who placed the round (KR-1, TQ-3): "Phone n" or "Staff
+    /// entry"; None for takeout and rounds from before phones
+    /// were recorded.
+    pub who_label: Option<String>,
     /// Table label (dine-in) or pickup number (takeout);
     /// "-" when neither applies.
     pub place_label: String,
@@ -184,6 +200,8 @@ pub struct StaffOrdersTemplate {
     /// Open staff calls from tables (the call-staff alert),
     /// rendered in the same alert pattern as print failures.
     pub open_calls: Vec<OpenCallView>,
+    /// Today's refused table attempts (KR-1, TA-10), newest first.
+    pub blocked_attempts: Vec<BlockedAttemptView>,
     /// The list pager (Batch 5).
     pub pager: crate::pagination::Pager,
 }
@@ -326,6 +344,8 @@ pub struct OrdersBoardTemplate {
     pub inflight_print_jobs: Vec<InFlightPrintRow>,
     /// Open staff calls.
     pub open_calls: Vec<OpenCallView>,
+    /// Today's refused table attempts (KR-1, TA-10), newest first.
+    pub blocked_attempts: Vec<BlockedAttemptView>,
     /// The order rows of this page.
     pub rows: Vec<StaffOrderRowView>,
     /// UX-K3: the all-day counts above the cards (All and

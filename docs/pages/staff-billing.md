@@ -62,13 +62,14 @@ order, tables sort naturally: Table 2 before Table 10
 | Long-press → drag → Done | Saves the floor order for the branch, shared by every device ("Floor order saved" / failure message) |
 | Tiles / List | Switches the view (List: Table, Session, State, Total, Paid, Remaining, with a "Show settled (closed today)" toggle and pagination) |
 
-**Approved 🔒 (KR-1 decision, spec §15.4, 2026-12-12; not yet built)**
+**Built 🔒 (KR-1 decision, spec §15.4; approved 2026-12-12, built 2026-12-26).** As built, the Remove / Reset tools live on S-12 ("Phones at this table", below the items) instead of a ⋯ menu on the tile: the tile is a link that refreshes every 30 s, so a menu on it would close under the guest's finger. The tile keeps the notices.
 
 | Item | Rule | EN | JA |
 |---|---|---|---|
 | Occupied tile | Shows "{n} phones"; a phone that joined more than 15 minutes after the session opened adds "New phone · 19:40" (TA-8, a notice only). A ⋯ menu: **Remove phone…** (lists Phone 1…n with join time), **Reset phones** (confirm sheet: every phone must scan again to rejoin; a removed phone sees C-04c) | {n} phones / New phone · {time} | スマホ{n}台 / 新しいスマホ · {time} |
 | Blocked attempts | A tile with a refused attempt today shows "Blocked attempt · 19:05" (TA-7) | Blocked attempt · {time} | ブロックされた操作 · {time} |
 | Permission | Remove phone and Reset phones need `service` or `billing`; audited. They are optional tools, never a step guests wait on | | |
+| S-12 Phones panel (built) | One row per phone of the open visit: "Phone n", "Joined 19:40", and **Remove** (confirm sheet) or its state ("Removed" / "Reset"); **Reset phones** below (confirm sheet). Each round's lines read "#id · Phone n ·" or "#id · Staff entry ·" | Phones at this table / Remove / Reset phones | このテーブルのスマホ / 外す / スマホをリセット |
 
 **Acceptance**
 

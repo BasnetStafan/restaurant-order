@@ -17,6 +17,9 @@
       <span class="billing-tile-status">{{ tile.status_label }}</span>
       {% if let Some(total) = tile.total_text %}<span class="billing-tile-total">{{ total }}</span>{% endif %}
       {% if let Some(elapsed) = tile.elapsed_text %}<span class="billing-tile-elapsed">{{ elapsed }}</span>{% endif %}
+      {% if let Some(phones) = tile.phones_text %}<span class="billing-tile-note">{{ phones }}</span>{% endif %}
+      {% if let Some(note_text) = tile.new_phone_text %}<span class="billing-tile-note tile-note-new">{{ note_text }}</span>{% endif %}
+      {% if let Some(note_text) = tile.blocked_text %}<span class="billing-tile-note tile-note-blocked">{{ note_text }}</span>{% endif %}
     </a>
     <a class="billing-tile-pay" href="/admin/billing/{{ sid }}#bill-pay">{{ text.billing_take_payment }}</a>
   </div>
@@ -26,12 +29,16 @@
     <span class="billing-tile-status">{{ tile.status_label }}</span>
     {% if let Some(total) = tile.total_text %}<span class="billing-tile-total">{{ total }}</span>{% endif %}
     {% if let Some(elapsed) = tile.elapsed_text %}<span class="billing-tile-elapsed">{{ elapsed }}</span>{% endif %}
+      {% if let Some(phones) = tile.phones_text %}<span class="billing-tile-note">{{ phones }}</span>{% endif %}
+      {% if let Some(note_text) = tile.new_phone_text %}<span class="billing-tile-note tile-note-new">{{ note_text }}</span>{% endif %}
+      {% if let Some(note_text) = tile.blocked_text %}<span class="billing-tile-note tile-note-blocked">{{ note_text }}</span>{% endif %}
   </a>
   {% endif %}
   {% else %}
   <div class="billing-tile tile-{{ tile.status }}" data-table-id="{{ tile.table_id }}">
     <span class="billing-tile-label">{{ tile.table_label }}{% if let Some(seats) = tile.seats_text %}<span class="billing-tile-seats"> · {{ seats }}</span>{% endif %}</span>
     <span class="billing-tile-status">{{ tile.status_label }}</span>
+    {% if let Some(note_text) = tile.blocked_text %}<span class="billing-tile-note tile-note-blocked">{{ note_text }}</span>{% endif %}
   </div>
   {% endif %}
   {% endfor %}

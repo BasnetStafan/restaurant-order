@@ -353,6 +353,11 @@ async fn build_list(
     });
     let text = crate::session::staff_text(session).await;
     let can_correct = staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN);
+    let round_phones =
+        match crate::repositories::table_phone_repository::round_phones(pool, &order_ids).await {
+            Ok(map) => map,
+            Err(e) => return Err(super::server_error("round phones load failed", &e)),
+        };
     let mut views: Vec<StaffOrderRowView> = Vec::new();
     for row in rows {
         let failed_jobs = failed_by_order.get(&row.id).cloned().unwrap_or_default();
@@ -371,7 +376,17 @@ async fn build_list(
         };
         let (lines, more_lines) = board_lines(&text, items);
         let time_text = jst_text(row.created_at);
+        let who_label = if row.kind == "dine_in" {
+            super::billing::who_label(
+                &text,
+                round_phones.get(&row.id).copied().flatten(),
+                row.entered_by_name.as_ref().map(|_| 0),
+            )
+        } else {
+            None
+        };
         views.push(StaffOrderRowView {
+            who_label,
             entered_by_label: row
                 .entered_by_name
                 .as_ref()
@@ -467,6 +482,32 @@ async fn build_list(
         Err(e) => return Err(super::server_error("in-flight print jobs load failed", &e)),
     };
 
+    let blocked_attempts =
+        match crate::repositories::table_phone_repository::blocked_today(pool, branch_id).await {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|row| {
+                    let full = jst_text(row.created_at);
+                    crate::views::staff::orders::BlockedAttemptView {
+                        table_label: row.table_label,
+                        kind_text: match row.kind.as_str() {
+                            "join_refused" => text.blocked_kind_join,
+                            "add_refused" => text.blocked_kind_add,
+                            "order_refused" => text.blocked_kind_order,
+                            _ => text.blocked_kind_action,
+                        }
+                        .to_string(),
+                        time_text: full.get(11..16).unwrap_or(&full).to_string(),
+                        count_text: if row.attempts > 1 {
+                            text.fill1(text.blocked_count, row.attempts.to_string())
+                        } else {
+                            String::new()
+                        },
+                    }
+                })
+                .collect(),
+            Err(e) => return Err(super::server_error("blocked attempts load failed", &e)),
+        };
     let open_calls = match staff_call_repository::list_open(pool, branch_id).await {
         Ok(calls) => calls
             .into_iter()
@@ -605,6 +646,7 @@ async fn build_list(
         print_panel,
         inflight_print_jobs,
         open_calls,
+        blocked_attempts,
     })
 }
 
@@ -662,6 +704,7 @@ fn board_html(template: StaffOrdersTemplate) -> String {
         print_panel: template.print_panel,
         inflight_print_jobs: template.inflight_print_jobs,
         open_calls: template.open_calls,
+        blocked_attempts: template.blocked_attempts,
         rows: template.rows,
         all_day: template.all_day,
         pager: template.pager,

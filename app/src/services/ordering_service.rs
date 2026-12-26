@@ -300,6 +300,7 @@ pub async fn place_dine_in_order(
     pool: &PgPool,
     table_session_id: i64,
     entered_by_staff_id: Option<i64>,
+    phone_id: Option<i64>,
     expected_signature: Option<&str>,
 ) -> Result<i64, AppError> {
     let owner = CartOwner::TableSession(table_session_id);
@@ -322,6 +323,22 @@ pub async fn place_dine_in_order(
         }
         None => return Err(AppError::NotFound),
     };
+    // KR-1: a phone's round re-proves the phone's right under the
+    // session lock, so a staff removal between the guest's tap and
+    // this transaction refuses the round (counter entry passes no
+    // phone and needs no right).
+    if let Some(phone_id) = phone_id
+        && !crate::repositories::table_phone_repository::is_live_on(
+            &mut tx,
+            phone_id,
+            table_session_id,
+        )
+        .await?
+    {
+        return Err(AppError::Conflict(
+            crate::messages::CUSTOMER_VISIT_ENDED_MESSAGE.to_string(),
+        ));
+    }
 
     let lines = cart_repository::list_lines_on(&mut tx, &owner).await?;
     if lines.is_empty() {
@@ -413,6 +430,10 @@ pub async fn place_dine_in_order(
         branch_id,
     )
     .await?;
+    if let Some(phone_id) = phone_id {
+        crate::repositories::table_phone_repository::set_order_phone(&mut tx, order_id, phone_id)
+            .await?;
+    }
     for item in &new_items {
         order_repository::insert_order_item(&mut tx, order_id, item).await?;
     }

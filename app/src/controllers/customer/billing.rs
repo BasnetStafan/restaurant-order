@@ -70,6 +70,30 @@ async fn bill_context(pool: &PgPool, session: &Session) -> Result<Option<BillCon
     }))
 }
 
+/// The phone-right check of the bill's actions (KR-1): the bill
+/// page itself stays readable after the close (its completion
+/// view), but requesting the bill and choosing the register need
+/// this phone's right to the unclosed visit. Some(answer) when
+/// refused: C-04c once the right ended, the rescan refusal without
+/// a usable binding (or after staff reset the phones).
+async fn action_refused(pool: &PgPool, session: &Session, hx: bool) -> Option<Response> {
+    use super::access::{self, Attempt, Right};
+    match access::table_right(pool, session, Attempt::Action).await {
+        Ok(Right::Allowed(_)) => None,
+        Ok(Right::Ended) => Some(access::ended_response(hx)),
+        Ok(Right::Rescan) => Some(
+            error_response_chrome(
+                pool,
+                CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
+                is_en(session).await,
+                axum::http::StatusCode::OK,
+            )
+            .await,
+        ),
+        Err(e) => Some(super::context_failed(session, &e).await),
+    }
+}
+
 /// A generic 500 page (customer-facing, Japanese).
 fn server_error(context: &str, error: &AppError, en: bool) -> Response {
     tracing::error!("{context}: {error}");
@@ -299,6 +323,9 @@ pub async fn pay_at_register(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let hx = super::is_hx(&headers);
+    if let Some(refused) = action_refused(&pool, &session, hx).await {
+        return refused;
+    }
     let Some(ctx) = (match bill_context(&pool, &session).await {
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,
@@ -350,6 +377,9 @@ pub async fn request_bill(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let hx = super::is_hx(&headers);
+    if let Some(refused) = action_refused(&pool, &session, hx).await {
+        return refused;
+    }
     let Some(ctx) = (match bill_context(&pool, &session).await {
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,

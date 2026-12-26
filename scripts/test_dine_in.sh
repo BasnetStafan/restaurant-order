@@ -25,6 +25,18 @@ cpost() { # jar url referrer-page [data args...]
   local C=$(csrf /tmp/t1_di_cpage.html)
   curl -s -b "$jar" -c "$jar" -o /tmp/t1_di_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
 }
+# KR-1: a customer post's status and redirect path ("303 /visit-ended"),
+# its CSRF token read from the read-only menu page (which a phone whose
+# right ended can still open).
+kr_loc_of() { # jar url [data args...]
+  local jar=$1 url=$2; shift 2
+  curl -s -b "$jar" "$BASE/menu" -o /tmp/t1_di_krpage.html
+  local C=$(csrf /tmp/t1_di_krpage.html)
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_di_krresp.html -w '%{http_code} %{redirect_url}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" | sed "s|$BASE||"
+}
+kr_scan() { # jar token -> "code path" of the QR entry
+  curl -s -b "$1" -c "$1" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/t/$2" | sed "s|$BASE||"
+}
 amount_on_page() { # file amount -> 0 when the amount (commas stripped) appears
   sed 's/,//g' "$1" | grep -q "$2"
 }
@@ -597,10 +609,164 @@ if [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SV")" = "closed" ] \
    && grep -q '<p class="frozen-banner-title">お会計が完了しました</p>' /tmp/t1_di_uw05.html \
    && grep -q '<p class="frozen-banner-guidance">ありがとうございました。追加のご注文はスタッフにお声がけください。</p>' /tmp/t1_di_uw05.html \
    && ! grep -q 'class="card-add-form"' /tmp/t1_di_uw05.html \
-   && grep -q "テーブル情報が確認できません" /tmp/t1_di_cresp.html \
+   && [ "$CODE" = "303" ] && [ "$(kr_loc_of "$JU3" "/item/$IB/add" --data-urlencode "quantity=1")" = "303 /visit-ended" ] \
    && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SV")" = "0" ]; then
-  ok "UW1-05 a closed session's menu shows the closed text; an add post is still refused"
+  ok "UW1-05 a closed session's menu shows the closed text; an add post is refused with the visit-ended page (KR-1)"
 else ng "UW1-05 closed session (status $(db1 "SELECT status FROM table_sessions WHERE id = $SV"))"; fi
+echo "== KR-1 table access (WORKBOOK_TABLE_ACCESS TA-01..TA-08, TA-10)"
+KT="DI-KR-$RUN"; KTOK=$(create_table $JA "$KT")
+# An option-free item of its own (IA carries the setup's option group).
+KI=$(create_item $JA "$CAT" "T1 KR Tea $RUN" "T1 KR Tea EN $RUN" 200 10 kitchen)
+KTID=$(db1 "SELECT id FROM dining_tables WHERE label = '$KT'")
+KP1=/tmp/t1_di_kp1.txt; KP2=/tmp/t1_di_kp2.txt; KP3=/tmp/t1_di_kp3.txt; KP4=/tmp/t1_di_kp4.txt; KP5=/tmp/t1_di_kp5.txt
+rm -f $KP1 $KP2 $KP3 $KP4 $KP5
+k_events() { db1 "SELECT count(*) FROM table_access_events WHERE table_id = $KTID"; }
+k_sessions() { db1 "SELECT count(*) FROM table_sessions WHERE table_id = $KTID"; }
+k_tile() { # tiles-page file -> the KR table's tile text, tags as |
+  python3 - "$KT" "$1" <<'PYEOF'
+import re, sys
+label, path = sys.argv[1], sys.argv[2]
+html = open(path).read()
+for m in re.finditer(r'<(a|div) class="billing-tile[^"]*"[^>]*>(.*?)</\1>', html, re.S):
+    if label in m.group(2):
+        print(re.sub(r'<[^>]+>', '|', m.group(2)))
+        break
+PYEOF
+}
+S1=$(kr_scan $KP1 "$KTOK"); S2=$(kr_scan $KP2 "$KTOK")
+KSID=$(db1 "SELECT id FROM table_sessions WHERE table_id = $KTID AND status <> 'closed' ORDER BY id DESC LIMIT 1")
+# TA-02 setup: the visit opened 20 minutes ago, so the third phone joins late.
+db "UPDATE table_sessions SET opened_at = now() - interval '20 minutes' WHERE id = $KSID" >/dev/null
+S3=$(kr_scan $KP3 "$KTOK")
+PH=$(db1 "SELECT string_agg(phone_no::text, ',' ORDER BY phone_no) FROM table_session_phones WHERE table_session_id = $KSID")
+cpost $KP1 "/item/$KI/add" "/item/$KI" --data-urlencode "quantity=1" >/dev/null
+curl -s -b $KP2 $BASE/cart -o /tmp/t1_di_kcart2.html
+if [ "$S1" = "303 /menu" ] && [ "$S2" = "303 /menu" ] && [ "$S3" = "303 /menu" ] && [ "$PH" = "1,2,3" ] \
+   && [ "$(k_sessions)" = "1" ] && grep -q "T1 KR Tea $RUN" /tmp/t1_di_kcart2.html; then
+  ok "TA-01 three phones join one visit as Phone 1, 2, 3 with no staff step and share one cart"
+else ng "TA-01 join (scans $S1/$S2/$S3 phones $PH sessions $(k_sessions))"; fi
+kr_scan $KP1 "$KTOK" >/dev/null
+[ "$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = $KSID")" = "3" ] \
+  && ok "TA-01 a rescan keeps Phone 1 (no new phone row)" || ng "TA-01 rescan added a phone row"
+
+cpost $KP3 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
+cpost $KP3 /order /cart >/dev/null
+KO3=$(db1 "SELECT id FROM orders WHERE table_session_id = $KSID ORDER BY id DESC LIMIT 1")
+KO3PH=$(db1 "SELECT p.phone_no FROM orders o JOIN table_session_phones p ON p.id = o.phone_id WHERE o.id = $KO3")
+curl -s -b $JA "$BASE/admin/billing?view=tiles" > /tmp/t1_di_ktiles.html
+TILE=$(k_tile /tmp/t1_di_ktiles.html)
+if [ "$KO3PH" = "3" ] && echo "$TILE" | grep -q "3 phones" && echo "$TILE" | grep -q "New phone · "; then
+  ok "TA-02 a phone joining 20 minutes in orders normally; the tile shows '3 phones' and 'New phone · time'"
+else ng "TA-02 late join (order phone $KO3PH tile: $TILE)"; fi
+
+curl -s -b $JA "$BASE/admin/orders" | tr -d '\n' > /tmp/t1_di_kboard.html
+curl -s -b $JA "$BASE/admin/billing/$KSID" | tr -d '\n' > /tmp/t1_di_kbill.html
+curl -s -b $KP3 "$BASE/orders" | tr -d '\n' > /tmp/t1_di_korders.html
+if grep -q "<span class=\"rail-id\">#$KO3</span> <strong class=\"rail-place\">$KT</strong> <span class=\"rail-who\">Phone 3</span>" /tmp/t1_di_kboard.html \
+   && grep -q "#$KO3 · Phone 3 · T1 Gyoza $RUN" /tmp/t1_di_kbill.html \
+   && grep -q '<span class="order-who">スマホ 3</span>' /tmp/t1_di_korders.html; then
+  ok "TA-08 the round shows 'Phone 3' on the board, S-12 and the guests' orders page (スマホ 3)"
+else ng "TA-08 round labels"; fi
+grep -q 'id="bill-phones"' /tmp/t1_di_kbill.html && grep -q "phones/2/remove" /tmp/t1_di_kbill.html \
+  && ok "TA-07 S-12 lists the visit's phones with a remove tool each" || ng "TA-07 S-12 Phones panel missing"
+
+E0=$(k_events)
+spost $JA "/admin/table-sessions/$KSID/phones/2/remove" "/admin/billing/$KSID" >/dev/null
+R2=$(kr_loc_of $KP2 "/item/$KI/add" --data-urlencode "quantity=1")
+L0=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KSID")
+cpost $KP1 "/item/$KI/add" "/item/$KI" --data-urlencode "quantity=1" >/dev/null
+L1=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KSID")
+RS2=$(kr_scan $KP2 "$KTOK")
+AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'table.phone_remove' AND target_id = $KSID AND detail = '2'")
+if [ "$R2" = "303 /visit-ended" ] && [ "$L1" = "$((L0 + 1))" ] && [ "$RS2" = "303 /visit-ended" ] && [ "$AUD" = "1" ] \
+   && [ "$(k_events)" = "$((E0 + 2))" ]; then
+  ok "TA-07 removed Phone 2: its add and its rescan get C-04c (two events), Phone 1 carries on, the removal is audited"
+else ng "TA-07 remove (p2 add $R2 rescan $RS2 lines $L0->$L1 audit $AUD events $E0->$(k_events))"; fi
+curl -s -b $KP2 $BASE/visit-ended | tr -d '\n' > /tmp/t1_di_kended.html
+grep -q '<h1>このテーブルでのご利用は終了しました。ありがとうございました。</h1>' /tmp/t1_di_kended.html \
+  && grep -q '追加のご注文はスタッフにお申し付けください。' /tmp/t1_di_kended.html \
+  && grep -q 'href="/takeout"' /tmp/t1_di_kended.html \
+  && ok "TA-07 C-04c reads 'このテーブルでのご利用は終了しました' with the takeout and top exits" || ng "TA-07 C-04c page"
+
+spost $JA "/admin/table-sessions/$KSID/phones/reset" "/admin/billing/$KSID" >/dev/null
+cpost $KP1 "/item/$KI/add" "/item/$KI" --data-urlencode "quantity=1" >/dev/null
+RESET_REFUSED=$(grep -c "テーブル情報が確認できません" /tmp/t1_di_cresp.html)
+RS1=$(kr_scan $KP1 "$KTOK")
+P1NEW=$(db1 "SELECT max(phone_no) FROM table_session_phones WHERE table_session_id = $KSID AND removed_at IS NULL")
+cpost $KP1 "/item/$KI/add" "/item/$KI" --data-urlencode "quantity=1" >/dev/null
+L2=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KSID")
+if [ "$RESET_REFUSED" -ge 1 ] && [ "$RS1" = "303 /menu" ] && [ "$P1NEW" = "4" ] && [ "$L2" = "$((L1 + 1))" ] \
+   && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'table.phone_reset' AND target_id = $KSID")" = "1" ]; then
+  ok "TA-07 Reset phones: every phone must scan again; the rescanned phone joins as Phone 4 and keeps the shared cart"
+else ng "TA-07 reset (refused $RESET_REFUSED rescan $RS1 phone $P1NEW lines $L1->$L2)"; fi
+
+# TA-03: the bill is paid; every changing action of a phone of that visit is refused.
+cpost $KP1 /order /cart >/dev/null
+spost $JA "/admin/billing/$KSID/start" "/admin/billing/$KSID" >/dev/null
+spost $JA "/admin/billing/$KSID/pay" "/admin/billing/$KSID" --data-urlencode "method=cash" --data-urlencode "tendered_yen=100000" >/dev/null
+KST=$(db1 "SELECT status FROM table_sessions WHERE id = $KSID")
+sleep 2
+JOBS0=$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $SUITE_BID")
+ORD0=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $KSID")
+E1=$(k_events)
+A1=$(kr_loc_of $KP1 "/item/$KI/add" --data-urlencode "quantity=1")
+A2=$(kr_loc_of $KP1 /order)
+A3=$(kr_loc_of $KP1 "/orders/$KO3/reorder")
+A4=$(kr_loc_of $KP1 /call-staff --data-urlencode "reason=water")
+A5=$(kr_loc_of $KP1 /bill/request)
+if [ "$KST" = "closed" ] && [ "$A1 $A2 $A3 $A4 $A5" = "303 /visit-ended 303 /visit-ended 303 /visit-ended 303 /visit-ended 303 /visit-ended" ] \
+   && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $SUITE_BID")" = "$JOBS0" ] \
+   && [ "$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $KSID")" = "$ORD0" ] \
+   && [ "$(k_events)" = "$((E1 + 5))" ]; then
+  ok "TA-03 after payment: add, place, reorder, call staff and request bill all answer C-04c; nothing prints; five events"
+else ng "TA-03 paid visit ($KST: $A1|$A2|$A3|$A4|$A5 events $E1->$(k_events))"; fi
+
+# TA-04: the same phone reopens the link on the same business date.
+SC0=$(k_sessions); E2=$(k_events)
+F1=$(kr_scan $KP1 "$KTOK")
+FREE_OK=$([ "$F1" = "303 /visit-ended" ] && [ "$(k_sessions)" = "$SC0" ] && echo y)
+N1=$(kr_scan $KP4 "$KTOK")
+KSID2=$(db1 "SELECT id FROM table_sessions WHERE table_id = $KTID AND status <> 'closed' ORDER BY id DESC LIMIT 1")
+cpost $KP4 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=2" >/dev/null
+F2=$(kr_scan $KP1 "$KTOK")
+J2=$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = $KSID2")
+Q2=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KSID2")
+if [ "$FREE_OK" = "y" ] && [ "$N1" = "303 /menu" ] && [ -n "$KSID2" ] && [ "$KSID2" != "$KSID" ] \
+   && [ "$F2" = "303 /visit-ended" ] && [ "$J2" = "1" ] && [ "$Q2" = "2" ] && [ "$(k_events)" = "$((E2 + 2))" ] \
+   && [ "$(db1 "SELECT count(*) FROM table_access_events WHERE table_id = $KTID AND kind = 'join_refused' AND table_session_id IS NULL")" -ge 1 ]; then
+  ok "TA-04 the paid phone gets C-04c at the free table (no visit opened) and during the next party's visit (not joined; their cart untouched)"
+else ng "TA-04 reopen (free $F1 sessions $SC0->$(k_sessions) next $N1 sid $KSID2 reopen $F2 phones $J2 cart $Q2)"; fi
+
+# TA-06 (the documented residual risk): a fresh browser context joins the current visit.
+N5=$(kr_scan $KP5 "$KTOK")
+[ "$N5" = "303 /menu" ] && [ "$(db1 "SELECT max(phone_no) FROM table_session_phones WHERE table_session_id = $KSID2")" = "2" ] \
+  && ok "TA-06 a fresh context (no cookies) joins the next party's visit as Phone 2 (the stated residual risk)" || ng "TA-06 fresh context ($N5)"
+
+# TA-05: a visit that ended on an earlier business date does not block.
+cpost $KP4 /order /cart >/dev/null
+spost $JA "/admin/billing/$KSID2/start" "/admin/billing/$KSID2" >/dev/null
+spost $JA "/admin/billing/$KSID2/pay" "/admin/billing/$KSID2" --data-urlencode "method=cash" --data-urlencode "tendered_yen=100000" >/dev/null
+db "UPDATE table_sessions SET opened_at = opened_at - interval '1 day', closed_at = closed_at - interval '1 day' WHERE id = $KSID2" >/dev/null
+Y1=$(kr_scan $KP4 "$KTOK")
+KSID3=$(db1 "SELECT id FROM table_sessions WHERE table_id = $KTID AND status <> 'closed' ORDER BY id DESC LIMIT 1")
+if [ "$Y1" = "303 /menu" ] && [ -n "$KSID3" ] && [ "$KSID3" != "$KSID2" ]; then
+  ok "TA-05 a phone whose visit ended on an earlier business date opens a new visit normally"
+else ng "TA-05 next business date ($Y1 sid $KSID3)"; fi
+
+# TA-10: refused attempts on the board and the tile, cleared at the rollover.
+curl -s -b $JA "$BASE/admin/orders" | tr -d '\n' > /tmp/t1_di_kboard2.html
+curl -s -b $JA "$BASE/admin/billing?view=tiles" > /tmp/t1_di_ktiles2.html
+B_ON=$(grep -c 'Blocked attempts today' /tmp/t1_di_kboard2.html)
+T_ON=$(k_tile /tmp/t1_di_ktiles2.html | grep -c 'Blocked attempt · ')
+db "UPDATE table_access_events SET created_at = created_at - interval '1 day' WHERE table_id = $KTID" >/dev/null
+curl -s -b $JA "$BASE/admin/billing?view=tiles" > /tmp/t1_di_ktiles3.html
+T_OFF=$(k_tile /tmp/t1_di_ktiles3.html | grep -c 'Blocked attempt · ')
+if [ "$B_ON" -ge 1 ] && [ "$T_ON" -ge 1 ] && [ "$T_OFF" = "0" ]; then
+  ok "TA-10 refused attempts show as 'Blocked attempt · time' on the board and the tile, and clear at the day rollover"
+else ng "TA-10 blocked notices (board $B_ON tile $T_ON after rollover $T_OFF)"; fi
+spost $JA "/admin/billing/$KSID3/start" "/admin/billing/$KSID3" >/dev/null
+spost $JA "/admin/tables/$KTID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null
+
 for T in "DI-UW-$RUN" "DI-UV-$RUN"; do
   T_ID=$(db1 "SELECT id FROM dining_tables WHERE label = '$T'")
   spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null

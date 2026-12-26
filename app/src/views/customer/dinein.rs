@@ -303,6 +303,9 @@ pub struct CartTemplate {
 /// One placed round on the history page.
 #[derive(Clone)]
 pub struct RoundView {
+    /// Who placed the round (KR-1): "Phone n" or "Staff entry";
+    /// None for rounds from before phones were recorded.
+    pub who_text: Option<String>,
     /// Order ID.
     pub id: i64,
     /// Status label (language-resolved).
@@ -387,6 +390,22 @@ impl OrdersRoundsTemplate {
             grand_total_text: page.grand_total_text.clone(),
         }
     }
+}
+
+/// C-04c (KR-1): the phone's visit to this table has ended —
+/// the bill was paid, or staff removed the phone. Two exits: the
+/// top page and takeout.
+#[derive(Template)]
+#[template(path = "customer/pages/visit_ended.html")]
+pub struct VisitEndedTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The shop's name, shown above the heading.
+    pub shop_name: String,
 }
 
 /// The polite refusal page (bad QR, inactive table, lost

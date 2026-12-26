@@ -240,6 +240,7 @@ pub fn create_router(
         .route("/", get(crate::controllers::home::home))
         .route("/info/{slug}", get(info::info_page))
         .route("/t/{token}", get(dine_in::entry))
+        .route("/visit-ended", get(dine_in::visit_ended))
         .route("/lang", post(dine_in::set_lang))
         .route("/menu", get(dine_in::menu))
         .route("/item/{id}", get(dine_in::item_page))
@@ -515,6 +516,14 @@ pub fn create_router(
         .route("/admin/billing/{id}", get(staff::billing::detail))
         .route("/admin/billing/{id}/receipt", get(staff::billing::receipt))
         .route("/admin/billing/{id}/start", post(staff::billing::start))
+        .route(
+            "/admin/table-sessions/{id}/phones/{phone_no}/remove",
+            post(staff::billing::remove_phone),
+        )
+        .route(
+            "/admin/table-sessions/{id}/phones/reset",
+            post(staff::billing::reset_phones),
+        )
         .route("/admin/billing/{id}/pay", post(staff::billing::pay))
         .route(
             "/admin/billing/{id}/square",

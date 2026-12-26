@@ -1010,6 +1010,60 @@ pub struct StaffText {
     pub setup_open_page: &'static str,
     /// UX-M2 page, every step settled.
     pub setup_all_done: &'static str,
+    /// Audit sentence (KR-1): {1} staff, {2} the visit.
+    pub audit_s_phones_reset: &'static str,
+    /// Audit sentence (KR-1): {1} staff, {2} the visit, {3} the phone number.
+    pub audit_s_phone_remove: &'static str,
+    /// Blocked attempt kind: tried to call staff or ask for the bill.
+    pub blocked_kind_action: &'static str,
+    /// Blocked attempt kind: tried to place an order.
+    pub blocked_kind_order: &'static str,
+    /// Blocked attempt kind: tried to add to the cart.
+    pub blocked_kind_add: &'static str,
+    /// Blocked attempt kind: reopened the table link after the visit ended.
+    pub blocked_kind_join: &'static str,
+    /// Orders board (KR-1): the list of refused attempts today.
+    pub board_blocked_heading: &'static str,
+    /// A blocked-attempt line's repeat count ("×5").
+    pub blocked_count: &'static str,
+    /// Flash: every phone reset.
+    pub msg_phones_reset: &'static str,
+    /// Flash: one phone removed; {} is its number.
+    pub msg_phone_removed: &'static str,
+    /// Confirm detail: what a reset does.
+    pub confirm_phones_reset_detail: &'static str,
+    /// Confirm: reset every phone of the visit (KR-1).
+    pub confirm_phones_reset: &'static str,
+    /// Confirm detail: what removing a phone does.
+    pub confirm_phone_remove_detail: &'static str,
+    /// Confirm: remove one phone from the visit (KR-1).
+    pub confirm_phone_remove: &'static str,
+    /// S-12 Phones panel: reset every phone (button).
+    pub phones_reset: &'static str,
+    /// S-12 Phones panel: remove one phone (button).
+    pub phones_remove: &'static str,
+    /// S-12 Phones panel: a phone ended by a reset.
+    pub phones_state_reset: &'static str,
+    /// S-12 Phones panel: a phone staff removed.
+    pub phones_state_removed: &'static str,
+    /// S-12 Phones panel: when a phone joined; {} is the time.
+    pub phones_joined: &'static str,
+    /// S-12 Phones panel help (KR-1).
+    pub phones_help: &'static str,
+    /// S-12 Phones panel heading (KR-1).
+    pub phones_heading: &'static str,
+    /// Round label (KR-1): a round entered at the counter.
+    pub who_staff_entry: &'static str,
+    /// Round label (KR-1): the phone that placed it; {} is its number.
+    pub who_phone: &'static str,
+    /// S-11 tile and board (KR-1): a refused attempt today; {} is the time.
+    pub tile_blocked: &'static str,
+    /// S-11 tile (KR-1, TQ-2): a phone joined late; {} is the time.
+    pub tile_new_phone: &'static str,
+    /// S-11 tile (KR-1): one live phone.
+    pub tile_phones_one: &'static str,
+    /// S-11 tile (KR-1): live phones at the visit; {} is the count.
+    pub tile_phones: &'static str,
     /// MONEY-5 OD-3: the Z-close refuses while a bill is partly paid
     pub msg_close_part_paid: &'static str,
     /// MONEY-5: a bill counting on a Z-closed business date is frozen
@@ -4704,6 +4758,60 @@ pub fn texts(locale: Locale) -> StaffText {
             "{} is partly paid. Collect the rest, or refund the part paid, before the closing.",
             "{} は一部のみ支払い済みです。締めの前に残りを受け取るか、支払い済みの分を返金してください。",
         ),
+        tile_phones: p("{} phones", "スマホ{}台"),
+        tile_phones_one: p("1 phone", "スマホ1台"),
+        tile_new_phone: p("New phone · {}", "新しいスマホ · {}"),
+        tile_blocked: p("Blocked attempt · {}", "ブロックされた操作 · {}"),
+        who_phone: p("Phone {}", "スマホ {}"),
+        who_staff_entry: p("Staff entry", "スタッフ入力"),
+        phones_heading: p("Phones at this table", "このテーブルのスマホ"),
+        phones_help: p(
+            "Each phone that scanned the table QR during this visit. Remove a phone that should not order; reset to make every phone scan again.",
+            "この来店中にテーブルのQRを読み取ったスマホです。注文させたくないスマホは外せます。リセットするとすべてのスマホで読み取り直しが必要になります。",
+        ),
+        phones_joined: p("Joined {}", "参加 {}"),
+        phones_state_removed: p("Removed", "外しました"),
+        phones_state_reset: p("Reset", "リセット済み"),
+        phones_remove: p("Remove", "外す"),
+        phones_reset: p("Reset phones", "スマホをリセット"),
+        confirm_phone_remove: p(
+            "Remove this phone from the table?",
+            "このスマホをテーブルから外しますか？",
+        ),
+        confirm_phone_remove_detail: p(
+            "It can no longer add or order for this visit, even if it scans again.",
+            "この来店では、読み取り直しても追加や注文ができなくなります。",
+        ),
+        confirm_phones_reset: p(
+            "Make every phone scan the table QR again?",
+            "すべてのスマホでQRを読み取り直してもらいますか？",
+        ),
+        confirm_phones_reset_detail: p(
+            "Each phone keeps the shared cart once it scans again.",
+            "読み取り直したスマホは共有カートをそのまま使えます。",
+        ),
+        msg_phone_removed: p("Phone {} removed.", "スマホ {} を外しました。"),
+        msg_phones_reset: p(
+            "Phones reset. Each phone must scan the table QR again.",
+            "スマホをリセットしました。各スマホでテーブルのQRを読み取り直してください。",
+        ),
+        board_blocked_heading: p("Blocked attempts today", "本日ブロックされた操作"),
+        blocked_count: p("×{}", "{}回"),
+        blocked_kind_join: p("Reopened the table link", "テーブルのリンクを再度開いた"),
+        blocked_kind_add: p("Tried to add to the cart", "カートへの追加"),
+        blocked_kind_order: p("Tried to place an order", "注文の送信"),
+        blocked_kind_action: p(
+            "Tried to call staff or ask for the bill",
+            "呼び出し・お会計の依頼",
+        ),
+        audit_s_phone_remove: p(
+            "{1} removed Phone {3} from {2}",
+            "{1}が{2}からスマホ {3}を外しました",
+        ),
+        audit_s_phones_reset: p(
+            "{1} reset the phones of {2}",
+            "{1}が{2}のスマホをリセットしました",
+        ),
         setup_open_page: p("Open the checklist", "チェックリストを開く"),
         setup_all_done: p(
             "Every step is done or marked not applicable.",
@@ -7997,6 +8105,32 @@ mod tests {
             ja.setup_unmark_na,
             ja.setup_open_page,
             ja.setup_all_done,
+            ja.audit_s_phones_reset,
+            ja.audit_s_phone_remove,
+            ja.blocked_kind_action,
+            ja.blocked_kind_order,
+            ja.blocked_kind_add,
+            ja.blocked_kind_join,
+            ja.board_blocked_heading,
+            ja.msg_phones_reset,
+            ja.msg_phone_removed,
+            ja.confirm_phones_reset_detail,
+            ja.confirm_phones_reset,
+            ja.confirm_phone_remove_detail,
+            ja.confirm_phone_remove,
+            ja.phones_reset,
+            ja.phones_remove,
+            ja.phones_state_reset,
+            ja.phones_state_removed,
+            ja.phones_joined,
+            ja.phones_help,
+            ja.phones_heading,
+            ja.who_staff_entry,
+            ja.who_phone,
+            ja.tile_blocked,
+            ja.tile_new_phone,
+            ja.tile_phones_one,
+            ja.tile_phones,
             ja.msg_close_part_paid,
             ja.msg_bill_date_closed,
             ja.audit_forbidden_title,

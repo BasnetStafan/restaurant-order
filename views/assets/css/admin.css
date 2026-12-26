@@ -425,6 +425,30 @@ a.billing-tile:active {
 .billing-tile.tile-free {
     opacity: 0.75;
 }
+/* KR-1: the tile's access notices — the phone count, a late
+   join (TQ-2) and today's refused attempt (TA-10). A free tile
+   carrying a refusal is shown at full strength, so the notice
+   keeps its contrast. */
+.billing-tile-note {
+    font-size: 0.8rem;
+    color: var(--muted-strong);
+    font-variant-numeric: tabular-nums;
+}
+.billing-tile-note.tile-note-new {
+    font-weight: 700;
+    color: var(--ink);
+}
+.billing-tile-note.tile-note-blocked {
+    align-self: flex-start;
+    font-weight: 700;
+    color: var(--danger-ink);
+    background: var(--danger-tint);
+    border-radius: 6px;
+    padding: 1px 6px;
+}
+.billing-tile.tile-free:has(.tile-note-blocked) {
+    opacity: 1;
+}
 
 .billing-tile.tile-occupied {
     border-left: 4px solid var(--accent);
@@ -2162,6 +2186,76 @@ a.register-tile:hover {
    bulk tables and widened the whole document). */
 th:has(> .sr-only) {
     position: relative;
+}
+/* KR-1: who placed a round, on the board card's head, and the
+   board's list of today's refused table attempts. */
+.rail-who {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--muted-strong);
+    white-space: nowrap;
+}
+.board-blocked-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.board-blocked-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    padding: 6px 0;
+}
+.board-blocked-list li + li {
+    border-top: 1px solid var(--line);
+}
+.board-blocked-time {
+    margin-left: auto;
+    font-weight: 700;
+    color: var(--danger-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.board-blocked-count {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--danger-ink);
+}
+/* KR-1: the S-12 Phones panel — one row per phone of the
+   visit, its remove tool at the row's end. */
+.bill-phone-list {
+    list-style: none;
+    margin: 0 0 12px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+.bill-phone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-height: 48px;
+    padding: 6px 12px;
+}
+.bill-phone + .bill-phone {
+    border-top: 1px solid var(--line);
+}
+.bill-phone-name {
+    font-weight: 700;
+    color: var(--ink);
+}
+.bill-phone-joined {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.bill-phone .admin-inline-form,
+.bill-phone .admin-badge {
+    margin-left: auto;
+}
+.bill-phone.is-ended .bill-phone-name {
+    font-weight: 400;
 }
 .bill-discount-form {
     border: 1px solid var(--line);

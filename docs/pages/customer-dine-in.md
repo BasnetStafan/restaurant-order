@@ -59,7 +59,7 @@ spec §5.1, §5.2, §5.4, §6.1.
 | Phone already bound to another table | Rebound to the new table (the last scan wins) |
 | Token regenerated while a phone is bound | The phone is evicted at its next request and shown C-04 |
 
-**Approved 🔒 (KR-1 decision, spec §15.4, 2026-12-12; not yet built).** C-03 changes as follows:
+**Built 🔒 (KR-1 decision, spec §15.4; approved 2026-12-12, built 2026-12-26).** C-03 changes as follows:
 
 | Case | Result |
 |---|---|
@@ -102,7 +102,7 @@ Template `table_error.html`.
 | Order takeout | C-10 |
 | Back to top | C-01 |
 
-### C-04c Your visit has ended 🔒 (approved, spec §15.4 TA-4)
+### C-04c Your visit has ended 🔒 (built 2026-12-26, spec §15.4 TA-4; `/visit-ended`)
 
 Shown to a phone whose visit to this table ended today (the bill
 closed), or that staff removed from the current visit. A guest who
@@ -254,7 +254,7 @@ connection-error toast.
 | C05-A7 🔵 | A guest-requested freeze shows "You've asked for the bill"; a staff-started one shows "Your bill is being prepared"; each links to C-09 (UW1-01, UW1-02) |
 | C05-A8 🔵 | An add from a second phone at the table shows the toast and the new count on the first phone within 15 s; the first phone's own add shows no "updated" toast (UW1-12, UW1-13) |
 
-**Approved 🔒 (KR-1 decision, spec §15.4).** Each round on C-08
+**Built 🔒 (KR-1 decision, spec §15.4, 2026-12-26).** Each round on C-08
 shows "Phone n" (TA-8). A change attempted after the phone's right
 ended (removed, reset, bill closed) answers with C-04c or the
 closed banner, never a silent failure.

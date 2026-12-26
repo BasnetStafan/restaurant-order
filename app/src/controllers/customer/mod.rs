@@ -1,6 +1,7 @@
 //! Customer-surface controllers: dine-in ordering here,
 //! takeout in Session 4.
 
+pub mod access;
 pub mod billing;
 pub mod dine_in;
 pub mod info;
@@ -67,6 +68,9 @@ pub struct TableContext {
     pub table: DiningTable,
     /// The table's live session.
     pub table_session: TableSession,
+    /// This phone's row of the visit (KR-1), when the context came
+    /// from the right check; None on the read-only page paths.
+    pub phone: Option<crate::repositories::table_phone_repository::Phone>,
 }
 
 /// Whether the phone's binding still belongs to the
@@ -168,6 +172,7 @@ async fn bound_context(
     Ok(Some(TableContext {
         table,
         table_session,
+        phone: None,
     }))
 }
 
@@ -244,7 +249,15 @@ pub fn toggle_return(next: Option<&str>, takeout: bool) -> String {
     let prefixes: &[&str] = if takeout {
         &["/takeout", "/info"]
     } else {
-        &["/menu", "/item", "/cart", "/orders", "/bill", "/info"]
+        &[
+            "/menu",
+            "/item",
+            "/cart",
+            "/orders",
+            "/bill",
+            "/info",
+            "/visit-ended",
+        ]
     };
     let allowed = path == "/"
         || prefixes

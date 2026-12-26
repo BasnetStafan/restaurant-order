@@ -646,6 +646,8 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
             "",
             text.fill1(text.audit_quote, detail),
         ),
+        "table.phone_remove" => text.fill3(text.audit_s_phone_remove, who, target(), detail),
+        "table.phone_reset" => plain(text.audit_s_phones_reset, target()),
         "table.token_regenerate" => plain(text.audit_s_token_regenerate, target()),
         "tables.regenerate_all" => text.fill3(text.audit_s_regen_all, who, "", detail),
         "tables.regenerate_all_refused" => plain(text.audit_s_regen_all_refused, target()),

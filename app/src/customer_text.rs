@@ -158,6 +158,14 @@ pub struct UiText {
     pub order_placed_title: &'static str,
     /// "Order No." label.
     pub order_number: &'static str,
+    /// "Staff entry" on a round entered at the counter (C-08).
+    pub round_staff_entry: &'static str,
+    /// "Phone {1}" on a round (KR-1, C-08): which phone placed it.
+    pub round_phone: &'static str,
+    /// C-04c guidance: what to do to order again.
+    pub visit_ended_guidance: &'static str,
+    /// C-04c heading (KR-1): the phone's visit to this table has ended.
+    pub visit_ended_title: &'static str,
     /// Current orders heading (history page).
     pub current_orders: &'static str,
     /// No-orders notice.
@@ -477,6 +485,10 @@ pub fn texts(en: bool) -> UiText {
             back_to_menu: "Back to menu",
             order_placed_title: "Order received",
             order_number: "Order No.",
+            round_staff_entry: "Staff entry",
+            round_phone: "Phone {1}",
+            visit_ended_guidance: "To order again, please tell our staff.",
+            visit_ended_title: "Your visit to this table has ended. Thank you!",
             current_orders: "Your orders",
             no_orders: "No orders yet.",
             remove: "Remove",
@@ -644,6 +656,10 @@ pub fn texts(en: bool) -> UiText {
             back_to_menu: "メニューに戻る",
             order_placed_title: "ご注文を受け付けました",
             order_number: "注文番号",
+            round_staff_entry: "スタッフ入力",
+            round_phone: "スマホ {1}",
+            visit_ended_guidance: "追加のご注文はスタッフにお申し付けください。",
+            visit_ended_title: "このテーブルでのご利用は終了しました。ありがとうございました。",
             current_orders: "現在のご注文",
             no_orders: "まだ注文がありません。",
             remove: "削除",
@@ -921,6 +937,7 @@ pub fn localize_message(message: &str, en: bool) -> String {
         CUSTOMER_SESSION_FROZEN_MESSAGE => {
             "The bill is being processed, so new orders can't be added."
         }
+        CUSTOMER_VISIT_ENDED_MESSAGE => "Your visit to this table has ended. Thank you!",
         CUSTOMER_CART_CHANGED_MESSAGE => {
             "Your table changed the cart. Please check it and send again."
         }

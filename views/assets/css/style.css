@@ -1148,6 +1148,12 @@ a.primary-button {
     color: var(--muted);
     margin: 0 0 8px;
 }
+/* KR-1: which phone placed the round. */
+.order-who {
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+}
 
 .order-round ul {
     margin: 0;
@@ -1980,6 +1986,48 @@ a.round-add:visited {
     flex-wrap: wrap;
     gap: 10px;
     margin-top: 20px;
+}
+
+/* C-04c (KR-1): the visit has ended. The shop's name and the
+   language toggle share the top line; takeout is the one primary
+   action, the top page a full-height text exit below it. */
+.visit-ended {
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 24px 20px 40px;
+}
+.visit-ended-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+.visit-ended-head .error-shop-name {
+    margin: 0;
+}
+.visit-ended h1 {
+    text-wrap: balance;
+}
+.visit-ended-exits {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: 24px;
+}
+.visit-ended-exits .primary-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+    margin-top: 0;
+}
+.visit-ended-top {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--accent-dark);
 }
 
 /* Tile text standard (Basnet 2026-12-03): wrapped menu

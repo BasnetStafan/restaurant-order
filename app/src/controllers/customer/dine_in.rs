@@ -11,10 +11,10 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use tower_sessions::Session;
 
+use super::access::{self, Attempt, Right};
 use super::{
     TableContext, error_response_chrome, fragment, fragment_response, is_en, is_hx, reorder_lines,
-    set_flash_message, table_context, table_view_context, take_flash_message, tax_summary_rows,
-    toggle_return,
+    set_flash_message, table_view_context, take_flash_message, tax_summary_rows, toggle_return,
 };
 use crate::controllers::render;
 use crate::customer_text::{
@@ -22,15 +22,22 @@ use crate::customer_text::{
 };
 use crate::error::AppError;
 use crate::image_paths;
-use crate::messages::{CUSTOMER_NO_TABLE_SESSION_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE};
+use crate::messages::{
+    CUSTOMER_NO_TABLE_SESSION_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE,
+    CUSTOMER_VISIT_ENDED_MESSAGE,
+};
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
+use crate::repositories::table_phone_repository::{self as phones, RefusedKind};
+use crate::repositories::table_session_repository;
 use crate::repositories::{
     menu_repository, options_repository, order_repository, staff_call_repository,
 };
 use crate::services::ordering_service::{self, cart_signature, cart_totals};
 use crate::services::tables_admin::token_hash;
-use crate::session::{SESSION_LANG, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN_HASH};
+use crate::session::{
+    SESSION_LANG, SESSION_TABLE_PHONE_ID, SESSION_TABLE_SESSION_ID, SESSION_TABLE_TOKEN_HASH,
+};
 use crate::views::customer::FrozenBanner;
 use crate::views::customer::dinein::{
     CallStaffBlockTemplate, CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView,
@@ -46,35 +53,94 @@ use crate::views::jst_text;
 /// The binding records the scanned token's fingerprint
 /// beside the session ID (RP-06), so a later regeneration
 /// evicts this phone at its next request.
+///
+/// KR-1 (spec §15.4): a phone whose visit to this table ended
+/// earlier on the business date neither opens nor joins a visit
+/// here (C-04c, a `join_refused` event), and a phone staff removed
+/// from the open visit stays out of it. Every other phone joins as
+/// the visit's next Phone n (or keeps its number on a rescan).
 pub async fn entry(
     State(pool): State<PgPool>,
     session: Session,
     Path(token): Path<String>,
 ) -> Response {
-    match ordering_service::resolve_table(&pool, &token).await {
-        Ok(table) => match ordering_service::open_table_session(&pool, table.id).await {
-            Ok(table_session) => {
-                let _ = session
-                    .insert(SESSION_TABLE_SESSION_ID, table_session.id)
-                    .await;
-                let _ = session
-                    .insert(SESSION_TABLE_TOKEN_HASH, token_hash(&token))
-                    .await;
-                Redirect::to("/menu").into_response()
-            }
-            Err(e) => server_error("table session open failed", &e, is_en(&session).await),
-        },
+    let table = match ordering_service::resolve_table(&pool, &token).await {
+        Ok(table) => table,
         Err(AppError::Conflict(message)) => {
-            error_response_chrome(
+            return error_response_chrome(
                 &pool,
                 message,
                 is_en(&session).await,
                 axum::http::StatusCode::OK,
             )
-            .await
+            .await;
         }
-        Err(e) => server_error("table resolution failed", &e, is_en(&session).await),
+        Err(e) => return server_error("table resolution failed", &e, is_en(&session).await),
+    };
+    match entry_refused(&pool, &session, &table).await {
+        Ok(false) => {}
+        Ok(true) => return Redirect::to(access::VISIT_ENDED_PATH).into_response(),
+        Err(e) => return super::context_failed(&session, &e).await,
     }
+    let table_session = match ordering_service::open_table_session(&pool, table.id).await {
+        Ok(table_session) => table_session,
+        Err(e) => return server_error("table session open failed", &e, is_en(&session).await),
+    };
+    let phone = match access::phone_for(&pool, &session, &table_session).await {
+        Ok(phone) => phone,
+        Err(e) => return server_error("table phone join failed", &e, is_en(&session).await),
+    };
+    let _ = session
+        .insert(SESSION_TABLE_SESSION_ID, table_session.id)
+        .await;
+    let _ = session
+        .insert(SESSION_TABLE_TOKEN_HASH, token_hash(&token))
+        .await;
+    let _ = session.insert(SESSION_TABLE_PHONE_ID, phone.id).await;
+    Redirect::to("/menu").into_response()
+}
+
+/// The entry's refusal (KR-1): true, with the refusal recorded,
+/// when this phone's visit to the table ended today (TQ-1 (a)) or
+/// staff removed it from the table's open visit. Nothing is opened
+/// or joined.
+async fn entry_refused(
+    pool: &PgPool,
+    session: &Session,
+    table: &crate::models::table::DiningTable,
+) -> Result<bool, AppError> {
+    access::note_closed_binding(pool, session).await?;
+    let live = table_session_repository::find_live_by_table(pool, table.id).await?;
+    let refused = access::ended_today(pool, session, table).await?
+        || match &live {
+            Some(open) => access::removed_from(pool, session, open).await?,
+            None => false,
+        };
+    if refused {
+        phones::record_refused(
+            pool,
+            table.branch_id,
+            table.id,
+            live.as_ref().map(|open| open.id),
+            RefusedKind::Join,
+        )
+        .await;
+    }
+    Ok(refused)
+}
+
+/// GET /visit-ended (C-04c, KR-1): where a phone lands once its
+/// right to the table's visit ended. A plain page: it needs no
+/// binding and changes nothing.
+pub async fn visit_ended(State(pool): State<PgPool>, session: Session) -> Response {
+    let en = is_en(&session).await;
+    let chrome = super::customer_chrome(&pool, en).await;
+    render(crate::views::customer::dinein::VisitEndedTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: texts(en),
+        shop_name: chrome.shop_name,
+    })
 }
 
 /// The language toggle form.
@@ -101,13 +167,24 @@ pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response 
     response
 }
 
-/// Loads the table binding; callers render the refusal page
-/// on None.
-async fn require_context(
+/// The phone-right check of a changing handler (KR-1): the
+/// context while this phone holds its right to the bound, unclosed
+/// visit; otherwise the answer to send — C-04c once the right
+/// ended (the visit closed, or staff removed the phone), the
+/// rescan refusal when there is no usable binding.
+#[allow(clippy::result_large_err)]
+async fn guarded(
     pool: &PgPool,
     session: &Session,
-) -> Result<Option<TableContext>, AppError> {
-    table_context(pool, session).await
+    attempt: Attempt,
+    hx: bool,
+) -> Result<TableContext, Response> {
+    match access::table_right(pool, session, attempt).await {
+        Ok(Right::Allowed(ctx)) => Ok(*ctx),
+        Ok(Right::Ended) => Err(access::ended_response(hx)),
+        Ok(Right::Rescan) => Err(no_context_response(pool, session).await),
+        Err(e) => Err(super::context_failed(session, &e).await),
+    }
 }
 
 /// The refusal response for a phone with no table binding.
@@ -713,11 +790,9 @@ pub async fn add_to_cart(
     // groups repeat the opt_<group_id> field, which a
     // HashMap form would collapse.
     let form = crate::form_pairs::FormPairs::parse(&body);
-    let Some(ctx) = (match require_context(&pool, &session).await {
+    let ctx = match guarded(&pool, &session, Attempt::Add, is_hx(&headers)).await {
         Ok(ctx) => ctx,
-        Err(e) => return super::context_failed(&session, &e).await,
-    }) else {
-        return no_context_response(&pool, &session).await;
+        Err(response) => return response,
     };
     let en = is_en(&session).await;
     // A non-numeric quantity is a validation error, never a
@@ -920,11 +995,14 @@ pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response
 /// the same refusal). A frozen session says so, and the
 /// phone stops asking.
 pub async fn cart_summary(State(pool): State<PgPool>, session: Session) -> Response {
-    let Some(ctx) = (match require_context(&pool, &session).await {
-        Ok(ctx) => ctx,
+    // The 15 s poll: once this phone's right ended, htmx's
+    // stop-polling answer (KR-1), never a page swapped into the
+    // bar; reads are never recorded as refused attempts.
+    let ctx = match access::table_right(&pool, &session, Attempt::Read).await {
+        Ok(Right::Allowed(ctx)) => *ctx,
+        Ok(Right::Ended) => return access::stop_polling(),
+        Ok(Right::Rescan) => return no_context_response(&pool, &session).await,
         Err(e) => return super::context_failed(&session, &e).await,
-    }) else {
-        return no_context_response(&pool, &session).await;
     };
     let en = is_en(&session).await;
     let lines = match cart_lines(&pool, &ctx).await {
@@ -956,11 +1034,9 @@ pub async fn update_line(
     Form(form): Form<LineQuantityForm>,
 ) -> Response {
     let hx = is_hx(&headers);
-    let Some(ctx) = (match require_context(&pool, &session).await {
+    let ctx = match guarded(&pool, &session, Attempt::Add, hx).await {
         Ok(ctx) => ctx,
-        Err(e) => return super::context_failed(&session, &e).await,
-    }) else {
-        return no_context_response(&pool, &session).await;
+        Err(response) => return response,
     };
     if ctx.table_session.status != "open" {
         let en = is_en(&session).await;
@@ -1022,21 +1098,33 @@ pub async fn place_order(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
-    let Some(ctx) = (match require_context(&pool, &session).await {
+    let ctx = match guarded(&pool, &session, Attempt::Order, false).await {
         Ok(ctx) => ctx,
-        Err(e) => return super::context_failed(&session, &e).await,
-    }) else {
-        return no_context_response(&pool, &session).await;
+        Err(response) => return response,
     };
     match ordering_service::place_dine_in_order(
         &pool,
         ctx.table_session.id,
         None,
+        ctx.phone.as_ref().map(|phone| phone.id),
         expected.as_deref(),
     )
     .await
     {
         Ok(order_id) => Redirect::to(&format!("/orders?placed={order_id}")).into_response(),
+        // KR-1: staff removed this phone between the check and the
+        // placement transaction; the removal wins.
+        Err(AppError::Conflict(message)) if message == CUSTOMER_VISIT_ENDED_MESSAGE => {
+            phones::record_refused(
+                &pool,
+                ctx.table_session.branch_id,
+                ctx.table_session.table_id,
+                Some(ctx.table_session.id),
+                RefusedKind::Order,
+            )
+            .await;
+            access::ended_response(false)
+        }
         Err(AppError::Conflict(message)) => {
             let en = is_en(&session).await;
             render_cart(&pool, &ctx, en, Some(message)).await
@@ -1062,14 +1150,16 @@ pub async fn orders_page(
     headers: axum::http::HeaderMap,
     Query(query): Query<OrdersQuery>,
 ) -> Response {
-    let Some(ctx) = (match require_context(&pool, &session).await {
-        Ok(ctx) => ctx,
-        Err(e) => return super::context_failed(&session, &e).await,
-    }) else {
-        if is_hx(&headers) {
-            return super::hx_navigate("/orders");
+    let ctx = match access::table_right(&pool, &session, Attempt::Read).await {
+        Ok(Right::Allowed(ctx)) => *ctx,
+        Ok(Right::Ended) => return access::ended_response(is_hx(&headers)),
+        Ok(Right::Rescan) => {
+            if is_hx(&headers) {
+                return super::hx_navigate("/orders");
+            }
+            return no_context_response(&pool, &session).await;
         }
-        return no_context_response(&pool, &session).await;
+        Err(e) => return super::context_failed(&session, &e).await,
     };
     let en = is_en(&session).await;
     let orders = match order_repository::list_for_table_session(&pool, ctx.table_session.id).await {
@@ -1089,6 +1179,13 @@ pub async fn orders_page(
         Ok(map) => map,
         Err(e) => return server_error("order lines load failed", &e, en),
     };
+    // KR-1 (TQ-3): each round says who placed it.
+    let order_ids: Vec<i64> = orders.iter().map(|order| order.id).collect();
+    let round_phones = match phones::round_phones(&pool, &order_ids).await {
+        Ok(map) => map,
+        Err(e) => return server_error("round phones load failed", &e, en),
+    };
+    let t = texts(en);
     let mut rounds: Vec<RoundView> = Vec::new();
     let mut grand_total: i64 = 0;
     for order in &orders {
@@ -1124,7 +1221,17 @@ pub async fn orders_page(
                 .collect(),
             None => Vec::new(),
         };
+        let who_text = if order.entered_by_staff_id.is_some() {
+            Some(t.round_staff_entry.to_string())
+        } else {
+            round_phones
+                .get(&order.id)
+                .copied()
+                .flatten()
+                .map(|n| t.fill1(t.round_phone, n))
+        };
         rounds.push(RoundView {
+            who_text,
             id: order.id,
             status_label: status_label(&order.status, en).to_string(),
             time_text: jst_text(order.created_at),
@@ -1195,11 +1302,9 @@ pub async fn reorder(
     session: Session,
     Path(order_id): Path<i64>,
 ) -> Response {
-    let Some(ctx) = (match require_context(&pool, &session).await {
+    let ctx = match guarded(&pool, &session, Attempt::Add, false).await {
         Ok(ctx) => ctx,
-        Err(e) => return super::context_failed(&session, &e).await,
-    }) else {
-        return no_context_response(&pool, &session).await;
+        Err(response) => return response,
     };
     let order = match order_repository::find(&pool, order_id).await {
         Ok(Some(order))
@@ -1261,11 +1366,9 @@ pub async fn call_staff(
     Form(form): Form<CallStaffForm>,
 ) -> Response {
     let hx = is_hx(&headers);
-    let Some(ctx) = (match require_context(&pool, &session).await {
+    let ctx = match guarded(&pool, &session, Attempt::Action, hx).await {
         Ok(ctx) => ctx,
-        Err(e) => return super::context_failed(&session, &e).await,
-    }) else {
-        return no_context_response(&pool, &session).await;
+        Err(response) => return response,
     };
     let reason = form.reason.as_deref().map(str::trim).unwrap_or("other");
     let reason = if reason.is_empty() { "other" } else { reason };

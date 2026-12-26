@@ -231,7 +231,7 @@ fn connect_options(user: &str, password: &str) -> PgConnectOptions {
 /// business table with full DML. The staff audit log (Session 1)
 /// is this project's first ledger; the list names it before its
 /// table exists so the grant class is decided in one place.
-const APPEND_ONLY_TABLES: [&str; 7] = [
+const APPEND_ONLY_TABLES: [&str; 8] = [
     "staff_audit_logs",
     "refunds",
     "refund_items",
@@ -239,7 +239,14 @@ const APPEND_ONLY_TABLES: [&str; 7] = [
     "stock_movements",
     "cash_movements",
     "formal_receipts",
+    "table_access_events",
 ];
+
+/// Business tables the code reads, adds to and updates but never
+/// deletes from (KR-1: a visit's phone rows are kept; a removal is
+/// an update). Rows still go with their visit by the foreign key's
+/// cascade, which runs as the table owner.
+const NO_DELETE_TABLES: [&str; 1] = ["table_session_phones"];
 
 /// Executes one DDL statement on the owner's connection.
 async fn exec(
@@ -331,6 +338,8 @@ async fn ensure_runtime_role(
     for table in &tables {
         let privileges = if APPEND_ONLY_TABLES.contains(&table.as_str()) {
             "SELECT, INSERT"
+        } else if NO_DELETE_TABLES.contains(&table.as_str()) {
+            "SELECT, INSERT, UPDATE"
         } else {
             "SELECT, INSERT, UPDATE, DELETE"
         };

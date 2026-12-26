@@ -40,6 +40,14 @@ pub const SESSION_TABLE_SESSION_ID: &str = "table_session_id";
 /// replaces the table's stored hash, the fingerprint stops
 /// matching, and the phone must scan the new QR.
 pub const SESSION_TABLE_TOKEN_HASH: &str = "table_token_hash";
+
+/// Customer session key: this phone's row of the bound visit
+/// (KR-1, table_session_phones.id), its right to change it.
+pub const SESSION_TABLE_PHONE_ID: &str = "table_phone_id";
+
+/// Customer session key: the "visit to this table ended" notes,
+/// (table ID, business date) pairs (KR-1, TQ-1 (a)).
+pub const SESSION_ENDED_VISITS: &str = "ended_visits";
 /// Session key (customer phone session) for the takeout cart
 /// key, created on first use in Session 4.
 pub const SESSION_CART_KEY: &str = "cart_key";

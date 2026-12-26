@@ -16,8 +16,8 @@ use crate::repositories::{print_job_repository, table_repository, table_session_
 use crate::services::billing_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::billing::{
-    BillingDetailTemplate, BillingListTemplate, BillingRow, BillingTile, RefundLineView,
-    RefundPaymentView,
+    BillPhoneView, BillingDetailTemplate, BillingListTemplate, BillingRow, BillingTile,
+    RefundLineView, RefundPaymentView,
 };
 use crate::views::staff::jst_text;
 
@@ -380,11 +380,35 @@ async fn build_tiles(
         Ok(tables) => tables,
         Err(e) => return Err(super::server_error("billing tiles load failed", &e)),
     };
+    // KR-1: the access notices — live phones and late joins per
+    // open visit, and the latest refused attempt per table today.
+    let access =
+        match crate::repositories::table_phone_repository::tile_access(pool, branch_id).await {
+            Ok(access) => access,
+            Err(e) => return Err(super::server_error("billing tile phones failed", &e)),
+        };
+    let blocked =
+        match crate::repositories::table_phone_repository::blocked_today(pool, branch_id).await {
+            Ok(rows) => rows,
+            Err(e) => return Err(super::server_error("billing tile blocked failed", &e)),
+        };
+    let mut blocked_at: std::collections::HashMap<i64, chrono::DateTime<chrono::Utc>> =
+        std::collections::HashMap::new();
+    for row in &blocked {
+        blocked_at.entry(row.table_id).or_insert(row.created_at);
+    }
+    let hm = |at: chrono::DateTime<chrono::Utc>| {
+        let full = jst_text(at);
+        full.get(11..16).unwrap_or(&full).to_string()
+    };
     let mut tiles: Vec<BillingTile> = Vec::new();
     for table in tables {
         if !table.is_active {
             continue;
         }
+        let blocked_text = blocked_at
+            .get(&table.id)
+            .map(|at| text.fill1(text.tile_blocked, hm(*at)));
         let live = match table_session_repository::find_live_by_table(pool, table.id).await {
             Ok(live) => live,
             Err(e) => return Err(super::server_error("billing tile session failed", &e)),
@@ -418,6 +442,18 @@ async fn build_tiles(
                     total_text: Some(display_price(bill.total)),
                     elapsed_text: Some(elapsed_text),
                     session_id: Some(session.id),
+                    phones_text: access.get(&session.id).map(|a| {
+                        if a.phones == 1 {
+                            text.tile_phones_one.to_string()
+                        } else {
+                            text.fill1(text.tile_phones, a.phones)
+                        }
+                    }),
+                    new_phone_text: access
+                        .get(&session.id)
+                        .and_then(|a| a.late_join_at)
+                        .map(|at| text.fill1(text.tile_new_phone, hm(at))),
+                    blocked_text,
                 });
             }
             None => tiles.push(BillingTile {
@@ -429,6 +465,9 @@ async fn build_tiles(
                 total_text: None,
                 elapsed_text: None,
                 session_id: None,
+                phones_text: None,
+                new_phone_text: None,
+                blocked_text,
             }),
         }
     }
@@ -697,12 +736,28 @@ async fn build_detail(
         Ok(bill) => bill,
         Err(e) => return Err(super::server_error("bill load failed", &e)),
     };
+    // KR-1 (TQ-3): each round says who placed it — "Phone n", or
+    // "Staff entry" for a counter round.
+    let order_ids: Vec<i64> = bill.orders.iter().map(|order| order.order.id).collect();
+    let round_phones =
+        match crate::repositories::table_phone_repository::round_phones(pool, &order_ids).await {
+            Ok(map) => map,
+            Err(e) => return Err(super::server_error("round phones load failed", &e)),
+        };
     let mut lines: Vec<String> = Vec::new();
     for order in &bill.orders {
+        let who = who_label(
+            &staff_text,
+            round_phones.get(&order.order.id).copied().flatten(),
+            order.order.entered_by_staff_id,
+        );
         for line in &order.items {
             let mut text = format!(
-                "#{} {} ×{} — {}",
+                "#{}{} {} ×{} — {}",
                 order.order.id,
+                who.as_deref()
+                    .map(|who| format!(" · {who} ·"))
+                    .unwrap_or_default(),
                 line.item.name,
                 line.item.quantity,
                 display_price(line.item.line_total_yen)
@@ -718,6 +773,32 @@ async fn build_detail(
             lines.push(text);
         }
     }
+    let phones: Vec<BillPhoneView> = if session.status == "closed" {
+        Vec::new()
+    } else {
+        match crate::repositories::table_phone_repository::list_for_session(pool, id).await {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|phone| {
+                    let joined = jst_text(phone.joined_at);
+                    BillPhoneView {
+                        phone_no: phone.phone_no,
+                        label: staff_text.fill1(staff_text.who_phone, phone.phone_no),
+                        joined_text: staff_text.fill1(
+                            staff_text.phones_joined,
+                            joined.get(11..16).unwrap_or(&joined),
+                        ),
+                        state_text: match phone.removal.as_deref() {
+                            None => None,
+                            Some("reset") => Some(staff_text.phones_state_reset.to_string()),
+                            Some(_) => Some(staff_text.phones_state_removed.to_string()),
+                        },
+                    }
+                })
+                .collect(),
+            Err(e) => return Err(super::server_error("phones load failed", &e)),
+        }
+    };
     let register_text = match (session.register_pay_at, session.register_pay_amount_yen) {
         (Some(at), Some(amount)) => {
             let text = crate::staff_text::current();
@@ -918,6 +999,7 @@ async fn build_detail(
         state: session.status.clone(),
         state_label,
         lines,
+        phones,
         tax_rows: bill
             .tax_rows
             .iter()
@@ -1388,6 +1470,158 @@ pub async fn start(
 /// except the confirmation line, swapped out-of-band into
 /// the page's `#hx-flash` slot. Used by the feedback-only
 /// actions (receipt reprint).
+/// Who placed a round (KR-1, TQ-3): "Staff entry" for a counter
+/// round, "Phone n" for a phone's, None for a round placed before
+/// phones were recorded.
+pub fn who_label(
+    text: &crate::staff_text::StaffText,
+    phone_no: Option<i32>,
+    entered_by_staff_id: Option<i64>,
+) -> Option<String> {
+    if entered_by_staff_id.is_some() {
+        return Some(text.who_staff_entry.to_string());
+    }
+    phone_no.map(|n| text.fill1(text.who_phone, n))
+}
+
+/// The phone tools' gate (KR-1): `service` or `billing`, read
+/// fresh from the account row like the surface's own gate.
+/// Some(refusal) without either; Ok(has_billing) otherwise, which
+/// decides the answer (the bill body, or a flash alone for a
+/// service-only account that cannot open S-12).
+#[allow(clippy::result_large_err)]
+async fn phones_gate(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+) -> Result<bool, Response> {
+    use crate::models::staff::{PERMISSION_BILLING, PERMISSION_SERVICE};
+    use crate::services::staff_auth::has_permission;
+    let billing = match has_permission(pool, staff.id, PERMISSION_BILLING).await {
+        Ok(granted) => granted,
+        Err(e) => return Err(super::server_error("permission check failed", &e)),
+    };
+    let service = match has_permission(pool, staff.id, PERMISSION_SERVICE).await {
+        Ok(granted) => granted,
+        Err(e) => return Err(super::server_error("permission check failed", &e)),
+    };
+    if billing || service {
+        return Ok(billing);
+    }
+    Err(super::forbidden_in_shell(
+        pool,
+        session,
+        staff,
+        PERMISSION_BILLING,
+        crate::staff_text::current().msg_billing_is_not_permitted,
+        &crate::staff_text::current().no_permission(PERMISSION_BILLING),
+    )
+    .await)
+}
+
+/// The phone tools' answer: the rebuilt bill body for a billing
+/// account (htmx), else a flash; the bill page with the notice
+/// for a plain post (a service-only account returns to the floor).
+async fn phones_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    id: i64,
+    hx: bool,
+    has_billing: bool,
+    notice: &str,
+) -> Response {
+    match (hx, has_billing) {
+        (true, true) => {
+            bill_body_answer(pool, session, staff, id, Some(notice.to_string()), false).await
+        }
+        (true, false) => flash_only(notice, false),
+        (false, true) => Redirect::to(&format!(
+            "/admin/billing/{id}?notice={}",
+            urlencoding(notice)
+        ))
+        .into_response(),
+        (false, false) => Redirect::to("/admin/service").into_response(),
+    }
+}
+
+/// POST /admin/table-sessions/{id}/phones/{phone_no}/remove (KR-1,
+/// S-12 Phones panel): ends one phone's right to the visit. The
+/// phone then sees C-04c for this visit, even after a rescan.
+/// Idempotent: an already-ended phone changes nothing and writes no
+/// audit row. Another branch's visit reads as absent (404).
+pub async fn remove_phone(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path((id, phone_no)): Path<(i64, i32)>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    let has_billing = match phones_gate(&pool, &session, &staff).await {
+        Ok(has_billing) => has_billing,
+        Err(response) => return response,
+    };
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    match crate::repositories::table_phone_repository::remove(&pool, id, phone_no, staff.id).await {
+        Ok(true) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "table.phone_remove",
+                Some("table_session"),
+                Some(id),
+                Some(&phone_no.to_string()),
+            )
+            .await;
+        }
+        Ok(false) => {}
+        Err(e) => return super::server_error("phone remove failed", &e),
+    }
+    let text = crate::staff_text::current();
+    let notice = text.fill1(text.msg_phone_removed, phone_no);
+    phones_answer(&pool, &session, &staff, id, hx, has_billing, &notice).await
+}
+
+/// POST /admin/table-sessions/{id}/phones/reset (KR-1): ends every
+/// live phone's right; each phone may scan the table QR again and
+/// rejoin as a new Phone n. Audited when any phone was live.
+pub async fn reset_phones(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    let has_billing = match phones_gate(&pool, &session, &staff).await {
+        Ok(has_billing) => has_billing,
+        Err(response) => return response,
+    };
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    match crate::repositories::table_phone_repository::reset(&pool, id, staff.id).await {
+        Ok(0) => {}
+        Ok(count) => {
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "table.phone_reset",
+                Some("table_session"),
+                Some(id),
+                Some(&count.to_string()),
+            )
+            .await;
+        }
+        Err(e) => return super::server_error("phone reset failed", &e),
+    }
+    let notice = crate::staff_text::current().msg_phones_reset;
+    phones_answer(&pool, &session, &staff, id, hx, has_billing, notice).await
+}
+
 fn flash_only(message: &str, is_error: bool) -> Response {
     super::fragment_response(super::oob_flash(message, is_error))
 }
