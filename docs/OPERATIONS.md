@@ -1,6 +1,6 @@
 # TIMuRu operations: install, deploy, back up, restore
 
-This is the runbook for one shop's installation on a Linux host (decision D1 of 2026-12-26: a VPS, with the printers polling over CloudPRNT; a shop-LAN host works the same way). Everything here is done as root unless it says otherwise. Development on the build machine is in the README.
+This is the runbook for one shop's installation on a Linux host (decision D1 of 2026-12-26: a VPS, with the printers polling over CloudPRNT; a shop-LAN host works the same way). Everything here is done as root unless it says otherwise. Development on the build machine is in the README. Setting up the VPS itself (panel, SSH, firewall, swap, PostgreSQL 16, the Cloudflare tunnel, the 1 GB profile) and the rehearsal record are in docs/DEPLOY_VPS.md.
 
 ## 1. Layout
 

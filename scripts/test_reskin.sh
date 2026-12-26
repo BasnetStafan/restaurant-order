@@ -235,6 +235,12 @@ curl -s -b $JA $BASE/admin/categories -o /tmp/t1_rs_cats.html
 has /tmp/t1_rs_cats.html '/admin/categories/bulk-save' "RS-13 category screen is the one-save form"
 has /tmp/t1_rs_cats.html 'data-cat-add' "RS-13 category screen offers add-row"
 has /tmp/t1_rs_cats.html 'cat-row-system' "RS-13 system category row is marked"
+# Staging rehearsal 2026-12-26: add-row builds from a blank row
+# template, so a new shop (only the system row) can add its first
+# category; new rows start visible.
+tr -d '\n' < /tmp/t1_rs_cats.html | grep -q '<template data-cat-row-template>.*name="row___N___name".*name="row___N___active" value="1"[^>]*checked.*</template>' \
+  && ok "RS-13b add-row uses a blank row template whose Visible box starts ticked" \
+  || ng "RS-13b add-row template"
 
 # RS-14: the register paints the stored colour slot
 # (category 2 keeps the rotation colour it was given

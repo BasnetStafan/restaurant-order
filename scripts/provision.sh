@@ -19,13 +19,21 @@
 # bin/server). On a production host the same server step
 # runs after the database is created with psql; see
 # docs/OPERATIONS.md.
+#
+# PROVISION_CONFIG and PROVISION_ENV_FILE (default config.toml and
+# .env in the repository) point it at another installation's
+# settings and secrets, e.g. a staging rehearsal with its own
+# database roles (docs/DEPLOY_VPS.md). The settings file's
+# [database] name is replaced by <dbname> either way.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 CONTAINER=${PROVISION_CONTAINER:-agentic-db}
 SUPERUSER=${PROVISION_SUPERUSER:-agentic}
-OWNER=$(sed -n '/^\[database\]/,/^\[/{s/^user *= *"\(.*\)"/\1/p}' config.toml | head -1)
+CONFIG_SRC=${PROVISION_CONFIG:-config.toml}
+ENV_FILE=${PROVISION_ENV_FILE:-./.env}
+OWNER=$(sed -n '/^\[database\]/,/^\[/{s/^user *= *"\([^"]*\)".*/\1/p}' "$CONFIG_SRC" | head -1)
 SERVER_BIN=${SERVER_BIN:-}
 if [ -z "$SERVER_BIN" ]; then
   if [ -x target/release/server ]; then SERVER_BIN=target/release/server; else SERVER_BIN=target/debug/server; fi
@@ -42,7 +50,7 @@ esac
 [[ "$DB" =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "provision: database name must be lower-case letters, digits and _" >&2; exit 2; }
 [ "$DB" != "restaurant_order" ] || { echo "provision: refusing to touch the development database" >&2; exit 2; }
 [ -x "$SERVER_BIN" ] || { echo "provision: no server binary at $SERVER_BIN (build first)" >&2; exit 2; }
-[ -n "$OWNER" ] || { echo "provision: could not read [database] user from config.toml" >&2; exit 2; }
+[ -n "$OWNER" ] || { echo "provision: could not read [database] user from $CONFIG_SRC" >&2; exit 2; }
 
 su_psql() { docker exec "$CONTAINER" psql -U "$SUPERUSER" -d postgres -v ON_ERROR_STOP=1 -q -t -A -c "$1"; }
 db_psql() { docker exec "$CONTAINER" psql -U "$SUPERUSER" -d "$DB" -t -A -c "$1"; }
@@ -71,10 +79,10 @@ awk -v db="$DB" '
   /^\[/ { section = $0 }
   section == "[database]" && /^name *=/ { print "name = \"" db "\""; next }
   { print }
-' config.toml > "$TMPCFG"
+' "$CONFIG_SRC" > "$TMPCFG"
 
 echo "provision: running $SERVER_BIN --provision"
-( set -a && . ./.env && set +a && CONFIG_PATH="$TMPCFG" "$SERVER_BIN" --provision )
+( set -a && . "$ENV_FILE" && set +a && CONFIG_PATH="$TMPCFG" "$SERVER_BIN" --provision )
 
 if [ "$PROOF" = "1" ]; then
   echo "provision: proof counts"
@@ -94,7 +102,7 @@ if [ "$PROOF" = "1" ]; then
   check "shop profiles" "SELECT count(*) FROM shop_profile" 1
   check "pending migrations" "SELECT count(*) FROM _sqlx_migrations WHERE NOT success" 0
   echo "provision: second run must apply nothing"
-  SECOND=$( set -a && . ./.env && set +a && CONFIG_PATH="$TMPCFG" "$SERVER_BIN" --provision 2>/dev/null )
+  SECOND=$( set -a && . "$ENV_FILE" && set +a && CONFIG_PATH="$TMPCFG" "$SERVER_BIN" --provision 2>/dev/null )
   echo "$SECOND" | sed 's/^/  /'
   echo "$SECOND" | grep -q '^provision: 0 migration(s) applied now' && echo "$SECOND" | grep -q 'staff accounts 1,' \
     && echo "  OK  idempotent second run" || { echo "  NG  second run"; FAIL=1; }

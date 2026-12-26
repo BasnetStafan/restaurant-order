@@ -50,6 +50,27 @@
     </tbody>
   </table>
   </div>
+  <template data-cat-row-template>
+    <tr class="cat-row">
+      <td data-label="{{ text.cat_colour }}">
+        <span class="cat-swatch" aria-hidden="true"></span>
+        <select name="row___N___color" aria-label="{{ text.cat_colour }}">
+          <option value="" selected>{{ text.cat_auto_colour }}</option>
+          {% for swatch in palette %}
+          <option value="{{ swatch.index }}">{{ swatch.index + 1 }}</option>
+          {% endfor %}
+        </select>
+      </td>
+      <td data-label="{{ text.ui_name }}"><input type="text" name="row___N___name" value="" aria-label="{{ text.ui_name }}"></td>
+      <td data-label="{{ text.ui_english_name }}"><input type="text" name="row___N___name_en" value="" aria-label="{{ text.ui_english_name }}"></td>
+      <td data-label="{{ text.cat_short_name }}"><input type="text" name="row___N___short_name" value="" aria-label="{{ text.cat_short_name }}"></td>
+      <td data-label="{{ text.cat_code }}"><input type="text" name="row___N___code" value="" aria-label="{{ text.cat_code }}"></td>
+      <td class="num" data-label="{{ text.ui_order }}"><input type="text" name="row___N___order" value="" inputmode="numeric" aria-label="{{ text.ui_order }}"> <button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="{{ text.ui_move_up }}">↑</button> <button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="{{ text.ui_move_down }}">↓</button></td>
+      <td data-label="{{ text.cat_visible }}"><input type="checkbox" name="row___N___active" value="1" aria-label="{{ text.cat_visible }}" checked></td>
+      <td data-label="{{ text.cat_delete }}"></td>
+      <td data-label=""></td>
+    </tr>
+  </template>
   <div class="admin-form-actions">
     <button type="button" class="secondary-button" data-cat-add>{{ text.cat_add_row }}</button>
     <button type="submit" class="primary-button">{{ text.cat_save_all }}</button>

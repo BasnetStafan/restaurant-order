@@ -1416,10 +1416,13 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
 })();
 
 // Category registration screen (reskin build): the add-row
-// button clones the last editable category row, clears it,
-// and renumbers its fields so the one-save POST picks the
-// new row up as a create. Delegated: Save all swaps the
-// whole sheet (button included), so the handler finds its
+// button appends a blank row from the sheet's row template and
+// numbers its fields so the one-save POST picks the new row up
+// as a create. The template (not a clone of an existing row)
+// means a new shop, whose only row is the read-only system
+// category, can add its first category here too; new rows start
+// visible, as on the New Category page. Delegated: Save all swaps
+// the whole sheet (button included), so the handler finds its
 // form at click time instead of holding the first button.
 document.addEventListener("click", (event) => {
     const button = event.target.closest ? event.target.closest("[data-cat-add]") : null;
@@ -1428,39 +1431,19 @@ document.addEventListener("click", (event) => {
     }
     const form = button.closest("form");
     const countInput = form ? form.querySelector("[data-cat-count]") : null;
-    if (!form || !countInput) {
+    const template = form ? form.querySelector("template[data-cat-row-template]") : null;
+    const body = form ? form.querySelector(".cat-bulk-table tbody") : null;
+    if (!form || !countInput || !template || !body || !template.content.firstElementChild) {
         return;
     }
-    const rows = form.querySelectorAll(".cat-row:not(.cat-row-system)");
-    if (rows.length === 0) {
-        return;
-    }
-    const source = rows[rows.length - 1];
-    const clone = source.cloneNode(true);
-    const next = parseInt(countInput.value, 10) || rows.length;
-    clone.classList.remove("cat-row-child");
-    clone.querySelectorAll("[name]").forEach((field) => {
-        field.name = field.name.replace(/row_\d+_/, "row_" + next + "_");
-        if (field.type === "checkbox") {
-            field.checked = false;
-        } else if (field.tagName === "SELECT") {
-            field.selectedIndex = 0;
-        } else {
-            field.value = "";
-        }
+    const next = parseInt(countInput.value, 10) || form.querySelectorAll(".cat-row").length;
+    const row = template.content.firstElementChild.cloneNode(true);
+    row.querySelectorAll("[name]").forEach((field) => {
+        field.name = field.name.replace("__N__", String(next));
     });
-    clone.querySelectorAll("input[type=hidden]").forEach((field) => field.remove());
-    const badge = clone.querySelector(".menu-scheduled-badge");
-    if (badge) {
-        badge.remove();
-    }
-    const cells = clone.querySelectorAll("td");
-    if (cells.length > 0) {
-        cells[cells.length - 1].innerHTML = "";
-    }
-    source.parentNode.appendChild(clone);
+    body.appendChild(row);
     countInput.value = String(next + 1);
-    const nameField = clone.querySelector("input[type=text]");
+    const nameField = row.querySelector("input[type=text]");
     if (nameField) {
         nameField.focus();
     }

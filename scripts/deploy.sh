@@ -29,7 +29,9 @@ set -euo pipefail
 
 BUNDLE=${1:-}
 [ -n "$BUNDLE" ] && [ -d "$BUNDLE" ] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-BUNDLE=$(cd "$BUNDLE" && pwd)
+# The real directory, never a symlink: deploying through
+# $ROOT_DIR/current would otherwise point current at itself.
+BUNDLE=$(cd "$BUNDLE" && pwd -P)
 NAME=$(basename "$BUNDLE")
 ROOT_DIR=${DEPLOY_ROOT:-/opt/timuru}
 ENV_FILE=${DEPLOY_ENV_FILE:-/etc/timuru/timuru.env}
