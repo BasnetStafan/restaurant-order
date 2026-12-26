@@ -104,35 +104,31 @@
         {% endif %}
         <span class="home-menu-tx">
           <span class="home-menu-name" id="cat-{{ cat.id }}-name">{{ cat.name }}</span>
-          <span class="home-menu-meta"><a class="home-menu-count" href="#dishes-{{ cat.id }}" data-cat-toggle="{{ cat.id }}" aria-describedby="cat-{{ cat.id }}-name">{{ cat.count_label }}<span class="home-menu-count-arrow" aria-hidden="true">›</span></a><span class="home-menu-from">{{ cat.from_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span></span>
+          <span class="home-menu-meta"><button type="button" class="home-menu-count" popovertarget="dishes-{{ cat.id }}" aria-haspopup="dialog" aria-describedby="cat-{{ cat.id }}-name">{{ cat.count_label }}<span class="home-menu-count-arrow" aria-hidden="true">›</span></button><span class="home-menu-from">{{ cat.from_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span></span>
         </span>
+        <div class="home-dishes" id="dishes-{{ cat.id }}" popover role="dialog" aria-labelledby="dishes-{{ cat.id }}-title">
+          <div class="home-dishes-head">
+            <h3 id="dishes-{{ cat.id }}-title">{{ cat.name }}</h3>
+            <span class="home-dishes-count">{{ cat.count_label }}</span>
+            <button type="button" class="home-dishes-close" popovertarget="dishes-{{ cat.id }}" popovertargetaction="hide" aria-label="{{ t.landing_dishes_close }}"><span aria-hidden="true">×</span></button>
+          </div>
+          <ul class="home-dishes-list" role="list">
+            {% for dish in cat.dishes %}
+            <li class="home-dish">
+              <span class="home-dish-ph">{% if let Some(img) = dish.image %}<img src="{{ img }}" alt="" loading="lazy" decoding="async">{% endif %}</span>
+              <span class="home-dish-tx">
+                <span class="home-dish-name">{{ dish.name }}{% if let Some(badge) = dish.badge %} <span class="home-dish-badge">{{ badge }}</span>{% endif %}</span>
+                {% if !dish.sub_name.is_empty() %}<span class="home-dish-sub">{{ dish.sub_name }}</span>{% endif %}
+                {% if !dish.description.is_empty() %}<span class="home-dish-desc">{{ dish.description }}</span>{% endif %}
+              </span>
+              <span class="home-dish-price">{{ dish.price_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
       </li>
       {% endfor %}
     </ul>
-    <div class="home-cat-lists">
-      {% for cat in glance %}
-      <section class="home-cat-list" id="dishes-{{ cat.id }}" aria-labelledby="dishes-{{ cat.id }}-title">
-        <div class="home-cat-list-head">
-          <h3 id="dishes-{{ cat.id }}-title">{{ cat.name }}</h3>
-          <span class="home-dishes-count">{{ cat.count_label }}</span>
-        </div>
-        <ul class="home-dishes-list" role="list">
-          {% for dish in cat.dishes %}
-          <li class="home-dish">
-            <span class="home-dish-ph">{% if let Some(img) = dish.image %}<img src="{{ img }}" alt="" loading="lazy" decoding="async">{% endif %}</span>
-            <span class="home-dish-tx">
-              <span class="home-dish-name">{{ dish.name }}{% if let Some(badge) = dish.badge %} <span class="home-dish-badge">{{ badge }}</span>{% endif %}</span>
-              {% if !dish.sub_name.is_empty() %}<span class="home-dish-sub">{{ dish.sub_name }}</span>{% endif %}
-              {% if !dish.description.is_empty() %}<span class="home-dish-desc">{{ dish.description }}</span>{% endif %}
-            </span>
-            <span class="home-dish-price">{{ dish.price_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span>
-          </li>
-          {% endfor %}
-        </ul>
-        <p class="home-cat-list-foot" hidden><button type="button" class="home-btn-line" data-cat-close="{{ cat.id }}">{{ t.landing_show_less }}</button></p>
-      </section>
-      {% endfor %}
-    </div>
     <p class="home-row-toggle" hidden><button type="button" class="home-btn-line" aria-controls="menu-row" aria-expanded="false" data-autoslide-toggle data-label-more="{{ t.landing_view_all }}" data-label-less="{{ t.landing_show_less }}">{{ t.landing_view_all }}</button></p>
   </section>
   {% endif %}

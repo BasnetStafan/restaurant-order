@@ -1,7 +1,6 @@
 #!/bin/bash
 # Homepage pictures and the menu at a glance (workbook:
-# docs/workbooks/WORKBOOK_MENU_HOMEPAGE.md, checks MH-07..MH-22 and
-# MH-32..MH-36).
+# docs/workbooks/WORKBOOK_MENU_HOMEPAGE.md, checks MH-07..MH-22).
 # Admin writes go to this run's throwaway branch; the public
 # homepage renders the default branch (branch 1), which is only
 # read here: the guard in result() fails the suite if branch 1
@@ -271,49 +270,6 @@ if [ "$HAS_VISIT" = "t" ]; then grep -q 'class="home-visit' $W/home.html; else !
 [ "$(db1 "SELECT map_image_path = '' FROM shop_profile WHERE branch_id = 1")" = "t" ] && ! grep -q 'class="home-map' $W/home.html \
   && ok "MH-16 no map is set on the default branch, so no map block renders (unset degrades to today's page)" \
   || ng "MH-16 unset map"
-
-
-echo "== MH-32..MH-36: dish lists open in place (branch 1, read only)"
-! grep -q 'popover' $W/home.html && ! grep -q 'role="dialog"' $W/home.html \
-  && ok "MH-34 the homepage has no dish-list panel (no popover, no dialog)" || ng "MH-34 panel markup still present"
-CATS=$(grep -o 'data-cat-toggle="[0-9]*"' $W/home.html | grep -o '[0-9]*')
-LINKS_OK=1; ROWS_OK=1
-for CID in $CATS; do
-  grep -q "href=\"#dishes-$CID\" data-cat-toggle=\"$CID\"" $W/home.html && grep -q "id=\"dishes-$CID\"" $W/home.html || LINKS_OK=0
-  WANT=$(db1 "SELECT count(*) FROM menu_items WHERE branch_id = 1 AND category_id = $CID AND is_active")
-  GOTR=$(python3 -c "import re,sys; h=open(sys.argv[1]).read(); m=re.search(r'id=\"dishes-'+sys.argv[2]+r'\".*?</section>', h, re.S); print(m.group(0).count('class=\"home-dish\"') if m else -1)" $W/home.html $CID)
-  [ "$WANT" = "$GOTR" ] || ROWS_OK=0
-done
-[ -n "$CATS" ] && [ "$LINKS_OK" = "1" ] \
-  && ok "MH-35 every dish count is a link to its own in-page list (works without JavaScript)" || ng "MH-35 count links / list anchors"
-[ -n "$CATS" ] && [ "$ROWS_OK" = "1" ] \
-  && ok "MH-32 each in-place list holds exactly the category's guest-visible dishes" || ng "MH-32 in-place list contents"
-# English through the language switch, as a guest would (the
-# form posts with its CSRF token).
-GJ=$W/guest_en.txt; rm -f $GJ
-curl -s -c $GJ -b $GJ $BASE/ -o $W/guest.html
-GC=$(csrf $W/guest.html)
-curl -s -c $GJ -b $GJ -o /dev/null -X POST $BASE/lang --data-urlencode lang=en --data-urlencode next=/ --data-urlencode "$CTF=$GC"
-curl -s -b $GJ $BASE/ -o $W/home_en_real.html
-grep -q '<html lang="en"' $W/home_en_real.html && grep -q 'class="home-cat-list-foot" hidden' $W/home_en_real.html \
-  && grep -q '>Show less<' $W/home_en_real.html && grep -q '>折りたたむ<' $W/home.html \
-  && ok "MH-36 the in-list collapse button reads Show less / 折りたたむ (catalogue text)" || ng "MH-36 collapse button text"
-PW_PY=""; PW_LIBS=""
-if [ -x "$HOME/tools/vp-venv/bin/python" ]; then
-  PW_PY="$HOME/tools/vp-venv/bin/python"; PW_LIBS="$HOME/tools/chromelibs/usr/lib/x86_64-linux-gnu"
-fi
-if [ -n "$PW_PY" ]; then
-  LD_LIBRARY_PATH="$PW_LIBS" "$PW_PY" "$(dirname "$0")/homepage_inplace.py" "$BASE/" > $W/inplace.log 2>&1
-  while IFS= read -r LINE; do
-    case "$LINE" in
-      "PASS "*) ok "${LINE#PASS }" ;;
-      "FAIL "*) ng "${LINE#FAIL }" ;;
-    esac
-  done < $W/inplace.log
-  grep -q '^PASS ' $W/inplace.log || ng "MH-32..36 browser pass produced no results (see $W/inplace.log)"
-else
-  ng "MH-32..36 browser pass (playwright venv missing)"
-fi
 
 result
 [ "$FAIL" = "0" ]

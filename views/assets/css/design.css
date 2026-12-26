@@ -3444,10 +3444,9 @@ html[lang="en"] .customer-body .home-menu-name { font-family: var(--font-display
     .customer-body .home-sig-card:hover .home-sig-ph img { transition: none; transform: none; }
 }
 
-/* The dish count expands the category's dishes in place
-   (owner request 2026-12-26), one category at a time. The
-   whole card answers the tap. Without JavaScript the count is
-   a link to the list's anchor and :target shows it. */
+/* The dish count opens the category's dishes (owner request
+   2026-12-26): a native popover, a bottom sheet on phones and
+   a centred panel on wider screens. The whole card opens it. */
 .customer-body .home-menu-card { position: relative; }
 
 .customer-body .home-menu-count {
@@ -3464,7 +3463,6 @@ html[lang="en"] .customer-body .home-menu-name { font-family: var(--font-display
     text-underline-offset: 4px;
     cursor: pointer;
     display: inline-flex;
-    -webkit-tap-highlight-color: transparent;
     align-items: center;
     gap: 4px;
 }
@@ -3481,57 +3479,55 @@ html[lang="en"] .customer-body .home-menu-name { font-family: var(--font-display
 .customer-body .home-menu-count-arrow { font-size: 1.15em; line-height: 1; transition: transform 0.25s ease; }
 .customer-body .home-menu-card:hover .home-menu-count-arrow { transform: translateX(3px); }
 
-.customer-body .home-menu-count[aria-expanded="true"] .home-menu-count-arrow,
-.customer-body .home-menu-card:hover .home-menu-count[aria-expanded="true"] .home-menu-count-arrow { transform: rotate(90deg); }
-.customer-body .home-menu-card.is-open { box-shadow: 0 0 0 2px var(--home-maroon), 0 18px 40px -26px rgb(43 16 20 / 0.45); }
-
-.customer-body .home-cat-list {
-    display: none;
-    margin: 18px 0 6px;
+.customer-body .home-dishes {
+    box-sizing: border-box;
+    width: min(640px, calc(100vw - 32px));
+    max-height: min(80vh, 760px);
+    margin: auto;
+    padding: 0;
+    border: 0;
     border-radius: 28px;
     background-color: var(--home-paper, #FDF8EC);
-    box-shadow: 0 1px 0 rgb(127 29 45 / 0.06), 0 18px 44px -30px rgb(43 16 20 / 0.4);
-    scroll-margin-top: 90px;
+    color: var(--ink);
+    box-shadow: 0 30px 80px -20px rgb(43 16 20 / 0.5);
+    overflow: auto;
+    overscroll-behavior: contain;
 }
 
-.customer-body .home-cat-list:target,
-.customer-body .home-cat-lists.js-cats .home-cat-list.is-open,
-.customer-body .home-cat-slot .home-cat-list.is-open {
-    display: block;
-    animation: home-list-in 0.28s cubic-bezier(0.22, 0.8, 0.32, 1);
+.customer-body .home-dishes::backdrop {
+    background-color: rgb(43 16 20 / 0.45);
+    backdrop-filter: blur(3px);
 }
 
-.customer-body .home-cat-lists.js-cats .home-cat-list:not(.is-open) { display: none; }
+.customer-body .home-dishes:popover-open {
+    animation: home-sheet-in 0.32s cubic-bezier(0.22, 0.8, 0.32, 1);
+}
 
-@keyframes home-list-in {
-    from { opacity: 0; transform: translateY(-6px); }
+@keyframes home-sheet-in {
+    from { opacity: 0; transform: translateY(24px) scale(0.98); }
     to { opacity: 1; transform: none; }
 }
 
-.customer-body .home-cat-slot {
-    grid-column: 1 / -1;
-    list-style: none;
-}
-
-.customer-body .home-cat-slot .home-cat-list { margin: 2px 0 6px; }
-
-.customer-body .home-cat-list-head {
+.customer-body .home-dishes-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
     align-items: baseline;
-    flex-wrap: wrap;
-    gap: 6px 12px;
-    padding: 22px 26px 14px;
+    gap: 12px;
+    padding: 22px 64px 14px 26px;
+    background-color: var(--home-paper, #FDF8EC);
     border-bottom: 1px solid rgb(127 29 45 / 0.08);
 }
 
-.customer-body .home-cat-list-head h3 {
+.customer-body .home-dishes-head h3 {
     font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
     font-size: 22px;
     line-height: 1.3;
     color: var(--home-maroon);
 }
 
-html[lang="en"] .customer-body .home-cat-list-head h3 { font-family: var(--font-display); }
+html[lang="en"] .customer-body .home-dishes-head h3 { font-family: var(--font-display); }
 
 .customer-body .home-dishes-count {
     font-size: 13.5px;
@@ -3539,8 +3535,23 @@ html[lang="en"] .customer-body .home-cat-list-head h3 { font-family: var(--font-
     white-space: nowrap;
 }
 
-.customer-body .home-cat-list-foot { padding: 0 26px 20px; }
-.customer-body .home-cat-list-foot[hidden] { display: none; }
+.customer-body .home-dishes-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 50%;
+    background-color: rgb(127 29 45 / 0.08);
+    color: var(--home-maroon);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.customer-body .home-dishes-close:hover { background-color: rgb(127 29 45 / 0.14); }
+.customer-body .home-dishes-close:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 .customer-body .home-dishes-list {
     list-style: none;
@@ -3693,23 +3704,29 @@ html[lang="en"] .customer-body .home-cat-list-head h3 { font-family: var(--font-
 }
 
 @media (max-width: 640px) {
-    .customer-body .home-cat-list-head { padding: 18px 18px 12px; }
-    .customer-body .home-cat-list-foot { padding: 0 18px 18px; }
-    .customer-body .home-dishes-list { padding: 6px 8px 14px; }
+    .customer-body .home-dishes {
+        width: 100vw;
+        max-width: 100vw;
+        max-height: 86vh;
+        margin: auto 0 0;
+        border-radius: 28px 28px 0 0;
+    }
+    .customer-body .home-dishes:popover-open { animation-name: home-sheet-up; }
     .customer-body .home-dish { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 12px; padding: 10px 6px; }
     .customer-body .home-dish-ph { width: 60px; height: 60px; }
 }
 
+@keyframes home-sheet-up {
+    from { transform: translateY(100%); }
+    to { transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .customer-body .home-cat-list:target,
-    .customer-body .home-cat-lists.js-cats .home-cat-list.is-open,
-    .customer-body .home-cat-slot .home-cat-list.is-open { animation: none; }
-    .customer-body .home-menu-count[aria-expanded="true"] .home-menu-count-arrow { transform: rotate(90deg); }
+    .customer-body .home-dishes:popover-open { animation: none; }
     .customer-body .home-feature-ph img,
     .customer-body .home-menu-count-arrow { transition: none; }
     .customer-body .home-feature-dish:hover .home-feature-ph img,
     .customer-body .home-menu-card:hover .home-menu-count-arrow { transform: none; }
-    .customer-body .home-menu-card:hover .home-menu-count[aria-expanded="true"] .home-menu-count-arrow { transform: rotate(90deg); }
 }
 
 /* Shop logo (owner-supplied emblem, 2026-12-19): the
