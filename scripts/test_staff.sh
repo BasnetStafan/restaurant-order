@@ -115,6 +115,24 @@ staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 1 >/dev/null
 staff_login $JB "$EMAIL_B" "$FIXPW2"
 can_reach $JB && ok "S-12 blank password on edit keeps the current one" || ng "S-12 blank password keeps current"
 
+echo "== S-12b: an edit that carries no home branch keeps the account's home"
+# The account is homed in the suite branch (staff_create). The post
+# below is a full edit with the home_branch_id field left out (no
+# fixture_home): the account must stay where it is, never move to the
+# default branch (branch 1).
+HOME_B0=$(db1 "SELECT home_branch_id FROM staff WHERE id = $BID")
+curl -s -b $JA $BASE/admin/staff/$BID/edit -o /tmp/t1_s_form.html
+C=$(csrf /tmp/t1_s_form.html)
+T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_s_form.html | head -1 | sed 's/.*value="//;s/"$//')
+CODE=$(curl -s -b $JA -c $JA -o /tmp/t1_s_resp.html -w '%{http_code}' -X POST $BASE/admin/staff/$BID \
+  --data-urlencode "display_name=T1 Staff B NoHome" --data-urlencode "email=$EMAIL_B" --data-urlencode "$PWF=" \
+  --data-urlencode "is_active=1" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C")
+HOME_B1=$(db1 "SELECT home_branch_id FROM staff WHERE id = $BID")
+NAME_B1=$(db1 "SELECT display_name FROM staff WHERE id = $BID")
+if [ "$HOME_B0" = "$SUITE_BID" ] && [ "$HOME_B1" = "$SUITE_BID" ] && [ "$NAME_B1" = "T1 Staff B NoHome" ] && [ "$HOME_B1" != "1" ]; then
+  ok "S-12b an edit without home_branch_id saves the rest and keeps the home (suite branch $SUITE_BID, not branch 1)"
+else ng "S-12b edit without home (code $CODE, home before $HOME_B0, after $HOME_B1, name '$NAME_B1')"; fi
+
 echo "== GL-05 (phase 6, SEC-5): an own password change ends the other sessions"
 JB2=/tmp/t1_st_b2.txt
 staff_login $JB2 "$EMAIL_B" "$FIXPW2"

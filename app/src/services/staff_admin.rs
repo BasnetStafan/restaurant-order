@@ -355,8 +355,10 @@ async fn account_values(
 
 /// Parses and validates a submitted home-branch value:
 /// it must name an existing ACTIVE branch (W1). An
-/// absent field (an old form) falls back to the shop's
-/// default branch.
+/// absent field falls back to the shop's default branch;
+/// only a new account takes that fallback (the create
+/// form has no home select), an edit keeps the current
+/// home instead.
 async fn home_branch_value(pool: &PgPool, raw: Option<&str>) -> Result<i64, AppError> {
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
         return crate::repositories::branch_repository::default_branch_id(pool).await;
@@ -526,7 +528,18 @@ pub async fn update_staff(
     } else {
         Some(password_hash(&form.password).await?)
     };
-    let home_branch_id = home_branch_value(pool, form.home_branch_id.as_deref()).await?;
+    // An edit that carries no home branch keeps the account's
+    // current home: only a chosen branch moves it (never a silent
+    // fall back to the default branch).
+    let home_branch_id = match form
+        .home_branch_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(raw) => home_branch_value(pool, Some(raw)).await?,
+        None => target.home_branch_id,
+    };
 
     // The whole write set lands in ONE transaction
     // (CR-03). The profile update is the form-ticket

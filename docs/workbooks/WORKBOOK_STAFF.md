@@ -30,6 +30,7 @@ marked OPEN are design-silent: no suite check encodes them.
 | S-10 | Edit an account's display name | The new name is stored; a `staff.update` audit row is written |
 | S-11 | Reset an account's password through the edit form | The old password no longer logs in; the new one does; a `staff.password_reset` audit row is written |
 | S-12 | Edit an account leaving the password blank | The current password keeps working |
+| S-12b | Edit an account with the home-branch field left out (owner, 2026-12-26) | The rest saves; the account keeps its current home and is never moved to the default branch (branch 1). **PASS 2026-12-26**: before the fix the account moved from its branch to branch 1 (red); after it, home unchanged |
 | S-13 | Deactivate an account, then log in with its correct password | Refused with the same generic message as a wrong password |
 | S-14 | Deactivate an account that holds a live session | That session loses access immediately |
 | S-15 | Deactivate an already-deactivated account's peer, then reactivate the deactivated account | Reactivation works; the account can log in again; `staff.activate` is audited |
