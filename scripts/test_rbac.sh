@@ -201,7 +201,10 @@ table_branch() { db1 "SELECT branch_id FROM dining_tables WHERE label = '$1'"; }
 # SA-4-01 / SA-4-07: a Cashier (home = main) cannot switch away.
 NREF0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE staff_id = $ID_CASH AND action = 'branch.switch_refused' AND target_id = $BID2")
 CODE=$(spost $JC "/admin/branch" "/admin" --data-urlencode "branch_id=$BID2")
-curl -s -b $JC "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+# The draft is born on the first add (BUG-1), in the working branch.
+RBI=$(db1 "SELECT id FROM menu_items WHERE branch_id = 1 AND is_active AND NOT is_sold_out ORDER BY id LIMIT 1")
+spost $JC "/admin/counter-entry/item/$RBI/add" "/admin/counter-entry/item/$RBI?mode=takeout" \
+  --data-urlencode "mode=takeout" --data-urlencode "quantity=1" >/dev/null
 CDB=$(db1 "SELECT branch_id FROM register_drafts WHERE staff_id = $ID_CASH ORDER BY id DESC LIMIT 1")
 NREF1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE staff_id = $ID_CASH AND action = 'branch.switch_refused' AND target_id = $BID2")
 [ "$CODE" = "403" ] && [ "$CDB" = "1" ] \
@@ -435,6 +438,59 @@ CODE=$(spost $JORD "/admin/billing/$(db1 "SELECT table_session_id FROM orders WH
 [ "$CODE" = "403" ] && [ "$(db1 "SELECT status FROM orders WHERE id = $ROID")" = "served" ] \
   && ok "SA-3-01 orders-only: the comp (Remove from bill) answers 403" \
   || ng "SA-3-01 comp without register_admin (code $CODE)"
+
+echo "== SF-01: unlocking a frozen bill needs register_admin (WORKBOOK_SAFETY_FIXES)"
+# RB-23 changed the kitchen password and RB-25 revoked that sign-in.
+staff_login $JK "$E_KIT" "$FIXPW2"
+UTOK=$(create_table $JA "RB-U1-$RUN")
+JCU=/tmp/t1_rb_cust_u1.txt
+curl -s -c $JCU -o /dev/null $BASE/t/$UTOK
+cpost $JCU "/item/$RITEM/add" "/item/$RITEM" --data-urlencode "quantity=2" >/dev/null
+cpost $JCU /order /cart >/dev/null
+USID=$(db1 "SELECT ts.id FROM table_sessions ts JOIN dining_tables t ON t.id = ts.table_id WHERE t.label = 'RB-U1-$RUN' ORDER BY ts.id DESC LIMIT 1")
+UOID=$(db1 "SELECT id FROM orders WHERE table_session_id = $USID ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/orders/$UOID/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+spost $JA "/admin/orders/$UOID/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
+cpost $JCU /bill/request /bill >/dev/null
+UFROZEN=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $USID")
+UREFUSED=0
+for jar in $JK $JV $JC $JORD; do
+  # Signed in, or a guest's 403 would pass for a refusal.
+  [ "$(code -b $jar $BASE/admin)" = "200" ] || UREFUSED=1
+  UC=$(spost $jar "/admin/billing/$USID/unlock" "/admin/orders" --data-urlencode "reason=RB unlock $RUN")
+  [ "$UC" = "403" ] || UREFUSED=1
+done
+if [ -n "$USID" ] && [ "$UREFUSED" = "0" ] && [ "$(db1 "SELECT status FROM table_sessions WHERE id = $USID")" = "bill_requested" ] \
+   && [ "$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $USID")" = "$UFROZEN" ] \
+   && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'billing.unlock' AND target_id = $USID")" = "0" ]; then
+  ok "SF-01 kitchen, service, cashier and orders-only unlock answer 403; the bill stays frozen at ¥$UFROZEN, nothing audited"
+else ng "SF-01 unlock without register_admin (refused flag $UREFUSED, status $(db1 "SELECT status FROM table_sessions WHERE id = $USID"))"; fi
+curl -s -b $JC "$BASE/admin/billing/$USID" | grep -q "action=\"/admin/billing/$USID/unlock\"" \
+  && ng "SF-01 the cashier's bill page offers no unlock form" \
+  || ok "SF-01 the cashier's bill page offers no unlock form"
+spost $JA "/admin/billing/$USID/unlock" "/admin/billing/$USID" --data-urlencode "reason=RB cleanup $RUN" >/dev/null
+
+echo "== SF-17/SF-18: the paper decides who may reprint it (WORKBOOK_SAFETY_FIXES)"
+BJ=$(db1 "SELECT id FROM print_jobs WHERE table_session_id = $USID AND kind = 'bill' ORDER BY id DESC LIMIT 1")
+KJ=$(db1 "SELECT id FROM print_jobs WHERE order_id = $UOID AND kind = 'kitchen' ORDER BY id LIMIT 1")
+NJOBS=$(db1 "SELECT count(*) FROM print_jobs WHERE reprint_of = ${BJ:-0}")
+[ "$(code -b $JK $BASE/admin)" = "200" ] || echo "  .. SF-17: the kitchen jar is not signed in"
+C17=$(spost $JK "/admin/print-jobs/${BJ:-0}/reprint" "/admin/orders")
+if [ -n "$BJ" ] && [ "$C17" = "403" ] && grep -qE "needs the billing permission|会計の権限が必要" /tmp/t1_rb_sresp.html \
+   && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE reprint_of = $BJ")" = "$NJOBS" ]; then
+  ok "SF-17 a kitchen account reprinting a bill slip answers 403 and queues nothing"
+else ng "SF-17 kitchen reprint of customer paper (job $BJ, code $C17)"; fi
+CK17=$(spost $JK "/admin/print-jobs/${KJ:-0}/reprint" "/admin/orders")
+[ -n "$KJ" ] && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE reprint_of = $KJ AND kind = 'reprint'")" = "1" ] \
+  && ok "SF-17 a kitchen account still reprints a kitchen ticket" \
+  || ng "SF-17 kitchen ticket reprint by kitchen (job $KJ, code $CK17)"
+spost $JA "/admin/register/cash/drawer" "/admin/register/cash" >/dev/null
+DJ=$(db1 "SELECT id FROM print_jobs WHERE kind = 'drawer' AND branch_id = 1 ORDER BY id DESC LIMIT 1")
+C18=$(spost $JA "/admin/print-jobs/${DJ:-0}/reprint" "/admin/orders")
+[ -n "$DJ" ] && { [ "$C18" = "303" ] || [ "$C18" = "200" ]; } && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE reprint_of = $DJ")" = "0" ] \
+  && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE kind = 'reprint' AND order_id IS NULL AND id > $DJ")" = "0" ] \
+  && ok "SF-18 a drawer job is never reprinted, even by the admin (refused, nothing queued)" \
+  || ng "SF-18 drawer reprint refused (job $DJ)"
 
 echo "== cleanup: fixtures deactivated, annex branch retired"
 for pair in "$ID_SUPER|$E_SUPER|RB Super $RUN" "$ID_OWNER|$E_OWNER|RB Owner $RUN" \

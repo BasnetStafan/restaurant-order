@@ -220,14 +220,37 @@ async fn register_table(pool: &PgPool, branch_id: i64, table_id: i64) -> Result<
     }
 }
 
+/// Finds the takeout working draft without writing
+/// anything (BUG-1: a page view never creates a draft or
+/// touches one): the requested draft when it belongs to
+/// the working branch, else the staff member's latest.
+/// `None` when neither exists; the first add creates it.
+async fn find_takeout_draft(
+    pool: &PgPool,
+    branch_id: i64,
+    staff_id: i64,
+    requested: Option<i64>,
+) -> Result<Option<i64>, AppError> {
+    if let Some(draft_id) = requested
+        && let Some(draft) = cart_repository::find_draft(pool, draft_id).await?
+        && draft.branch_id == branch_id
+    {
+        return Ok(Some(draft_id));
+    }
+    Ok(
+        cart_repository::latest_draft_for_staff(pool, branch_id, staff_id)
+            .await?
+            .map(|draft| draft.id),
+    )
+}
+
 /// Resolves the takeout working draft (design section
-/// 1.2): an explicit draft_id recalls that draft (any
-/// staff member may recall any draft); without one, the
-/// signed-in staff member's most recent draft is the
-/// working receipt, created when none exists. Lines left
-/// under the retired per-staff cart key are converted
-/// into a fresh draft first (the one-off lazy
-/// conversion).
+/// 1.2) for a write: an explicit draft_id recalls that
+/// draft (any staff member may recall any draft); without
+/// one, the signed-in staff member's most recent draft is
+/// the working receipt, created when none exists. Lines
+/// left under the retired per-staff cart key are converted
+/// into a fresh draft first (the one-off lazy conversion).
 async fn resolve_takeout_draft(
     pool: &PgPool,
     branch_id: i64,
@@ -263,6 +286,11 @@ async fn resolve_takeout_draft(
 /// the QR flow's semantics: join the live session, or
 /// start one). The third element is the working draft's
 /// ID in takeout mode.
+///
+/// `create` is true only on the write paths (BUG-1): a GET
+/// passes false and resolves read-only — a free table's
+/// session and a missing draft stay unopened (`None`), so
+/// looking at a table never opens a sitting.
 async fn resolve_owner(
     pool: &PgPool,
     branch_id: i64,
@@ -270,6 +298,7 @@ async fn resolve_owner(
     mode: &str,
     table_id: Option<i64>,
     draft_id: Option<i64>,
+    create: bool,
 ) -> Result<
     Option<(
         CartOwner,
@@ -279,12 +308,26 @@ async fn resolve_owner(
     AppError,
 > {
     if mode == "takeout" {
+        if !create {
+            return Ok(find_takeout_draft(pool, branch_id, staff_id, draft_id)
+                .await?
+                .map(|draft_id| (CartOwner::Draft(draft_id), None, Some(draft_id))));
+        }
         let draft_id = resolve_takeout_draft(pool, branch_id, staff_id, draft_id).await?;
         return Ok(Some((CartOwner::Draft(draft_id), None, Some(draft_id))));
     }
     match table_id {
         Some(table_id) => {
             register_table(pool, branch_id, table_id).await?;
+            if !create {
+                return Ok(
+                    crate::repositories::table_session_repository::find_live_by_table(
+                        pool, table_id,
+                    )
+                    .await?
+                    .map(|session| (CartOwner::TableSession(session.id), Some(session), None)),
+                );
+            }
             let session = ordering_service::open_table_session(pool, table_id).await?;
             Ok(Some((
                 CartOwner::TableSession(session.id),
@@ -488,6 +531,7 @@ async fn build_home(
         mode,
         query.table_id,
         query.draft_id,
+        false,
     )
     .await
     {
@@ -1105,6 +1149,7 @@ pub async fn item_page(
             mode,
             query.table_id,
             query.draft_id,
+            false,
         )
         .await
         {
@@ -1177,23 +1222,32 @@ pub async fn add(
     let table_id: Option<i64> = form.get("table_id").and_then(|value| value.parse().ok());
     let draft_param: Option<i64> = form.get("draft_id").and_then(|value| value.parse().ok());
     let tax_context = valid_tax_context(form.get("tax_context"));
-    let (owner, _session, draft_id) =
-        match resolve_owner(&pool, branch_id, staff.id, mode, table_id, draft_param).await {
-            Ok(Some(pair)) => pair,
-            Ok(None) => {
-                return refuse_answer(
-                    hx,
-                    home_href(mode, None, Some("Choose a table first."), None, None),
-                );
-            }
-            Err(AppError::Conflict(message)) => {
-                return refuse_answer(
-                    hx,
-                    home_href(mode, None, Some(&staff_message(&message)), None, None),
-                );
-            }
-            Err(e) => return super::server_error("register session load failed", &e),
-        };
+    let (owner, _session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        table_id,
+        draft_param,
+        true,
+    )
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some("Choose a table first."), None, None),
+            );
+        }
+        Err(AppError::Conflict(message)) => {
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some(&staff_message(&message)), None, None),
+            );
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
     // The customer's own parsing rule: a non-numeric
     // quantity becomes 0 and the service's range check
     // refuses it; a missing field defaults to 1.
@@ -1887,6 +1941,7 @@ pub async fn update_line(
         mode,
         form.table_id,
         form.draft_id,
+        true,
     )
     .await
     {
@@ -2047,6 +2102,7 @@ pub async fn line_discount(
         mode,
         form.table_id,
         form.draft_id,
+        true,
     )
     .await
     {
@@ -2444,6 +2500,7 @@ pub async fn discard(
         mode,
         form.table_id,
         form.draft_id,
+        true,
     )
     .await
     {
@@ -2564,6 +2621,7 @@ pub async fn line_tax_kind(
         mode,
         form.table_id,
         form.draft_id,
+        true,
     )
     .await
     {
@@ -2743,6 +2801,7 @@ pub async fn custom_item(
         mode,
         form.table_id,
         form.draft_id,
+        true,
     )
     .await
     {
@@ -2856,23 +2915,32 @@ pub async fn delete_selected(
     let table_id: Option<i64> = form.get("table_id").and_then(|value| value.parse().ok());
     let draft_param: Option<i64> = form.get("draft_id").and_then(|value| value.parse().ok());
     let tax_context = valid_tax_context(form.get("tax_context").map(String::as_str));
-    let (owner, session, draft_id) =
-        match resolve_owner(&pool, branch_id, staff.id, mode, table_id, draft_param).await {
-            Ok(Some(pair)) => pair,
-            Ok(None) => {
-                return refuse_answer(
-                    hx,
-                    home_href(mode, None, Some("Choose a table first."), None, None),
-                );
-            }
-            Err(AppError::Conflict(message)) => {
-                return refuse_answer(
-                    hx,
-                    home_href(mode, None, Some(&staff_message(&message)), None, None),
-                );
-            }
-            Err(e) => return super::server_error("register session load failed", &e),
-        };
+    let (owner, session, draft_id) = match resolve_owner(
+        &pool,
+        branch_id,
+        staff.id,
+        mode,
+        table_id,
+        draft_param,
+        true,
+    )
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some("Choose a table first."), None, None),
+            );
+        }
+        Err(AppError::Conflict(message)) => {
+            return refuse_answer(
+                hx,
+                home_href(mode, None, Some(&staff_message(&message)), None, None),
+            );
+        }
+        Err(e) => return super::server_error("register session load failed", &e),
+    };
     if let Some(session) = &session
         && session.status != "open"
     {
@@ -3166,6 +3234,7 @@ pub async fn undo(
         mode,
         form.table_id,
         form.draft_id,
+        true,
     )
     .await
     {

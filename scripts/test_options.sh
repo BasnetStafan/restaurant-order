@@ -181,5 +181,34 @@ if [ "$AUD_C" -ge 1 ] && [ "$AUD_A" -ge 1 ] && [ "$AUD_D" -ge 1 ]; then
   ok "O-11 group create and attach/detach are audited with the acting staff member"
 else ng "O-11 registry audit rows (create $AUD_C, attach $AUD_A, detach $AUD_D)"; fi
 
+
+echo "== SF-34: option names follow the guest's language (WORKBOOK_SAFETY_FIXES)"
+spost $JA /admin/options /admin/options \
+  --data-urlencode "name=T1 ナン変更 $RUN" --data-urlencode "name_en=Naan change $RUN" >/dev/null
+GID34=$(db1 "SELECT id FROM option_groups WHERE name = 'T1 ナン変更 $RUN' ORDER BY id DESC LIMIT 1")
+spost $JA "/admin/options/$GID34/values" "/admin/options/$GID34/edit" \
+  --data-urlencode "name=チーズナン" --data-urlencode "name_en=Cheese naan" \
+  --data-urlencode "price_delta_yen=200" --data-urlencode "display_order=1" >/dev/null
+V34=$(db1 "SELECT id FROM option_values WHERE group_id = $GID34 ORDER BY id DESC LIMIT 1")
+ITEM34=$(create_item $JA "$CAT" "T1 キッズセット $RUN" "T1 Kids Set $RUN" 900 10 kitchen)
+spost $JA "/admin/items/$ITEM34/options/attach" "/admin/items/$ITEM34/options" \
+  --data-urlencode "group_id=$GID34" --data-urlencode "display_order=1" >/dev/null
+cpost $JC "/item/$ITEM34/add" "/item/$ITEM34" --data-urlencode "quantity=1" --data-urlencode "opt_$GID34=$V34" >/dev/null
+cpost $JC /lang /menu --data-urlencode "lang=en" >/dev/null
+curl -s -b $JC $BASE/cart -o /tmp/t1_op_sf34en.html
+cpost $JC /lang /menu --data-urlencode "lang=ja" >/dev/null
+curl -s -b $JC $BASE/cart -o /tmp/t1_op_sf34ja.html
+grep -q "Naan change $RUN: Cheese naan" /tmp/t1_op_sf34en.html && ! grep -q 'チーズナン' /tmp/t1_op_sf34en.html \
+  && grep -q "T1 ナン変更 $RUN: チーズナン" /tmp/t1_op_sf34ja.html \
+  && ok "SF-34 the EN cart shows English option and value names, the JA cart Japanese" \
+  || ng "SF-34 cart option language (EN $(grep -c 'Cheese naan' /tmp/t1_op_sf34en.html), JA $(grep -c 'チーズナン' /tmp/t1_op_sf34ja.html))"
+cpost $JC /order /cart >/dev/null
+cpost $JC /lang /menu --data-urlencode "lang=en" >/dev/null
+curl -s -b $JC $BASE/bill -o /tmp/t1_op_sf34bill.html
+cpost $JC /lang /menu --data-urlencode "lang=ja" >/dev/null
+grep -q "Naan change $RUN: Cheese naan" /tmp/t1_op_sf34bill.html && grep -q "T1 Kids Set $RUN" /tmp/t1_op_sf34bill.html \
+  && ok "SF-34 the EN bill shows the English item, option and value names" \
+  || ng "SF-34 EN bill names (option $(grep -c 'Cheese naan' /tmp/t1_op_sf34bill.html), item $(grep -c "T1 Kids Set $RUN" /tmp/t1_op_sf34bill.html))"
+
 result
 [ "$FAIL" = "0" ]

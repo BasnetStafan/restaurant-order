@@ -359,6 +359,9 @@ pub struct PrintJob {
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.
     pub updated_at: DateTime<Utc>,
+    /// The job this one is a copy of, for a reprint: its
+    /// paper says so and never opens the drawer.
+    pub reprint_of: Option<i64>,
 }
 
 /// One payment against a table session (dine-in billing) or

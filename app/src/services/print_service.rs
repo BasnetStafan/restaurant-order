@@ -68,6 +68,11 @@ pub fn reprint_kind(kind: &str) -> &'static str {
         // A formal receipt re-renders from its issuance
         // record: its copy keeps the kind too.
         "formal_receipt" => "formal_receipt",
+        // A refund slip and a closing report re-render
+        // from their record (refund_id / closing_id, copied
+        // onto the copy by link_copy_in_tx).
+        "refund" => "refund",
+        "report" => "report",
         // A table QR re-renders from the original job's
         // held link (followed through reprint_of).
         "table_qr" => "table_qr",
@@ -81,10 +86,20 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
     let original = print_job_repository::find(pool, job_id)
         .await?
         .ok_or(AppError::NotFound)?;
+    if original.kind == "drawer" {
+        // A drawer job is an opening, not paper: there is
+        // nothing to copy, and the drawer opens only on a
+        // cash payment or the audited drawer action.
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_a_drawer_opening_cannot_be_reprinted
+                .to_string(),
+        ));
+    }
     let kind = reprint_kind(&original.kind);
-    let mut conn = pool.acquire().await?;
+    let mut tx = pool.begin().await?;
     let new_id = queue_in_tx(
-        &mut conn,
+        &mut tx,
         original.branch_id,
         original.order_id,
         original.table_session_id,
@@ -99,17 +114,8 @@ pub async fn queue_reprint(pool: &PgPool, job_id: i64) -> Result<i64, AppError> 
                 .to_string(),
         )
     })?;
-    if original.kind == "formal_receipt" {
-        // The copy renders from the same issuance record.
-        sqlx::query(
-            "UPDATE print_jobs SET formal_receipt_id = \
-             (SELECT formal_receipt_id FROM print_jobs WHERE id = $1) WHERE id = $2",
-        )
-        .bind(original.id)
-        .bind(new_id)
-        .execute(&mut *conn)
-        .await?;
-    }
+    print_job_repository::link_copy_in_tx(&mut tx, new_id, original.id).await?;
+    tx.commit().await?;
     Ok(new_id)
 }
 
@@ -561,5 +567,20 @@ fn settle(
                 branches.insert(id, (false, now + Duration::from_secs(5)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod reprint_kind_tests {
+    use super::reprint_kind;
+
+    /// FN-7: a refund slip and a closing report reprint as
+    /// themselves, never as a kitchen ticket.
+    #[test]
+    fn reprint_kinds_keep_their_paper() {
+        assert_eq!(reprint_kind("refund"), "refund");
+        assert_eq!(reprint_kind("report"), "report");
+        assert_eq!(reprint_kind("receipt"), "receipt");
+        assert_eq!(reprint_kind("kitchen"), "reprint");
     }
 }

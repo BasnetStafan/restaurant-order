@@ -438,6 +438,9 @@ pub struct CartToastTemplate {
     pub close_label: String,
     /// The confirmation message.
     pub message: String,
+    /// A refused add (GBUG-4): the toast in its refusal form,
+    /// announced as an alert.
+    pub refused: bool,
 }
 
 /// The header cart badge fragment (the EC pattern:

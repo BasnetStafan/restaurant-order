@@ -94,7 +94,9 @@ pub async fn add_to_cart(
         CartOwner::TableSession(session_id) => {
             let session = table_session_repository::find_by_id(pool, *session_id).await?;
             match session {
-                Some(session) if session.status == "open" => session.branch_id,
+                Some(session) if session.status == "open" && session.voided_at.is_none() => {
+                    session.branch_id
+                }
                 _ => {
                     return Err(AppError::Conflict(
                         CUSTOMER_SESSION_FROZEN_MESSAGE.to_string(),

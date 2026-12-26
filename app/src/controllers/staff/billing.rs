@@ -1047,6 +1047,13 @@ pub async fn reprint_receipt(
         Ok(session) => session,
         Err(response) => return response,
     };
+    if session.voided_at.is_some() {
+        let message = crate::staff_text::current().msg_no_receipt_for_a_voided_bill;
+        if hx {
+            return flash_only(message, true);
+        }
+        return back(&format!("/admin/billing/{id}"), Some(message.to_string()));
+    }
     if session.status != "closed" {
         if hx {
             return flash_only(
@@ -1229,6 +1236,12 @@ pub async fn issue_formal_receipt(
         Ok(Err(billing_service::FormalReceiptRefusal::NotSettled)) => text.msg_formal_not_settled,
         Ok(Err(billing_service::FormalReceiptRefusal::NoPrinter)) => {
             text.msg_station_printer_not_set_up
+        }
+        Ok(Err(billing_service::FormalReceiptRefusal::Voided)) => {
+            text.msg_no_receipt_for_a_voided_bill
+        }
+        Ok(Err(billing_service::FormalReceiptRefusal::FullyRefunded)) => {
+            text.msg_no_receipt_everything_refunded
         }
         Err(e) => return super::server_error("formal receipt queue failed", &e),
     };
@@ -1495,17 +1508,49 @@ pub async fn pay(
 }
 
 /// POST /admin/billing/{id}/unlock — back to open.
+/// Unlocking drops the frozen total and the bill
+/// discount, so it is a correction: it needs
+/// `register_admin` (spec §6.1) and a reason, which the
+/// audit row keeps.
 pub async fn unlock(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
     headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
+    Form(form): Form<UnlockForm>,
 ) -> Response {
     let hx = super::is_hx(&headers);
+    let text = crate::session::staff_text(&session).await;
+    match crate::services::staff_auth::has_permission(
+        &pool,
+        staff.id,
+        crate::models::staff::PERMISSION_REGISTER_ADMIN,
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => {
+            return super::forbidden(
+                text.ui_unlock_back_to_ordering,
+                text.msg_unlock_needs_register_admin,
+            );
+        }
+        Err(e) => return super::server_error("unlock permission check failed", &e),
+    }
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
         return response;
     }
+    let reason = form.reason.as_deref().unwrap_or("").trim().to_string();
+    if reason.is_empty() {
+        let message = text.msg_an_unlock_needs_a_reason.to_string();
+        return if hx {
+            bill_body_answer(&pool, &session, &staff, id, Some(message), true).await
+        } else {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        };
+    }
+    let reason: String = reason.chars().take(200).collect();
     match billing_service::unlock_bill(&pool, id).await {
         Ok(()) => {
             super::audit(
@@ -1514,7 +1559,7 @@ pub async fn unlock(
                 "billing.unlock",
                 Some("table_session"),
                 Some(id),
-                None,
+                Some(&reason),
             )
             .await;
             if hx {
@@ -1658,6 +1703,13 @@ pub async fn discount(
         }
         Err(e) => super::server_error("billing discount failed", &e),
     }
+}
+
+/// The unlock form (spec §6.1: a correction, so a reason).
+#[derive(Deserialize)]
+pub struct UnlockForm {
+    /// Why the bill is unlocked (required).
+    pub reason: Option<String>,
 }
 
 /// The whole-bill void form.

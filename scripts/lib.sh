@@ -34,6 +34,18 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 db() { docker exec agentic-db psql -U agentic -d restaurant_order -t -A -c "$1"; }
 db1() { db "$1" | head -1; }
 
+# Counter entry no longer creates a takeout draft on a page
+# view (BUG-1, WORKBOOK_SAFETY_FIXES SF-30): the first add does.
+# Suites that read the working draft's id straight after the
+# takeout GET call this to stand in for what that GET used to
+# do: create a draft only when the staff member has none in the
+# branch (default: branch 1).
+ensure_takeout_draft() { # staff_id [branch_id]
+  local b=${2:-1}
+  db "INSERT INTO register_drafts (staff_id, mode, branch_id) SELECT $1, 'takeout', $b \
+      WHERE NOT EXISTS (SELECT 1 FROM register_drafts WHERE staff_id = $1 AND branch_id = $b)" >/dev/null
+}
+
 # One value out of the project .env, by key. Never echoed by
 # this helper itself; callers keep the value in a variable.
 read_env() { grep -E "^$1=" "$ROOT/.env" | head -1 | cut -d= -f2-; }

@@ -1,5 +1,5 @@
 <div id="toast-region" class="toast-region" aria-live="polite" hx-swap-oob="true">
-    <div class="toast" role="status">
+    <div class="toast{% if refused %} toast-refused{% endif %}" role="{% if refused %}alert{% else %}status{% endif %}">
         <span class="toast-text">{{ message }}</span>
         <button type="button" class="toast-close" aria-label="{{ close_label }}">×</button>
     </div>

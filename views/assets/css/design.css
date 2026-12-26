@@ -357,11 +357,16 @@
 }
 
 
-/* D9: honour reduced-motion requests. */
+/* D9: honour reduced-motion requests. Only motion goes:
+   transitions and animations stop, and static transforms (a
+   rotated chevron, a placed element) stay as laid out (GUX-1:
+   clearing every transform once pushed the fixed bars off
+   screen). */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         transition: none !important;
-        transform: none !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
         scroll-behavior: auto !important;
     }
 }
@@ -471,6 +476,19 @@
     box-shadow: 0 8px 24px rgba(35, 40, 37, 0.20);
     animation: toast-in 0.25s ease-out;
     transition: opacity 0.3s ease;
+}
+
+/* A refused add (sold out since the page loaded, an option rule
+   not met): the same toast, in the danger tint, so it never reads
+   as a success. */
+.toast.toast-refused {
+    background-color: var(--danger-bg);
+    color: var(--accent-dark);
+    border: 1px solid var(--danger-line);
+}
+
+.toast.toast-refused .toast-close {
+    color: var(--accent-dark);
 }
 
 .toast-hide {
@@ -1340,8 +1358,10 @@ html[lang="en"] .customer-body .hero h1 {
 
 .customer-body .bottom-nav {
     position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
+    /* Centred by auto margins, not a transform (GUX-1). */
+    left: 0;
+    right: 0;
+    margin-inline: auto;
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     z-index: 250;
     display: flex;
@@ -2225,11 +2245,12 @@ main:has(> .hero) {
 }
 @media (min-width: 768px) {
     .customer-body .call-sheet-panel {
-        left: 50%;
-        right: auto;
-        bottom: auto;
-        top: 50%;
-        transform: translate(-50%, -50%);
+        /* Centred by auto margins, not a transform (GUX-1). */
+        inset: 0;
+        margin: auto;
+        height: fit-content;
+        max-height: calc(100vh - 48px);
+        overflow-y: auto;
         width: min(420px, calc(100vw - 48px));
         border-radius: var(--r-xl);
     }

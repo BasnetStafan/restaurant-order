@@ -160,20 +160,32 @@ pub struct DayRefundTotals {
     pub void_count: i64,
 }
 
+/// SQL predicate on a refund aliased `r`: its bill was not
+/// voided later. A voided bill's orders leave gross sales,
+/// so its earlier returns must leave the net subtraction too
+/// (FN-3): they are counted with the void instead, never
+/// twice.
+pub const REFUND_ON_LIVE_BILL: &str = "NOT EXISTS (SELECT 1 FROM table_sessions vs \
+     WHERE vs.id = r.table_session_id AND vs.voided_at IS NOT NULL) \
+     AND NOT EXISTS (SELECT 1 FROM orders vo WHERE vo.id = r.order_id AND vo.voided_at IS NOT NULL)";
+
 pub async fn day_refund_totals(
     db: impl sqlx::PgExecutor<'_>,
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<DayRefundTotals, AppError> {
-    let totals: DayRefundTotals = sqlx::query_as(
-        "SELECT COALESCE(SUM(amount_yen) FILTER (WHERE kind = 'return'), 0)::bigint \
+    // A return on a bill voided later is reported with the
+    // void (money out once, net sales never below zero).
+    let totals: DayRefundTotals = sqlx::query_as(&format!(
+        "SELECT COALESCE(SUM(r.amount_yen) FILTER (WHERE r.kind = 'return' AND live), 0)::bigint \
                     AS refunds_yen, \
-                COUNT(*) FILTER (WHERE kind = 'return')::bigint AS refund_count, \
-                COALESCE(SUM(amount_yen) FILTER (WHERE kind = 'void'), 0)::bigint \
+                COUNT(*) FILTER (WHERE r.kind = 'return' AND live)::bigint AS refund_count, \
+                COALESCE(SUM(r.amount_yen) FILTER (WHERE r.kind = 'void' OR NOT live), 0)::bigint \
                     AS voids_yen, \
-                COUNT(*) FILTER (WHERE kind = 'void')::bigint AS void_count \
-         FROM refunds WHERE branch_id = $2 AND business_date = $1",
-    )
+                COUNT(*) FILTER (WHERE r.kind = 'void' OR NOT live)::bigint AS void_count \
+         FROM (SELECT r.*, ({REFUND_ON_LIVE_BILL}) AS live FROM refunds r \
+               WHERE r.branch_id = $2 AND r.business_date = $1) r"
+    ))
     .bind(date)
     .bind(branch_id)
     .fetch_one(db)
@@ -288,14 +300,14 @@ pub async fn refund_rate_amounts(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<BTreeMap<i32, i64>, AppError> {
-    let rows: Vec<(i32, i64)> = sqlx::query_as(
+    let rows: Vec<(i32, i64)> = sqlx::query_as(&format!(
         "SELECT oi.tax_rate, COALESCE(SUM(ri.amount_yen), 0)::bigint \
          FROM refund_items ri \
          JOIN refunds r ON r.id = ri.refund_id \
          JOIN order_items oi ON oi.id = ri.order_item_id \
-         WHERE r.branch_id = $2 AND r.business_date = $1 \
-         GROUP BY oi.tax_rate",
-    )
+         WHERE r.branch_id = $2 AND r.business_date = $1 AND {REFUND_ON_LIVE_BILL} \
+         GROUP BY oi.tax_rate"
+    ))
     .bind(date)
     .bind(branch_id)
     .fetch_all(db)
@@ -434,6 +446,7 @@ pub async fn item_sales(
              JOIN refunds r ON r.id = ri.refund_id \
              JOIN order_items oi ON oi.id = ri.order_item_id \
              WHERE r.branch_id = $3 AND r.business_date BETWEEN $1 AND $2 \
+               AND {REFUND_ON_LIVE_BILL} \
              GROUP BY COALESCE(oi.item_id, 0), oi.name \
          ) \
          SELECT COALESCE(s.item_id, r.item_id) AS item_id, \
@@ -514,6 +527,7 @@ pub async fn category_sales(
              LEFT JOIN menu_items mi ON mi.id = oi.item_id \
              LEFT JOIN menu_categories mc ON mc.id = mi.category_id \
              WHERE r.branch_id = $3 AND r.business_date BETWEEN $1 AND $2 \
+               AND {REFUND_ON_LIVE_BILL} \
              GROUP BY COALESCE(mc.name, 'Uncategorised') \
          ) \
          SELECT COALESCE(s.category_name, r.category_name) AS category_name, \
@@ -577,10 +591,10 @@ pub async fn range_days(
                AND o.status NOT IN ('cancelled', 'voided') \
              GROUP BY {order_date} \
          ), refunds AS ( \
-             SELECT business_date AS d, \
-                    COALESCE(SUM(amount_yen), 0)::bigint AS refunds_yen \
-             FROM refunds WHERE branch_id = $3 AND business_date BETWEEN $1 AND $2 \
-               AND kind = 'return' \
+             SELECT r.business_date AS d, \
+                    COALESCE(SUM(r.amount_yen), 0)::bigint AS refunds_yen \
+             FROM refunds r WHERE r.branch_id = $3 AND r.business_date BETWEEN $1 AND $2 \
+               AND r.kind = 'return' AND {REFUND_ON_LIVE_BILL} \
              GROUP BY business_date \
          ) \
          SELECT days.d AS business_date, \

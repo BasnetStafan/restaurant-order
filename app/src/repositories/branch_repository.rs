@@ -198,6 +198,18 @@ pub async fn insert_branch(
         .execute(&mut *tx)
         .await?;
     }
+    // FN-1: the branch is born with its printer settings
+    // row (both stations unset, so it prints through the
+    // configured defaults until someone saves the form).
+    sqlx::query(
+        "INSERT INTO printer_settings (id, branch_id, updated_by) \
+         SELECT COALESCE(MAX(id), 0) + 1, $1, $2 FROM printer_settings \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(updated_by)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(id)
 }

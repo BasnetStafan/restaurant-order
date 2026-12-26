@@ -939,7 +939,7 @@ pub async fn record_counter_payment(
     let locked = table_session_repository::find_by_id_in_tx(&mut tx, table_session_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    if locked.status != "bill_requested" {
+    if locked.status != "bill_requested" || locked.voided_at.is_some() {
         return Err(AppError::Conflict(
             crate::staff_text::current()
                 .msg_session_is_not_awaiting_payment
@@ -1136,18 +1136,22 @@ pub async fn render_receipt_job(
     // that closed the bill was cash; an earlier cash part of
     // a split already opened it with its own drawer job.
     // For a single payment this is the old "paid in cash".
-    let kick = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .max_by_key(|p| p.id)
-        .is_some_and(|p| p.method == PaymentMethod::Cash);
+    // A copy never opens the drawer (FN-6): only the cash
+    // payment's own receipt, or the audited drawer action.
+    let kick = job.reprint_of.is_none()
+        && bill
+            .payments
+            .iter()
+            .filter(|p| p.status == PaymentStatus::Captured)
+            .max_by_key(|p| p.id)
+            .is_some_and(|p| p.method == PaymentMethod::Cash);
     // The receipt's clock is the job's queue time, not
     // the render time (CR-06): a CloudPRNT re-fetch must
     // serve byte-identical paper, and a first render and
     // a printer's second fetch can be minutes apart.
     let time = crate::views::jst_text(job.created_at);
-    let shop = receipt_shop(pool, job.branch_id).await;
+    let mut shop = receipt_shop(pool, job.branch_id).await;
+    shop.reprint = job.reprint_of.is_some();
     // The counter station's configured format picks
     // the command set; the receipt layout is shared
     // (see escpos::TicketBuilder).
@@ -1305,7 +1309,8 @@ pub async fn render_bill_job(
     // The slip's clock is the job's queue time — the freeze
     // committed with it — so a re-fetch is byte-identical.
     let time = crate::views::jst_text(job.created_at);
-    let shop = receipt_shop(pool, job.branch_id).await;
+    let mut shop = receipt_shop(pool, job.branch_id).await;
+    shop.reprint = job.reprint_of.is_some();
     let station = printers.station(&job.target);
     Ok(match station.format {
         crate::config::PrinterFormat::StarPrnt => {
@@ -1346,6 +1351,12 @@ pub enum FormalReceiptRefusal {
     NotSettled,
     /// The counter station has no printer set up.
     NoPrinter,
+    /// The bill was voided: nothing it records was kept
+    /// (FN-4).
+    Voided,
+    /// Everything paid was refunded, so no amount is left
+    /// to receipt.
+    FullyRefunded,
 }
 
 /// One issued formal receipt (migration 63): the record
@@ -1387,9 +1398,26 @@ pub async fn queue_formal_receipt(
     if session.status != "closed" {
         return Ok(Err(FormalReceiptRefusal::NotSettled));
     }
+    if session.voided_at.is_some() {
+        return Ok(Err(FormalReceiptRefusal::Voided));
+    }
     let bill = compute_bill(pool, table_session_id).await?;
     if bill.total <= 0 {
         return Ok(Err(FormalReceiptRefusal::NotSettled));
+    }
+    // FN-4: the paper never certifies more than the shop
+    // kept, captured payments less what was refunded.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT ((SELECT COALESCE(SUM(amount_yen), 0) FROM payments \
+                   WHERE table_session_id = $1 AND status = 'captured') \
+              - (SELECT COALESCE(SUM(amount_yen), 0) FROM refunds WHERE table_session_id = $1))::BIGINT",
+    )
+    .bind(table_session_id)
+    .fetch_one(pool)
+    .await?;
+    let amount = bill.total.min(kept);
+    if amount <= 0 {
+        return Ok(Err(FormalReceiptRefusal::FullyRefunded));
     }
     let description = {
         let trimmed = description.trim();
@@ -1408,7 +1436,7 @@ pub async fn queue_formal_receipt(
     .bind(table_session_id)
     .bind(recipient_name.trim())
     .bind(description)
-    .bind(bill.total)
+    .bind(amount)
     .bind(staff_id)
     .fetch_one(&mut *tx)
     .await?;
@@ -1491,7 +1519,8 @@ pub async fn render_formal_job(
         .unwrap_or(record.created_at)
         .with_timezone(&chrono::FixedOffset::east_opt(9 * 3600).expect("JST offset"));
     let date_text = jst.format("%Y年%m月%d日").to_string();
-    let shop = receipt_shop(pool, record.branch_id).await;
+    let mut shop = receipt_shop(pool, record.branch_id).await;
+    shop.reprint = job.reprint_of.is_some();
     let station = printers.station(&job.target);
     Ok(match station.format {
         crate::config::PrinterFormat::StarPrnt => {
@@ -1557,6 +1586,7 @@ async fn receipt_shop(pool: &PgPool, branch_id: i64) -> crate::escpos::ReceiptSh
             .as_ref()
             .map(|p| p.invoice_registration_number.clone())
             .unwrap_or_default(),
+        reprint: false,
     }
 }
 
@@ -1652,7 +1682,8 @@ async fn render_order_receipt_job(
     );
     // The receipt's clock is the job's queue time (CR-06).
     let time = crate::views::jst_text(job.created_at);
-    let shop = receipt_shop(pool, job.branch_id).await;
+    let mut shop = receipt_shop(pool, job.branch_id).await;
+    shop.reprint = job.reprint_of.is_some();
     let discount = bill_discount
         .as_ref()
         .map(|(label, yen)| (label.as_str(), *yen));

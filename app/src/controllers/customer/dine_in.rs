@@ -260,18 +260,22 @@ fn table_cart_bar(
     bar
 }
 
-/// The quick-add answer for htmx submits (the EC pattern):
-/// an out-of-band toast when the cart grew, plus the badge
-/// and bottom-bar swaps. A refused add swaps the badge
-/// only - the same silence EC keeps for capped adds.
+/// The quick-add answer for htmx submits: an out-of-band
+/// toast when the cart grew, plus the badge and bottom-bar
+/// swaps. A refused add (`refusal`, GBUG-4) answers with the
+/// reason in the toast's refusal form and the
+/// `HX-Trigger: cart-refused` header, so the item modal
+/// stays open and shows it; the badge and bar still swap,
+/// unchanged.
 async fn add_answer(
     pool: &PgPool,
     ctx: &TableContext,
     en: bool,
     item_id: i64,
     prev_count: i32,
-    added: bool,
+    refusal: Option<&str>,
 ) -> Response {
+    let added = refusal.is_none();
     let lines = match cart_lines(pool, ctx).await {
         Ok(lines) => lines,
         Err(e) => return server_error("cart load failed", &e, en),
@@ -287,6 +291,14 @@ async fn add_answer(
         body.push_str(&fragment(CartToastTemplate {
             close_label: t.close_label.to_string(),
             message: t.added_to_cart.replace("{}", &name),
+            refused: false,
+        }));
+    }
+    if let Some(message) = refusal {
+        body.push_str(&fragment(CartToastTemplate {
+            close_label: t.close_label.to_string(),
+            message: localize_message(message, en).to_string(),
+            refused: true,
         }));
     }
     body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
@@ -294,7 +306,7 @@ async fn add_answer(
         bar: table_cart_bar(&lines, &t),
         oob: true,
     }));
-    fragment_response(body)
+    super::refused_add_header(fragment_response(body), refusal.is_some())
 }
 
 /// Builds the item pages' option-group views (W5
@@ -720,11 +732,15 @@ pub async fn add_to_cart(
     };
     if ctx.table_session.status != "open" {
         if is_hx(&headers) {
-            return fragment(CartToastTemplate {
-                close_label: texts(en).close_label.to_string(),
-                message: localize_message(CUSTOMER_SESSION_FROZEN_MESSAGE, en).to_string(),
-            })
-            .into_response();
+            return super::refused_add_header(
+                fragment(CartToastTemplate {
+                    close_label: texts(en).close_label.to_string(),
+                    message: localize_message(CUSTOMER_SESSION_FROZEN_MESSAGE, en).to_string(),
+                    refused: true,
+                })
+                .into_response(),
+                true,
+            );
         }
         return render_item(
             &pool,
@@ -752,7 +768,7 @@ pub async fn add_to_cart(
     {
         Ok(()) => {
             if is_hx(&headers) {
-                add_answer(&pool, &ctx, en, item_id, prev_count, true).await
+                add_answer(&pool, &ctx, en, item_id, prev_count, None).await
             } else {
                 let name = match menu_repository::find_item(&pool, item_id).await {
                     Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
@@ -764,7 +780,7 @@ pub async fn add_to_cart(
         }
         Err(AppError::Conflict(message)) => {
             if is_hx(&headers) {
-                add_answer(&pool, &ctx, en, item_id, prev_count, false).await
+                add_answer(&pool, &ctx, en, item_id, prev_count, Some(&message)).await
             } else {
                 render_item(&pool, &ctx, item_id, en, Some(message), Some(echo)).await
             }
@@ -795,7 +811,13 @@ async fn build_cart(
             options_text: line
                 .options
                 .iter()
-                .map(|o| format!("{}: {}", o.option_name, o.value_name))
+                .map(|o| {
+                    format!(
+                        "{}: {}",
+                        display_name(&o.option_name, &o.option_name_en, en),
+                        display_name(&o.value_name, &o.value_name_en, en)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(" / "),
             unit_price_text: display_price(line.unit_price_yen()),
@@ -1272,6 +1294,7 @@ pub async fn call_staff(
                 });
                 body.push_str(&fragment(CartToastTemplate {
                     close_label: t.close_label.to_string(),
+                    refused: false,
                     message: t.call_staff_waiting_reasons.replacen(
                         "{}",
                         t.call_reason_label(reason),

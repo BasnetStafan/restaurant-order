@@ -194,7 +194,7 @@ NL=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID")
 for L in $(db "SELECT id FROM cart_lines WHERE table_session_id = $SID"); do
   cpost $JC /cart/line /cart --data-urlencode "line_id=$L" --data-urlencode "quantity=0" >/dev/null
 done
-spost $JA "/admin/billing/$SID/unlock" "/admin/billing/$SID" >/dev/null
+spost $JA "/admin/billing/$SID/unlock" "/admin/billing/$SID" --data-urlencode "reason=suite unlock" >/dev/null
 [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SID")" = "open" ] \
   && ok "DI-22 staff unlock reopens the session" || ng "DI-22 staff unlock reopens the session"
 cpost $JC "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null

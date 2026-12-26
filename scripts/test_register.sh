@@ -107,6 +107,7 @@ else ng "setup cashier fixture (perms=$BPERMS)"; fi
 
 echo "== RG-01: hold, recall, discard a takeout draft"
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $MID
 D1=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/item/$RA/add" "/admin/counter-entry/item/$RA?mode=takeout&draft_id=$D1" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D1" --data-urlencode "quantity=1" >/dev/null
@@ -159,9 +160,9 @@ echo "== RG-05 / SA-2-05: per-line eat-in/takeout tax toggle"
 create_table $JA "RG5-$RUN" >/dev/null
 TID5=$(db1 "SELECT id FROM dining_tables WHERE label = 'RG5-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /dev/null
-SID5=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID5 ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/item/$RB/add" "/admin/counter-entry/item/$RB?mode=dine_in&table_id=$TID5" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID5" --data-urlencode "quantity=1" >/dev/null
+SID5=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID5 ORDER BY id DESC LIMIT 1")
 LINE5=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SID5 AND item_id = $RB ORDER BY id DESC LIMIT 1")
 KIND0=$(db1 "SELECT coalesce(tax_kind, 'NULL') FROM cart_lines WHERE id = $LINE5")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /tmp/t1_rg_tax0.html
@@ -189,6 +190,7 @@ SNAP=$(db1 "SELECT tax_kind || '/' || tax_rate || '/' || total_yen FROM orders o
 
 echo "== RG-06: custom items"
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $MID
 D6=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$D6" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D6" \
@@ -214,6 +216,7 @@ echo "== SA-2-06 / SA-2-07: draft default mode; custom class per context"
 # SA-2-06: a takeout draft's reduced line starts takeout at 8%;
 # toggled to eat-in it is 10%.
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $MID
 D7=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/item/$RB/add" "/admin/counter-entry/item/$RB?mode=takeout&draft_id=$D7" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D7" --data-urlencode "quantity=1" >/dev/null
@@ -235,11 +238,11 @@ spost $JM "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout&draf
 create_table $JA "RGSA7-$RUN" >/dev/null
 TID7=$(db1 "SELECT id FROM dining_tables WHERE label = 'RGSA7-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID7" -o /dev/null
-SID7=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID7 ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/custom" "/admin/counter-entry?mode=dine_in&table_id=$TID7" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" \
   --data-urlencode "name=RG TCustom $RUN" --data-urlencode "price_yen=550" \
   --data-urlencode "tax_class=reduced" --data-urlencode "quantity=1" >/dev/null
+SID7=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID7 ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/place" "/admin/counter-entry?mode=dine_in&table_id=$TID7" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" >/dev/null
 SNAP7=$(db1 "SELECT oi.tax_rate || '/' || oi.tax_kind FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.table_session_id = $SID7 AND oi.name = 'RG TCustom $RUN' ORDER BY oi.id DESC LIMIT 1")
@@ -309,6 +312,7 @@ if [ "$PAID4" = "1170" ] && [ "$FROZEN2" = "1170" ]; then
   ok "RG-04 the discounted total is what gets paid; a discount after payment changes nothing"
 else ng "RG-04 discount-after-payment guard (paid=$PAID4 frozen=$FROZEN2)"; fi
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $MID
 D4=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/item/$RA/add" "/admin/counter-entry/item/$RA?mode=takeout&draft_id=$D4" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D4" --data-urlencode "quantity=1" >/dev/null
@@ -331,9 +335,9 @@ echo "== RG-08: slip quantity steppers"
 create_table $JA "RGST-$RUN" >/dev/null
 TIDST=$(db1 "SELECT id FROM dining_tables WHERE label = 'RGST-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TIDST" -o /dev/null
-SIDST=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TIDST ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/item/$RB/add" "/admin/counter-entry/item/$RB?mode=dine_in&table_id=$TIDST" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TIDST" --data-urlencode "quantity=1" >/dev/null
+SIDST=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TIDST ORDER BY id DESC LIMIT 1")
 LINEST=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SIDST AND item_id = $RB ORDER BY id DESC LIMIT 1")
 curl -s -b $JM "$BASE/admin/counter-entry?mode=dine_in&table_id=$TIDST" -o /tmp/t1_rg_step1.html
 if grep -q 'data-qty-step="-1"' /tmp/t1_rg_step1.html && grep -q 'data-qty-step="1"' /tmp/t1_rg_step1.html \
@@ -438,6 +442,7 @@ else ng "RG-07 online-payment hard-refusal (cap=$CAP8 refunds=$REF8 loc=$DECODED
 # later new_draft can return it with its lines still on.)
 new_draft() { # -> draft id (a fresh takeout draft for the manager)
   curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+  ensure_takeout_draft $MID
   db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1"
 }
 draft_add() { # draft item qty
@@ -537,6 +542,7 @@ if [ "$PRECLOSED" = "0" ]; then
     spost $JM "/admin/register/cash/out" "/admin/register/cash" \
       --data-urlencode "amount_yen=200" --data-urlencode "reason=RG close out $RUN" >/dev/null
     curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+    ensure_takeout_draft $MID
     D3=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
     spost $JM "/admin/counter-entry/item/$RA/add" "/admin/counter-entry/item/$RA?mode=takeout&draft_id=$D3" \
       --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D3" --data-urlencode "quantity=1" >/dev/null
@@ -652,5 +658,30 @@ if [ -n "$INET" ] && [ "$IBD" = "-$SHARES" -o \( "$SHARES" = "0" -a "$IBD" = "0"
    && [ "$CAFT" = "$IAFT" ] && [ "$IAFT" = "$RNET" ]; then
   ok "SA-PD-10 items and categories show bill discounts (¥$SHARES); Σ item net − bill discounts = range Net ¥$RNET"
 else ng "SA-PD-10 tie-out (item net $INET, bill disc $IBD vs shares $SHARES, after $IAFT / cat $CAFT, range net $RNET)"; fi
+
+echo "== SF-14/SF-15: a paid takeout order is returned and voided from the board (WORKBOOK_SAFETY_FIXES)"
+D14=$(new_draft); draft_add $D14 $RA 2
+place_draft $D14 "RG SF14 $RUN" --data-urlencode "pay=now" --data-urlencode "pay_method=cash" --data-urlencode "tendered_yen=2000"
+O14=$(order_named "RG SF14 $RUN")
+PN14=$(db1 "SELECT pickup_number FROM orders WHERE id = $O14")
+PAY14=$(db1 "SELECT id FROM payments WHERE order_id = $O14 AND status = 'captured'")
+OI14=$(db1 "SELECT id FROM order_items WHERE order_id = $O14 ORDER BY id LIMIT 1")
+curl -s -b $JM "$BASE/admin/orders?q=$PN14" -o /tmp/t1_rg_sf14m.html
+curl -s -b $JB "$BASE/admin/orders?q=$PN14" -o /tmp/t1_rg_sf14c.html
+if grep -q "action=\"/admin/orders/$O14/refund\"" /tmp/t1_rg_sf14m.html && grep -q "action=\"/admin/orders/$O14/void\"" /tmp/t1_rg_sf14m.html \
+   && grep -q "name=\"payment_id\" value=\"$PAY14\"" /tmp/t1_rg_sf14m.html && grep -q "name=\"qty_$OI14\"" /tmp/t1_rg_sf14m.html; then
+  ok "SF-14 the board card of a paid takeout order offers Return items and Void order to register_admin"
+else ng "SF-14 board correction controls for order $O14"; fi
+grep -q "/admin/orders/$O14/refund\|/admin/orders/$O14/void" /tmp/t1_rg_sf14c.html \
+  && ng "SF-15 a cashier's board card offers no return or void" \
+  || ok "SF-15 a cashier's board card offers no return or void"
+spost $JM "/admin/orders/$O14/refund" "/admin/orders?q=$PN14" --data-urlencode "payment_id=$PAY14" \
+  --data-urlencode "qty_$OI14=1" --data-urlencode "reason=SF14 return $RUN" >/dev/null
+spost $JM "/admin/orders/$O14/void" "/admin/orders?q=$PN14" --data-urlencode "reason=SF14 void $RUN" >/dev/null
+R14=$(db "SELECT kind || ':' || amount_yen FROM refunds WHERE order_id = $O14 ORDER BY id" | paste -sd, -)
+SLIPS14=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $O14 AND kind = 'refund'")
+if [ "$R14" = "return:800,void:800" ] && [ "$SLIPS14" = "2" ] && [ "$(db1 "SELECT status FROM orders WHERE id = $O14")" = "voided" ]; then
+  ok "SF-14 board return of one ¥800 unit, then the void refunds the other ¥800; two refund slips, order voided"
+else ng "SF-14 board return/void (refunds $R14, slips $SLIPS14, status $(db1 "SELECT status FROM orders WHERE id = $O14"))"; fi
 
 result

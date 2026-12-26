@@ -254,3 +254,11 @@ Bluetooth is ruled out as a printer transport (Basnet's decision): printers conn
 - Bluetooth printer connections of any kind (transport ruled out 2026-11-15), including the reseller-channel Bluetooth printers (SII RP-F10 / MP-B20, Star mC-Print3).
 - Yamaha WLX212 access point (shop Wi-Fi exists), OT-BZ20 buzzer (not wanted), in-store server mini-PC and large UPS (the VPS replaces them), staff tablet as a requirement (any browser works).
 - Counter order entry: ordering stays phone-only (Basnet, 2026-11-15); the counter settles, it does not take orders.
+
+## Reverse proxy and tunnel: which client address the app believes (2026-12-25)
+
+The staff IP allowlist and the login, takeout-lookup and printer throttles key on the client address. The app believes a forwarded address only when told to:
+
+- **Cloudflare tunnel** (cloudflared on the same host): set `TRUST_CF_CONNECTING_IP=1` and `trusted_proxy_ips = ["127.0.0.1"]`. Cloudflare's edge sets `CF-Connecting-IP`; a visitor cannot forge it through the tunnel.
+- **nginx, Caddy or another proxy on the same host**: leave `TRUST_CF_CONNECTING_IP` off. A loopback peer is not trusted on its own, because such a proxy passes the client's own `CF-Connecting-IP` through. If the proxy must forward the address, set `TRUST_PROXY_HEADERS=1` and have the proxy overwrite `X-Forwarded-For` (never append a client-sent value), with `trusted_proxy_hops` matching the number of proxies.
+- **Shop LAN, no proxy**: change nothing. Each device is judged by its own address.

@@ -330,6 +330,8 @@ staff_login $JM "k-mgr-$RUN@example.com" "$FIXPW"
 OID11=$(dinein_order /tmp/t1_k_c11.txt "K Table11 $RUN")
 SID11=$(db1 "SELECT table_session_id FROM orders WHERE id = $OID11")
 spost $JM "/admin/billing/$SID11/start" "/admin/billing/$SID11" >/dev/null
+# A void is for a settled bill (WORKBOOK_SAFETY_FIXES SF-04): settle first.
+spost $JM "/admin/billing/$SID11/pay" "/admin/billing/$SID11" --data-urlencode "method=card_external" >/dev/null
 spost $JM "/admin/billing/$SID11/void" "/admin/billing/$SID11" --data-urlencode "reason=K Void $RUN" >/dev/null
 EVV=$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $OID11 AND to_status = 'voided' AND staff_id = $MID")
 if [ "$(status_of $OID11)" = "voided" ] && [ "$EVV" = "1" ]; then
@@ -479,6 +481,54 @@ if grep -q 'data-sound-toggle="service-sound" aria-pressed="false"' /tmp/t1_k_uw
   ok "UW1-25 S-07 has a separate service-sound toggle; pickup rows and open calls carry alert ids; the per-table section (UX-K5, was To serve) has the Cooking bar"
 else ng "UW1-25 service alert markup (call id '$CALLID')"; fi
 [ -n "$CALLID" ] && spost $JA "/admin/calls/$CALLID/resolve" "/admin/orders" >/dev/null
+
+# --- SF-27..SF-29 (WORKBOOK_SAFETY_FIXES): the floor's "today" is the
+# branch's business date, not the JST calendar day. The branch-1 cutoff is
+# moved to the next whole hour (so it is still "last night" now), an order
+# is back-dated to one minute after last night's cutoff (the previous JST
+# calendar date), then the cutoff is restored.
+echo "== SF-27..SF-29: business-date floor window"
+SF_CUT_SAVED=$(db1 "SELECT business_day_start FROM shop_profile WHERE branch_id = 1")
+restore_cutoff() { db "UPDATE shop_profile SET business_day_start = '$SF_CUT_SAVED' WHERE branch_id = 1" >/dev/null 2>&1; }
+trap 'restore_cutoff' EXIT
+SF_H=$(db1 "SELECT extract(hour FROM now() AT TIME ZONE 'Asia/Tokyo')::int")
+if [ "$SF_H" -ge 23 ]; then
+  ok "SF-27 skipped: 23:xx JST has no later whole hour on the same date (rerun after midnight)"
+else
+  SF_CUT=$(printf '%02d:00' $((SF_H + 1)))
+  SF_PH=$(phone 927)
+  SF_O=$(takeout_order /tmp/t1_k_sf27.txt "$SF_PH" $KW)
+  SF_PN=$(pickup_of $SF_O)
+  # Cooking, so the service view (ready/cooking/served) lists it too.
+  hxadv $JK "/admin/kitchen" $SF_O --data-urlencode "to=cooking" --data-urlencode "ret=kitchen"
+  db "UPDATE shop_profile SET business_day_start = '$SF_CUT' WHERE branch_id = 1" >/dev/null
+  db "UPDATE orders SET created_at = (((now() AT TIME ZONE 'Asia/Tokyo')::date - 1 + '$SF_CUT'::time + interval '1 minute') AT TIME ZONE 'Asia/Tokyo') WHERE id = $SF_O" >/dev/null
+  SF_PREV=$(db1 "SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date < (now() AT TIME ZONE 'Asia/Tokyo')::date FROM orders WHERE id = $SF_O")
+  curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf27.html
+  curl -s -b $JA $BASE/admin/service -o /tmp/t1_k_sf27s.html
+  curl -s -b $JA $BASE/admin/orders -o /tmp/t1_k_sf27b.html
+  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf27.html | sed -n 's/.*<details class="kds-leftovers">\(.*\)<\/details>.*/\1/p' | grep -c "/admin/orders/$SF_O/")
+  if [ "$SF_PREV" = "t" ] && [ -n "$(kds_card /tmp/t1_k_sf27.html $SF_O)" ] && [ "$SF_LEFT" = "0" ] \
+     && grep -q "/admin/orders/$SF_O/" /tmp/t1_k_sf27s.html && grep -q "/admin/orders/$SF_O" /tmp/t1_k_sf27b.html; then
+    ok "SF-27 under a $SF_CUT day start, last night's open order is on the KDS columns, service view and board, not in the leftovers"
+  else ng "SF-27 business-date window (previous calendar date $SF_PREV, KDS card $( [ -n "$(kds_card /tmp/t1_k_sf27.html $SF_O)" ] && echo y || echo n), in leftovers $SF_LEFT, service $(grep -c "/admin/orders/$SF_O/" /tmp/t1_k_sf27s.html), board $(grep -c "/admin/orders/$SF_O" /tmp/t1_k_sf27b.html))"; fi
+  cpost /tmp/t1_k_sf27.txt /takeout/status /takeout/status \
+    --data-urlencode "pickup=$SF_PN" --data-urlencode "phone=$SF_PH" >/dev/null
+  grep -q "data-order-id=\"$SF_O\"" /tmp/t1_k_cresp.html \
+    && ok "SF-29 the takeout status lookup still finds last night's order on the same business date" \
+    || ng "SF-29 takeout lookup of last night's order (pickup $SF_PN)"
+  # SF-28: back on a midnight start, the same order is yesterday's and is
+  # a leftover, exactly as before the change.
+  db "UPDATE shop_profile SET business_day_start = '00:00' WHERE branch_id = 1" >/dev/null
+  curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf28.html
+  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed -n 's/.*<details class="kds-leftovers">\(.*\)<\/details>.*/\1/p' | grep -c "/admin/orders/$SF_O/")
+  SF_COLS=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed 's/.*<\/details>//' | grep -c "/admin/orders/$SF_O/")
+  [ "$SF_LEFT" = "1" ] && [ "$SF_COLS" = "0" ] \
+    && ok "SF-28 with a 00:00 start, a previous-day order stays a leftover, not in today's columns" \
+    || ng "SF-28 midnight start (leftovers $SF_LEFT, columns $SF_COLS)"
+  restore_cutoff
+  spost $JA "/admin/orders/$SF_O/cancel" "/admin/orders" --data-urlencode "reason=suite cleanup" >/dev/null
+fi
 
 echo "== cleanup: fixture accounts deactivated"
 for E in "$E_KIT" "$E_SVC" "$E_SVO" "k-mgr-$RUN@example.com"; do

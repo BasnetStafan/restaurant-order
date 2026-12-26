@@ -263,7 +263,7 @@ pub async fn load_effective_in(conn: &mut sqlx::PgConnection, branch_id: i64) ->
             .flatten()
             .unwrap_or(1);
     match printer_settings_repository::get_settings_in(conn, branch_id).await {
-        Ok(Some(row)) => merge(row),
+        Ok(Some(row)) => merge(row, branch_id == default_id),
         Ok(None) if branch_id == default_id => EffectivePrinters::from_config(),
         Ok(None) => EffectivePrinters::unconfigured(),
         Err(e) => {
@@ -291,7 +291,7 @@ pub async fn load_effective(pool: &PgPool, branch_id: i64) -> EffectivePrinters 
         }
     }
     match printer_settings_repository::get_settings(pool, branch_id).await {
-        Ok(row) => merge(row),
+        Ok(row) => merge(row, branch_id == default_id),
         Err(e) => {
             tracing::error!("printer settings read failed, using the config file: {e}");
             EffectivePrinters::from_config()
@@ -344,7 +344,7 @@ pub async fn load_all_effective(pool: &PgPool) -> Vec<(i64, EffectivePrinters)> 
         .iter()
         .map(|branch| {
             let effective = match rows.iter().find(|row| row.branch_id == branch.id) {
-                Some(row) => merge(row.settings.clone()),
+                Some(row) => merge(row.settings.clone(), branch.id == default_id),
                 None if branch.id == default_id => EffectivePrinters::from_config(),
                 None => EffectivePrinters::unconfigured(),
             };
@@ -353,9 +353,23 @@ pub async fn load_all_effective(pool: &PgPool) -> Vec<(i64, EffectivePrinters)> 
         .collect()
 }
 
-/// Merges one stored row over the config baseline.
-fn merge(row: PrinterSettings) -> EffectivePrinters {
-    let mut effective = EffectivePrinters::from_config();
+/// Merges one stored row over its branch's baseline: the
+/// config file for the default branch, nothing for any
+/// other (W1: the config's stations are the default
+/// branch's). A branch's empty row (FN-1: every branch now
+/// has one from creation) therefore leaves it unconfigured
+/// rather than printing on the default branch's printers;
+/// only the paper width carries over from the config.
+fn merge(row: PrinterSettings, default_branch: bool) -> EffectivePrinters {
+    let mut effective = if default_branch {
+        EffectivePrinters::from_config()
+    } else {
+        let config = EffectivePrinters::from_config();
+        let mut base = EffectivePrinters::unconfigured();
+        base.kitchen.paper_mm = config.kitchen.paper_mm;
+        base.counter.paper_mm = config.counter.paper_mm;
+        base
+    };
     let apply = |station: &mut StationEffective,
                  channel: Option<String>,
                  host: Option<String>,

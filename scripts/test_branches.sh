@@ -336,6 +336,41 @@ NULLS=$(db1 "SELECT (SELECT count(*) FROM orders WHERE branch_id IS NULL) + (SEL
 
 echo "== cleanup: deactivate the suite branch"
 switch_branch $JA 1
+echo "== SF-21/SF-22: every branch has printer settings, and a new one can print (WORKBOOK_SAFETY_FIXES)"
+[ "$(db1 "SELECT count(*) FROM branches b WHERE NOT EXISTS (SELECT 1 FROM printer_settings p WHERE p.branch_id = b.id)")" = "0" ] \
+  && ok "SF-22 every branch has a printer settings row (migration 0065 backfill)" \
+  || ng "SF-22 branches without printer settings: $(db1 "SELECT string_agg(b.id::text, ',') FROM branches b WHERE NOT EXISTS (SELECT 1 FROM printer_settings p WHERE p.branch_id = b.id)")"
+spost $JA "/admin/branches" "/admin/branches/new" \
+  --data-urlencode "name=BR SF21 $RUN" --data-urlencode "name_en=BR SF21 $RUN" \
+  --data-urlencode "address=1-1 SF" --data-urlencode "phone=03-0000-0000" --data-urlencode "display_order=8" >/dev/null
+SFB=$(db1 "SELECT id FROM branches WHERE name = 'BR SF21 $RUN'")
+SFROW=$(db1 "SELECT count(*) || '/' || COALESCE(max(kitchen_channel), '-') FROM printer_settings WHERE branch_id = ${SFB:-0}")
+switch_branch $JA $SFB
+SFCAT=$(create_category $JA "BR SF21 Cat $RUN" "BR SF21 Cat $RUN")
+SFITEM=$(create_item $JA "$SFCAT" "BR SF21 Item $RUN" "BR SF21 Item EN $RUN" 500 10 kitchen)
+SFTOK=$(create_table $JA "BR-SF21-T1-$RUN")
+spost $JA "/admin/printers" "/admin/printers" \
+  --data-urlencode "kitchen_channel=tcp" --data-urlencode "kitchen_host=127.0.0.1" --data-urlencode "kitchen_port=9100" \
+  --data-urlencode "kitchen_mac=" --data-urlencode "kitchen_format=escpos" \
+  --data-urlencode "counter_channel=tcp" --data-urlencode "counter_host=127.0.0.1" --data-urlencode "counter_port=9100" \
+  --data-urlencode "counter_mac=" --data-urlencode "counter_format=escpos" \
+  --data-urlencode "cloudprnt_username=" --data-urlencode "cloudprnt_credential=" >/dev/null
+SFSAVED=$(db1 "SELECT kitchen_channel || '|' || kitchen_host || '|' || kitchen_port FROM printer_settings WHERE branch_id = ${SFB:-0}")
+JSF=/tmp/t1_br_sf21c.txt
+curl -s -c $JSF -o /dev/null $BASE/t/$SFTOK
+cpost $JSF "/item/$SFITEM/add" "/item/$SFITEM" --data-urlencode "quantity=1" >/dev/null
+cpost $JSF /order /cart >/dev/null
+SFOID=$(db1 "SELECT o.id FROM orders o WHERE o.branch_id = ${SFB:-0} ORDER BY o.id DESC LIMIT 1")
+[ -n "$SFB" ] && [ "$SFROW" = "1/-" ] \
+  && ok "SF-21 a branch created through the form is born with an empty printer settings row" \
+  || ng "SF-21 new branch row (branch $SFB, row $SFROW)"
+[ "$SFSAVED" = "tcp|127.0.0.1|9100" ] && [ -n "$SFOID" ] \
+   && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $SFOID AND kind = 'kitchen'")" = "1" ] \
+  && ok "SF-21 its Printers form saves on first use, and its first order queues a kitchen ticket" \
+  || ng "SF-21 new branch printers (saved '$SFSAVED', order $SFOID, kitchen jobs $(db1 "SELECT count(*) FROM print_jobs WHERE order_id = ${SFOID:-0} AND kind = 'kitchen'"))"
+switch_branch $JA 1
+spost $JA "/admin/branches/$SFB/active" "/admin/branches/$SFB/edit" --data-urlencode "active=0" >/dev/null
+
 spost $JA "/admin/branches/$BID/active" "/admin/branches/$BID/edit" --data-urlencode "active=0" >/dev/null
 [ "$(db1 "SELECT is_active FROM branches WHERE id = $BID")" = "f" ] \
   && ok "cleanup: suite branch deactivated" || ng "cleanup: suite branch deactivated"

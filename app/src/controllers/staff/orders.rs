@@ -353,11 +353,24 @@ async fn build_list(
         orders_href(&query, page)
     });
     let text = crate::session::staff_text(session).await;
+    let can_correct = staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN);
     let mut views: Vec<StaffOrderRowView> = Vec::new();
     for row in rows {
         let failed_jobs = failed_by_order.get(&row.id).cloned().unwrap_or_default();
-        let (lines, more_lines) =
-            board_lines(&text, items_by_order.remove(&row.id).unwrap_or_default());
+        let items = items_by_order.remove(&row.id).unwrap_or_default();
+        let correction = if can_correct
+            && row.kind == "takeout"
+            && paid_orders.contains(&row.id)
+            && !matches!(row.status.as_str(), "voided" | "cancelled")
+        {
+            match takeout_correction(pool, row.id, &items).await {
+                Ok(correction) => correction,
+                Err(e) => return Err(super::server_error("takeout correction load failed", &e)),
+            }
+        } else {
+            None
+        };
+        let (lines, more_lines) = board_lines(&text, items);
         let time_text = jst_text(row.created_at);
         views.push(StaffOrderRowView {
             entered_by_label: row
@@ -407,6 +420,7 @@ async fn build_list(
                 row.status.as_str(),
                 "served" | "picked_up" | "cancelled" | "voided"
             ),
+            correction,
         });
     }
 
@@ -1482,21 +1496,71 @@ pub async fn reprint(
     // test print (UX-M3) is never reprinted: it has no paper
     // to copy and belongs to the Printers page alone.
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
-    match crate::repositories::print_job_repository::find(&pool, job_id).await {
-        Ok(Some(job)) if job.branch_id == branch_id && job.kind != "test" => {}
+    let job = match crate::repositories::print_job_repository::find(&pool, job_id).await {
+        Ok(Some(job)) if job.branch_id == branch_id && job.kind != "test" => job,
         Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("print job load failed", &e),
+    };
+    // FN-6 (owner ruling 2026-12-25): the paper decides who
+    // may copy it. Customer paper needs billing, a closing
+    // report register_admin; kitchen tickets stay with the
+    // board. A drawer opening is never copied.
+    let text = crate::session::staff_text(&session).await;
+    let needed = match job.kind.as_str() {
+        "receipt" | "formal_receipt" | "bill" | "refund" => Some((
+            crate::models::staff::PERMISSION_BILLING,
+            text.msg_reprint_needs_billing,
+        )),
+        "report" => Some((
+            crate::models::staff::PERMISSION_REGISTER_ADMIN,
+            text.msg_reprint_needs_register_admin,
+        )),
+        _ => None,
+    };
+    if let Some((permission, message)) = needed
+        && !staff.has_permission(permission)
+    {
+        return super::forbidden(text.board_card_reprint, message);
+    }
+    if job.kind == "drawer" {
+        return back(
+            &pool,
+            &session,
+            &staff,
+            hx,
+            Some(text.msg_a_drawer_opening_cannot_be_reprinted.to_string()),
+            &ret,
+        )
+        .await;
+    }
+    // FN-4: no receipt of a voided bill, original or copy.
+    if matches!(job.kind.as_str(), "receipt" | "formal_receipt") {
+        let voided: bool = match sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM table_sessions WHERE id = $1 AND voided_at IS NOT NULL) \
+                 OR EXISTS (SELECT 1 FROM orders WHERE id = $2 AND voided_at IS NOT NULL)",
+        )
+        .bind(job.table_session_id)
+        .bind(job.order_id)
+        .fetch_one(&pool)
+        .await
+        {
+            Ok(voided) => voided,
+            Err(e) => return super::server_error("reprint void check failed", &e.into()),
+        };
+        if voided {
+            return back(
+                &pool,
+                &session,
+                &staff,
+                hx,
+                Some(text.msg_no_receipt_for_a_voided_bill.to_string()),
+                &ret,
+            )
+            .await;
+        }
     }
     match crate::services::print_service::queue_reprint(&pool, job_id).await {
         Ok(new_id) => {
-            // DV-9: the copy points back at the original, so a
-            // printed copy resolves it.
-            if let Err(e) =
-                crate::repositories::print_job_repository::set_reprint_of(&pool, new_id, job_id)
-                    .await
-            {
-                tracing::warn!("reprint link failed: {e}");
-            }
             super::audit(
                 &pool,
                 Some(staff.id),
@@ -1536,9 +1600,19 @@ pub async fn reprint_today(
     let hx = super::is_hx(&headers);
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     let text = crate::session::staff_text(&session).await;
+    // FN-6: Reprint all copies only the paper this member
+    // may reprint one by one; a drawer opening never.
+    let mut excluded: Vec<&str> = vec!["drawer"];
+    if !staff.has_permission(crate::models::staff::PERMISSION_BILLING) {
+        excluded.extend(["receipt", "formal_receipt", "bill", "refund"]);
+    }
+    if !staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN) {
+        excluded.push("report");
+    }
     let queued = async {
         let mut tx = pool.begin().await?;
-        let pairs = print_job_repository::reprint_today_in_tx(&mut tx, branch_id).await?;
+        let pairs =
+            print_job_repository::reprint_today_in_tx(&mut tx, branch_id, &excluded).await?;
         tx.commit().await?;
         Ok::<_, AppError>(pairs)
     }
@@ -1952,6 +2026,54 @@ const BOARD_CARD_LINES: usize = 4;
 /// account's language (Japanese, or English falling back to
 /// Japanese), with the chosen option values; and how many
 /// lines are left out.
+/// The return and void controls of one paid takeout order:
+/// the first payment with money left to refund, and the
+/// lines with units left to return. None when nothing is
+/// left to refund.
+async fn takeout_correction(
+    pool: &PgPool,
+    order_id: i64,
+    items: &[crate::models::ordering::OrderItemWithOptions],
+) -> Result<Option<crate::views::staff::orders::TakeoutCorrectionView>, AppError> {
+    let mut payment_id = None;
+    for payment in crate::repositories::payment_repository::list_for_order(pool, order_id).await? {
+        if crate::services::refund_service::refundable_remainder(pool, payment.id).await? > 0 {
+            payment_id = Some(payment.id);
+            break;
+        }
+    }
+    let Some(payment_id) = payment_id else {
+        return Ok(None);
+    };
+    let mut returned: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+    for refund in crate::repositories::refund_repository::list_for_order(pool, order_id).await? {
+        for item in crate::repositories::refund_repository::list_items(pool, refund.id).await? {
+            *returned.entry(item.order_item_id).or_default() += i64::from(item.quantity);
+        }
+    }
+    let lines = items
+        .iter()
+        .filter_map(|line| {
+            let left =
+                i64::from(line.item.quantity) - returned.get(&line.item.id).copied().unwrap_or(0);
+            (left > 0).then(|| crate::views::staff::orders::CorrectionLineView {
+                order_item_id: line.item.id,
+                text: format!(
+                    "{} ×{} — {}",
+                    line.item.name,
+                    line.item.quantity,
+                    display_price(line.item.line_total_yen)
+                ),
+                max_quantity: i32::try_from(left).unwrap_or(0),
+            })
+        })
+        .collect();
+    Ok(Some(crate::views::staff::orders::TakeoutCorrectionView {
+        payment_id,
+        lines,
+    }))
+}
+
 fn board_lines(
     text: &crate::staff_text::StaffText,
     items: Vec<crate::models::ordering::OrderItemWithOptions>,

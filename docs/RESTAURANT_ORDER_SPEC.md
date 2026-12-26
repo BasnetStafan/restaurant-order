@@ -156,7 +156,7 @@ breaks one of them is rejected.
 |---|---|
 | O1 | Placing an order is **one transaction**. It locks the session (dine-in) or takes an advisory lock (takeout), re-checks availability, decrements stock, writes the snapshot lines and one print job per printer, and clears the cart. If any part fails, the whole order fails. |
 | O2 | Printing is **data, not a side effect**. A request never prints directly, and a printer outage never blocks ordering. |
-| O3 | A reprint is a new job stamped 【再印刷】. A cancellation after printing queues a キャンセル ticket. |
+| O3 | A reprint is a new job linked to its original. Customer paper and reports are stamped 【再印刷】 (a formal receipt copy also （再発行）); a kitchen copy keeps "** REPRINT **" (English kitchen tickets, 2026-12-12). A reprint never opens the drawer, and a drawer opening cannot be reprinted. Reprinting customer paper needs `billing`, reports `register_admin` (2026-12-25). A cancellation after printing queues a キャンセル ticket. |
 | O4 | Every status change goes through the **single status machine** (§6.2) and writes a status event in the same transaction. |
 
 ### 3.3 Access and identity
@@ -367,9 +367,9 @@ fixed number on the item.
 |---|---|
 | Freeze | In `bill_requested`, no cart changes or placements are accepted from any source. |
 | Phone rights 🔒 | Approved 2026-12-12, not yet built (§15.4): a phone may change the session only while it holds a phone right for it (TA-2); `closed` ends every right of the session, and a phone whose visit to the table ended today cannot open or join that table's next session (TA-4). |
-| Unlock | Needs `register_admin`. Allowed only while no payment exists. Clears the frozen total. |
+| Unlock | Needs `register_admin` and a reason (kept in the audit, 2026-12-25). Allowed only while no payment exists. Clears the frozen total. |
 | Bill discount | Allowed only while no payment exists. Re-freezes the total. |
-| Void | Stamps the session voided, voids its orders, and refunds its payments (§8.5). |
+| Void | Only on a `closed` (settled) bill, checked under the session's row lock (2026-12-25): an open or bill-requested bill is cancelled or comped instead. Stamps the session voided, voids its orders, and refunds its payments (§8.5). A voided session takes no orders, payments, formal receipt or receipt reprint. |
 
 ### 6.2 Order status machine
 
@@ -521,7 +521,11 @@ Each badge uses the same query as the screen it opens.
 
 ### 7.3 Orders board
 
-- **Scope:** today's orders for the working branch.
+- **Scope:** the working branch's orders on the current
+  business date (the shop profile's day start, not the
+  calendar day; 2026-12-25). The kitchen display, service
+  view, billing list and printing problems use the same
+  date.
 - **Filters:**
   - status
   - kind
@@ -536,7 +540,11 @@ Each badge uses the same query as the screen it opens.
   - urgent flag
   - reprint
   - resolve staff call
-  - void and refund (shown to `register_admin` only)
+  - void and refund (shown to `register_admin` only): on a
+    paid takeout order, a "Return items" form (lines and
+    quantities, reason) and a "Void order" form (confirm,
+    reason). A table order is voided with its bill (§6.1),
+    never from the board
 - **Printing problems:** shows unresolved failed jobs from
   any day, today's first. A job leaves the list after a
   successful reprint, or when staff dismiss it with a
@@ -653,8 +661,8 @@ entered them and show a "Staff entry" label.
 | Start bill | `billing` | Same freeze as a guest request, labelled as started by staff |
 | Bill discount | `order_update` | Yen or %, with an optional label; only before any payment exists |
 | Record payment | `billing` | Cash (tendered and change) or external card (record only); repeat until covered |
-| Receipt view / reprint | `billing` | — |
-| Unlock, void, return, comp | `register_admin` | Reason required; see §8.5 |
+| Receipt view / reprint | `billing` | Not on a voided bill. A reprint is stamped 【再印刷】 and never opens the drawer |
+| Unlock, void, return, comp | `register_admin` | Reason required; see §8.5. Void only on a closed bill (§6.1) |
 
 When payments cover the bill exactly, the session closes
 and the receipt prints, plus a drawer kick if cash was
@@ -796,12 +804,13 @@ All require `register_admin` and a reason.
 
 | Action | Rule |
 |---|---|
-| **Return** | Returning q of a line's Q units refunds `floor(line amount × q ÷ Q)`. Returning all the remaining units refunds the exact remainder. The refund is taken from one chosen payment, up to what remains refundable on it. Stock is never restored. |
-| **Void** | Every refundable payment is refunded in full. The bill and its orders become `voided`; stock follows §6.3. |
+| **Return** | The line amount is the line's **discounted share** (2026-12-25): its total after its item discount, minus its part of any order or bill discount (the §8.3 allocation, largest remainder within each tax rate). Returning q of a line's Q units refunds `floor(discounted amount × q ÷ Q)`. Returning all the remaining units refunds the exact remainder. The refund is taken from one chosen payment, up to what remains refundable on it. Stock is never restored. |
+| **Void** | Only on a closed bill (§6.1). Every refundable payment is refunded in full. The bill and its orders become `voided`; stock follows §6.3. The refund slip lists each remaining line at its discounted share; a void split over several payments prints one 会計取消（この支払い分） line per slip, apportioned over the tax rates. A return earlier on a bill that is later voided is counted once, as part of the void, in reports and the closing. |
 | **Comp** | Removes a served or ready order from an **unpaid** bill (DV-3). |
 | **Card refund** | The money goes back on the external terminal; TIMuRu records the refund row (record-only). |
 
-- A refund slip prints at the counter.
+- A refund slip prints at the counter. A cash refund opens
+  the drawer; its reprint does not.
 - A cash refund counts against the drawer on its own
   business date.
 - A Z-closed date accepts no refunds.
@@ -1083,6 +1092,7 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-25 | **Phase 1 safety fixes, owner rulings** (`openspec/changes/phase-1-safety-fixes/`, `WORKBOOK_SAFETY_FIXES.md`, release audit `docs/RELEASE_AUDIT_2026-12-25.md`). **Money rules:** a return refunds the line's discounted share (§8.5); a void is refused on an open or bill-requested bill (§6.1); a return followed by a void is counted once. **Reprints:** customer paper needs `billing`, reports `register_admin`; no reprint opens the drawer; drawer openings cannot be reprinted; customer paper and reports are stamped 【再印刷】, kitchen copies keep "** REPRINT **" (O3). Also: unlock needs a reason; no formal receipt or receipt reprint on a voided or fully refunded bill; every branch has a printer settings row; the floor screens use the business date; counter entry writes nothing on a page view; `CF-Connecting-IP` is trusted only with `TRUST_CF_CONNECTING_IP=1` and a named proxy; the production gate refuses allowlist ranges wider than /8 (IPv4) or /32 (IPv6), and Square without `SQUARE_PAYMENTS_APPROVED` or with `SQUARE_API_BASE` | Approved by owner; built, uncommitted, for owner review |
 | 2026-12-13 | **App review fixes, owner answers AR-1…AR-4** (`WORKBOOK_APP_REVIEW_FIXES.md`, review `docs/APP_REVIEW_2026-12-13.md`). AR-1: after the Z-close a bill left open is refused at the counter (no payment into a closed date); the close and every money write share a per-branch register lock. AR-2: option price deltas are read live until placement, as item prices are. AR-3: the refactors land as first slices (payment status and method enums; catalogue moves). AR-4: `reqwest` kept until its removal is confirmed. No other money rule changes | Approved by owner; built, uncommitted, for owner review |
 | 2026-12-12 | **UX Wave 4 owner answers UQ4-1…UQ4-10** (`WORKBOOK_UX_WAVE4.md` §1). M2: the setup checklist shows on Home to anyone who can fix an open step, links each fix, vanishes when complete, reopens from Settings; a printer is done only after a test print that printed; every step can be marked not applicable. M4: the guided day-end wraps the existing closing endpoints and DV-6 rules (no second implementation), steps in any order with Z last; **closing rule added: a Z needs a drawer count unless a reason is recorded** (kept in the closing's note and the audit); open bills keep the DV-6 warning. M5: the item preview shows the guest card in JA and EN side by side; quick register unchanged. K3: all-day counts = Placed + Cooking per item, options rolled in, on the kitchen display and the Kitchen and All presets. K5: one card per table, ordered by the oldest unhandled event. **X6 hard rule: only reads and polls are retried; a write is never re-sent, its outcome is checked with the server.** C5: keyboard and scanner on counter entry only; unknown barcode shows not-found and stays in search; a sold-out item is never added by scan. C8: undo covers draft and counter lines only (5 s, exact lines restored); placed-order removals keep their audited path. G8: takeout name and phone stored on the device (browser storage), prefilled with a visible clear control, never auto-submitted — correcting the proposal's "session only" wording. Build order K3 → K5 → C8 → G8 → C5 → M5 → M2 → X6 → M4, after the Wave 5 commit, on the main tree | Approved by owner |
 | 2026-12-12 | UX Wave 4 (UX-M2, M4, M5, K3, K5, X6, C5, C8, G8) written into `docs/pages/` (README §1.8 rules W4-R1…R9 and the area files, marked 🟠) and `docs/workbooks/WORKBOOK_UX_WAVE4.md` (W4-01…45). No money calculation changes; one closing rule added (above): the server already refused a Z with no count (typing 0 was the only way past); now a recorded reason is the other way, the close records ¥0 counted as a typed 0 does, and the reason goes into the closing's note and its own audit entry (`register.close_uncounted`). One migration (59, the per-branch "not applicable" marks of M2) | Built 2026-12-13 on spec-alignment-phase-2, uncommitted, for owner review |

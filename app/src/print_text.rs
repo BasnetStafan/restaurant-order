@@ -57,6 +57,8 @@ pub const REPORT_OPEN_SESSIONS: &str = "注意: 未精算セッション {}件";
 pub const REPORT_NOTE: &str = "備考: {}";
 /// A refunded line whose order line no longer exists.
 pub const REFUND_DELETED_ITEM: &str = "(削除された商品)";
+/// Refund slip line for one payment's part of a split void.
+pub const REFUND_VOID_SHARE: &str = "会計取消（この支払い分）";
 /// Refund slip method: cash.
 pub const REFUND_METHOD_CASH: &str = "現金";
 /// Refund slip method: card.

@@ -121,6 +121,30 @@ pub fn business_day_sql(timestamp_column: &str, branch_id: i64, date: &str) -> S
     business_days_range_sql(timestamp_column, branch_id, date, date)
 }
 
+/// The instant the CURRENT business date began for one branch,
+/// as a TIMESTAMPTZ expression: the branch's cutoff on today's
+/// business date (ROB-3). The floor's "today" (kitchen,
+/// service board, orders board, billing list, printing
+/// problems, takeout lookups) uses this, so an order placed
+/// after midnight under a 05:00 cutoff stays on the night it
+/// belongs to. The value is one constant per query, so a
+/// `(branch_id, created_at)` index still range-scans.
+pub fn current_business_day_start_sql(branch_id: i64) -> String {
+    let cutoff = branch_cutoff_sql(branch_id);
+    let today = business_date_sql("now()", &cutoff);
+    format!("(({today} + {cutoff}) AT TIME ZONE 'Asia/Tokyo')")
+}
+
+/// "The timestamp falls on the branch's current business
+/// date": [`current_business_day_start_sql`] as a lower bound
+/// (nothing is stamped in the future).
+pub fn since_business_day_start_sql(timestamp_column: &str, branch_id: i64) -> String {
+    format!(
+        "{timestamp_column} >= {}",
+        current_business_day_start_sql(branch_id)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::business_date_of;

@@ -271,7 +271,11 @@ async fn fresh_ticket(pool: &PgPool, branch_id: i64, session: &Session) -> Strin
         Ok(Some(stamp)) => {
             form_ticket_service::issue(session, PRINTERS_SCOPE, stamp.timestamp_micros()).await
         }
-        Ok(None) => String::new(),
+        // No row yet (a branch from before every branch got
+        // one, FN-1): the first save inserts it. The epoch
+        // stamp can never match a real row, so a row that
+        // appears meanwhile still reads as stale.
+        Ok(None) => form_ticket_service::issue(session, PRINTERS_SCOPE, 0).await,
         Err(e) => {
             // Not silent (CR-30): the form renders
             // ticketless and its save will be refused as

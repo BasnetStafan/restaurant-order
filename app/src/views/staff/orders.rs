@@ -80,6 +80,27 @@ pub struct StaffOrderRowView {
     /// board's In flight tab membership, derived from
     /// the same status the row displays.
     pub in_flight: bool,
+    /// Return and void for a paid takeout order (spec
+    /// §7.7, FN-8), offered to register_admin holders only.
+    pub correction: Option<TakeoutCorrectionView>,
+}
+
+/// The return and void controls of a paid takeout order.
+pub struct TakeoutCorrectionView {
+    /// The payment the return refunds through.
+    pub payment_id: i64,
+    /// The lines that can still be returned.
+    pub lines: Vec<CorrectionLineView>,
+}
+
+/// One returnable line of a takeout order.
+pub struct CorrectionLineView {
+    /// The order line.
+    pub order_item_id: i64,
+    /// "name ×qty — ¥amount".
+    pub text: String,
+    /// Units still returnable.
+    pub max_quantity: i32,
 }
 
 /// The staff orders page: today's orders with kind / status /

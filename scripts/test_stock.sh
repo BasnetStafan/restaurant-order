@@ -127,6 +127,7 @@ else ng "S-02 takeout decrement (stock=$(stock_of $SA) salesum=$(sale_sum $SA))"
 
 echo "== S-03: register placement decrements"
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $MID
 D3=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/item/$SA/add" "/admin/counter-entry?mode=takeout&draft_id=$D3" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D3" --data-urlencode "quantity=1" >/dev/null
@@ -155,6 +156,7 @@ if grep -q "現在ご注文いただけません" /tmp/t1_st_cresp.html; then
   ok "S-04 takeout add at 0 refused with the unavailable message"
 else ng "S-04 takeout refusal"; fi
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $MID
 D4=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/item/$SA/add" "/admin/counter-entry?mode=takeout&draft_id=$D4" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D4" --data-urlencode "quantity=1" >/dev/null
@@ -230,6 +232,8 @@ cpost $JC "/item/$SB/add" "/item/$SB" --data-urlencode "quantity=1" >/dev/null
 cpost $JC /order /cart >/dev/null
 OID9=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID9 ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/billing/$SID9/start" "/admin/billing/$SID9" >/dev/null
+# A void is for a settled bill (WORKBOOK_SAFETY_FIXES SF-04): settle first.
+spost $JM "/admin/billing/$SID9/pay" "/admin/billing/$SID9" --data-urlencode "method=card_external" >/dev/null
 spost $JM "/admin/billing/$SID9/void" "/admin/billing/$SID9" --data-urlencode "reason=ST void $RUN" >/dev/null
 if [ "$(stock_of $SB)" = "4" ] && [ "$(restore_count $OID9)" = "1" ] \
    && [ "$(db1 "SELECT status FROM orders WHERE id = $OID9")" = "voided" ]; then
@@ -242,6 +246,7 @@ OID9B=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID9B ORDER BY id D
 spost $JA "/admin/orders/$OID9B/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
 spost $JA "/admin/orders/$OID9B/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
 spost $JM "/admin/billing/$SID9B/start" "/admin/billing/$SID9B" >/dev/null
+spost $JM "/admin/billing/$SID9B/pay" "/admin/billing/$SID9B" --data-urlencode "method=card_external" >/dev/null
 spost $JM "/admin/billing/$SID9B/void" "/admin/billing/$SID9B" --data-urlencode "reason=ST void served $RUN" >/dev/null
 if [ "$(stock_of $SE)" = "1" ] && [ "$(restore_count $OID9B)" = "0" ] \
    && [ "$(db1 "SELECT status FROM orders WHERE id = $OID9B")" = "voided" ]; then
@@ -377,6 +382,7 @@ else ng "S-15 refund no-restore (refunds=$REF15 stock=$(stock_of $SE) restores=$
 
 echo "== S-16: custom register lines carry no stock"
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $MID
 D16=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1")
 spost $JM "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$D16" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D16" \

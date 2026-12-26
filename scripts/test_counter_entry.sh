@@ -138,9 +138,23 @@ grant with
 echo "== CE-05: dine-in entry on a fresh table, kitchen ticket"
 TOKEN1=$(create_table $JA "CE1-$RUN")
 TID1=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE1-$RUN' ORDER BY id DESC LIMIT 1")
+SF30_BEFORE=$(db1 "SELECT count(*) FROM table_sessions WHERE table_id = $TID1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID1" -o /tmp/t1_ce_reg.html
-SID1=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID1 ORDER BY id DESC LIMIT 1")
+curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID1" -o /dev/null
+SF30_AFTER=$(db1 "SELECT count(*) FROM table_sessions WHERE table_id = $TID1")
+SF30_DR0=$(db1 "SELECT count(*) FROM register_drafts WHERE staff_id = $KID")
+curl -s -b $JK "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+SF30_DR1=$(db1 "SELECT count(*) FROM register_drafts WHERE staff_id = $KID")
+[ "$SF30_BEFORE" = "0" ] && [ "$SF30_AFTER" = "0" ] && [ "$SF30_DR1" = "$SF30_DR0" ] && grep -q "CE1-$RUN" /tmp/t1_ce_reg.html \
+  && ok "SF-30 viewing a free table (twice) and takeout mode writes nothing: no session, no draft (WORKBOOK_SAFETY_FIXES)" \
+  || ng "SF-30 a GET wrote (sessions $SF30_BEFORE->$SF30_AFTER, drafts $SF30_DR0->$SF30_DR1)"
 reg_add_main dine_in "$TID1" 2
+SF31_SESS=$(db1 "SELECT count(*) FROM table_sessions WHERE table_id = $TID1 AND status = 'open'")
+SF31_LINES=$(db1 "SELECT count(*) FROM cart_lines l JOIN table_sessions s ON s.id = l.table_session_id WHERE s.table_id = $TID1 AND s.status = 'open'")
+[ "$SF31_SESS" = "1" ] && [ "$SF31_LINES" -ge 1 ] \
+  && ok "SF-31 the first add opens the table's session with the line in it" \
+  || ng "SF-31 first add (open sessions $SF31_SESS, lines $SF31_LINES)"
+SID1=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID1 ORDER BY id DESC LIMIT 1")
 reg_place_dinein "$TID1"
 OID1=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID1 ORDER BY id DESC LIMIT 1")
 TOTAL1=$(db1 "SELECT total_yen FROM orders WHERE id = $OID1")
@@ -170,8 +184,8 @@ echo "== CE-07: frozen session refuses staff entry like the phone"
 TOKEN3=$(create_table $JA "CE3-$RUN")
 TID3=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE3-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID3" -o /dev/null
-SID3=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID3 ORDER BY id DESC LIMIT 1")
 reg_add_main dine_in "$TID3" 1
+SID3=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID3 ORDER BY id DESC LIMIT 1")
 reg_place_dinein "$TID3"
 reg_add_main dine_in "$TID3" 1
 curl -s -b $JC -c $JC -o /dev/null $BASE/t/$TOKEN3
@@ -187,13 +201,18 @@ LINES3=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID3")
 if [ "$BEFORE" = "1" ] && [ "$FROZEN" = "bill_requested" ] && [ "$AFTER" = "1" ] && grep -q "Unlock the bill" /tmp/t1_ce_frozen.html && [ "$LINES3" = "1" ]; then
   ok "CE-07 frozen session: place refused with the unlock message, add refused, cart untouched"
 else ng "CE-07 frozen session refusals (before=$BEFORE frozen=$FROZEN after=$AFTER lines=$LINES3)"; fi
-spost $JA "/admin/billing/$SID3/unlock" "/admin/billing/$SID3" >/dev/null
+spost $JA "/admin/billing/$SID3/unlock" "/admin/billing/$SID3" --data-urlencode "reason=suite unlock" >/dev/null
 reg_place_dinein "$TID3"
 AFTER2=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $SID3")
 [ "$AFTER2" = "2" ] && ok "CE-07 after billing unlock, entry works again" || ng "CE-07 after billing unlock, entry works again"
 
 echo "== CE-08/CE-09: takeout entry and its validation"
+SF31_DR0=$(db1 "SELECT count(*) FROM register_drafts WHERE staff_id = $KID")
 reg_add_main takeout "" 1
+SF31_DR1=$(db1 "SELECT count(*) FROM register_drafts WHERE staff_id = $KID")
+{ [ "$SF31_DR0" = "0" ] && [ "$SF31_DR1" = "1" ]; } \
+  && ok "SF-31 the first takeout add creates the cashier's draft" \
+  || ng "SF-31 takeout draft (before $SF31_DR0, after $SF31_DR1)"
 spost $JK "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout" \
   --data-urlencode "mode=takeout" --data-urlencode "name=CE Guest $RUN" --data-urlencode "phone=090-1234-5678" >/dev/null
 OID8=$(db1 "SELECT id FROM orders WHERE kind = 'takeout' AND entered_by_staff_id = $KID ORDER BY id DESC LIMIT 1")
@@ -232,9 +251,9 @@ echo "== CE-10: hand-computed basket (500 reduced + 5100 standard, at a table)"
 TOKEN4=$(create_table $JA "CE4-$RUN")
 TID4=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE4-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID4" -o /dev/null
-SID4=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID4 ORDER BY id DESC LIMIT 1")
 spost $JK "/admin/counter-entry/item/$IA/add" "/admin/counter-entry/item/$IA?mode=dine_in&table_id=$TID4" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID4" --data-urlencode "quantity=1" >/dev/null
+SID4=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID4 ORDER BY id DESC LIMIT 1")
 spost $JK "/admin/counter-entry/item/$IB/add" "/admin/counter-entry/item/$IB?mode=dine_in&table_id=$TID4" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID4" --data-urlencode "quantity=1" >/dev/null
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID4" -o /tmp/t1_ce_basket.html
@@ -267,10 +286,10 @@ echo "== CE-13: options priced as the phone flow prices them"
 TOKEN5=$(create_table $JA "CE5-$RUN")
 TID5=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE5-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID5" -o /dev/null
-SID5=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID5 ORDER BY id DESC LIMIT 1")
 spost $JK "/admin/counter-entry/item/$IC/add" "/admin/counter-entry/item/$IC?mode=dine_in&table_id=$TID5" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID5" --data-urlencode "quantity=1" \
   --data-urlencode "opt_$GID=$VID_LARGE" >/dev/null
+SID5=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID5 ORDER BY id DESC LIMIT 1")
 reg_place_dinein "$TID5"
 TOTAL13=$(db1 "SELECT total_yen FROM orders WHERE table_session_id = $SID5 ORDER BY id DESC LIMIT 1")
 OPT13=$(db1 "SELECT count(*) FROM order_item_options oio JOIN order_items oi ON oi.id = oio.order_item_id JOIN orders o ON o.id = oi.order_id WHERE o.table_session_id = $SID5 AND oio.value_name = 'Large' AND oio.price_delta_yen = 100")
@@ -282,8 +301,8 @@ echo "== CE-15: discard refuses on a frozen session, works after unlock"
 TOKEN6=$(create_table $JA "CE6-$RUN")
 TID6=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE6-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID6" -o /dev/null
-SID6=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID6 ORDER BY id DESC LIMIT 1")
 reg_add_main dine_in "$TID6" 1
+SID6=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID6 ORDER BY id DESC LIMIT 1")
 reg_place_dinein "$TID6"
 reg_add_main dine_in "$TID6" 1
 curl -s -b $JC -c $JC -o /dev/null $BASE/t/$TOKEN6
@@ -297,7 +316,7 @@ STILL6=$(db1 "SELECT status FROM table_sessions WHERE id = $SID6")
 if [ "$FROZEN6" = "bill_requested" ] && grep -q "Unlock the bill" /tmp/t1_ce_discard.html && [ "$LINES6" = "1" ] && [ "$STILL6" = "bill_requested" ]; then
   ok "CE-15 frozen discard refused with the unlock wording; cart and session untouched"
 else ng "CE-15 frozen discard (frozen=$FROZEN6 lines=$LINES6 still=$STILL6)"; fi
-spost $JA "/admin/billing/$SID6/unlock" "/admin/billing/$SID6" >/dev/null
+spost $JA "/admin/billing/$SID6/unlock" "/admin/billing/$SID6" --data-urlencode "reason=suite unlock" >/dev/null
 spost $JK "/admin/counter-entry/discard" "/admin/counter-entry?mode=dine_in&table_id=$TID6" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID6" >/dev/null
 LINES6B=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID6")
@@ -309,9 +328,9 @@ grant with
 create_table $JA "CE16-$RUN" >/dev/null
 TID7=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE16-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID7" -o /dev/null
-SID7=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID7 AND status = 'open' ORDER BY id DESC LIMIT 1")
 spost $JK "/admin/counter-entry/item/$IA/add" "/admin/counter-entry/item/$IA?mode=dine_in&table_id=$TID7" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" --data-urlencode "quantity=1" >/dev/null
+SID7=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID7 AND status = 'open' ORDER BY id DESC LIMIT 1")
 spost $JK "/admin/counter-entry/item/$IB/add" "/admin/counter-entry/item/$IB?mode=dine_in&table_id=$TID7" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID7" --data-urlencode "quantity=1" >/dev/null
 LINEA=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $SID7 AND item_id = $IA ORDER BY id DESC LIMIT 1")
@@ -359,9 +378,9 @@ else ng "CE-17 no-table add refusal"; fi
 create_table $JA "CE17-$RUN" >/dev/null
 TID8=$(db1 "SELECT id FROM dining_tables WHERE label = 'CE17-$RUN' ORDER BY id DESC LIMIT 1")
 curl -s -b $JK "$BASE/admin/counter-entry?mode=dine_in&table_id=$TID8" -o /tmp/t1_ce_bound.html
-SID8=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID8 ORDER BY id DESC LIMIT 1")
 spost $JK "/admin/counter-entry/item/$IA/add" "/admin/counter-entry/item/$IA?mode=dine_in&table_id=$TID8" \
   --data-urlencode "mode=dine_in" --data-urlencode "table_id=$TID8" --data-urlencode "quantity=1" >/dev/null
+SID8=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID8 ORDER BY id DESC LIMIT 1")
 NL8=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID8 AND item_id = $IA")
 if grep -q "name=\"table_id\" value=\"$TID8\"" /tmp/t1_ce_bound.html && [ "$NL8" = "1" ]; then
   ok "CE-17 the bound page carries the table in its tile forms and the add lands on that session"

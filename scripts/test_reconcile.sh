@@ -18,7 +18,8 @@
 #   B  dine-in: round 1 CUR (8%) + BEER (10%), round 2 BEN
 #      (8%); ¥500 off -> D8 350 (A8 250, B8 100), D10 150;
 #      paid ¥1,500 cash (8%: 1,050 tax 77; 10%: 450 tax 40);
-#      then the BEN line returned: refund ¥400 (8%, tax 29)
+#      then the BEN line returned: refund ¥300 (its ¥400 less its ¥100
+#      share of the bill discount, owner ruling 2026-12-25; 8%, tax 22)
 #   C  dine-in: DES served then comped; BEER paid card ¥600
 #      (10%: 600 tax 54)
 #   T4 register takeout CUR + BEN, Pay at pickup, cash ¥1,400
@@ -72,6 +73,7 @@ ce_place() { # table_id -> the new order id
 }
 new_draft() {
   curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+  ensure_takeout_draft $MID $BID
   db1 "SELECT id FROM register_drafts WHERE staff_id = $MID ORDER BY id DESC LIMIT 1"
 }
 draft_add() { # draft item qty
@@ -189,8 +191,8 @@ OIBEN=$(db1 "SELECT id FROM order_items WHERE order_id = $OB2 AND item_id = $BEN
 spost $JM "/admin/billing/$SB/refund" "/admin/billing/$SB" \
   --data-urlencode "payment_id=$PAYB" --data-urlencode "reason=RC return $RUN" --data-urlencode "qty_$OIBEN=1" >/dev/null
 RB=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM refunds WHERE payment_id = $PAYB")
-[ "$(db1 "SELECT amount_yen FROM payments WHERE id = $PAYB")" = "1500" ] && [ "$RB" = "400" ] \
-  && ok "RC table B paid ¥1,500 cash; the Bento line returned for ¥400 (the line's price, as the refund rule stands)" \
+[ "$(db1 "SELECT amount_yen FROM payments WHERE id = $PAYB")" = "1500" ] && [ "$RB" = "300" ] \
+  && ok "RC table B paid ¥1,500 cash; the Bento line returned for ¥300 (its ¥400 less its ¥100 bill-discount share)" \
   || ng "RC table B payment / return (refund $RB)"
 
 echo "== RC table C: a served order comped, the rest paid by card"
@@ -232,24 +234,24 @@ if [ -n "$O5" ] && [ "$(shares_of $O5)" = "8:47,10:53" ] && [ "$(db1 "SELECT tot
 else ng "SA-1-08 takeout shares (order $O5 shares $(shares_of ${O5:-0}) payments $(db1 "SELECT string_agg(method || ':' || amount_yen, ',') FROM payments WHERE order_id = ${O5:-0}"))"; fi
 
 echo "== RC-01..RC-05: receipts, Day report and X-check agree (before the void)"
-# Receipts: A 1,071 + B 1,500 + C 600 + T4 1,400 + T5 850 = 5,421; refunds 400.
-# 8%: A 1,071/79 + B 1,050/77 + T4 1,400/103 + T5 403/29 - return 400/29 = 3,524 / 259
+# Receipts: A 1,071 + B 1,500 + C 600 + T4 1,400 + T5 850 = 5,421; refunds 300.
+# 8%: A 1,071/79 + B 1,050/77 + T4 1,400/103 + T5 403/29 - return 300/22 = 3,624 / 266
 # 10%: B 450/40 + C 600/54 + T5 447/40 = 1,497 / 134
 # Discounts: 119 + 500 + 100 = 719. Cash 500 + 1,500 + 1,400 = 3,400; card 571 + 600 + 850 = 2,021.
-# Drawer: 20,000 + 3,400 + 1,000 - 300 - 400 = 23,700.
+# Drawer: 20,000 + 3,400 + 1,000 - 300 - 300 = 23,800.
 RECEIPTS=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM payments p WHERE p.status = 'captured' AND (p.table_session_id IN ($SA,$SB,$SC) OR p.order_id IN ($O4,$O5))")
 REFUNDS=$(db1 "SELECT COALESCE(sum(amount_yen),0) FROM refunds WHERE branch_id = $BID")
 report
 spost $JM "/admin/register/closing/check" "/admin/register/closing" \
-  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=23700" >/dev/null
+  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=23800" >/dev/null
 X=$(closing_row check)
 RNET=$(stat "Net sales"); XNET=$(closing_val $X net_sales_yen)
-[ "$RECEIPTS" = "5421" ] && [ "$REFUNDS" = "400" ] && [ "$RNET" = "5021" ] && [ "$XNET" = "5021" ] \
-  && ok "RC-01 receipts ¥5,421 - refunds ¥400 = Day report net ¥5,021 = X-check net ¥5,021" \
+[ "$RECEIPTS" = "5421" ] && [ "$REFUNDS" = "300" ] && [ "$RNET" = "5121" ] && [ "$XNET" = "5121" ] \
+  && ok "RC-01 receipts ¥5,421 - refunds ¥300 = Day report net ¥5,121 = X-check net ¥5,121" \
   || ng "RC-01 (receipts $RECEIPTS refunds $REFUNDS report $RNET check $XNET)"
 RTAX=$(report_tax); XTAX=$(closing_tax $X)
-[ "$RTAX" = "8:3524:259,10:1497:134" ] && [ "$XTAX" = "$RTAX" ] \
-  && ok "RC-02 per rate: 8% ¥3,524 / tax ¥259, 10% ¥1,497 / tax ¥134 on receipts, report and X-check" \
+[ "$RTAX" = "8:3624:266,10:1497:134" ] && [ "$XTAX" = "$RTAX" ] \
+  && ok "RC-02 per rate: 8% ¥3,624 / tax ¥266, 10% ¥1,497 / tax ¥134 on receipts, report and X-check" \
   || ng "RC-02 tax by rate (report $RTAX, check $XTAX)"
 RDISC=$(kv "Discounts given (items + order bills)")
 [ "$RDISC" = "719" ] && ok "RC-03 Day report discounts ¥719 = Σ receipt discounts (119 + 500 + 100)" || ng "RC-03 discounts ($RDISC)"
@@ -258,8 +260,8 @@ RCARD=$(sed -E 's/<\/tr>/\n/g' /tmp/t1_rc_report.html | grep -F "<td>Card" | hea
 if [ "$RCASH" = "3400" ] && [ "$RCARD" = "2021" ] && [ "$(closing_val $X cash_sales_yen)" = "3400" ] && [ "$(closing_val $X card_sales_yen)" = "2021" ]; then
   ok "RC-04 by method: cash ¥3,400, card ¥2,021 on the report and the X-check"
 else ng "RC-04 by method (report cash $RCASH card $RCARD; check cash $(closing_val $X cash_sales_yen) card $(closing_val $X card_sales_yen))"; fi
-[ "$(closing_val $X expected_yen)" = "23700" ] && [ "$(closing_val $X difference_yen)" = "0" ] \
-  && ok "RC-05 / SA-20-05 / SA-19-06 expected drawer ¥23,700 = 20,000 + 3,400 + 1,000 - 300 - 400 (split cash part and pickup cash in it)" \
+[ "$(closing_val $X expected_yen)" = "23800" ] && [ "$(closing_val $X difference_yen)" = "0" ] \
+  && ok "RC-05 / SA-20-05 / SA-19-06 expected drawer ¥23,800 = 20,000 + 3,400 + 1,000 - 300 - 300 (split cash part and pickup cash in it)" \
   || ng "RC-05 expected drawer ($(closing_val $X expected_yen), difference $(closing_val $X difference_yen))"
 
 echo "== RC event 6: a Pay-now takeout order voided after payment"
@@ -273,41 +275,41 @@ spost $JM "/admin/orders/$O6/void" "/admin/orders" --data-urlencode "reason=RC v
   || ng "RC event 6 (payment $P6, status $(db1 "SELECT status FROM orders WHERE id = ${O6:-0}"))"
 report
 RTAX6=$(report_tax)
-[ "$RTAX6" = "8:3524:259,10:1497:134" ] \
+[ "$RTAX6" = "8:3624:266,10:1497:134" ] \
   && ok "RC-02 the void leaves the per-rate bases and tax unchanged (the voided order counted once, not twice)" \
   || ng "RC-02 after the void ($RTAX6)"
 RNET6=$(stat "Net sales")
-[ "$RNET6" = "5021" ] \
+[ "$RNET6" = "5121" ] \
   && ok "RC-01 after the void: net stays ¥5,021 (the voided order leaves sales; its refund is not subtracted again)" \
-  || ng "RC-01 after the void: Day report net $RNET6, want 5021 [DV-22]"
+  || ng "RC-01 after the void: Day report net $RNET6, want 5121 [DV-22]"
 # DV-22 (owner decision 2026-12-06, workbook §12.2): voids show on
 # their own line, for reference; Refunds stay returns only.
-[ "$(stat "Refunds")" = "400" ] && [ "$(stat "Voids")" = "690" ] \
+[ "$(stat "Refunds")" = "300" ] && [ "$(stat "Voids")" = "690" ] \
    && [ "$(kv "Refunds recorded")" = "1" ] && [ "$(kv "Voids recorded")" = "1" ] \
-  && ok "SA-22-01/02 Day report: Refunds ¥400 (1 return), Voids ¥690 (1 void), shown apart" \
+  && ok "SA-22-01/02 Day report: Refunds ¥300 (1 return), Voids ¥690 (1 void), shown apart" \
   || ng "SA-22-01/02 Day report (refunds $(stat "Refunds") / $(kv "Refunds recorded"), voids $(stat "Voids") / $(kv "Voids recorded"))"
 curl -s -b $JM "$BASE/admin/register/closing?date=$DAY" | tr -d '\n' > /tmp/t1_rc_closing.html
 crow() { # closing summary row label (fixed string) -> digits
   awk -v h="<td>$1</td><td class=\"num\">" '{ i = index($0, h); if (i) { r = substr($0, i + length(h)); print substr(r, 1, index(r, "<") - 1) } }' /tmp/t1_rc_closing.html | tr -cd '0-9-'
 }
-[ "$(crow "Net sales")" = "5021" ] && [ "$(crow "Refunds (all methods)")" = "400" ] \
-   && [ "$(crow "Voids (1)")" = "690" ] && [ "$(crow "Cash refunds")" = "1090" ] \
+[ "$(crow "Net sales")" = "5121" ] && [ "$(crow "Refunds (all methods)")" = "300" ] \
+   && [ "$(crow "Voids (1)")" = "690" ] && [ "$(crow "Cash refunds")" = "990" ] \
    && [ "$(crow "Gross sales")" = "5421" ] \
   && ok "SA-22-03 register closing: net ¥5,021 as the report, Voids (1) ¥690, cash refunds ¥1,090 (the cash void is still drawer money)" \
   || ng "SA-22-03 register closing (net $(crow "Net sales"), refunds $(crow "Refunds (all methods)"), voids $(crow "Voids (1)"), cash refunds $(crow "Cash refunds"))"
 
 echo "== RC-06 / RC-07: the Z-close certifies the day; nothing moves after it"
 spost $JM "/admin/register/closing/close" "/admin/register/closing" \
-  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=23700" \
+  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=23800" \
   --data-urlencode "open_bills_checked=1" >/dev/null
 Z=$(closing_row close)
 report
 ZSUM="$(closing_val $Z gross_sales_yen)/$(closing_val $Z refunds_yen)/$(closing_val $Z cash_sales_yen)/$(closing_val $Z card_sales_yen)/$(closing_val $Z cash_refunds_yen)/$(closing_val $Z expected_yen)/$(closing_val $Z difference_yen)"
-if [ -n "$Z" ] && [ "$ZSUM" = "5421/400/4090/2021/1090/23700/0" ] && [ "$(closing_tax $Z)" = "8:3524:259,10:1497:134" ] \
+if [ -n "$Z" ] && [ "$ZSUM" = "5421/300/4090/2021/990/23800/0" ] && [ "$(closing_tax $Z)" = "8:3624:266,10:1497:134" ] \
    && [ "$(report_tax)" = "$(closing_tax $Z)" ] && [ "$(stat "Net sales")" = "$(closing_val $Z net_sales_yen)" ] \
-   && [ "$(closing_val $Z net_sales_yen)" = "5021" ] \
-   && [ "$(stat "Gross sales")" = "5421" ] && [ "$(stat "Refunds")" = "400" ] && [ "$(stat "Voids")" = "690" ]; then
-  ok "RC-06 / SA-22-04 Z-close: gross 5,421, refunds 400 (returns only), net 5,021, cash 4,090, card 2,021, cash refunds 1,090, expected 23,700 (difference 0), tax rows as RC-02; the report shows the same, Voids ¥690 still shown"
+   && [ "$(closing_val $Z net_sales_yen)" = "5121" ] \
+   && [ "$(stat "Gross sales")" = "5421" ] && [ "$(stat "Refunds")" = "300" ] && [ "$(stat "Voids")" = "690" ]; then
+  ok "RC-06 / SA-22-04 Z-close: gross 5,421, refunds 300 (returns only), net 5,121, cash 4,090, card 2,021, cash refunds 990, expected 23,800 (difference 0), tax rows as RC-02; the report shows the same, Voids ¥690 still shown"
 else ng "RC-06 Z-close ($ZSUM tax $(closing_tax $Z); report net $(stat "Net sales") vs $(closing_val ${Z:-0} net_sales_yen))"; fi
 NPAY0=$(db1 "SELECT count(*) FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.branch_id = $BID")
 NREF0=$(db1 "SELECT count(*) FROM refunds WHERE branch_id = $BID")

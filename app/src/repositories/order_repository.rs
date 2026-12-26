@@ -4,6 +4,7 @@
 use sqlx::PgPool;
 
 use crate::error::AppError;
+use crate::models::jst::since_business_day_start_sql;
 use crate::models::ordering::{
     LineOption, Order, OrderItem, OrderItemWithOptions, OrderStatusEvent, OrderWithItems,
 };
@@ -182,12 +183,12 @@ pub async fn find_takeout_for_status(
     pickup_number: &str,
     phone: &str,
 ) -> Result<Option<Order>, AppError> {
+    let today = since_business_day_start_sql("created_at", branch_id);
     let order = sqlx::query_as::<_, Order>(&format!(
         "SELECT {ORDER_COLUMNS} FROM orders
           WHERE kind = 'takeout' AND branch_id = $3
             AND pickup_number = $1 AND customer_phone = $2
-            AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo')
-                               AT TIME ZONE 'Asia/Tokyo')
+            AND {today}
           ORDER BY id DESC LIMIT 1"
     ))
     .bind(pickup_number)
@@ -367,18 +368,22 @@ pub struct StaffOrderRow {
 }
 
 /// The today filter shared by the staff floor list and its
-/// count: the JST calendar day, with the kind / status /
+/// count: the branch's current business date (ROB-3), with the kind / status /
 /// table-session refinements. A NULL status hides
 /// awaiting_payment (prepay orders are not the floor's
 /// business until they are paid and placed).
-const TODAY_WHERE: &str = "o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-     AT TIME ZONE 'Asia/Tokyo' \
+fn today_where(branch_id: i64) -> String {
+    format!(
+        "{} \
  AND ($1::TEXT IS NULL OR o.kind = $1) \
  AND (($2::TEXT IS NULL AND o.status <> 'awaiting_payment') OR o.status = $2) \
  AND ($3::BIGINT IS NULL OR o.table_session_id = $3) \
  AND ($7::TEXT IS NULL OR o.pickup_number ILIKE '%' || $7 || '%' \
       OR o.customer_phone LIKE '%' || $7 \
-      OR ($7 ~ '^[0-9]+$' AND o.id = $7::BIGINT))";
+      OR ($7 ~ '^[0-9]+$' AND o.id = $7::BIGINT))",
+        since_business_day_start_sql("o.created_at", branch_id)
+    )
+}
 
 /// How many of today's orders match the floor filters
 /// (the pager's total).
@@ -390,8 +395,9 @@ pub async fn count_today(
     table_session_id: Option<i64>,
     search: Option<&str>,
 ) -> Result<i64, AppError> {
+    let today = today_where(branch_id);
     let count: i64 = sqlx::query_scalar(&format!(
-        "SELECT count(*) FROM orders o WHERE {TODAY_WHERE} AND o.branch_id = $4"
+        "SELECT count(*) FROM orders o WHERE {today} AND o.branch_id = $4"
     ))
     .bind(kind)
     .bind(status)
@@ -416,12 +422,13 @@ pub async fn count_today_tabs(
     table_session_id: Option<i64>,
     search: Option<&str>,
 ) -> Result<(i64, i64), AppError> {
+    let today = today_where(branch_id);
     let counts: (i64, i64) = sqlx::query_as(&format!(
         "SELECT \
            count(*) FILTER (WHERE o.status NOT IN ('served', 'picked_up', 'cancelled', 'voided')), \
            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM print_jobs j \
                                           WHERE j.order_id = o.id AND {failed})) \
-         FROM orders o WHERE {TODAY_WHERE} AND o.branch_id = $4",
+         FROM orders o WHERE {today} AND o.branch_id = $4",
         failed = crate::repositories::print_job_repository::UNRESOLVED_FAILED
     ))
     .bind(kind)
@@ -465,22 +472,22 @@ pub async fn count_today_by_status(
     table_session_id: Option<i64>,
     search: Option<&str>,
 ) -> Result<TodayStatusCounts, AppError> {
-    let counts: TodayStatusCounts = sqlx::query_as(
+    let today = since_business_day_start_sql("o.created_at", branch_id);
+    let counts: TodayStatusCounts = sqlx::query_as(&format!(
         "SELECT COUNT(*) FILTER (WHERE o.status = 'placed')::bigint AS pending, \
                 COUNT(*) FILTER (WHERE o.status = 'cooking')::bigint AS preparing, \
                 COUNT(*) FILTER (WHERE o.status = 'ready')::bigint AS ready, \
                 COUNT(*) FILTER (WHERE o.status IN ('served', 'picked_up'))::bigint AS completed, \
                 COUNT(*) FILTER (WHERE o.status IN ('cancelled', 'voided'))::bigint AS cancelled \
          FROM orders o \
-         WHERE o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-                               AT TIME ZONE 'Asia/Tokyo' \
+         WHERE {today} \
            AND o.branch_id = $3 \
            AND ($1::TEXT IS NULL OR o.kind = $1) \
            AND ($2::BIGINT IS NULL OR o.table_session_id = $2) \
            AND ($4::TEXT IS NULL OR o.pickup_number ILIKE '%' || $4 || '%' \
                 OR o.customer_phone LIKE '%' || $4 \
                 OR ($4 ~ '^[0-9]+$' AND o.id = $4::BIGINT))",
-    )
+    ))
     .bind(kind)
     .bind(table_session_id)
     .bind(branch_id)
@@ -503,6 +510,7 @@ pub async fn list_today_paged(
     offset: i64,
     search: Option<&str>,
 ) -> Result<Vec<StaffOrderRow>, AppError> {
+    let today = today_where(branch_id);
     let rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
         "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, o.payment_method, dt.label AS table_label, \
          o.status, o.priority, o.total_yen, o.created_at, o.customer_name, \
@@ -511,7 +519,7 @@ pub async fn list_today_paged(
          LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
          LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
          LEFT JOIN staff s ON s.id = o.entered_by_staff_id \
-         WHERE {TODAY_WHERE} AND o.branch_id = $6 \
+         WHERE {today} AND o.branch_id = $6 \
          ORDER BY o.id DESC LIMIT $4 OFFSET $5"
     ))
     .bind(kind)
@@ -533,16 +541,16 @@ pub async fn list_today_table_options(
     pool: &PgPool,
     branch_id: i64,
 ) -> Result<Vec<(i64, String)>, AppError> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(
+    let today = since_business_day_start_sql("o.created_at", branch_id);
+    let rows: Vec<(i64, String)> = sqlx::query_as(&format!(
         "SELECT DISTINCT o.table_session_id, dt.label \
          FROM orders o \
          JOIN table_sessions ts ON ts.id = o.table_session_id \
          JOIN dining_tables dt ON dt.id = ts.table_id \
          WHERE o.branch_id = $1
-           AND o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-             AT TIME ZONE 'Asia/Tokyo' \
+           AND {today} \
          ORDER BY o.table_session_id DESC",
-    )
+    ))
     .bind(branch_id)
     .fetch_all(pool)
     .await?;
@@ -644,11 +652,11 @@ pub async fn list_today_by_phone(
     branch_id: i64,
     phone: &str,
 ) -> Result<Vec<Order>, AppError> {
+    let today = since_business_day_start_sql("created_at", branch_id);
     let orders = sqlx::query_as::<_, Order>(&format!(
         "SELECT {ORDER_COLUMNS} FROM orders \
          WHERE kind = 'takeout' AND branch_id = $2 AND customer_phone = $1 \
-         AND created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-             AT TIME ZONE 'Asia/Tokyo' \
+         AND {today} \
          ORDER BY id DESC"
     ))
     .bind(phone)
@@ -812,16 +820,13 @@ pub async fn list_status_events_for_orders(
     Ok(by_order)
 }
 
-/// Today's orders of one branch in the given statuses,
-/// for the live work screens (W7 KDS + service view):
-/// urgent first, then oldest first — waiting time is the
-/// priority on a live board.
 /// Open floor orders created before `before` (the
 /// KDS leftovers strip, HTMX build): the same row
 /// shape as [`list_floor_orders`] without its
-/// calendar-day floor, so an order left open from a
-/// previous day stays visible — in the strip, never
-/// mixed into today's columns.
+/// business-date floor, so an order left open from a
+/// previous business date stays visible — in the strip,
+/// never mixed into today's columns. `before` is the
+/// same boundary the columns use (`all_day::business_day_start`).
 pub async fn list_open_orders_before(
     pool: &PgPool,
     branch_id: i64,
@@ -848,12 +853,17 @@ pub async fn list_open_orders_before(
     Ok(rows)
 }
 
+/// Today's orders of one branch in the given statuses, for
+/// the live work screens (W7 KDS + service view): the current
+/// business date (ROB-3), urgent first, then oldest first —
+/// waiting time is the priority on a live board.
 pub async fn list_floor_orders(
     pool: &PgPool,
     branch_id: i64,
     statuses: &[&str],
 ) -> Result<Vec<StaffOrderRow>, AppError> {
-    let rows = sqlx::query_as::<_, StaffOrderRow>(
+    let today = since_business_day_start_sql("o.created_at", branch_id);
+    let rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
         "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, o.payment_method, \
          dt.label AS table_label, o.status, o.priority, o.total_yen, o.created_at, \
          o.customer_name, o.entered_by_staff_id, s.display_name AS entered_by_name \
@@ -862,10 +872,9 @@ pub async fn list_floor_orders(
          LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
          LEFT JOIN staff s ON s.id = o.entered_by_staff_id \
          WHERE o.branch_id = $1 AND o.status = ANY($2) \
-           AND o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-                 AT TIME ZONE 'Asia/Tokyo' \
+           AND {today} \
          ORDER BY (o.priority = 'urgent') DESC, o.created_at ASC, o.id ASC",
-    )
+    ))
     .bind(branch_id)
     .bind(statuses)
     .fetch_all(pool)

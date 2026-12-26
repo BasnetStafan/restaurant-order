@@ -385,7 +385,14 @@ pub struct ReceiptShop {
     /// Invoice registration number (T + 13 digits);
     /// empty prints nothing.
     pub invoice_number: String,
+    /// The paper is a reprint: it is stamped 【再印刷】
+    /// under its heading (spec O3).
+    pub reprint: bool,
 }
+
+/// The stamp every reprinted paper carries under its
+/// heading (spec O3).
+pub const REPRINT_STAMP: &str = "【再印刷】";
 
 /// The reduced (8%) tax rate: its lines carry the
 /// conventional ※ marker (RP-14).
@@ -529,7 +536,12 @@ pub fn render_formal_receipt<T: TicketBuilder>(
     let mut ticket = T::new();
     ticket.align(1).logo();
     ticket.double(true).line("領収書").double(false);
-    if reissue {
+    if shop.reprint {
+        ticket.bold(true).line(REPRINT_STAMP).bold(false);
+    }
+    // A copy is never a second original: it says 再発行
+    // like a reissue (FN-5).
+    if reissue || shop.reprint {
         ticket.line("（再発行）");
     }
     ticket.align(2).line(date_text).align(0);
@@ -606,7 +618,11 @@ fn render_bill_layout<T: TicketBuilder>(
     if !shop.invoice_number.is_empty() {
         ticket.line(&format!("登録番号 {}", shop.invoice_number));
     }
-    ticket.line(heading).align(0);
+    ticket.line(heading);
+    if shop.reprint {
+        ticket.bold(true).line(REPRINT_STAMP).bold(false);
+    }
+    ticket.align(0);
     ticket.line(&rule);
     ticket.line(place_label);
     ticket.line(time_text);
@@ -789,11 +805,16 @@ pub fn render_refund_slip<T: TicketBuilder>(
     staff_name: &str,
     method_label: &str,
     kick_drawer: bool,
+    reprint: bool,
     columns: usize,
 ) -> Vec<u8> {
     let rule = "-".repeat(columns);
     let mut ticket = T::new();
-    ticket.align(1).line(shop_name).line("返金伝票").align(0);
+    ticket.align(1).line(shop_name).line("返金伝票");
+    if reprint {
+        ticket.bold(true).line(REPRINT_STAMP).bold(false);
+    }
+    ticket.align(0);
     ticket.line(&rule);
     ticket.line(&format!("返金 #{}  {}", refund_id, time_text));
     ticket.line(&format!("お支払い方法: {method_label}"));
@@ -960,6 +981,7 @@ pub(crate) mod test_support {
             address: String::new(),
             phone: String::new(),
             invoice_number: String::new(),
+            reprint: false,
         }
     }
 
@@ -1255,7 +1277,21 @@ mod tests {
         );
     }
 
-    /// A reprint is stamped in English.
+    /// Customer paper copies say 【再印刷】 (spec O3); the
+    /// original does not.
+    #[test]
+    fn receipt_copy_is_stamped() {
+        let mut shop = sample_receipt_shop();
+        let lines = sample_receipt_lines();
+        let original =
+            render_receipt::<Ticket>(&shop, "T3", "t", &lines, &[], 100, &[], 0, 0, false);
+        shop.reprint = true;
+        let copy = render_receipt::<Ticket>(&shop, "T3", "t", &lines, &[], 100, &[], 0, 0, false);
+        assert!(!contains(&original, &sjis("【再印刷】")));
+        assert!(contains(&copy, &sjis("【再印刷】")));
+    }
+
+    /// A kitchen reprint is stamped in English.
     #[test]
     fn reprint_stamp_is_english() {
         let order = sample_order();
@@ -1409,6 +1445,7 @@ mod tests {
             address: "東京都小金井市1-2-3".to_string(),
             phone: "042-000-0000".to_string(),
             invoice_number: "T1234567890123".to_string(),
+            reprint: false,
         };
         let lines = vec![
             super::ReceiptLine {

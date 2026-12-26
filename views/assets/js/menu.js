@@ -326,9 +326,30 @@ document.addEventListener("click", function (event) {
                 headers: { "HX-Request": "true" },
                 credentials: "same-origin"
             }).then(function (response) {
+                // GBUG-4: the server marks a refused add with
+                // this header; the body still carries the
+                // (unchanged) badge and bar, so their presence
+                // alone never means success.
+                var refused = /\bcart-refused\b/.test(response.headers.get("HX-Trigger") || "");
                 return response.text().then(function (html) {
                     var doc = new DOMParser().parseFromString(html, "text/html");
                     swapFragment(doc, "toast-region");
+                    if (refused) {
+                        var toastText = doc.querySelector("#toast-region .toast-text");
+                        var note = form.querySelector(".form-error[data-add-refusal]");
+                        if (!note) {
+                            note = document.createElement("p");
+                            note.className = "form-error";
+                            note.setAttribute("role", "alert");
+                            note.setAttribute("data-add-refusal", "");
+                            form.insertBefore(note, form.firstChild);
+                        }
+                        note.textContent = toastText ? toastText.textContent : "";
+                        if (submit) {
+                            submit.disabled = false;
+                        }
+                        return;
+                    }
                     // Either fragment in the answer — the cart
                     // bar or the badge — means the add went
                     // through; swap whichever came back.
@@ -348,7 +369,20 @@ document.addEventListener("click", function (event) {
                     }
                 });
             }).catch(function () {
-                form.submit();
+                // GBUG-1: never fall back to a native submit.
+                // The add may or may not have reached the
+                // server, and a second send could add it twice
+                // or land on a browser error page. The modal
+                // stays open, and the connection bar takes
+                // over as for any failed write: "Checking…",
+                // further writes blocked, then a GET reload
+                // shows the cart as the server has it.
+                if (submit) {
+                    submit.disabled = false;
+                }
+                document.dispatchEvent(new CustomEvent("htmx:sendError", {
+                    detail: { elt: form, requestConfig: { verb: "post", path: form.action } }
+                }));
             });
         });
     }

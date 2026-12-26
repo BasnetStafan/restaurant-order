@@ -62,7 +62,7 @@ B2=$(db1 "SELECT id FROM branches WHERE name = 'TM Annex $RUN' ORDER BY id DESC 
 # a station without one queues no jobs), so its order queues
 # the job TM-U16c probes with; the dev capture address, as the
 # config file gives the main branch.
-[ -n "$B2" ] && db "INSERT INTO printer_settings (id, branch_id, kitchen_channel, kitchen_host, kitchen_port) SELECT COALESCE(MAX(id), 0) + 1, $B2, 'tcp', '127.0.0.1', 9100 FROM printer_settings ON CONFLICT (branch_id) DO NOTHING" >/dev/null
+[ -n "$B2" ] && db "INSERT INTO printer_settings (id, branch_id, kitchen_channel, kitchen_host, kitchen_port) SELECT COALESCE(MAX(id), 0) + 1, $B2, 'tcp', '127.0.0.1', 9100 FROM printer_settings ON CONFLICT (branch_id) DO UPDATE SET kitchen_channel = EXCLUDED.kitchen_channel, kitchen_host = EXCLUDED.kitchen_host, kitchen_port = EXCLUDED.kitchen_port" >/dev/null
 
 CAT=$(create_category $JA "TM Cat $RUN" "TM Cat $RUN")
 IA=$(create_item $JA "$CAT" "TM ItemA $RUN" "TM ItemA $RUN" 800 10 kitchen)
@@ -145,6 +145,7 @@ UP=$(db1 "SELECT unit_price_yen || '/' || line_total_yen FROM order_items WHERE 
 
 # A02: register line-discount tampering on a takeout draft.
 curl -s -b $JMGR "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $ID_MGR
 DR=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ID_MGR ORDER BY id DESC LIMIT 1")
 spost $JMGR "/admin/counter-entry/item/$IA/add" "/admin/counter-entry/item/$IA?mode=takeout&draft_id=$DR" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DR" --data-urlencode "quantity=1" >/dev/null
@@ -514,11 +515,26 @@ OST=$(db1 "SELECT status || '/' || cancel_reason FROM orders WHERE id = $OID6")
   && ok "TM-S06 second cancel and advance-on-cancelled refused (first reason stands)" \
   || ng "TM-S06 cancel replay (state $OST)"
 
-# S07: acting on a voided order.
-cust_add $C2 $IB 1 >/dev/null
-cpost $C2 /order /cart >/dev/null
-OID7=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID2 ORDER BY id DESC LIMIT 1")
+# S07: acting on a voided order. A table order is voided only
+# with its settled bill (WORKBOOK_SAFETY_FIXES SF-04): the
+# board's order void refuses it while the bill is open.
+C7=/tmp/t1_tm_cust7.txt
+TOK7=$(create_table $JA "TM-T7-$RUN")
+curl -s -c $C7 -o /dev/null $BASE/t/$TOK7
+SID7=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'TM-T7-$RUN' ORDER BY s.id DESC LIMIT 1")
+cust_add $C7 $IB 1 >/dev/null
+cpost $C7 /order /cart >/dev/null
+OID7=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID7 ORDER BY id DESC LIMIT 1")
 spost $JMGR "/admin/orders/$OID7/void" "/admin/orders" --data-urlencode "reason=TM void $RUN" >/dev/null
+[ "$(db1 "SELECT status FROM orders WHERE id = $OID7")" = "placed" ] \
+  && [ "$(db1 "SELECT count(*) FROM refunds WHERE order_id = $OID7 OR table_session_id = $SID7")" = "0" ] \
+  && ok "SF-04 the board's order void refuses a table order on an open bill (still placed, no refund)" \
+  || ng "SF-04 order void of a table order (status $(db1 "SELECT status FROM orders WHERE id = $OID7"))"
+spost $JA "/admin/orders/$OID7/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+spost $JA "/admin/orders/$OID7/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
+cpost $C7 /bill/request /bill >/dev/null
+spost $JMGR "/admin/billing/$SID7/pay" "/admin/billing/$SID7" --data-urlencode "method=card_external" >/dev/null
+spost $JMGR "/admin/billing/$SID7/void" "/admin/billing/$SID7" --data-urlencode "reason=TM void $RUN" >/dev/null
 spost $JA "/admin/orders/$OID7/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
 spost $JA "/admin/orders/$OID7/cancel" "/admin/orders" --data-urlencode "reason=TM after void $RUN" >/dev/null
 OST=$(db1 "SELECT status FROM orders WHERE id = $OID7")
@@ -574,6 +590,7 @@ OC1=$(db1 "SELECT count(*) FROM orders WHERE customer_phone = '09033334444'")
 # S12: another staff member cannot place or discard the
 # manager's held draft.
 curl -s -b $JMGR "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $ID_MGR
 DR2=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ID_MGR ORDER BY id DESC LIMIT 1")
 spost $JMGR "/admin/counter-entry/item/$IB/add" "/admin/counter-entry/item/$IB?mode=takeout&draft_id=$DR2" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DR2" --data-urlencode "quantity=1" >/dev/null
@@ -874,6 +891,7 @@ TL=$(db1 "SELECT count(*) FROM dining_tables WHERE trim(label) = '' OR char_leng
 
 # V09: register custom-item matrix (staff free-price entry).
 curl -s -b $JMGR "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $ID_MGR
 DR3=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ID_MGR ORDER BY id DESC LIMIT 1")
 for P in 0 1000000 -5; do
   spost $JMGR "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$DR3" \
@@ -1118,6 +1136,7 @@ ROWR=$(db1 "SELECT tax_class || '/' || tax_rate FROM menu_items WHERE id = $IRED
   || ng "SA-2-11 item form class tamper (now $ROWR)"
 # (b) The register custom item: unknown classes refused.
 curl -s -b $JMGR "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $ID_MGR
 DR11=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ID_MGR ORDER BY id DESC LIMIT 1")
 for BAD in "tax_class=exempt" "tax_class=" "tax_rate=8"; do
   spost $JMGR "/admin/counter-entry/custom" "/admin/counter-entry?mode=takeout&draft_id=$DR11" \
@@ -1168,6 +1187,7 @@ spost $JMGR "/admin/billing/$SIDP/pay" "/admin/billing/$SIDP" --data-urlencode "
 
 echo "== SA-19-07: Pay now with a forged amount is refused"
 curl -s -b $JMGR "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
+ensure_takeout_draft $ID_MGR
 DRP=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ID_MGR ORDER BY id DESC LIMIT 1")
 IPN=$(create_item $JA "$CAT" "TM PayNow Item $RUN" "TM PayNow Item $RUN" 800 10 kitchen)
 spost $JMGR "/admin/counter-entry/item/$IPN/add" "/admin/counter-entry/item/$IPN?mode=takeout&draft_id=$DRP" \
@@ -1206,5 +1226,24 @@ G4=$(db1 "SELECT count(*) FROM menu_items WHERE price_yen < 0")
 { [ "$G1" = "0" ] && [ "$G2" = "0" ] && [ "$G3" = "0" ] && [ "$G4" = "0" ]; } \
   && ok "TM-G no non-positive payments, no over-refunded payment, no negative orders or prices" \
   || ng "TM-G invariants (payments $G1, over-refund $G2, orders $G3, prices $G4)"
+
+
+# SF-23 (WORKBOOK_SAFETY_FIXES): CF-Connecting-IP from a
+# loopback peer is ignored unless the deployment turns it
+# on, so forged addresses share one throttle bucket. The
+# probe uses its own nonexistent email: the email+IP bucket
+# it fills is never the admin's.
+SFE="tm-sf23-$RUN@example.invalid"; JSF=/tmp/t1_tm_sf23.txt
+for n in 1 2 3 4 5 6; do
+  rm -f $JSF
+  curl -s -c $JSF $BASE/admin -o /tmp/t1_tm_sf23.html
+  C=$(csrf /tmp/t1_tm_sf23.html)
+  LOC=$(curl -s -b $JSF -c $JSF -o /dev/null -w '%{redirect_url}' -X POST $BASE/admin \
+    -H "CF-Connecting-IP: 198.51.100.$n" \
+    --data-urlencode "email=$SFE" --data-urlencode "$PWF=wrong-$n" --data-urlencode "$CTF=$C")
+done
+echo "$LOC" | grep -q 'error=throttled' \
+  && ok "SF-23 forged CF-Connecting-IP from loopback is ignored: the sixth failure is throttled in the one shared bucket" \
+  || ng "SF-23 forged header got its own throttle bucket (last redirect $LOC)"
 
 result

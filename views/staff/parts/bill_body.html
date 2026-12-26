@@ -103,9 +103,18 @@
   <form method="post" action="/admin/billing/{{ session_id }}/bill-slip" hx-post="/admin/billing/{{ session_id }}/bill-slip" hx-swap="none" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="secondary-button">{{ text.ui_print_bill_slip }}</button>
   </form>
-  <form method="post" action="/admin/billing/{{ session_id }}/unlock" hx-post="/admin/billing/{{ session_id }}/unlock" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <button type="submit" class="secondary-button">{{ text.ui_unlock_back_to_ordering }}</button>
+  {% if can_refund %}
+  <form method="post" action="/admin/billing/{{ session_id }}/unlock" hx-post="/admin/billing/{{ session_id }}/unlock" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" class="admin-form">
+    <label>{{ text.ui_unlock_reason }} <span class="badge-required">{{ text.ui_required }}</span>
+      <input type="text" name="reason" maxlength="200" aria-required="true" required>
+    </label>
+    <div class="admin-form-actions">
+      <button type="submit" data-confirm="{{ text.confirm_unlock_bill }}" data-confirm-detail="{{ text.confirm_unlock_bill_detail }}" data-confirm-action="{{ text.confirm_unlock_bill_action }}" class="secondary-button">{{ text.ui_unlock_back_to_ordering }}</button>
+    </div>
   </form>
+  {% else %}
+  <p class="admin-note">{{ text.msg_unlock_needs_register_admin }}</p>
+  {% endif %}
 </section>
 {% endif %}
 
@@ -223,6 +232,9 @@
     </div>
   </form>
   <h3 class="admin-h3">{{ text.ui_void_this_bill }}</h3>
+  {% if state != "closed" %}
+  <p class="admin-note">{{ text.msg_void_only_settled_bills }}</p>
+  {% else %}
   <p class="admin-note">{{ text.ui_voiding_refunds_every_refundable_payment }}</p>
   <form method="post" action="/admin/billing/{{ session_id }}/void" class="admin-form">
     <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
@@ -232,6 +244,7 @@
       <button type="submit" data-confirm="{{ text.confirm_void_bill }}" data-confirm-detail="{{ text.confirm_void_bill_detail }}" data-confirm-action="{{ text.confirm_void_bill_action }}" data-confirm-tone="danger" class="secondary-button danger">{{ text.ui_void_bill }}</button>
     </div>
   </form>
+  {% endif %}
   {% else if !can_refund %}
   <p class="admin-note">{{ text.ui_refunds_and_voids_need_the }}</p>
   {% endif %}
@@ -250,6 +263,9 @@
 {% else if state != "bill_requested" %}
 <section class="admin-section" aria-label="{{ text.ui_actions }}">
   <p class="admin-note">{{ text.ui_session_closed }}</p>
+  {% if session_voided %}
+  <p class="admin-note">{{ text.msg_no_receipt_for_a_voided_bill }}</p>
+  {% else %}
   {% if let Some(job_id) = receipt_job_id %}
   <form method="post" action="/admin/billing/{{ session_id }}/reprint-receipt" hx-post="/admin/billing/{{ session_id }}/reprint-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
     <button type="submit" class="secondary-button">{{ text.ui_reprint_receipt }}</button>
@@ -270,5 +286,6 @@
       <button type="submit" class="secondary-button">{{ text.ui_formal_issue }}</button>
     </div>
   </form>
+  {% endif %}
 </section>
 {% endif %}

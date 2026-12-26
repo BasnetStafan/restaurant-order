@@ -434,6 +434,20 @@ pub fn fragment_response(html: String) -> Response {
     axum::response::Html(html).into_response()
 }
 
+/// Marks a refused add-to-cart answer (GBUG-4): the
+/// `HX-Trigger: cart-refused` header tells the item modal's
+/// script the add did not happen, whatever fragments the
+/// body carries, so the modal stays open with the reason.
+pub fn refused_add_header(mut response: Response, refused: bool) -> Response {
+    if refused {
+        response.headers_mut().insert(
+            "HX-Trigger",
+            axum::http::HeaderValue::from_static("cart-refused"),
+        );
+    }
+    response
+}
+
 /// The per-tax-class summary rows of a cart: (rate label,
 /// class subtotal, tax included in it) - the EC cart's
 /// tax-inclusion presentation, the tax computed once per

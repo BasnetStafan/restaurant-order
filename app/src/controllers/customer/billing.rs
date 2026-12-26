@@ -16,7 +16,7 @@ use crate::controllers::customer::{
     customer_chrome, error_response_chrome, is_en, set_flash_message, take_flash_message,
 };
 use crate::controllers::render;
-use crate::customer_text::{status_label, texts};
+use crate::customer_text::{display_name, status_label, texts};
 use crate::error::AppError;
 use crate::messages::CUSTOMER_NO_TABLE_SESSION_MESSAGE;
 use crate::pricing::display_price;
@@ -159,11 +159,17 @@ async fn build_bill(
                 .items
                 .iter()
                 .map(|line| BillLineView {
-                    name: line.item.name.clone(),
+                    name: display_name(&line.item.name, &line.item.name_en, en).to_string(),
                     options_text: line
                         .options
                         .iter()
-                        .map(|o| format!("{}: {}", o.option_name, o.value_name))
+                        .map(|o| {
+                            format!(
+                                "{}: {}",
+                                display_name(&o.option_name, &o.option_name_en, en),
+                                display_name(&o.value_name, &o.value_name_en, en)
+                            )
+                        })
                         .collect::<Vec<_>>()
                         .join(" / "),
                     quantity: line.item.quantity,

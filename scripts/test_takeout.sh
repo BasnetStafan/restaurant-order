@@ -370,6 +370,7 @@ else ng "PB-02 pickup reuse (removed $PGONE, next $PNEXT)"; fi
 echo "== SA-19-04: a register Pay-now order hands over with no second payment"
 curl -s -b $JA "$BASE/admin/counter-entry?mode=takeout" -o /dev/null
 ADMIN_SID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL' ORDER BY id DESC LIMIT 1")
+ensure_takeout_draft $ADMIN_SID
 DPN=$(db1 "SELECT id FROM register_drafts WHERE staff_id = $ADMIN_SID ORDER BY id DESC LIMIT 1")
 spost $JA "/admin/counter-entry/item/$K1/add" "/admin/counter-entry/item/$K1?mode=takeout&draft_id=$DPN" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$DPN" --data-urlencode "quantity=1" >/dev/null
@@ -419,6 +420,36 @@ grep -q "sessions closed 0, session cart lines 0, calls expired 0, takeout cart 
    && [ "$NAUD1" = "$NAUD0" ] \
   && ok "SA-6-06 a second pass right after changes nothing and writes no audit row" \
   || ng "SA-6-06 second pass ($(tail -1 /tmp/t1_to_rollover2.txt); audit $NAUD0 -> $NAUD1)"
+
+
+echo "== SF-33: a refused add says why and keeps the modal open (WORKBOOK_SAFETY_FIXES)"
+SFX=$(create_item $JA "$CAT" "T1 SoldLater $RUN" "T1 SoldLater EN $RUN" 500 8 kitchen)
+JSF=/tmp/t1_to_sf33.txt
+curl -s -c $JSF $BASE/takeout -o /dev/null
+curl -s -b $JSF $BASE/takeout/item/$SFX -o /tmp/t1_to_sf33p.html
+SFC=$(csrf /tmp/t1_to_sf33p.html)
+db "UPDATE menu_items SET is_sold_out = true WHERE id = $SFX" >/dev/null
+sf33_add() { # -> headers in /tmp/t1_to_sf33h.txt, body in /tmp/t1_to_sf33b.html
+  curl -s -b $JSF -c $JSF -D /tmp/t1_to_sf33h.txt -o /tmp/t1_to_sf33b.html -H 'HX-Request: true' \
+    -X POST "$BASE/takeout/item/$SFX/add" --data-urlencode "quantity=1" --data-urlencode "$CTF=$SFC"
+}
+sf33_add
+SF_JA_OK=0; grep -qi '^hx-trigger: cart-refused' /tmp/t1_to_sf33h.txt && grep -q 'toast-refused' /tmp/t1_to_sf33b.html \
+  && grep -q '申し訳ありません。この商品は現在ご注文いただけません。' /tmp/t1_to_sf33b.html && SF_JA_OK=1
+cpost $JSF /takeout/lang /takeout --data-urlencode "lang=en" >/dev/null
+SFC=$(csrf /tmp/t1_to_cpage.html)
+sf33_add
+SF_EN_OK=0; grep -qi '^hx-trigger: cart-refused' /tmp/t1_to_sf33h.txt && grep -q 'Sorry, this item is not available right now.' /tmp/t1_to_sf33b.html && SF_EN_OK=1
+SF_LINES=$(db1 "SELECT count(*) FROM cart_lines WHERE item_id = $SFX")
+[ "$SF_JA_OK" = "1" ] && [ "$SF_EN_OK" = "1" ] && [ "$SF_LINES" = "0" ] \
+  && ok "SF-33 a sold-out add answers cart-refused with the reason (JA and EN); the cart is unchanged" \
+  || ng "SF-33 refused add (JA $SF_JA_OK, EN $SF_EN_OK, lines $SF_LINES)"
+db "UPDATE menu_items SET is_sold_out = false WHERE id = $SFX" >/dev/null
+curl -s -b $JSF -c $JSF -D /tmp/t1_to_sf33h.txt -o /tmp/t1_to_sf33b.html -H 'HX-Request: true' \
+  -X POST "$BASE/takeout/item/$SFX/add" --data-urlencode "quantity=1" --data-urlencode "$CTF=$SFC"
+! grep -qi '^hx-trigger: cart-refused' /tmp/t1_to_sf33h.txt && grep -q 'id="cart-count"' /tmp/t1_to_sf33b.html \
+  && ok "SF-33 a successful add carries no cart-refused header" \
+  || ng "SF-33 successful add was marked refused"
 
 result
 [ "$FAIL" = "0" ]

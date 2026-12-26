@@ -13,11 +13,13 @@
 //! - A refund whose business date (the shop's
 //!   changeover-aware business date) is already Z-closed is
 //!   refused, under the per-branch register lock.
-//! - Item returns follow section 2.4 exactly: floor(L*q/Q)
-//!   per line, except returning all remaining units
-//!   refunds the line's remaining amount exactly, and
-//!   cumulative refunds per line never exceed the line's
-//!   net total L.
+//! - Item returns follow section 2.4 on the line's
+//!   discounted amount L' (the line net minus its part of
+//!   the order's saved bill-discount share, owner ruling
+//!   2026-12-25): floor(L'*q/Q) per line, except returning
+//!   all remaining units refunds the line's remaining
+//!   amount exactly, and cumulative refunds per line never
+//!   exceed L'.
 //! - Every refund queues its counter slip in the same
 //!   transaction; the drawer kick rides the slip when the
 //!   refund is against cash.
@@ -105,6 +107,86 @@ pub fn return_amount(
     } else {
         0
     }
+}
+
+/// Each line's discounted amount `L'`: its net total minus
+/// its part of the order's saved bill-discount share at
+/// its tax rate (spec §8.3 shares, owner ruling
+/// 2026-12-25). The order's share of a rate is split
+/// across that order's lines at the rate by the same
+/// largest-remainder rule that cut the shares from the
+/// bill ([`crate::services::discount_shares::split`]), so
+/// the lines' `L'` sum to what the order was charged.
+/// `lines` is (line id, tax rate, line net); `shares` is
+/// (tax rate, the order's share). Lines missing from the
+/// answer have no discount (`L' = L`).
+pub fn discounted_line_amounts(
+    lines: &[(i64, i32, i64)],
+    shares: &[(i32, i64)],
+) -> BTreeMap<i64, i64> {
+    let cut = crate::services::discount_shares::split(shares, lines);
+    let mut out: BTreeMap<i64, i64> = lines.iter().map(|(id, _, total)| (*id, *total)).collect();
+    for share in cut {
+        if let Some(amount) = out.get_mut(&share.order_id) {
+            *amount -= share.discount_yen;
+        }
+    }
+    out
+}
+
+/// `L'` for every line of the given orders, read inside
+/// the caller's transaction.
+async fn discounted_amounts_for_orders_in_tx(
+    conn: &mut sqlx::PgConnection,
+    order_ids: &[i64],
+) -> Result<BTreeMap<i64, i64>, AppError> {
+    let lines: Vec<(i64, i64, i32, i64)> = sqlx::query_as(
+        "SELECT oi.order_id, oi.id, oi.tax_rate, oi.line_total_yen FROM order_items oi \
+         WHERE oi.order_id = ANY($1) ORDER BY oi.order_id, oi.id",
+    )
+    .bind(order_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let shares: Vec<(i64, i32, i64)> = sqlx::query_as(
+        "SELECT order_id, tax_rate, discount_yen FROM order_discount_shares \
+         WHERE order_id = ANY($1) ORDER BY order_id, tax_rate",
+    )
+    .bind(order_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out = BTreeMap::new();
+    for order_id in order_ids {
+        let order_lines: Vec<(i64, i32, i64)> = lines
+            .iter()
+            .filter(|(o, ..)| o == order_id)
+            .map(|(_, id, rate, total)| (*id, *rate, *total))
+            .collect();
+        let order_shares: Vec<(i32, i64)> = shares
+            .iter()
+            .filter(|(o, ..)| o == order_id)
+            .map(|(_, rate, yen)| (*rate, *yen))
+            .collect();
+        out.extend(discounted_line_amounts(&order_lines, &order_shares));
+    }
+    Ok(out)
+}
+
+/// Spreads `amount` over the rates in proportion to
+/// `bases`, by largest remainder (ties to the lower rate),
+/// so the parts sum to `amount` exactly.
+pub fn apportion_by_rate(amount: i64, bases: &BTreeMap<i32, i64>) -> BTreeMap<i32, i64> {
+    let groups: Vec<(i64, i32, i64)> = bases
+        .iter()
+        .map(|(rate, base)| (i64::from(*rate), 0, *base))
+        .collect();
+    crate::services::discount_shares::split(&[(0, amount)], &groups)
+        .into_iter()
+        .filter_map(|share| {
+            i32::try_from(share.order_id)
+                .ok()
+                .map(|rate| (rate, share.discount_yen))
+        })
+        .collect()
 }
 
 /// Creates one item-return refund against a chosen payment
@@ -246,11 +328,23 @@ pub async fn create_item_return(
         ));
     }
 
+    // Each line's discounted amount L' (owner ruling
+    // 2026-12-25): the return refunds what the guest paid
+    // for the line, not its undiscounted price.
+    let mut order_ids: Vec<i64> = locked.iter().map(|row| row.1).collect();
+    order_ids.sort_unstable();
+    order_ids.dedup();
+    let discounted = discounted_amounts_for_orders_in_tx(&mut tx, &order_ids).await?;
+
     // Validate every line against its order and the
     // cumulative guards, computing section 2.4 amounts.
     let mut computed: Vec<(i64, i32, i64)> = Vec::new();
     let mut total: i64 = 0;
     for (order_item_id, order_id, session_of, line_qty, line_total) in locked {
+        let line_total = discounted
+            .get(&order_item_id)
+            .copied()
+            .unwrap_or(line_total);
         let belongs = match owner {
             RefundOwner::Order(id) => order_id == id,
             RefundOwner::Session(id) => session_of == Some(id),
@@ -280,7 +374,10 @@ pub async fn create_item_return(
                     .to_string(),
             ));
         }
-        let amount = return_amount(line_total, line_qty, refunded_qty, refunded_yen, quantity);
+        // Never past L' in total, whatever earlier returns
+        // refunded.
+        let amount = return_amount(line_total, line_qty, refunded_qty, refunded_yen, quantity)
+            .min((line_total - refunded_yen).max(0));
         total += amount;
         computed.push((order_item_id, quantity, amount));
     }
@@ -484,6 +581,40 @@ pub async fn void_bill(
                 .to_string(),
         ));
     };
+    // Audit B3: a bill void is a correction of a settled
+    // bill. The session row is locked first so no payment,
+    // unlock or order can slip in, and an open or
+    // bill-requested session is refused: it is corrected
+    // with item cancel or comp instead (owner ruling
+    // 2026-12-25).
+    // A table order belongs to its bill: it is voided only
+    // with that bill, never on its own from the board.
+    if let RefundOwner::Order(id) = owner {
+        let session: Option<Option<i64>> =
+            sqlx::query_scalar("SELECT table_session_id FROM orders WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if session.ok_or(AppError::NotFound)?.is_some() {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_table_orders_void_with_the_bill
+                    .to_string(),
+            ));
+        }
+    }
+    if let RefundOwner::Session(id) = owner {
+        let status = crate::repositories::table_session_repository::lock_status_in_tx(&mut tx, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if status != "closed" {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_void_only_settled_bills
+                    .to_string(),
+            ));
+        }
+    }
     let payments = match owner {
         RefundOwner::Order(id) => payment_repository::list_for_order_in_tx(&mut tx, id).await?,
         RefundOwner::Session(id) => payment_repository::list_for_session_in_tx(&mut tx, id).await?,
@@ -642,28 +773,81 @@ pub async fn render_refund_job(
     let mut slip_lines: Vec<crate::escpos::RefundSlipLine> = Vec::new();
     let mut by_rate: BTreeMap<i32, i64> = BTreeMap::new();
     if items.is_empty() {
-        // A whole-bill void carries no refund_items: its
-        // tax rows come from the owner's lines grouped by
-        // rate (the full bill is what was unwound).
-        let owner_orders: Vec<i64> = match (refund.order_id, refund.table_session_id) {
+        // A whole-bill void carries no refund_items. What it
+        // unwinds is what was still paid for: each live
+        // line's discounted amount L' less its earlier
+        // returns (MONEY-12). A void refund that covers all
+        // of it prints those lines; one payment's part of a
+        // split bill prints its share, spread over the
+        // rates by largest remainder, so every slip's rows
+        // add up to its own total.
+        let mut owner_orders: Vec<i64> = match (refund.order_id, refund.table_session_id) {
             (Some(order_id), _) => vec![order_id],
             (_, Some(session_id)) => order_repository::list_for_table_session(pool, session_id)
                 .await?
                 .iter()
+                .filter(|order| order.status != "cancelled")
                 .map(|order| order.id)
                 .collect(),
             _ => Vec::new(),
         };
+        owner_orders.sort_unstable();
+        let mut conn = pool.acquire().await?;
+        let discounted = discounted_amounts_for_orders_in_tx(&mut conn, &owner_orders).await?;
+        let returned: BTreeMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT ri.order_item_id, COALESCE(SUM(ri.amount_yen), 0)::bigint \
+             FROM refund_items ri JOIN order_items oi ON oi.id = ri.order_item_id \
+             WHERE oi.order_id = ANY($1) GROUP BY ri.order_item_id",
+        )
+        .bind(&owner_orders)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect();
+        drop(conn);
         let items_by_order = order_repository::list_items_for_orders(pool, &owner_orders).await?;
-        for (_, order_items) in items_by_order {
+        let mut rows: Vec<(i64, i64, String, i32, i32, i64)> = Vec::new();
+        for (order_id, order_items) in items_by_order {
             for line in order_items {
-                slip_lines.push(crate::escpos::RefundSlipLine {
-                    name: line.item.name.clone(),
-                    quantity: line.item.quantity,
-                    amount_yen: line.item.line_total_yen,
-                });
-                *by_rate.entry(line.item.tax_rate).or_default() += line.item.line_total_yen;
+                let left = discounted
+                    .get(&line.item.id)
+                    .copied()
+                    .unwrap_or(line.item.line_total_yen)
+                    - returned.get(&line.item.id).copied().unwrap_or(0);
+                if left > 0 {
+                    rows.push((
+                        order_id,
+                        line.item.id,
+                        line.item.name.clone(),
+                        line.item.quantity,
+                        line.item.tax_rate,
+                        left,
+                    ));
+                }
             }
+        }
+        rows.sort_by_key(|row| (row.0, row.1));
+        let mut remaining_by_rate: BTreeMap<i32, i64> = BTreeMap::new();
+        for row in &rows {
+            *remaining_by_rate.entry(row.4).or_default() += row.5;
+        }
+        let remaining: i64 = remaining_by_rate.values().sum();
+        if refund.amount_yen >= remaining {
+            for (_, _, name, quantity, _, amount_yen) in rows {
+                slip_lines.push(crate::escpos::RefundSlipLine {
+                    name,
+                    quantity,
+                    amount_yen,
+                });
+            }
+            by_rate = remaining_by_rate;
+        } else {
+            slip_lines.push(crate::escpos::RefundSlipLine {
+                name: crate::print_text::REFUND_VOID_SHARE.to_string(),
+                quantity: 1,
+                amount_yen: refund.amount_yen,
+            });
+            by_rate = apportion_by_rate(refund.amount_yen, &remaining_by_rate);
         }
     } else {
         for item in &items {
@@ -701,7 +885,8 @@ pub async fn render_refund_job(
         PaymentMethod::Square => crate::print_text::REFUND_METHOD_CARD,
         PaymentMethod::Komoju => crate::print_text::REFUND_METHOD_OTHER,
     };
-    let kick = payment.method == PaymentMethod::Cash;
+    // A copy never opens the drawer (FN-6).
+    let kick = payment.method == PaymentMethod::Cash && job.reprint_of.is_none();
     match printers.station(&job.target).format {
         crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_refund_slip::<
             crate::starprnt::StarTicket,
@@ -716,6 +901,7 @@ pub async fn render_refund_job(
             staff_name.as_deref().unwrap_or(""),
             method_label,
             kick,
+            job.reprint_of.is_some(),
             crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
         )),
         crate::config::PrinterFormat::EscPos => {
@@ -730,6 +916,7 @@ pub async fn render_refund_job(
                 staff_name.as_deref().unwrap_or(""),
                 method_label,
                 kick,
+                job.reprint_of.is_some(),
                 crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
             ))
         }
@@ -751,7 +938,45 @@ async fn refund_slip_station_ready(
 
 #[cfg(test)]
 mod tests {
-    use super::return_amount;
+    use super::{apportion_by_rate, discounted_line_amounts, return_amount};
+
+    /// MONEY-12: one payment's part of a split void spreads
+    /// over the rates and sums exactly to the refund.
+    #[test]
+    fn split_void_apportions_over_rates() {
+        let bases = std::collections::BTreeMap::from([(8, 3000), (10, 6070)]);
+        let parts = apportion_by_rate(4000, &bases);
+        assert_eq!(parts.values().sum::<i64>(), 4000);
+        assert_eq!(parts[&8], 1323);
+        assert_eq!(parts[&10], 2677);
+    }
+
+    /// Owner ruling 2026-12-25 (WORKBOOK_SAFETY_FIXES SF-08):
+    /// a 50% bill discount on 2 x ¥1,000 leaves L' = ¥1,000,
+    /// so one returned unit refunds ¥500 and both ¥1,000.
+    #[test]
+    fn return_on_a_discounted_line() {
+        let lines = [(7, 10, 2000)];
+        let amounts = discounted_line_amounts(&lines, &[(10, 1000)]);
+        assert_eq!(amounts[&7], 1000);
+        assert_eq!(return_amount(amounts[&7], 2, 0, 0, 1), 500);
+        assert_eq!(return_amount(amounts[&7], 2, 1, 500, 1), 500);
+    }
+
+    /// An order's share splits across its lines at that rate
+    /// by largest remainder and sums back exactly; lines at
+    /// another rate and undiscounted orders keep L.
+    #[test]
+    fn order_share_splits_across_lines() {
+        let lines = [(1, 10, 1000), (2, 10, 500), (3, 8, 700)];
+        let amounts = discounted_line_amounts(&lines, &[(10, 100)]);
+        assert_eq!(amounts[&1] + amounts[&2], 1400);
+        assert_eq!(amounts[&1], 933);
+        assert_eq!(amounts[&2], 467);
+        assert_eq!(amounts[&3], 700);
+        let plain = discounted_line_amounts(&lines, &[]);
+        assert_eq!(plain[&1], 1000);
+    }
 
     /// Section 2.4: partial returns floor; returning all
     /// remaining units refunds the exact remainder.

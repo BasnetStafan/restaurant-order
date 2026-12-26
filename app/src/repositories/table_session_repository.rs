@@ -163,13 +163,16 @@ pub async fn set_status(pool: &PgPool, id: i64, status: &str) -> Result<(), AppE
 /// are excluded here (Batch 5): the billing list has never
 /// shown them, and counting them would make the pager lie
 /// about how many rows its pages hold.
-const BILLABLE_WHERE: &str = "(status IN ('open', 'bill_requested') \
-     OR (status = 'closed' \
-         AND closed_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-                           AT TIME ZONE 'Asia/Tokyo'))) \
+fn billable_where(branch_id: i64) -> String {
+    format!(
+        "(status IN ('open', 'bill_requested') \
+     OR (status = 'closed' AND {})) \
  AND (status <> 'open' OR COALESCE(( \
      SELECT SUM(o.total_yen) FROM orders o \
-      WHERE o.table_session_id = table_sessions.id AND o.status NOT IN ('cancelled', 'voided')), 0) > 0)";
+      WHERE o.table_session_id = table_sessions.id AND o.status NOT IN ('cancelled', 'voided')), 0) > 0)",
+        crate::models::jst::since_business_day_start_sql("closed_at", branch_id)
+    )
+}
 
 /// How many sessions the billing list shows (the pager's
 /// total).
@@ -178,9 +181,10 @@ pub async fn count_billable(
     branch_id: i64,
     include_settled: bool,
 ) -> Result<i64, AppError> {
+    let billable = billable_where(branch_id);
     let count: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM table_sessions \
-         WHERE branch_id = $1 AND {BILLABLE_WHERE} \
+         WHERE branch_id = $1 AND {billable} \
          AND ($2 OR status <> 'closed')"
     ))
     .bind(branch_id)
@@ -195,9 +199,10 @@ pub async fn count_billable(
 /// waiting on a bill request right now (the billing
 /// list's summary card).
 pub async fn count_bill_requested(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
+    let billable = billable_where(branch_id);
     let count: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM table_sessions \
-         WHERE branch_id = $1 AND {BILLABLE_WHERE} \
+         WHERE branch_id = $1 AND {billable} \
          AND status = 'bill_requested'"
     ))
     .bind(branch_id)
@@ -213,9 +218,10 @@ pub async fn list_billable_paged(
     offset: i64,
     include_settled: bool,
 ) -> Result<Vec<TableSession>, AppError> {
+    let billable = billable_where(branch_id);
     let sessions = sqlx::query_as::<_, TableSession>(&format!(
         "SELECT {COLUMNS} FROM table_sessions \
-         WHERE branch_id = $3 AND {BILLABLE_WHERE}
+         WHERE branch_id = $3 AND {billable}
           AND ($4 OR status <> 'closed')
           ORDER BY id DESC LIMIT $1 OFFSET $2"
     ))

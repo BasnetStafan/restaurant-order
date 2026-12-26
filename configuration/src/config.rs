@@ -453,15 +453,27 @@ pub struct Config {
     pub staff_allowed_ips: Vec<String>,
     /// Proxies whose `CF-Connecting-IP` header the staff IP
     /// guard trusts (exact addresses or CIDR ranges, same
-    /// shape as `staff_allowed_ips`). Loopback peers are
-    /// always trusted — cloudflared runs on the same host in
-    /// the tunnel setup — so this list only names proxies on
-    /// OTHER hosts. Empty by default: a `CF-Connecting-IP`
-    /// header from anywhere else is ignored, because on the
-    /// in-shop LAN any client could otherwise forge it and
-    /// walk past the allowlist (audit S1).
+    /// shape as `staff_allowed_ips`). Nothing is trusted by
+    /// default, loopback included (release audit SEC-2: a
+    /// same-host nginx or Caddy also connects from
+    /// loopback and passes a client's header through). The
+    /// Cloudflare tunnel setup lists `127.0.0.1` here and
+    /// sets `trust_cf_connecting_ip`.
     #[serde(default)]
     pub trusted_proxy_ips: Vec<String>,
+    /// Whether `CF-Connecting-IP` is honoured at all (from a
+    /// peer in `trusted_proxy_ips`). Off by default; the
+    /// TRUST_CF_CONNECTING_IP environment variable ("1")
+    /// turns it on for the Cloudflare tunnel deployment.
+    #[serde(default)]
+    pub trust_cf_connecting_ip: bool,
+    /// Whether Square terminal payments are approved for a
+    /// production install (SQUARE_PAYMENTS_APPROVED="1").
+    /// Off by default: the production gate refuses a Square
+    /// configuration until the owner approves it (release
+    /// audit B1).
+    #[serde(skip)]
+    pub square_payments_approved: bool,
 }
 
 /// Returns the default deployment environment: dev. A
@@ -729,6 +741,13 @@ impl Config {
                 self.cookie_secure,
                 &self.public_base_url,
             ));
+            problems.extend(square_production_problems(
+                self.square_access_token.is_some()
+                    || self.square_location_id.is_some()
+                    || self.square_device_id.is_some(),
+                self.square_payments_approved,
+                self.square_api_base.as_deref(),
+            ));
         }
         problems.extend(printer_string_problems(
             &self.kitchen_printer_format,
@@ -905,6 +924,11 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     config.square_api_base = non_empty_env("SQUARE_API_BASE");
     config.square_webhook_url = non_empty_env("SQUARE_WEBHOOK_URL");
     config.trust_proxy_headers = std::env::var("TRUST_PROXY_HEADERS").as_deref() == Ok("1");
+    if std::env::var("TRUST_CF_CONNECTING_IP").as_deref() == Ok("1") {
+        config.trust_cf_connecting_ip = true;
+    }
+    config.square_payments_approved =
+        std::env::var("SQUARE_PAYMENTS_APPROVED").as_deref() == Ok("1");
     config.validate();
     eprintln!("Loaded configuration from {}", config_path.display());
     config
@@ -942,16 +966,21 @@ fn production_problems(
     public_base_url: &str,
 ) -> Vec<String> {
     let mut problems = Vec::new();
-    if staff_allowed_ips
+    // SEC-18: not only the literal wildcards. Any range wider
+    // than /8 (IPv4) or /32 (IPv6) is refused, so splits such
+    // as 0.0.0.0/1 + 128.0.0.0/1 cannot open the surface.
+    let broad: Vec<&str> = staff_allowed_ips
         .iter()
-        .any(|ip| ip == "0.0.0.0/0" || ip == "::/0")
-    {
-        problems.push(
-            "staff_allowed_ips contains a wildcard (0.0.0.0/0 or ::/0) while \
-             environment is \"production\"; scope the staff allowlist to the \
-             shop's addresses"
-                .to_string(),
-        );
+        .map(String::as_str)
+        .filter(|entry| allowlist_entry_too_broad(entry))
+        .collect();
+    if !broad.is_empty() {
+        problems.push(format!(
+            "staff_allowed_ips has entries wider than /8 (IPv4) or /32 (IPv6) \
+             while environment is \"production\": {}; scope the staff allowlist \
+             to the shop's addresses",
+            broad.join(", ")
+        ));
     }
     if !cookie_secure {
         problems.push(
@@ -965,6 +994,50 @@ fn production_problems(
             "public_base_url is loopback ({public_base_url}) while environment \
              is \"production\"; addresses given to customers' phones would \
              point at the server itself"
+        ));
+    }
+    problems
+}
+
+/// Whether one allowlist entry covers more than a /8 (IPv4)
+/// or a /32 (IPv6). A bare address is a single host.
+fn allowlist_entry_too_broad(entry: &str) -> bool {
+    let Some((address, prefix)) = entry.trim().split_once('/') else {
+        return false;
+    };
+    let Ok(prefix) = prefix.trim().parse::<u8>() else {
+        return false;
+    };
+    match address.trim().parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(_)) => prefix < 8,
+        Ok(std::net::IpAddr::V6(_)) => prefix < 32,
+        Err(_) => false,
+    }
+}
+
+/// The production gate's Square checks (release audit B1):
+/// Square stays off in production until the owner approves
+/// it, and the API base override (tests and the stub only)
+/// is never allowed there, approved or not, because the
+/// access token would be sent to that host.
+fn square_production_problems(
+    square_configured: bool,
+    approved: bool,
+    api_base: Option<&str>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    if square_configured && !approved {
+        problems.push(
+            "Square is configured (SQUARE_ACCESS_TOKEN, SQUARE_LOCATION_ID or \
+             SQUARE_DEVICE_ID) while environment is \"production\", but Square \
+             payments are not approved for production (SQUARE_PAYMENTS_APPROVED)"
+                .to_string(),
+        );
+    }
+    if let Some(base) = api_base {
+        problems.push(format!(
+            "SQUARE_API_BASE is set ({base}) while environment is \"production\"; \
+             the override is for tests and the stub only"
         ));
     }
     problems
@@ -994,7 +1067,7 @@ fn is_loopback_base_url(url: &str) -> bool {
 mod tests {
     use super::{
         PrinterChannel, PrinterFormat, is_loopback_base_url, parse_ttl, printer_string_problems,
-        production_problems, station_for_mac_in,
+        production_problems, square_production_problems, station_for_mac_in,
     };
     use std::time::Duration;
 
@@ -1079,6 +1152,46 @@ mod tests {
         );
         assert_eq!(
             production_problems(&wildcard, true, "https://shop.example.jp").len(),
+            1
+        );
+    }
+
+    /// SF-25: split wildcards and any range wider than /8
+    /// (v4) or /32 (v6) are refused and named; a shop range
+    /// passes.
+    #[test]
+    fn production_gate_refuses_broad_ranges() {
+        let split = vec!["0.0.0.0/1".to_string(), "128.0.0.0/1".to_string()];
+        let problems = production_problems(&split, true, "https://shop.example.jp");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("0.0.0.0/1") && problems[0].contains("128.0.0.0/1"));
+        let v6 = vec!["2001:db8::/16".to_string()];
+        assert_eq!(
+            production_problems(&v6, true, "https://shop.example.jp").len(),
+            1
+        );
+        let ok = vec![
+            "203.0.113.0/24".to_string(),
+            "10.0.0.0/8".to_string(),
+            "2001:db8::/48".to_string(),
+            "198.51.100.7".to_string(),
+        ];
+        assert!(production_problems(&ok, true, "https://shop.example.jp").is_empty());
+    }
+
+    /// SF-26: Square needs approval in production; the API
+    /// base override is refused there in every case.
+    #[test]
+    fn production_gate_square_rules() {
+        assert_eq!(square_production_problems(true, false, None).len(), 1);
+        assert!(square_production_problems(true, true, None).is_empty());
+        assert!(square_production_problems(false, false, None).is_empty());
+        assert_eq!(
+            square_production_problems(true, true, Some("http://127.0.0.1:9")).len(),
+            1
+        );
+        assert_eq!(
+            square_production_problems(false, false, Some("http://x")).len(),
             1
         );
     }

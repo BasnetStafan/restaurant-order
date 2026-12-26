@@ -311,7 +311,7 @@ pub async fn start_session_payment(
     let locked = table_session_repository::find_by_id_in_tx(&mut tx, table_session_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    if locked.status != "bill_requested" {
+    if locked.status != "bill_requested" || locked.voided_at.is_some() {
         return Err(AppError::Conflict(
             crate::staff_text::current()
                 .msg_session_is_not_awaiting_payment

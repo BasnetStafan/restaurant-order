@@ -270,13 +270,17 @@ pub async fn refunds_total(
     method: Option<&str>,
     kind: Option<&str>,
 ) -> Result<i64, AppError> {
-    let total: i64 = sqlx::query_scalar(
+    // Net sales subtract returns of live bills only (FN-3);
+    // the drawer term (no kind) counts every refund, since
+    // all of it left the till.
+    let live = crate::repositories::report_repository::REFUND_ON_LIVE_BILL;
+    let total: i64 = sqlx::query_scalar(&format!(
         "SELECT COALESCE(SUM(r.amount_yen), 0)::bigint FROM refunds r \
          JOIN payments p ON p.id = r.payment_id \
          WHERE r.branch_id = $3 AND r.business_date = $1 \
            AND ($2::TEXT IS NULL OR p.method = $2) \
-           AND ($4::TEXT IS NULL OR r.kind = $4)",
-    )
+           AND ($4::TEXT IS NULL OR (r.kind = $4 AND ($4 <> 'return' OR ({live}))))"
+    ))
     .bind(date)
     .bind(method)
     .bind(branch_id)
@@ -345,14 +349,15 @@ pub async fn refund_rate_groups(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<Vec<(i32, i64)>, AppError> {
-    let rows: Vec<(i32, i64)> = sqlx::query_as(
+    let live = crate::repositories::report_repository::REFUND_ON_LIVE_BILL;
+    let rows: Vec<(i32, i64)> = sqlx::query_as(&format!(
         "SELECT oi.tax_rate, SUM(ri.amount_yen)::bigint \
          FROM refunds r \
          JOIN refund_items ri ON ri.refund_id = r.id \
          JOIN order_items oi ON oi.id = ri.order_item_id \
-         WHERE r.branch_id = $2 AND r.business_date = $1 \
-         GROUP BY oi.tax_rate ORDER BY oi.tax_rate",
-    )
+         WHERE r.branch_id = $2 AND r.business_date = $1 AND {live} \
+         GROUP BY oi.tax_rate ORDER BY oi.tax_rate"
+    ))
     .bind(date)
     .bind(branch_id)
     .fetch_all(pool)

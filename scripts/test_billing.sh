@@ -83,7 +83,7 @@ spost $JA "/admin/orders/$O_B/cancel" "/admin/orders" --data-urlencode "reason=T
 [ "$(db1 "SELECT status FROM orders WHERE id = $O_B")" = "placed" ] \
   && ok "B-02 cancelling a billed order is refused while frozen" \
   || ng "B-02 cancelling a billed order is refused while frozen [M6]"
-spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" --data-urlencode "reason=suite unlock" >/dev/null
 spost $JA "/admin/orders/$O_B/cancel" "/admin/orders" --data-urlencode "reason=T1 after unlock" >/dev/null
 add_order $J $BB 1
 if [ "$(session_status)" = "open" ] && [ "$(db1 "SELECT status FROM orders WHERE id = $O_B")" = "cancelled" ] && [ -n "$CUR_OID" ]; then
@@ -186,12 +186,12 @@ echo "== SA-18-09: unlock is allowed before payment and refused after"
 J=/tmp/t1_b_s6.txt; new_session "T1B6-$RUN" $J
 add_order $J $BA 1
 cpost $J /bill/request /bill >/dev/null
-spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" --data-urlencode "reason=suite unlock" >/dev/null
 ST_A=$(session_status)
 cpost $J /bill/request /bill >/dev/null
 spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" \
   --data-urlencode "method=cash" --data-urlencode "tendered_yen=800" >/dev/null
-spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" --data-urlencode "reason=suite unlock" >/dev/null
 if [ "$ST_A" = "open" ] && [ "$(session_status)" = "closed" ] && [ "$(captured_sum)" = "800" ]; then
   ok "SA-18-09 unlock reopens an unpaid bill; a paid bill stays closed"
 else ng "SA-18-09 unlock rule (before: $ST_A, after: $(session_status))"; fi
@@ -300,7 +300,7 @@ if [ "$S1" = "100" ] && [ "$R1" = "2" ] && [ "$S2" = "130" ] && [ "$OSUM" = "130
 else ng "SA-1-04 shares replaced (yen: sum $S1 rows $R1; percent: sum $S2 orders $OSUM; frozen $(frozen_total))"; fi
 
 echo "== SA-1-05: unlock deletes the shares; a re-request without a discount writes none"
-spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" --data-urlencode "reason=suite unlock" >/dev/null
 S3=$(shares_sum); O3=$(db1 "SELECT sum(bill_discount_yen) FROM orders WHERE table_session_id = $CUR_SID")
 spost $JA "/admin/billing/$CUR_SID/discount" "/admin/billing/$CUR_SID" \
   --data-urlencode "kind=" --data-urlencode "value=" --data-urlencode "label=" >/dev/null
@@ -365,7 +365,7 @@ curl -s -b $JA $BASE/admin/billing/$CUR_SID -o /tmp/t1_b_sa202.html
 grep -q 'name="amount_yen" value="1000"' /tmp/t1_b_sa202.html \
   && ok "SA-20-02 the payment form pre-fills the ¥1,000 still due" \
   || ng "SA-20-02 payment form pre-fills the remaining balance"
-spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" --data-urlencode "reason=suite unlock" >/dev/null
 [ "$(session_status)" = "bill_requested" ] \
   && ok "SA-20-04 unlock after a part payment is refused" \
   || ng "SA-20-04 unlock refused after a part (session $(session_status))"
@@ -441,11 +441,11 @@ TILE_B=$(grep -o "T1B13B-$RUN.\{0,600\}" /tmp/t1_b_pd05.html | head -1)
 if [ "$POLL" = "0" ] && echo "$TILE_B" | grep -q "Paying at register" && grep -q 'data-poll' /tmp/t1_b_pd05.html; then
   ok "SA-PD-05 after the guest picks the register, the polled tiles read Paying at register (30 s refresh)"
 else ng "SA-PD-05 paying-at-register tile (poll $POLL)"; fi
-spost $JA "/admin/billing/$SID_GUEST/unlock" "/admin/billing/$SID_GUEST" >/dev/null
+spost $JA "/admin/billing/$SID_GUEST/unlock" "/admin/billing/$SID_GUEST" --data-urlencode "reason=suite unlock" >/dev/null
 [ "$(db1 "SELECT (register_pay_at IS NULL AND register_pay_amount_yen IS NULL)::text FROM table_sessions WHERE id = $SID_GUEST")" = "true" ] \
   && ok "SA-PD-05 unlocking the bill clears the guest's pay-at-register choice" \
   || ng "SA-PD-05 unlock keeps register_pay_at"
-spost $JA "/admin/billing/$SID_STAFF/unlock" "/admin/billing/$SID_STAFF" >/dev/null
+spost $JA "/admin/billing/$SID_STAFF/unlock" "/admin/billing/$SID_STAFF" --data-urlencode "reason=suite unlock" >/dev/null
 [ -z "$(db1 "SELECT bill_started_by FROM table_sessions WHERE id = $SID_STAFF")" ] \
   && ok "SA-13-01 unlocking clears who started the bill" || ng "SA-13-01 unlock keeps bill_started_by"
 
@@ -497,20 +497,156 @@ echo "== UW1-60: Void bill and Remove order carry the confirm sheet text, EN and
 J=/tmp/t1_b_uw60.txt; new_session "T1BW60-$RUN" $J
 add_order $J $BA 1; serve $CUR_OID
 cpost $J /bill/request /bill >/dev/null
-uw60() { # lang -> 0 when both sheets carry title, consequence, action and tone
+uw60() { # lang title detail action -> 0 when the sheet carries title, consequence, action and tone
   curl -s -b $JRA "$BASE/admin/billing/$CUR_SID" | tr -d '\n' > /tmp/t1_b_uw60_$1.html
-  grep -qF "hx-confirm=\"$2\" data-confirm-detail=\"$3\" data-confirm-action=\"$4\" data-confirm-tone=\"danger\"" /tmp/t1_b_uw60_$1.html \
-    && grep -qF "data-confirm=\"$5\" data-confirm-detail=\"$6\" data-confirm-action=\"$7\" data-confirm-tone=\"danger\"" /tmp/t1_b_uw60_$1.html
+  grep -qF "$5=\"$2\" data-confirm-detail=\"$3\" data-confirm-action=\"$4\" data-confirm-tone=\"danger\"" /tmp/t1_b_uw60_$1.html
 }
-uw60 en "Remove this order from the bill?" "The order is cancelled and the bill is recalculated." "Remove order" \
-  "Void this bill?" "Every payment is refunded in full and the bill&#39;s orders are voided." "Void bill"; EN60=$?
+# Remove order is offered while the bill is unsettled; Void
+# only once it is settled (WORKBOOK_SAFETY_FIXES SF-07).
+uw60 en "Remove this order from the bill?" "The order is cancelled and the bill is recalculated." "Remove order" hx-confirm; EN60=$?
 spost $JRA /admin/lang "/admin/billing/$CUR_SID" --data-urlencode "lang=ja" >/dev/null
-uw60 ja "この注文を会計から除外しますか？" "注文は取消となり、会計が再計算されます。" "注文を除外" \
-  "この会計を取り消しますか？" "すべての支払いが全額返金され、この会計の注文は無効になります。" "会計を取り消す"; JA60=$?
+uw60 ja "この注文を会計から除外しますか？" "注文は取消となり、会計が再計算されます。" "注文を除外" hx-confirm; JA60=$?
 spost $JRA /admin/lang "/admin/billing/$CUR_SID" --data-urlencode "lang=en" >/dev/null
-[ "$EN60" = "0" ] && [ "$JA60" = "0" ] \
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=card_external" >/dev/null
+uw60 en "Void this bill?" "Every payment is refunded in full and the bill&#39;s orders are voided." "Void bill" data-confirm; EN60V=$?
+spost $JRA /admin/lang "/admin/billing/$CUR_SID" --data-urlencode "lang=ja" >/dev/null
+uw60 ja "この会計を取り消しますか？" "すべての支払いが全額返金され、この会計の注文は無効になります。" "会計を取り消す" data-confirm; JA60V=$?
+spost $JRA /admin/lang "/admin/billing/$CUR_SID" --data-urlencode "lang=en" >/dev/null
+[ "$EN60" = "0" ] && [ "$JA60" = "0" ] && [ "$EN60V" = "0" ] && [ "$JA60V" = "0" ] \
   && ok "UW1-60 Remove order and Void bill render the sheet's title, consequence and action in EN and JA" \
-  || ng "UW1-60 confirm sheet attributes (EN $EN60, JA $JA60)"
+  || ng "UW1-60 confirm sheet attributes (remove EN $EN60 JA $JA60, void EN $EN60V JA $JA60V)"
+
+echo "== SF-02/SF-03: unlock needs a reason, which the audit keeps (WORKBOOK_SAFETY_FIXES)"
+J=/tmp/t1_b_sf02.txt; new_session "T1BSF02-$RUN" $J
+add_order $J $BA 1; serve $CUR_OID
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" --data-urlencode "reason=  " >/dev/null
+ST3=$(session_status)
+spost $JA "/admin/billing/$CUR_SID/unlock" "/admin/billing/$CUR_SID" --data-urlencode "reason=wrong table" >/dev/null
+ST2=$(session_status)
+AUD=$(db1 "SELECT detail FROM staff_audit_logs WHERE action = 'billing.unlock' AND target_id = $CUR_SID ORDER BY id DESC LIMIT 1")
+[ "$ST3" = "bill_requested" ] && ok "SF-03 an unlock with a blank reason is refused; the bill stays frozen" \
+  || ng "SF-03 blank-reason unlock (status $ST3)"
+[ "$ST2" = "open" ] && [ "$AUD" = "wrong table" ] \
+  && ok "SF-02 unlock with a reason reopens the bill; billing.unlock audit detail is the reason" \
+  || ng "SF-02 unlock with reason (status $ST2, audit '$AUD')"
+
+echo "== SF-04..SF-07: a void applies only to a settled bill (WORKBOOK_SAFETY_FIXES)"
+voids_of() { db1 "SELECT count(*) FROM refunds WHERE table_session_id = $CUR_SID AND kind = 'void'"; }
+J=/tmp/t1_b_sf04.txt; new_session "T1BSF04-$RUN" $J
+add_order $J $BA 1
+curl -s -b $JRA "$BASE/admin/billing/$CUR_SID" -o /tmp/t1_b_sf07a.html
+spost $JRA "/admin/billing/$CUR_SID/void" "/admin/billing/$CUR_SID" --data-urlencode "reason=SF04 $RUN" >/dev/null
+[ "$(session_status)" = "open" ] && [ -z "$(db1 "SELECT voided_at FROM table_sessions WHERE id = $CUR_SID")" ] && [ "$(voids_of)" = "0" ] \
+  && ok "SF-04 a void on an open bill is refused; no refund, not voided" \
+  || ng "SF-04 open void (status $(session_status), voids $(voids_of))"
+serve $CUR_OID
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/start" "/admin/billing/$CUR_SID" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=cash" --data-urlencode "amount_yen=300" --data-urlencode "tendered_yen=300" >/dev/null
+curl -s -b $JRA "$BASE/admin/billing/$CUR_SID" -o /tmp/t1_b_sf07b.html
+spost $JRA "/admin/billing/$CUR_SID/void" "/admin/billing/$CUR_SID" --data-urlencode "reason=SF05 $RUN" >/dev/null
+[ "$(session_status)" = "bill_requested" ] && [ "$(voids_of)" = "0" ] \
+  && ok "SF-05 a void on a bill-requested bill with a ¥300 part payment is refused; no refund" \
+  || ng "SF-05 bill-requested void (status $(session_status), voids $(voids_of), captured $(captured_sum))"
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=card_external" >/dev/null
+curl -s -b $JRA "$BASE/admin/billing/$CUR_SID" -o /tmp/t1_b_sf07c.html
+if ! grep -q "/admin/billing/$CUR_SID/void" /tmp/t1_b_sf07a.html && ! grep -q "/admin/billing/$CUR_SID/void" /tmp/t1_b_sf07b.html \
+   && grep -q "Only a settled bill can be voided" /tmp/t1_b_sf07a.html && grep -q "/admin/billing/$CUR_SID/void" /tmp/t1_b_sf07c.html; then
+  ok "SF-07 the void form shows only on the settled bill; unsettled bills say how to correct them"
+else ng "SF-07 void form visibility"; fi
+spost $JRA "/admin/billing/$CUR_SID/void" "/admin/billing/$CUR_SID" --data-urlencode "reason=SF06 $RUN" >/dev/null
+VOIDED=$(db1 "SELECT voided_at IS NOT NULL FROM table_sessions WHERE id = $CUR_SID")
+N_ORD=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $CUR_SID")
+cpost $J "/item/$BB/add" "/item/$BB" --data-urlencode "quantity=1" >/dev/null
+cpost $J /order /cart >/dev/null
+N_PAY=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $CUR_SID")
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=card_external" --data-urlencode "amount_yen=100" >/dev/null
+if [ "$VOIDED" = "t" ] && [ "$(voids_of)" -ge "1" ] && [ "$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $CUR_SID")" = "$N_ORD" ] \
+   && [ "$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $CUR_SID")" = "$N_PAY" ]; then
+  ok "SF-06 the settled bill voids; afterwards no order and no payment lands in the voided session"
+else ng "SF-06 voided session (voided $VOIDED, voids $(voids_of), orders $N_ORD -> $(db1 "SELECT count(*) FROM orders WHERE table_session_id = $CUR_SID"))"; fi
+
+echo "== SF-08/SF-09: a return refunds the line's discounted share (WORKBOOK_SAFETY_FIXES)"
+BK=$(create_item $JA "$CAT" "T1 BillK $RUN" "T1 BillK EN $RUN" 1000 10 kitchen)
+J=/tmp/t1_b_sf08.txt; new_session "T1BSF08-$RUN" $J
+add_order $J $BK 2; serve $CUR_OID
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/discount" "/admin/billing/$CUR_SID" \
+  --data-urlencode "kind=percent" --data-urlencode "value=50" --data-urlencode "label=" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=card_external" >/dev/null
+PAY8=$(db1 "SELECT id FROM payments WHERE table_session_id = $CUR_SID AND status = 'captured' ORDER BY id LIMIT 1")
+LINE8=$(db1 "SELECT id FROM order_items WHERE order_id = $CUR_OID ORDER BY id LIMIT 1")
+ret8() { spost $JRA "/admin/billing/$CUR_SID/refund" "/admin/billing/$CUR_SID" \
+  --data-urlencode "payment_id=$PAY8" --data-urlencode "qty_$LINE8=1" --data-urlencode "reason=SF08 $RUN" >/dev/null; }
+ret8
+R1=$(db1 "SELECT amount_yen FROM refunds WHERE table_session_id = $CUR_SID AND kind = 'return' ORDER BY id LIMIT 1")
+[ "$(captured_sum)" = "1000" ] && [ "$R1" = "500" ] \
+  && ok "SF-08 2 x ¥1,000 at 50% off paid ¥1,000: returning one unit refunds ¥500 (not ¥1,000)" \
+  || ng "SF-08 discounted return (paid $(captured_sum), refund '$R1')"
+ret8
+ret8
+RS=$(db1 "SELECT count(*) || '/' || COALESCE(sum(amount_yen),0) FROM refunds WHERE table_session_id = $CUR_SID AND kind = 'return'")
+[ "$RS" = "2/1000" ] \
+  && ok "SF-09 the second unit refunds ¥500 (total ¥1,000 = paid); a third return is refused" \
+  || ng "SF-09 return cap (count/sum $RS)"
+
+echo "== SF-11: a return then a void is counted once (WORKBOOK_SAFETY_FIXES)"
+sf11_figs() { # -> "report net|report 10% base:tax|closing net|closing returns"
+  curl -s -b $JA "$BASE/admin/reports" | tr -d '\n' > /tmp/t1_b_sf11r.html
+  curl -s -b $JA "$BASE/admin/register/closing" | tr -d '\n' > /tmp/t1_b_sf11c.html
+  local net=$(sed -E 's/.*>Net sales<\/p>[^<]*<p class="admin-stat-value">([^<]*)<.*/\1/' /tmp/t1_b_sf11r.html | tr -cd '0-9-')
+  local tax=$(sed -E 's/.*aria-label="Tax by rate"(.*)<\/section>.*/\1/' /tmp/t1_b_sf11r.html | sed -E 's/<\/tr>/\n/g' \
+    | sed -nE 's/.*<td>10%<\/td>[^<]*<td class="num">([^<]*)<\/td>[^<]*<td class="num">([^<]*)<\/td>.*/\1:\2/p' | tr -d '￥,')
+  local cnet=$(awk -v h='<td>Net sales</td><td class="num">' '{ i = index($0, h); if (i) { r = substr($0, i + length(h)); print substr(r, 1, index(r, "<") - 1) } }' /tmp/t1_b_sf11c.html | tr -cd '0-9-')
+  local cret=$(awk -v h='<td>Refunds (all methods)</td><td class="num">' '{ i = index($0, h); if (i) { r = substr($0, i + length(h)); print substr(r, 1, index(r, "<") - 1) } }' /tmp/t1_b_sf11c.html | tr -cd '0-9-')
+  echo "$net|$tax|$cnet|$cret"
+}
+F0=$(sf11_figs)
+J=/tmp/t1_b_sf11.txt; new_session "T1BSF11-$RUN" $J
+add_order $J $BA 1; add_order $J $BB 1; serve $CUR_OID
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=card_external" >/dev/null
+PAY11=$(db1 "SELECT id FROM payments WHERE table_session_id = $CUR_SID AND status = 'captured' ORDER BY id LIMIT 1")
+LINE11=$(db1 "SELECT id FROM order_items WHERE order_id = $CUR_OID ORDER BY id LIMIT 1")
+spost $JRA "/admin/billing/$CUR_SID/refund" "/admin/billing/$CUR_SID" \
+  --data-urlencode "payment_id=$PAY11" --data-urlencode "qty_$LINE11=1" --data-urlencode "reason=SF11 return $RUN" >/dev/null
+spost $JRA "/admin/billing/$CUR_SID/void" "/admin/billing/$CUR_SID" --data-urlencode "reason=SF11 void $RUN" >/dev/null
+OUT11=$(db "SELECT kind || ':' || amount_yen FROM refunds WHERE table_session_id = $CUR_SID ORDER BY id" | paste -sd, -)
+F1=$(sf11_figs)
+if [ "$OUT11" = "return:500,void:800" ] && [ "$F0" = "$F1" ] && [ -n "$(echo "$F0" | cut -d'|' -f1)" ]; then
+  ok "SF-11 return ¥500 then void ¥800 of a ¥1,300 bill: report net, 10% tax and the closing's net and returns are unchanged ($F1)"
+else ng "SF-11 return then void (refunds $OUT11; before $F0; after $F1)"; fi
+
+echo "== SF-12/SF-13: no receipt for a voided bill; the formal amount is what was kept (WORKBOOK_SAFETY_FIXES)"
+# SF-11's bill is voided and fully refunded.
+FR0=$(db1 "SELECT count(*) FROM formal_receipts WHERE table_session_id = $CUR_SID")
+JOB0=$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $CUR_SID AND kind IN ('formal_receipt', 'receipt')")
+spost $JA "/admin/billing/$CUR_SID/formal-receipt" "/admin/billing/$CUR_SID" \
+  --data-urlencode "recipient_name=SF12 $RUN" --data-urlencode "description=" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/reprint-receipt" "/admin/billing/$CUR_SID" >/dev/null
+curl -s -b $JA "$BASE/admin/billing/$CUR_SID" -o /tmp/t1_b_sf12.html
+if [ "$(db1 "SELECT count(*) FROM formal_receipts WHERE table_session_id = $CUR_SID")" = "$FR0" ] \
+   && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $CUR_SID AND kind IN ('formal_receipt', 'receipt')")" = "$JOB0" ] \
+   && ! grep -q "/admin/billing/$CUR_SID/formal-receipt" /tmp/t1_b_sf12.html \
+   && ! grep -q "/admin/billing/$CUR_SID/reprint-receipt" /tmp/t1_b_sf12.html \
+   && grep -q "This bill was voided, so no receipt can be issued" /tmp/t1_b_sf12.html; then
+  ok "SF-12 a voided bill: formal receipt and receipt reprint refused (no record, no job); both buttons hidden"
+else ng "SF-12 voided-bill receipts (formal $FR0 -> $(db1 "SELECT count(*) FROM formal_receipts WHERE table_session_id = $CUR_SID"))"; fi
+J=/tmp/t1_b_sf13.txt; new_session "T1BSF13-$RUN" $J
+add_order $J $BA 1; add_order $J $BB 1; serve $CUR_OID
+cpost $J /bill/request /bill >/dev/null
+spost $JA "/admin/billing/$CUR_SID/pay" "/admin/billing/$CUR_SID" --data-urlencode "method=card_external" >/dev/null
+PAY13=$(db1 "SELECT id FROM payments WHERE table_session_id = $CUR_SID AND status = 'captured' ORDER BY id LIMIT 1")
+LINE13=$(db1 "SELECT id FROM order_items WHERE order_id = $CUR_OID ORDER BY id LIMIT 1")
+spost $JRA "/admin/billing/$CUR_SID/refund" "/admin/billing/$CUR_SID" \
+  --data-urlencode "payment_id=$PAY13" --data-urlencode "qty_$LINE13=1" --data-urlencode "reason=SF13 return $RUN" >/dev/null
+spost $JA "/admin/billing/$CUR_SID/formal-receipt" "/admin/billing/$CUR_SID" \
+  --data-urlencode "recipient_name=SF13 $RUN" --data-urlencode "description=" >/dev/null
+A13=$(db1 "SELECT amount_yen FROM formal_receipts WHERE table_session_id = $CUR_SID ORDER BY id DESC LIMIT 1")
+[ "$A13" = "800" ] \
+  && ok "SF-13 a ¥1,300 bill with a ¥500 return: the formal receipt is made out for the ¥800 kept" \
+  || ng "SF-13 formal cap (amount '$A13')"
 
 result
 [ "$FAIL" = "0" ]

@@ -178,6 +178,33 @@
           </form>
         </details>
         {% endif %}
+        {% if let Some(fix) = row.correction %}
+        {% if !fix.lines.is_empty() %}
+        <details class="board-cancel">
+          <summary class="board-ghost">{{ text.board_takeout_return }}</summary>
+          <form method="post" action="/admin/orders/{{ row.id }}/refund" class="admin-form" hx-post="/admin/orders/{{ row.id }}/refund" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}"><input type="hidden" name="payment_id" value="{{ fix.payment_id }}">
+            {% for line in fix.lines %}
+            <label>{{ text.fill2(text.ui_up_to, line.text, line.max_quantity) }}
+              <input type="text" autocomplete="off" inputmode="numeric" name="qty_{{ line.order_item_id }}" value="0">
+            </label>
+            {% endfor %}
+            <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
+              <input type="text" name="reason" maxlength="200" aria-required="true" required>
+            </label>
+            <button type="submit" class="secondary-button">{{ text.ui_record_return_print_refund_slip }}</button>
+          </form>
+        </details>
+        {% endif %}
+        <details class="board-cancel">
+          <summary class="board-ghost">{{ text.board_takeout_void }}</summary>
+          <form method="post" action="/admin/orders/{{ row.id }}/void" class="admin-form" hx-confirm="{{ text.confirm_void_takeout }}" data-confirm-detail="{{ text.confirm_void_takeout_detail }}" data-confirm-action="{{ text.board_takeout_void }}" data-confirm-tone="danger" hx-post="/admin/orders/{{ row.id }}/void" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+            <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
+              <input type="text" name="reason" maxlength="200" aria-required="true" required>
+            </label>
+            <button type="submit" class="secondary-button danger">{{ text.board_takeout_void }}</button>
+          </form>
+        </details>
+        {% endif %}
       </div>
     </details>
   </li>

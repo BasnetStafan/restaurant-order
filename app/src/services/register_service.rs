@@ -927,18 +927,19 @@ fn render_report<T: crate::escpos::TicketBuilder>(
     voids_yen: Option<i64>,
     staff_name: &str,
     time_text: &str,
+    reprint: bool,
 ) -> Vec<u8> {
     let mut ticket = T::new();
     ticket.align(1).line(shop_name);
-    ticket
-        .bold(true)
-        .line(if closing.kind == "close" {
-            print_text::REPORT_CLOSE_TITLE
-        } else {
-            print_text::REPORT_CHECK_TITLE
-        })
-        .bold(false)
-        .align(0);
+    ticket.bold(true).line(if closing.kind == "close" {
+        print_text::REPORT_CLOSE_TITLE
+    } else {
+        print_text::REPORT_CHECK_TITLE
+    });
+    if reprint {
+        ticket.line(crate::escpos::REPRINT_STAMP);
+    }
+    ticket.bold(false).align(0);
     ticket.rule();
     ticket.line(&print_text::fill(
         print_text::REPORT_BUSINESS_DATE,
@@ -1082,6 +1083,7 @@ pub async fn render_report_job(
             voids_yen,
             &staff_name,
             &time,
+            job.reprint_of.is_some(),
         )),
         crate::config::PrinterFormat::EscPos => Ok(render_report::<crate::escpos::Ticket>(
             &shop_name,
@@ -1090,6 +1092,7 @@ pub async fn render_report_job(
             voids_yen,
             &staff_name,
             &time,
+            job.reprint_of.is_some(),
         )),
     }
 }
@@ -1143,6 +1146,7 @@ mod tests {
             Some(690),
             "Staff",
             "2026/12/06 22:00",
+            false,
         );
         let without = render_report::<crate::escpos::Ticket>(
             "Shop",
@@ -1151,6 +1155,7 @@ mod tests {
             None,
             "Staff",
             "2026/12/06 22:00",
+            false,
         );
         assert!(contains(&with, &label));
         assert!(!contains(&without, &label));

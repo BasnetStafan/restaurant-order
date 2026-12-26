@@ -9,7 +9,7 @@ use crate::error::AppError;
 use crate::models::ordering::PrintJob;
 
 const COLUMNS: &str = "id, branch_id, order_id, table_session_id, target, kind, status, attempts, \
-    last_error, printed_at, next_attempt_at, created_at, updated_at";
+    last_error, printed_at, next_attempt_at, created_at, updated_at, reprint_of";
 
 /// Inserts one pending job inside the caller's transaction.
 pub async fn insert_in_tx(
@@ -70,10 +70,11 @@ pub const UNRESOLVED_FAILED: &str = "j.status = 'failed' AND j.kind <> 'test' \
      AND j.dismissed_at IS NULL \
      AND NOT EXISTS (SELECT 1 FROM print_jobs r WHERE r.reprint_of = j.id AND r.status = 'printed')";
 
-/// A failed job from today, the JST calendar day. Used with
-/// the alias `j`.
-const FAILED_TODAY: &str = "j.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') \
-     AT TIME ZONE 'Asia/Tokyo'";
+/// A failed job from today: the branch's current business
+/// date (ROB-3). Used with the alias `j`.
+fn failed_today(branch_id: i64) -> String {
+    crate::models::jst::since_business_day_start_sql("j.created_at", branch_id)
+}
 
 /// One half of the Printing problems panel (UX-K7): today's
 /// (JST) unresolved failed jobs, or the earlier ones, newest
@@ -87,9 +88,9 @@ pub async fn list_failed_part(
     limit: i64,
 ) -> Result<Vec<PrintJob>, AppError> {
     let when = if today {
-        FAILED_TODAY.to_string()
+        failed_today(branch_id)
     } else {
-        format!("NOT ({FAILED_TODAY})")
+        format!("NOT ({})", failed_today(branch_id))
     };
     let jobs = sqlx::query_as::<_, PrintJob>(&format!(
         "SELECT {COLUMNS} FROM print_jobs j \
@@ -130,9 +131,10 @@ pub async fn reprint_queued_ids(pool: &PgPool, ids: &[i64]) -> Result<Vec<i64>, 
 /// jobs still awaiting a reprint — the red banner — and
 /// older jobs — the Earlier summary).
 pub async fn failed_counts(pool: &PgPool, branch_id: i64) -> Result<(i64, i64), AppError> {
+    let failed_today = failed_today(branch_id);
     let counts: (i64, i64) = sqlx::query_as(&format!(
-        "SELECT count(*) FILTER (WHERE {FAILED_TODAY} AND NOT {REPRINT_QUEUED}), \
-                count(*) FILTER (WHERE NOT ({FAILED_TODAY})) \
+        "SELECT count(*) FILTER (WHERE {failed_today} AND NOT {REPRINT_QUEUED}), \
+                count(*) FILTER (WHERE NOT ({failed_today})) \
          FROM print_jobs j WHERE j.branch_id = $1 AND {UNRESOLVED_FAILED}"
     ))
     .bind(branch_id)
@@ -152,20 +154,25 @@ type ReprintSource = (i64, Option<i64>, Option<i64>, String, String);
 /// taps, so the second finds the copies and queues nothing.
 /// The originals are never changed (DV-9 resolves them when
 /// a copy prints). Returns (original ID, copy ID) pairs.
+/// Jobs whose kind is in `excluded` are left alone (the
+/// caller's permissions: FN-6).
 pub async fn reprint_today_in_tx(
     conn: &mut sqlx::PgConnection,
     branch_id: i64,
+    excluded: &[&str],
 ) -> Result<Vec<(i64, i64)>, AppError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('print.reprint_today'), $1::int)")
         .bind(branch_id as i32)
         .execute(&mut *conn)
         .await?;
+    let failed_today = failed_today(branch_id);
     let originals: Vec<ReprintSource> = sqlx::query_as(&format!(
         "SELECT j.id, j.order_id, j.table_session_id, j.target, j.kind FROM print_jobs j \
-             WHERE j.branch_id = $1 AND {UNRESOLVED_FAILED} AND {FAILED_TODAY} \
-               AND NOT {REPRINT_QUEUED} ORDER BY j.id"
+             WHERE j.branch_id = $1 AND {UNRESOLVED_FAILED} AND {failed_today} \
+               AND NOT {REPRINT_QUEUED} AND j.kind <> ALL($2) ORDER BY j.id"
     ))
     .bind(branch_id)
+    .bind(excluded)
     .fetch_all(&mut *conn)
     .await?;
     let mut pairs = Vec::with_capacity(originals.len());
@@ -179,11 +186,7 @@ pub async fn reprint_today_in_tx(
             crate::services::print_service::reprint_kind(&kind),
         )
         .await?;
-        sqlx::query("UPDATE print_jobs SET reprint_of = $2 WHERE id = $1")
-            .bind(copy)
-            .bind(id)
-            .execute(&mut *conn)
-            .await?;
+        link_copy_in_tx(conn, copy, id).await?;
         pairs.push((id, copy));
     }
     Ok(pairs)
@@ -601,14 +604,25 @@ pub async fn list_stale_claims(
         .collect())
 }
 
-/// Marks a reprint as the copy of a failed job (DV-9): once
-/// the copy prints, the original leaves the panel.
-pub async fn set_reprint_of(pool: &PgPool, copy_id: i64, original_id: i64) -> Result<(), AppError> {
-    sqlx::query("UPDATE print_jobs SET reprint_of = $2 WHERE id = $1")
-        .bind(copy_id)
-        .bind(original_id)
-        .execute(pool)
-        .await?;
+/// Marks `copy_id` as a reprint of `original_id` (DV-9:
+/// once the copy prints, the original leaves the panel) and
+/// gives it the original's record links (formal receipt,
+/// refund, closing), in one statement inside the caller's
+/// transaction: the copy is never seen without them.
+pub async fn link_copy_in_tx(
+    conn: &mut sqlx::PgConnection,
+    copy_id: i64,
+    original_id: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE print_jobs c SET reprint_of = o.id, formal_receipt_id = o.formal_receipt_id, \
+                refund_id = o.refund_id, closing_id = o.closing_id \
+         FROM print_jobs o WHERE o.id = $2 AND c.id = $1",
+    )
+    .bind(copy_id)
+    .bind(original_id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

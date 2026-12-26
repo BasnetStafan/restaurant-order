@@ -3504,6 +3504,40 @@ pub struct StaffText {
     pub confirm_void_bill_detail: &'static str,
     /// Confirm: void bill action (UX-X2).
     pub confirm_void_bill_action: &'static str,
+    /// Reprint refused: customer paper needs billing (SF-17).
+    pub msg_reprint_needs_billing: &'static str,
+    /// Reprint refused: a closing report needs register_admin.
+    pub msg_reprint_needs_register_admin: &'static str,
+    /// Reprint refused: drawer jobs are not copied (SF-18).
+    pub msg_a_drawer_opening_cannot_be_reprinted: &'static str,
+    /// Board card: return items of a paid takeout order (FN-8).
+    pub board_takeout_return: &'static str,
+    /// Board card: void a paid takeout order (FN-8).
+    pub board_takeout_void: &'static str,
+    /// Confirm: void a takeout order.
+    pub confirm_void_takeout: &'static str,
+    /// Confirm: takeout void consequence.
+    pub confirm_void_takeout_detail: &'static str,
+    /// Receipt refused: the bill was voided (SF-12).
+    pub msg_no_receipt_for_a_voided_bill: &'static str,
+    /// Formal receipt refused: everything paid was refunded (SF-13).
+    pub msg_no_receipt_everything_refunded: &'static str,
+    /// Order void refused for a table order (SF-04).
+    pub msg_table_orders_void_with_the_bill: &'static str,
+    /// Void refused on an unsettled bill (SF-04).
+    pub msg_void_only_settled_bills: &'static str,
+    /// Unlock refused: no register_admin (SF-01).
+    pub msg_unlock_needs_register_admin: &'static str,
+    /// Unlock refused: empty reason (SF-03).
+    pub msg_an_unlock_needs_a_reason: &'static str,
+    /// Unlock form: reason label.
+    pub ui_unlock_reason: &'static str,
+    /// Confirm: unlock a frozen bill.
+    pub confirm_unlock_bill: &'static str,
+    /// Confirm: unlock consequence.
+    pub confirm_unlock_bill_detail: &'static str,
+    /// Confirm: unlock action.
+    pub confirm_unlock_bill_action: &'static str,
     /// Confirm: Z-close consequence (UX-X2).
     pub closing_close_confirm_detail: &'static str,
     /// Confirm: Z-close action (UX-X2).
@@ -6936,6 +6970,59 @@ pub fn texts(locale: Locale) -> StaffText {
             "すべての支払いが全額返金され、この会計の注文は無効になります。",
         ),
         confirm_void_bill_action: p("Void bill", "会計を取り消す"),
+        msg_reprint_needs_billing: p(
+            "Reprinting a receipt, bill slip or refund slip needs the billing permission.",
+            "領収書・お会計票・返金伝票の再印刷には、会計の権限が必要です。",
+        ),
+        msg_reprint_needs_register_admin: p(
+            "Reprinting a closing report needs the register admin permission (Register closing, cash & refunds).",
+            "精算レポートの再印刷には、レジ管理の権限（点検・精算、現金、返金）が必要です。",
+        ),
+        msg_a_drawer_opening_cannot_be_reprinted: p(
+            "A drawer opening cannot be reprinted. Use Open drawer on the register screen.",
+            "ドロワーの開放は再印刷できません。レジ画面の「ドロワーを開く」を使ってください。",
+        ),
+        board_takeout_return: p("Return items", "商品を返品"),
+        board_takeout_void: p("Void order", "注文を取り消す"),
+        confirm_void_takeout: p(
+            "Void this takeout order?",
+            "このテイクアウト注文を取り消しますか？",
+        ),
+        confirm_void_takeout_detail: p(
+            "Every payment is refunded in full and the order is voided.",
+            "すべての支払いが全額返金され、この注文は取り消されます。",
+        ),
+        msg_no_receipt_for_a_voided_bill: p(
+            "This bill was voided, so no receipt can be issued or reprinted for it.",
+            "この会計は取り消されているため、領収書の発行や再印刷はできません。",
+        ),
+        msg_no_receipt_everything_refunded: p(
+            "Everything paid on this bill was refunded, so there is no amount left to receipt.",
+            "この会計の支払いはすべて返金済みのため、領収書に記載する金額がありません。",
+        ),
+        msg_table_orders_void_with_the_bill: p(
+            "A table order is voided with its bill. Settle the bill, then void it from the bill page.",
+            "テーブルの注文は会計ごと取り消します。会計を精算してから、会計画面で取り消してください。",
+        ),
+        msg_void_only_settled_bills: p(
+            "Only a settled bill can be voided. Correct an open bill with item cancel or Remove from bill.",
+            "取消できるのは精算済みの会計だけです。未精算の会計は、品目の取消または「会計から除外」で訂正してください。",
+        ),
+        msg_unlock_needs_register_admin: p(
+            "Unlocking a bill needs the register admin permission (Register closing, cash & refunds).",
+            "会計のロック解除には、レジ管理の権限（点検・精算、現金、返金）が必要です。",
+        ),
+        msg_an_unlock_needs_a_reason: p(
+            "An unlock needs a reason. Enter one and try again.",
+            "ロック解除には理由が必要です。入力してからもう一度お試しください。",
+        ),
+        ui_unlock_reason: p("Reason for unlocking", "ロック解除の理由"),
+        confirm_unlock_bill: p("Unlock this bill?", "この会計のロックを解除しますか？"),
+        confirm_unlock_bill_detail: p(
+            "The frozen total and the bill discount are cleared. The table can order again.",
+            "確定した合計と会計割引は取り消され、テーブルは再び注文できるようになります。",
+        ),
+        confirm_unlock_bill_action: p("Unlock", "ロック解除"),
         closing_close_confirm_detail: p("This cannot be undone.", "元に戻せません。"),
         closing_close_action: p("Close the day", "精算する"),
         confirm_delete_category: p(

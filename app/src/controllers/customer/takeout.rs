@@ -470,9 +470,10 @@ async fn add_answer(
     key: &str,
     item_id: i64,
     prev_count: i32,
-    added: bool,
+    refusal: Option<&str>,
     en: bool,
 ) -> Response {
+    let added = refusal.is_none();
     let lines = cart_repository::list_lines(pool, &CartOwner::Key(key.to_string()))
         .await
         .unwrap_or_default();
@@ -488,6 +489,16 @@ async fn add_answer(
             message: t
                 .added_to_cart
                 .replace("{}", display_name(&item.name, &item.name_en, en)),
+            refused: false,
+        }));
+    }
+    // GBUG-4: a refused add says why, in the toast's refusal
+    // form, and tells the page script to keep the modal open.
+    if let Some(message) = refusal {
+        body.push_str(&fragment(CartToastTemplate {
+            close_label: t.close_label.to_string(),
+            message: crate::customer_text::localize_message(message, en).to_string(),
+            refused: true,
         }));
     }
     body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
@@ -495,7 +506,7 @@ async fn add_answer(
         bar: cart_bar(count, total, "/takeout/cart", &t),
         oob: true,
     }));
-    fragment_response(body)
+    super::refused_add_header(fragment_response(body), refusal.is_some())
 }
 
 /// POST /takeout/item/{id}/add (form fields: quantity, note,
@@ -540,7 +551,7 @@ pub async fn add_to_cart(
     {
         Ok(()) => {
             if is_hx(&headers) {
-                add_answer(&pool, &key, id, prev_count, true, en).await
+                add_answer(&pool, &key, id, prev_count, None, en).await
             } else {
                 // Basnet's call, same as dine-in: the detail-page
                 // add returns to the item cards, not the cart;
@@ -555,7 +566,7 @@ pub async fn add_to_cart(
         }
         Err(AppError::Conflict(message)) => {
             if is_hx(&headers) {
-                add_answer(&pool, &key, id, prev_count, false, en).await
+                add_answer(&pool, &key, id, prev_count, Some(&message), en).await
             } else {
                 render_item(&pool, &session, id, Some(message), Some(echo)).await
             }
@@ -596,7 +607,13 @@ async fn build_cart(
             options_text: line
                 .options
                 .iter()
-                .map(|o| format!("{}: {}", o.option_name, o.value_name))
+                .map(|o| {
+                    format!(
+                        "{}: {}",
+                        display_name(&o.option_name, &o.option_name_en, en),
+                        display_name(&o.value_name, &o.value_name_en, en)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(" / "),
             unit_price_text: display_price(line.unit_price_yen()),
