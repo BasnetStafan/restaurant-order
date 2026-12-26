@@ -41,6 +41,45 @@ pub fn payment_status_for(checkout_status: &str) -> Option<&'static str> {
     }
 }
 
+/// How a Square call failed (phase 5, CR-7/CR-10): Square
+/// answered with a refusal (nothing was done), or the
+/// outcome is unknown (timeout, transport error, a 5xx, an
+/// unreadable answer) and Square may have acted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallError {
+    /// Square answered 4xx: the request was not carried out.
+    Refused,
+    /// No usable answer: Square may or may not have acted.
+    Unknown,
+}
+
+impl From<CallError> for AppError {
+    fn from(error: CallError) -> Self {
+        AppError::Conflict(match error {
+            CallError::Refused => "square refused".to_string(),
+            CallError::Unknown => "square unreachable".to_string(),
+        })
+    }
+}
+
+/// Connect timeout for every Square call.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Whole-request timeout for every Square call.
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How a Square HTTP status reads (phase 5): a definite
+/// refusal (4xx: Square did not act), an unknown outcome
+/// (5xx, plus 408 and 429, where Square may still act or a
+/// retry with the same key is the safe move), or success.
+fn classify_status(status: u16) -> Result<(), CallError> {
+    match status {
+        200..=299 => Ok(()),
+        408 | 429 => Err(CallError::Unknown),
+        400..=499 => Err(CallError::Refused),
+        _ => Err(CallError::Unknown),
+    }
+}
+
 /// The Square API client: bearer-token JSON over reqwest,
 /// base URL from configuration (sandbox, production, or the
 /// test override).
@@ -61,28 +100,39 @@ impl SquareClient {
         Some(SquareClient {
             base_url: config.square_base_url().trim_end_matches('/').to_string(),
             token: config.square_access_token.clone()?,
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(CONNECT_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT)
+                .build()
+                .ok()?,
         })
     }
 
     async fn send_json(
         &self,
         request: reqwest::RequestBuilder,
-    ) -> Result<serde_json::Value, AppError> {
+    ) -> Result<serde_json::Value, CallError> {
         let response = request.bearer_auth(&self.token).send().await.map_err(|e| {
             tracing::error!("Square API request failed: {e}");
-            AppError::Conflict("square request failed".to_string())
+            CallError::Unknown
         })?;
         let status = response.status();
-        let body: serde_json::Value = response.json().await.map_err(|e| {
-            tracing::error!("Square API response was not JSON: {e}");
-            AppError::Conflict("square response unreadable".to_string())
-        })?;
-        if !status.is_success() {
-            tracing::error!("Square API answered {status}: {body}");
-            return Err(AppError::Conflict(format!("square answered {status}")));
+        match classify_status(status.as_u16()) {
+            Ok(()) => {}
+            Err(CallError::Refused) => {
+                let body = response.text().await.unwrap_or_default();
+                tracing::error!("Square API refused ({status}): {body}");
+                return Err(CallError::Refused);
+            }
+            Err(CallError::Unknown) => {
+                tracing::error!("Square API answered {status}");
+                return Err(CallError::Unknown);
+            }
         }
-        Ok(body)
+        response.json().await.map_err(|e| {
+            tracing::error!("Square API response was not JSON: {e}");
+            CallError::Unknown
+        })
     }
 
     /// Creates a Terminal checkout that pushes `amount_yen`
@@ -92,7 +142,7 @@ impl SquareClient {
         &self,
         payment_id: i64,
         amount_yen: i64,
-    ) -> Result<CheckoutView, AppError> {
+    ) -> Result<CheckoutView, CallError> {
         let config = &crate::config::CONFIG;
         let device_id = config.square_device_id.as_deref().unwrap_or_default();
         let payload = serde_json::json!({
@@ -110,7 +160,7 @@ impl SquareClient {
                     .json(&payload),
             )
             .await?;
-        checkout_view(&body)
+        checkout_view(&body).map_err(|_| CallError::Unknown)
     }
 
     /// Re-reads one checkout from Square: the verified path
@@ -146,7 +196,7 @@ impl SquareClient {
         idempotency_key: &str,
         square_payment_id: &str,
         amount_yen: i64,
-    ) -> Result<(String, String), AppError> {
+    ) -> Result<(String, String), CallError> {
         let payload = serde_json::json!({
             "idempotency_key": idempotency_key,
             "payment_id": square_payment_id,
@@ -159,9 +209,7 @@ impl SquareClient {
                     .json(&payload),
             )
             .await?;
-        let refund = body
-            .get("refund")
-            .ok_or_else(|| AppError::Conflict("square refund missing".to_string()))?;
+        let refund = body.get("refund").ok_or(CallError::Unknown)?;
         let id = refund
             .get("id")
             .and_then(|v| v.as_str())
@@ -172,7 +220,25 @@ impl SquareClient {
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
+        if id.is_empty() {
+            return Err(CallError::Unknown);
+        }
         Ok((id, status))
+    }
+
+    /// Re-reads one refund's status from Square (phase 5,
+    /// CR-9): the refund follow-up.
+    pub async fn get_refund_status(&self, refund_id: &str) -> Result<String, CallError> {
+        let body = self
+            .send_json(
+                self.http
+                    .get(format!("{}/v2/refunds/{refund_id}", self.base_url)),
+            )
+            .await?;
+        body.pointer("/refund/status")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .ok_or(CallError::Unknown)
     }
 }
 
@@ -270,6 +336,14 @@ pub enum SquareStart {
     /// The terminal could not be given the checkout; the
     /// payment row was marked failed, nothing is pending.
     TerminalUnreachable,
+    /// Square did not answer in time: it may have made the
+    /// checkout. The row stays pending with no checkout id;
+    /// the poll and the sweep re-send the same idempotent
+    /// create and attach the checkout (phase 5, CR-7).
+    Unconfirmed {
+        /// The pending payment row.
+        payment_id: i64,
+    },
 }
 
 /// Starts a Square payment against a bill-requested session:
@@ -394,6 +468,10 @@ pub async fn start_session_payment(
                 }
             }
         }
+        Err(CallError::Unknown) => {
+            tracing::warn!("Square checkout create unconfirmed for payment {payment_id}");
+            Ok(SquareStart::Unconfirmed { payment_id })
+        }
         Err(e) => {
             tracing::error!("Square checkout create failed for payment {payment_id}: {e:?}");
             let mut tx = pool.begin().await?;
@@ -412,6 +490,65 @@ pub async fn start_session_payment(
             Ok(SquareStart::TerminalUnreachable)
         }
     }
+}
+
+/// Re-sends the idempotent checkout create for a pending
+/// row that has no checkout id yet (its create timed out)
+/// and attaches the answer (phase 5, CR-7/CR-8). Square
+/// returns the original checkout for the same key, so this
+/// never makes a second one. Returns the checkout id when
+/// one is now attached.
+pub async fn attach_missing_checkout(
+    pool: &PgPool,
+    payment_id: i64,
+) -> Result<Option<String>, AppError> {
+    let Some(client) = SquareClient::from_config() else {
+        return Ok(None);
+    };
+    let Some(payment) = payment_repository::find(pool, payment_id).await? else {
+        return Ok(None);
+    };
+    if payment.status != crate::models::ordering::PaymentStatus::Pending {
+        return Ok(None);
+    }
+    if let Some(id) = payment.square_checkout_id {
+        return Ok(Some(id));
+    }
+    match client
+        .create_terminal_checkout(payment_id, payment.amount_yen)
+        .await
+    {
+        Ok(view) => {
+            let mut tx = pool.begin().await?;
+            payment_repository::attach_square_checkout(&mut tx, payment_id, &view.id).await?;
+            tx.commit().await?;
+            Ok(Some(view.id))
+        }
+        Err(CallError::Refused) => {
+            // Square says no such checkout can be made: the
+            // payment ends, nothing was collected.
+            let mut tx = pool.begin().await?;
+            payment_repository::apply_square_outcome_in_tx(&mut tx, payment_id, "failed", None)
+                .await?;
+            tx.commit().await?;
+            Ok(None)
+        }
+        Err(CallError::Unknown) => Ok(None),
+    }
+}
+
+/// Brings one pending Square payment up to date: attaches a
+/// missing checkout, then applies the checkout's state. The
+/// waiting panel's poll and the sweep both use it.
+pub async fn sync_pending_payment(
+    pool: &PgPool,
+    payment_id: i64,
+    source: &str,
+) -> Result<(), AppError> {
+    if let Some(checkout_id) = attach_missing_checkout(pool, payment_id).await? {
+        apply_checkout_status(pool, &checkout_id, source).await?;
+    }
+    Ok(())
 }
 
 /// Applies a checkout's current state to its payment: the
@@ -439,6 +576,15 @@ pub async fn apply_checkout_status(
     };
 
     let mut tx = pool.begin().await?;
+    // Phase 5 (MONEY-7): a settlement is a business-day money
+    // write, so it takes the branch register lock like every
+    // other one; the Z-close cannot interleave. Square has
+    // already moved the money, so a closed day does not stop
+    // the record: it raises an alert for the manager.
+    let day_open =
+        crate::services::register_service::open_business_day_in_tx(&mut tx, payment.branch_id)
+            .await?
+            .is_some();
     let locked = payment_repository::find_in_tx(&mut tx, payment.id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -496,12 +642,35 @@ pub async fn apply_checkout_status(
     )
     .await?;
 
+    if new_status == "captured" && !day_open {
+        payment_repository::insert_alert(
+            &mut tx,
+            payment.id,
+            "capture_on_closed_day",
+            &format!("square checkout {checkout_id} completed via {source} after the day closed"),
+        )
+        .await?;
+    }
     if new_status == "captured"
         && let Some(session_id) = locked.table_session_id
     {
         let session = table_session_repository::find_by_id_in_tx(&mut tx, session_id)
             .await?
             .ok_or(AppError::NotFound)?;
+        if session.status != "bill_requested" {
+            // MONEY-1: the bill was settled or voided some
+            // other way while the guest was still tapping.
+            payment_repository::insert_alert(
+                &mut tx,
+                payment.id,
+                "capture_on_closed_bill",
+                &format!(
+                    "square checkout {checkout_id} completed via {source} while the bill was {}",
+                    session.status
+                ),
+            )
+            .await?;
+        }
         if session.status == "bill_requested" {
             let total = match session.frozen_total_yen {
                 Some(frozen) => frozen,
@@ -553,8 +722,29 @@ pub async fn cancel_session_payment(pool: &PgPool, payment_id: i64) -> Result<()
     let payment = payment_repository::find(pool, payment_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let Some(checkout_id) = payment.square_checkout_id.clone() else {
+    if payment.status != crate::models::ordering::PaymentStatus::Pending {
         return Ok(());
+    }
+    // A row whose create timed out may still have a live
+    // checkout on the device: learn its id first (the same
+    // idempotent create), and refuse rather than end the
+    // row blind when Square cannot be reached.
+    let checkout_id = match payment.square_checkout_id.clone() {
+        Some(id) => id,
+        None => match attach_missing_checkout(pool, payment_id).await? {
+            Some(id) => id,
+            None => {
+                let still_pending = payment_repository::find(pool, payment_id)
+                    .await?
+                    .is_some_and(|p| p.status == crate::models::ordering::PaymentStatus::Pending);
+                if still_pending {
+                    return Err(AppError::Conflict(
+                        crate::staff_text::current().square_unreachable.to_string(),
+                    ));
+                }
+                return Ok(());
+            }
+        },
     };
     let _ = client.cancel_terminal_checkout(&checkout_id).await;
     apply_checkout_status(pool, &checkout_id, "cancel").await
@@ -567,17 +757,19 @@ pub async fn reconcile_pending(pool: &PgPool) -> Result<usize, AppError> {
     if SquareClient::from_config().is_none() {
         return Ok(0);
     }
-    let pending = payment_repository::list_pending_square(pool, 50).await?;
+    // Every pending row, those still without a checkout id
+    // included (CR-8): the sweep attaches them.
+    let pending = payment_repository::list_pending_square(pool, 200).await?;
     let mut applied = 0;
     for payment in pending {
-        if let Some(checkout_id) = &payment.square_checkout_id
-            && apply_checkout_status(pool, checkout_id, "reconcile")
-                .await
-                .is_ok()
+        if sync_pending_payment(pool, payment.id, "reconcile")
+            .await
+            .is_ok()
         {
             applied += 1;
         }
     }
+    applied += crate::services::refund_service::sweep_square_refunds(pool).await?;
     Ok(applied)
 }
 
@@ -604,6 +796,27 @@ pub async fn run_reconcile_worker(pool: PgPool, mut shutdown: tokio::sync::watch
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn square_calls_are_bounded() {
+        // SQS-17: no Square call can hold a request longer
+        // than the timeouts.
+        assert_eq!(CONNECT_TIMEOUT, std::time::Duration::from_secs(5));
+        assert_eq!(REQUEST_TIMEOUT, std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn square_statuses_classify() {
+        assert_eq!(classify_status(200), Ok(()));
+        assert_eq!(classify_status(201), Ok(()));
+        assert_eq!(classify_status(400), Err(CallError::Refused));
+        assert_eq!(classify_status(401), Err(CallError::Refused));
+        assert_eq!(classify_status(404), Err(CallError::Refused));
+        assert_eq!(classify_status(408), Err(CallError::Unknown));
+        assert_eq!(classify_status(429), Err(CallError::Unknown));
+        assert_eq!(classify_status(500), Err(CallError::Unknown));
+        assert_eq!(classify_status(503), Err(CallError::Unknown));
+    }
 
     #[test]
     fn status_mapping() {

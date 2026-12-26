@@ -289,7 +289,8 @@ pub async fn insert_alert(
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO payment_alerts (payment_id, reason, detail, status) \
-         VALUES ($1, $2, $3, 'open')",
+         VALUES ($1, $2, $3, 'open') \
+         ON CONFLICT (payment_id, reason) WHERE status = 'open' DO NOTHING",
     )
     .bind(payment_id)
     .bind(reason)
@@ -297,4 +298,83 @@ pub async fn insert_alert(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// The branch's still-pending Square payments (phase 5):
+/// the Z-close waits until each has settled or ended.
+pub async fn pending_square_ids_in_branch(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<Vec<i64>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM payments WHERE branch_id = $1 AND method = 'square' \
+         AND status = 'pending' ORDER BY id",
+    )
+    .bind(branch_id)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// A bill's open payment alerts (phase 5, MONEY-9):
+/// (alert id, payment id, reason), oldest first.
+pub async fn open_alerts_for_session(
+    pool: &PgPool,
+    table_session_id: i64,
+) -> Result<Vec<(i64, i64, String)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT a.id, a.payment_id, a.reason FROM payment_alerts a \
+         JOIN payments p ON p.id = a.payment_id \
+         WHERE p.table_session_id = $1 AND a.status = 'open' ORDER BY a.id",
+    )
+    .bind(table_session_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// The branch's open payment alerts: how many, and the bill
+/// of the newest one (the dashboard's attention link).
+pub async fn open_alert_summary(
+    pool: &PgPool,
+    branch_id: i64,
+) -> Result<(i64, Option<i64>), AppError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM payment_alerts a JOIN payments p ON p.id = a.payment_id \
+         WHERE p.branch_id = $1 AND a.status = 'open'",
+    )
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
+    let latest: Option<i64> = sqlx::query_scalar(
+        "SELECT p.table_session_id FROM payment_alerts a JOIN payments p ON p.id = a.payment_id \
+         WHERE p.branch_id = $1 AND a.status = 'open' AND p.table_session_id IS NOT NULL \
+         ORDER BY a.id DESC LIMIT 1",
+    )
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    Ok((count, latest))
+}
+
+/// Marks one open alert of a bill checked by a staff member
+/// (phase 5). Returns whether an open alert of that bill was
+/// found; the alert row is kept, with who and when.
+pub async fn resolve_alert_in_tx(
+    conn: &mut sqlx::PgConnection,
+    alert_id: i64,
+    table_session_id: i64,
+    staff_id: i64,
+) -> Result<bool, AppError> {
+    let rows = sqlx::query(
+        "UPDATE payment_alerts a SET status = 'resolved', resolved_at = now(), resolved_by = $3 \
+         FROM payments p WHERE a.id = $1 AND p.id = a.payment_id \
+         AND p.table_session_id = $2 AND a.status = 'open'",
+    )
+    .bind(alert_id)
+    .bind(table_session_id)
+    .bind(staff_id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    Ok(rows == 1)
 }

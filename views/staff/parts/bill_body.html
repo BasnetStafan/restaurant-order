@@ -1,3 +1,17 @@
+{% if !payment_alerts.is_empty() %}
+<section class="admin-section pay-alerts" role="alert" aria-label="{{ text.pay_alerts_title }}">
+  <h2 class="admin-h2">{{ text.pay_alerts_title }}</h2>
+  <ul>
+    {% for (alert_id, line) in payment_alerts %}
+    <li><span>{{ line }}</span>{% if can_refund %}
+      <form method="post" action="/admin/billing/{{ session_id }}/alerts/{{ alert_id }}/resolve" hx-post="/admin/billing/{{ session_id }}/alerts/{{ alert_id }}/resolve" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+        <button type="submit" class="secondary-button">{{ text.pay_alert_resolve }}</button>
+      </form>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <section class="admin-section" aria-label="{{ text.ui_summary }}">
   <h2 class="sr-only">{{ text.ui_summary }}</h2>
   <div class="bill-price-head">

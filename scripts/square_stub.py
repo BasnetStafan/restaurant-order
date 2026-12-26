@@ -5,8 +5,13 @@ Implements just the Terminal checkout + Refunds surface the
 app calls, plus control endpoints the suite drives: complete
 or fail a checkout (with or without a properly signed
 webhook), rewrite a checkout's amount, re-send a webhook
-with a fixed event id (the replay probe), and set refund
-accept/reject. State is in memory; restarting resets it.
+with a fixed event id (the replay probe), set refund
+accept/reject/hang, set checkout create ok/refuse/hang, and move a
+refund's status (sending a signed refund.updated webhook).
+Idempotency keys behave like Square's: a repeated key returns the
+original object. "hang" makes the object, then answers only after
+HANG_SECONDS, so a client with a shorter timeout sees an unknown
+outcome. State is in memory; restarting resets it.
 
 Usage: square_stub.py [signature-key] [port]
 """
@@ -16,6 +21,7 @@ import hashlib
 import hmac
 import json
 import sys
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,6 +32,9 @@ PREFIX = sys.argv[3] if len(sys.argv) > 3 else "stub"
 checkouts = {}  # id -> {id, status, amount, payment_id}
 refunds = {}  # id -> {id, status, payment_id, amount}
 refund_mode = {"mode": "ok"}
+checkout_mode = {"mode": "ok"}
+idem = {}  # idempotency key -> object id
+HANG_SECONDS = 14
 webhook_url = {"url": None}
 counters = {"chk": 0, "ref": 0, "evt": 0}
 
@@ -42,15 +51,22 @@ def checkout_json(c):
     return {"checkout": obj}
 
 
-def send_webhook(checkout, event_id=None):
+def send_webhook(checkout, event_id=None, refund=None):
     url = webhook_url["url"]
     if not url:
         return
     if event_id is None:
         counters["evt"] += 1
         event_id = f"{PREFIX}-evt-{counters['evt']}"
-    body = json.dumps(
-        {
+    if refund is not None:
+        event = {
+            "merchant_id": "stub-merchant",
+            "type": "refund.updated",
+            "event_id": event_id,
+            "data": {"type": "refund", "id": refund["id"], "object": {"refund": refund}},
+        }
+    else:
+        event = {
             "merchant_id": "stub-merchant",
             "type": "terminal.checkout.updated",
             "event_id": event_id,
@@ -60,7 +76,7 @@ def send_webhook(checkout, event_id=None):
                 "object": {"checkout": checkout_json(checkout)["checkout"]},
             },
         }
-    ).encode()
+    body = json.dumps(event).encode()
     sig = base64.b64encode(
         hmac.new(SIG_KEY.encode(), url.encode() + body, hashlib.sha256).digest()
     ).decode()
@@ -99,14 +115,23 @@ class Handler(BaseHTTPRequestHandler):
         parts = [p.split("?")[0] for p in parts]
         if parts == ["v2", "terminals", "checkouts"]:
             body = self._body()
-            counters["chk"] += 1
-            cid = f"{PREFIX}-chk-{counters['chk']}"
-            checkouts[cid] = {
-                "id": cid,
-                "status": "IN_PROGRESS",
-                "amount": body["checkout"]["amount_money"]["amount"],
-                "payment_id": None,
-            }
+            if checkout_mode["mode"] == "refuse":
+                return self._json(400, {"errors": [{"code": "BAD_REQUEST", "detail": "stub refuses"}]})
+            key = "chk:" + str(body.get("idempotency_key"))
+            if key in idem:
+                cid = idem[key]
+            else:
+                counters["chk"] += 1
+                cid = f"{PREFIX}-chk-{counters['chk']}"
+                checkouts[cid] = {
+                    "id": cid,
+                    "status": "IN_PROGRESS",
+                    "amount": body["checkout"]["amount_money"]["amount"],
+                    "payment_id": None,
+                }
+                idem[key] = cid
+                if checkout_mode["mode"] == "hang":
+                    time.sleep(HANG_SECONDS)
             return self._json(200, checkout_json(checkouts[cid]))
         if (
             len(parts) == 5
@@ -125,14 +150,22 @@ class Handler(BaseHTTPRequestHandler):
                     {"errors": [{"code": "BAD_REQUEST", "detail": "stub rejects"}]},
                 )
             body = self._body()
-            counters["ref"] += 1
-            rid = f"{PREFIX}-ref-{counters['ref']}"
-            refunds[rid] = {
-                "id": rid,
-                "status": "PENDING",
-                "payment_id": body.get("payment_id"),
-                "amount": body["amount_money"]["amount"],
-            }
+            key = "ref:" + str(body.get("idempotency_key"))
+            if key in idem:
+                rid = idem[key]
+            else:
+                counters["ref"] += 1
+                rid = f"{PREFIX}-ref-{counters['ref']}"
+                refunds[rid] = {
+                    "id": rid,
+                    "status": "PENDING",
+                    "payment_id": body.get("payment_id"),
+                    "amount": body["amount_money"]["amount"],
+                    "idempotency_key": body.get("idempotency_key"),
+                }
+                idem[key] = rid
+                if refund_mode["mode"] == "hang":
+                    time.sleep(HANG_SECONDS)
             return self._json(200, {"refund": refunds[rid]})
         if parts[:1] == ["_control"]:
             return self._control(parts[1:])
@@ -145,6 +178,11 @@ class Handler(BaseHTTPRequestHandler):
             if not c:
                 return self._json(404, {"errors": [{"code": "NOT_FOUND"}]})
             return self._json(200, checkout_json(c))
+        if len(parts) == 3 and parts[:2] == ["v2", "refunds"]:
+            r = refunds.get(parts[2])
+            if not r:
+                return self._json(404, {"errors": [{"code": "NOT_FOUND"}]})
+            return self._json(200, {"refund": r})
         if parts == ["_control", "state"]:
             return self._json(200, {"checkouts": checkouts, "refunds": refunds})
         return self._json(404, {"errors": [{"code": "NOT_FOUND"}]})
@@ -155,6 +193,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if parts[0] == "refund_mode":
             refund_mode["mode"] = parts[1]
+            return self._json(200, {"ok": True})
+        if parts[0] == "checkout_mode":
+            checkout_mode["mode"] = parts[1]
+            return self._json(200, {"ok": True})
+        if parts[0] == "refund_status":
+            r = refunds.get(parts[1])
+            if not r:
+                return self._json(404, {"ok": False})
+            r["status"] = parts[2]
+            if "webhook=0" not in self.path:
+                send_webhook(None, refund=r)
             return self._json(200, {"ok": True})
         c = checkouts.get(parts[1]) if len(parts) > 1 else None
         if not c:

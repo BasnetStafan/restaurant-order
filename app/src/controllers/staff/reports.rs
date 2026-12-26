@@ -338,6 +338,14 @@ async fn build_day(
                     close.komoju_sales_yen,
                 ));
             }
+            // Phase 5 (MONEY-6): Square keeps its row once the
+            // date is closed.
+            if close.square_sales_yen != 0 {
+                rows.push(MethodRow::from_closing(
+                    crate::staff_text::current().pay_method_square,
+                    close.square_sales_yen,
+                ));
+            }
             rows
         }),
         None => (
@@ -357,7 +365,12 @@ async fn build_day(
         close_row.is_none_or(|close| close.refunds_yen == refunds.refunds_yen),
     );
     let payments_total: i64 = match close_row {
-        Some(close) => close.cash_sales_yen + close.card_sales_yen + close.komoju_sales_yen,
+        Some(close) => {
+            close.cash_sales_yen
+                + close.card_sales_yen
+                + close.komoju_sales_yen
+                + close.square_sales_yen
+        }
         None => methods.iter().map(|row| row.amount_yen).sum(),
     };
     // UX-M9 (UQ3-6): a closed date is recounted live with the

@@ -45,6 +45,8 @@ pub const REPORT_VOIDS: &str = "取消(参考)";
 pub const REPORT_CARD_SALES: &str = "カード売上";
 /// Online payment sales row.
 pub const REPORT_ONLINE_SALES: &str = "オンライン決済売上";
+/// Square Terminal sales row (phase 5).
+pub const REPORT_SQUARE_SALES: &str = "カード(Square)売上";
 /// "{}% taxable" rate row.
 pub const REPORT_RATE_BASE: &str = "{}%対象";
 /// "(tax included {})" line under a rate row.

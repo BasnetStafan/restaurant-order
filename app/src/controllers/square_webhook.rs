@@ -52,6 +52,26 @@ pub async fn webhook(State(pool): State<PgPool>, headers: HeaderMap, body: Bytes
                     // so Square does not storm retries.
                     tracing::error!("square webhook apply failed for {checkout_id}: {e:?}");
                 }
+                // Phase 5 (CR-9): a refund's status moved. The
+                // payload is a hint; the status is re-read
+                // from Square. A refund not yet attached (still
+                // SENDING) is left to the sweep.
+                if event_type == "refund.updated"
+                    && let Some(square_refund_id) = event
+                        .pointer("/data/object/refund/id")
+                        .and_then(|v| v.as_str())
+                    && let Ok(Some(request_id)) =
+                        crate::repositories::refund_repository::find_square_request_by_refund_id(
+                            &pool,
+                            square_refund_id,
+                        )
+                        .await
+                    && let Err(e) =
+                        crate::services::refund_service::follow_square_refund(&pool, request_id)
+                            .await
+                {
+                    tracing::error!("square refund follow-up failed for {square_refund_id}: {e:?}");
+                }
             }
             Ok(false) => {} // redelivery: already applied
             Err(e) => {

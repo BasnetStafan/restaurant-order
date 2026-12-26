@@ -671,6 +671,7 @@ async fn build_closing(
         summary.cash_sales_yen = close.cash_sales_yen;
         summary.card_sales_yen = close.card_sales_yen;
         summary.komoju_sales_yen = close.komoju_sales_yen;
+        summary.square_sales_yen = close.square_sales_yen;
         summary.cash_in_yen = close.cash_in_yen;
         summary.cash_out_yen = close.cash_out_yen;
         summary.cash_refunds_yen = close.cash_refunds_yen;
@@ -725,6 +726,8 @@ async fn build_closing(
         card_sales_text: display_price(summary.card_sales_yen),
         komoju_sales_text: (summary.komoju_sales_yen != 0)
             .then(|| display_price(summary.komoju_sales_yen)),
+        square_sales_text: (summary.square_sales_yen != 0)
+            .then(|| display_price(summary.square_sales_yen)),
         gross_text: display_price(summary.gross_sales_yen),
         refunds_text: display_price(summary.refunds_yen),
         voids,

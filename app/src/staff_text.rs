@@ -1010,6 +1010,42 @@ pub struct StaffText {
     pub setup_open_page: &'static str,
     /// UX-M2 page, every step settled.
     pub setup_all_done: &'static str,
+    /// Phase 5: button marking a payment alert checked
+    pub pay_alert_resolve: &'static str,
+    /// Phase 5: refund history kind, a void
+    pub refund_kind_void: &'static str,
+    /// Phase 5: refund history tag when Square did not complete the refund
+    pub refund_square_failed_tag: &'static str,
+    /// Phase 5: refund history tag while Square has not answered
+    pub refund_square_confirming: &'static str,
+    /// Phase 5: dashboard attention item label (count shown beside it)
+    pub dash_alert_payments: &'static str,
+    /// Phase 5: alert reason fallback
+    pub pay_alert_other: &'static str,
+    /// Phase 5: alert reason
+    pub pay_alert_refund_failed: &'static str,
+    /// Phase 5: alert reason
+    pub pay_alert_capture_on_closed_day: &'static str,
+    /// Phase 5: alert reason
+    pub pay_alert_capture_on_closed_bill: &'static str,
+    /// Phase 5: alert reason
+    pub pay_alert_capture_on_failed: &'static str,
+    /// Phase 5: alert reason
+    pub pay_alert_capture_after_cancel: &'static str,
+    /// Phase 5: alert reason
+    pub pay_alert_amount_mismatch: &'static str,
+    /// Phase 5: bill page heading for open payment alerts
+    pub pay_alerts_title: &'static str,
+    /// Phase 5: closing row, Square sales
+    pub ui_square_sales_not_drawer: &'static str,
+    /// Phase 5: Z-close refused while a Square refund awaits Square
+    pub msg_close_square_refund_sending: &'static str,
+    /// Phase 5: Z-close refused, {} is the pending Square payment number
+    pub msg_close_square_pending: &'static str,
+    /// Phase 5: void refused while Square money is outstanding
+    pub msg_void_square_outstanding: &'static str,
+    /// Phase 5: a Square refund is recorded but Square has not answered yet
+    pub msg_square_refund_confirming: &'static str,
     /// Phase 4: story item not in the list
     pub hp_bad_item: &'static str,
     /// Phase 4: field over its cap; {} is the cap
@@ -4596,6 +4632,60 @@ pub fn texts(locale: Locale) -> StaffText {
             "Choose an item from the list.",
             "一覧から商品を選んでください。",
         ),
+        msg_square_refund_confirming: p(
+            "The card refund is recorded and is being confirmed with Square. It shows its status here once Square answers.",
+            "カード返金を記録しました。Squareに確認中です。Squareから回答があり次第、ここに状況が表示されます。",
+        ),
+        msg_void_square_outstanding: p(
+            "This bill has a card payment through Square that is pending or not fully refunded. Cancel the checkout or refund the card under Returns and voids first.",
+            "このお会計には、処理中または未返金のSquareカード決済があります。先にチェックアウトを取り消すか、「返品・取消」からカード返金してください。",
+        ),
+        msg_close_square_pending: p(
+            "The day cannot be closed while a Square card payment is still in progress (payment #{}). Wait for it to finish or cancel it on its bill.",
+            "Squareのカード決済が処理中のため、締められません（支払い #{}）。完了を待つか、お会計画面で取り消してください。",
+        ),
+        msg_close_square_refund_sending: p(
+            "The day cannot be closed while a Square card refund is still being confirmed. Try again in a minute.",
+            "Squareのカード返金を確認中のため、締められません。少し待ってからもう一度お試しください。",
+        ),
+        ui_square_sales_not_drawer: p(
+            "Card (Square) sales (not drawer money)",
+            "カード（Square）売上（ドロワー外）",
+        ),
+        pay_alerts_title: p("Payment alerts", "決済の確認事項"),
+        pay_alert_amount_mismatch: p(
+            "Square charged a different amount than this payment. Check the terminal and the Square dashboard.",
+            "Squareの請求額がこの支払いと異なります。端末とSquareの管理画面を確認してください。",
+        ),
+        pay_alert_capture_after_cancel: p(
+            "Square completed a payment that was already cancelled here. The guest may have paid twice.",
+            "ここで取り消した支払いがSquareで完了しました。二重にお支払いいただいた可能性があります。",
+        ),
+        pay_alert_capture_on_failed: p(
+            "Square completed a payment that had failed here. Check whether the guest also paid another way.",
+            "ここで失敗扱いの支払いがSquareで完了しました。別の方法でもお支払いいただいていないか確認してください。",
+        ),
+        pay_alert_capture_on_closed_bill: p(
+            "Square completed a payment after this bill was already settled. The guest may have paid twice.",
+            "会計済みのお会計に対してSquareの決済が完了しました。二重にお支払いいただいた可能性があります。",
+        ),
+        pay_alert_capture_on_closed_day: p(
+            "Square completed a payment after the day was closed.",
+            "締め後にSquareの決済が完了しました。",
+        ),
+        pay_alert_refund_failed: p(
+            "Square did not complete a card refund. Settle it with the guest another way.",
+            "Squareでカード返金が完了しませんでした。別の方法でお客様に返金してください。",
+        ),
+        pay_alert_other: p(
+            "A Square payment needs checking.",
+            "Squareの決済に確認が必要です。",
+        ),
+        dash_alert_payments: p("Square payments to check", "確認が必要なSquare決済"),
+        refund_square_confirming: p("being confirmed with Square", "Squareに確認中"),
+        refund_square_failed_tag: p("not completed by Square", "Squareで未完了"),
+        refund_kind_void: p("Void", "取消"),
+        pay_alert_resolve: p("Mark as checked", "確認済みにする"),
         setup_open_page: p("Open the checklist", "チェックリストを開く"),
         setup_all_done: p(
             "Every step is done or marked not applicable.",
@@ -7386,6 +7476,20 @@ impl StaffText {
     /// label as it is when it already starts with the word
     /// ("Table-2", 「テーブル3」), else "Table {label}".
     #[must_use]
+    /// The staff sentence for a payment alert reason
+    /// (phase 5, MONEY-9).
+    pub fn pay_alert_text(&self, reason: &str) -> &'static str {
+        match reason {
+            "amount_mismatch" => self.pay_alert_amount_mismatch,
+            "capture_after_cancel" => self.pay_alert_capture_after_cancel,
+            "capture_on_failed_payment" => self.pay_alert_capture_on_failed,
+            "capture_on_closed_bill" => self.pay_alert_capture_on_closed_bill,
+            "capture_on_closed_day" => self.pay_alert_capture_on_closed_day,
+            "refund_failed" => self.pay_alert_refund_failed,
+            _ => self.pay_alert_other,
+        }
+    }
+
     pub fn table_name(&self, label: &str) -> String {
         if label_has_table_word(label) {
             label.to_string()
@@ -7875,6 +7979,24 @@ mod tests {
             ja.setup_unmark_na,
             ja.setup_open_page,
             ja.setup_all_done,
+            ja.pay_alert_resolve,
+            ja.refund_kind_void,
+            ja.refund_square_failed_tag,
+            ja.refund_square_confirming,
+            ja.dash_alert_payments,
+            ja.pay_alert_other,
+            ja.pay_alert_refund_failed,
+            ja.pay_alert_capture_on_closed_day,
+            ja.pay_alert_capture_on_closed_bill,
+            ja.pay_alert_capture_on_failed,
+            ja.pay_alert_capture_after_cancel,
+            ja.pay_alert_amount_mismatch,
+            ja.pay_alerts_title,
+            ja.ui_square_sales_not_drawer,
+            ja.msg_close_square_refund_sending,
+            ja.msg_close_square_pending,
+            ja.msg_void_square_outstanding,
+            ja.msg_square_refund_confirming,
             ja.hp_bad_item,
             ja.hp_too_long,
             ja.hp_link,

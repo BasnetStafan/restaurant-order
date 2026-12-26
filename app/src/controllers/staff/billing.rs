@@ -1004,18 +1004,92 @@ async fn build_detail(
         can_refund: staff.has_permission(crate::models::staff::PERMISSION_REGISTER_ADMIN),
         session_voided: session.voided_at.is_some(),
         refund_payments,
+        payment_alerts: match crate::repositories::payment_repository::open_alerts_for_session(
+            pool, id,
+        )
+        .await
+        {
+            Ok(rows) => {
+                let text = crate::staff_text::current();
+                rows.iter()
+                    .map(|(alert_id, payment_id, reason)| {
+                        (
+                            *alert_id,
+                            format!("#{payment_id} {}", text.pay_alert_text(reason)),
+                        )
+                    })
+                    .collect()
+            }
+            Err(e) => return Err(super::server_error("payment alert load failed", &e)),
+        },
         refund_lines,
-        refunds: session_refunds
-            .iter()
-            .map(|refund| {
-                (
-                    refund.kind.clone(),
-                    display_price(refund.amount_yen),
-                    refund.reason.clone(),
-                    jst_text(refund.created_at),
-                )
-            })
-            .collect(),
+        refunds: {
+            // Phase 5: a Square refund Square has not answered
+            // yet is listed as being confirmed; one Square
+            // later failed is tagged.
+            let requests = match crate::repositories::refund_repository::square_requests_for_owner(
+                pool,
+                None,
+                Some(id),
+            )
+            .await
+            {
+                Ok(rows) => rows,
+                Err(e) => return Err(super::server_error("square refund request load failed", &e)),
+            };
+            let text = crate::staff_text::current();
+            let kind_label = |kind: &str| -> String {
+                match kind {
+                    "return" => text.ui_item_return.to_string(),
+                    "void" => text.refund_kind_void.to_string(),
+                    other => other.to_string(),
+                }
+            };
+            let mut rows: Vec<(String, String, String, String)> = session_refunds
+                .iter()
+                .map(|refund| {
+                    let failed = requests.iter().any(|request| {
+                        request.refund_id == Some(refund.id)
+                            && matches!(
+                                request.square_status.as_deref(),
+                                Some("FAILED" | "REJECTED")
+                            )
+                    });
+                    (
+                        if failed {
+                            format!(
+                                "{} — {}",
+                                kind_label(&refund.kind),
+                                text.refund_square_failed_tag
+                            )
+                        } else {
+                            kind_label(&refund.kind)
+                        },
+                        display_price(refund.amount_yen),
+                        refund.reason.clone(),
+                        jst_text(refund.created_at),
+                    )
+                })
+                .collect();
+            rows.extend(
+                requests
+                    .iter()
+                    .filter(|request| request.status == "SENDING")
+                    .map(|request| {
+                        (
+                            format!(
+                                "{} — {}",
+                                kind_label("return"),
+                                text.refund_square_confirming
+                            ),
+                            display_price(request.amount_yen),
+                            request.reason.clone(),
+                            jst_text(request.created_at),
+                        )
+                    }),
+            );
+            rows
+        },
         can_discount,
         bill_discount_text,
         discount_kind: bill.bill_discount_kind.clone().unwrap_or_default(),
@@ -1977,7 +2051,10 @@ pub async fn square_start(
     };
     match crate::services::square_service::start_session_payment(&pool, staff.id, id, amount).await
     {
-        Ok(crate::services::square_service::SquareStart::Started { .. }) => {
+        Ok(
+            crate::services::square_service::SquareStart::Started { .. }
+            | crate::services::square_service::SquareStart::Unconfirmed { .. },
+        ) => {
             if hx {
                 bill_body_answer(&pool, &session, &staff, id, None, false).await
             } else {
@@ -2021,20 +2098,74 @@ pub async fn square_status(
     }
     if let Ok(bill) = billing_service::compute_bill(&pool, id).await {
         for payment in &bill.payments {
-            if payment.method == PaymentMethod::Square
-                && payment.status == PaymentStatus::Pending
-                && let Some(checkout_id) = &payment.square_checkout_id
-            {
-                let _ = crate::services::square_service::apply_checkout_status(
-                    &pool,
-                    checkout_id,
-                    "poll",
+            if payment.method == PaymentMethod::Square && payment.status == PaymentStatus::Pending {
+                // Phase 5: a row whose create timed out gets its
+                // checkout attached here, then settles.
+                let _ = crate::services::square_service::sync_pending_payment(
+                    &pool, payment.id, "poll",
                 )
                 .await;
             }
         }
     }
     bill_body_answer(&pool, &session, &staff, id, None, false).await
+}
+
+/// POST /admin/billing/{id}/alerts/{alert_id}/resolve —
+/// marks one open payment alert of the bill checked (phase
+/// 5). Register admins only, like refunds; audited.
+pub async fn alert_resolve(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
+    Path((id, alert_id)): Path<(i64, i64)>,
+) -> Response {
+    if let Some(response) = gate(&pool, &session, &staff).await {
+        return response;
+    }
+    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
+        return response;
+    }
+    let hx = super::is_hx(&headers);
+    if let Err(message) = refund_gate(&pool, staff.id).await {
+        return if hx {
+            bill_body_answer(&pool, &session, &staff, id, Some(message), false).await
+        } else {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        };
+    }
+    let result: Result<bool, crate::error::AppError> = async {
+        let mut tx = pool.begin().await?;
+        let found = crate::repositories::payment_repository::resolve_alert_in_tx(
+            &mut tx, alert_id, id, staff.id,
+        )
+        .await?;
+        if found {
+            crate::repositories::audit_repository::record(
+                &mut *tx,
+                Some(staff.id),
+                "payment_alert.resolve",
+                Some("table_session"),
+                Some(id),
+                Some(&format!("payment alert #{alert_id} marked checked")),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(found)
+    }
+    .await;
+    match result {
+        Ok(true) | Ok(false) => {
+            if hx {
+                bill_body_answer(&pool, &session, &staff, id, None, false).await
+            } else {
+                back(&format!("/admin/billing/{id}"), None)
+            }
+        }
+        Err(e) => super::server_error("payment alert resolve failed", &e),
+    }
 }
 
 /// POST /admin/billing/{id}/square/{payment_id}/cancel —

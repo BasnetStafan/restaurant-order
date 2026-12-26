@@ -966,6 +966,13 @@ pub async fn record_counter_payment(
     };
     let paid = payment_repository::captured_sum_in_tx(&mut tx, table_session_id).await?;
     let uncovered = (total - paid).max(0);
+    // Phase 5 (MONEY-1): yen a Square checkout is collecting
+    // right now cannot be collected again at the counter.
+    let in_flight = payment_repository::pending_square_sum_in_tx(&mut tx, table_session_id).await?;
+    let collectable = (uncovered - in_flight).max(0);
+    if in_flight > 0 && collectable == 0 {
+        return Ok(Err(PayRefusal::AmountOutOfRange { remaining: 0 }));
+    }
 
     if uncovered == 0 {
         // M8: a zero-yen bill closes explicitly, with no
@@ -1001,10 +1008,10 @@ pub async fn record_counter_payment(
 
     // DV-20: a part of the bill. No amount means the whole
     // remaining balance (today's single payment).
-    let amount = amount_yen.unwrap_or(uncovered);
-    if amount < 1 || amount > uncovered {
+    let amount = amount_yen.unwrap_or(collectable);
+    if amount < 1 || amount > collectable {
         return Ok(Err(PayRefusal::AmountOutOfRange {
-            remaining: uncovered,
+            remaining: collectable,
         }));
     }
     let (tendered, change) = match method {
@@ -1556,6 +1563,7 @@ fn payment_label(method: &str) -> &'static str {
         "komoju" => "オンライン決済",
         "cash" => "現金",
         "card_external" => "カード",
+        "square" => "カード(Square)",
         _ => "お支払い",
     }
 }
@@ -1742,6 +1750,15 @@ mod tests {
         assert_eq!(rows, vec![(10, 604, 2696), (8, 396, 1764)]);
         assert_eq!(tax_from_inclusive(2696, 10, TaxRounding::Floor), 245);
         assert_eq!(tax_from_inclusive(1764, 8, TaxRounding::Floor), 130);
+    }
+
+    /// SQS-14 (phase 5): a Square payment prints as a card
+    /// payment through Square on the receipt.
+    #[test]
+    fn receipt_label_for_square() {
+        assert_eq!(super::payment_label("square"), "カード(Square)");
+        assert_eq!(super::payment_label("card_external"), "カード");
+        assert_eq!(super::payment_label("cash"), "現金");
     }
 
     /// Percent discounts floor per group independently.

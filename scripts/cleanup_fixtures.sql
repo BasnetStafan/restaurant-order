@@ -269,6 +269,20 @@ DELETE FROM order_item_options WHERE order_item_id IN (
   WHERE order_id IN (SELECT id FROM doomed_orders)
      OR item_id IN (SELECT id FROM doomed_items));
 
+-- Square refund requests (phase 5) point at the payment, the
+-- bill, its lines and the ledger refund: they go first (their
+-- lines cascade).
+DELETE FROM square_refund_requests
+WHERE payment_id IN (SELECT id FROM doomed_payments)
+   OR refund_id IN (SELECT id FROM doomed_refunds)
+   OR order_id IN (SELECT id FROM doomed_orders)
+   OR table_session_id IN (SELECT id FROM doomed_sessions)
+   OR id IN (SELECT request_id FROM square_refund_request_items
+             WHERE order_item_id IN (
+               SELECT id FROM order_items
+               WHERE order_id IN (SELECT id FROM doomed_orders)
+                  OR item_id IN (SELECT id FROM doomed_items)));
+
 DELETE FROM refund_items
 WHERE refund_id IN (SELECT id FROM doomed_refunds)
    OR order_item_id IN (

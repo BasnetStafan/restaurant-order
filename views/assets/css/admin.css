@@ -7503,3 +7503,31 @@ html {
     font-weight: 600;
 }
 .admin-form label > .admin-combobox { min-width: 0; max-width: 100%; }
+
+/* Payment alerts on the bill (phase 5): what needs a person. */
+.admin-section.pay-alerts {
+    background: var(--danger-tint);
+    border: 1.5px solid var(--danger-line);
+    color: var(--danger-ink);
+}
+.pay-alerts ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+}
+.pay-alerts li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+}
+.pay-alerts li > span {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+.pay-alerts form {
+    margin: 0;
+}

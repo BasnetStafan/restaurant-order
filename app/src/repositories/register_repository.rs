@@ -68,6 +68,8 @@ pub struct RegisterClosing {
     pub card_sales_yen: i64,
     /// Online payment sales, reported only.
     pub komoju_sales_yen: i64,
+    /// Square Terminal sales, reported only (phase 5).
+    pub square_sales_yen: i64,
     /// Gross sales, all methods, post-discount, pre-refund.
     pub gross_sales_yen: i64,
     /// Refunds, all methods. Returns only on closings
@@ -104,7 +106,7 @@ const MOVEMENT_COLUMNS: &str = "m.id, m.branch_id, m.business_date, m.kind, m.am
     m.staff_id, s.display_name AS staff_name, m.created_at";
 const CLOSING_COLUMNS: &str = "c.id, c.branch_id, c.business_date, c.kind, c.float_yen, \
     c.cash_sales_yen, c.cash_in_yen, c.cash_out_yen, c.cash_refunds_yen, \
-    c.card_sales_yen, c.komoju_sales_yen, c.gross_sales_yen, c.refunds_yen, \
+    c.card_sales_yen, c.komoju_sales_yen, c.square_sales_yen, c.gross_sales_yen, c.refunds_yen, \
     c.net_sales_yen, c.expected_yen, c.counted_yen, c.difference_yen, \
     c.denominations, c.open_sessions, c.note, c.staff_id, c.tax_rows, \
     s.display_name AS staff_name, c.created_at";
@@ -240,7 +242,9 @@ pub async fn captured_sales(
     date: NaiveDate,
     method: &str,
 ) -> Result<i64, AppError> {
-    let stamp = if method == "komoju" {
+    // Square is captured when its checkout completes, like an
+    // online payment (phase 5, MONEY-7): dated by updated_at.
+    let stamp = if method == "komoju" || method == "square" {
         "p.updated_at"
     } else {
         "p.created_at"
@@ -389,6 +393,8 @@ pub struct ClosingValues {
     pub card_sales_yen: i64,
     /// Online payment sales (reported only).
     pub komoju_sales_yen: i64,
+    /// Square Terminal sales (reported only, phase 5).
+    pub square_sales_yen: i64,
     /// Gross sales.
     pub gross_sales_yen: i64,
     /// Refunds, all methods. Returns only on closings
@@ -426,9 +432,10 @@ pub async fn insert_closing(
         "INSERT INTO register_closings (branch_id, business_date, kind, float_yen, \
          cash_sales_yen, cash_in_yen, cash_out_yen, cash_refunds_yen, card_sales_yen, \
          komoju_sales_yen, gross_sales_yen, refunds_yen, net_sales_yen, expected_yen, \
-         counted_yen, difference_yen, denominations, open_sessions, note, staff_id, tax_rows) \
+         counted_yen, difference_yen, denominations, open_sessions, note, staff_id, tax_rows, \
+         square_sales_yen) \
          VALUES ($20, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, \
-         $17, $18, $19, $21) RETURNING id",
+         $17, $18, $19, $21, $22) RETURNING id",
     )
     .bind(values.business_date)
     .bind(&values.kind)
@@ -451,6 +458,7 @@ pub async fn insert_closing(
     .bind(values.staff_id)
     .bind(values.branch_id)
     .bind(&values.tax_rows)
+    .bind(values.square_sales_yen)
     .fetch_one(db)
     .await?;
     Ok(id)

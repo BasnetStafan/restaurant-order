@@ -74,7 +74,8 @@ pub async fn refundable_remainder(pool: &PgPool, payment_id: i64) -> Result<i64,
     if !refundable {
         return Ok(0);
     }
-    let refunded = refund_repository::sum_for_payment(pool, payment_id).await?;
+    let refunded = refund_repository::sum_for_payment(pool, payment_id).await?
+        + refund_repository::reserved_for_payment(pool, payment_id).await?;
     Ok((payment.amount_yen - refunded).max(0))
 }
 
@@ -303,8 +304,11 @@ pub async fn create_item_return(
                 .to_string(),
         ));
     }
-    let remainder =
-        payment.amount_yen - refund_repository::sum_for_payment_in_tx(&mut tx, payment_id).await?;
+    // Phase 5: yen a Square refund request is still asking
+    // for are held back, as if refunded.
+    let remainder = payment.amount_yen
+        - refund_repository::sum_for_payment_in_tx(&mut tx, payment_id).await?
+        - refund_repository::reserved_for_payment(&mut *tx, payment_id).await?;
 
     // App review H1: lock the returned lines (id order, so
     // two returns never deadlock) before reading what was
@@ -357,9 +361,15 @@ pub async fn create_item_return(
             ));
         }
         let quantity = merged[&order_item_id];
-        let refunded_qty =
-            refund_repository::refunded_quantity_in_tx(&mut tx, order_item_id).await?;
-        let refunded_yen = refund_repository::refunded_amount_in_tx(&mut tx, order_item_id).await?;
+        // Phase 5: units and yen a SENDING Square request
+        // returns are held back, as if returned.
+        let (reserved_qty, reserved_yen) =
+            refund_repository::reserved_for_line_in_tx(&mut tx, order_item_id).await?;
+        let refunded_qty = refund_repository::refunded_quantity_in_tx(&mut tx, order_item_id)
+            .await?
+            + reserved_qty;
+        let refunded_yen =
+            refund_repository::refunded_amount_in_tx(&mut tx, order_item_id).await? + reserved_yen;
         let Ok(quantity) = i32::try_from(quantity) else {
             return Err(AppError::Conflict(
                 crate::staff_text::current()
@@ -395,92 +405,77 @@ pub async fn create_item_return(
             remainder,
         )));
     }
-    // Square (WORKBOOK_SQUARE_PAYMENTS 3.4): ask Square
-    // BEFORE anything is written. This transaction holds
-    // the payment row's lock, so no second refund on this
-    // payment can interleave while Square answers; a
-    // refusal (or Square being unconfigured/unreachable)
-    // returns Err and the rollback leaves the ledgers
-    // untouched — the refund row below is born with
-    // Square's answer attached, so refunds stay
-    // append-only. The idempotency key names the payment,
-    // the amount and the returned lines, so a retry of
-    // the same refund after a crash mid-call returns
-    // Square's original refund instead of a second one.
-    let square_refund = match (is_square, &square_payment_id) {
-        (true, Some(spid)) => {
-            let mut key = format!("sq-ref-{payment_id}-{total}-");
-            for (item_id, qty, _) in &computed {
-                key.push_str(&format!("{item_id}x{qty},"));
-            }
-            match crate::services::square_service::SquareClient::from_config() {
-                Some(client) => client.create_refund(&key, spid, total).await.ok(),
-                None => None,
-            }
-        }
-        _ => None,
+    let (order_id, session_id) = owner.ids();
+    let (target_type, target_id) = match owner {
+        RefundOwner::Order(id) => ("order", id),
+        RefundOwner::Session(id) => ("table_session", id),
     };
-    if is_square && square_refund.is_none() {
-        // The refusal itself is audited on its own
-        // transaction: this refund's transaction is about
-        // to roll back, and a refused money movement
-        // should still leave a trace.
-        let (target_type, target_id) = match &owner {
-            RefundOwner::Order(id) => ("order", *id),
-            RefundOwner::Session(id) => ("table_session", *id),
-        };
-        let mut audit_tx = pool.begin().await?;
+    // Square (phase 5, CR-2/CR-3/MONEY-10): the request is
+    // recorded FIRST, with its lines and its own key, and
+    // committed under every guard above; Square is asked
+    // only after the commit, with no lock held. The ledger
+    // row is written once Square accepts (see
+    // `send_square_refund`): refunds stay append-only.
+    if square_payment_id.is_some() {
+        let request_id = refund_repository::insert_square_request_in_tx(
+            &mut tx,
+            payment_id,
+            order_id,
+            session_id,
+            total,
+            reason,
+            business_date,
+            staff_id,
+        )
+        .await?;
+        for (order_item_id, quantity, amount) in &computed {
+            refund_repository::insert_square_request_item_in_tx(
+                &mut tx,
+                request_id,
+                *order_item_id,
+                *quantity,
+                *amount,
+            )
+            .await?;
+        }
         crate::repositories::audit_repository::record(
-            &mut *audit_tx,
+            &mut *tx,
             Some(staff_id),
-            "refund.square_failed",
+            "refund.square_requested",
             Some(target_type),
             Some(target_id),
             Some(&format!(
-                "square refund of payment #{payment_id} ({total} yen) was not accepted; nothing recorded"
+                "square refund request #{request_id} ({total} yen): {reason}"
             )),
         )
         .await?;
-        audit_tx.commit().await?;
-        return Err(AppError::Conflict(
-            crate::staff_text::current()
-                .msg_square_refund_failed
-                .to_string(),
-        ));
+        tx.commit().await?;
+        return match send_square_refund(pool, request_id, Some(staff_id)).await? {
+            SquareRefundSend::Accepted(refund_id) => Ok(refund_id),
+            SquareRefundSend::Refused => Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_square_refund_failed
+                    .to_string(),
+            )),
+            SquareRefundSend::Unconfirmed => Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_square_refund_confirming
+                    .to_string(),
+            )),
+        };
     }
-    let (order_id, session_id) = owner.ids();
-    let refund_id = match &square_refund {
-        Some((sq_refund_id, sq_status)) => {
-            refund_repository::insert_square_refund_in_tx(
-                &mut tx,
-                payment_id,
-                order_id,
-                session_id,
-                "return",
-                total,
-                reason,
-                business_date,
-                staff_id,
-                sq_refund_id,
-                sq_status,
-            )
-            .await?
-        }
-        None => {
-            refund_repository::insert_refund_in_tx(
-                &mut tx,
-                payment_id,
-                order_id,
-                session_id,
-                "return",
-                total,
-                reason,
-                business_date,
-                staff_id,
-            )
-            .await?
-        }
-    };
+    let refund_id = refund_repository::insert_refund_in_tx(
+        &mut tx,
+        payment_id,
+        order_id,
+        session_id,
+        "return",
+        total,
+        reason,
+        business_date,
+        staff_id,
+    )
+    .await?;
     for (order_item_id, quantity, amount) in &computed {
         refund_repository::insert_refund_item_in_tx(
             &mut tx,
@@ -514,10 +509,6 @@ pub async fn create_item_return(
         refund_repository::insert_refund_print_job_in_tx(&mut tx, order_id, session_id, refund_id)
             .await?;
     }
-    let (target_type, target_id) = match owner {
-        RefundOwner::Order(id) => ("order", id),
-        RefundOwner::Session(id) => ("table_session", id),
-    };
     crate::repositories::audit_repository::record(
         &mut *tx,
         Some(staff_id),
@@ -529,6 +520,226 @@ pub async fn create_item_return(
     .await?;
     tx.commit().await?;
     Ok(refund_id)
+}
+
+/// How sending one Square refund request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SquareRefundSend {
+    /// Square accepted it: the ledger refund row (this id)
+    /// is written and its slip queued.
+    Accepted(i64),
+    /// Square refused it: the request is marked REFUSED and
+    /// audited; nothing reaches the ledger, no money moved.
+    Refused,
+    /// No answer: the request stays SENDING for the sweep.
+    Unconfirmed,
+}
+
+/// Sends one SENDING Square refund request with its own key
+/// (`sq-ref-<id>`, phase 5) and records the answer. No lock
+/// is held during the call. Safe to repeat: Square answers a
+/// repeated key with the original refund, and a request no
+/// longer SENDING is left alone.
+pub async fn send_square_refund(
+    pool: &PgPool,
+    request_id: i64,
+    staff_id: Option<i64>,
+) -> Result<SquareRefundSend, AppError> {
+    let settled = |request: &refund_repository::SquareRefundRequest| match request.status.as_str() {
+        "ACCEPTED" => Some(SquareRefundSend::Accepted(
+            request.refund_id.unwrap_or_default(),
+        )),
+        "REFUSED" => Some(SquareRefundSend::Refused),
+        _ => None,
+    };
+    let Some(client) = crate::services::square_service::SquareClient::from_config() else {
+        return Ok(SquareRefundSend::Unconfirmed);
+    };
+    let request = {
+        let mut tx = pool.begin().await?;
+        let request = refund_repository::find_square_request_in_tx(&mut tx, request_id).await?;
+        tx.commit().await?;
+        request.ok_or(AppError::NotFound)?
+    };
+    if let Some(done) = settled(&request) {
+        return Ok(done);
+    }
+    let Some(square_payment_id) = request.square_payment_id.clone() else {
+        return Ok(SquareRefundSend::Unconfirmed);
+    };
+    let answer = client
+        .create_refund(
+            &request.idempotency_key(),
+            &square_payment_id,
+            request.amount_yen,
+        )
+        .await;
+    let mut tx = pool.begin().await?;
+    let request = refund_repository::find_square_request_in_tx(&mut tx, request_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if let Some(done) = settled(&request) {
+        // Another sender (the sweep, a retry) got there first.
+        return Ok(done);
+    }
+    match answer {
+        Ok((square_refund_id, status)) => {
+            let status = if status.is_empty() {
+                "PENDING".to_string()
+            } else {
+                status
+            };
+            let items = refund_repository::square_request_items_in_tx(&mut tx, request_id).await?;
+            let refund_id = refund_repository::insert_square_refund_in_tx(
+                &mut tx,
+                request.payment_id,
+                request.order_id,
+                request.table_session_id,
+                "return",
+                request.amount_yen,
+                &request.reason,
+                request.business_date,
+                request.staff_id,
+                &square_refund_id,
+                &status,
+            )
+            .await?;
+            for (order_item_id, quantity, amount) in &items {
+                refund_repository::insert_refund_item_in_tx(
+                    &mut tx,
+                    refund_id,
+                    *order_item_id,
+                    *quantity,
+                    *amount,
+                )
+                .await?;
+            }
+            refund_repository::mark_square_request_accepted_in_tx(
+                &mut tx,
+                request_id,
+                refund_id,
+                &square_refund_id,
+                &status,
+            )
+            .await?;
+            if refund_slip_station_ready(&mut tx, refund_id).await? {
+                refund_repository::insert_refund_print_job_in_tx(
+                    &mut tx,
+                    request.order_id,
+                    request.table_session_id,
+                    refund_id,
+                )
+                .await?;
+            }
+            let (target_type, target_id) = match (request.order_id, request.table_session_id) {
+                (Some(id), _) => ("order", id),
+                (None, Some(id)) => ("table_session", id),
+                (None, None) => ("payment", request.payment_id),
+            };
+            crate::repositories::audit_repository::record(
+                &mut *tx,
+                staff_id.or(Some(request.staff_id)),
+                "refund.return",
+                Some(target_type),
+                Some(target_id),
+                Some(&format!(
+                    "refund #{refund_id} (square {square_refund_id} {status}, request #{request_id}): {}",
+                    request.reason
+                )),
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(SquareRefundSend::Accepted(refund_id))
+        }
+        Err(crate::services::square_service::CallError::Refused) => {
+            refund_repository::mark_square_request_refused_in_tx(&mut tx, request_id).await?;
+            crate::repositories::audit_repository::record(
+                &mut *tx,
+                staff_id.or(Some(request.staff_id)),
+                "refund.square_failed",
+                Some("payment"),
+                Some(request.payment_id),
+                Some(&format!(
+                    "square refund request #{request_id} of payment #{} ({} yen) was not accepted; nothing refunded",
+                    request.payment_id, request.amount_yen
+                )),
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(SquareRefundSend::Refused)
+        }
+        Err(crate::services::square_service::CallError::Unknown) => {
+            tx.commit().await?;
+            Ok(SquareRefundSend::Unconfirmed)
+        }
+    }
+}
+
+/// Re-reads one accepted Square refund's status and records
+/// a change on its request (phase 5, CR-9); FAILED or
+/// REJECTED raises a `refund_failed` alert on the payment.
+/// Used by the `refund.updated` webhook and the sweep.
+pub async fn follow_square_refund(pool: &PgPool, request_id: i64) -> Result<(), AppError> {
+    let Some(client) = crate::services::square_service::SquareClient::from_config() else {
+        return Ok(());
+    };
+    let request = {
+        let mut tx = pool.begin().await?;
+        let request = refund_repository::find_square_request_in_tx(&mut tx, request_id).await?;
+        tx.commit().await?;
+        request
+    };
+    let Some(request) = request else {
+        return Ok(());
+    };
+    let Some(square_refund_id) = request.square_refund_id.clone() else {
+        return Ok(());
+    };
+    let Ok(status) = client.get_refund_status(&square_refund_id).await else {
+        return Ok(());
+    };
+    if status.is_empty() || request.square_status.as_deref() == Some(status.as_str()) {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    refund_repository::set_square_request_status_in_tx(&mut tx, request_id, &status).await?;
+    if status == "FAILED" || status == "REJECTED" {
+        payment_repository::insert_alert(
+            &mut tx,
+            request.payment_id,
+            "refund_failed",
+            &format!("square refund {square_refund_id} ended {status}"),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The refund half of the reconcile sweep: re-send SENDING
+/// requests, follow accepted ones still PENDING. Returns how
+/// many it handled.
+pub async fn sweep_square_refunds(pool: &PgPool) -> Result<usize, AppError> {
+    if crate::services::square_service::SquareClient::from_config().is_none() {
+        return Ok(0);
+    }
+    let requests = refund_repository::list_open_square_requests(pool, 200).await?;
+    let mut touched = 0;
+    for request in requests {
+        let result = if request.status == "SENDING" {
+            send_square_refund(pool, request.id, None).await.map(|_| ())
+        } else {
+            follow_square_refund(pool, request.id).await
+        };
+        match result {
+            Ok(()) => touched += 1,
+            Err(e) => tracing::error!(
+                "square refund sweep failed for request {}: {e:?}",
+                request.id
+            ),
+        }
+    }
+    Ok(touched)
 }
 
 /// Voids a whole bill (design section 2.3): every
@@ -642,6 +853,32 @@ pub async fn void_bill(
                 .msg_this_bill_has_already_been
                 .to_string(),
         ));
+    }
+    // Phase 5 (MONEY-2): Square money is never voided by a
+    // ledger row alone. A pending checkout, or a captured
+    // Square payment with any unrefunded remainder, refuses
+    // the void: staff cancel the checkout or refund the card
+    // through Returns first.
+    for payment in &payments {
+        if payment.method != PaymentMethod::Square {
+            continue;
+        }
+        let outstanding = match payment.status {
+            PaymentStatus::Pending => true,
+            PaymentStatus::Captured => {
+                payment.amount_yen
+                    - refund_repository::sum_for_payment_in_tx(&mut tx, payment.id).await?
+                    > 0
+            }
+            _ => false,
+        };
+        if outstanding {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_void_square_outstanding
+                    .to_string(),
+            ));
+        }
     }
     let (order_id, session_id) = owner.ids();
     let mut refund_ids: Vec<i64> = Vec::new();

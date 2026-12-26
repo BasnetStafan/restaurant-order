@@ -213,6 +213,10 @@ pub struct BillingBodyTemplate {
     pub session_voided: bool,
     /// The refund panel's payment rows.
     pub refund_payments: Vec<RefundPaymentView>,
+    /// Open payment alerts of this bill (phase 5): the alert
+    /// id and its staff sentence, prefixed with the payment
+    /// number.
+    pub payment_alerts: Vec<(i64, String)>,
     /// The refund panel's returnable lines.
     pub refund_lines: Vec<RefundLineView>,
     /// Refund history rows.
@@ -266,6 +270,7 @@ impl BillingBodyTemplate {
             can_refund: t.can_refund,
             session_voided: t.session_voided,
             refund_payments: t.refund_payments.clone(),
+            payment_alerts: t.payment_alerts.clone(),
             refund_lines: t.refund_lines.clone(),
             refunds: t.refunds.clone(),
             can_discount: t.can_discount,
@@ -413,6 +418,10 @@ pub struct BillingDetailTemplate {
     pub session_voided: bool,
     /// The refund panel's payment rows.
     pub refund_payments: Vec<RefundPaymentView>,
+    /// Open payment alerts of this bill (phase 5): the alert
+    /// id and its staff sentence, prefixed with the payment
+    /// number.
+    pub payment_alerts: Vec<(i64, String)>,
     /// The refund panel's returnable lines.
     pub refund_lines: Vec<RefundLineView>,
     /// Refund history rows: (kind, amount, reason, time).

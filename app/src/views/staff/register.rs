@@ -192,6 +192,9 @@ pub struct RegisterClosingTemplate {
     /// them (payments taken before online payment was
     /// removed); reported only, never drawer money.
     pub komoju_sales_text: Option<String>,
+    /// Square Terminal sales, shown only for a date that has
+    /// them (phase 5); reported only, never drawer money.
+    pub square_sales_text: Option<String>,
     /// Gross sales.
     pub gross_text: String,
     /// Returns, all methods (voids are on their own line).
@@ -284,6 +287,9 @@ pub struct ClosingSummaryTemplate {
     /// them (payments taken before online payment was
     /// removed); reported only, never drawer money.
     pub komoju_sales_text: Option<String>,
+    /// Square Terminal sales, shown only for a date that has
+    /// them (phase 5); reported only, never drawer money.
+    pub square_sales_text: Option<String>,
     /// Gross sales.
     pub gross_text: String,
     /// Returns, all methods (voids are on their own line).
@@ -314,6 +320,7 @@ impl ClosingSummaryTemplate {
             cash_refunds_text: t.cash_refunds_text.clone(),
             card_sales_text: t.card_sales_text.clone(),
             komoju_sales_text: t.komoju_sales_text.clone(),
+            square_sales_text: t.square_sales_text.clone(),
             gross_text: t.gross_text.clone(),
             refunds_text: t.refunds_text.clone(),
             voids: t.voids.clone(),

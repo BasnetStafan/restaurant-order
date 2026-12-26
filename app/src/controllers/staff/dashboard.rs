@@ -451,6 +451,11 @@ pub async fn analytics(
             summary.komoju_sales_yen,
             count_of("komoju"),
         ),
+        (
+            text.pay_method_square,
+            summary.square_sales_yen,
+            count_of("square"),
+        ),
     ] {
         if count > 0 {
             method_rows.push(DashMethodRow {
@@ -575,6 +580,17 @@ pub async fn analytics(
         Ok(_) => {}
         Err(e) => return super::server_error("dashboard print alert failed", &e),
     }
+    // Phase 5 (MONEY-9): open Square payment alerts.
+    match crate::repositories::payment_repository::open_alert_summary(&pool, branch_id).await {
+        Ok((count, _)) if count > 0 => alerts.push(AlertRow {
+            count_text: count.to_string(),
+            label: text.dash_alert_payments.to_string(),
+            meta: String::new(),
+            href: "/admin/billing",
+        }),
+        Ok(_) => {}
+        Err(e) => return super::server_error("dashboard payment alert failed", &e),
+    }
     let now = chrono::Utc::now();
     match staff_call_repository::list_open(&pool, branch_id).await {
         Ok(calls) if !calls.is_empty() => {
@@ -678,7 +694,10 @@ pub async fn analytics(
         order_count: summary.order_count,
         aov_text: display_price(aov),
         payments_text: display_price(
-            summary.cash_sales_yen + summary.card_sales_yen + summary.komoju_sales_yen,
+            summary.cash_sales_yen
+                + summary.card_sales_yen
+                + summary.komoju_sales_yen
+                + summary.square_sales_yen,
         ),
         kitchen_queue: counts.pending + counts.preparing,
         active_staff,

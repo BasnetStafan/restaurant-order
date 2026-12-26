@@ -528,6 +528,10 @@ pub fn create_router(
             "/admin/billing/{id}/square/{payment_id}/cancel",
             post(staff::billing::square_cancel),
         )
+        .route(
+            "/admin/billing/{id}/alerts/{alert_id}/resolve",
+            post(staff::billing::alert_resolve),
+        )
         .route("/admin/billing/{id}/unlock", post(staff::billing::unlock))
         .route(
             "/admin/billing/{id}/bill-slip",

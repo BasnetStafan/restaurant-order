@@ -35,7 +35,8 @@ pub(crate) fn business_date_expr(ts_expr: &str, branch_id: i64) -> String {
 /// The capture instant of a payment (design section 5.2):
 /// Online captures land on `updated_at`, counter payments are
 /// created already captured.
-const CAPTURE_EXPR: &str = "CASE WHEN p.method = 'komoju' THEN p.updated_at ELSE p.created_at END";
+const CAPTURE_EXPR: &str =
+    "CASE WHEN p.method IN ('komoju', 'square') THEN p.updated_at ELSE p.created_at END";
 
 /// Today's business date under the shop's cutoff.
 pub async fn current_business_date(pool: &PgPool, branch_id: i64) -> Result<NaiveDate, AppError> {
@@ -361,6 +362,8 @@ pub struct ClosingRow {
     pub card_sales_yen: i64,
     /// Per-method sales frozen on the row.
     pub komoju_sales_yen: i64,
+    /// Square Terminal sales of the close (phase 5).
+    pub square_sales_yen: i64,
     /// Expected drawer amount.
     pub expected_yen: i64,
     /// Counted drawer amount.
@@ -381,7 +384,7 @@ pub async fn closings_for_date(
 ) -> Result<Vec<ClosingRow>, AppError> {
     let rows: Vec<ClosingRow> = sqlx::query_as(
         "SELECT rc.kind, rc.gross_sales_yen, rc.refunds_yen, rc.net_sales_yen, \
-                rc.cash_sales_yen, rc.card_sales_yen, rc.komoju_sales_yen, \
+                rc.cash_sales_yen, rc.card_sales_yen, rc.komoju_sales_yen, rc.square_sales_yen, \
                 rc.expected_yen, rc.counted_yen, rc.difference_yen, \
                 s.display_name AS staff_name, rc.created_at \
          FROM register_closings rc \

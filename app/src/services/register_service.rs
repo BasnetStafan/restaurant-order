@@ -76,6 +76,8 @@ pub struct DailySummary {
     pub card_sales_yen: i64,
     /// Captured online payments of the date.
     pub komoju_sales_yen: i64,
+    /// Square Terminal sales (phase 5), reported only.
+    pub square_sales_yen: i64,
     /// Cash movements in.
     pub cash_in_yen: i64,
     /// Cash movements out.
@@ -361,6 +363,8 @@ pub async fn daily_summary_on(
         register_repository::captured_sales(&mut *conn, branch_id, date, "card_external").await?;
     let komoju_sales =
         register_repository::captured_sales(&mut *conn, branch_id, date, "komoju").await?;
+    let square_sales =
+        register_repository::captured_sales(&mut *conn, branch_id, date, "square").await?;
     let cash_in = register_repository::sum_movements(&mut *conn, branch_id, date, "in").await?;
     let cash_out = register_repository::sum_movements(&mut *conn, branch_id, date, "out").await?;
     let cash_refunds =
@@ -395,6 +399,7 @@ pub async fn daily_summary_on(
         cash_sales_yen: cash_sales,
         card_sales_yen: card_sales,
         komoju_sales_yen: komoju_sales,
+        square_sales_yen: square_sales,
         cash_in_yen: cash_in,
         cash_out_yen: cash_out,
         cash_refunds_yen: cash_refunds,
@@ -639,6 +644,7 @@ async fn record_closing_in_tx(
         cash_refunds_yen: summary.cash_refunds_yen,
         card_sales_yen: summary.card_sales_yen,
         komoju_sales_yen: summary.komoju_sales_yen,
+        square_sales_yen: summary.square_sales_yen,
         gross_sales_yen: summary.gross_sales_yen,
         refunds_yen: summary.refunds_yen,
         net_sales_yen: summary.net_sales_yen,
@@ -800,6 +806,27 @@ pub async fn record_close(
     require_current(date, business_date_of(chrono::Utc::now(), cutoff))?;
     if register_repository::exists_close(&mut *tx, branch_id, date).await? {
         return Err(already_closed());
+    }
+    // Phase 5 (CR-6, MONEY-7): Square money still moving
+    // keeps the day open: a pending checkout could capture
+    // into the certified day, and a SENDING refund could
+    // still be refused.
+    let pending =
+        crate::repositories::payment_repository::pending_square_ids_in_branch(&mut tx, branch_id)
+            .await?;
+    if let Some(first) = pending.first() {
+        return Err(AppError::Conflict(crate::staff_text::current().fill1(
+            crate::staff_text::current().msg_close_square_pending,
+            first,
+        )));
+    }
+    if crate::repositories::refund_repository::has_sending_square_refund(&mut tx, branch_id).await?
+    {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_close_square_refund_sending
+                .to_string(),
+        ));
     }
     if !open_bills_confirmed
         && !register_repository::list_open_bills(&mut *tx, branch_id)
@@ -1005,6 +1032,12 @@ fn render_report<T: crate::escpos::TicketBuilder>(
             closing.komoju_sales_yen,
         ));
     }
+    if closing.square_sales_yen != 0 {
+        ticket.line(&report_row(
+            print_text::REPORT_SQUARE_SALES,
+            closing.square_sales_yen,
+        ));
+    }
     ticket.rule();
     for row in tax_rows {
         ticket.line(&report_row(
@@ -1114,6 +1147,7 @@ mod tests {
             cash_refunds_yen: 1_090,
             card_sales_yen: 2_021,
             komoju_sales_yen: 0,
+            square_sales_yen: 0,
             gross_sales_yen: 5_421,
             refunds_yen: 400,
             net_sales_yen: 5_021,
@@ -1163,5 +1197,28 @@ mod tests {
             &with,
             &crate::escpos::encode_ticket_text(&display_price(690))
         ));
+    }
+
+    /// SQS-14 (phase 5): Square sales print as their own
+    /// row on the closing slip when the day has them.
+    #[test]
+    fn closing_slip_square_row() {
+        let label = crate::escpos::encode_ticket_text(print_text::REPORT_SQUARE_SALES);
+        let mut with_square = closing();
+        with_square.square_sales_yen = 800;
+        let printed = |c: &register_repository::RegisterClosing| {
+            render_report::<crate::escpos::Ticket>(
+                "Shop",
+                c,
+                &[],
+                None,
+                "Staff",
+                "2026/12/06 22:00",
+                false,
+            )
+        };
+        assert!(contains(&printed(&with_square), &label));
+        assert!(!contains(&printed(&closing()), &label));
+        assert_eq!(print_text::REPORT_SQUARE_SALES, "カード(Square)売上");
     }
 }
