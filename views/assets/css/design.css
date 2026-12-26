@@ -3678,6 +3678,7 @@ html[lang="en"] .customer-body .home-dishes-head h3 { font-family: var(--font-di
     font: inherit;
     font-weight: 700;
     cursor: pointer;
+    touch-action: manipulation;
 }
 
 .customer-body .home-btn-line:hover { background-color: rgb(127 29 45 / 0.06); }

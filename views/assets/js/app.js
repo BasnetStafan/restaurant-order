@@ -1006,7 +1006,10 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
             rail.addEventListener(type, (e) => { if (e.pointerType !== "mouse") release(); });
         });
         if (toggle) {
-            toggle.addEventListener("click", () => {
+            let press = null;
+            let activatedAt = 0;
+
+            function activate() {
                 state.expanded = !state.expanded;
                 toggle.setAttribute("aria-expanded", state.expanded ? "true" : "false");
                 toggle.textContent = state.expanded ? toggle.dataset.labelLess : toggle.dataset.labelMore;
@@ -1021,6 +1024,43 @@ document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
                         rail.scrollIntoView({ block: "center" });
                     }
                 }
+            }
+
+            // A tap that lands while the page is still gliding can
+            // end off the button through no fault of the visitor:
+            // the press starts on the button, the page moves under
+            // the finger, the release misses it, and no click ever
+            // fires. Count the tap on release instead when the
+            // finger itself barely moved; a scroll drag moves the
+            // finger far, so scrolls that start on the button
+            // never toggle the row.
+            toggle.addEventListener("pointerdown", (e) => {
+                if (e.pointerType === "mouse") {
+                    return;
+                }
+                press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            });
+            window.addEventListener("pointerup", (e) => {
+                if (!press || e.pointerId !== press.id) {
+                    return;
+                }
+                const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+                press = null;
+                if (moved <= 12) {
+                    activatedAt = Date.now();
+                    activate();
+                }
+            });
+            window.addEventListener("pointercancel", (e) => {
+                if (press && e.pointerId === press.id) {
+                    press = null;
+                }
+            });
+            toggle.addEventListener("click", () => {
+                if (Date.now() - activatedAt < 700) {
+                    return;
+                }
+                activate();
             });
         }
 
