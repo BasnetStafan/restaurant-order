@@ -62,13 +62,16 @@ JST_TODAY=$(TZ=Asia/Tokyo date +%F)
 JST_M1=$(TZ=Asia/Tokyo date -d "$JST_TODAY -1 day" +%F)
 JST_M20=$(TZ=Asia/Tokyo date -d "$JST_TODAY -20 days" +%F)
 
+# The fixture orders stand for settled sales on their date
+# (MONEY-5 dates sales by the bill's settlement, sales_at);
+# settlement dating itself is proven by test_reconcile BD-01..08.
 ins_order() { # SESSION_ID_OR_EMPTY KIND STATUS TOTAL DATE -> id
   if [ -n "$1" ]; then
-    db1 "INSERT INTO orders (kind, table_session_id, status, total_yen, bill_discount_yen, created_at, branch_id)
-         VALUES ('$2', $1, '$3', $4, 0, (('$5'::date + time '12:00') AT TIME ZONE 'Asia/Tokyo'), $BID) RETURNING id"
+    db1 "INSERT INTO orders (kind, table_session_id, status, total_yen, bill_discount_yen, created_at, sales_at, branch_id)
+         VALUES ('$2', $1, '$3', $4, 0, (('$5'::date + time '12:00') AT TIME ZONE 'Asia/Tokyo'), (('$5'::date + time '12:00') AT TIME ZONE 'Asia/Tokyo'), $BID) RETURNING id"
   else
-    db1 "INSERT INTO orders (kind, status, total_yen, bill_discount_yen, created_at, branch_id)
-         VALUES ('$2', '$3', $4, 0, (('$5'::date + time '12:00') AT TIME ZONE 'Asia/Tokyo'), $BID) RETURNING id"
+    db1 "INSERT INTO orders (kind, status, total_yen, bill_discount_yen, created_at, sales_at, branch_id)
+         VALUES ('$2', '$3', $4, 0, (('$5'::date + time '12:00') AT TIME ZONE 'Asia/Tokyo'), (('$5'::date + time '12:00') AT TIME ZONE 'Asia/Tokyo'), $BID) RETURNING id"
   fi
 }
 ins_item() { # ORDER_ID ITEM_ID NAME PRICE QTY RATE

@@ -338,6 +338,127 @@ if (cd "$(dirname "$0")/.." && . ~/.cargo/env && cargo test -q -p app discount_s
   ok "SA-1-03 shares 33 / 33 / 34 (largest remainder, ties to the lower id) — discount_shares unit tests pass"
 else ng "SA-1-03 discount_shares unit tests"; fi
 
+echo "== MONEY-5 (WORKBOOK_BILL_BUSINESS_DATE): one business date per bill, on a second fixture branch"
+# A clean branch (cutoff 00:00) so each figure is exactly this
+# section's bills. The admin works it directly; the register
+# helpers read $JM, $MID and $BID, so they are pointed at the
+# admin and this branch for the section and restored after.
+spost $JA "/admin/branches" "/admin/branches/new" \
+  --data-urlencode "name=BD Branch $RUN" --data-urlencode "name_en=BD Branch $RUN" \
+  --data-urlencode "address=1-1 BD" --data-urlencode "phone=03-0000-0000" \
+  --data-urlencode "display_order=9" >/dev/null
+BDB=$(db1 "SELECT id FROM branches WHERE name = 'BD Branch $RUN'")
+switch_branch $JA $BDB
+db "UPDATE shop_profile SET business_day_start = '00:00' WHERE branch_id = $BDB" >/dev/null
+BDCAT=$(create_category $JA "BD Cat $RUN" "BD Cat $RUN")
+BDIT=$(create_item $JA "$BDCAT" "BD Dish $RUN" "BD Dish EN $RUN" 1108 10 kitchen)
+create_table $JA "BD-A-$RUN" >/dev/null; create_table $JA "BD-B-$RUN" >/dev/null; create_table $JA "BD-C-$RUN" >/dev/null
+BTA=$(db1 "SELECT id FROM dining_tables WHERE label = 'BD-A-$RUN'")
+BTB=$(db1 "SELECT id FROM dining_tables WHERE label = 'BD-B-$RUN'")
+BTC=$(db1 "SELECT id FROM dining_tables WHERE label = 'BD-C-$RUN'")
+SAVE_JM=$JM; SAVE_MID=$MID; SAVE_BID=$BID; SAVE_DAY=$DAY
+JM=$JA; MID=$(db1 "SELECT id FROM staff WHERE lower(email) = lower('$ADMIN_EMAIL')"); BID=$BDB
+DAY=$(db1 "SELECT (now() AT TIME ZONE 'Asia/Tokyo')::date")
+YDAY=$(db1 "SELECT ('$DAY'::date - 1)")
+DAYSTART="('$DAY'::date + time '00:00') AT TIME ZONE 'Asia/Tokyo'"
+# A follow-redirect post: the refusal notice lands in the page.
+spostF() { # jar url referrer [data...] -> page body in /tmp/t1_rc_follow.html
+  local jar=$1 url=$2 ref=$3; shift 3
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_rc_spage.html
+  local C=$(csrf /tmp/t1_rc_spage.html)
+  local T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_rc_spage.html | head -1 | sed 's/.*value="//;s/"$//')
+  local ARGS=("$@")
+  [ -n "$T" ] && ARGS+=(--data-urlencode "form_ticket=$T")
+  curl -s -L -b "$jar" -c "$jar" -o /tmp/t1_rc_follow.html "$BASE$url" "${ARGS[@]}" --data-urlencode "$CTF=$C"
+}
+
+# BD-01 / BD-02: table A, one order "yesterday 23:50", one "today 00:10".
+ce_add $BTA $BDIT 1; BO1=$(ce_place $BTA)
+ce_add $BTA $BDIT 1; BO2=$(ce_place $BTA)
+BSA=$(table_session $BTA)
+db "UPDATE orders SET created_at = $DAYSTART - interval '10 minutes' WHERE id = $BO1;
+    UPDATE orders SET created_at = LEAST(now(), $DAYSTART + interval '10 minutes') WHERE id = $BO2" >/dev/null
+report
+if [ "$(stat "Net sales")" = "0" ] && [ -z "$(report_tax)" ] && [ "$(db1 "SELECT count(*) FROM orders WHERE id IN ($BO1,$BO2) AND sales_at IS NULL")" = "2" ]; then
+  ok "BD-02 an unpaid bill counts on no date (today net ¥0, no tax rows; both orders unsettled)"
+else ng "BD-02 unpaid bill (net $(stat "Net sales"), tax $(report_tax))"; fi
+spost $JA "/admin/billing/$BSA/start" "/admin/billing/$BSA" >/dev/null
+spost $JA "/admin/billing/$BSA/pay" "/admin/billing/$BSA" --data-urlencode "method=cash" --data-urlencode "tendered_yen=3000" >/dev/null
+RECEIPT_TAX=$(db1 "SELECT frozen_tax_json FROM table_sessions WHERE id = $BSA")
+report; TODAY_TAX=$(report_tax); TODAY_NET=$(stat "Net sales")
+DAY=$YDAY; report; YDAY_NET=$(stat "Net sales"); YDAY_TAX=$(report_tax); DAY=$(db1 "SELECT (now() AT TIME ZONE 'Asia/Tokyo')::date")
+if [ "$(db1 "SELECT status FROM table_sessions WHERE id = $BSA")" = "closed" ] && [ "$TODAY_TAX" = "10:2216:201" ] \
+   && [ "$TODAY_NET" = "2216" ] && echo "$RECEIPT_TAX" | grep -q '"rate":10,"tax":201' \
+   && [ "$YDAY_NET" = "0" ] && [ -z "$YDAY_TAX" ]; then
+  ok "BD-01 the bill straddling the cutoff counts wholly on the paid date: base ¥2,216, tax ¥201 = the receipt's ¥201 (not 100 + 100); yesterday holds none of it"
+else ng "BD-01 cross-cutoff bill (today $TODAY_NET / $TODAY_TAX, yesterday $YDAY_NET / $YDAY_TAX, receipt $RECEIPT_TAX)"; fi
+
+# BD-03: a takeout placed "yesterday", paid at pickup today.
+DB3=$(new_draft); draft_add $DB3 $BDIT 1
+BO3=$(place_draft $DB3 "BD Pickup $RUN" --data-urlencode "pay=pickup")
+db "UPDATE orders SET created_at = $DAYSTART - interval '30 minutes' WHERE id = $BO3" >/dev/null
+advance $BO3 cooking; advance $BO3 ready
+advance $BO3 picked_up --data-urlencode "method=cash" --data-urlencode "tendered_yen=2000"
+report
+if [ "$(db1 "SELECT status FROM orders WHERE id = ${BO3:-0}")" = "picked_up" ] && [ "$(report_tax)" = "10:3324:301" ] && [ "$(stat "Net sales")" = "3324" ]; then
+  ok "BD-03 a takeout placed yesterday and paid today counts today (tax rows 10%: ¥3,324 / ¥301 = 201 + 100, per bill)"
+else ng "BD-03 takeout across the cutoff (status $(db1 "SELECT status FROM orders WHERE id = ${BO3:-0}"), tax $(report_tax), net $(stat "Net sales"))"; fi
+
+# BD-06: a bill that counts on a Z-closed past date is not voided,
+# even while today is open (the AR-1 guard covers only today). A
+# closing for yesterday on this fixture branch, and table A's
+# settlement moved onto yesterday, stand for a bill settled then.
+FAKEZ=$(db1 "INSERT INTO register_closings (branch_id, business_date, kind, float_yen, cash_sales_yen, cash_in_yen, cash_out_yen, cash_refunds_yen, card_sales_yen, komoju_sales_yen, gross_sales_yen, refunds_yen, net_sales_yen, expected_yen, counted_yen, difference_yen, staff_id) VALUES ($BDB, '$YDAY', 'close', 0,0,0,0,0,0,0,0,0,0,0,0,0, $MID) RETURNING id")
+db "UPDATE orders SET sales_at = sales_at - interval '1 day' WHERE id IN ($BO1,$BO2)" >/dev/null
+spostF $JA "/admin/billing/$BSA/void" "/admin/billing/$BSA" --data-urlencode "reason=BD void $RUN"
+if [ -n "$FAKEZ" ] && [ "$(db1 "SELECT count(*) FROM refunds WHERE table_session_id = $BSA")" = "0" ] \
+   && [ "$(db1 "SELECT count(*) FROM orders WHERE id IN ($BO1,$BO2) AND status = 'voided'")" = "0" ] \
+   && grep -q "already closed, so it cannot be changed" /tmp/t1_rc_follow.html; then
+  ok "BD-06 a void of a bill counting on a Z-closed past date is refused while today is open (no refund, orders unchanged), pointing to an item return"
+else ng "BD-06 void on a closed date (refunds $(db1 "SELECT count(*) FROM refunds WHERE table_session_id = $BSA"), voided $(db1 "SELECT count(*) FROM orders WHERE id IN ($BO1,$BO2) AND status = 'voided'"), notice: $(grep -o 'already closed[^<]*' /tmp/t1_rc_follow.html | head -1))"; fi
+db "UPDATE orders SET sales_at = sales_at + interval '1 day' WHERE id IN ($BO1,$BO2); DELETE FROM register_closings WHERE id = ${FAKEZ:-0} AND branch_id = $BDB" >/dev/null
+
+# BD-05: table B part-paid refuses the Z-close; table C stays unpaid.
+ce_add $BTB $BDIT 1; BO4=$(ce_place $BTB); BSB=$(table_session $BTB)
+ce_add $BTC $BDIT 1; BO5=$(ce_place $BTC); BSC=$(table_session $BTC)
+spost $JA "/admin/billing/$BSB/start" "/admin/billing/$BSB" >/dev/null
+spost $JA "/admin/billing/$BSB/pay" "/admin/billing/$BSB" --data-urlencode "method=cash" --data-urlencode "amount_yen=500" --data-urlencode "tendered_yen=500" >/dev/null
+CASH_SO_FAR=$(db1 "SELECT COALESCE(sum(p.amount_yen),0) FROM payments p WHERE p.branch_id = $BDB AND p.method = 'cash' AND p.status = 'captured'")
+spostF $JA "/admin/register/closing/close" "/admin/register/closing" \
+  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=$CASH_SO_FAR" --data-urlencode "open_bills_checked=1"
+if [ -z "$(closing_row close)" ] && grep -q "BD-B-$RUN is partly paid" /tmp/t1_rc_follow.html; then
+  ok "BD-05 a part-paid bill refuses the Z-close, naming the table; no closing recorded"
+else ng "BD-05 part-paid close (closing $(closing_row close); notice $(grep -o '[^>]*partly paid[^<]*' /tmp/t1_rc_follow.html | head -1))"; fi
+spost $JA "/admin/billing/$BSB/pay" "/admin/billing/$BSB" --data-urlencode "method=cash" --data-urlencode "tendered_yen=1000" >/dev/null
+
+# BD-08: the date reconciles: settled bills' payments = net sales, Z tax rows = report tax rows.
+PAID=$(db1 "SELECT COALESCE(sum(p.amount_yen),0) FROM payments p WHERE p.branch_id = $BDB AND p.status = 'captured'")
+CASH_ALL=$(db1 "SELECT COALESCE(sum(p.amount_yen),0) FROM payments p WHERE p.branch_id = $BDB AND p.method = 'cash' AND p.status = 'captured'")
+spost $JA "/admin/register/closing/close" "/admin/register/closing" \
+  --data-urlencode "business_date=$DAY" --data-urlencode "counted_total=$CASH_ALL" --data-urlencode "open_bills_checked=1" >/dev/null
+BZ=$(closing_row close)
+report
+if [ -n "$BZ" ] && [ "$PAID" = "4432" ] && [ "$(stat "Net sales")" = "4432" ] && [ "$(closing_val $BZ net_sales_yen)" = "4432" ] \
+   && [ "$(closing_tax $BZ)" = "10:4432:401" ] && [ "$(report_tax)" = "$(closing_tax $BZ)" ] \
+   && [ "$(closing_val $BZ difference_yen)" = "0" ]; then
+  ok "BD-08 the Z-close reconciles: payments ¥4,432 = net sales ¥4,432 on the report and the Z; Z tax rows = report tax rows (10%: ¥4,432 / ¥401); drawer difference 0; the unpaid table C counts nowhere"
+else ng "BD-08 reconcile (Z $BZ, paid $PAID, report net $(stat "Net sales"), Z net $(closing_val ${BZ:-0} net_sales_yen), Z tax $(closing_tax ${BZ:-0}), report tax $(report_tax), diff $(closing_val ${BZ:-0} difference_yen))"; fi
+
+# BD-07: table C's order made to count on the closed date (a bill
+# carried over from before the change); comp and discount refused.
+advance $BO5 cooking; advance $BO5 served
+db "UPDATE orders SET sales_at = now() WHERE id = $BO5" >/dev/null
+spostF $JA "/admin/billing/$BSC/comp" "/admin/billing/$BSC" --data-urlencode "order_id=$BO5" --data-urlencode "reason=BD comp $RUN"
+COMP_NOTICE=$(grep -c "already closed, so it cannot be changed" /tmp/t1_rc_follow.html)
+spostF $JA "/admin/billing/$BSC/discount" "/admin/billing/$BSC" --data-urlencode "kind=yen" --data-urlencode "value=100" --data-urlencode "label=BD"
+if [ "$(db1 "SELECT status FROM orders WHERE id = $BO5")" = "served" ] && [ "$COMP_NOTICE" -ge 1 ] \
+   && [ "$(db1 "SELECT COALESCE(bill_discount_yen, 0) FROM table_sessions WHERE id = $BSC")" = "0" ]; then
+  ok "BD-07 comp and bill discount refused on an order counting on the Z-closed date; nothing changed"
+else ng "BD-07 comp/discount on a closed date (order $(db1 "SELECT status FROM orders WHERE id = $BO5"), notice $COMP_NOTICE, discount $(db1 "SELECT bill_discount_yen FROM table_sessions WHERE id = $BSC"))"; fi
+switch_branch $JA $SAVE_BID
+spost $JA "/admin/branches/$BDB/active" "/admin/branches/$BDB/edit" --data-urlencode "active=0" >/dev/null
+JM=$SAVE_JM; MID=$SAVE_MID; BID=$SAVE_BID; DAY=$SAVE_DAY
+
 echo "== cleanup: fixture branch retired, manager deactivated"
 switch_branch $JA 1
 spost $JA "/admin/branches/$BID/active" "/admin/branches/$BID/edit" --data-urlencode "active=0" >/dev/null

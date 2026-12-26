@@ -826,6 +826,26 @@ pub async fn void_bill(
             ));
         }
     }
+    // MONEY-5: a bill counting on a Z-closed business date is
+    // frozen into that closing; it is corrected with an item
+    // return, dated today, instead of a void.
+    let (guard_session, guard_order) = match owner {
+        RefundOwner::Session(id) => (Some(id), None),
+        RefundOwner::Order(id) => (None, Some(id)),
+    };
+    if crate::repositories::register_repository::bill_sales_date_closed_in_tx(
+        &mut tx,
+        guard_session,
+        guard_order,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_bill_date_closed
+                .to_string(),
+        ));
+    }
     let payments = match owner {
         RefundOwner::Order(id) => payment_repository::list_for_order_in_tx(&mut tx, id).await?,
         RefundOwner::Session(id) => payment_repository::list_for_session_in_tx(&mut tx, id).await?,

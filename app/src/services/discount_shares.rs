@@ -292,8 +292,10 @@ pub async fn backfill(pool: &PgPool, apply: bool) -> Result<BackfillReport, AppE
     .fetch_all(&mut *tx)
     .await?;
     for (session_id, branch_id, kind, value) in sessions {
-        let date_expr =
-            crate::repositories::report_repository::business_date_expr("o.created_at", branch_id);
+        let date_expr = crate::repositories::report_repository::business_date_expr(
+            "COALESCE(o.sales_at, o.created_at)",
+            branch_id,
+        );
         let closed: bool = sqlx::query_scalar(&format!(
             "SELECT EXISTS (SELECT 1 FROM orders o JOIN register_closings rc \
                 ON rc.branch_id = o.branch_id AND rc.kind = 'close' \

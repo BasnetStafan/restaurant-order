@@ -828,6 +828,14 @@ pub async fn record_close(
                 .to_string(),
         ));
     }
+    // MONEY-5 (OD-3): a part-paid bill keeps the day open, so
+    // every closed day's sales and payments reconcile.
+    if let Some(table) = register_repository::first_part_paid_table(&mut tx, branch_id).await? {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .fill1(crate::staff_text::current().msg_close_part_paid, &table),
+        ));
+    }
     if !open_bills_confirmed
         && !register_repository::list_open_bills(&mut *tx, branch_id)
             .await?

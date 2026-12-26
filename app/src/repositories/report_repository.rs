@@ -12,7 +12,9 @@
 //!
 //! Sales sources (design section 6.2): *what was sold* comes
 //! from orders + order_items (post-discount net figures,
-//! cancelled and voided orders excluded); *how it was paid*
+//! cancelled and voided orders excluded), dated by the bill's
+//! settlement (`sales_at`, MONEY-5), so a bill counts once, on
+//! the date it was paid; *how it was paid*
 //! comes from captured payments. A payment belongs to the
 //! business date of its capture: `created_at` for counter
 //! payments (inserted captured), `updated_at` for online payment
@@ -37,6 +39,13 @@ pub(crate) fn business_date_expr(ts_expr: &str, branch_id: i64) -> String {
 /// created already captured.
 const CAPTURE_EXPR: &str =
     "CASE WHEN p.method IN ('komoju', 'square') THEN p.updated_at ELSE p.created_at END";
+
+/// The instant an order's sales count (MONEY-5,
+/// WORKBOOK_BILL_BUSINESS_DATE): its bill's settlement. Every
+/// sales and tax figure dates orders by this, so a bill counts
+/// once, on the date it was paid, beside its payments. An
+/// unsettled bill (NULL) matches no date.
+pub(crate) const SALES_AT: &str = "o.sales_at";
 
 /// Today's business date under the shop's cutoff.
 pub async fn current_business_date(pool: &PgPool, branch_id: i64) -> Result<NaiveDate, AppError> {
@@ -73,7 +82,7 @@ pub async fn day_order_totals(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<DayOrderTotals, AppError> {
-    let order_day = crate::models::jst::business_day_sql("o.created_at", branch_id, "$1");
+    let order_day = crate::models::jst::business_day_sql(SALES_AT, branch_id, "$1");
     let totals: DayOrderTotals = sqlx::query_as(&format!(
         "SELECT 0::bigint AS orders_net_yen, \
                 0::bigint AS bill_discounts_yen, \
@@ -217,8 +226,7 @@ pub async fn net_parts(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<(i64, i64), AppError> {
-    let order_days =
-        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
+    let order_days = crate::models::jst::business_days_range_sql(SALES_AT, branch_id, "$1", "$2");
     let row: (i64, i64) = sqlx::query_as(&format!(
         "SELECT \
             COALESCE((SELECT SUM(oi.line_total_yen) FROM order_items oi \
@@ -255,7 +263,7 @@ pub async fn bill_rate_bases(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<Vec<BillRateBase>, AppError> {
-    let order_day = crate::models::jst::business_day_sql("o.created_at", branch_id, "$1");
+    let order_day = crate::models::jst::business_day_sql(SALES_AT, branch_id, "$1");
     let rows: Vec<BillRateBase> = sqlx::query_as(&format!(
         "WITH lines AS ( \
              SELECT o.id AS order_id, COALESCE(o.table_session_id, -o.id) AS bill, \
@@ -428,8 +436,7 @@ pub async fn item_sales(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<ItemSalesRow>, AppError> {
-    let order_days =
-        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
+    let order_days = crate::models::jst::business_days_range_sql(SALES_AT, branch_id, "$1", "$2");
     let rows: Vec<ItemSalesRow> = sqlx::query_as(&format!(
         "WITH sales AS ( \
              SELECT COALESCE(oi.item_id, 0) AS item_id, oi.name AS name, \
@@ -504,8 +511,7 @@ pub async fn category_sales(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<CategorySalesRow>, AppError> {
-    let order_days =
-        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
+    let order_days = crate::models::jst::business_days_range_sql(SALES_AT, branch_id, "$1", "$2");
     let rows: Vec<CategorySalesRow> = sqlx::query_as(&format!(
         "WITH sales AS ( \
              SELECT COALESCE(mc.name, 'Uncategorised') AS category_name, \
@@ -576,9 +582,8 @@ pub async fn range_days(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<RangeDayRow>, AppError> {
-    let order_date = business_date_expr("o.created_at", branch_id);
-    let order_days =
-        crate::models::jst::business_days_range_sql("o.created_at", branch_id, "$1", "$2");
+    let order_date = business_date_expr(SALES_AT, branch_id);
+    let order_days = crate::models::jst::business_days_range_sql(SALES_AT, branch_id, "$1", "$2");
     let rows: Vec<RangeDayRow> = sqlx::query_as(&format!(
         "WITH days AS ( \
              SELECT generate_series($1::date, $2::date, '1 day'::interval)::date AS d \

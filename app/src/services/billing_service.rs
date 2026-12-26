@@ -428,6 +428,20 @@ pub async fn set_session_bill_discount(
                 .to_string(),
         ));
     }
+    // MONEY-5: a bill counting on a Z-closed date is frozen.
+    if crate::repositories::register_repository::bill_sales_date_closed_in_tx(
+        &mut tx,
+        Some(table_session_id),
+        None,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .msg_bill_date_closed
+                .to_string(),
+        ));
+    }
     if session.status == "bill_requested" {
         let payments = payment_repository::list_for_session(&mut *tx, table_session_id).await?;
         let paid: i64 = payments
@@ -581,6 +595,10 @@ pub enum CompRefusal {
     Closed,
     /// Someone else moved the order first.
     Moved,
+    /// The order counts on a business date that is already
+    /// Z-closed (MONEY-5): a carried-over bill from before the
+    /// change, frozen into a certified closing.
+    ClosedDate,
 }
 
 /// Comps a served or ready order: "Remove from bill" (spec
@@ -652,6 +670,15 @@ pub async fn comp_order(
         if paid {
             return Ok(Err(CompRefusal::HasPayment));
         }
+    }
+    if crate::repositories::register_repository::bill_sales_date_closed_in_tx(
+        &mut tx,
+        None,
+        Some(order_id),
+    )
+    .await?
+    {
+        return Ok(Err(CompRefusal::ClosedDate));
     }
     let moved = order_repository::set_status_in_tx(
         &mut tx,

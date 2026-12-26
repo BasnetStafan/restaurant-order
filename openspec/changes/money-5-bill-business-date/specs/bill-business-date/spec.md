@@ -15,3 +15,10 @@ Comp, bill discount and void SHALL be refused on a bill whose business date is Z
 #### Scenario: Void after the close
 - **WHEN** staff void a bill whose date was Z-closed
 - **THEN** the void is refused with the closed-date message
+
+### Requirement: A partly-paid bill refuses the Z-close
+The Z-close SHALL be refused while any bill of the branch has captured payments but is not settled. The refusal SHALL name the table.
+
+#### Scenario: Part payment before the close
+- **WHEN** a bill has ¥2,000 captured of a larger total and staff run the Z-close
+- **THEN** the close is refused, naming the table, and no closing is recorded

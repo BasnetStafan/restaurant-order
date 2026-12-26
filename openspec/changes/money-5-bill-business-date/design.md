@@ -1,7 +1,9 @@
-# Design: MONEY-5 (planned)
+# Design: MONEY-5
 
-1. Settlement sets `business_date` on the session (dine-in) or the order (takeout) inside the transaction that closes the bill, under the register lock. The date is the open business day there (`open_business_day_in_tx`).
-2. Report queries replace `business_day_sql("o.created_at")` with `COALESCE(bill.business_date, <legacy per-order date>)`. Bills settled before the migration keep per-order dating, so certified closings are reproduced unchanged.
-3. Payments keep their own capture dating for drawer figures (cash is counted when it moves). Sales and tax move to the bill date, so on the settlement date the two agree.
-4. Closed-date guards on comp, discount and void use the bill's date when set, and the order's date otherwise.
-5. Verification: reconcile gets cross-cutoff cases, and every existing reconcile check must still pass for single-date bills.
+1. **Column.** `orders.sales_at TIMESTAMPTZ` (migration 69, index on branch and `sales_at`). It is an instant, not a stored date, so every query keeps the one business-date formula and cutoff (`business_days_range_sql`), exactly like payments.
+2. **Stamping.** `table_session_repository::set_status_in_tx` and `set_status`, on a move to `closed`, set `sales_at = now()` on the session's orders that have none. `payment_repository::insert_captured_counter_for_order` sets it on that takeout order. Both run inside the settling transaction, under the register lock that also guards the Z-close, so a settlement lands either before the close (and is in it) or on the next open date (AR-1).
+3. **Readers.** `report_repository` (day_order_totals, net_parts, bill_rate_bases, item_sales, category_sales, range_days) and `register_repository::order_figures` read `o.sales_at`. Unchanged: `order_rate_groups` (legacy closing reprints, placement dating), the operational views, and "popular today".
+4. **Backfill.** `sales_at = created_at` where the bill is settled (session closed or voided; takeout picked up, cancelled, voided or paid), or where the placement business date has a `close` row. Orders of bills still open stay NULL and get the settlement instant.
+5. **Guards.** `bill_sales_date_closed_in_tx` returns true when any live order of the bill has a `sales_at` whose business date has a `close` row. `void_bill` (dine-in and takeout), `comp_order` and `set_session_bill_discount` refuse with `msg_bill_date_closed`.
+6. **Z-close.** `close_day` refuses with `msg_close_part_paid` (naming the table) when a session that is not closed or voided has a captured payment.
+7. **Verification.** Reconcile gets BD cases on the throwaway branch, with a 00:00 cutoff and placement times shifted by SQL. Suites that insert orders directly also set `sales_at`.

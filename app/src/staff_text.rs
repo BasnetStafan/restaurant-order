@@ -1010,6 +1010,10 @@ pub struct StaffText {
     pub setup_open_page: &'static str,
     /// UX-M2 page, every step settled.
     pub setup_all_done: &'static str,
+    /// MONEY-5 OD-3: the Z-close refuses while a bill is partly paid
+    pub msg_close_part_paid: &'static str,
+    /// MONEY-5: a bill counting on a Z-closed business date is frozen
+    pub msg_bill_date_closed: &'static str,
     /// Phase 6: audit log refused without the reports permission
     pub audit_forbidden_title: &'static str,
     /// Phase 5: button marking a payment alert checked
@@ -4692,6 +4696,14 @@ pub fn texts(locale: Locale) -> StaffText {
             "The audit log is not permitted",
             "監査ログは許可されていません",
         ),
+        msg_bill_date_closed: p(
+            "This bill counts on a business date that is already closed, so it cannot be changed. Refund items with an item return instead.",
+            "この会計は締め済みの営業日に計上されているため変更できません。商品の返品で返金してください。",
+        ),
+        msg_close_part_paid: p(
+            "{} is partly paid. Collect the rest, or refund the part paid, before the closing.",
+            "{} は一部のみ支払い済みです。締めの前に残りを受け取るか、支払い済みの分を返金してください。",
+        ),
         setup_open_page: p("Open the checklist", "チェックリストを開く"),
         setup_all_done: p(
             "Every step is done or marked not applicable.",
@@ -7985,6 +7997,8 @@ mod tests {
             ja.setup_unmark_na,
             ja.setup_open_page,
             ja.setup_all_done,
+            ja.msg_close_part_paid,
+            ja.msg_bill_date_closed,
             ja.audit_forbidden_title,
             ja.pay_alert_resolve,
             ja.refund_kind_void,

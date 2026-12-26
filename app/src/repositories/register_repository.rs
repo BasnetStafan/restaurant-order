@@ -295,7 +295,8 @@ pub async fn refunds_total(
 }
 
 /// Orders-based figures of one business date (orders are
-/// dated by their placement, `created_at`): gross sales
+/// dated by their bill's settlement, `sales_at`, MONEY-5):
+/// gross sales
 /// (post-discount `total_yen`, cancelled and voided orders
 /// excluded) and the order counts — total, by kind, and
 /// counter-entered.
@@ -304,7 +305,11 @@ pub async fn order_figures(
     branch_id: i64,
     date: NaiveDate,
 ) -> Result<(i64, i64, i64, i64, i64), AppError> {
-    let day = crate::models::jst::business_day_sql("o.created_at", branch_id, "$1");
+    let day = crate::models::jst::business_day_sql(
+        crate::repositories::report_repository::SALES_AT,
+        branch_id,
+        "$1",
+    );
     let row: (i64, i64, i64, i64, i64) = sqlx::query_as(&format!(
         "SELECT COALESCE(SUM(o.total_yen), 0)::bigint, COUNT(*), \
          COALESCE(SUM(CASE WHEN o.kind = 'dine_in' THEN 1 ELSE 0 END), 0), \
@@ -635,4 +640,56 @@ pub async fn staff_display_name(pool: &PgPool, staff_id: i64) -> Result<Option<S
         .fetch_optional(pool)
         .await?;
     Ok(name)
+}
+
+/// MONEY-5 guard (WORKBOOK_BILL_BUSINESS_DATE §1): whether any
+/// live order of the bill (a session's orders, or one takeout
+/// order) counts on a business date that is already Z-closed.
+/// Such a bill is frozen into a certified closing, so a void,
+/// comp or bill discount on it is refused; an item return,
+/// dated today, stays the path.
+pub async fn bill_sales_date_closed_in_tx(
+    conn: &mut sqlx::PgConnection,
+    session_id: Option<i64>,
+    order_id: Option<i64>,
+) -> Result<bool, AppError> {
+    let sales_date = crate::models::jst::business_date_sql(
+        "o.sales_at",
+        "COALESCE((SELECT sp.business_day_start FROM shop_profile sp \
+                    WHERE sp.branch_id = o.branch_id), '00:00'::time)",
+    );
+    let closed: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM orders o \
+           JOIN register_closings rc ON rc.branch_id = o.branch_id AND rc.kind = 'close' \
+                AND rc.business_date = {sales_date} \
+          WHERE o.sales_at IS NOT NULL AND o.status NOT IN ('cancelled', 'voided') \
+            AND (o.table_session_id = $1 OR o.id = $2))"
+    ))
+    .bind(session_id)
+    .bind(order_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(closed)
+}
+
+/// MONEY-5 (owner decision OD-3): the label of the first live
+/// session of the branch that has captured money but is not
+/// settled. A part-paid bill would leave its money on one date
+/// and its sales on the next, so it keeps the Z-close refused.
+pub async fn first_part_paid_table(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+) -> Result<Option<String>, AppError> {
+    let label: Option<String> = sqlx::query_scalar(
+        "SELECT COALESCE(dt.label, '#' || ts.id::text) FROM table_sessions ts \
+           LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
+          WHERE ts.branch_id = $1 AND ts.status IN ('open', 'bill_requested') \
+            AND EXISTS (SELECT 1 FROM payments p \
+                         WHERE p.table_session_id = ts.id AND p.status = 'captured') \
+          ORDER BY ts.id LIMIT 1",
+    )
+    .bind(branch_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(label)
 }

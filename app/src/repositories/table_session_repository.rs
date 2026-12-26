@@ -123,37 +123,43 @@ pub async fn find_by_id_in_tx(
     Ok(session)
 }
 
+/// The session move, with MONEY-5's settlement stamp: when the
+/// session closes, every order of it that has no `sales_at` yet
+/// takes the closing instant, so the whole bill counts on the
+/// business date it was paid (WORKBOOK_BILL_BUSINESS_DATE).
+/// One statement, so the stamp and the close cannot part.
+const SET_STATUS_SQL: &str = "WITH moved AS ( \
+         UPDATE table_sessions SET status = $2, \
+         closed_at = CASE WHEN $2 = 'closed' THEN now() ELSE closed_at END \
+         WHERE id = $1 RETURNING id, status) \
+     UPDATE orders o SET sales_at = now() \
+       FROM moved m \
+      WHERE m.status = 'closed' AND o.table_session_id = m.id AND o.sales_at IS NULL";
+
 /// Moves a session to a new status inside the caller's
-/// transaction, stamping closed_at when it closes.
+/// transaction, stamping closed_at (and the orders' sales_at)
+/// when it closes.
 pub async fn set_status_in_tx(
     tx: &mut sqlx::PgConnection,
     id: i64,
     status: &str,
 ) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE table_sessions SET status = $2, \
-         closed_at = CASE WHEN $2 = 'closed' THEN now() ELSE closed_at END \
-         WHERE id = $1",
-    )
-    .bind(id)
-    .bind(status)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query(SET_STATUS_SQL)
+        .bind(id)
+        .bind(status)
+        .execute(&mut *tx)
+        .await?;
     Ok(())
 }
 
-/// Moves a session to a new status, stamping closed_at when
-/// it closes.
+/// Moves a session to a new status, stamping closed_at (and
+/// the orders' sales_at) when it closes.
 pub async fn set_status(pool: &PgPool, id: i64, status: &str) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE table_sessions SET status = $2, \
-         closed_at = CASE WHEN $2 = 'closed' THEN now() ELSE closed_at END \
-         WHERE id = $1",
-    )
-    .bind(id)
-    .bind(status)
-    .execute(pool)
-    .await?;
+    sqlx::query(SET_STATUS_SQL)
+        .bind(id)
+        .bind(status)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

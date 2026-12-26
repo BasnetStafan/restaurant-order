@@ -113,6 +113,12 @@ pub async fn insert_captured_counter_for_order(
     .bind(change_yen)
     .fetch_one(&mut *conn)
     .await?;
+    // MONEY-5: a takeout order is paid in one payment, so its
+    // bill settles here and its sales count on this date.
+    sqlx::query("UPDATE orders SET sales_at = now() WHERE id = $1 AND sales_at IS NULL")
+        .bind(order_id)
+        .execute(&mut *conn)
+        .await?;
     Ok(id)
 }
 

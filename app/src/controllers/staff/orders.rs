@@ -1192,6 +1192,7 @@ pub async fn comp(
                 CompRefusal::HasPayment => text.comp_refused_payment,
                 CompRefusal::Closed => text.comp_refused_closed,
                 CompRefusal::Moved => text.comp_refused_moved,
+                CompRefusal::ClosedDate => text.msg_bill_date_closed,
             };
             back(&pool, &session, &staff, hx, Some(message.to_string()), &ret).await
         }
