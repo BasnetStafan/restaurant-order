@@ -1,0 +1,10 @@
+# Design: Phase 6 go-live hardening
+
+## Decisions
+
+1. **Audit scope by actor (D5).** `staff_audit_logs` has no branch column and adding one would touch every audit call. The scope is the actor's branch: `staff.home_branch_id = B OR (staff_id, B) in staff_branches`. Owners and super administrators (reach All) are unfiltered. Rows with no actor (system rows) show only to them. The gate re-reads the permission from the account row, as the reports screens do.
+2. **Ending sessions.** A helper enumerates unexpired session records through the store (the existing revoke path's codec), deletes those whose `staff_id` matches, and keeps an optional current id. It runs after the password write commits. A store error is logged and does not undo the password change, since the CSRF fingerprint already rotates.
+3. **Takeout limits.** A new in-memory placement limiter sits in `auth_throttle.rs`, with timestamp lists per phone and per IP, swept with the shared `SWEEP_THRESHOLD`. It checks before the order transaction and records after a successful placement. Loopback IPs skip the IP limit. The effective IP comes from `staff_ip_guard::effective_ip`, which already applies the trusted-proxy flag.
+4. **Account ceiling.** `Throttle` gains an `accounts` map (30 failures / 1 h → 15 min lock). It is checked in `is_blocked_in` and `StaffAttempt::begin`, and recorded in `record_failure_in`. Success does not clear it, as with the IP counter. Lock-out abuse is bounded to 15 minutes.
+5. **Per-station worker.** The worker's map key becomes `(branch, target)`. For each due branch it considers each TCP station separately and claims only that station's jobs (`claim_next_due` with a one-element target list). Before claiming, a station's TCP claims older than 30 s are released. At worker start, every claimed job on a TCP station is released, because nothing else can hold a TCP claim in this process.
+6. **Simulator.** `cloudprnt_sim.py` skips bill-slip jobs the test does not want, or the test asks for the job by kind. The fix stays in test tooling.

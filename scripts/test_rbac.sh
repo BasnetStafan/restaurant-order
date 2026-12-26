@@ -141,9 +141,21 @@ matrix $JV  RB-07 ADDDDDDDDDD
 matrix $JU  RB-08 DDDDDDADDDD
 
 echo "== RB-09/RB-10: login-only pages, the settings trio"
+# Phase 6 (SEC-4, decision D5): Home stays open to every role;
+# the audit log and its export need `reports`.
 for jar in $JS $JO $JMG $JAD $JC $JK $JV $JU; do
-  [ "$(code -b $jar $BASE/admin)" = "200" ] && [ "$(code -b $jar $BASE/admin/audit)" = "200" ] \
-    && ok "RB-09 dashboard + audit open to every role" || ng "RB-09 dashboard + audit open to every role ($jar)"
+  [ "$(code -b $jar $BASE/admin)" = "200" ] \
+    && ok "RB-09 Home open to every role" || ng "RB-09 Home open to every role ($jar)"
+done
+for jar in $JS $JO $JMG $JAD; do
+  [ "$(code -b $jar $BASE/admin/audit)" = "200" ] && [ "$(code -b $jar $BASE/admin/audit/export)" = "200" ] \
+    && ok "GL-02 audit log and export open with reports" || ng "GL-02 audit with reports ($jar)"
+done
+for jar in $JC $JK $JV $JU; do
+  if [ "$(code -b $jar $BASE/admin/audit)" = "403" ] && [ "$(code -b $jar $BASE/admin/audit/export)" = "403" ] \
+     && ! curl -s -b $jar $BASE/admin | grep -q 'href="/admin/audit"'; then
+    ok "GL-01 audit log and export refused without reports; no Home tile or link"
+  else ng "GL-01 audit without reports ($jar)"; fi
 done
 # RB-10 is the staff/printers/branches tail of RB-03/RB-04 above.
 
@@ -238,6 +250,17 @@ spost $JAD "/admin/tables" "/admin/tables" --data-urlencode "label=RB-ADM-C-$RUN
    && [ "$(table_branch "RB-ADM-C-$RUN")" = "$BID2" ] && [ "$SW" = "2" ] \
   && ok "SA-4-02 administrator: switch to the assigned annex works, to branch C answers 403 (switcher lists 2 of 3)" \
   || ng "SA-4-02 administrator (annex code $CODE_B, C code $CODE_C, tables $(table_branch "RB-ADM-B-$RUN")/$(table_branch "RB-ADM-C-$RUN"), switcher $SW)"
+# GL-03/GL-04 (phase 6, SEC-4): the administrator, working in
+# the assigned annex, exports only entries by staff of that
+# annex; the owner's export holds every branch.
+curl -s -b $JAD "$BASE/admin/audit/export" -o /tmp/t1_rb_adm_audit.csv
+curl -s -b $JO "$BASE/admin/audit/export" -o /tmp/t1_rb_own_audit.csv
+ADM_NAME=$(db1 "SELECT display_name FROM staff WHERE id = $ID_ADM")
+OUT_NAME=$(db1 "SELECT display_name FROM staff s WHERE s.home_branch_id <> $BID2 AND NOT EXISTS (SELECT 1 FROM staff_branches b WHERE b.staff_id = s.id AND b.branch_id = $BID2) AND EXISTS (SELECT 1 FROM staff_audit_logs a WHERE a.staff_id = s.id AND a.id > (SELECT max(id) - 4000 FROM staff_audit_logs)) ORDER BY s.id LIMIT 1")
+if grep -qF "$ADM_NAME" /tmp/t1_rb_adm_audit.csv && [ -n "$OUT_NAME" ] && ! grep -qF ",$OUT_NAME," /tmp/t1_rb_adm_audit.csv \
+   && grep -qF ",$OUT_NAME," /tmp/t1_rb_own_audit.csv; then
+  ok "GL-03/GL-04 the annex administrator's export holds annex staff only; the owner's holds every branch"
+else ng "GL-03/GL-04 audit scope (admin '$ADM_NAME', outsider '$OUT_NAME')"; fi
 # SA-4-05: the stored selection stops counting once unassigned.
 acct_edit $ID_ADM "RB Admin $RUN" "$E_ADM" --data-urlencode "role=administrator" \
   --data-urlencode "home_branch_id=1" >/dev/null

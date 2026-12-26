@@ -30,6 +30,18 @@ pub async fn record(
     Ok(())
 }
 
+/// The branch-scope condition on placeholder `$n` (phase 6,
+/// SEC-4): NULL is every entry; a branch keeps entries whose
+/// actor's home branch is it or who is assigned to it. Rows
+/// with no actor (system rows) need the unscoped view.
+fn scope_condition(n: usize) -> String {
+    format!(
+        "(${n}::BIGINT IS NULL OR EXISTS (SELECT 1 FROM staff sx WHERE sx.id = a.staff_id \
+         AND (sx.home_branch_id = ${n} OR EXISTS (SELECT 1 FROM staff_branches sb \
+         WHERE sb.staff_id = sx.id AND sb.branch_id = ${n}))))"
+    )
+}
+
 /// The filter pattern for the audit log page: the typed
 /// text wrapped in `%`, matched against the action and
 /// the target type (F-8). None when not filtering.
@@ -38,32 +50,40 @@ fn filter_pattern(filter: Option<&str>) -> Option<String> {
 }
 
 /// How many audit entries match the filter (the audit
-/// page's pager total).
+/// page's pager total). `scope_branch` (phase 6, SEC-4)
+/// keeps only entries made by staff of that branch (home or
+/// assigned); None is every entry (owner / super admin).
 pub async fn count_filtered(
     pool: &PgPool,
     filter: Option<&str>,
     staff_id: Option<i64>,
     family: Option<&str>,
     date: Option<chrono::NaiveDate>,
+    scope_branch: Option<i64>,
 ) -> Result<i64, AppError> {
-    let count: i64 = sqlx::query_scalar(
+    let count: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM staff_audit_logs a
           WHERE ($1::TEXT IS NULL OR a.action ILIKE $1 OR a.target_type ILIKE $1)
             AND ($2::BIGINT IS NULL OR a.staff_id = $2)
             AND ($3::TEXT IS NULL OR a.action LIKE $3)
-            AND ($4::DATE IS NULL OR (a.created_at AT TIME ZONE 'Asia/Tokyo')::date = $4)",
-    )
+            AND ($4::DATE IS NULL OR (a.created_at AT TIME ZONE 'Asia/Tokyo')::date = $4)
+            AND {}",
+        scope_condition(5)
+    ))
     .bind(filter_pattern(filter))
     .bind(staff_id)
     .bind(family.map(|family| format!("{family}.%")))
     .bind(date)
+    .bind(scope_branch)
     .fetch_one(pool)
     .await?;
     Ok(count)
 }
 
 /// One page of audit entries, newest first, under the
-/// filter (the audit log page, F-8).
+/// filter (the audit log page, F-8), within `scope_branch`
+/// as [`count_filtered`] reads it.
+#[allow(clippy::too_many_arguments)]
 pub async fn list_page(
     pool: &PgPool,
     filter: Option<&str>,
@@ -72,8 +92,9 @@ pub async fn list_page(
     date: Option<chrono::NaiveDate>,
     limit: i64,
     offset: i64,
+    scope_branch: Option<i64>,
 ) -> Result<Vec<AuditEntry>, AppError> {
-    let entries = sqlx::query_as::<_, AuditEntry>(
+    let entries = sqlx::query_as::<_, AuditEntry>(&format!(
         "SELECT a.id, a.staff_id, s.display_name AS staff_name, a.action, \
          a.target_type, a.target_id, a.detail, a.created_at \
          FROM staff_audit_logs a LEFT JOIN staff s ON s.id = a.staff_id \
@@ -81,14 +102,17 @@ pub async fn list_page(
            AND ($4::BIGINT IS NULL OR a.staff_id = $4) \
            AND ($5::TEXT IS NULL OR a.action LIKE $5) \
            AND ($6::DATE IS NULL OR (a.created_at AT TIME ZONE 'Asia/Tokyo')::date = $6) \
+           AND {} \
          ORDER BY a.id DESC LIMIT $2 OFFSET $3",
-    )
+        scope_condition(7)
+    ))
     .bind(filter_pattern(filter))
     .bind(limit)
     .bind(offset)
     .bind(staff_id)
     .bind(family.map(|family| format!("{family}.%")))
     .bind(date)
+    .bind(scope_branch)
     .fetch_all(pool)
     .await?;
     Ok(entries)

@@ -713,6 +713,18 @@ pub async fn update(
             if outcome.lang_changed {
                 effects.push("language updated");
             }
+            // Phase 6 (SEC-5): a reset password ends the
+            // account's sessions (all of them; the editor's own
+            // stays when the editor reset their own password).
+            let mut ended_note = String::new();
+            if outcome.password_reset {
+                let keep = if id == staff.id { session.id() } else { None };
+                let ended = crate::session::end_staff_sessions(&pool, id, keep).await;
+                ended_note = format!("{ended} session(s) ended");
+            }
+            if !ended_note.is_empty() {
+                effects.push(&ended_note);
+            }
             let detail = effects.join("; ");
             super::audit(
                 &pool,

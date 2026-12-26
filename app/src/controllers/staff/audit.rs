@@ -121,17 +121,55 @@ fn parse_filters(query: &ListQuery) -> Filters<'_> {
 /// small enough to build in one response.
 const EXPORT_LIMIT: i64 = 5000;
 
+/// The audit log's gate (phase 6, SEC-4, decision D5): the
+/// `reports` permission, read fresh from the account row on
+/// every request, as the reports screens do.
+async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
+    match crate::services::staff_auth::has_permission(
+        pool,
+        staff_id,
+        crate::models::staff::PERMISSION_REPORTS,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(super::forbidden(
+            crate::staff_text::current().audit_forbidden_title,
+            &crate::staff_text::current().no_permission(crate::models::staff::PERMISSION_REPORTS),
+        )),
+        Err(e) => Some(super::server_error("permission check failed", &e)),
+    }
+}
+
+/// The branch the account's audit view is limited to: None
+/// for owners and super administrators (every entry), else
+/// the working branch.
+async fn audit_scope(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+) -> Option<i64> {
+    match crate::session::branch_reach(pool, staff).await {
+        crate::models::staff::BranchReach::All => None,
+        crate::models::staff::BranchReach::Listed(_) => {
+            Some(crate::session::working_branch(pool, session, staff).await)
+        }
+    }
+}
+
 /// GET /admin/audit/export — the filtered audit log as
-/// a CSV download. Same access as the page itself: any
-/// signed-in staff member who can open the log can
-/// export what it shows.
+/// a CSV download. Same access and scope as the page
+/// itself (phase 6: `reports`, the working branch).
 pub async fn export(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
     Query(query): Query<ListQuery>,
 ) -> Response {
-    let _ = (session, staff);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let scope = audit_scope(&pool, &session, &staff).await;
     let filters = parse_filters(&query);
     let entries = match audit_repository::list_page(
         &pool,
@@ -141,6 +179,7 @@ pub async fn export(
         filters.date,
         EXPORT_LIMIT,
         0,
+        scope,
     )
     .await
     {
@@ -177,6 +216,10 @@ async fn build_list(
     staff: &crate::models::staff::StaffIdentity,
     query: &ListQuery,
 ) -> Result<AuditLogTemplate, Response> {
+    if let Some(response) = gate(pool, staff.id).await {
+        return Err(response);
+    }
+    let scope = audit_scope(pool, session, staff).await;
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let Filters {
         filter,
@@ -184,19 +227,35 @@ async fn build_list(
         date,
     } = parse_filters(query);
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total =
-        match audit_repository::count_filtered(pool, filter, query.staff, family, date).await {
-            Ok(total) => total,
-            Err(e) => return Err(super::server_error("audit count failed", &e)),
-        };
+    let total = match audit_repository::count_filtered(
+        pool,
+        filter,
+        query.staff,
+        family,
+        date,
+        scope,
+    )
+    .await
+    {
+        Ok(total) => total,
+        Err(e) => return Err(super::server_error("audit count failed", &e)),
+    };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
-    let entries =
-        match audit_repository::list_page(pool, filter, query.staff, family, date, limit, offset)
-            .await
-        {
-            Ok(entries) => entries,
-            Err(e) => return Err(super::server_error("audit list load failed", &e)),
-        };
+    let entries = match audit_repository::list_page(
+        pool,
+        filter,
+        query.staff,
+        family,
+        date,
+        limit,
+        offset,
+        scope,
+    )
+    .await
+    {
+        Ok(entries) => entries,
+        Err(e) => return Err(super::server_error("audit list load failed", &e)),
+    };
     // UX-M8: one batch per target kind for the whole page.
     let targets = match crate::services::audit_text::resolve(pool, &entries).await {
         Ok(targets) => targets,

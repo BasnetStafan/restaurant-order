@@ -719,5 +719,31 @@ if [ -n "$ORIG16" ] && has_kick "$ORIG16" && [ -n "$COPY16" ] && ! has_kick "$CO
   ok "SF-16 the cash receipt opened the drawer; its reprint is stamped 【再印刷】, linked to the original, and carries no kick"
 else ng "SF-16 reprint kick (original $ORIG16, copy $COPY16, link $LINK16)"; fi
 
+echo "== GL-10/GL-11 (phase 6, ROB-5/6): a held counter claim never stalls the kitchen"
+# A fresh counter claim (as if a send were in flight) plus an
+# older pending counter job: the oldest due job across both
+# stations is the blocked counter one. Per station, the kitchen
+# job still prints; after 30 s the left-behind claim is released.
+GLHELD=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, cloudprnt_token, cloudprnt_claimed_at) VALUES (1, $SID, 'counter', 'bill', 'claimed', 'gl10-held-$RUN', now()) RETURNING id")
+GLOLD=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, created_at, next_attempt_at) VALUES (1, $SID, 'counter', 'bill', 'pending', now() - interval '1 minute', now() - interval '1 minute') RETURNING id")
+J=/tmp/t1_pr_gl10.txt; new_session_order "T1PRGL10-$RUN" $J $KP 1
+if wait_db "SELECT count(*) FROM print_jobs WHERE order_id = $OID AND target = 'kitchen' AND status = 'printed'" 1 20 >/dev/null \
+   && [ "$(db1 "SELECT status FROM print_jobs WHERE id = $GLHELD")" = "claimed" ]; then
+  ok "GL-10 the kitchen ticket printed while the counter claim was still held"
+else ng "GL-10 kitchen behind a held counter claim (held $(db1 "SELECT status FROM print_jobs WHERE id = $GLHELD"))"; fi
+if wait_db "SELECT (status <> 'claimed' AND attempts >= 1 AND last_error LIKE '%outlived%')::text FROM print_jobs WHERE id = $GLHELD" true 50 >/dev/null; then
+  ok "GL-11 the left-behind TCP claim was released as a failed attempt after 30 s"
+else ng "GL-11 stale TCP claim ($(db1 "SELECT status || '/' || attempts || '/' || COALESCE(last_error, '') FROM print_jobs WHERE id = $GLHELD"))"; fi
+
+echo "== GL-12 (phase 6, ROB-5): a TCP claim present at restart is released at worker start"
+GLRST=$(db1 "INSERT INTO print_jobs (branch_id, table_session_id, target, kind, status, cloudprnt_token, cloudprnt_claimed_at) VALUES (1, $SID, 'counter', 'bill', 'claimed', 'gl12-held-$RUN', now()) RETURNING id")
+restart_app > /tmp/t1_pr_gl12_restart.log 2>&1
+admin_login $JA
+if wait_db "SELECT (attempts >= 1 AND last_error LIKE '%stopped worker%')::text FROM print_jobs WHERE id = $GLRST" true 15 >/dev/null; then
+  ok "GL-12 the claim left at restart was released when the worker started"
+else ng "GL-12 claim at restart ($(db1 "SELECT status || '/' || attempts || '/' || COALESCE(last_error, '') FROM print_jobs WHERE id = $GLRST"))"; fi
+wait_db "SELECT count(*) FROM print_jobs WHERE id IN ($GLHELD, $GLOLD, $GLRST) AND status IN ('pending', 'claimed')" 0 40 >/dev/null
+db "DELETE FROM print_jobs WHERE id IN ($GLHELD, $GLOLD, $GLRST)" >/dev/null
+
 result
 [ "$FAIL" = "0" ]

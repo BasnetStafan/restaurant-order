@@ -354,8 +354,11 @@ else ng "UW2-50 home tiles fragment"; fi
 curl -s -b $JC "$BASE/admin" -o /tmp/t1_uw2_home_cashier.html
 CH=$(grep -o 'class="home-group-title" id="home-group-[0-9]*">[^<]*' /tmp/t1_uw2_home_cashier.html | sed 's/.*">//' | paste -sd'|')
 CT=$(grep -o '<a class="home-op" href="[^"]*"' /tmp/t1_uw2_home_cashier.html | sed 's/.*href="//;s/"$//' | paste -sd' ')
-if [ "$CH" = "Register|Settings" ] && echo "$CT" | grep -q "/admin/billing" && ! echo "$CT" | grep -q "/admin/orders"; then
-  ok "UW2-46 a Cashier sees Register (order entry, held, billing) and only the ungated Audit log under Settings: $CT"
+# Phase 6 (SEC-4): the audit log needs `reports`, so a Cashier's
+# Home no longer carries it (nor the Settings group it sat in).
+if [ "$CH" = "Register" ] && echo "$CT" | grep -q "/admin/billing" && ! echo "$CT" | grep -q "/admin/orders" \
+   && ! echo "$CT" | grep -q "/admin/audit"; then
+  ok "UW2-46 a Cashier sees Register (order entry, held, billing) and no audit log: $CT"
 else ng "UW2-46 cashier groups: $CH / $CT"; fi
 
 echo "== M6 sold-outs list =="

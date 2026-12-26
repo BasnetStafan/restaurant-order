@@ -1010,6 +1010,8 @@ pub struct StaffText {
     pub setup_open_page: &'static str,
     /// UX-M2 page, every step settled.
     pub setup_all_done: &'static str,
+    /// Phase 6: audit log refused without the reports permission
+    pub audit_forbidden_title: &'static str,
     /// Phase 5: button marking a payment alert checked
     pub pay_alert_resolve: &'static str,
     /// Phase 5: refund history kind, a void
@@ -4686,6 +4688,10 @@ pub fn texts(locale: Locale) -> StaffText {
         refund_square_failed_tag: p("not completed by Square", "Squareで未完了"),
         refund_kind_void: p("Void", "取消"),
         pay_alert_resolve: p("Mark as checked", "確認済みにする"),
+        audit_forbidden_title: p(
+            "The audit log is not permitted",
+            "監査ログは許可されていません",
+        ),
         setup_open_page: p("Open the checklist", "チェックリストを開く"),
         setup_all_done: p(
             "Every step is done or marked not applicable.",
@@ -7979,6 +7985,7 @@ mod tests {
             ja.setup_unmark_na,
             ja.setup_open_page,
             ja.setup_all_done,
+            ja.audit_forbidden_title,
             ja.pay_alert_resolve,
             ja.refund_kind_void,
             ja.refund_square_failed_tag,

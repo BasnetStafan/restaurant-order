@@ -350,17 +350,64 @@ pub async fn find_claim_for_target(
     Ok(row.and_then(|(id, token, attempts)| token.map(|t| (id, t, attempts))))
 }
 
-/// The branches that have a pending job due now: the print
-/// worker looks only at these, so a quiet branch costs it
-/// nothing (app review L6).
-pub async fn branches_with_due_jobs(pool: &PgPool) -> Result<Vec<i64>, AppError> {
-    let ids = sqlx::query_scalar(
-        "SELECT DISTINCT branch_id FROM print_jobs \
+/// The (branch, station) pairs that have a pending job due
+/// now: the print worker looks only at these, so a quiet
+/// station costs it nothing (app review L6; per station since
+/// phase 6, ROB-6).
+pub async fn stations_with_due_jobs(pool: &PgPool) -> Result<Vec<(i64, String)>, AppError> {
+    let rows = sqlx::query_as(
+        "SELECT DISTINCT branch_id, target FROM print_jobs \
           WHERE status = 'pending' AND next_attempt_at <= now()",
     )
     .fetch_all(pool)
     .await?;
-    Ok(ids)
+    Ok(rows)
+}
+
+/// One station's claims older than `secs` (phase 6, ROB-5):
+/// (id, token, attempts). For TCP stations the worker sends
+/// at most one job per station and a send is bounded, so a
+/// claim this old was left by a send that never finished.
+pub async fn list_stale_station_claims(
+    pool: &PgPool,
+    branch_id: i64,
+    target: &str,
+    secs: u64,
+) -> Result<Vec<(i64, String, i32)>, AppError> {
+    let rows: Vec<(i64, Option<String>, i32)> = sqlx::query_as(
+        "SELECT id, cloudprnt_token, attempts FROM print_jobs
+          WHERE status = 'claimed' AND branch_id = $1 AND target = $2
+            AND cloudprnt_claimed_at < now() - make_interval(secs => $3)
+          ORDER BY id",
+    )
+    .bind(branch_id)
+    .bind(target)
+    .bind(secs as f64)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, token, attempts)| token.map(|t| (id, t, attempts)))
+        .collect())
+}
+
+/// Every outstanding claim: (id, token, attempts, branch,
+/// target). The worker releases the TCP ones at start.
+pub async fn list_all_claims(
+    pool: &PgPool,
+) -> Result<Vec<(i64, String, i32, i64, String)>, AppError> {
+    let rows: Vec<(i64, Option<String>, i32, i64, String)> = sqlx::query_as(
+        "SELECT id, cloudprnt_token, attempts, branch_id, target FROM print_jobs
+          WHERE status = 'claimed' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, token, attempts, branch, target)| {
+            token.map(|t| (id, t, attempts, branch, target))
+        })
+        .collect())
 }
 
 /// Claims the oldest due job among `targets` for

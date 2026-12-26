@@ -145,10 +145,11 @@ create_table $JA "UW4-C8-$RUN" >/dev/null
 T8=$(db1 "SELECT id FROM dining_tables WHERE label = 'UW4-C8-$RUN' ORDER BY id DESC LIMIT 1")
 REF8="/admin/counter-entry?mode=dine_in&table_id=$T8"
 curl -s -b $JA "$BASE$REF8" -o /dev/null
-S8=$(db1 "SELECT id FROM table_sessions WHERE table_id = $T8 ORDER BY id DESC LIMIT 1")
 CTX=(--data-urlencode "mode=dine_in" --data-urlencode "table_id=$T8")
 spost $JA "/admin/counter-entry/item/$IB/add" "/admin/counter-entry/item/$IB?mode=dine_in&table_id=$T8" "${CTX[@]}" \
   --data-urlencode "quantity=2" --data-urlencode "opt_$GID=$VLG" --data-urlencode "note=no onion" >/dev/null
+# Phase 1 (BUG-1): the page view opens no session; the first add does.
+S8=$(db1 "SELECT id FROM table_sessions WHERE table_id = $T8 ORDER BY id DESC LIMIT 1")
 spost $JA "/admin/counter-entry/item/$IN/add" "$REF8" "${CTX[@]}" --data-urlencode "quantity=1" >/dev/null
 spost $JA "/admin/counter-entry/item/$ID/add" "$REF8" "${CTX[@]}" --data-urlencode "quantity=3" >/dev/null
 LB=$(db1 "SELECT id FROM cart_lines WHERE table_session_id = $S8 AND item_id = $IB")

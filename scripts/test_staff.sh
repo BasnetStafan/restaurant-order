@@ -26,11 +26,12 @@ ADMIN_ID=$(db1 "SELECT id FROM staff WHERE email = '$ADMIN_EMAIL' ORDER BY id DE
 
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 can_reach() { # jar -> 0 when a login-only page answers 200
-  # W2: the probe is the audit page — the orders board is
-  # permission-gated now, and a no-permission fixture must
-  # still read as signed in here. Guests get a redirect,
-  # never a 200, so refusal checks keep their meaning.
-  [ "$(code -b "$1" $BASE/admin/audit)" = "200" ]
+  # W2: the probe is the own-password page — the orders board
+  # and (phase 6, SEC-4) the audit log are permission-gated,
+  # and a no-permission fixture must still read as signed in
+  # here. Guests get a redirect, never a 200, so refusal
+  # checks keep their meaning.
+  [ "$(code -b "$1" $BASE/admin/account/password)" = "200" ]
 }
 # One login attempt through the real form. Args: jar email pw
 login_try() {
@@ -101,6 +102,10 @@ staff_edit $JA "$BID" "T1 Staff B Renamed" "$EMAIL_B" "" 1 >/dev/null
 staff_edit $JA "$BID" "T1 Staff B Renamed" "$EMAIL_B" "$FIXPW2" 1 >/dev/null
 [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'staff.password_reset' AND target_id = $BID")" -ge "1" ] \
   && ok "S-11 password reset audited" || ng "S-11 password reset audited"
+# GL-06 (phase 6, SEC-5): the reset ended B's live session.
+if ! can_reach $JB && db1 "SELECT detail FROM staff_audit_logs WHERE action = 'staff.password_reset' AND target_id = $BID ORDER BY id DESC LIMIT 1" | grep -q '1 session(s) ended'; then
+  ok "GL-06 an administrator's reset ends the account's sessions (audited with the count)"
+else ng "GL-06 reset ends sessions"; fi
 login_try $JT "$EMAIL_B" "$FIXPW"
 can_reach $JT && ng "S-11 old password no longer logs in" || ok "S-11 old password no longer logs in"
 staff_login $JB "$EMAIL_B" "$FIXPW2"
@@ -108,6 +113,25 @@ can_reach $JB && ok "S-11 new password logs in" || ng "S-11 new password logs in
 staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 1 >/dev/null
 staff_login $JB "$EMAIL_B" "$FIXPW2"
 can_reach $JB && ok "S-12 blank password on edit keeps the current one" || ng "S-12 blank password keeps current"
+
+echo "== GL-05 (phase 6, SEC-5): an own password change ends the other sessions"
+JB2=/tmp/t1_st_b2.txt
+staff_login $JB2 "$EMAIL_B" "$FIXPW2"
+own_pw() { # jar current new
+  curl -s -b "$1" $BASE/admin/account/password -o /tmp/t1_st_pwpage.html
+  local C=$(csrf /tmp/t1_st_pwpage.html)
+  curl -s -b "$1" -c "$1" -o /dev/null -X POST $BASE/admin/account/password \
+    --data-urlencode "current_$PWF=$2" --data-urlencode "$PWF=$3" \
+    --data-urlencode "${PWF}_confirm=$3" --data-urlencode "$CTF=$C"
+}
+GLPW="$FIXPW2-gl05"
+can_reach $JB2 || ng "GL-05 setup: second session not signed in"
+own_pw $JB "$FIXPW2" "$GLPW"
+if can_reach $JB && ! can_reach $JB2 \
+   && db1 "SELECT detail FROM staff_audit_logs WHERE action = 'staff.password_change' AND staff_id = $BID ORDER BY id DESC LIMIT 1" | grep -qE '[1-9][0-9]* other session\(s\) ended'; then
+  ok "GL-05 the changing session stays signed in; the other session is signed out; audited"
+else ng "GL-05 own change ends other sessions"; fi
+own_pw $JB "$GLPW" "$FIXPW2"
 
 echo "== S-13..S-15: deactivation, live-session effect, reactivation"
 staff_edit $JA "$BID" "T1 Staff B Final" "$EMAIL_B" "" 0 >/dev/null
@@ -148,7 +172,7 @@ echo "== S-20/S-21: the settings gate on account management (RP-02)"
 if [ "$(code -b $JB $BASE/admin/staff)" = "403" ] && [ "$(code -b $JB $BASE/admin/staff/new)" = "403" ] && [ "$(code -b $JB $BASE/admin/staff/$BID/edit)" = "403" ]; then
   ok "S-20 account screens refuse a login without settings (403)"
 else ng "S-20 account screens refuse a login without settings"; fi
-curl -s -b $JB $BASE/admin/audit -o /tmp/t1_s_board.html
+curl -s -b $JB $BASE/admin/account/password -o /tmp/t1_s_board.html
 C=$(csrf /tmp/t1_s_board.html)
 CODE=$(curl -s -b $JB -o /dev/null -w '%{http_code}' -X POST $BASE/admin/staff \
   --data-urlencode "display_name=T1 Staff Rogue" --data-urlencode "email=t1-rogue-$RUN@example.com" \

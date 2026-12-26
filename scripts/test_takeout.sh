@@ -451,5 +451,24 @@ curl -s -b $JSF -c $JSF -D /tmp/t1_to_sf33h.txt -o /tmp/t1_to_sf33b.html -H 'HX-
   && ok "SF-33 a successful add carries no cart-refused header" \
   || ng "SF-33 successful add was marked refused"
 
+echo "== GL-07 (phase 6, SEC-7): ten takeout orders per phone in 30 minutes"
+GLPH="090$(date +%H%M%S)7"
+GLJ=/tmp/t1_to_gl07.txt
+GLW=$(db1 "SELECT coalesce(max(id),0) FROM orders")
+for n in $(seq 1 11); do
+  curl -s -c $GLJ -b $GLJ $BASE/takeout -o /dev/null
+  cpost $GLJ "/takeout/item/$K1/add" "/takeout/item/$K1" --data-urlencode "quantity=1" >/dev/null
+  cpost $GLJ /takeout/checkout /takeout/cart \
+    --data-urlencode "name=GL Limit $RUN" --data-urlencode "phone=$GLPH" >/dev/null
+done
+GLN=$(db1 "SELECT count(*) FROM orders WHERE id > $GLW AND customer_phone = '$GLPH'")
+if [ "$GLN" = "10" ] && grep -q 'Many orders have come from this phone recently\|短時間に多くのご注文' /tmp/t1_to_cresp.html \
+   && grep -q "T1 Burger $RUN" /tmp/t1_to_cresp.html; then
+  ok "GL-07 orders 1-10 placed; the 11th refused with the limit message, cart kept"
+else ng "GL-07 placement limit ($GLN orders)"; fi
+for O in $(db "SELECT id FROM orders WHERE id > $GLW AND customer_phone = '$GLPH'"); do
+  db "BEGIN; DELETE FROM print_jobs WHERE order_id = $O; DELETE FROM order_status_events WHERE order_id = $O; DELETE FROM stock_movements WHERE order_id = $O; DELETE FROM order_item_options WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $O); DELETE FROM order_items WHERE order_id = $O; DELETE FROM order_discount_shares WHERE order_id = $O; DELETE FROM orders WHERE id = $O; COMMIT;" >/dev/null
+done
+
 result
 [ "$FAIL" = "0" ]

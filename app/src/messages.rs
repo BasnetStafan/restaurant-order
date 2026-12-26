@@ -114,6 +114,9 @@ pub const CUSTOMER_NAME_REQUIRED_MESSAGE: &str = "お名前を入力してくだ
 /// Takeout checkout: the phone number does not parse.
 pub const CUSTOMER_PHONE_INVALID_MESSAGE: &str =
     "電話番号を正しく入力してください（例: 090-1234-5678）。";
+/// Takeout checkout: the phone or address placed too many
+/// orders in the last half hour (phase 6, SEC-7).
+pub const CUSTOMER_TAKEOUT_RATE_LIMITED_MESSAGE: &str = "短時間に多くのご注文をいただいています。しばらくしてから再度お試しいただくか、お店にお問い合わせください。";
 /// Takeout status lookup found nothing for the pair today.
 pub const CUSTOMER_STATUS_NOT_FOUND_MESSAGE: &str =
     "該当するご注文が見つかりませんでした。受付番号と電話番号をご確認ください。";

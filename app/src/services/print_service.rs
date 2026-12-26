@@ -358,24 +358,100 @@ async fn send_to_printer(host: &str, port: u16, bytes: &[u8]) -> Result<(), Stri
     Ok(())
 }
 
-/// Works one due job of one branch if there is one; returns
-/// whether it did. Settings resolve at job time, per branch
-/// (W1): the page's values over the config file, loaded fresh
-/// for every job, so a save on the printer setup page routes
-/// the very next job.
-async fn send_next_for_branch(pool: &WorkerPool, branch_id: i64) -> Result<bool, AppError> {
+/// How old a TCP claim may grow before it counts as left
+/// behind (phase 6, ROB-5): a TCP send is bounded at 15 s
+/// (5 s connect, 10 s write), and a station has at most one
+/// send in flight, so a claim older than this outlived its
+/// send.
+const TCP_CLAIM_STALE_SECS: u64 = 30;
+
+/// Returns one TCP claim to the queue as a failed attempt,
+/// with the worker's backoff and attempt ceiling.
+async fn release_tcp_claim(
+    pool: &WorkerPool,
+    job_id: i64,
+    token: &str,
+    attempts: i32,
+    why: &str,
+) -> Result<(), AppError> {
+    if let Some((status, attempt)) = print_job_repository::release_claim(
+        pool,
+        job_id,
+        token,
+        why,
+        MAX_ATTEMPTS,
+        backoff_seconds(attempts + 1),
+    )
+    .await?
+    {
+        tracing::warn!(
+            "print job {job_id} claim released ({why}); attempt {attempt}, now {status}"
+        );
+    }
+    Ok(())
+}
+
+/// Releases every claim on a TCP station (phase 6, ROB-5):
+/// run once when the worker starts, when no send of this
+/// process can be in flight, so any TCP claim is a leftover
+/// of a stop or crash mid-send. CloudPRNT claims are left to
+/// their own timeout (the printer may still confirm them).
+pub async fn release_tcp_claims_at_start(pool: &WorkerPool) -> Result<usize, AppError> {
+    let mut released = 0;
+    for (job_id, token, attempts, branch_id, target) in
+        print_job_repository::list_all_claims(pool).await?
+    {
+        let printers = crate::services::printer_settings::load_effective(pool, branch_id).await;
+        if printers.station(&target).channel == crate::config::PrinterChannel::Tcp {
+            release_tcp_claim(
+                pool,
+                job_id,
+                &token,
+                attempts,
+                "tcp claim left by a stopped worker",
+            )
+            .await?;
+            released += 1;
+        }
+    }
+    Ok(released)
+}
+
+/// Works one due job of one station if there is one; returns
+/// whether it did (phase 6, ROB-6: one send in flight per
+/// station, so one station's held or slow job never delays
+/// another). Settings resolve at job time, per branch (W1):
+/// the page's values over the config file, loaded fresh for
+/// every job, so a save on the printer setup page routes the
+/// very next job. The worker pushes only to stations on the
+/// TCP channel; CloudPRNT stations pull their own jobs.
+async fn send_next_for_station(
+    pool: &WorkerPool,
+    branch_id: i64,
+    target: &str,
+) -> Result<bool, AppError> {
     let printers = crate::services::printer_settings::load_effective(pool, branch_id).await;
-    // The worker pushes only to stations on the TCP
-    // channel; CloudPRNT stations pull their own jobs.
-    let tcp_targets: Vec<String> = ["kitchen", "counter"]
-        .into_iter()
-        .filter(|target| printers.station(target).channel == crate::config::PrinterChannel::Tcp)
-        .map(str::to_string)
-        .collect();
-    if tcp_targets.is_empty() {
+    if printers.station(target).channel != crate::config::PrinterChannel::Tcp {
         return Ok(false);
     }
-    process_next_for_branch(pool, branch_id, &printers, &tcp_targets).await
+    for (job_id, token, attempts) in print_job_repository::list_stale_station_claims(
+        pool,
+        branch_id,
+        target,
+        TCP_CLAIM_STALE_SECS,
+    )
+    .await?
+    {
+        release_tcp_claim(
+            pool,
+            job_id,
+            &token,
+            attempts,
+            "tcp claim outlived its send",
+        )
+        .await?;
+    }
+    process_next_for_branch(pool, branch_id, &printers, &[target.to_string()]).await
 }
 
 /// Works one due job of one branch if there is one;
@@ -470,26 +546,33 @@ fn next_look(outcome: &Result<bool, AppError>, now: tokio::time::Instant) -> tok
     }
 }
 
-/// The worker loop. Every branch's queue runs on its own
-/// pace (app review L6): one send in flight per branch at a
-/// time, drained back to back while it has due jobs. One
-/// query per pass finds the branches with due jobs, so
-/// quiet branches cost nothing; a branch that had nothing
-/// it could send waits two seconds (five after a failure)
-/// before it is looked at again. A branch
-/// whose TCP printer is unreachable (up to its connect
-/// timeout) never holds another branch's queue. The
+/// The worker loop. Every station's queue runs on its own
+/// pace (app review L6, per station since phase 6 ROB-6): one
+/// send in flight per (branch, station) at a time, drained
+/// back to back while it has due jobs. One query per pass
+/// finds the stations with due jobs, so quiet ones cost
+/// nothing; a station that had nothing it could send waits
+/// two seconds (five after a failure) before it is looked at
+/// again. A station whose TCP printer is unreachable (up to
+/// its connect timeout) never holds another station's queue,
+/// in its own branch or any other. TCP claims left by an
+/// earlier stop are released when the loop starts. The
 /// shutdown watch ends the loop (RP-12); the sends already
 /// in flight always finish first, so a stop never strands a
 /// job mid-send, and the idle waits are interruptible.
 pub async fn run_worker(pool: WorkerPool, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     use std::collections::HashMap;
     use tokio::time::Instant;
-    // Branch ID -> (a send in flight, when to look next).
-    let mut branches: HashMap<i64, (bool, Instant)> = HashMap::new();
-    let mut sends: tokio::task::JoinSet<(i64, Result<bool, AppError>)> =
+    // (Branch ID, station) -> (a send in flight, when to look next).
+    let mut branches: HashMap<StationKey, (bool, Instant)> = HashMap::new();
+    let mut sends: tokio::task::JoinSet<(StationKey, Result<bool, AppError>)> =
         tokio::task::JoinSet::new();
-    let mut task_branch: HashMap<tokio::task::Id, i64> = HashMap::new();
+    let mut task_branch: HashMap<tokio::task::Id, StationKey> = HashMap::new();
+    match release_tcp_claims_at_start(&pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!("print worker released {n} tcp claim(s) left by a stop"),
+        Err(e) => tracing::error!("print worker start-up claim release failed: {e}"),
+    }
     loop {
         if *shutdown.borrow() {
             break;
@@ -507,10 +590,10 @@ pub async fn run_worker(pool: WorkerPool, mut shutdown: tokio::sync::watch::Rece
         }
         let now = Instant::now();
         let mut wake = now + Duration::from_secs(2);
-        match print_job_repository::branches_with_due_jobs(&pool).await {
+        match print_job_repository::stations_with_due_jobs(&pool).await {
             Ok(due) => {
-                for branch_id in due {
-                    let entry = branches.entry(branch_id).or_insert((false, now));
+                for station_key in due {
+                    let entry = branches.entry(station_key.clone()).or_insert((false, now));
                     if entry.0 {
                         continue;
                     }
@@ -520,10 +603,12 @@ pub async fn run_worker(pool: WorkerPool, mut shutdown: tokio::sync::watch::Rece
                     }
                     entry.0 = true;
                     let worker_pool = pool.clone();
-                    let id = branch_id;
-                    let handle = sends
-                        .spawn(async move { (id, send_next_for_branch(&worker_pool, id).await) });
-                    task_branch.insert(handle.id(), id);
+                    let key = station_key.clone();
+                    let handle = sends.spawn(async move {
+                        let outcome = send_next_for_station(&worker_pool, key.0, &key.1).await;
+                        (key, outcome)
+                    });
+                    task_branch.insert(handle.id(), station_key);
                 }
             }
             Err(e) => {
@@ -545,24 +630,27 @@ pub async fn run_worker(pool: WorkerPool, mut shutdown: tokio::sync::watch::Rece
     tracing::info!("print worker stopped");
 }
 
-/// Records one finished branch send: the branch is free
+/// A print station: (branch ID, target).
+type StationKey = (i64, String);
+
+/// Records one finished station send: the station is free
 /// again and gets its next look time.
 fn settle(
-    joined: Result<(i64, Result<bool, AppError>), tokio::task::JoinError>,
-    branches: &mut std::collections::HashMap<i64, (bool, tokio::time::Instant)>,
-    task_branch: &mut std::collections::HashMap<tokio::task::Id, i64>,
+    joined: Result<(StationKey, Result<bool, AppError>), tokio::task::JoinError>,
+    branches: &mut std::collections::HashMap<StationKey, (bool, tokio::time::Instant)>,
+    task_branch: &mut std::collections::HashMap<tokio::task::Id, StationKey>,
 ) {
     let now = tokio::time::Instant::now();
     match joined {
         Ok((id, outcome)) => {
             if let Err(e) = &outcome {
-                tracing::error!("print worker pass failed for branch {id}: {e}");
+                tracing::error!("print worker pass failed for station {id:?}: {e}");
             }
             task_branch.retain(|_, branch| *branch != id);
             branches.insert(id, (false, next_look(&outcome, now)));
         }
         Err(e) => {
-            tracing::error!("print worker branch send panicked: {e}");
+            tracing::error!("print worker station send panicked: {e}");
             if let Some(id) = task_branch.remove(&e.id()) {
                 branches.insert(id, (false, now + Duration::from_secs(5)));
             }

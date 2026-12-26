@@ -32,7 +32,7 @@ use crate::error::AppError;
 use crate::messages::{
     CUSTOMER_ITEM_UNAVAILABLE_MESSAGE, CUSTOMER_NAME_REQUIRED_MESSAGE,
     CUSTOMER_PHONE_INVALID_MESSAGE, CUSTOMER_STATUS_NOT_FOUND_MESSAGE,
-    CUSTOMER_STATUS_THROTTLED_MESSAGE,
+    CUSTOMER_STATUS_THROTTLED_MESSAGE, CUSTOMER_TAKEOUT_RATE_LIMITED_MESSAGE,
 };
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
@@ -744,6 +744,8 @@ pub fn normalise_phone(raw: &str) -> Option<String> {
 /// POST /takeout/checkout: validates and places the order.
 pub async fn checkout(
     State(pool): State<PgPool>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     session: Session,
     Form(form): Form<CheckoutForm>,
 ) -> Response {
@@ -772,8 +774,25 @@ pub async fn checkout(
         )
         .await;
     };
+    // Phase 6 (SEC-7): placement limits per phone and per
+    // client IP, checked before the order transaction.
+    let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| addr.ip().to_string());
+    if !crate::auth_throttle::takeout_placement_allowed(&phone, &ip) {
+        return render_cart(
+            &pool,
+            &key,
+            name,
+            form.phone.clone(),
+            Some(CUSTOMER_TAKEOUT_RATE_LIMITED_MESSAGE.to_string()),
+            en,
+        )
+        .await;
+    }
     match ordering_service::place_takeout_order(&pool, &key, &name, &phone, None).await {
         Ok((order_id, pickup_number)) => {
+            crate::auth_throttle::takeout_record_placement(&phone, &ip);
             // Remember the order as this phone's own: the
             // confirmation and the reorder check ownership by
             // it, and the menu shows it as the previous-order

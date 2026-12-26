@@ -301,14 +301,16 @@ async fn home_groups(
         ));
     }
     // The audit log closes the settings group, as in the
-    // sidebar (Directive #3 parity: it carries no gate
-    // there, so it carries none here).
-    settings.push(tile(
-        "/admin/audit",
-        text.nav_audit_log,
-        text.tile_audit_desc,
-        "audit",
-    ));
+    // sidebar (Directive #3 parity: both carry the same gate,
+    // `reports`, since phase 6 SEC-4).
+    if staff.has_permission(PERMISSION_REPORTS) {
+        settings.push(tile(
+            "/admin/audit",
+            text.nav_audit_log,
+            text.tile_audit_desc,
+            "audit",
+        ));
+    }
     [
         (text.nav_heading_register, register),
         (text.nav_heading_sales, sales),
@@ -336,8 +338,8 @@ pub async fn dashboard(
     let can_settings = staff.has_permission(PERMISSION_SETTINGS);
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let groups = home_groups(&pool, &staff, &text, branch_id).await;
-    // PD-5: an account with no permission sees why Home holds
-    // only the audit log.
+    // PD-5: an account with no permission sees why Home is
+    // empty (the audit log needs `reports` since phase 6).
     let no_areas = staff.permissions.is_empty();
     // UX-M2: the setup card shows while a step this account
     // can fix is open; a read failure only hides the card.

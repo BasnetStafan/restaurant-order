@@ -887,6 +887,9 @@ pub fn localize_message(message: &str, en: bool) -> String {
     let exact = match message {
         CUSTOMER_NAME_REQUIRED_MESSAGE => "Please enter your name.",
         CUSTOMER_PHONE_INVALID_MESSAGE => "Please enter a valid phone number (e.g. 090-1234-5678).",
+        CUSTOMER_TAKEOUT_RATE_LIMITED_MESSAGE => {
+            "Many orders have come from this phone recently. Please try again a little later, or contact the shop."
+        }
         CUSTOMER_STATUS_NOT_FOUND_MESSAGE => {
             "No order found. Please check your pickup number and phone number."
         }

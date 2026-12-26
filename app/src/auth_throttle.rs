@@ -30,6 +30,15 @@ const IP_LIMIT: usize = 20;
 const IP_WINDOW: Duration = Duration::from_secs(60 * 60);
 /// ...for this long.
 const IP_LOCK: Duration = Duration::from_secs(60 * 60);
+/// One account (email or phone key) locks after this many
+/// failures from ANY addresses (phase 6, SEC-9): rotating IPs
+/// no longer buys unlimited guesses at one account...
+const ACCOUNT_LIMIT: usize = 30;
+/// ...inside this window...
+const ACCOUNT_WINDOW: Duration = Duration::from_secs(60 * 60);
+/// ...for this long: short, so someone failing on purpose
+/// can hold a real user out for at most a quarter hour.
+const ACCOUNT_LOCK: Duration = Duration::from_secs(15 * 60);
 
 /// Failure timestamps plus an optional active lock, for one key.
 #[derive(Default)]
@@ -66,11 +75,13 @@ impl Attempts {
     }
 }
 
-/// All throttle state: one entry per (email, IP) pair and per IP.
+/// All throttle state: one entry per (email, IP) pair, per
+/// IP, and per account across addresses (phase 6).
 #[derive(Default)]
 struct Throttle {
     pairs: HashMap<(String, String), Attempts>,
     ips: HashMap<String, Attempts>,
+    accounts: HashMap<String, Attempts>,
 }
 
 /// Whether an entry carries nothing worth keeping: not locked,
@@ -135,6 +146,10 @@ fn is_blocked_in(state: &Throttle, email: &str, ip: &str) -> bool {
     let pair = (key_email(email), ip.to_string());
     state.pairs.get(&pair).is_some_and(|a| a.is_locked(now))
         || state.ips.get(ip).is_some_and(|a| a.is_locked(now))
+        || state
+            .accounts
+            .get(&key_email(email))
+            .is_some_and(|a| a.is_locked(now))
 }
 
 /// Records one failed login against the pair counter and the IP
@@ -147,6 +162,14 @@ fn record_failure_in(state: &mut Throttle, email: &str, ip: &str) {
     if state.ips.len() >= SWEEP_THRESHOLD {
         sweep_attempts(&mut state.ips, now, IP_WINDOW);
     }
+    if state.accounts.len() >= SWEEP_THRESHOLD {
+        sweep_attempts(&mut state.accounts, now, ACCOUNT_WINDOW);
+    }
+    state
+        .accounts
+        .entry(key_email(email))
+        .or_default()
+        .record_failure(now, ACCOUNT_WINDOW, ACCOUNT_LIMIT, ACCOUNT_LOCK);
     state
         .pairs
         .entry((key_email(email), ip.to_string()))
@@ -217,6 +240,10 @@ impl StaffAttempt {
         let pair = (key_email(email), ip.to_string());
         if !has_room(state.pairs.get(&pair), now, PAIR_WINDOW, PAIR_LIMIT)
             || !has_room(state.ips.get(ip), now, IP_WINDOW, IP_LIMIT)
+            || state
+                .accounts
+                .get(&key_email(email))
+                .is_some_and(|a| a.is_locked(now))
         {
             return None;
         }
@@ -478,6 +505,82 @@ pub fn reset_start_allowed(email: &str, ip: &str) -> bool {
     start_allowed_in(&mut lock_start_log(&RESET_STARTS), email, ip)
 }
 
+// --- Takeout placement limits (phase 6, SEC-7) ---
+
+/// Takeout orders one phone may place inside the window.
+const PLACE_PHONE_LIMIT: usize = 10;
+/// Takeout orders one (non-loopback) client IP may place
+/// inside the window.
+const PLACE_IP_LIMIT: usize = 30;
+/// The placement counting window.
+const PLACE_WINDOW: Duration = Duration::from_secs(30 * 60);
+
+/// Placement timestamps per phone and per IP.
+#[derive(Default)]
+struct Placements {
+    phones: HashMap<String, Vec<Instant>>,
+    ips: HashMap<String, Vec<Instant>>,
+}
+
+static PLACEMENTS: LazyLock<Mutex<Placements>> =
+    LazyLock::new(|| Mutex::new(Placements::default()));
+
+/// Whether an IP is a loopback address: a tunnel without the
+/// trusted-proxy flag shows every guest as one, so the IP
+/// limit would lock the whole shop out together.
+fn is_loopback(ip: &str) -> bool {
+    ip.parse::<std::net::IpAddr>()
+        .is_ok_and(|addr| addr.is_loopback())
+}
+
+fn recent(times: Option<&Vec<Instant>>, now: Instant) -> usize {
+    times.map_or(0, |times| {
+        times
+            .iter()
+            .filter(|t| now.duration_since(**t) < PLACE_WINDOW)
+            .count()
+    })
+}
+
+fn placement_allowed_in(state: &Placements, phone: &str, ip: &str, now: Instant) -> bool {
+    recent(state.phones.get(phone), now) < PLACE_PHONE_LIMIT
+        && (is_loopback(ip) || recent(state.ips.get(ip), now) < PLACE_IP_LIMIT)
+}
+
+fn record_placement_in(state: &mut Placements, phone: &str, ip: &str, now: Instant) {
+    if state.phones.len() >= SWEEP_THRESHOLD {
+        sweep_timestamps(&mut state.phones, now, PLACE_WINDOW);
+    }
+    if state.ips.len() >= SWEEP_THRESHOLD {
+        sweep_timestamps(&mut state.ips, now, PLACE_WINDOW);
+    }
+    let phone_times = state.phones.entry(phone.to_string()).or_default();
+    phone_times.retain(|t| now.duration_since(*t) < PLACE_WINDOW);
+    phone_times.push(now);
+    if !is_loopback(ip) {
+        let ip_times = state.ips.entry(ip.to_string()).or_default();
+        ip_times.retain(|t| now.duration_since(*t) < PLACE_WINDOW);
+        ip_times.push(now);
+    }
+}
+
+fn lock_placements() -> std::sync::MutexGuard<'static, Placements> {
+    PLACEMENTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether this phone and client IP may place another
+/// takeout order now (checked before the order transaction).
+pub fn takeout_placement_allowed(phone: &str, ip: &str) -> bool {
+    placement_allowed_in(&lock_placements(), phone, ip, Instant::now())
+}
+
+/// Counts one placed takeout order against the phone and IP.
+pub fn takeout_record_placement(phone: &str, ip: &str) {
+    record_placement_in(&mut lock_placements(), phone, ip, Instant::now());
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -504,6 +607,82 @@ mod tests {
     }
 
     use super::*;
+
+    /// GL-09 (phase 6, SEC-9): one account fails from many
+    /// addresses; the ceiling locks it for every address,
+    /// while another account on those addresses is untouched.
+    #[test]
+    fn account_ceiling_spans_addresses() {
+        let mut state = Throttle::default();
+        let email = "gl09@example.com";
+        for n in 0..ACCOUNT_LIMIT {
+            let ip = format!("198.51.100.{n}");
+            assert!(!is_blocked_in(&state, email, &ip), "attempt {n} must pass");
+            record_failure_in(&mut state, email, &ip);
+        }
+        assert!(is_blocked_in(&state, email, "203.0.113.77"));
+        assert!(is_blocked_in(&state, " GL09@Example.com ", "203.0.113.78"));
+        assert!(!is_blocked_in(
+            &state,
+            "someone-else@example.com",
+            "198.51.100.1"
+        ));
+    }
+
+    /// GL-07/GL-08 (phase 6, SEC-7): ten orders per phone,
+    /// thirty per non-loopback IP; loopback skips the IP limit.
+    #[test]
+    fn takeout_placement_limits() {
+        let mut state = Placements::default();
+        let now = Instant::now();
+        for _ in 0..PLACE_PHONE_LIMIT {
+            assert!(placement_allowed_in(
+                &state,
+                "09000000001",
+                "198.51.100.9",
+                now
+            ));
+            record_placement_in(&mut state, "09000000001", "198.51.100.9", now);
+        }
+        assert!(!placement_allowed_in(
+            &state,
+            "09000000001",
+            "198.51.100.10",
+            now
+        ));
+        assert!(placement_allowed_in(
+            &state,
+            "09000000002",
+            "198.51.100.9",
+            now
+        ));
+        let mut ip_state = Placements::default();
+        for n in 0..PLACE_IP_LIMIT {
+            let phone = format!("0900000{n:04}");
+            record_placement_in(&mut ip_state, &phone, "198.51.100.20", now);
+            record_placement_in(&mut ip_state, &phone, "127.0.0.1", now);
+        }
+        assert!(!placement_allowed_in(
+            &ip_state,
+            "09099999999",
+            "198.51.100.20",
+            now
+        ));
+        assert!(placement_allowed_in(
+            &ip_state,
+            "09099999999",
+            "127.0.0.1",
+            now
+        ));
+        assert!(placement_allowed_in(&ip_state, "09099999999", "::1", now));
+        let later = now + PLACE_WINDOW + Duration::from_secs(1);
+        assert!(placement_allowed_in(
+            &state,
+            "09000000001",
+            "198.51.100.9",
+            later
+        ));
+    }
 
     const MAC: &str = "AA:BB:CC:DD:EE:FF";
     const IP: &str = "192.0.2.10";

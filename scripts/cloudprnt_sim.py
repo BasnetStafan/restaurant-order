@@ -320,6 +320,17 @@ def main():
         new_caps = own_caps
         admin.post_form(f"/admin/billing/{session_id}/start",
                         f"/admin/billing/{session_id}", {})
+        # Starting the bill queues the guest's bill slip on the
+        # counter station ahead of the receipt. The sim retires
+        # it (queue hygiene, as at setup) rather than printing
+        # it: a poll serves the OLDEST due counter job, so
+        # printing it here would also print any receipt an
+        # earlier call queued, which the race checks need
+        # pending. The receipt checks cover the protocol.
+        db("UPDATE print_jobs SET status = 'failed', "
+           "last_error = 'retired by cloudprnt_sim (bill slip)' "
+           f"WHERE table_session_id = {session_id} "
+           "AND kind = 'bill' AND status = 'pending'")
         admin.post_form(f"/admin/billing/{session_id}/pay",
                         f"/admin/billing/{session_id}",
                         {"method": "cash", "tendered_yen": "800"})

@@ -100,13 +100,18 @@ pub async fn password_change(
     .await
     {
         Ok(()) => {
+            // Phase 6 (SEC-5): every other session of this
+            // account ends; this one stays signed in.
+            let ended = crate::session::end_staff_sessions(&pool, staff.id, session.id()).await;
             super::audit(
                 &pool,
                 Some(staff.id),
                 "staff.password_change",
                 Some("staff"),
                 Some(staff.id),
-                Some("own password changed"),
+                Some(&format!(
+                    "own password changed; {ended} other session(s) ended"
+                )),
             )
             .await;
             Redirect::to("/admin/account/password?saved=1").into_response()

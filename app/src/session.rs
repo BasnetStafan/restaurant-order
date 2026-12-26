@@ -370,6 +370,63 @@ impl FromRequestParts<PgPool> for CurrentStaff {
     }
 }
 
+/// Ends every session of one staff member except `keep`
+/// (phase 6, SEC-5): each unexpired record is decoded through
+/// the session store (the revoke page's codec) and deleted
+/// when it carries this staff ID. Returns how many ended. A
+/// store error is logged and stops the pass; the password
+/// change that called it stands, and the audit row records
+/// only the sessions actually ended.
+pub async fn end_staff_sessions(
+    pool: &PgPool,
+    staff_id: i64,
+    keep: Option<tower_sessions::session::Id>,
+) -> usize {
+    use std::str::FromStr;
+    use tower_sessions::SessionStore;
+    let ids = match staff_repository::list_unexpired_session_ids(pool).await {
+        Ok(ids) => ids,
+        Err(e) => {
+            tracing::error!(staff_id, "listing sessions to end failed: {e}");
+            return 0;
+        }
+    };
+    let store = tower_sessions_sqlx_store::PostgresStore::new(pool.clone());
+    let mut ended = 0;
+    for raw in ids {
+        let Ok(id) = tower_sessions::session::Id::from_str(&raw) else {
+            continue;
+        };
+        if Some(id) == keep {
+            continue;
+        }
+        let record = match store.load(&id).await {
+            Ok(Some(record)) => record,
+            Ok(None) => continue,
+            Err(e) => {
+                tracing::error!(staff_id, "loading a session to end failed: {e}");
+                break;
+            }
+        };
+        if record
+            .data
+            .get(SESSION_STAFF_ID)
+            .and_then(serde_json::Value::as_i64)
+            != Some(staff_id)
+        {
+            continue;
+        }
+        match store.delete(&id).await {
+            Ok(()) => ended += 1,
+            Err(e) => {
+                tracing::error!(staff_id, "ending a session failed: {e}");
+                break;
+            }
+        }
+    }
+    ended
+}
+
 #[cfg(test)]
 mod tests {
     use super::forwarded_client;
