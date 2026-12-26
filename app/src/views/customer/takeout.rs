@@ -294,3 +294,20 @@ impl StatusResultTemplate {
         }
     }
 }
+
+/// The takeout not-available page (first-release scope,
+/// RS-02): shown for every takeout ordering URL while the
+/// branch's takeout switch is off. The shop's name, the
+/// language toggle, the explanation and the way back.
+#[derive(Template)]
+#[template(path = "customer/pages/takeout_off.html")]
+pub struct TakeoutOffTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: crate::customer_text::UiText,
+    /// The shop's name, shown above the heading.
+    pub shop_name: String,
+}

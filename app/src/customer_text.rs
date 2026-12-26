@@ -164,6 +164,10 @@ pub struct UiText {
     pub round_phone: &'static str,
     /// C-04c guidance: what to do to order again.
     pub visit_ended_guidance: &'static str,
+    /// The takeout not-available page's heading (RS-02).
+    pub takeout_off_title: &'static str,
+    /// The takeout not-available page's guidance (RS-02).
+    pub takeout_off_guidance: &'static str,
     /// C-04c heading (KR-1): the phone's visit to this table has ended.
     pub visit_ended_title: &'static str,
     /// Current orders heading (history page).
@@ -488,6 +492,8 @@ pub fn texts(en: bool) -> UiText {
             round_staff_entry: "Staff entry",
             round_phone: "Phone {1}",
             visit_ended_guidance: "To order again, please tell our staff.",
+            takeout_off_title: "Takeout is not available",
+            takeout_off_guidance: "We are not taking takeout orders at the moment. To eat in, please scan the QR code at your table.",
             visit_ended_title: "Your visit to this table has ended. Thank you!",
             current_orders: "Your orders",
             no_orders: "No orders yet.",
@@ -659,6 +665,8 @@ pub fn texts(en: bool) -> UiText {
             round_staff_entry: "スタッフ入力",
             round_phone: "スマホ {1}",
             visit_ended_guidance: "追加のご注文はスタッフにお申し付けください。",
+            takeout_off_title: "テイクアウトは現在ご利用いただけません",
+            takeout_off_guidance: "ただいまテイクアウトのご注文は承っておりません。店内でのご注文は、お席のQRコードからお願いします。",
             visit_ended_title: "このテーブルでのご利用は終了しました。ありがとうございました。",
             current_orders: "現在のご注文",
             no_orders: "まだ注文がありません。",

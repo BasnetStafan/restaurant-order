@@ -76,6 +76,54 @@ async fn takeout_branch(pool: &PgPool, session: &Session) -> Result<(i64, bool),
     ))
 }
 
+/// Middleware on takeout's ordering routes (first-release
+/// scope, RS-02): while the phone's takeout branch (the same
+/// rule the menu uses) has takeout switched off, every one of
+/// them answers the not-available page (a GET) or sends the
+/// phone to it (a post; htmx posts through HX-Redirect). The
+/// handler never runs, so nothing is created.
+pub async fn switch_gate(
+    State(pool): State<PgPool>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let Some(session) = req.extensions().get::<Session>().cloned() else {
+        return next.run(req).await;
+    };
+    let branch = match takeout_branch(&pool, &session).await {
+        Ok((branch, _)) => branch,
+        Err(e) => {
+            return server_error(
+                "takeout branch resolution failed",
+                &e,
+                is_en(&session).await,
+            );
+        }
+    };
+    if crate::repositories::cms_repository::takeout_enabled(&pool, branch).await {
+        return next.run(req).await;
+    }
+    if req.method() != axum::http::Method::GET {
+        let mut response = Redirect::to("/takeout").into_response();
+        if is_hx(req.headers()) {
+            response = Response::new(axum::body::Body::empty());
+            response.headers_mut().insert(
+                "hx-redirect",
+                axum::http::HeaderValue::from_static("/takeout"),
+            );
+        }
+        return response;
+    }
+    let en = is_en(&session).await;
+    let shop_name = crate::repositories::cms_repository::display_shop_name(&pool, branch).await;
+    render(crate::views::customer::takeout::TakeoutOffTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: crate::customer_text::texts(en),
+        shop_name,
+    })
+}
+
 /// Returns the phone-session cart key, minting and storing
 /// one on first use. DV-5: a cart belongs to one branch.
 /// When the session's takeout branch is not the cart's

@@ -406,6 +406,8 @@ pub struct VisitEndedTemplate {
     pub t: UiText,
     /// The shop's name, shown above the heading.
     pub shop_name: String,
+    /// Whether the takeout exit shows (the takeout switch).
+    pub takeout_on: bool,
 }
 
 /// The polite refusal page (bad QR, inactive table, lost
@@ -425,6 +427,8 @@ pub struct TableErrorTemplate {
     /// the profile name on refusal paths, the config
     /// fallback on failure paths.
     pub shop_name: String,
+    /// Whether the takeout exit shows (the takeout switch).
+    pub takeout_on: bool,
 }
 
 /// The persistent bottom cart bar (the QR-ordering

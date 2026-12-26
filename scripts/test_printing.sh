@@ -719,6 +719,52 @@ if [ -n "$ORIG16" ] && has_kick "$ORIG16" && [ -n "$COPY16" ] && ! has_kick "$CO
   ok "SF-16 the cash receipt opened the drawer; its reprint is stamped 【再印刷】, linked to the original, and carries no kick"
 else ng "SF-16 reprint kick (original $ORIG16, copy $COPY16, link $LINK16)"; fi
 
+echo "== RS-12/RS-13: issuer details on the formal receipt and the refund slip (WORKBOOK_RELEASE_SCOPE)"
+pin_fake_printer
+# One settled bill per case: a formal receipt, then a cash return of
+# one line (its refund slip). Captures are listed as PROOF lines.
+rs_papers() { # label -> sets RSF (formal capture txt) RSR (refund slip capture txt)
+  local J=/tmp/t1_pr_rs_$1.txt
+  new_session_order "T1PRRS-$1-$RUN" $J $KP 2
+  spost $JA "/admin/billing/$SID/start" "/admin/billing/$SID" >/dev/null
+  spost $JA "/admin/billing/$SID/pay" "/admin/billing/$SID" --data-urlencode "method=cash" --data-urlencode "tendered_yen=5000" >/dev/null
+  local M=$CAP/mark_rs_f_$1; touch $M
+  spost $JA "/admin/billing/$SID/formal-receipt" "/admin/billing/$SID" \
+    --data-urlencode "recipient_name=RS $1 $RUN" --data-urlencode "description=お食事代" >/dev/null
+  local F; F=$(wait_new_with $M "RS $1 $RUN 様" 25); RSF="${F%.bin}.txt"
+  local PAY LINE
+  PAY=$(db1 "SELECT id FROM payments WHERE table_session_id = $SID AND status = 'captured' ORDER BY id LIMIT 1")
+  LINE=$(db1 "SELECT oi.id FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.table_session_id = $SID LIMIT 1")
+  M=$CAP/mark_rs_r_$1; touch $M
+  spost $JA "/admin/billing/$SID/refund" "/admin/billing/$SID" --data-urlencode "payment_id=$PAY" \
+    --data-urlencode "qty_$LINE=1" --data-urlencode "reason=RS $1 return $RUN" >/dev/null
+  F=$(wait_new_with $M "理由: RS $1 return $RUN" 25); RSR="${F%.bin}.txt"
+  echo "  PROOF formal-$1 $RSF"
+  echo "  PROOF refund-$1 $RSR"
+}
+RS_SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = $SUITE_BID")
+# Case 1: every issuer detail empty (set through the real settings form).
+CODE=$(shop_form_post $JA "invoice_issuer_name=" "address=" "phone=" "invoice_registration_number=")
+rs_papers empty
+if [ -f "$RSF" ] && [ -f "$RSR" ] && ! grep -q '登録番号' "$RSF" && ! grep -q '登録番号' "$RSR" \
+   && ! grep -q '株式会社' "$RSF" && ! grep -q '株式会社' "$RSR" \
+   && grep -q "$RS_SHOP" "$RSF" && grep -q "$RS_SHOP" "$RSR" && grep -q '返金伝票' "$RSR"; then
+  ok "RS-12/13 with the issuer details empty, the formal receipt and the refund slip print only the shop name in their shop block (save $CODE)"
+else ng "RS-12/13 empty details (save $CODE, formal $RSF, refund $RSR)"; fi
+# Case 2: the details set through the form, the number in the expected shape.
+CODE=$(shop_form_post $JA "invoice_issuer_name=株式会社ティムル RS" "address=東京都テスト区1-2-3" \
+  "phone=03-0000-0000" "invoice_registration_number=T1234567890123")
+STORED=$(db1 "SELECT invoice_issuer_name || '|' || invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID")
+rs_papers set
+both_have() { grep -q "$1" "$RSF" && grep -q "$1" "$RSR"; }
+if [ "$STORED" = "株式会社ティムル RS|T1234567890123" ] && [ -f "$RSF" ] && [ -f "$RSR" ] \
+   && both_have "$RS_SHOP" && both_have '株式会社ティムル RS' && both_have '東京都テスト区1-2-3' \
+   && both_have '03-0000-0000' && both_have '登録番号 T1234567890123'; then
+  ok "RS-12/13 with the details set in shop settings, both papers print the issuer name, address, phone and 登録番号 T1234567890123"
+else ng "RS-12/13 set details (save $CODE, stored $STORED, formal $RSF, refund $RSR)"; fi
+# The suite branch's profile goes back to empty issuer details.
+shop_form_post $JA "invoice_issuer_name=" "address=" "phone=" "invoice_registration_number=" >/dev/null
+
 echo "== GL-10/GL-11 (phase 6, ROB-5/6): a held counter claim never stalls the kitchen"
 # A fresh counter claim (as if a send were in flight) plus an
 # older pending counter job: the oldest due job across both

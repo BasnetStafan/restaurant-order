@@ -26,17 +26,36 @@
       <span class="admin-field-help">{{ text.ui_for_example_11_00_22 }}</span>
       {% for e in errors %}{% if e.field == "opening_hours" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
-    <label>{{ text.ui_invoice_registration_number }} <span class="badge-optional">{{ text.ui_optional }}</span>
-      <input type="text" name="invoice_registration_number" value="{{ invoice_registration_number }}" maxlength="14" placeholder="T1234567890123">
-      <span class="admin-field-help">{{ text.ui_invoice_number_help }}</span>
-      {% for e in errors %}{% if e.field == "invoice_registration_number" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
     <label>{{ text.ui_business_day_changeover_time }} <span class="badge-optional">{{ text.ui_optional }}</span>
       <input type="time" name="business_day_start" value="{{ business_day_start }}">
       <span class="admin-field-warning" role="note">{{ text.shop_day_start_warning }}</span>
       <span class="admin-field-help">{{ text.ui_changeover_help }}</span>
       {% for e in errors %}{% if e.field == "business_day_start" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
+  </section>
+  <section class="admin-form-section" id="shop-invoice" aria-labelledby="shop-invoice-title">
+    <h2 class="admin-form-section-title" id="shop-invoice-title">{{ text.shop_invoice_heading }}</h2>
+    <p class="admin-field-help">{{ text.shop_invoice_help }}</p>
+    <label>{{ text.ui_invoice_issuer_name }} <span class="badge-optional">{{ text.ui_optional }}</span>
+      <input type="text" name="invoice_issuer_name" value="{{ invoice_issuer_name }}" maxlength="200" autocomplete="organization">
+      <span class="admin-field-help">{{ text.shop_invoice_issuer_help }}</span>
+      {% for e in errors %}{% if e.field == "invoice_issuer_name" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+    <label>{{ text.ui_invoice_registration_number }} <span class="badge-optional">{{ text.ui_optional }}</span>
+      <input type="text" name="invoice_registration_number" value="{{ invoice_registration_number }}" maxlength="40" placeholder="T1234567890123" spellcheck="false" autocapitalize="characters"{% if invoice_number_warning %} aria-describedby="invoice-number-warning"{% endif %}>
+      <span class="admin-field-help">{{ text.ui_invoice_number_help }}</span>
+      {% if invoice_number_warning %}<span class="admin-field-warning" id="invoice-number-warning" role="note">{{ text.shop_invoice_number_warning }}</span>{% endif %}
+      {% for e in errors %}{% if e.field == "invoice_registration_number" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
+    </label>
+  </section>
+  <section class="admin-form-section" id="shop-takeout" aria-labelledby="shop-takeout-title">
+    <h2 class="admin-form-section-title" id="shop-takeout-title">{{ text.shop_takeout_heading }}</h2>
+    <input type="hidden" name="takeout_field" value="1">
+    <label class="admin-check">
+      <input type="checkbox" name="takeout_enabled" value="1"{% if takeout_enabled %} checked{% endif %}> {{ text.shop_takeout_label }}
+    </label>
+    <span class="admin-field-help">{{ text.shop_takeout_help }}</span>
+    <span class="admin-field-warning" role="note">{{ text.shop_takeout_legal_note }}</span>
   </section>
   <p class="admin-note"><a href="/admin/content/homepage">{{ text.hp_link }}</a></p>
   <p class="admin-note">{{ text.ui_branches_this_profile_belongs_to }} <a href="/admin/branches">{{ text.ui_branches }}</a> {{ text.ui_page }}</p>

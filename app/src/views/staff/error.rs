@@ -52,3 +52,36 @@ pub struct ForbiddenShellTemplate {
     /// (display name, email) of active holders.
     pub holders: Vec<(String, String)>,
 }
+
+/// The in-shell page for a screen the branch has switched
+/// off (first-release scope, RS-04): rendered inside the
+/// staff layout with a heading, an explanation and the
+/// ways on.
+#[derive(Template)]
+#[template(path = "staff/pages/switched_off.html")]
+pub struct SwitchedOffTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name (layout).
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member.
+    pub nav_access: super::NavAccess,
+    /// Sidebar section key.
+    pub nav: &'static str,
+    /// The working branch (W1).
+    pub branch_id: i64,
+    /// The active branches (W1).
+    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// Page heading.
+    pub heading: String,
+    /// The explanation line.
+    pub message: String,
+    /// (href, label) exits, the first one primary.
+    pub exits: Vec<(String, String)>,
+}

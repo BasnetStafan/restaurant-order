@@ -626,6 +626,8 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
         }
         "register.report_print" => plain(text.audit_s_report_print, String::new()),
         "shop_profile.update" => plain(text.audit_s_shop_profile, String::new()),
+        "shop_profile.takeout_on" => plain(text.audit_s_takeout_on, String::new()),
+        "shop_profile.takeout_off" => plain(text.audit_s_takeout_off, String::new()),
         "staff.update" => text.fill3(
             text.audit_s_staff_update,
             who,

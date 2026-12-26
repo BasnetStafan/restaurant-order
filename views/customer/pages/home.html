@@ -19,7 +19,7 @@
             <button type="submit" class="lang-button{% if en %} lang-active{% endif %}"{% if en %} aria-current="true"{% endif %}>English</button>
           </form>
         </div>
-        <a class="primary-button home-head-cta" href="/takeout">{{ t.landing_takeout_cta }}</a>
+        {% if chrome.takeout_on %}<a class="primary-button home-head-cta" href="/takeout">{{ t.landing_takeout_cta }}</a>{% endif %}
       </div>
     </div>
   </header>
@@ -42,8 +42,12 @@
       <h1 class="home-rise d1">{{ landing.hero_title }}</h1>
       <p class="home-guidance home-rise d2">{{ t.landing_guidance }}</p>
       <p class="home-ctas home-rise d3">
+        {% if chrome.takeout_on %}
         <a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a>
         <a class="home-btn-ghost" href="#signatures">{{ t.landing_see_menu }}</a>
+        {% else %}
+        <a class="primary-button" href="#signatures">{{ t.landing_see_menu }}</a>
+        {% endif %}
       </p>
     </div>
   </section>
@@ -101,7 +105,7 @@
     <h2 class="rv">{{ t.landing_popular_title }}</h2>
     <div class="home-pop-grid">
       {% for dish in popular %}
-      <a class="home-pop-card rv" href="/takeout">
+      {% if chrome.takeout_on %}<a class="home-pop-card rv" href="/takeout">{% else %}<div class="home-pop-card rv">{% endif %}
         {% if let Some(img) = dish.image %}
         <span class="home-pop-ph"><img src="{{ img }}" alt=""></span>
         {% endif %}
@@ -109,7 +113,7 @@
           <span class="home-pop-name">{{ dish.name }}</span>
           <span class="home-price">{{ dish.price_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span>
         </span>
-      </a>
+      {% if chrome.takeout_on %}</a>{% else %}</div>{% endif %}
       {% endfor %}
     </div>
   </section>

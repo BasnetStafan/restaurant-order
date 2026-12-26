@@ -123,6 +123,9 @@ spost $JA "/admin/branches" "/admin/branches/new" \
   --data-urlencode "address=1-1 RC" --data-urlencode "phone=03-0000-0000" \
   --data-urlencode "display_order=9" >/dev/null
 BID=$(db1 "SELECT id FROM branches WHERE name = 'RC Branch $RUN'")
+# Takeout ships switched off (first-release scope): this fixture
+# branch, a throwaway, switches it on for the register takeouts.
+db "UPDATE shop_profile SET takeout_enabled = true WHERE branch_id = $BID" >/dev/null
 switch_branch $JA $BID
 CAT=$(create_category $JA "RC Cat $RUN" "RC Cat $RUN")
 CUR=$(create_item $JA "$CAT" "RC Curry $RUN" "RC Curry EN $RUN" 1000 8 kitchen)
@@ -348,6 +351,9 @@ spost $JA "/admin/branches" "/admin/branches/new" \
   --data-urlencode "address=1-1 BD" --data-urlencode "phone=03-0000-0000" \
   --data-urlencode "display_order=9" >/dev/null
 BDB=$(db1 "SELECT id FROM branches WHERE name = 'BD Branch $RUN'")
+# Takeout ships switched off (first-release scope): this fixture
+# branch, a throwaway, switches it on for the register takeouts.
+db "UPDATE shop_profile SET takeout_enabled = true WHERE branch_id = $BDB" >/dev/null
 switch_branch $JA $BDB
 db "UPDATE shop_profile SET business_day_start = '00:00' WHERE branch_id = $BDB" >/dev/null
 BDCAT=$(create_category $JA "BD Cat $RUN" "BD Cat $RUN")

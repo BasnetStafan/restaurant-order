@@ -198,9 +198,14 @@ spost $JA /admin/content/shop /admin/content/shop \
   --data-urlencode "address=x" --data-urlencode "opening_hours=x" \
   --data-urlencode "invoice_registration_number=T123" \
   --data-urlencode "business_day_start=00:00" >/dev/null
-if [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID")" = "T1234567890123" ] && grep -q "T followed by 13 digits" /tmp/t1_cms_sresp.html; then
-  ok "C-17 a malformed registration number is refused with a field error"
-else ng "C-17 malformed number refused"; fi
+# First-release scope (owner, 2026-12-26; RS-11): a malformed number is
+# no longer refused. It saves as typed and the form warns beside it.
+curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_shop17b.html
+if [ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID")" = "T123" ] \
+   && grep -q "This does not look like T followed by 13 digits" /tmp/t1_cms_shop17b.html \
+   && ! grep -q 'class="field-error"' /tmp/t1_cms_shop17b.html; then
+  ok "C-17 a malformed registration number saves as typed with a warning beside the field (RS-11: warn, never block)"
+else ng "C-17 malformed number warns ($(db1 "SELECT invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID"))"; fi
 
 # --- BS (WORKBOOK_BRAND_SHOP): homepage words are shop data ---
 echo "== BS-02..BS-05: Settings → Homepage words"
@@ -249,6 +254,39 @@ P=$(curl -s -b $JNP -o /dev/null -w '%{http_code}' -X POST $BASE/admin/content/h
 if [ "$G" = "403" ] && [ "$P" = "403" ] && [ "$(db1 "SELECT landing_hero_title FROM shop_profile WHERE branch_id = $SUITE_BID")" = "BS hero $RUN" ]; then
   ok "BS-05 without the content permission: page and save are 403; nothing saved"
 else ng "BS-05 no permission (GET $G, POST $P)"; fi
+echo "== RS-10/RS-11/RS-14/RS-07: invoice details and the takeout switch on shop settings (WORKBOOK_RELEASE_SCOPE)"
+curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_rs_page.html
+if grep -q 'name="invoice_issuer_name"' /tmp/t1_cms_rs_page.html && grep -q 'id="shop-invoice"' /tmp/t1_cms_rs_page.html \
+   && grep -q 'name="takeout_enabled"' /tmp/t1_cms_rs_page.html && grep -q 'Specified Commercial Transactions Act' /tmp/t1_cms_rs_page.html; then
+  ok "RS-10/RS-01 shop settings carry the issuer name, the invoice section and the takeout switch with its legal note"
+else ng "RS-10/RS-01 shop settings fields"; fi
+# RS-11: a malformed number saves as typed and warns; it never blocks.
+CODE=$(shop_form_post $JA "invoice_registration_number=T123" "invoice_issuer_name=RS Issuer $RUN")
+STORED=$(db1 "SELECT invoice_registration_number || '|' || invoice_issuer_name FROM shop_profile WHERE branch_id = $SUITE_BID")
+curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_rs_warn.html
+if [ "$STORED" = "T123|RS Issuer $RUN" ] && grep -q 'This does not look like T followed by 13 digits' /tmp/t1_cms_rs_warn.html \
+   && ! grep -q 'class="field-error"' /tmp/t1_cms_rs_warn.html; then
+  ok "RS-11 a registration number of T123 saves as typed and the form warns beside it (no error, no block)"
+else ng "RS-11 malformed number (save $CODE, stored $STORED)"; fi
+# The expected shape clears the warning.
+shop_form_post $JA "invoice_registration_number=T1234567890123" >/dev/null
+curl -s -b $JA $BASE/admin/content/shop -o /tmp/t1_cms_rs_ok.html
+[ "$(db1 "SELECT invoice_registration_number FROM shop_profile WHERE branch_id = $SUITE_BID")" = "T1234567890123" ] \
+  && ! grep -q 'This does not look like T followed by 13 digits' /tmp/t1_cms_rs_ok.html \
+  && ok "RS-11 T followed by 13 digits saves with no warning" || ng "RS-11 valid number"
+# RS-14: a save without the issuer field keeps it.
+shop_form_post $JA "invoice_issuer_name=__omit__" "opening_hours=RS hours $RUN" >/dev/null
+[ "$(db1 "SELECT invoice_issuer_name || '|' || opening_hours FROM shop_profile WHERE branch_id = $SUITE_BID")" = "RS Issuer $RUN|RS hours $RUN" ] \
+  && ok "RS-14 a save without the issuer field keeps the stored issuer name" \
+  || ng "RS-14 issuer kept ($(db1 "SELECT invoice_issuer_name FROM shop_profile WHERE branch_id = $SUITE_BID"))"
+# RS-07: a save without the takeout section keeps the switch (on, as the suite set it).
+TK0=$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = $SUITE_BID")
+shop_form_post $JA "opening_hours=RS hours 2 $RUN" >/dev/null
+TK1=$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = $SUITE_BID")
+[ "$TK0" = "t" ] && [ "$TK1" = "t" ] && ok "RS-07 a save that leaves out the takeout section keeps the switch on" \
+  || ng "RS-07 takeout kept ($TK0 -> $TK1)"
+shop_form_post $JA "invoice_issuer_name=" "invoice_registration_number=" >/dev/null
+
 # Back to the showcase copy (the script fills it while the hero is empty).
 db "UPDATE shop_profile SET landing_hero_title = '' WHERE branch_id = $SUITE_BID" >/dev/null
 docker exec -i agentic-db psql -U agentic -d restaurant_order -q -f - < "$ROOT/scripts/showcase_shop_copy.sql" >/dev/null

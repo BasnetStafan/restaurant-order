@@ -373,8 +373,13 @@ grep -q "data-name=\"T1 Ramen $RUN T1 Ramen EN $RUN\"" /tmp/t1_di_menu_b3a.html 
 # branch's shop (a read of branch 1; nothing is written there).
 SHOP=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = 1")
 curl -s -c /tmp/t1_di_fresh.txt $BASE/menu -o /tmp/t1_di_refusal.html
-if grep -q 'href="/"' /tmp/t1_di_refusal.html && grep -q 'href="/takeout"' /tmp/t1_di_refusal.html && grep -q "$SHOP" /tmp/t1_di_refusal.html; then
-  ok "DI-32 refusal page names the shop and offers exits"
+# The takeout exit follows the default branch's takeout switch
+# (first-release scope RS-03; branch 1 ships with it off).
+B1_TAKEOUT=$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1")
+TK_EXIT=$(grep -c 'href="/takeout"' /tmp/t1_di_refusal.html)
+if grep -q 'href="/"' /tmp/t1_di_refusal.html && grep -q "$SHOP" /tmp/t1_di_refusal.html \
+   && { { [ "$B1_TAKEOUT" = "t" ] && [ "$TK_EXIT" -ge 1 ]; } || { [ "$B1_TAKEOUT" = "f" ] && [ "$TK_EXIT" = "0" ]; }; }; then
+  ok "DI-32 refusal page names the shop and offers exits (takeout exit only while takeout is on: $B1_TAKEOUT)"
 else ng "DI-32 refusal exits (shop=$SHOP)"; fi
 
 echo "== SA-2-02 / SA-2-04: dine-in phone orders are taxed eat-in"
@@ -685,8 +690,10 @@ else ng "TA-07 remove (p2 add $R2 rescan $RS2 lines $L0->$L1 audit $AUD events $
 curl -s -b $KP2 $BASE/visit-ended | tr -d '\n' > /tmp/t1_di_kended.html
 grep -q '<h1>このテーブルでのご利用は終了しました。ありがとうございました。</h1>' /tmp/t1_di_kended.html \
   && grep -q '追加のご注文はスタッフにお申し付けください。' /tmp/t1_di_kended.html \
-  && grep -q 'href="/takeout"' /tmp/t1_di_kended.html \
-  && ok "TA-07 C-04c reads 'このテーブルでのご利用は終了しました' with the takeout and top exits" || ng "TA-07 C-04c page"
+  && grep -q 'href="/"' /tmp/t1_di_kended.html \
+  && { { [ "$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1")" = "f" ] && ! grep -q 'href="/takeout"' /tmp/t1_di_kended.html; } \
+       || { [ "$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1")" = "t" ] && grep -q 'href="/takeout"' /tmp/t1_di_kended.html; }; } \
+  && ok "TA-07 C-04c reads 'このテーブルでのご利用は終了しました' with the top exit (and takeout only while takeout is on)" || ng "TA-07 C-04c page"
 
 spost $JA "/admin/table-sessions/$KSID/phones/reset" "/admin/billing/$KSID" >/dev/null
 cpost $KP1 "/item/$KI/add" "/item/$KI" --data-urlencode "quantity=1" >/dev/null

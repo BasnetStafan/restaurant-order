@@ -7,8 +7,8 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::cms::{ContentPage, LandingCopy, Notice, ShopProfile};
 
-const PROFILE_COLUMNS: &str =
-    "shop_name, phone, address, opening_hours, invoice_registration_number, updated_at";
+const PROFILE_COLUMNS: &str = "shop_name, phone, address, opening_hours, invoice_registration_number, \
+     invoice_issuer_name, takeout_enabled, updated_at";
 const NOTICE_COLUMNS: &str = "id, title, body, title_en, body_en, is_published, \
     display_order, created_at, updated_at";
 const PAGE_COLUMNS: &str = "id, slug, title, title_en, body, body_en, is_published, \
@@ -40,8 +40,29 @@ pub async fn get_profile(pool: &PgPool, branch_id: i64) -> Result<ShopProfile, A
         address: String::new(),
         opening_hours: String::new(),
         invoice_registration_number: String::new(),
+        invoice_issuer_name: String::new(),
+        takeout_enabled: false,
         updated_at: chrono::Utc::now(),
     }))
+}
+
+/// Whether the branch takes takeout orders (first-release
+/// scope, RS-01). A missing profile row or a failed read is
+/// "off": takeout opens only when a branch switched it on.
+pub async fn takeout_enabled(pool: &PgPool, branch_id: i64) -> bool {
+    match sqlx::query_scalar::<_, bool>(
+        "SELECT takeout_enabled FROM shop_profile WHERE branch_id = $1",
+    )
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await
+    {
+        Ok(found) => found.unwrap_or(false),
+        Err(e) => {
+            tracing::error!("takeout switch read failed for branch {branch_id}: {e}");
+            false
+        }
+    }
 }
 
 /// The values one profile save writes.
@@ -56,6 +77,12 @@ pub struct ProfileValues {
     pub opening_hours: String,
     /// Invoice registration number (RP-14).
     pub invoice_registration_number: String,
+    /// The invoice issuer's registered name; `None` (the form
+    /// did not carry the field) keeps the stored value.
+    pub invoice_issuer_name: Option<String>,
+    /// The takeout switch; `None` (the form did not carry the
+    /// field) keeps the stored value (RS-07).
+    pub takeout_enabled: Option<bool>,
 }
 
 /// Saves the shop profile.
@@ -73,13 +100,16 @@ pub async fn update_profile(
     // must match or nothing is written.
     let rows = sqlx::query(
         "INSERT INTO shop_profile (id, branch_id, shop_name, phone, address, \
-         opening_hours, invoice_registration_number, updated_by) \
+         opening_hours, invoice_registration_number, invoice_issuer_name, \
+         takeout_enabled, updated_by) \
          SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM shop_profile), $8, $1, $2, $3, \
-         $4, $5, $6 \
+         $4, $5, COALESCE($9::text, ''), COALESCE($10::boolean, false), $6 \
          ON CONFLICT (branch_id) DO UPDATE SET \
          shop_name = EXCLUDED.shop_name, phone = EXCLUDED.phone, \
          address = EXCLUDED.address, opening_hours = EXCLUDED.opening_hours, \
          invoice_registration_number = EXCLUDED.invoice_registration_number, \
+         invoice_issuer_name = COALESCE($9::text, shop_profile.invoice_issuer_name), \
+         takeout_enabled = COALESCE($10::boolean, shop_profile.takeout_enabled), \
          updated_by = EXCLUDED.updated_by \
          WHERE ($7::timestamptz IS NULL OR shop_profile.updated_at = $7)",
     )
@@ -91,6 +121,8 @@ pub async fn update_profile(
     .bind(updated_by)
     .bind(expected)
     .bind(branch_id)
+    .bind(&values.invoice_issuer_name)
+    .bind(values.takeout_enabled)
     .execute(pool)
     .await?
     .rows_affected();

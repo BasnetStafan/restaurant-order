@@ -20,7 +20,7 @@
   <h1>{{ t.visit_ended_title }}</h1>
   <p>{{ t.visit_ended_guidance }}</p>
   <nav class="visit-ended-exits" aria-label="{{ t.visit_ended_title }}">
-    <a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a>
+    {% if takeout_on %}<a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a>{% endif %}
     <a class="visit-ended-top" href="/">{{ t.back_to_top }}</a>
   </nav>
 </main>

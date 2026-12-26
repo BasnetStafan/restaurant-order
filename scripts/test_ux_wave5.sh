@@ -264,7 +264,11 @@ echo "== G9: typical takeout wait (UW5-25..30)"
 # seeded: order placed at -2h, Ready after the given minutes.
 mkbranch() { spost $JA "/admin/branches" "/admin/branches/new" --data-urlencode "name=$1" \
   --data-urlencode "name_en=$1" --data-urlencode "address=1-1" --data-urlencode "phone=03-0000-0000" \
-  --data-urlencode "display_order=9" >/dev/null; db1 "SELECT id FROM branches WHERE name = '$1'"; }
+  --data-urlencode "display_order=9" >/dev/null
+  # Takeout ships switched off (first-release scope): these
+  # throwaway branches switch it on for the takeout pages.
+  db "UPDATE shop_profile SET takeout_enabled = true WHERE branch_id = (SELECT id FROM branches WHERE name = '$1')" >/dev/null
+  db1 "SELECT id FROM branches WHERE name = '$1'"; }
 seed() { # branch minutes [kind status age_days]
   local b=$1 m=$2 kind=${3:-takeout} st=${4:-picked_up} age=${5:-0}
   db "WITH o AS (INSERT INTO orders (kind, status, total_yen, branch_id, created_at) \

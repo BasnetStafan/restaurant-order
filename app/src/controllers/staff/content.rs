@@ -102,6 +102,8 @@ async fn build_shop_template(
         profile.address,
         profile.opening_hours,
         profile.invoice_registration_number,
+        profile.invoice_issuer_name,
+        profile.takeout_enabled,
         cutoff_text(pool, branch_id).await,
         Vec::new(),
         form_ticket,
@@ -299,6 +301,8 @@ fn profile_template(
     address: String,
     opening_hours: String,
     invoice_registration_number: String,
+    invoice_issuer_name: String,
+    takeout_enabled: bool,
     business_day_start: String,
     errors: Vec<FieldError>,
     form_ticket: String,
@@ -322,7 +326,12 @@ fn profile_template(
         phone,
         address,
         opening_hours,
+        invoice_number_warning: !crate::services::cms_admin::registration_number_looks_valid(
+            &invoice_registration_number,
+        ),
         invoice_registration_number,
+        invoice_issuer_name,
+        takeout_enabled,
         business_day_start,
         errors,
         form_ticket,
@@ -354,6 +363,17 @@ pub struct ShopSaveForm {
     /// Business-day changeover time, as typed (HH:MM).
     #[serde(default)]
     pub business_day_start: String,
+    /// The invoice issuer's registered name, as typed;
+    /// absent keeps the stored value (RS-14).
+    #[serde(default)]
+    pub invoice_issuer_name: Option<String>,
+    /// The takeout section's marker: present when the form
+    /// carried the switch (RS-07).
+    #[serde(default)]
+    pub takeout_field: Option<String>,
+    /// The takeout checkbox: present ("1") when ticked.
+    #[serde(default)]
+    pub takeout_enabled: Option<String>,
 }
 
 impl ShopSaveForm {
@@ -367,7 +387,18 @@ impl ShopSaveForm {
             address: self.address.clone(),
             opening_hours: self.opening_hours.clone(),
             invoice_registration_number: self.invoice_registration_number.clone(),
+            invoice_issuer_name: self.invoice_issuer_name.clone(),
+            takeout_enabled: self.takeout_choice(),
         }
+    }
+
+    /// The takeout switch as submitted: `None` when the form
+    /// did not carry the takeout section (the stored value is
+    /// kept), else whether the box was ticked.
+    fn takeout_choice(&self) -> Option<bool> {
+        self.takeout_field
+            .as_ref()
+            .map(|_| self.takeout_enabled.is_some())
     }
 
     /// The changeover time parsed and validated as HH:MM.
@@ -437,6 +468,8 @@ pub async fn shop_page(
         profile.address,
         profile.opening_hours,
         profile.invoice_registration_number,
+        profile.invoice_issuer_name,
+        profile.takeout_enabled,
         cutoff_text(&pool, branch_id).await,
         Vec::new(),
         form_ticket,
@@ -498,6 +531,8 @@ pub async fn shop_save(
                 form.address.clone(),
                 form.opening_hours.clone(),
                 form.invoice_registration_number.clone(),
+                form.invoice_issuer_name.clone().unwrap_or_default(),
+                form.takeout_choice().unwrap_or(false),
                 form.business_day_start.clone(),
                 vec![error],
                 form_ticket,
@@ -513,8 +548,28 @@ pub async fn shop_save(
             };
         }
     };
+    let takeout_before = cms_repository::takeout_enabled(&pool, branch_id).await;
     match cms_admin::save_profile(&pool, branch_id, &profile_form, staff.id, Some(expected)).await {
         Ok(()) => {
+            // The takeout switch is audited on its own (RS-06):
+            // it changes what guests and the counter can do.
+            if let Some(after) = form.takeout_choice()
+                && after != takeout_before
+            {
+                super::audit(
+                    &pool,
+                    Some(staff.id),
+                    if after {
+                        "shop_profile.takeout_on"
+                    } else {
+                        "shop_profile.takeout_off"
+                    },
+                    Some("shop_profile"),
+                    Some(branch_id),
+                    None,
+                )
+                .await;
+            }
             if let Err(e) =
                 register_repository::set_business_day_start(&pool, branch_id, cutoff).await
             {
@@ -549,6 +604,7 @@ pub async fn shop_save(
                 }
                 Err(_) => String::new(),
             };
+            let takeout_shown = form.takeout_choice().unwrap_or(takeout_before);
             let template = profile_template(
                 &staff,
                 false,
@@ -556,7 +612,9 @@ pub async fn shop_save(
                 form.phone,
                 form.address,
                 form.opening_hours,
-                form.invoice_registration_number,
+                form.invoice_registration_number.clone(),
+                form.invoice_issuer_name.clone().unwrap_or_default(),
+                takeout_shown,
                 form.business_day_start.clone(),
                 errors,
                 form_ticket,

@@ -140,6 +140,7 @@ pub async fn visit_ended(State(pool): State<PgPool>, session: Session) -> Respon
         en,
         t: texts(en),
         shop_name: chrome.shop_name,
+        takeout_on: chrome.takeout_on,
     })
 }
 

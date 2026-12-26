@@ -649,5 +649,34 @@ A13=$(db1 "SELECT amount_yen FROM formal_receipts WHERE table_session_id = $CUR_
   && ok "SF-13 a ¥1,300 bill with a ¥500 return: the formal receipt is made out for the ¥800 kept" \
   || ng "SF-13 formal cap (amount '$A13')"
 
+echo "== RS-20/RS-21: Square is deferred: no Square UI or route without credentials (WORKBOOK_RELEASE_SCOPE)"
+J=/tmp/t1_b_rs.txt; new_session "T1BRS-$RUN" $J
+add_order $J $BA 1
+RSID=$CUR_SID
+curl -s -b $JA "$BASE/admin/billing/$RSID" -o /tmp/t1_b_rs_open.html
+spost $JA "/admin/billing/$RSID/start" "/admin/billing/$RSID" >/dev/null
+spost $JA "/admin/billing/$RSID/pay" "/admin/billing/$RSID" --data-urlencode "method=cash" --data-urlencode "tendered_yen=1000" >/dev/null
+curl -s -b $JA "$BASE/admin/billing/$RSID" -o /tmp/t1_b_rs_paid.html
+SQ_HITS=""
+for U in /admin/billing/$RSID /admin/billing /admin/dashboard /admin/register/cash /admin/register/closing /admin/reports \
+         /admin/content/shop /admin/printers /admin/setup /admin/orders /admin/branches /admin/staff; do
+  curl -s -b $JA "$BASE$U" -o /tmp/t1_b_rs_page.html
+  grep -q -i 'square\|スクエア' /tmp/t1_b_rs_page.html && SQ_HITS="$SQ_HITS $U"
+done
+grep -q -i 'square\|スクエア' /tmp/t1_b_rs_open.html && SQ_HITS="$SQ_HITS open-bill"
+[ -z "$SQ_HITS" ] \
+  && ok "RS-20 with no Square credentials, the open and paid bill (refund forms), billing, dashboard, register, reports and settings pages show no Square text or form" \
+  || ng "RS-20 Square text on:$SQ_HITS"
+PAY0=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $RSID")
+C1=$(curl -s -b $JA "$BASE/admin/billing/$RSID" -o /tmp/t1_b_rs_c.html; C=$(csrf /tmp/t1_b_rs_c.html); \
+     curl -s -b $JA -o /dev/null -w '%{http_code}' -X POST "$BASE/admin/billing/$RSID/square" --data-urlencode "amount_yen=100" --data-urlencode "$CTF=$C")
+C2=$(curl -s -b $JA -o /dev/null -w '%{http_code}' "$BASE/admin/billing/$RSID/square/status")
+C3=$(C=$(csrf /tmp/t1_b_rs_c.html); curl -s -b $JA -o /dev/null -w '%{http_code}' -X POST "$BASE/admin/billing/$RSID/square/1/cancel" --data-urlencode "$CTF=$C")
+C4=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/square/webhook" -H 'Content-Type: application/json' --data '{}')
+PAY1=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $RSID")
+[ "$C1" = "404" ] && [ "$C2" = "404" ] && [ "$C3" = "404" ] && [ "$C4" = "404" ] && [ "$PAY0" = "$PAY1" ] \
+  && ok "RS-21 the Square start, status and cancel routes and the webhook answer 404 without credentials; nothing is written" \
+  || ng "RS-21 Square routes (start $C1, status $C2, cancel $C3, webhook $C4, payments $PAY0 -> $PAY1)"
+
 result
 [ "$FAIL" = "0" ]

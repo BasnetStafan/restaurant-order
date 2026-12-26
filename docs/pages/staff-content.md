@@ -35,7 +35,9 @@ Template `shop_settings.html` + `parts/shop_form.html`.
 | Field | Rule | Used by |
 |---|---|---|
 | Shop name | Required, ≤ 50 | Customer header, receipts, tickets |
-| Invoice registration number | Blank, or `T` + 13 digits | Receipts (omitted when blank) |
+| Invoice registration number | Optional. Hint: `T` + 13 digits. A value of any other shape **saves as typed and warns beside the field** (never blocks; first-release scope RS-11, 2026-12-26) | Receipts, the formal receipt and the refund slip (omitted when blank) |
+| Issuer name (invoice section, 2026-12-26) | Optional, ≤ 200. The registered name of the qualified-invoice issuer, when it differs from the shop name. A save without the field keeps it | The formal receipt and the refund slip, under the shop name (omitted when blank or equal to the shop name) |
+| Takeout (switch, 2026-12-26) | "Take takeout orders at this branch". **Off by default; branch 1 off for the first release.** Off: guests see "Takeout is not available" on every takeout URL; counter entry's takeout mode and receipts are closed; takeout links and the service pickup table hide; nothing is deleted. A save without the takeout section keeps the switch. Turning it on or off is audited. The note beside it: the privacy notice and the Specified Commercial Transactions Act page must be reviewed before switching on (REL-16/17, parked while off) | Guest takeout, counter entry, service board |
 | Business-day changeover time | HH:MM, default 00:00 | Every "today" (spec §4.1) |
 | Phone | Optional, ≤ 30 | Customer footer, receipts |
 | Address | Optional, ≤ 200 | Customer footer, receipts |

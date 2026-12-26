@@ -1011,6 +1011,38 @@ pub struct StaffText {
     /// UX-M2 page, every step settled.
     pub setup_all_done: &'static str,
     /// Audit sentence (KR-1): {1} staff, {2} the visit.
+    /// The invoice section heading on shop settings (RS-10).
+    pub shop_invoice_heading: &'static str,
+    /// What the invoice section feeds (RS-10).
+    pub shop_invoice_help: &'static str,
+    /// The issuer name field label (RS-10).
+    pub ui_invoice_issuer_name: &'static str,
+    /// The issuer name field help (RS-10).
+    pub shop_invoice_issuer_help: &'static str,
+    /// The registration number mismatch warning (RS-11).
+    pub shop_invoice_number_warning: &'static str,
+    /// The issuer name, naming the field in a length error.
+    pub msg_invoice_issuer_name: &'static str,
+    /// The takeout section heading on shop settings (RS-01).
+    pub shop_takeout_heading: &'static str,
+    /// The takeout switch label (RS-01).
+    pub shop_takeout_label: &'static str,
+    /// What the takeout switch does (RS-01).
+    pub shop_takeout_help: &'static str,
+    /// The legal items that reopen with takeout (RS-01; REL-16, REL-17).
+    pub shop_takeout_legal_note: &'static str,
+    /// The staff switched-off page heading (RS-04).
+    pub takeout_off_title: &'static str,
+    /// The staff switched-off page explanation (RS-04).
+    pub takeout_off_body: &'static str,
+    /// The switched-off page's way back to dine-in counter entry.
+    pub takeout_off_back: &'static str,
+    /// The switched-off page's link to shop settings.
+    pub takeout_off_settings: &'static str,
+    /// Audit sentence: the takeout switch turned on (RS-06).
+    pub audit_s_takeout_on: &'static str,
+    /// Audit sentence: the takeout switch turned off (RS-06).
+    pub audit_s_takeout_off: &'static str,
     pub audit_s_phones_reset: &'static str,
     /// Audit sentence (KR-1): {1} staff, {2} the visit, {3} the phone number.
     pub audit_s_phone_remove: &'static str,
@@ -4808,6 +4840,55 @@ pub fn texts(locale: Locale) -> StaffText {
             "{1} removed Phone {3} from {2}",
             "{1}が{2}からスマホ {3}を外しました",
         ),
+        shop_invoice_heading: p("Invoice details", "インボイス（適格請求書）の記載事項"),
+        shop_invoice_help: p(
+            "Formal receipts and refund slips print the issuer name, the address and phone above, and the registration number. A field left empty prints nothing.",
+            "領収書と返金伝票には、発行事業者名、上の住所・電話番号、登録番号を印刷します。空欄の項目は印刷しません。",
+        ),
+        ui_invoice_issuer_name: p(
+            "Issuer name (registered name)",
+            "発行事業者の氏名または名称",
+        ),
+        shop_invoice_issuer_help: p(
+            "The name registered as a qualified-invoice issuer, when it differs from the shop name (for example, the company name).",
+            "適格請求書発行事業者として登録した名称です。店名と異なる場合に入力してください（例: 会社名）。",
+        ),
+        shop_invoice_number_warning: p(
+            "This does not look like T followed by 13 digits. It was saved as entered; check it before receipts are printed.",
+            "T と13桁の数字の形式になっていません。入力どおり保存しました。レシートを印刷する前に確認してください。",
+        ),
+        msg_invoice_issuer_name: p("Issuer name", "発行事業者名"),
+        shop_takeout_heading: p("Takeout", "テイクアウト"),
+        shop_takeout_label: p(
+            "Take takeout orders at this branch",
+            "この店舗でテイクアウトの注文を受け付ける",
+        ),
+        shop_takeout_help: p(
+            "Off: guests see \"Takeout is not available\" on the takeout pages and the counter's takeout mode is closed. Nothing is deleted; switching on brings them back.",
+            "オフの間は、テイクアウトのページに「現在ご利用いただけません」と表示し、注文入力のテイクアウトも閉じます。データは削除しません。オンにすると元に戻ります。",
+        ),
+        shop_takeout_legal_note: p(
+            "Before switching takeout on: the privacy notice for customers' names and phone numbers, and the Specified Commercial Transactions Act page, must be reviewed. Both are on hold while takeout is off.",
+            "テイクアウトをオンにする前に、お客様の氏名・電話番号に関するプライバシーポリシーと、特定商取引法に基づく表記の確認が必要です。どちらもテイクアウト停止中は保留にしています。",
+        ),
+        takeout_off_title: p(
+            "Takeout is switched off for this branch",
+            "この店舗ではテイクアウトを停止しています",
+        ),
+        takeout_off_body: p(
+            "Takeout orders are not taken at this branch. Dine-in counter entry works as usual. Takeout is switched on in shop settings.",
+            "この店舗ではテイクアウトの注文を受け付けていません。店内の注文入力はいつもどおり使えます。テイクアウトは店舗設定でオンにできます。",
+        ),
+        takeout_off_back: p("Dine-in counter entry", "店内の注文入力へ"),
+        takeout_off_settings: p("Open shop settings", "店舗設定を開く"),
+        audit_s_takeout_on: p(
+            "{1} switched takeout on",
+            "{1}がテイクアウトをオンにしました",
+        ),
+        audit_s_takeout_off: p(
+            "{1} switched takeout off",
+            "{1}がテイクアウトをオフにしました",
+        ),
         audit_s_phones_reset: p(
             "{1} reset the phones of {2}",
             "{1}が{2}のスマホをリセットしました",
@@ -8118,6 +8199,23 @@ mod tests {
             ja.confirm_phones_reset,
             ja.confirm_phone_remove_detail,
             ja.confirm_phone_remove,
+            ja.shop_invoice_heading,
+            ja.shop_invoice_help,
+            ja.ui_invoice_issuer_name,
+            ja.shop_invoice_issuer_help,
+            ja.shop_invoice_number_warning,
+            ja.msg_invoice_issuer_name,
+            ja.shop_takeout_heading,
+            ja.shop_takeout_label,
+            ja.shop_takeout_help,
+            ja.shop_takeout_legal_note,
+            ja.takeout_off_title,
+            ja.takeout_off_body,
+            ja.takeout_off_back,
+            ja.takeout_off_settings,
+            ja.audit_s_takeout_on,
+            ja.audit_s_takeout_off,
+            ja.blocked_count,
             ja.phones_reset,
             ja.phones_remove,
             ja.phones_state_reset,

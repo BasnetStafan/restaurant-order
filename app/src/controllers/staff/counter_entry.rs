@@ -668,6 +668,7 @@ async fn build_home(
         nav_access: crate::views::staff::NavAccess::from_identity(staff),
         mode: mode.to_string(),
         is_takeout: mode == "takeout",
+        takeout_on: crate::repositories::cms_repository::takeout_enabled(pool, branch_id).await,
         message: query.msg.clone(),
         placed_text,
         table_options,

@@ -28,6 +28,10 @@ pub struct CustomerChrome {
     pub opening_hours: String,
     /// Published content pages, by slug.
     pub info_links: Vec<InfoLink>,
+    /// Whether the default branch takes takeout orders
+    /// (first-release scope, RS-03): off hides every takeout
+    /// link on the plain customer pages.
+    pub takeout_on: bool,
 }
 
 /// One entry of the notice band at the top of the menus:

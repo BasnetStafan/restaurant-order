@@ -24,6 +24,13 @@ pub struct ShopProfile {
     /// qualified-invoice issuer; empty when the shop is
     /// not registered (RP-14). Printed on receipts.
     pub invoice_registration_number: String,
+    /// The qualified-invoice issuer's registered name; empty
+    /// prints nothing (first-release scope, RS-10).
+    pub invoice_issuer_name: String,
+    /// Whether this branch takes takeout orders (RS-01): off
+    /// shows the not-available page to guests and gates the
+    /// staff takeout screens. Off by default.
+    pub takeout_enabled: bool,
     /// Last update time, maintained by the shared trigger.
     pub updated_at: DateTime<Utc>,
 }

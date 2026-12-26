@@ -43,6 +43,13 @@ pub struct ShopSettingsTemplate {
     pub opening_hours: String,
     /// Invoice registration number field value (RP-14).
     pub invoice_registration_number: String,
+    /// Invoice issuer name field value (RS-10).
+    pub invoice_issuer_name: String,
+    /// Whether the registration number shown does not look
+    /// like T + 13 digits (RS-11): a warning, never a block.
+    pub invoice_number_warning: bool,
+    /// The takeout switch's state (RS-01).
+    pub takeout_enabled: bool,
     /// Business-day changeover time field value (HH:MM;
     /// register programme section 5.2).
     pub business_day_start: String,
@@ -283,6 +290,13 @@ pub struct ShopFormTemplate {
     pub opening_hours: String,
     /// Invoice registration number field value.
     pub invoice_registration_number: String,
+    /// Invoice issuer name field value (RS-10).
+    pub invoice_issuer_name: String,
+    /// Whether the registration number shown does not look
+    /// like T + 13 digits (RS-11): a warning, never a block.
+    pub invoice_number_warning: bool,
+    /// The takeout switch's state (RS-01).
+    pub takeout_enabled: bool,
     /// Business-day changeover time field value.
     pub business_day_start: String,
     /// Per-field validation errors.
@@ -305,6 +319,9 @@ impl ShopFormTemplate {
             address: page.address.clone(),
             opening_hours: page.opening_hours.clone(),
             invoice_registration_number: page.invoice_registration_number.clone(),
+            invoice_issuer_name: page.invoice_issuer_name.clone(),
+            invoice_number_warning: page.invoice_number_warning,
+            takeout_enabled: page.takeout_enabled,
             business_day_start: page.business_day_start.clone(),
             errors: page.errors.clone(),
             form_ticket: page.form_ticket.clone(),

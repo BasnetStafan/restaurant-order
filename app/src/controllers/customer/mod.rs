@@ -280,6 +280,9 @@ pub fn error_response(message: String, en: bool, status: axum::http::StatusCode)
         t: crate::customer_text::texts(en),
         message: crate::customer_text::localize_message(&message, en),
         shop_name: crate::config::CONFIG.shop_name.clone(),
+        // A failure path may not reach the database: no
+        // takeout link rather than one that may lead nowhere.
+        takeout_on: false,
     });
     *response.status_mut() = status;
     response
@@ -306,6 +309,7 @@ pub async fn error_response_chrome(
         t: crate::customer_text::texts(en),
         message: crate::customer_text::localize_message(&message, en),
         shop_name: chrome.shop_name,
+        takeout_on: chrome.takeout_on,
     });
     *response.status_mut() = status;
     response
@@ -332,14 +336,11 @@ pub fn pick_text<'a>(ja: &'a str, en_text: Option<&'a str>, en: bool) -> &'a str
 /// failures degrade to the config name and no links —
 /// the footer must never take a page down.
 pub async fn customer_chrome(pool: &PgPool, en: bool) -> CustomerChrome {
-    let profile = cms_repository::get_profile(
-        pool,
-        crate::repositories::branch_repository::default_branch_id(pool)
-            .await
-            .unwrap_or(1),
-    )
-    .await
-    .ok();
+    let default_branch = crate::repositories::branch_repository::default_branch_id(pool)
+        .await
+        .unwrap_or(1);
+    let profile = cms_repository::get_profile(pool, default_branch).await.ok();
+    let takeout_on = cms_repository::takeout_enabled(pool, default_branch).await;
     let info_links = cms_repository::published_pages(pool)
         .await
         .unwrap_or_default()
@@ -360,6 +361,7 @@ pub async fn customer_chrome(pool: &PgPool, en: bool) -> CustomerChrome {
             address: profile.address,
             opening_hours: profile.opening_hours,
             info_links,
+            takeout_on,
         },
         None => CustomerChrome {
             shop_name: crate::config::CONFIG.shop_name.clone(),
@@ -367,6 +369,7 @@ pub async fn customer_chrome(pool: &PgPool, en: bool) -> CustomerChrome {
             address: String::new(),
             opening_hours: String::new(),
             info_links,
+            takeout_on,
         },
     }
 }

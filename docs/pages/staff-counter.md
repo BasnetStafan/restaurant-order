@@ -3,6 +3,13 @@
 Part of the [page specification](README.md). Product rules:
 spec §5.4, §7.6, §8.2, §8.3.
 
+> **First release (owner, 2026-12-26): takeout is switched off.** While the
+> branch's takeout switch is off (S-27), the Takeout mode button is hidden.
+> `?mode=takeout`, every post with `mode=takeout`, the receipts page, hold
+> and draft delete show (or redirect to) "Takeout is switched off for this
+> branch", with links to dine-in counter entry and shop settings. Dine-in
+> counter entry is unchanged.
+
 The register uses the **same ordering pipeline as the
 phone**: the same carts, availability, stock, placement
 transaction and tickets. Permission for all three pages:

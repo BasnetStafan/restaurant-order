@@ -237,6 +237,8 @@ async fn build_view(
         branch_id,
         branches,
         page_error: error,
+        show_pickups: !pickups.is_empty()
+            || crate::repositories::cms_repository::takeout_enabled(pool, branch_id).await,
         pickups,
         tables,
         just_served,
@@ -322,6 +324,7 @@ fn board_html(template: &ServiceTemplate) -> String {
         text: template.text.clone(),
         page_error: template.page_error.clone(),
         pickups: template.pickups.clone(),
+        show_pickups: template.show_pickups,
         tables: template.tables.clone(),
         just_served: template.just_served.clone(),
     })

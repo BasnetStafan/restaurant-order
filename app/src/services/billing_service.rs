@@ -1596,7 +1596,7 @@ fn payment_label(method: &str) -> &'static str {
 }
 
 /// The receipt's shop block for a branch.
-async fn receipt_shop(pool: &PgPool, branch_id: i64) -> crate::escpos::ReceiptShop {
+pub(crate) async fn receipt_shop(pool: &PgPool, branch_id: i64) -> crate::escpos::ReceiptShop {
     let shop_name = crate::repositories::cms_repository::display_shop_name(pool, branch_id).await;
     // The receipt's shop block (RP-14): the profile's
     // address, phone and invoice registration number
@@ -1620,6 +1620,10 @@ async fn receipt_shop(pool: &PgPool, branch_id: i64) -> crate::escpos::ReceiptSh
         invoice_number: profile
             .as_ref()
             .map(|p| p.invoice_registration_number.clone())
+            .unwrap_or_default(),
+        issuer_name: profile
+            .as_ref()
+            .map(|p| p.invoice_issuer_name.clone())
             .unwrap_or_default(),
         reprint: false,
     }

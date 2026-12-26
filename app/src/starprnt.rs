@@ -397,6 +397,7 @@ mod tests {
             address: "東京都小金井市1-2-3".to_string(),
             phone: "042-000-0000".to_string(),
             invoice_number: "T1234567890123".to_string(),
+            issuer_name: String::new(),
             reprint: false,
         };
         let lines = vec![crate::escpos::ReceiptLine {

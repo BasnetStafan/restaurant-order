@@ -7,7 +7,7 @@
   <p>{{ message }}</p>
   <nav class="error-exits" aria-label="{{ t.notice_title }}">
     <a class="btn btn-ghost" href="/">{{ t.back_to_top }}</a>
-    <a class="btn btn-primary" href="/takeout">{{ t.landing_takeout_cta }}</a>
+    {% if takeout_on %}<a class="btn btn-primary" href="/takeout">{{ t.landing_takeout_cta }}</a>{% endif %}
   </nav>
 </main>
 {% endblock %}

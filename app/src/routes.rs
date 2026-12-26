@@ -236,6 +236,27 @@ pub fn create_router(
     // bound by the QR entry (/t/{token}), and takeout
     // (Session 4). Session-backed and CSRF-protected like the
     // staff surface, under its own cookie.
+    // Takeout's ordering pages sit behind the branch's takeout
+    // switch (first-release scope, RS-02): with it off they answer
+    // the not-available page. The branch link and the language
+    // post stay open (they only choose a branch or a language).
+    let guest_takeout_routes: Router<PgPool> = Router::new()
+        .route("/takeout", get(takeout::menu))
+        .route("/takeout/item/{id}", get(takeout::item_page))
+        .route("/takeout/item/{id}/add", post(takeout::add_to_cart))
+        .route("/takeout/cart", get(takeout::cart_page))
+        .route("/takeout/cart/line", post(takeout::update_line))
+        .route("/takeout/checkout", post(takeout::checkout))
+        .route("/takeout/done", get(takeout::done))
+        .route(
+            "/takeout/status",
+            get(takeout::status_page).post(takeout::status_lookup),
+        )
+        .route("/takeout/reorder/{id}", post(takeout::reorder))
+        .route_layer(axum::middleware::from_fn_with_state(
+            pool.clone(),
+            takeout::switch_gate,
+        ));
     let customer_routes: Router<PgPool> = Router::new()
         .route("/", get(crate::controllers::home::home))
         .route("/info/{slug}", get(info::info_page))
@@ -255,20 +276,9 @@ pub fn create_router(
         .route("/bill", get(billing::bill_page))
         .route("/bill/request", post(billing::request_bill))
         .route("/bill/pay-at-register", post(billing::pay_at_register))
-        .route("/takeout", get(takeout::menu))
         .route("/takeout/b/{code}", get(takeout::branch_entry))
         .route("/takeout/lang", post(takeout::set_lang))
-        .route("/takeout/item/{id}", get(takeout::item_page))
-        .route("/takeout/item/{id}/add", post(takeout::add_to_cart))
-        .route("/takeout/cart", get(takeout::cart_page))
-        .route("/takeout/cart/line", post(takeout::update_line))
-        .route("/takeout/checkout", post(takeout::checkout))
-        .route("/takeout/done", get(takeout::done))
-        .route(
-            "/takeout/status",
-            get(takeout::status_page).post(takeout::status_lookup),
-        )
-        .route("/takeout/reorder/{id}", post(takeout::reorder));
+        .merge(guest_takeout_routes);
     let customer = page_stack(
         customer_routes
             .layer(axum::middleware::from_fn_with_state(
@@ -283,7 +293,69 @@ pub fn create_router(
     .layer(customer_session_layer);
 
     // Staff surface: session-backed, CSRF-protected, IP-guarded.
+    // Counter entry sits behind the takeout switch for its takeout
+    // mode (RS-04): one layer reads the request's takeout intent, so
+    // no handler can be missed.
+    let counter_entry_routes: Router<PgPool> = Router::new()
+        .route("/admin/counter-entry", get(staff::counter_entry::home))
+        .route(
+            "/admin/counter-entry/item/{id}",
+            get(staff::counter_entry::item_page),
+        )
+        .route(
+            "/admin/counter-entry/item/{id}/add",
+            post(staff::counter_entry::add),
+        )
+        .route(
+            "/admin/counter-entry/place",
+            post(staff::counter_entry::place),
+        )
+        .route(
+            "/admin/counter-entry/line",
+            post(staff::counter_entry::update_line),
+        )
+        .route(
+            "/admin/counter-entry/discard",
+            post(staff::counter_entry::discard),
+        )
+        .route(
+            "/admin/counter-entry/drafts",
+            get(staff::counter_entry::drafts),
+        )
+        .route(
+            "/admin/counter-entry/drafts/{id}/delete",
+            post(staff::counter_entry::delete_draft),
+        )
+        .route(
+            "/admin/counter-entry/hold",
+            post(staff::counter_entry::hold),
+        )
+        .route(
+            "/admin/counter-entry/line-discount",
+            post(staff::counter_entry::line_discount),
+        )
+        .route(
+            "/admin/counter-entry/line-tax-kind",
+            post(staff::counter_entry::line_tax_kind),
+        )
+        .route(
+            "/admin/counter-entry/custom",
+            post(staff::counter_entry::custom_item),
+        )
+        .route(
+            "/admin/counter-entry/delete-selected",
+            post(staff::counter_entry::delete_selected),
+        )
+        .route(
+            "/admin/counter-entry/undo",
+            post(staff::counter_entry::undo),
+        )
+        .route_layer(axum::middleware::from_fn_with_state(
+            pool.clone(),
+            staff::takeout_gate::counter_entry,
+        ));
     let staff_routes: Router<PgPool> = Router::new()
+        .merge(counter_entry_routes)
         .route("/admin", get(staff::auth::entry).post(staff::auth::login))
         .route("/admin/audit", get(staff::audit::list))
         .route("/admin/audit/export", get(staff::audit::export))
@@ -424,59 +496,6 @@ pub fn create_router(
         .route(
             "/admin/printers/test/{id}",
             get(staff::printers::test_state),
-        )
-        .route("/admin/counter-entry", get(staff::counter_entry::home))
-        .route(
-            "/admin/counter-entry/item/{id}",
-            get(staff::counter_entry::item_page),
-        )
-        .route(
-            "/admin/counter-entry/item/{id}/add",
-            post(staff::counter_entry::add),
-        )
-        .route(
-            "/admin/counter-entry/place",
-            post(staff::counter_entry::place),
-        )
-        .route(
-            "/admin/counter-entry/line",
-            post(staff::counter_entry::update_line),
-        )
-        .route(
-            "/admin/counter-entry/discard",
-            post(staff::counter_entry::discard),
-        )
-        .route(
-            "/admin/counter-entry/drafts",
-            get(staff::counter_entry::drafts),
-        )
-        .route(
-            "/admin/counter-entry/drafts/{id}/delete",
-            post(staff::counter_entry::delete_draft),
-        )
-        .route(
-            "/admin/counter-entry/hold",
-            post(staff::counter_entry::hold),
-        )
-        .route(
-            "/admin/counter-entry/line-discount",
-            post(staff::counter_entry::line_discount),
-        )
-        .route(
-            "/admin/counter-entry/line-tax-kind",
-            post(staff::counter_entry::line_tax_kind),
-        )
-        .route(
-            "/admin/counter-entry/custom",
-            post(staff::counter_entry::custom_item),
-        )
-        .route(
-            "/admin/counter-entry/delete-selected",
-            post(staff::counter_entry::delete_selected),
-        )
-        .route(
-            "/admin/counter-entry/undo",
-            post(staff::counter_entry::undo),
         )
         .route(
             "/admin/calls/{id}/resolve",

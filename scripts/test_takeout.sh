@@ -472,5 +472,90 @@ for O in $(db "SELECT id FROM orders WHERE id > $GLW AND customer_phone = '$GLPH
   db "BEGIN; DELETE FROM print_jobs WHERE order_id = $O; DELETE FROM order_status_events WHERE order_id = $O; DELETE FROM stock_movements WHERE order_id = $O; DELETE FROM order_item_options WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $O); DELETE FROM order_items WHERE order_id = $O; DELETE FROM order_discount_shares WHERE order_id = $O; DELETE FROM orders WHERE id = $O; COMMIT;" >/dev/null
 done
 
+echo "== RS-02..RS-07: the takeout switch (WORKBOOK_RELEASE_SCOPE)"
+# rs_post jar url referrer [hx] [data...] -> "code location-or-hx-redirect"
+rs_post() {
+  local jar=$1 url=$2 ref=$3; shift 3
+  local HX=()
+  if [ "${1:-}" = "hx" ]; then HX=(-H "HX-Request: true"); shift; fi
+  curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_to_rs_page.html
+  local C; C=$(csrf /tmp/t1_to_rs_page.html)
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_to_rs_resp.html -D /tmp/t1_to_rs_hdr.txt -w '%{http_code}' -X POST "$BASE$url" \
+    "${HX[@]}" "$@" --data-urlencode "$CTF=$C" > /tmp/t1_to_rs_code.txt
+  local L; L=$(grep -i -E '^(location|hx-redirect):' /tmp/t1_to_rs_hdr.txt | head -1 | sed 's/^[^:]*: *//' | tr -d '\r')
+  echo "$(cat /tmp/t1_to_rs_code.txt) $L"
+}
+rs_counts() { db1 "SELECT (SELECT count(*) FROM orders WHERE branch_id = $SUITE_BID) || '/' || (SELECT count(*) FROM print_jobs WHERE branch_id = $SUITE_BID) || '/' || (SELECT count(*) FROM cart_lines) || '/' || (SELECT count(*) FROM register_drafts WHERE branch_id = $SUITE_BID)"; }
+# Switch off through the real settings form.
+AUD0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'shop_profile.takeout_off' AND target_id = $SUITE_BID")
+shop_form_post $JA "takeout_field=1" >/dev/null
+AUD1=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'shop_profile.takeout_off' AND target_id = $SUITE_BID")
+[ "$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = $SUITE_BID")" = "f" ] && [ "$AUD1" = "$((AUD0 + 1))" ] \
+  && ok "RS-06 the switch turns off from shop settings, audited" || ng "RS-06 switch off (audit $AUD0 -> $AUD1)"
+JRS=/tmp/t1_to_rs_guest.txt
+takeout_enter $JRS
+BEFORE=$(rs_counts)
+OFFT='テイクアウトは現在ご利用いただけません'
+GETS_OK=1
+for U in /takeout "/takeout/item/$K1" /takeout/cart /takeout/done /takeout/status; do
+  CODE=$(curl -s -b $JRS -c $JRS -o /tmp/t1_to_rs_get.html -w '%{http_code}' "$BASE$U")
+  { [ "$CODE" = "200" ] && grep -q "$OFFT" /tmp/t1_to_rs_get.html && grep -q 'href="/"' /tmp/t1_to_rs_get.html; } || { GETS_OK=0; echo "    off GET $U -> $CODE"; }
+done
+[ "$GETS_OK" = "1" ] && ok "RS-02 with takeout off, the menu, item, cart, done and status pages show the not-available page with the top link" \
+  || ng "RS-02 not-available GETs"
+POSTS_OK=1
+for P in "/takeout/item/$K1/add|quantity=1" "/takeout/cart/line|line_id=1" "/takeout/checkout|name=RS" "/takeout/status|phone=0900000000" "/takeout/reorder/1|x=1"; do
+  R=$(rs_post $JRS "${P%%|*}" /takeout --data-urlencode "${P#*|}")
+  [ "$R" = "303 /takeout" ] || { POSTS_OK=0; echo "    off POST ${P%%|*} -> $R"; }
+done
+R=$(rs_post $JRS "/takeout/item/$K1/add" /takeout hx --data-urlencode "quantity=1")
+[ "$R" = "200 /takeout" ] || { POSTS_OK=0; echo "    off hx POST add -> $R"; }
+AFTER=$(rs_counts)
+[ "$POSTS_OK" = "1" ] && [ "$BEFORE" = "$AFTER" ] \
+  && ok "RS-02 every takeout post is sent to the not-available page (htmx through HX-Redirect); no order, print job or cart line is created" \
+  || ng "RS-02 takeout posts while off (counts $BEFORE -> $AFTER)"
+# RS-04: staff counter entry.
+curl -s -b $JA $BASE/admin/counter-entry?mode=takeout -o /tmp/t1_to_rs_ce.html
+curl -s -b $JA $BASE/admin/counter-entry/drafts -o /tmp/t1_to_rs_dr.html
+curl -s -b $JA "$BASE/admin/counter-entry?mode=dine_in" -o /tmp/t1_to_rs_ce_d.html
+R1=$(rs_post $JA "/admin/counter-entry/item/$K1/add" "/admin/counter-entry?mode=dine_in" --data-urlencode "mode=takeout" --data-urlencode "quantity=1")
+R2=$(rs_post $JA "/admin/counter-entry/item/$K1/add" "/admin/counter-entry?mode=dine_in" hx --data-urlencode "mode=takeout" --data-urlencode "quantity=1")
+R3=$(rs_post $JA "/admin/counter-entry/hold" "/admin/counter-entry?mode=dine_in")
+R4=$(rs_post $JA "/admin/counter-entry/place" "/admin/counter-entry?mode=dine_in" --data-urlencode "mode=takeout" --data-urlencode "name=RS")
+AFTER2=$(rs_counts)
+if grep -q 'Takeout is switched off for this branch' /tmp/t1_to_rs_ce.html && grep -q 'Takeout is switched off for this branch' /tmp/t1_to_rs_dr.html \
+   && ! grep -q 'counter-entry?mode=takeout' /tmp/t1_to_rs_ce_d.html \
+   && [ "$R1" = "303 /admin/counter-entry?mode=takeout" ] && [ "$R2" = "200 /admin/counter-entry?mode=takeout" ] \
+   && [ "$R3" = "303 /admin/counter-entry?mode=takeout" ] && [ "$R4" = "303 /admin/counter-entry?mode=takeout" ] && [ "$AFTER" = "$AFTER2" ]; then
+  ok "RS-04 counter entry: takeout mode and receipts show the switched-off page, takeout posts go to it, the Takeout button is gone, nothing is written"
+else ng "RS-04 counter entry while off (add $R1, hx $R2, hold $R3, place $R4, counts $AFTER -> $AFTER2)"; fi
+# RS-05: no pickup table while off with nothing waiting.
+curl -s -b $JA $BASE/admin/service -o /tmp/t1_to_rs_svc.html
+PICKUPS=$(db1 "SELECT count(*) FROM orders WHERE branch_id = $SUITE_BID AND kind = 'takeout' AND status = 'ready'")
+if [ "$PICKUPS" != "0" ] || ! grep -q 'status-bar-ready' /tmp/t1_to_rs_svc.html; then
+  ok "RS-05 the service board shows no pickup table while takeout is off (ready takeout orders waiting: $PICKUPS)"
+else ng "RS-05 service pickup table while off"; fi
+# RS-03: dine-in still orders while takeout is off; a refusal page has no takeout link.
+DTOK=$(create_table $JA "T1 RS Dine $RUN"); JRD=/tmp/t1_to_rs_dine.txt; rm -f $JRD
+curl -s -c $JRD -b $JRD -o /dev/null "$BASE/t/$DTOK"
+cpost $JRD "/item/$K1/add" "/item/$K1" --data-urlencode "quantity=1" >/dev/null
+cpost $JRD /order /cart >/dev/null
+DSID=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'T1 RS Dine $RUN' ORDER BY s.id DESC LIMIT 1")
+DORD=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = ${DSID:-0}")
+curl -s -o /tmp/t1_to_rs_bad.html "$BASE/t/not-a-real-token-$RUN"
+[ "$DORD" = "1" ] && ! grep -q 'href="/takeout"' /tmp/t1_to_rs_bad.html \
+  && ok "RS-03 dine-in scans and orders as before; the refusal page offers no takeout link" \
+  || ng "RS-03 dine-in while takeout off (orders $DORD)"
+# RS-06: back on through the form; the pages return.
+AUD2=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'shop_profile.takeout_on' AND target_id = $SUITE_BID")
+shop_form_post $JA "takeout_field=1" "takeout_enabled=1" >/dev/null
+AUD3=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'shop_profile.takeout_on' AND target_id = $SUITE_BID")
+curl -s -b $JRS -c $JRS -o /tmp/t1_to_rs_on.html "$BASE/takeout"
+curl -s -b $JA "$BASE/admin/counter-entry?mode=dine_in" -o /tmp/t1_to_rs_ce_on.html
+if [ "$AUD3" = "$((AUD2 + 1))" ] && ! grep -q "$OFFT" /tmp/t1_to_rs_on.html && grep -q "T1 Burger $RUN" /tmp/t1_to_rs_on.html \
+   && grep -q 'counter-entry?mode=takeout' /tmp/t1_to_rs_ce_on.html; then
+  ok "RS-06 switching on from shop settings (audited) brings back the takeout menu and the counter's Takeout button"
+else ng "RS-06 switch on (audit $AUD2 -> $AUD3)"; fi
+
 result
 [ "$FAIL" = "0" ]

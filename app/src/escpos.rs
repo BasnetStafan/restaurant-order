@@ -385,6 +385,11 @@ pub struct ReceiptShop {
     /// Invoice registration number (T + 13 digits);
     /// empty prints nothing.
     pub invoice_number: String,
+    /// The invoice issuer's registered name (RS-12); empty
+    /// prints nothing. Printed on the formal receipt and the
+    /// refund slip, under the shop name, when it differs
+    /// from it.
+    pub issuer_name: String,
     /// The paper is a reprint: it is stamped 【再印刷】
     /// under its heading (spec O3).
     pub reprint: bool,
@@ -567,6 +572,21 @@ pub fn render_formal_receipt<T: TicketBuilder>(
     }
     ticket.line(&rule);
     ticket.align(1).line(&shop.name);
+    issuer_block(&mut ticket, shop);
+    ticket.cut()
+}
+
+/// The issuer details under the shop name on the formal
+/// receipt and the refund slip (RS-12, RS-13): the issuer's
+/// registered name (when set and not the shop name itself),
+/// the address lines, the phone and the registration number.
+/// Each prints only when the shop settings carry it; nothing
+/// is ever filled in.
+fn issuer_block<T: TicketBuilder>(ticket: &mut T, shop: &ReceiptShop) {
+    let issuer = shop.issuer_name.trim();
+    if !issuer.is_empty() && issuer != shop.name.trim() {
+        ticket.line(issuer);
+    }
     for part in shop.address.lines() {
         let part = part.trim();
         if !part.is_empty() {
@@ -579,7 +599,6 @@ pub fn render_formal_receipt<T: TicketBuilder>(
     if !shop.invoice_number.is_empty() {
         ticket.line(&format!("登録番号 {}", shop.invoice_number));
     }
-    ticket.cut()
 }
 
 /// The one layout behind the receipt and the bill slip:
@@ -790,12 +809,14 @@ pub struct RefundSlipLine {
 }
 
 /// Renders a refund slip (返金伝票, design section 2.3):
-/// the returned lines, the per-rate refund tax rows, the
-/// refund total, the reason and the staff name. The
-/// drawer kicks when the refund is cash.
+/// the shop block (the name, then the issuer details from
+/// the shop settings when set, RS-13), the returned lines,
+/// the per-rate refund tax rows, the refund total, the
+/// reason and the staff name. The drawer kicks when the
+/// refund is cash.
 #[allow(clippy::too_many_arguments)]
 pub fn render_refund_slip<T: TicketBuilder>(
-    shop_name: &str,
+    shop: &ReceiptShop,
     time_text: &str,
     refund_id: i64,
     lines: &[RefundSlipLine],
@@ -810,7 +831,9 @@ pub fn render_refund_slip<T: TicketBuilder>(
 ) -> Vec<u8> {
     let rule = "-".repeat(columns);
     let mut ticket = T::new();
-    ticket.align(1).line(shop_name).line("返金伝票");
+    ticket.align(1).line(&shop.name);
+    issuer_block(&mut ticket, shop);
+    ticket.line("返金伝票");
     if reprint {
         ticket.bold(true).line(REPRINT_STAMP).bold(false);
     }
@@ -981,6 +1004,7 @@ pub(crate) mod test_support {
             address: String::new(),
             phone: String::new(),
             invoice_number: String::new(),
+            issuer_name: String::new(),
             reprint: false,
         }
     }
@@ -1445,6 +1469,7 @@ mod tests {
             address: "東京都小金井市1-2-3".to_string(),
             phone: "042-000-0000".to_string(),
             invoice_number: "T1234567890123".to_string(),
+            issuer_name: String::new(),
             reprint: false,
         };
         let lines = vec![

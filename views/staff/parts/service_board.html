@@ -44,6 +44,7 @@
   {% endif %}
 </section>
 
+{% if show_pickups %}
 <section class="admin-panel status-bar status-bar-ready">
   <h2 class="admin-h2">{{ text.svc_ready_for_pickup }}</h2>
   {% if pickups.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
@@ -88,6 +89,7 @@
   </div>
   {% endif %}
 </section>
+{% endif %}
 
 <section class="admin-panel status-bar status-bar-served">
   <h2 class="admin-h2">{{ text.svc_just_served }}</h2>

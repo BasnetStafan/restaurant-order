@@ -47,6 +47,14 @@ pub struct ShopProfileForm {
     /// blank when the shop is not a registered issuer.
     #[serde(default)]
     pub invoice_registration_number: String,
+    /// The invoice issuer's registered name, as typed;
+    /// `None` when the form did not carry the field (kept).
+    #[serde(default)]
+    pub invoice_issuer_name: Option<String>,
+    /// The takeout switch; `None` when the form did not
+    /// carry it (kept, RS-07).
+    #[serde(default)]
+    pub takeout_enabled: Option<bool>,
 }
 
 /// The notice edit form. Text inputs always submit; the
@@ -194,7 +202,17 @@ pub async fn save_profile(
             &form.opening_hours,
             MAX_PROFILE_TEXT_CHARS,
         ),
-        invoice_registration_number: invoice_number(&mut errors, &form.invoice_registration_number),
+        invoice_registration_number: form.invoice_registration_number.trim().to_string(),
+        invoice_issuer_name: form.invoice_issuer_name.as_ref().map(|name| {
+            optional_text(
+                &mut errors,
+                "invoice_issuer_name",
+                crate::staff_text::current().msg_invoice_issuer_name,
+                name,
+                MAX_PROFILE_TEXT_CHARS,
+            )
+        }),
+        takeout_enabled: form.takeout_enabled,
     };
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
@@ -211,21 +229,16 @@ pub async fn save_profile(
 /// stays blank; a typed value must be the legal shape
 /// — T followed by 13 digits — because it prints
 /// verbatim on a legal document.
-fn invoice_number(errors: &mut Vec<FieldError>, raw: &str) -> String {
+/// Whether a registration number has the expected shape
+/// (T followed by 13 digits), or is blank. A mismatch only
+/// warns on the form (RS-11): the value is stored as typed,
+/// never refused and never rewritten.
+pub fn registration_number_looks_valid(raw: &str) -> bool {
     let value = raw.trim();
-    if value.is_empty() {
-        return String::new();
-    }
-    let valid = value.len() == 14
-        && value.starts_with('T')
-        && value[1..].chars().all(|c| c.is_ascii_digit());
-    if !valid {
-        errors.push(FieldError::new(
-            "invoice_registration_number",
-            crate::staff_text::current().msg_enter_the_registration_number_as,
-        ));
-    }
-    value.to_string()
+    value.is_empty()
+        || (value.len() == 14
+            && value.starts_with('T')
+            && value[1..].chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Validates a notice form into storable values.
@@ -541,5 +554,23 @@ pub fn landing_values(
         Ok(copy)
     } else {
         Err(errors)
+    }
+}
+
+#[cfg(test)]
+mod registration_number_tests {
+    use super::registration_number_looks_valid;
+
+    #[test]
+    fn the_expected_shape_and_blank_pass_anything_else_only_warns() {
+        assert!(registration_number_looks_valid(""));
+        assert!(registration_number_looks_valid("  "));
+        assert!(registration_number_looks_valid("T1234567890123"));
+        assert!(registration_number_looks_valid(" T1234567890123 "));
+        assert!(!registration_number_looks_valid("T123"));
+        assert!(!registration_number_looks_valid("1234567890123"));
+        assert!(!registration_number_looks_valid("t1234567890123"));
+        assert!(!registration_number_looks_valid("T12345678901234"));
+        assert!(!registration_number_looks_valid("T123456789012A"));
     }
 }

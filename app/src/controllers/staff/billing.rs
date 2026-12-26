@@ -2252,6 +2252,11 @@ pub async fn square_start(
     Path(id): Path<i64>,
     Form(form): Form<SquarePayForm>,
 ) -> Response {
+    // Square is deferred (first-release scope, RS-21): with no
+    // credentials configured its routes do not exist.
+    if !crate::config::CONFIG.square_configured() {
+        return super::not_found();
+    }
     let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
@@ -2325,6 +2330,11 @@ pub async fn square_status(
     CurrentStaff(staff): CurrentStaff,
     Path(id): Path<i64>,
 ) -> Response {
+    // Square is deferred (first-release scope, RS-21): with no
+    // credentials configured its routes do not exist.
+    if !crate::config::CONFIG.square_configured() {
+        return super::not_found();
+    }
     if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }
@@ -2413,6 +2423,11 @@ pub async fn square_cancel(
     headers: axum::http::HeaderMap,
     Path((id, payment_id)): Path<(i64, i64)>,
 ) -> Response {
+    // Square is deferred (first-release scope, RS-21): with no
+    // credentials configured its routes do not exist.
+    if !crate::config::CONFIG.square_configured() {
+        return super::not_found();
+    }
     if let Some(response) = gate(&pool, &session, &staff).await {
         return response;
     }

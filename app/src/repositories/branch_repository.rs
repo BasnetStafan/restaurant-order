@@ -134,10 +134,11 @@ pub async fn seed_profile(
     let default_id = default_branch_id(pool).await?;
     let copied = sqlx::query(
         "INSERT INTO shop_profile (id, branch_id, shop_name, phone, address, \
-         opening_hours, invoice_registration_number, business_day_start, updated_by) \
+         opening_hours, invoice_registration_number, invoice_issuer_name, \
+         business_day_start, updated_by) \
          SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM shop_profile), $1, $2, \
          phone, address, opening_hours, invoice_registration_number, \
-         business_day_start, $3 \
+         invoice_issuer_name, business_day_start, $3 \
          FROM shop_profile WHERE branch_id = $4",
     )
     .bind(branch_id)

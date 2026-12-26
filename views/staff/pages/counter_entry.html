@@ -4,7 +4,7 @@
 <h1 class="admin-h1">{{ text.ce_title }}</h1>
 <div class="register-mode-tabs">
   <a class="secondary-button{% if !is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=dine_in">{{ text.kds_dine_in }}</a>
-  <a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">{{ text.kds_takeout }}</a>
+  {% if takeout_on %}<a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">{{ text.kds_takeout }}</a>{% endif %}
 </div>
 {% if let Some(card) = change_card %}{{ card|safe }}{% endif %}
 {% if let Some(note_text) = placed_text %}

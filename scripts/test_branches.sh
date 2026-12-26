@@ -50,6 +50,9 @@ CODE=$(spost $JA "/admin/branches" "/admin/branches/new" \
   --data-urlencode "address=1-1 Annex" --data-urlencode "phone=03-0000-0000" \
   --data-urlencode "display_order=5")
 BID=$(db1 "SELECT id FROM branches WHERE name = 'BR Annex $RUN'")
+# Takeout ships switched off (first-release scope): the annex fixture
+# branch, a throwaway like the suite branch, switches it on for SA-5.
+db "UPDATE shop_profile SET takeout_enabled = true WHERE branch_id = $BID" >/dev/null
 [ "$CODE" = "303" ] && [ -n "$BID" ] && ok "BR-01 branch created ($BID)" || ng "BR-01 branch created (code $CODE id $BID)"
 [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'branch.create' AND target_id = $BID")" = "1" ] \
   && ok "BR-01 create audited" || ng "BR-01 create audited"
@@ -295,13 +298,16 @@ TPN=$(db1 "SELECT pickup_number FROM orders WHERE id = ${TOID:-0}")
   || ng "SA-5-02 annex takeout order (id $TOID branch $(db1 "SELECT branch_id FROM orders WHERE id = ${TOID:-0}") pickup $TPN)"
 curl -s -c $JT2 -b $JT2 $BASE/takeout -o /tmp/t1_br_to_main.html
 # (Suites never write to branch 1, the default branch: "main" here
-# is the suite branch, so the default menu shows neither fixture
-# branch's items and names no branch.)
-grep -q 'class="menu-' /tmp/t1_br_to_main.html && ! grep -q "BR Main Item $RUN" /tmp/t1_br_to_main.html \
+# is the suite branch. Branch 1 ships with takeout switched off, so a
+# fresh session's /takeout is branch 1's not-available page, naming
+# neither fixture branch.)
+grep -q 'テイクアウトは現在ご利用いただけません' /tmp/t1_br_to_main.html && ! grep -q "BR Main Item $RUN" /tmp/t1_br_to_main.html \
    && ! grep -q "BR Annex Item $RUN" /tmp/t1_br_to_main.html \
    && ! grep -q 'class="takeout-branch"' /tmp/t1_br_to_main.html \
-  && ok "SA-5-03 /takeout in a fresh session is still the default branch" \
-  || ng "SA-5-03 default takeout menu"
+  && ok "SA-5-03 /takeout in a fresh session is still the default branch (its takeout is off: the not-available page)" \
+  || ng "SA-5-03 default takeout page"
+# SA-5-04 looks up from the suite branch's takeout ("main").
+curl -s -c $JT2 -b $JT2 -o /dev/null $BASE/takeout/b/$SUITE_CODE
 cpost $JT2 /takeout/status /takeout/status --data-urlencode "pickup=$TPN" --data-urlencode "phone=$TPHONE" >/dev/null
 MISS=$(grep -c '該当するご注文が見つかりませんでした' /tmp/t1_br_cresp.html)
 cpost $JT /takeout/status /takeout/status --data-urlencode "pickup=$TPN" --data-urlencode "phone=$TPHONE" >/dev/null

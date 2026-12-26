@@ -118,11 +118,11 @@ Strong base: axe clean, prices and tax correct, the language toggle sticks, and 
 1. **Deployment target:** shop LAN or VPS (B5). This drives printing, the IP guard and TLS.
 2. **Multi-shop model:** one installation per shop (recommended for now) or true multi-tenant (B8, REL-5).
 3. **Product name:** TIMuRu or Timmur (B8).
-4. **Square:** approve release with Square off, answer SQ-1..3, and update spec M7/§10 (B1).
+4. **Square:** approve release with Square off, answer SQ-1..3, and update spec M7/§10 (B1). **Decided 2026-12-26: deferred until after the first release (§10).**
 5. **Spec §8.5:** what "line amount" means for returns on discounted bills (B4).
 6. **Audit log access:** `reports` per the spec, or every role per the suite (SEC-4).
 7. **KR-1:** build it or accept the risk for this release (SEC-6).
-8. **Legal review:** privacy, 特定商取引法 and invoice fields (REL-16..18).
+8. **Legal review:** privacy, 特定商取引法 and invoice fields (REL-16..18). **2026-12-26: REL-16/17 parked while takeout is off; REL-18's fields built (§10).**
 9. **When to push** the branch and how to split the checkpoint commit (REL-7).
 
 ---
@@ -155,3 +155,20 @@ Per-area findings (evidence, file:line, fix, effort) are in `~/backups/restauran
 - Fixture cleanup ran after the suite battery and again after the browser audits. The showcase is restored (43 items, 18 tables).
 - Proven backups are in `~/backups/restaurant-order/`.
 - No code was changed and nothing was committed.
+
+---
+
+## 10. First-release scope decisions (owner, 2026-12-26)
+
+Built as OpenSpec change `release-scope-first-release`; checks and outcomes in `docs/workbooks/WORKBOOK_RELEASE_SCOPE.md`.
+
+| Item | Decision | State |
+|---|---|---|
+| Takeout | **Off for this release.** A per-branch switch in admin shop settings (`shop_profile.takeout_enabled`, Settings → Shop → Takeout). Off shows guests a "Takeout is not available" page (EN/JA) on every takeout URL, closes counter entry's takeout mode and receipts, and hides the takeout links and the service pickup table. No takeout code or data is deleted. | Branch 1 is **off**. New branches start off. Suites switch it on for their own throwaway branches |
+| REL-16 (privacy notice for takeout names and phones) | **Parked while takeout is off.** Guests give no name or phone while takeout is off. **Reopens if takeout is ever switched on**, and must be cleared before it is | Parked. The note sits next to the switch in shop settings |
+| REL-17 (特定商取引法 / Specified Commercial Transactions Act page) | **Parked while takeout is off.** **Reopens if takeout is ever switched on** | Parked. The same note next to the switch |
+| REL-18 (qualified-invoice fields) | Built. Shop settings carry the issuer name, address, phone and registration number per branch. The number has a T + 13 digits hint, and a mismatch warns but never blocks. The formal receipt and the refund/return slip print each field only when set; empty prints nothing, and no value is invented | Code done. **Branch 1's issuer name and registration number are still empty: the owner enters them in Settings → Shop before go-live.** The wording itself remains a professional's check |
+| Square (B1) | **Deferred until after the first release** (no sandbox account yet). Stages 1–4 stay in the code, dormant | With no `SQUARE_*` credentials, no Square UI shows anywhere (bill page, refunds, register, reports, settings). The Square bill routes and the webhook answer 404. The production gate still refuses `SQUARE_*` (phase 1). Re-enabling needs the B1 fixes, a sandbox proof and the owner's go-ahead |
+
+**How takeout is switched back on (for later):** first clear REL-16 and REL-17. Then, in Settings → Shop → Takeout, tick "Take takeout orders at this branch" and save. The change is audited (`shop_profile.takeout_on`). The takeout menu, the counter's Takeout mode, the receipts and the takeout links return at once, with all earlier takeout data intact.
+

@@ -1133,8 +1133,10 @@ pub async fn render_refund_job(
             .bind(refund.staff_id)
             .fetch_optional(pool)
             .await?;
-    let shop_name =
-        crate::repositories::cms_repository::display_shop_name(pool, job.branch_id).await;
+    // The refund slip carries the same issuer details as the
+    // formal receipt (RS-13), read from the branch's shop
+    // settings; empty fields print nothing.
+    let shop = crate::services::billing_service::receipt_shop(pool, job.branch_id).await;
     let time = crate::views::jst_text(refund.created_at);
     let method_label = match payment.method {
         PaymentMethod::Cash => crate::print_text::REFUND_METHOD_CASH,
@@ -1148,7 +1150,7 @@ pub async fn render_refund_job(
         crate::config::PrinterFormat::StarPrnt => Ok(crate::escpos::render_refund_slip::<
             crate::starprnt::StarTicket,
         >(
-            &shop_name,
+            &shop,
             &time,
             refund.id,
             &slip_lines,
@@ -1163,7 +1165,7 @@ pub async fn render_refund_job(
         )),
         crate::config::PrinterFormat::EscPos => {
             Ok(crate::escpos::render_refund_slip::<crate::escpos::Ticket>(
-                &shop_name,
+                &shop,
                 &time,
                 refund.id,
                 &slip_lines,

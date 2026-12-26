@@ -71,6 +71,9 @@ pub struct ServiceBoardTemplate {
     pub page_error: Option<String>,
     /// Takeout orders ready for pickup.
     pub pickups: Vec<ServiceRow>,
+    /// Whether the pickup table shows (RS-05): the branch
+    /// takes takeout, or a takeout order is still waiting.
+    pub show_pickups: bool,
     /// UX-K5: one card per table (calls and orders to
     /// serve), the oldest unhandled event first.
     pub tables: Vec<TableCard>,
@@ -104,6 +107,9 @@ pub struct ServiceTemplate {
     pub page_error: Option<String>,
     /// Takeout orders ready for pickup, oldest first.
     pub pickups: Vec<ServiceRow>,
+    /// Whether the pickup table shows (RS-05): the branch
+    /// takes takeout, or a takeout order is still waiting.
+    pub show_pickups: bool,
     /// UX-K5: one card per table — its open calls and its
     /// dine-in orders cooking (service marks them served),
     /// the oldest unhandled event first.

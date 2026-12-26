@@ -138,9 +138,40 @@ suite_branch_use() { # admin_jar
     # 127.0.0.1:9100), never a real printer: both stations TCP,
     # ESC/POS, so tickets queue and print as in a configured shop.
     db "UPDATE printer_settings SET kitchen_channel = 'tcp', kitchen_host = '127.0.0.1', kitchen_port = 9100, kitchen_format = 'escpos', counter_channel = 'tcp', counter_host = '127.0.0.1', counter_port = 9100, counter_format = 'escpos' WHERE branch_id = $SUITE_BID" >/dev/null
+    # Takeout ships switched off (first-release scope); the suites
+    # exercise it on their own throwaway branch, never branch 1.
+    db "UPDATE shop_profile SET takeout_enabled = true WHERE branch_id = $SUITE_BID" >/dev/null
     export SUITE_BID SUITE_CODE
   fi
   _lib_post "$1" /admin/branch /admin --data-urlencode "branch_id=$SUITE_BID" >/dev/null
+}
+
+# Posts the suite branch's shop settings form through the real page
+# (form ticket and CSRF from the page), every field carrying its stored
+# value unless overridden: shop_form_post jar [field=value ...]. A value
+# of __omit__ leaves the field out of the post (an old form). The takeout
+# section is sent only when the caller names takeout_field. Writes the
+# answer to /tmp/t1_shop_resp.html and echoes the HTTP status.
+shop_form_post() {
+  local J=$1; shift
+  curl -s -b "$J" -c "$J" "$BASE/admin/content/shop" -o /tmp/t1_shop_form.html
+  local C T k
+  C=$(csrf /tmp/t1_shop_form.html)
+  T=$(grep -o 'name="form_ticket" value="[^"]*"' /tmp/t1_shop_form.html | head -1 | sed 's/.*value="//;s/"$//')
+  declare -A F
+  for k in shop_name phone address opening_hours invoice_registration_number invoice_issuer_name; do
+    F[$k]=$(db "SELECT $k FROM shop_profile WHERE branch_id = $SUITE_BID")
+  done
+  F[business_day_start]=$(db1 "SELECT to_char(business_day_start, 'HH24:MI') FROM shop_profile WHERE branch_id = $SUITE_BID")
+  local kv
+  for kv in "$@"; do F[${kv%%=*}]="${kv#*=}"; done
+  local ARGS=()
+  for k in "${!F[@]}"; do
+    [ "${F[$k]}" = "__omit__" ] && continue
+    ARGS+=(--data-urlencode "$k=${F[$k]}")
+  done
+  curl -s -b "$J" -c "$J" -o /tmp/t1_shop_resp.html -w '%{http_code}' -X POST "$BASE/admin/content/shop" \
+    "${ARGS[@]}" --data-urlencode "form_ticket=$T" --data-urlencode "$CTF=$C"
 }
 
 # Sets FIXHOME to the suite-branch home field for an account

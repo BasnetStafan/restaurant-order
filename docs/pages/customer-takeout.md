@@ -3,6 +3,14 @@
 Part of the [page specification](README.md). Product rules:
 spec §5.1, §5.3, §5.4.
 
+> **First release (owner, 2026-12-26): takeout is switched off.** Every
+> page below sits behind the branch's takeout switch (Settings → Shop →
+> Takeout; S-27). While it is off, each takeout URL shows **"Takeout is not
+> available" / 「テイクアウトは現在ご利用いただけません」** with the shop
+> name, the language toggle and a "Back to top" button; posts are sent to it
+> and create nothing. The homepage, C-04c and C-07 show no takeout link.
+> The pages below return unchanged when the switch is turned on.
+
 **Shared takeout chrome** (layout `customer/layouts/takeout.html`)
 
 | Part | Content |
