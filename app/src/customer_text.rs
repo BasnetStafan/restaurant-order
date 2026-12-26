@@ -9,6 +9,11 @@
 //! registered, Japanese otherwise).
 
 impl UiText {
+    /// Fills the numbered slot `{1}` of a string.
+    pub fn fill1(&self, template: &str, a: impl std::fmt::Display) -> String {
+        template.replacen("{1}", &a.to_string(), 1)
+    }
+
     /// Fills the numbered slots `{1}` and `{2}` of a string,
     /// so each language puts the values in its own order.
     pub fn fill2(
@@ -219,6 +224,18 @@ pub struct UiText {
     pub tax_note_10: &'static str,
     /// Tax-class note for the reduced rate (cards).
     pub tax_note_8: &'static str,
+    /// GUX-13: the homepage marquee play button.
+    pub marquee_play: &'static str,
+    /// GUX-13: the homepage marquee pause button.
+    pub marquee_pause: &'static str,
+    /// GUX-9: a card options button, naming the dish ({1}).
+    pub options_named: &'static str,
+    /// GUX-9: a card add button, naming the dish ({1}).
+    pub add_named: &'static str,
+    /// GUX-6 (D16): the one tax line on a menu card, 8% items.
+    pub card_tax_8: &'static str,
+    /// GUX-6 (D16): the one tax line on a menu card, 10% items.
+    pub card_tax_10: &'static str,
     /// Recently-ordered rail heading on the menu.
     pub recent_orders_title: &'static str,
     /// Popular-items rail heading on the menu.
@@ -474,7 +491,7 @@ pub fn texts(en: bool) -> UiText {
             each: "each",
             bill: "Bill",
             subtotal: "Subtotal",
-            tax_target: "items",
+            tax_target: " items",
             tax_included: "incl. tax",
             paid: "Paid",
             remaining: "Remaining",
@@ -498,8 +515,14 @@ pub fn texts(en: bool) -> UiText {
             search_no_results: "No dishes match your search.",
             added_to_cart: "{} added to your cart",
             tax_suffix: "(incl. tax)",
-            tax_note_10: "Incl. tax - 10% standard rate",
-            tax_note_8: "Incl. tax - 8% reduced rate",
+            tax_note_10: "Tax included, 10% standard rate",
+            tax_note_8: "Tax included, 8% reduced rate",
+            marquee_play: "Play the moving text",
+            marquee_pause: "Pause the moving text",
+            options_named: "Choose options for {1}",
+            add_named: "Add {1} to cart",
+            card_tax_8: "(tax incl., 8% reduced)",
+            card_tax_10: "(tax incl., 10%)",
             recent_orders_title: "Recently ordered",
             popular_now: "Popular now",
             reorder: "Order again",
@@ -665,6 +688,12 @@ pub fn texts(en: bool) -> UiText {
             tax_suffix: "(税込)",
             tax_note_10: "税込・標準税率10%",
             tax_note_8: "税込・軽減税率8%",
+            marquee_play: "流れる文字を動かす",
+            marquee_pause: "流れる文字を止める",
+            options_named: "{1}のオプションを選ぶ",
+            add_named: "{1}をカートに入れる",
+            card_tax_8: "（税込・軽減8%）",
+            card_tax_10: "（税込・10%）",
             recent_orders_title: "最近の注文",
             popular_now: "人気メニュー",
             reorder: "もう一度注文する",
@@ -777,6 +806,18 @@ pub fn texts(en: bool) -> UiText {
             main_navigation: "メインナビゲーション",
             breadcrumb_label: "現在の位置",
         }
+    }
+}
+
+/// The one tax line beside a menu card's price (GUX-6, D16):
+/// "tax included" with the rate for 8 and 10; any other rate
+/// keeps the plain "(incl. tax)" suffix, never a guessed
+/// class (C-13).
+pub fn card_tax(rate: i32, t: &UiText) -> &'static str {
+    match rate {
+        8 => t.card_tax_8,
+        10 => t.card_tax_10,
+        _ => t.tax_suffix,
     }
 }
 

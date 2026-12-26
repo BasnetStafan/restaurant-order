@@ -21,6 +21,8 @@
       <h2 class="print-today-title" id="print-panel-title">{{ text.print_heading }}</h2>
       {% endif %}
     </div>
+    <details class="print-today-list" data-open-wide data-remember-open="board-print">
+    <summary>{{ text.fill1(text.print_show_jobs, print_panel.today.len()) }}</summary>
     <div class="table-scroll sp-scroll" tabindex="0">
     <table class="admin-table sp-stack print-table">
       {% include "staff/parts/print_failed_head.html" %}
@@ -29,6 +31,7 @@
       </tbody>
     </table>
     </div>
+    </details>
   </div>
   {% endif %}
   {% if !print_panel.earlier.is_empty() %}

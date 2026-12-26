@@ -160,7 +160,13 @@ pub fn menu_card(
             Some(path) => image_paths::thumb_path(path),
             None => "/assets/images/no-image.svg".to_string(),
         },
+        image_srcset: item
+            .image_path
+            .as_deref()
+            .map(crate::services::image_upload::card_srcset)
+            .unwrap_or_default(),
         tax_note: tax_note(item.effective_rate(mode), t),
+        card_tax_text: crate::customer_text::card_tax(item.effective_rate(mode), t),
         has_options: option_item_ids.contains(&item.id),
         highlight_label: match item.highlight.as_str() {
             "popular" => t.popular.to_string(),

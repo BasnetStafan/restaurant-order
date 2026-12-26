@@ -237,6 +237,11 @@ else ng "B-22 Reprint receipt queues a receipt job (receipts: $(receipt_jobs))";
 
 
 
+serve() { # order id: placed -> cooking -> served
+  spost $JA "/admin/orders/$1/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
+  spost $JA "/admin/orders/$1/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
+}
+
 echo "== B-24: the billing floor tiles are the default view; the list is one toggle away"
 # The suite's own bill-requested table, so the tile check does
 # not lean on a session an earlier run left open.
@@ -274,10 +279,6 @@ RAID=$(make_register_admin $JA $JRA "b-$RUN")
 [ -n "$RAID" ] && ok "setup a register_admin manager for the comp and void checks" || ng "setup register_admin manager"
 shares_sum() { db1 "SELECT COALESCE(sum(s.discount_yen),0) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.table_session_id = $CUR_SID"; }
 shares_rows() { db1 "SELECT count(*) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.table_session_id = $CUR_SID"; }
-serve() { # order id: placed -> cooking -> served
-  spost $JA "/admin/orders/$1/advance" "/admin/orders" --data-urlencode "to=cooking" >/dev/null
-  spost $JA "/admin/orders/$1/advance" "/admin/orders" --data-urlencode "to=served" >/dev/null
-}
 frozen_total() { db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $CUR_SID"; }
 drawer_jobs() { db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $CUR_SID AND kind = 'drawer'"; }
 day_net() { # the Day report's net sales for today, in yen (the figure after "Net sales")

@@ -236,6 +236,12 @@ else ng "UW2-32 earlier day ($NAMES)"; fi
 # UW2-32/33: another branch's sales do not count, and a branch with
 # no sale today shows no row at all (no heading, no empty box).
 QB=$(db1 "SELECT b.id FROM branches b WHERE b.id <> 1 AND b.is_active AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.created_at > now() - interval '3 days') ORDER BY b.id LIMIT 1")
+# With every older fixture branch retired by cleanup_fixtures, make a
+# quiet one (its stamped name lets the next cleanup retire it too).
+if [ -z "$QB" ]; then
+  QB=$(db1 "INSERT INTO branches (name, public_code) VALUES ('UW2-Quiet-$RUN', 'tmp-$RUN') RETURNING id")
+  db "UPDATE branches SET public_code = 'b' || id WHERE id = $QB" >/dev/null
+fi
 if [ -n "$QB" ]; then
   spost /admin/branch /admin --data-urlencode "branch_id=$QB" >/dev/null
   curl -s -b $J "$BASE/admin/counter-entry?mode=takeout" -o /tmp/t1_uw2_reg_qb.html

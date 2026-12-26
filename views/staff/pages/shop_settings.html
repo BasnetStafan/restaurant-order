@@ -2,7 +2,7 @@
 {% block title %}{{ text.ui_shop_profile }}{% endblock %}
 {% block content %}
 <h1 class="admin-h1">{{ text.ui_shop_profile }}</h1>
-<p class="admin-note">{{ text.ui_the_shop_s_name_and }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_the_shop_s_name_and }}</p></details>
 <div id="hx-flash" aria-live="polite"></div>
 <div id="shop-form-region">
 {% include "staff/parts/shop_form.html" %}

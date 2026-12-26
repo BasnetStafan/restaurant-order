@@ -253,23 +253,72 @@ document.addEventListener("click", function (event) {
     var closeBtn = backdrop.querySelector("[data-modal-close]");
     var lastTrigger = null;
 
+    // GUX-7: while the sheet is open the page behind it is
+    // inert, and Tab cycles inside the sheet. GBUG-5: the
+    // sheet owns one history entry, so Back closes it
+    // instead of leaving the menu.
+    var behind = function () {
+        return Array.prototype.filter.call(document.body.children, function (el) {
+            return el !== backdrop && el.tagName !== "SCRIPT";
+        });
+    };
+
     function openModal() {
         backdrop.hidden = false;
         document.body.classList.add("modal-open");
+        behind().forEach(function (el) { el.inert = true; });
+        if (!(history.state && history.state.itemSheet)) {
+            try { history.pushState({ itemSheet: true }, ""); } catch (e) { /* history unavailable */ }
+        }
         if (closeBtn) {
             closeBtn.focus();
         }
     }
 
-    function closeModal() {
+    function closeModal(fromHistory) {
+        if (backdrop.hidden) {
+            return;
+        }
         backdrop.hidden = true;
         document.body.classList.remove("modal-open");
+        behind().forEach(function (el) { el.inert = false; });
         modalBody.innerHTML = "";
+        if (fromHistory !== true && history.state && history.state.itemSheet) {
+            history.back();
+        }
         if (lastTrigger && lastTrigger.focus) {
             lastTrigger.focus();
         }
         lastTrigger = null;
     }
+
+    window.addEventListener("popstate", function () {
+        if (!backdrop.hidden) {
+            closeModal(true);
+        }
+    });
+
+    backdrop.addEventListener("keydown", function (event) {
+        if (event.key !== "Tab") {
+            return;
+        }
+        var focusable = Array.prototype.filter.call(
+            backdrop.querySelectorAll("a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"),
+            function (el) { return el.offsetParent !== null || el === document.activeElement; }
+        );
+        if (!focusable.length) {
+            return;
+        }
+        var first = focusable[0];
+        var last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
 
     function swapFragment(doc, id) {
         var fresh = doc.getElementById(id);
@@ -295,7 +344,7 @@ document.addEventListener("click", function (event) {
             var qty = qtyInput ? parseInt(qtyInput.value, 10) || 1 : 1;
             var total = (base + deltas) * qty;
             submit.textContent = total > 0
-                ? label + " · ¥" + total.toLocaleString("ja-JP")
+                ? label + " · ￥" + total.toLocaleString("ja-JP")
                 : label;
         }
         form.addEventListener("change", reprice);
@@ -430,7 +479,7 @@ document.addEventListener("click", function (event) {
     });
 
     if (closeBtn) {
-        closeBtn.addEventListener("click", closeModal);
+        closeBtn.addEventListener("click", function () { closeModal(); });
     }
     backdrop.addEventListener("click", function (event) {
         if (event.target === backdrop) {

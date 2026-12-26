@@ -282,8 +282,7 @@ async fn build_list(
     for (ts_id, label) in table_pairs {
         table_options.push(SelectOption {
             value: ts_id.to_string(),
-            label: crate::staff_text::current()
-                .fill1(crate::staff_text::current().msg_table, label),
+            label: crate::staff_text::current().table_name(&label),
             selected: query.table_session == Some(ts_id),
         });
     }

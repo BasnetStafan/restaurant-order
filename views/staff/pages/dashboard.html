@@ -17,5 +17,8 @@
 </section>
 {% endif %}
 {% include "staff/parts/home_groups.html" %}
+{% if let Some(card) = setup %}
+<a class="setup-line" href="/admin/setup"><span class="setup-line-title">{{ text.setup_title }}</span><span class="setup-line-progress">{{ card.progress_text }}</span><span class="setup-progress-bar" aria-hidden="true"><span class="setup-progress-fill" style="width: {{ card.settled * 100 / card.total }}%"></span></span><span class="setup-line-go" aria-hidden="true">›</span></a>
+{% endif %}
 
 {% endblock %}

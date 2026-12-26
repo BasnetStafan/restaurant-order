@@ -3,7 +3,7 @@
 {% block content %}
 <h1 class="admin-h1">{{ text.dash_title }}</h1>
 <p class="admin-today">{{ date_text }} · {{ branch_name }}</p>
-<p class="admin-note">{{ text.dash_note }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.dash_note }}</p></details>
 
 {% if !alerts.is_empty() %}
 <section class="admin-section dash-alerts" aria-label="{{ text.dash_alerts_heading }}">
@@ -192,7 +192,7 @@
   <p class="admin-empty">{{ text.dash_no_orders }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
+  <table class="admin-table sp-stack dash-recent">
     <thead>
       <tr><th>{{ text.dash_col_time }}</th><th>{{ text.dash_col_order }}</th><th>{{ text.dash_col_place }}</th><th>{{ text.dash_col_status }}</th><th class="num">{{ text.dash_col_total }}</th></tr>
     </thead>

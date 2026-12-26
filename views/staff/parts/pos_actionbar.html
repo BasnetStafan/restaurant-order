@@ -1,4 +1,5 @@
     <div class="pos-actionbar" id="pos-actionbar" hx-swap-oob="true">
+      <button type="button" class="pos-btn pos-slip-toggle" data-slip-toggle aria-controls="current-order" aria-expanded="false"><span class="pos-slip-toggle-count">{{ text.fill1(text.ui_items, item_count) }}</span><span class="pos-slip-toggle-total">{{ total_text }}</span></button>
       {% if !cart_empty && !session_frozen %}
       <button type="submit" form="register-discard-form" class="pos-btn pos-btn-delete" data-confirm="{{ text.confirm_delete_slip }}" data-confirm-detail="{{ text.confirm_delete_slip_detail }}" data-confirm-action="{{ text.pos_delete_slip }}" data-confirm-tone="danger">{{ text.pos_delete_slip }}</button>
       {% endif %}

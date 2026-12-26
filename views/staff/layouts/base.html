@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ text.shell_brand_suffix }}{% endblock %} | Timmur {{ text.shell_brand_suffix }}</title>
-<link rel="icon" type="image/png" href="/assets/images/logo.png">
+<link rel="icon" type="image/webp" href="/assets/images/logo-96.webp">
 <link rel="stylesheet" href="/assets/css/style.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/assets/css/admin.css?v={{ asset_version }}">
 <script src="/assets/js/connection.js?v={{ asset_version }}" defer></script>
@@ -18,7 +18,7 @@
 <div class="admin-shell">
     <header class="admin-topbar">
         <button type="button" class="admin-burger" data-nav-toggle aria-expanded="true" aria-label="{{ text.shell_close_menu }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
-        <a class="admin-brand" href="/admin"><img class="admin-logo" src="/assets/images/logo.png" alt="">Timmur<span>{{ text.shell_brand_suffix }}</span></a>
+        <a class="admin-brand" href="/admin"><img class="admin-logo" src="/assets/images/logo-96.webp" srcset="/assets/images/logo-96.webp 1x, /assets/images/logo-192.webp 2x" width="32" height="32" alt="">Timmur<span>{{ text.shell_brand_suffix }}</span></a>
         <div class="admin-topbar-right">
           {% if nav_access.orders %}
           <form method="get" action="/admin/orders" class="admin-global-search" role="search">
@@ -31,7 +31,7 @@
           {% endif %}
           <div id="branch-switcher">{% include "staff/parts/branch_switcher.html" %}</div>
             <details class="admin-account">
-              <summary class="admin-user" title="{{ staff_name }}"><span class="admin-user-name">{{ staff_name }}</span></summary>
+              <summary class="admin-user" title="{{ staff_name }}"><svg class="admin-user-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7"/></svg><span class="admin-user-name">{{ staff_name }}</span></summary>
               <div class="admin-account-menu">
                 <a href="/admin/account/password">{{ text.side_change_password }}</a>
                 <form method="post" action="/admin/lang" class="admin-lang-form admin-account-lang" aria-label="{{ text.side_lang_label }}">

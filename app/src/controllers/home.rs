@@ -9,19 +9,6 @@ use crate::controllers::customer::{customer_chrome, is_en, menu_notices, pick_te
 use crate::repositories::menu_repository::{self, HighlightedItem};
 use crate::views::home::{DishCard, HomeTemplate};
 
-/// "¥1,300" — yen with thousands separators, the card format.
-fn price_label(price_yen: i64) -> String {
-    let digits = price_yen.to_string();
-    let mut grouped = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(ch);
-    }
-    format!("¥{grouped}")
-}
-
 /// Resolves one highlighted item into a homepage dish card
 /// in the active language; the other language's name rides
 /// along as the small-caps sub-line.
@@ -41,7 +28,7 @@ fn dish_card(item: &HighlightedItem, en: bool) -> DishCard {
             en,
         )
         .to_string(),
-        price_label: price_label(item.price_yen),
+        price_label: crate::pricing::display_price(item.price_yen),
         image: item
             .image_path
             .as_deref()

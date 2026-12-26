@@ -7,18 +7,18 @@
     {% else if item.unavailable %}
     <button type="button" class="round-add" disabled aria-label="{{ t.unavailable_now }}">+</button>
     {% else if item.has_options %}
-    <a href="/item/{{ item.id }}" class="round-add" aria-label="{{ t.choose_options }}">+</a>
+    <a href="/item/{{ item.id }}" class="round-add" aria-label="{{ t.fill1(t.options_named, item.name) }}">+</a>
     {% else %}
     <form method="post" action="/item/{{ item.id }}/add" hx-post="/item/{{ item.id }}/add" hx-swap="none" class="card-add-form">
       <input type="hidden" name="quantity" value="1">
-      <button type="submit" class="round-add" aria-label="{{ t.add_to_cart }}">+</button>
+      <button type="submit" class="round-add" aria-label="{{ t.fill1(t.add_named, item.name) }}">+</button>
     </form>
     {% endif %}
   </div>
   <div class="card-price-block">
-    <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-    {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
+    <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ item.card_tax_text }}</span></p>
+    
   </div>
   {% include "customer/parts/card_tags.html" %}
-  <a class="card-photo" href="/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if !item.highlight_label.is_empty() %}<span class="badge promo card-photo-badge">{{ item.highlight_label }}</span>{% endif %}{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
+  <a class="card-photo" href="/item/{{ item.id }}" tabindex="-1" aria-hidden="true"><img src="{{ item.image_src }}"{% if !item.image_srcset.is_empty() %} srcset="{{ item.image_srcset }}" sizes="(max-width: 560px) 45vw, 240px"{% endif %} alt="" loading="lazy" width="480" height="360">{% if !item.highlight_label.is_empty() %}<span class="badge promo card-photo-badge">{{ item.highlight_label }}</span>{% endif %}{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
 </article>

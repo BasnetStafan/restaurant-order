@@ -44,6 +44,11 @@ pub struct MenuListItem {
     /// Card image: the thumbnail derivative of the item's
     /// image, or the no-image asset when unset.
     pub image_src: String,
+    /// The card photo's `srcset` (small variant and thumbnail),
+    /// empty when the small variant does not exist (GUX-17).
+    pub image_srcset: String,
+    /// The card's one tax line beside the price (GUX-6, D16).
+    pub card_tax_text: &'static str,
     /// Tax-class note under the price (the tax-display rule).
     pub tax_note: String,
     /// Whether the item has option groups (the card then

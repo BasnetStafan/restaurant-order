@@ -5,7 +5,7 @@
   <h1 class="admin-h1">{{ text.ui_audit_log }}</h1>
   <a class="secondary-button admin-new-button" href="{{ export_href }}">{{ text.audit_export_csv }}</a>
 </div>
-<p class="admin-note">{{ text.ui_audit_intro }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_audit_intro }}</p></details>
 <form method="get" action="/admin/audit" class="admin-filters compact-filters" hx-get="/admin/audit" hx-target="#audit-rows" hx-swap="innerHTML" hx-push-url="true">
   <label><span class="sr-only">{{ text.ui_person }}</span>
     <select name="staff" data-styled-select>

@@ -576,8 +576,7 @@ async fn build_home(
         .filter(|table| table.is_active)
         .map(|table| SelectOption {
             value: table.id.to_string(),
-            label: crate::staff_text::current()
-                .fill1(crate::staff_text::current().msg_table, &table.label),
+            label: crate::staff_text::current().table_name(&table.label),
             selected: query.table_id == Some(table.id),
         })
         .collect();
@@ -600,10 +599,7 @@ async fn build_home(
         tables
             .iter()
             .find(|table| table.id == table_id)
-            .map(|table| {
-                crate::staff_text::current()
-                    .fill1(crate::staff_text::current().msg_table, &table.label)
-            })
+            .map(|table| crate::staff_text::current().table_name(&table.label))
     });
     let billing_href = session
         .as_ref()
@@ -841,6 +837,8 @@ fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
         is_takeout: template.is_takeout,
         billing_href: template.billing_href.clone(),
         table_id: template.table_id,
+        item_count: template.item_count,
+        total_text: template.total_text.clone(),
     };
     let mut html = super::fragment(slip);
     html.push_str(&super::fragment(actionbar));

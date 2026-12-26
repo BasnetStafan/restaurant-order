@@ -2960,3 +2960,125 @@ main:has(> .hero) {
     .customer-body .lang-toggle, .customer-body .lang-toggle form { flex: none; }
     .customer-body .lang-button { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
 }
+
+/* ============================================================
+   Comfort pass (release audit 2026-12-25 §5, phase 3): guest
+   pages on a phone keep the dish in view. Marigold & Maroon
+   tokens only.
+   ============================================================ */
+
+/* Card photos: the width/height attributes reserve space;
+   the CSS ratio still decides the box (GUX-17). */
+.customer-body .product-card .card-photo img { height: auto; }
+
+/* ---- Phone space (GUX-3, GUX-4) ---- */
+.customer-body .menu-tabs { align-items: center; }
+.menu-toolbar { display: flex; align-items: center; gap: 10px; }
+.menu-toolbar .menu-search { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
+.menu-toolbar .table-actions { flex: 0 0 auto; margin: 0; }
+.menu-toolbar + * { margin-top: 12px; }
+@media (max-width: 767px) {
+    .customer-body .menu-page-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        margin: 0;
+    }
+    .customer-header .site-header-inner { flex-wrap: nowrap; gap: 8px; }
+    .customer-body .customer-table { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .customer-body .lang-button { padding: 6px 9px; font-size: 13px; min-height: 36px; }
+    .customer-body .shop-notice[data-notice-clamp]:not(.is-open) {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        cursor: pointer;
+    }
+    .customer-body .shop-notice { padding: 8px 12px; margin: 8px 0; }
+    .menu-toolbar .call-staff-button { min-height: 44px; padding: 8px 12px; white-space: nowrap; }
+    /* The bottom nav's Cart tab is the cart control on a
+       phone: the separate cart bar would repeat it. */
+    .customer-body.has-bottom-nav .cart-bar { display: none; }
+    .customer-body.has-bottom-nav:has(.cart-bar:not([hidden])) { padding-bottom: 96px; }
+    .customer-body .bottom-nav-link:has(.cart-badge:not([hidden])):not(.is-active) {
+        background: var(--primary, #7F1D2D);
+        color: var(--on-primary, #FFF7E8);
+        border-radius: var(--r-pill, 999px);
+    }
+}
+@media (max-width: 420px) {
+    .customer-header .customer-brand { font-size: 0; }
+    .customer-header .customer-brand .brand-logo { margin-right: 0; }
+}
+
+/* ---- Item sheet: Add stays in reach, photo capped (GUX-5) ---- */
+.customer-body .item-modal-body .item-image img { max-height: 28vh; width: 100%; object-fit: cover; }
+.customer-body .item-modal .add-to-cart-button {
+    position: sticky;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 1;
+    width: 100%;
+    box-shadow: 0 -4px 0 8px var(--paper, #FBF6EF);
+}
+
+/* ---- Dish names: three lines, Japanese breaks by phrase (GUX-12) ---- */
+.customer-body .product-card h3 { -webkit-line-clamp: 3; line-break: strict; }
+html:lang(ja) .customer-body .product-card h3 { word-break: auto-phrase; }
+
+/* ---- Targets (GUX-15, GUX-16) ---- */
+.customer-body .qty-input { font-size: 16px; }
+.customer-body main p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
+.toast-close { min-width: 32px; min-height: 32px; }
+
+/* ---- Error text contrast (GUX-8) ---- */
+.customer-body .form-error,
+.form-error { color: var(--danger-ink, #9B1C1C); }
+
+/* ---- Homepage (GUX-10, GUX-13) ---- */
+html[lang="en"] .customer-body .home-brand,
+html[lang="en"] .customer-body .home-hero h1,
+html[lang="en"] .customer-body .home-visit h2,
+html[lang="en"] .customer-body .home-story-tx h2 { font-family: var(--font-display); }
+html[lang="ja"] .customer-body .home-brand,
+html[lang="ja"] .customer-body .home-hero h1,
+html[lang="ja"] .customer-body .home-visit h2,
+html[lang="ja"] .customer-body .home-story-tx h2 { font-family: inherit; }
+.customer-body .home-price .tax-suffix { font-size: 0.78em; font-weight: 500; margin-left: 2px; }
+.home-marquee-wrap { position: relative; }
+.home-marquee-pause {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    min-height: 32px;
+    padding: 4px 10px;
+    border-radius: var(--r-pill, 999px);
+    border: 1px solid var(--border, #E7D5CC);
+    background: var(--surface, #FFFBF5);
+    color: var(--ink, #2A1A1E);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.home-marquee-wrap.is-paused .home-marquee-track,
+.home-marquee-wrap:hover .home-marquee-track,
+.home-marquee-wrap:focus-within .home-marquee-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .home-marquee-pause { display: none; } }
+
+/* ---- Fixes from the first measurement ---- */
+.customer-body .menu-tab { box-sizing: border-box; }
+.customer-body .menu-tabs { padding-top: 6px; padding-bottom: 6px; }
+.customer-body .product-card .price { white-space: normal; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; }
+.customer-body .product-card .price .tax-suffix { white-space: nowrap; }
+@media (max-width: 767px) {
+    .customer-body .shop-notice[data-notice-clamp]:not(.is-open) { max-height: calc(2lh + 16px); }
+    .customer-body .menu-category > h2 { margin-top: 14px; }
+}
+@media (max-width: 767px) {
+    .customer-body main { padding-top: 12px; }
+    .customer-body .menu-category:first-of-type { margin-top: 16px; }
+}

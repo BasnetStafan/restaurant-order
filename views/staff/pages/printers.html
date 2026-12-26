@@ -2,7 +2,7 @@
 {% block title %}{{ text.ui_printer_setup }}{% endblock %}
 {% block content %}
 <h1 class="admin-h1">{{ text.ui_printer_setup }}</h1>
-<p class="admin-note">{{ text.ui_printer_settings_take_effect_on }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_printer_settings_take_effect_on }}</p></details>
 <div id="printers-form-region">
 {% include "staff/parts/printers_form.html" %}
 </div>

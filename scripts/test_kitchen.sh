@@ -499,15 +499,18 @@ else
   SF_PH=$(phone 927)
   SF_O=$(takeout_order /tmp/t1_k_sf27.txt "$SF_PH" $KW)
   SF_PN=$(pickup_of $SF_O)
-  # Cooking, so the service view (ready/cooking/served) lists it too.
+  # Ready, so the service view lists it too (its cooking rows are
+  # dine-in only; a takeout order shows once ready for pickup).
   hxadv $JK "/admin/kitchen" $SF_O --data-urlencode "to=cooking" --data-urlencode "ret=kitchen"
+  hxadv $JK "/admin/kitchen" $SF_O --data-urlencode "to=ready" --data-urlencode "ret=kitchen"
   db "UPDATE shop_profile SET business_day_start = '$SF_CUT' WHERE branch_id = 1" >/dev/null
   db "UPDATE orders SET created_at = (((now() AT TIME ZONE 'Asia/Tokyo')::date - 1 + '$SF_CUT'::time + interval '1 minute') AT TIME ZONE 'Asia/Tokyo') WHERE id = $SF_O" >/dev/null
   SF_PREV=$(db1 "SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date < (now() AT TIME ZONE 'Asia/Tokyo')::date FROM orders WHERE id = $SF_O")
   curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf27.html
   curl -s -b $JA $BASE/admin/service -o /tmp/t1_k_sf27s.html
   curl -s -b $JA $BASE/admin/orders -o /tmp/t1_k_sf27b.html
-  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf27.html | sed -n 's/.*<details class="kds-leftovers">\(.*\)<\/details>.*/\1/p' | grep -c "/admin/orders/$SF_O/")
+  # The leftovers strip runs from its <details> to the first column.
+  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf27.html | sed -n 's/.*<details class="kds-leftovers">//p' | sed 's/<section class="kds-column.*//' | grep -c "/admin/orders/$SF_O/")
   if [ "$SF_PREV" = "t" ] && [ -n "$(kds_card /tmp/t1_k_sf27.html $SF_O)" ] && [ "$SF_LEFT" = "0" ] \
      && grep -q "/admin/orders/$SF_O/" /tmp/t1_k_sf27s.html && grep -q "/admin/orders/$SF_O" /tmp/t1_k_sf27b.html; then
     ok "SF-27 under a $SF_CUT day start, last night's open order is on the KDS columns, service view and board, not in the leftovers"
@@ -521,8 +524,8 @@ else
   # a leftover, exactly as before the change.
   db "UPDATE shop_profile SET business_day_start = '00:00' WHERE branch_id = 1" >/dev/null
   curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf28.html
-  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed -n 's/.*<details class="kds-leftovers">\(.*\)<\/details>.*/\1/p' | grep -c "/admin/orders/$SF_O/")
-  SF_COLS=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed 's/.*<\/details>//' | grep -c "/admin/orders/$SF_O/")
+  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed -n 's/.*<details class="kds-leftovers">//p' | sed 's/<section class="kds-column.*//' | grep -c "/admin/orders/$SF_O/")
+  SF_COLS=$(tr -d '\n' < /tmp/t1_k_sf28.html | grep -o '<section class="kds-column.*' | grep -c "/admin/orders/$SF_O/")
   [ "$SF_LEFT" = "1" ] && [ "$SF_COLS" = "0" ] \
     && ok "SF-28 with a 00:00 start, a previous-day order stays a leftover, not in today's columns" \
     || ng "SF-28 midnight start (leftovers $SF_LEFT, columns $SF_COLS)"

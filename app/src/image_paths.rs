@@ -23,6 +23,14 @@ pub const THUMB_SUFFIX: &str = "_thumb";
 /// File-name suffix of the detail-sized derivative.
 pub const MEDIUM_SUFFIX: &str = "_medium";
 
+/// File-name suffix of the small card derivative (GUX-17):
+/// 320 px on the longest edge, offered to phones through
+/// `srcset` beside the thumbnail.
+pub const SMALL_SUFFIX: &str = "_s320";
+
+/// Longest edge of the small card derivative, in pixels.
+pub const SMALL_MAX_PX: u32 = 320;
+
 /// URL prefix of the uploads directory: derivatives exist
 /// only for images under it. Anything else (seed art, hero
 /// images, external URLs) is served as it is.
@@ -73,9 +81,45 @@ pub fn medium_path(path: &str) -> String {
     derivative_path(path, MEDIUM_SUFFIX)
 }
 
+/// The small card derivative path for a product image path
+/// (GUX-17).
+pub fn small_path(path: &str) -> String {
+    derivative_path(path, SMALL_SUFFIX)
+}
+
+/// Whether an uploads file name is itself a derivative (it
+/// carries one of the derivative suffixes before its
+/// extension), so a backfill never derives from a derivative.
+pub fn is_derivative_name(name: &str) -> bool {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    [THUMB_SUFFIX, MEDIUM_SUFFIX, SMALL_SUFFIX]
+        .iter()
+        .any(|suffix| stem.ends_with(suffix))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{medium_path, thumb_path};
+    use super::{is_derivative_name, medium_path, small_path, thumb_path};
+
+    #[test]
+    fn small_variant_paths() {
+        assert_eq!(
+            small_path("/assets/images/uploads/IMG_3-abc123.jpg"),
+            "/assets/images/uploads/IMG_3-abc123_s320.jpg"
+        );
+        assert_eq!(
+            small_path("/assets/images/uploads/a-b.png"),
+            "/assets/images/uploads/a-b_s320.webp"
+        );
+        assert_eq!(
+            small_path("/assets/images/hero.jpg"),
+            "/assets/images/hero.jpg"
+        );
+        assert!(is_derivative_name("a-b_s320.jpg"));
+        assert!(is_derivative_name("a-b_thumb.webp"));
+        assert!(is_derivative_name("a-b_medium.jpg"));
+        assert!(!is_derivative_name("a-b.jpg"));
+    }
 
     #[test]
     fn upload_paths_map_to_derivatives() {

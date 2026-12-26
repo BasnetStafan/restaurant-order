@@ -32,7 +32,7 @@
       </select>
     </span>
   </label>
-  <button type="submit" class="primary-button">{{ text.ui_open_register }}</button>
+  <button type="submit" class="primary-button" data-js-hide>{{ text.ui_open_register }}</button>
 </form>
 {% if let Some(state) = session_state %}
 <p class="admin-note">{{ text.fill1(text.ui_session, state) }}{% if session_frozen %} {{ text.ui_ordering_is_closed_while_the }}{% endif %}</p>

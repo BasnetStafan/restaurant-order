@@ -1,10 +1,10 @@
 {% extends "customer/layouts/takeout.html" %}
 {% block title %}{{ t.menu_title }}{% endblock %}
 {% block content %}
-<h1 class="customer-h1">{{ t.menu_title }}</h1>
+<h1 class="customer-h1 menu-page-title">{{ t.menu_title }}</h1>
 {% if let Some(name) = branch_name %}<p class="takeout-branch">{{ t.takeout_branch_prefix }} <strong>{{ name }}</strong></p>{% endif %}
 {% for n in notices %}
-<p class="shop-notice">{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</p>
+<p class="shop-notice" data-notice-clamp>{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</p>
 {% endfor %}
 {% if let Some(message) = flash %}
 <p class="flash-message" role="status">{{ message }}</p>
@@ -46,20 +46,20 @@
           {% else if item.unavailable %}
           <button type="button" class="round-add" disabled aria-label="{{ t.unavailable_now }}">+</button>
           {% else if item.has_options %}
-          <a href="/takeout/item/{{ item.id }}" class="round-add" aria-label="{{ t.choose_options }}">+</a>
+          <a href="/takeout/item/{{ item.id }}" class="round-add" aria-label="{{ t.fill1(t.options_named, item.name) }}">+</a>
           {% else %}
           <form method="post" action="/takeout/item/{{ item.id }}/add" hx-post="/takeout/item/{{ item.id }}/add" hx-swap="none" class="card-add-form">
             <input type="hidden" name="quantity" value="1">
-            <button type="submit" class="round-add" aria-label="{{ t.add_to_cart }}">+</button>
+            <button type="submit" class="round-add" aria-label="{{ t.fill1(t.add_named, item.name) }}">+</button>
           </form>
           {% endif %}
         </div>
         <div class="card-price-block">
-          <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-          {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
+          <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ item.card_tax_text }}</span></p>
+          
         </div>
         {% include "customer/parts/card_tags.html" %}
-        <a class="card-photo" href="/takeout/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if !item.highlight_label.is_empty() %}<span class="badge promo card-photo-badge">{{ item.highlight_label }}</span>{% endif %}{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
+        <a class="card-photo" href="/takeout/item/{{ item.id }}" tabindex="-1" aria-hidden="true"><img src="{{ item.image_src }}"{% if !item.image_srcset.is_empty() %} srcset="{{ item.image_srcset }}" sizes="(max-width: 560px) 45vw, 240px"{% endif %} alt="" loading="lazy" width="480" height="360">{% if !item.highlight_label.is_empty() %}<span class="badge promo card-photo-badge">{{ item.highlight_label }}</span>{% endif %}{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
       </article>
     {% endfor %}
   </div>
@@ -76,20 +76,20 @@
           {% else if item.unavailable %}
           <button type="button" class="round-add" disabled aria-label="{{ t.unavailable_now }}">+</button>
           {% else if item.has_options %}
-          <a href="/takeout/item/{{ item.id }}" class="round-add" aria-label="{{ t.choose_options }}">+</a>
+          <a href="/takeout/item/{{ item.id }}" class="round-add" aria-label="{{ t.fill1(t.options_named, item.name) }}">+</a>
           {% else %}
           <form method="post" action="/takeout/item/{{ item.id }}/add" hx-post="/takeout/item/{{ item.id }}/add" hx-swap="none" class="card-add-form">
             <input type="hidden" name="quantity" value="1">
-            <button type="submit" class="round-add" aria-label="{{ t.add_to_cart }}">+</button>
+            <button type="submit" class="round-add" aria-label="{{ t.fill1(t.add_named, item.name) }}">+</button>
           </form>
           {% endif %}
         </div>
         <div class="card-price-block">
-          <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
-          {% if !item.tax_note.is_empty() %}<p class="card-tax-note">{{ item.tax_note }}</p>{% endif %}
+          <p class="price">{{ item.price_text }}<span class="tax-suffix">{{ item.card_tax_text }}</span></p>
+          
         </div>
         {% include "customer/parts/card_tags.html" %}
-        <a class="card-photo" href="/takeout/item/{{ item.id }}"><img src="{{ item.image_src }}" alt="{{ item.name }}" loading="lazy">{% if !item.highlight_label.is_empty() %}<span class="badge promo card-photo-badge">{{ item.highlight_label }}</span>{% endif %}{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
+        <a class="card-photo" href="/takeout/item/{{ item.id }}" tabindex="-1" aria-hidden="true"><img src="{{ item.image_src }}"{% if !item.image_srcset.is_empty() %} srcset="{{ item.image_srcset }}" sizes="(max-width: 560px) 45vw, 240px"{% endif %} alt="" loading="lazy" width="480" height="360">{% if !item.highlight_label.is_empty() %}<span class="badge promo card-photo-badge">{{ item.highlight_label }}</span>{% endif %}{% if item.sold_out %}<span class="sold-overlay">{{ t.sold_out }}</span>{% else if item.unavailable %}<span class="sold-overlay">{{ t.unavailable_now }}</span>{% endif %}</a>
       </article>
     {% endfor %}
     </div>

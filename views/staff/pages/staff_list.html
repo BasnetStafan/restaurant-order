@@ -5,7 +5,7 @@
   <h1 class="admin-h1">{{ text.ui_staff_accounts }}</h1>
   <a class="primary-button admin-new-button" href="/admin/staff/new">{{ text.ui_register_staff }}</a>
 </div>
-<p class="admin-note">{{ text.ui_everyone_who_can_sign_in }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_everyone_who_can_sign_in }}</p></details>
 <p class="admin-note"><a href="/admin/staff/sessions">{{ text.ui_active_sessions }}</a> {{ text.ui_see_who_is_signed_in }}</p>
 <form method="get" action="/admin/staff" class="admin-filters" hx-get="/admin/staff" hx-target="#staff-rows" hx-swap="innerHTML" hx-push-url="true">
   <label>{{ text.ui_name_or_email }}

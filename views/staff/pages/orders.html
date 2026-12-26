@@ -2,8 +2,11 @@
 {% block title %}{{ text.ui_orders }}{% endblock %}
 {% block content %}
 <h1 class="admin-h1">{{ text.ui_today_s_orders }}</h1>
-<p class="admin-note">{{ text.ui_the_floor_board_for_today }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_the_floor_board_for_today }}</p></details>
 <form method="get" action="/admin/orders" class="admin-filters" hx-get="/admin/orders" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">
+  <details class="filters-more" data-open-wide data-remember-open="board-filters"{% if !kind_value.is_empty() || !status_value.is_empty() || !table_value.is_empty() %} open{% endif %}>
+  <summary>{{ text.board_filters_toggle }}</summary>
+  <div class="filters-more-body">
   <label>{{ text.ui_kind }}
     <select name="kind">
       {% for option in kind_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
@@ -25,6 +28,8 @@
     </select>
       </span>
   </label>
+  </div>
+  </details>
   <label>{{ text.ui_search }}
     <input type="search" name="q" value="{{ q_value }}" placeholder="{{ text.ui_pickup_no_phone_order }}">
   </label>

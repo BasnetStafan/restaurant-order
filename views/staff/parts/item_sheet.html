@@ -52,10 +52,12 @@
         <input type="text" name="note" maxlength="200" value="">
         <span class="admin-field-help">{{ text.ui_allergies_or_requests_as_the }}</span>
       </label>
+      <div class="item-sheet-foot">
       <p class="item-sheet-total"><span>{{ text.ui_total }}</span><strong data-sheet-total>{{ price_text }}</strong></p>
       <div class="admin-form-actions">
         <button type="submit" class="primary-button">{{ text.ui_add_to_order }}</button>
         <button type="button" class="secondary-button" data-sheet-close>{{ text.ui_cancel }}</button>
+      </div>
       </div>
     </form>
     {% endif %}

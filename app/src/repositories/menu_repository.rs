@@ -1112,6 +1112,7 @@ pub async fn highlighted_items(
         "SELECT name, name_en, description, description_en, price_yen, image_path \
          FROM menu_items \
          WHERE branch_id = $1 AND is_active AND highlight = $2 \
+         AND NOT is_sold_out AND COALESCE(stock_quantity, 1) <> 0 \
          ORDER BY display_order, id",
     )
     .bind(branch_id)

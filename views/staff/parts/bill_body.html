@@ -6,7 +6,7 @@
       <p><span class="billing-hero-label">{{ text.ui_total }}</span><strong class="bill-price-figure">{{ total_text }}</strong></p>
       <p><span class="billing-hero-label">{{ text.ui_paid }}</span><strong class="bill-price-figure">{{ paid_text }}</strong></p>
     </div>
-    <a class="bill-price-jump" href="#bill-pay">{{ text.ui_go_to_payment }}</a>
+    {% if state == "bill_requested" && collect_yen > 0 %}<a class="bill-price-jump" href="#bill-pay">{{ text.ui_go_to_payment }}</a>{% endif %}
   </div>
   {% if let Some(note_text) = change_text %}
   <p class="billing-change"><span class="billing-hero-label">{{ change_label }}</span><strong class="billing-change-amount">{{ note_text }}</strong></p>
@@ -30,6 +30,46 @@
   </table>
   </div>
 </section>
+
+{% if state == "open" %}
+<section class="admin-section bill-actions" id="bill-actions" aria-label="{{ text.ui_actions }}">
+  <h2 class="admin-h2">{{ text.ui_actions }}</h2>
+  {% if can_discount %}
+  {% include "staff/parts/bill_discount_form.html" %}
+  {% endif %}
+  <form method="post" action="/admin/billing/{{ session_id }}/start" hx-post="/admin/billing/{{ session_id }}/start" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+    <button type="submit" class="primary-button">{{ text.ui_start_billing_freeze_ordering }}</button>
+  </form>
+</section>
+{% else if state != "bill_requested" %}
+<section class="admin-section bill-actions" id="bill-actions" aria-label="{{ text.ui_actions }}">
+  <p class="admin-note">{{ text.ui_session_closed }}</p>
+  {% if session_voided %}
+  <p class="admin-note">{{ text.msg_no_receipt_for_a_voided_bill }}</p>
+  {% else %}
+  {% if let Some(job_id) = receipt_job_id %}
+  <form method="post" action="/admin/billing/{{ session_id }}/reprint-receipt" hx-post="/admin/billing/{{ session_id }}/reprint-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
+    <button type="submit" class="secondary-button">{{ text.ui_reprint_receipt }}</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/admin/billing/{{ session_id }}/formal-receipt" class="admin-form" hx-post="/admin/billing/{{ session_id }}/formal-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
+    <h3 class="admin-h3">{{ text.ui_formal_receipt }}</h3>
+    <label>{{ text.ui_formal_recipient }}
+      <input type="text" name="recipient_name" autocomplete="off">
+    </label>
+    <label>{{ text.ui_formal_description }}
+      <input type="text" name="description" value="お食事代" autocomplete="off">
+    </label>
+    {% if formal_issued %}
+    <p class="admin-note">{{ text.ui_formal_reissue_note }}</p>
+    {% endif %}
+    <div class="admin-form-actions">
+      <button type="submit" class="secondary-button">{{ text.ui_formal_issue }}</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if state != "bill_requested" %}<span hidden data-split-clear="{{ session_id }}"></span>{% endif %}
 {% if state == "bill_requested" %}
@@ -176,6 +216,7 @@
   {% endif %}
 </section>
 
+{% if !refunds.is_empty() || !refund_payments.is_empty() %}
 <section class="admin-section" aria-label="{{ text.ui_refunds }}">
   <h2 class="admin-h2">{{ text.ui_refunds }}</h2>
   {% if refunds.is_empty() %}
@@ -209,7 +250,9 @@
   </table>
   </div>
   {% endif %}
-  {% if can_refund && !session_voided %}
+  {% if can_refund && !session_voided && !refund_payments.is_empty() %}
+  <details class="bill-more">
+  <summary>{{ text.bill_more_returns }}</summary>
   <h3 class="admin-h3">{{ text.ui_item_return }}</h3>
   <form method="post" action="/admin/billing/{{ session_id }}/refund" class="admin-form">
     <label>{{ text.ui_refund_through_payment }}
@@ -228,7 +271,7 @@
       <input type="text" name="reason" maxlength="200" aria-required="true">
     </label>
     <div class="admin-form-actions">
-      <button type="submit" class="primary-button">{{ text.ui_record_return_print_refund_slip }}</button>
+      <button type="submit" class="secondary-button danger">{{ text.ui_record_return_print_refund_slip }}</button>
     </div>
   </form>
   <h3 class="admin-h3">{{ text.ui_void_this_bill }}</h3>
@@ -245,47 +288,11 @@
     </div>
   </form>
   {% endif %}
+  </details>
   {% else if !can_refund %}
   <p class="admin-note">{{ text.ui_refunds_and_voids_need_the }}</p>
   {% endif %}
 </section>
-
-{% if state == "open" %}
-<section class="admin-section" aria-label="{{ text.ui_actions }}">
-  <h2 class="admin-h2">{{ text.ui_actions }}</h2>
-  {% if can_discount %}
-  {% include "staff/parts/bill_discount_form.html" %}
-  {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/start" hx-post="/admin/billing/{{ session_id }}/start" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-    <button type="submit" class="primary-button">{{ text.ui_start_billing_freeze_ordering }}</button>
-  </form>
-</section>
-{% else if state != "bill_requested" %}
-<section class="admin-section" aria-label="{{ text.ui_actions }}">
-  <p class="admin-note">{{ text.ui_session_closed }}</p>
-  {% if session_voided %}
-  <p class="admin-note">{{ text.msg_no_receipt_for_a_voided_bill }}</p>
-  {% else %}
-  {% if let Some(job_id) = receipt_job_id %}
-  <form method="post" action="/admin/billing/{{ session_id }}/reprint-receipt" hx-post="/admin/billing/{{ session_id }}/reprint-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
-    <button type="submit" class="secondary-button">{{ text.ui_reprint_receipt }}</button>
-  </form>
-  {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/formal-receipt" class="admin-form" hx-post="/admin/billing/{{ session_id }}/formal-receipt" hx-swap="none" hx-disabled-elt="button[type=submit]">
-    <h3 class="admin-h3">{{ text.ui_formal_receipt }}</h3>
-    <label>{{ text.ui_formal_recipient }}
-      <input type="text" name="recipient_name" autocomplete="off">
-    </label>
-    <label>{{ text.ui_formal_description }}
-      <input type="text" name="description" value="お食事代" autocomplete="off">
-    </label>
-    {% if formal_issued %}
-    <p class="admin-note">{{ text.ui_formal_reissue_note }}</p>
-    {% endif %}
-    <div class="admin-form-actions">
-      <button type="submit" class="secondary-button">{{ text.ui_formal_issue }}</button>
-    </div>
-  </form>
-  {% endif %}
-</section>
+{% else if can_refund && !session_voided && state != "closed" %}
+<p class="admin-note bill-correct-hint">{{ text.msg_void_only_settled_bills }}</p>
 {% endif %}

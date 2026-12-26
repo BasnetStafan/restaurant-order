@@ -3,7 +3,7 @@
 {% block content %}
 <p class="admin-back"><a href="/admin/counter-entry?mode=takeout">{{ text.ui_back_to_counter_entry }}</a></p>
 <h1 class="admin-h1">{{ text.ui_held_receipts }}</h1>
-<p class="admin-note">{{ text.ui_receipts_held_at_the_register }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_receipts_held_at_the_register }}</p></details>
 {% if let Some(note_text) = message %}
 <p class="admin-flash">{{ note_text }}</p>
 {% endif %}

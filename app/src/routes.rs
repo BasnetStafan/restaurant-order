@@ -35,7 +35,7 @@ use crate::staff_ip_guard;
 /// L5): the configured `uploads_dir`, resolved against the
 /// workspace root when relative, or the asset tree's
 /// `images/uploads` when unset.
-pub(crate) fn uploads_dir() -> PathBuf {
+pub fn uploads_dir() -> PathBuf {
     match crate::config::CONFIG
         .uploads_dir
         .as_deref()

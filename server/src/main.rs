@@ -90,6 +90,9 @@ async fn provision() -> Result<(), Box<dyn std::error::Error>> {
         println!("  {migration}");
     }
     println!("provision: staff accounts {staff}, branches {branches}");
+    let small =
+        app::services::image_upload::backfill_small_derivatives(&app::routes::uploads_dir());
+    println!("provision: small photo variants made now: {small}");
     if staff == 0 {
         println!(
             "provision: no staff account exists; set STAFF_EMAIL and STAFF_PASSWORD and run again"
@@ -117,6 +120,19 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // Bootstraps the first staff account from the environment,
     // exactly once (only while the staff table is empty).
     app::services::staff_auth::bootstrap_staff(&pool).await?;
+
+    // Dev boot fills in missing small photo variants in the
+    // background (GUX-17); production does it at provision.
+    if !app::config::CONFIG.is_production() {
+        tokio::task::spawn_blocking(|| {
+            let made = app::services::image_upload::backfill_small_derivatives(
+                &app::routes::uploads_dir(),
+            );
+            if made > 0 {
+                tracing::info!("small photo variants made: {made}");
+            }
+        });
+    }
 
     // The staff session layer: its own cookie, scoped to /admin.
     let staff_session_layer = app::session_store::init_staff_session_layer(&pool)?;

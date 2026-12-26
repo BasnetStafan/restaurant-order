@@ -130,11 +130,93 @@ pub fn delete_stored_image(served_path: &str) {
         served_path.to_string(),
         crate::image_paths::thumb_path(served_path),
         crate::image_paths::medium_path(served_path),
+        crate::image_paths::small_path(served_path),
     ] {
         if let Some(name) = candidate.strip_prefix("/assets/images/uploads/") {
             let _ = std::fs::remove_file(uploads.join(name));
         }
     }
+}
+
+/// The `srcset` for a menu card photo (GUX-17): the small
+/// 320 px derivative and the thumbnail, when the small one
+/// exists on disk; empty otherwise (the card then keeps the
+/// thumbnail alone, as before).
+pub fn card_srcset(served_path: &str) -> String {
+    if !is_upload_path(served_path) {
+        return String::new();
+    }
+    let small = crate::image_paths::small_path(served_path);
+    let Some(name) = small.strip_prefix("/assets/images/uploads/") else {
+        return String::new();
+    };
+    if small == served_path || !crate::routes::uploads_dir().join(name).is_file() {
+        return String::new();
+    }
+    format!(
+        "{small} {}w, {} {}w",
+        crate::image_paths::SMALL_MAX_PX,
+        crate::image_paths::thumb_path(served_path),
+        CONFIG.image_thumb_max_px
+    )
+}
+
+/// Writes the small card derivative for every stored upload
+/// that lacks one (GUX-17), one file at a time; returns how
+/// many it made. Idempotent: a second run makes none. Runs
+/// at `server --provision` and at dev boot, never on a
+/// request path. Failures are logged and skipped.
+pub fn backfill_small_derivatives(uploads_dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(uploads_dir) else {
+        return 0;
+    };
+    let spec = DerivativeSpec::from_config();
+    let mut made = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Some((stem, ext)) = name.rsplit_once('.') else {
+            continue;
+        };
+        let ext = ext.to_ascii_lowercase();
+        if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp")
+            || crate::image_paths::is_derivative_name(&name)
+        {
+            continue;
+        }
+        let small = format!(
+            "{stem}{}.{}",
+            crate::image_paths::SMALL_SUFFIX,
+            crate::image_paths::derivative_ext_for(&ext)
+        );
+        if uploads_dir.join(&small).is_file() {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(entry.path()) else {
+            continue;
+        };
+        match generate_small_derivative(&bytes, uploads_dir, stem, &spec) {
+            Ok(()) => made += 1,
+            Err(e) => tracing::warn!("small derivative for {name} skipped: {e}"),
+        }
+    }
+    made
+}
+
+/// Writes only the small derivative of one upload (the
+/// backfill's step; new uploads get it from
+/// `generate_derivatives`).
+fn generate_small_derivative(
+    bytes: &[u8],
+    uploads_dir: &std::path::Path,
+    stem: &str,
+    spec: &DerivativeSpec,
+) -> Result<(), String> {
+    let only_small = DerivativeSpec {
+        thumb_max_px: 0,
+        medium_max_px: 0,
+        jpeg_quality: spec.jpeg_quality,
+    };
+    generate_derivatives(bytes, uploads_dir, stem, &only_small)
 }
 
 /// Whether a path names a file in the uploads store: it
@@ -208,6 +290,10 @@ pub fn generate_derivatives(
     for (suffix, max_px) in [
         (crate::image_paths::THUMB_SUFFIX, spec.thumb_max_px),
         (crate::image_paths::MEDIUM_SUFFIX, spec.medium_max_px),
+        (
+            crate::image_paths::SMALL_SUFFIX,
+            crate::image_paths::SMALL_MAX_PX,
+        ),
     ] {
         if max_px == 0 {
             continue;

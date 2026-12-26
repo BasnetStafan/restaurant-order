@@ -814,3 +814,35 @@ document.addEventListener("DOMContentLoaded", function () {
     }, { threshold: 0.12 });
     items.forEach((el) => io.observe(el));
 })();
+
+/* Comfort pass (GUX-4): a shop notice shows two lines on a
+   phone; a tap (or Enter) shows the rest. */
+document.querySelectorAll("[data-notice-clamp]").forEach(function (notice) {
+    if (notice.scrollHeight <= notice.clientHeight + 1) {
+        return;
+    }
+    notice.setAttribute("tabindex", "0");
+    notice.setAttribute("aria-expanded", "false");
+    function toggle() {
+        var open = notice.classList.toggle("is-open");
+        notice.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    notice.addEventListener("click", toggle);
+    notice.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            toggle();
+        }
+    });
+});
+
+/* Comfort pass (GUX-13): the homepage marquee pauses on a
+   button press (WCAG 2.2.2); hover and focus also pause it. */
+document.querySelectorAll("[data-marquee-pause]").forEach(function (button) {
+    var wrap = button.closest(".home-marquee-wrap");
+    button.addEventListener("click", function () {
+        var paused = wrap.classList.toggle("is-paused");
+        button.setAttribute("aria-pressed", paused ? "true" : "false");
+        button.textContent = paused ? button.getAttribute("data-text-play") : button.getAttribute("data-text-pause");
+    });
+});

@@ -2,15 +2,18 @@
 {% block title %}{{ t.menu_title }}{% endblock %}
 {% block content %}
 {% if let Some(banner) = banner %}{% include "customer/parts/frozen_banner.html" %}{% endif %}
-<h1>{{ t.menu_title }}</h1>
+<h1 class="menu-page-title">{{ t.menu_title }}</h1>
 {% if let Some(message) = flash %}
 <p class="flash-message" role="status">{{ message }}</p>
 {% endif %}
 {% for n in notices %}
-<p class="shop-notice">{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</p>
+<p class="shop-notice" data-notice-clamp>{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</p>
 {% endfor %}
+<div class="menu-toolbar">
 <div class="menu-search">
   <input type="search" class="menu-search-input" data-menu-search placeholder="{{ t.search_placeholder }}" aria-label="{{ t.search_placeholder }}">
+</div>
+{% let call_oob = false %}{% include "customer/parts/call_staff_block.html" %}
 </div>
 {% include "customer/parts/menu_filters.html" %}
 <nav class="menu-tabs" data-menu-tabs aria-label="{{ t.menu_title }}">
@@ -31,7 +34,6 @@
   </div>
 </section>
 {% endif %}
-{% let call_oob = false %}{% include "customer/parts/call_staff_block.html" %}
 {% if groups.is_empty() %}
 <p class="empty-state">{{ t.menu_empty }}</p>
 {% endif %}

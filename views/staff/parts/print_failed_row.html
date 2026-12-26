@@ -4,7 +4,7 @@
         <td data-label="{{ text.print_col_kind }}">{{ text.print_kind_label(job.kind.as_str()) }}</td>
         <td data-label="{{ text.print_col_order }}">{{ job.order_text }}</td>
         <td class="num" data-label="{{ text.print_col_attempts }}">{{ job.attempts }}</td>
-        <td data-label="{{ text.print_col_last_error }}">{{ job.last_error }}</td>
+        <td data-label="{{ text.print_col_last_error }}">{{ text.print_error_text(job.last_error) }}{% if !job.last_error.is_empty() %}<details class="print-raw"><summary>{{ text.print_err_details }}</summary><code>{{ job.last_error }}</code></details>{% endif %}</td>
         <td>
           {% if job.reprint_queued %}<span class="admin-badge job-pending">{{ text.print_reprint_pending }}</span>{% endif %}
           <form method="post" action="/admin/print-jobs/{{ job.id }}/reprint" class="admin-inline-form" hx-post="/admin/print-jobs/{{ job.id }}/reprint" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">

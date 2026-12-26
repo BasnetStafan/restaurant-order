@@ -292,6 +292,10 @@ pub struct PosActionbarTemplate {
     pub billing_href: Option<String>,
     /// The dine-in table carried through, when any.
     pub table_id: Option<i64>,
+    /// The slip's line count (the narrow-screen slip button).
+    pub item_count: i32,
+    /// The slip's formatted total (the narrow-screen slip button).
+    pub total_text: String,
     /// The resolved staff strings (DV-16).
     pub text: crate::staff_text::StaffText,
 }

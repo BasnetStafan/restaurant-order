@@ -2,7 +2,7 @@
 {% block title %}{{ text.ui_tables }}{% endblock %}
 {% block content %}
 <h1 class="admin-h1">{{ text.ui_dining_tables }}</h1>
-<p class="admin-note">{{ text.ui_each_table_has_one_ordering }}</p>
+<details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_each_table_has_one_ordering }}</p></details>
 <div id="hx-flash" aria-live="polite"></div>
 <div id="tables-body">
 {% include "staff/parts/tables_body.html" %}

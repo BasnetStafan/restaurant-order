@@ -7103,3 +7103,388 @@ html {
 .qr-print-form label { display: flex; flex-direction: column; gap: 4px; }
 .qr-sheet .qr-print-form { justify-content: center; }
 .qr-sheet .qr-print-form label { align-items: center; }
+
+/* ============================================================
+   Comfort pass (release audit 2026-12-25 §4, phase 3).
+   Phone and tablet fit inside Marigold & Maroon: no new
+   colours, existing breakpoints (1180 / 900 / 767).
+   ============================================================ */
+
+/* ---- Top bar: logo inline, one 52-56px row (UX-6) ---- */
+.admin-topbar .admin-brand { display: inline-flex; align-items: center; gap: 8px; line-height: 1.2; }
+.admin-topbar .admin-logo { width: 32px; height: 32px; margin: 0; flex: 0 0 auto; }
+@media (max-width: 560px) {
+    .admin-topbar .admin-brand { font-size: 0; gap: 0; }
+    .admin-topbar .admin-brand span { display: none; }
+}
+
+/* ---- Account menu: a 44px target with an icon on phone (UX-7) ---- */
+.admin-user-icon { display: none; flex: 0 0 auto; }
+@media (max-width: 767px) {
+    .admin-user-icon { display: block; }
+    .admin-account summary.admin-user { min-width: 44px; justify-content: center; padding: 8px 4px; }
+}
+
+/* ---- No focus zoom on touch screens (UX-5) ---- */
+@media (max-width: 1180px) and (pointer: coarse) {
+    .admin-body input:not([type=checkbox]):not([type=radio]):not([type=hidden]),
+    .admin-body select,
+    .admin-body textarea { font-size: 16px; }
+}
+
+/* ---- Contrast: placeholders and the error banner (I18N-6, I18N-20) ---- */
+.admin-body input::placeholder,
+.admin-body textarea::placeholder { color: var(--muted); opacity: 1; }
+.admin-body .form-error { color: var(--danger-ink); }
+
+/* ---- Primary-path links reach 44px on touch (UX-14) ---- */
+@media (pointer: coarse) {
+    .admin-back a,
+    .pos-header-back,
+    .bill-price-jump,
+    .setup-card-open,
+    .setup-line { display: inline-flex; align-items: center; min-height: 44px; }
+    .pos-gear { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; font-size: 1.25rem; }
+}
+
+/* ---- Sticky bars clear the iOS home indicator ---- */
+.admin-form-actions.sticky-save {
+    background: var(--surface);
+    border-top-color: var(--line);
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---- Home: tiles first, setup as one line below them (UX-1) ---- */
+.setup-line { display: none; }
+@media (max-width: 1180px) {
+    .setup-card { display: none; }
+    .setup-line {
+        display: flex;
+        align-items: center;
+        gap: 10px 14px;
+        margin: 16px 0 0;
+        padding: 10px 16px;
+        min-height: 56px;
+        box-sizing: border-box;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--r-lg);
+        color: var(--ink);
+        text-decoration: none;
+    }
+    .setup-line-title { font-weight: 700; white-space: nowrap; }
+    .setup-line-progress { color: var(--muted-strong); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .setup-line .setup-progress-bar { flex: 1 1 60px; min-width: 40px; }
+    .setup-line-go { color: var(--accent); font-size: 1.4rem; line-height: 1; }
+}
+@media (max-width: 420px) {
+    .setup-line { flex-wrap: wrap; }
+    .setup-line .setup-progress-bar { flex-basis: 100%; order: 3; }
+}
+
+/* ---- Page help behind a closed disclosure (UX-8) ---- */
+.page-help { margin: -4px 0 12px; }
+.page-help > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    cursor: pointer;
+    color: var(--muted-strong);
+    font-size: 0.86rem;
+    font-weight: 600;
+    list-style: none;
+}
+.page-help > summary::-webkit-details-marker { display: none; }
+.page-help > summary::before {
+    content: "i";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    font-size: 0.72rem;
+    font-weight: 800;
+    font-style: italic;
+    font-family: var(--font-display);
+}
+.page-help[open] > summary { color: var(--ink); }
+.page-help > .admin-note { margin: 6px 0 0; max-width: 72ch; }
+@media (pointer: coarse) { .page-help > summary { min-height: 44px; } }
+
+/* ---- Bill: next action first, corrections folded away (UX-3, BUG-3) ---- */
+.bill-more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 6px; }
+.bill-more > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--muted-strong);
+    list-style: none;
+}
+.bill-more > summary::-webkit-details-marker { display: none; }
+.bill-more > summary::after {
+    content: "";
+    border: solid currentColor;
+    border-width: 0 1.6px 1.6px 0;
+    padding: 3px;
+    transform: rotate(45deg) translateY(-2px);
+}
+.bill-more[open] > summary::after { transform: rotate(-135deg) translateY(-1px); }
+.bill-more[open] > summary { color: var(--ink); }
+
+/* ---- Orders board on phone (UX-2) ---- */
+.filters-more { flex: 1 1 100%; }
+.filters-more > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+}
+.filters-more > summary::-webkit-details-marker { display: none; }
+.filters-more-body { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin-top: 10px; }
+@media (min-width: 768px) {
+    .filters-more { flex: 0 1 auto; }
+    .filters-more[open] > summary { display: none; }
+    .filters-more[open] > .filters-more-body { margin-top: 0; }
+}
+.print-today-list > summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--danger-ink);
+}
+@media (min-width: 768px) {
+    .print-today-list[open] > summary { display: none; }
+}
+.print-raw { margin-top: 4px; font-size: 0.8rem; color: var(--muted-strong); }
+.print-raw > summary { cursor: pointer; }
+.print-raw code { display: block; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 767px) {
+    .board-status-chips {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 8px;
+        padding-bottom: 4px;
+        scrollbar-width: thin;
+    }
+    .board-status-chips .dash-status-chip { flex: 0 0 auto; white-space: nowrap; }
+}
+
+/* ---- Counter entry at <=900px: one fixed bar, slip as a sheet (UX-4) ---- */
+.pos-slip-toggle { display: none; }
+@media (max-width: 900px) {
+    .pos-header-title,
+    .pos-header-back { display: none; }
+    .pos-layout { padding-bottom: 84px; }
+    .pos-actionbar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 40;
+        margin: 0;
+        padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+        flex-wrap: nowrap;
+        gap: 8px;
+        align-items: stretch;
+        background: var(--surface);
+        border-top: 1px solid var(--line);
+        box-shadow: 0 -6px 18px rgba(42, 26, 30, 0.08);
+    }
+    .pos-actionbar .pos-btn { min-height: 52px; padding: 6px 14px; }
+    .pos-slip-toggle {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 0;
+        flex: 0 1 auto;
+        min-width: 0;
+        background: var(--surface);
+        border: 1px solid var(--pos-line-strong, var(--line-strong));
+        color: var(--ink);
+        line-height: 1.15;
+        text-align: left;
+    }
+    .pos-slip-toggle-count { font-size: 0.78rem; font-weight: 600; color: var(--muted-strong); white-space: nowrap; }
+    .pos-slip-toggle-total { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pos-slip-toggle[aria-expanded="true"] { border-color: var(--pos-accent, var(--accent)); }
+    .pos-btn-primary { order: 0; flex: 1 1 auto; margin-left: 0; min-width: 0; font-size: 1rem; }
+    /* Delete and Billing belong to the open slip on a phone. */
+    .pos-btn-delete,
+    .pos-btn-billing { display: none; }
+    body.pos-slip-open .pos-btn-delete,
+    body.pos-slip-open .pos-btn-billing { display: inline-flex; }
+    body.pos-slip-open .pos-btn-primary { display: none; }
+    .pos-hold-reason {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+    .admin-body .pos-slip { display: none; }
+    body.pos-slip-open .pos-slip {
+        display: block;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: calc(69px + env(safe-area-inset-bottom, 0px));
+        max-height: calc(100dvh - 140px);
+        overflow-y: auto;
+        z-index: 45;
+        margin: 0;
+        border-radius: var(--r-lg) var(--r-lg) 0 0;
+        box-shadow: 0 -12px 32px rgba(42, 26, 30, 0.18);
+    }
+    body.pos-slip-open::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 39;
+        background: rgba(42, 26, 30, 0.32);
+    }
+}
+
+/* ---- Item sheet: total and Add stay in reach (UX-4) ---- */
+.item-sheet-foot {
+    position: sticky;
+    bottom: calc(-18px - env(safe-area-inset-bottom, 0px));
+    margin: 8px -18px calc(-18px - env(safe-area-inset-bottom, 0px));
+    padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    z-index: 2;
+}
+.item-sheet-foot .item-sheet-total { margin: 0 0 8px; }
+.item-sheet-foot .admin-form-actions { margin: 0; }
+
+/* ---- Figures on phone: key-value rows, two-up counts (UX-11) ---- */
+.fig, .billing-tile-elapsed, .billing-tile-total { white-space: nowrap; }
+@media (max-width: 767px) {
+    #closing-summary .sp-stack tr,
+    #cash-figures .sp-stack tr {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        margin: 0;
+        padding: 9px 2px;
+        border: none;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        background: transparent;
+    }
+    #closing-summary .sp-stack td:first-child,
+    #cash-figures .sp-stack td:first-child { font-weight: 600; font-size: inherit; }
+    #closing-summary .sp-stack td.num,
+    #cash-figures .sp-stack td.num { text-align: right; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .denom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    .admin-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .admin-stat-card { padding: 10px 12px; }
+    .dash-status-grid { gap: 6px; }
+    .dash-chip { padding: 8px 10px; }
+}
+
+/* ---- Billing floor: free tables compact (UX-12) ---- */
+.billing-tiles { align-items: start; }
+.billing-tile.tile-free {
+    min-height: 56px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    opacity: 0.85;
+}
+.billing-tile.tile-free .billing-tile-status { font-size: 0.8rem; }
+
+/* ---- Kitchen display, light mode: colours from the tokens (UX-13) ---- */
+.kds-topbar { background: var(--primary-dark, #5C1220); color: var(--on-primary, #FFF7E8); }
+.kds-back { color: var(--chip-cooking-bg, #F6D27A); }
+.kds-topbar .admin-logout-button { border-color: rgba(255, 247, 232, 0.45); color: var(--on-primary, #FFF7E8); }
+.kds-topbar .admin-logout-button:hover { background: rgba(255, 247, 232, 0.12); }
+.kds-column { background: var(--tint, #F7EBE3); }
+
+/* ---- Top bar height (UX-6): the pill counts its padding ---- */
+.admin-topbar { padding-top: 4px; padding-bottom: 4px; }
+.admin-topbar .admin-new-order { box-sizing: border-box; height: 44px; min-height: 44px; }
+
+/* ---- Board on phone (UX-2): one filter row, one tab row ---- */
+@media (max-width: 767px) {
+    .board-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 8px; scrollbar-width: thin; }
+    .board-tabs button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+    .admin-filters:has(.filters-more) { flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+    .admin-filters .filters-more { flex: 0 0 auto; order: 0; }
+    .admin-filters .filters-more[open] { flex: 1 1 100%; order: 3; }
+    .admin-filters:has(.filters-more) > label:has(input[type=search]) { flex: 1 1 120px; min-width: 0; order: 1; }
+    .admin-filters:has(.filters-more) > label:has(input[type=search]) input { width: 100%; }
+    .admin-filters:has(.filters-more) > button[type=submit] { order: 2; }
+    .admin-filters:has(.filters-more) > label:has(input[type=search]) {
+        font-size: 0;
+    }
+    .admin-filters:has(.filters-more) > label:has(input[type=search]) input { font-size: 16px; }
+}
+
+/* Tables: the regenerate-all panel stays inside a phone column. */
+.regen-all-panel { box-sizing: border-box; max-width: 100%; min-width: 0; }
+.regen-all-form, .regen-all-form label { min-width: 0; }
+.regen-all-panel p { overflow-wrap: anywhere; }
+
+/* Analytics: recent orders as two-line rows on a phone (CF-12). */
+@media (max-width: 767px) {
+    .admin-table.sp-stack.dash-recent thead { display: none; }
+    .admin-table.sp-stack.dash-recent,
+    .admin-table.sp-stack.dash-recent tbody { display: block; }
+    .admin-table.sp-stack.dash-recent tbody tr {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        column-gap: 10px;
+        row-gap: 2px;
+        align-items: baseline;
+        margin: 0;
+        padding: 10px 2px;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        box-shadow: none;
+        background: transparent;
+    }
+    .admin-table.sp-stack.dash-recent td {
+        display: block;
+        padding: 0;
+        border: 0;
+        text-align: left;
+    }
+    .admin-table.sp-stack.dash-recent td::before { content: none; display: none; }
+    .admin-table.sp-stack.dash-recent td:nth-child(1) { grid-column: 1; grid-row: 1; color: var(--muted); }
+    .admin-table.sp-stack.dash-recent td:nth-child(2) { grid-column: 2; grid-row: 1; }
+    .admin-table.sp-stack.dash-recent td:nth-child(5) { grid-column: 3; grid-row: 1; text-align: right; font-weight: 700; white-space: nowrap; }
+    .admin-table.sp-stack.dash-recent td:nth-child(3) { grid-column: 1 / 3; grid-row: 2; color: var(--muted); }
+    .admin-table.sp-stack.dash-recent td:nth-child(4) { grid-column: 3; grid-row: 2; text-align: right; }
+}
+@media (max-width: 767px) {
+    .admin-table.sp-stack.dash-recent td:nth-child(2) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 767px) {
+    .admin-table.sp-stack.dash-recent td:nth-child(2) { grid-column: 1 / 3; grid-row: 1; white-space: normal; overflow: visible; }
+    .admin-table.sp-stack.dash-recent td:nth-child(1) { grid-column: 1; grid-row: 2; }
+    .admin-table.sp-stack.dash-recent td:nth-child(3) { grid-column: 2; grid-row: 2; }
+}
+@media (max-width: 767px) {
+    .admin-table.sp-stack.dash-recent td:nth-child(1),
+    .admin-table.sp-stack.dash-recent td:nth-child(3) { font-size: 13px; font-weight: 400; }
+}

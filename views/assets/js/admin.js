@@ -3834,3 +3834,87 @@ const splitParts = (remaining, left) => {
         if (input && input.matches && input.matches("[data-confirm-name]")) sync(input);
     });
 })();
+
+/* Comfort pass (UX-2): disclosures that open on wide screens
+   ([data-open-wide], at >= 768px) and keep the person's own
+   open/closed choice across htmx swaps such as the board's
+   30-second poll ([data-remember-open="key"], per tab). */
+(function () {
+    var wide = window.matchMedia("(min-width: 768px)");
+    function key(el) { return "open:" + el.getAttribute("data-remember-open"); }
+    function apply(root) {
+        (root || document).querySelectorAll("details[data-open-wide], details[data-remember-open]").forEach(function (el) {
+            var saved = null;
+            if (el.hasAttribute("data-remember-open")) {
+                try { saved = sessionStorage.getItem(key(el)); } catch (e) { saved = null; }
+            }
+            if (saved === "1") { el.open = true; }
+            else if (saved === "0") { el.open = false; }
+            else if (el.hasAttribute("data-open-wide") && wide.matches) { el.open = true; }
+            if (!el.dataset.rememberBound && el.hasAttribute("data-remember-open")) {
+                el.dataset.rememberBound = "1";
+                el.addEventListener("toggle", function () {
+                    if (el.dataset.applying === "1") { return; }
+                    try { sessionStorage.setItem(key(el), el.open ? "1" : "0"); } catch (e) { /* private mode */ }
+                });
+            }
+        });
+    }
+    function applyQuiet(root) {
+        var all = (root || document).querySelectorAll("details[data-remember-open]");
+        all.forEach(function (el) { el.dataset.applying = "1"; });
+        apply(root);
+        setTimeout(function () { all.forEach(function (el) { delete el.dataset.applying; }); }, 0);
+    }
+    applyQuiet(document);
+    document.body.addEventListener("htmx:afterSwap", function () { applyQuiet(document); });
+})();
+
+/* Comfort pass: buttons a form auto-submits for are hidden
+   when scripts run ([data-js-hide]); without scripts they
+   stay as the fallback. */
+document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = true; });
+
+/* Comfort pass (UX-4): on narrow screens the counter's order
+   slip opens as a bottom sheet from the action bar's count
+   button. The open state lives on <body>, so it survives the
+   slip's and the bar's htmx swaps. */
+(function () {
+    if (!document.getElementById("pos-actionbar")) { return; }
+    var body = document.body;
+    function sync() {
+        var open = body.classList.contains("pos-slip-open");
+        document.querySelectorAll("[data-slip-toggle]").forEach(function (b) {
+            b.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+    }
+    function setOpen(open) {
+        body.classList.toggle("pos-slip-open", open);
+        sync();
+        if (open) {
+            var slip = document.getElementById("current-order");
+            if (slip) { slip.focus({ preventScroll: true }); }
+        }
+    }
+    document.addEventListener("click", function (event) {
+        var toggle = event.target.closest("[data-slip-toggle]");
+        if (toggle) { setOpen(!body.classList.contains("pos-slip-open")); return; }
+        if (body.classList.contains("pos-slip-open")
+            && !event.target.closest(".pos-slip")
+            && !event.target.closest("#pos-actionbar")
+            && !event.target.closest(".confirm-sheet")
+            && !event.target.closest(".item-sheet-backdrop")) {
+            setOpen(false);
+        }
+    });
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && body.classList.contains("pos-slip-open")) {
+            setOpen(false);
+            var t = document.querySelector("[data-slip-toggle]");
+            if (t) { t.focus(); }
+        }
+    });
+    window.matchMedia("(min-width: 901px)").addEventListener("change", function (q) { if (q.matches) { setOpen(false); } });
+    document.body.addEventListener("htmx:afterSwap", sync);
+    sync();
+})();

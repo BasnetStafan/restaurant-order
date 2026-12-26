@@ -4,7 +4,7 @@
 <main id="main-content" class="home">
   <header class="home-head">
     <div class="home-head-in">
-      <img class="home-logo" src="/assets/images/logo.png" alt="">
+      <img class="home-logo" src="/assets/images/logo-96.webp" srcset="/assets/images/logo-96.webp 1x, /assets/images/logo-192.webp 2x" width="48" height="48" alt="">
       <span class="home-brand">{{ chrome.shop_name }}</span>
       <div class="home-head-actions">
         <div class="lang-toggle">
@@ -48,10 +48,13 @@
     </div>
   </section>
 
+  <div class="home-marquee-wrap">
+  <button type="button" class="home-marquee-pause" data-marquee-pause aria-pressed="false" data-text-pause="{{ t.marquee_pause }}" data-text-play="{{ t.marquee_play }}">{{ t.marquee_pause }}</button>
   <div class="home-marquee" aria-hidden="true">
     <div class="home-marquee-track">
       <span>{{ t.landing_marquee }}</span><span>{{ t.landing_marquee }}</span>
     </div>
+  </div>
   </div>
 
   {% if !signatures.is_empty() %}
@@ -71,7 +74,7 @@
           {% if !dish.description.is_empty() %}
           <p class="home-sig-desc">{{ dish.description }}</p>
           {% endif %}
-          <p class="home-price">{{ dish.price_label }}</p>
+          <p class="home-price">{{ dish.price_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></p>
         </div>
       </article>
       {% endfor %}
@@ -100,7 +103,7 @@
         {% endif %}
         <span class="home-pop-tx">
           <span class="home-pop-name">{{ dish.name }}</span>
-          <span class="home-price">{{ dish.price_label }}</span>
+          <span class="home-price">{{ dish.price_label }}<span class="tax-suffix">{{ t.tax_suffix }}</span></span>
         </span>
       </a>
       {% endfor %}
@@ -108,6 +111,7 @@
   </section>
   {% endif %}
 
+  {% if !chrome.address.is_empty() || !chrome.phone.is_empty() || !chrome.opening_hours.is_empty() %}
   <section class="home-visit">
     <h2 class="rv">{{ t.landing_visit_title }}</h2>
     <p class="home-visit-name">{{ chrome.shop_name }}</p>
@@ -128,6 +132,7 @@
     </ul>
     {% endif %}
   </section>
+  {% endif %}
 
   <footer class="home-foot">
     <span>{{ chrome.shop_name }}</span>

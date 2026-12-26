@@ -1010,6 +1010,26 @@ pub struct StaffText {
     pub setup_open_page: &'static str,
     /// UX-M2 page, every step settled.
     pub setup_all_done: &'static str,
+    /// UX-2: the board filter disclosure on a phone.
+    pub board_filters_toggle: &'static str,
+    /// UX-2: the disclosure holding the failed print jobs on the board.
+    pub print_show_jobs: &'static str,
+    /// BUG-4: the disclosure holding the raw printer error.
+    pub print_err_details: &'static str,
+    /// BUG-4: any other print failure.
+    pub print_err_other: &'static str,
+    /// BUG-4: a print job taken off the queue.
+    pub print_err_retired: &'static str,
+    /// BUG-4: a failed print job stopped by paper or the cover.
+    pub print_err_paper: &'static str,
+    /// BUG-4: a failed print job whose printer address was not found.
+    pub print_err_address: &'static str,
+    /// BUG-4: a failed print job whose printer did not answer.
+    pub print_err_unreachable: &'static str,
+    /// Comfort pass: the bill disclosure holding the return and void forms.
+    pub bill_more_returns: &'static str,
+    /// Comfort pass: the closed disclosure that holds a page's intro text.
+    pub page_help: &'static str,
     /// UX-M2 page intro.
     pub setup_page_help: &'static str,
     /// UX-M2 step another role fixes.
@@ -4406,7 +4426,7 @@ pub fn texts(locale: Locale) -> StaffText {
         order_paid_badge: p("Paid", "支払済"),
         board_tab_all: p("All", "すべて"),
         board_tab_inflight: p("In flight", "進行中"),
-        board_tab_print: p("Printing problems", "印刷の問題"),
+        board_tab_print: p("Orders with print problems", "印刷失敗のある注文"),
         board_tab_empty: p(
             "No orders in this view.",
             "この表示に該当する注文はありません",
@@ -4461,6 +4481,31 @@ pub fn texts(locale: Locale) -> StaffText {
         setup_state_open: p("To do", "未完了"),
         setup_mark_na: p("Mark not applicable", "対象外にする"),
         setup_unmark_na: p("Undo", "取り消す"),
+        page_help: p("About this page", "このページについて"),
+        bill_more_returns: p("Returns and voids", "返品・取消"),
+        print_err_unreachable: p(
+            "The printer did not answer. Check it is on and connected to the network.",
+            "プリンターが応答しません。電源とネットワークの接続を確認してください。",
+        ),
+        print_err_address: p(
+            "The printer address could not be found. Check the printer settings.",
+            "プリンターのアドレスが見つかりません。プリンター設定を確認してください。",
+        ),
+        print_err_paper: p(
+            "The printer is out of paper or its cover is open.",
+            "用紙切れか、プリンターのカバーが開いています。",
+        ),
+        print_err_retired: p(
+            "This job was taken off the queue.",
+            "このジョブは印刷待ちから外されました。",
+        ),
+        print_err_other: p(
+            "The print did not go through. Try Reprint, then check the printer.",
+            "印刷できませんでした。再印刷を試してから、プリンターを確認してください。",
+        ),
+        print_err_details: p("Details", "詳細"),
+        print_show_jobs: p("Show the jobs ({})", "ジョブを表示（{}件）"),
+        board_filters_toggle: p("Filters", "絞り込み"),
         setup_open_page: p("Open the checklist", "チェックリストを開く"),
         setup_all_done: p(
             "Every step is done or marked not applicable.",
@@ -5960,8 +6005,8 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_billing_2: p("Billing #{}", "会計 #{}"),
         ui_back_to_billing_list: p("← Back to billing list", "← 会計一覧に戻る"),
         ui_billing_table_session: p(
-            "Billing — Table {1} (session #{2})",
-            "会計 — テーブル {1}（セッション #{2}）",
+            "Billing — {1} (session #{2})",
+            "会計 — {1}（セッション #{2}）",
         ),
         ui_branches: p("Branches", "店舗"),
         ui_new_branch: p("New Branch", "新しい店舗"),
@@ -7247,6 +7292,33 @@ impl StaffText {
         }
     }
 
+    /// A table's name with the "Table" word (BUG-6): the
+    /// label as it is when it already starts with the word
+    /// ("Table-2", 「テーブル3」), else "Table {label}".
+    #[must_use]
+    pub fn table_name(&self, label: &str) -> String {
+        if label_has_table_word(label) {
+            label.to_string()
+        } else {
+            self.fill1(self.msg_table, label)
+        }
+    }
+
+    /// A failed print job's error in plain words, by error
+    /// class (BUG-4); empty for no error. The raw text stays
+    /// available behind a disclosure.
+    #[must_use]
+    pub fn print_error_text(&self, raw: &str) -> &'static str {
+        match print_error_class(raw) {
+            "" => "",
+            "unreachable" => self.print_err_unreachable,
+            "address" => self.print_err_address,
+            "paper" => self.print_err_paper,
+            "retired" => self.print_err_retired,
+            _ => self.print_err_other,
+        }
+    }
+
     /// A print job kind's name, by kind key; the key itself
     /// for an unknown one.
     pub fn print_kind_label<'a>(&self, kind: &'a str) -> &'a str {
@@ -7410,6 +7482,49 @@ pub fn format_date(locale: Locale, date: NaiveDate) -> String {
                 weekday
             )
         }
+    }
+}
+
+/// Whether a table label already carries the table word
+/// (BUG-6), in English (any case) or Japanese.
+#[must_use]
+pub fn label_has_table_word(label: &str) -> bool {
+    let t = label.trim_start();
+    t.get(..5)
+        .is_some_and(|head| head.eq_ignore_ascii_case("table"))
+        || t.starts_with("テーブル")
+}
+
+/// The class of a stored print error (BUG-4): "unreachable",
+/// "address", "paper", "retired", "other", or "" for none.
+#[must_use]
+pub fn print_error_class(raw: &str) -> &'static str {
+    let e = raw.trim().to_ascii_lowercase();
+    if e.is_empty() {
+        ""
+    } else if e.contains("lookup")
+        || e.contains("not known")
+        || e.contains("no route")
+        || e.contains("invalid address")
+    {
+        "address"
+    } else if e.contains("paper") || e.contains("cover") {
+        "paper"
+    } else if e.contains("retired") || e.contains("cancelled") || e.contains("dismissed") {
+        "retired"
+    } else if e.contains("refused")
+        || e.contains("timed out")
+        || e.contains("timeout")
+        || e.contains("no answer")
+        || e.contains("offline")
+        || e.contains("reset")
+        || e.contains("unreachable")
+        || e.contains("write failed")
+        || e.contains("connect failed")
+    {
+        "unreachable"
+    } else {
+        "other"
     }
 }
 
@@ -7670,6 +7785,16 @@ mod tests {
             ja.setup_unmark_na,
             ja.setup_open_page,
             ja.setup_all_done,
+            ja.board_filters_toggle,
+            ja.print_show_jobs,
+            ja.print_err_details,
+            ja.print_err_other,
+            ja.print_err_retired,
+            ja.print_err_paper,
+            ja.print_err_address,
+            ja.print_err_unreachable,
+            ja.bill_more_returns,
+            ja.page_help,
             ja.setup_page_help,
             ja.setup_no_fix,
             ja.audit_s_setup_na,
@@ -9046,5 +9171,49 @@ mod tests {
         assert!(ja.contains('年'), "JA date names the year: {ja}");
         assert!(ja.contains('月'), "JA date names the month: {ja}");
         assert!(ja.contains('日'), "JA date names the day: {ja}");
+    }
+
+    #[test]
+    fn print_error_classes() {
+        assert_eq!(super::print_error_class(""), "");
+        assert_eq!(
+            super::print_error_class("connect failed: Connection refused (os error 111)"),
+            "unreachable"
+        );
+        assert_eq!(super::print_error_class("connect timed out"), "unreachable");
+        assert_eq!(
+            super::print_error_class("no answer from the printer"),
+            "unreachable"
+        );
+        assert_eq!(
+            super::print_error_class(
+                "connect failed: failed to lookup address information: Name or service not known"
+            ),
+            "address"
+        );
+        assert_eq!(super::print_error_class("paper out"), "paper");
+        assert_eq!(
+            super::print_error_class("retired by cloudprnt_sim setup"),
+            "retired"
+        );
+        assert_eq!(super::print_error_class("job has no order"), "other");
+        let en = super::texts(Locale::En);
+        assert!(
+            en.print_error_text("connect refused")
+                .contains("did not answer")
+        );
+        let ja = super::texts(Locale::Ja);
+        assert!(ja.print_error_text("paper out").contains("用紙"));
+    }
+
+    #[test]
+    fn table_names_are_not_doubled() {
+        let en = super::texts(Locale::En);
+        assert_eq!(en.table_name("Table-2"), "Table-2");
+        assert_eq!(en.table_name("table 5"), "table 5");
+        assert_eq!(en.table_name("テーブル3"), "テーブル3");
+        assert_eq!(en.table_name("A1"), "Table A1");
+        let ja = super::texts(Locale::Ja);
+        assert_eq!(ja.table_name("A1"), "テーブル A1");
     }
 }
