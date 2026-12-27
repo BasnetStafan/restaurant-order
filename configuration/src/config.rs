@@ -371,6 +371,11 @@ pub struct Config {
     /// is the LAN address; in dev, localhost.
     #[serde(default = "default_public_base_url")]
     pub public_base_url: String,
+    /// Google Search Console's ownership token (the `content`
+    /// value of its HTML tag), shown on the homepage; empty
+    /// adds nothing.
+    #[serde(default)]
+    pub google_site_verification: String,
     /// Port the HTTP server listens on.
     pub port: u16,
     /// Database connection settings, without any password.

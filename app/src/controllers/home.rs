@@ -218,7 +218,30 @@ pub async fn home(State(pool): State<PgPool>, session: Session) -> Response {
     } else {
         None
     };
+    let seo = crate::seo::home(
+        &crate::seo::HomeFacts {
+            shop_name: &chrome.shop_name,
+            tagline: &landing.tagline,
+            story: &landing.story_body,
+            categories: glance.iter().map(|card| card.name.as_str()).collect(),
+            address: chrome.address.trim(),
+            phone: chrome.phone.trim(),
+            map_link: map_link.as_deref(),
+            image: hero_image.as_deref(),
+            prices: dishes
+                .iter()
+                .map(|dish| dish.price_yen)
+                .filter(|price| *price > 0)
+                .fold(None, |range, price| match range {
+                    None => Some((price, price)),
+                    Some((low, high)) => Some((price.min(low), price.max(high))),
+                }),
+        },
+        en,
+        &t,
+    );
     super::render(HomeTemplate {
+        seo,
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t,

@@ -45,6 +45,9 @@ port = 3200
 bind_host = "127.0.0.1"
 # The address customers' phones use (the QR codes encode it).
 public_base_url = "https://order.example.jp"  # EDIT
+# Google Search Console ownership token: the content="..." value of
+# its "HTML tag" method. Empty adds nothing to the homepage.
+google_site_verification = ""
 cookie_secure = true
 
 # Absolute paths on the host (required in production).

@@ -34,6 +34,7 @@ pub mod print_text;
 pub mod rate_limit_knobs;
 pub mod repositories;
 pub mod routes;
+pub mod seo;
 pub mod services;
 pub mod session;
 pub mod session_store;

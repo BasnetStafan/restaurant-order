@@ -4,6 +4,9 @@
 //! Order of precedence, worked out once per request by
 //! [`scope`]:
 //!
+//! 0. On the homepage only, an explicit `?lang=en|ja`: each
+//!    language's own address for search engines. It decides
+//!    that one request and is never stored.
 //! 1. The remembered toggle choice: the `guest_lang`
 //!    preference cookie (`en` or `ja` only, kept one year,
 //!    UQ5-3).
@@ -42,6 +45,21 @@ tokio::task_local! {
 /// the request runs inside [`scope`].
 pub fn current() -> Option<bool> {
     GUEST_EN.try_with(|en| *en).ok()
+}
+
+/// The language an explicit homepage address asks for
+/// (`/?lang=en`); any other page or value asks for nothing.
+pub fn address_choice(uri: &axum::http::Uri) -> Option<bool> {
+    if uri.path() != "/" {
+        return None;
+    }
+    uri.query()?
+        .split('&')
+        .find_map(|pair| match pair.strip_prefix("lang=")? {
+            "en" => Some(true),
+            "ja" => Some(false),
+            _ => None,
+        })
 }
 
 /// The remembered choice from the `guest_lang` cookie: `Some(true)`
@@ -126,7 +144,7 @@ pub fn remember(response: &mut Response, en: bool) {
 /// `controllers::customer::is_en`), and marks the response as
 /// varying by `Accept-Language`.
 pub async fn scope(req: Request, next: Next) -> Response {
-    let mut en = cookie_choice(req.headers());
+    let mut en = address_choice(req.uri()).or_else(|| cookie_choice(req.headers()));
     if en.is_none()
         && let Some(session) = req.extensions().get::<tower_sessions::Session>()
     {
@@ -172,6 +190,16 @@ mod tests {
         assert!(!accept_language_is_en(Some("*")));
         assert!(!accept_language_is_en(Some("en;q=abc")));
         assert!(!accept_language_is_en(Some("en;q=0")));
+    }
+
+    #[test]
+    fn address_language_is_homepage_only() {
+        let ask = |uri: &str| address_choice(&uri.parse().unwrap());
+        assert_eq!(ask("/?lang=en"), Some(true));
+        assert_eq!(ask("/?utm_source=x&lang=ja"), Some(false));
+        assert_eq!(ask("/?lang=fr"), None);
+        assert_eq!(ask("/"), None);
+        assert_eq!(ask("/menu?lang=en"), None);
     }
 
     #[test]

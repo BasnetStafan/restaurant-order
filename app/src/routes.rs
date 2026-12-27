@@ -239,8 +239,11 @@ pub fn create_router(
     // The health check is a sibling of the whole page stack: it
     // must not create a session, pass CSRF or write a request
     // log line — the monitor polls it constantly.
+    // The crawler files sit beside it for the same reason.
     let health = Router::new()
         .route("/healthz", get(healthz))
+        .route("/robots.txt", get(crate::seo::robots))
+        .route("/sitemap.xml", get(crate::seo::sitemap))
         .with_state(pool.clone());
 
     // Customer surface: the landing page, the dine-in flow

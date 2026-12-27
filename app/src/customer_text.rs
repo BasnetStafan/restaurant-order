@@ -309,6 +309,13 @@ pub struct UiText {
     pub landing_map_open: &'static str,
     /// Visit section map image alt text.
     pub landing_map_alt: &'static str,
+    /// Homepage title after the shop name, when no tagline is set.
+    pub seo_title_default: &'static str,
+    /// Homepage description when no story is set; {shop} is the
+    /// shop name, {menu} the category names.
+    pub seo_description_menu: &'static str,
+    /// Joins the category names in that description.
+    pub seo_list_separator: &'static str,
     /// Reorder partial notice (some lines unavailable).
     pub reorder_skipped: &'static str,
     /// Card button for items with options (EC's wording).
@@ -588,6 +595,9 @@ pub fn texts(en: bool) -> UiText {
             landing_from_price: "from {}",
             landing_map_open: "Open in maps",
             landing_map_alt: "Map to the shop",
+            seo_title_default: "Restaurant menu and prices",
+            seo_description_menu: "See the menu at {shop}, with photos and tax-included prices: {menu}.",
+            seo_list_separator: ", ",
             reorder_skipped: "Some items are not available right now.",
             choose_options: "Choose options",
             popular: "Popular",
@@ -773,6 +783,9 @@ pub fn texts(en: bool) -> UiText {
             landing_from_price: "{}〜",
             landing_map_open: "地図で開く",
             landing_map_alt: "お店までの地図",
+            seo_title_default: "レストランのメニューと料金",
+            seo_description_menu: "{shop}のメニューを写真と税込価格でご紹介します。{menu}。",
+            seo_list_separator: "、",
             reorder_skipped: "一部は現在ご注文いただけませんでした。",
             choose_options: "選択する",
             popular: "人気",

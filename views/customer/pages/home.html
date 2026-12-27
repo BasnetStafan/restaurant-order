@@ -1,5 +1,20 @@
 {% extends "customer/layouts/base.html" %}
-{% block title %}{{ chrome.shop_name }}{% endblock %}
+{% block title %}{{ seo.title }}{% endblock %}
+{% block head %}<meta name="description" content="{{ seo.description }}">
+<link rel="canonical" href="{{ seo.canonical }}">
+<link rel="alternate" hreflang="ja" href="{{ seo.url_ja }}">
+<link rel="alternate" hreflang="en" href="{{ seo.url_en }}">
+<link rel="alternate" hreflang="x-default" href="{{ seo.url_ja }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ chrome.shop_name }}">
+<meta property="og:title" content="{{ seo.title }}">
+<meta property="og:description" content="{{ seo.description }}">
+<meta property="og:url" content="{{ seo.canonical }}">
+<meta property="og:locale" content="{% if en %}en_US{% else %}ja_JP{% endif %}">
+<meta property="og:image" content="{{ seo.image }}">
+<meta name="twitter:card" content="summary_large_image">
+{% if !seo.google_verification.is_empty() %}<meta name="google-site-verification" content="{{ seo.google_verification }}">
+{% endif %}<script type="application/ld+json">{{ seo.json_ld|safe }}</script>{% endblock %}
 {% block content %}
 <main id="main-content" class="home">
   <header class="home-head">
