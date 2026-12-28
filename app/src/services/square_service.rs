@@ -336,8 +336,9 @@ pub enum SquareStart {
     /// The terminal could not be given the checkout; the
     /// payment row was marked failed, nothing is pending.
     TerminalUnreachable,
-    /// Square did not answer in time: it may have made the
-    /// checkout. The row stays pending with no checkout id;
+    /// Square did not answer in time, or its answer could not
+    /// be saved: the checkout may be on the terminal. The row
+    /// stays pending with no checkout id;
     /// the poll and the sweep re-send the same idempotent
     /// create and attach the checkout (phase 5, CR-7).
     Unconfirmed {
@@ -441,33 +442,23 @@ pub async fn start_session_payment(
     tx.commit().await?;
 
     match client.create_terminal_checkout(payment_id, amount).await {
-        Ok(view) => {
-            let mut tx = pool.begin().await?;
-            let attached =
-                payment_repository::attach_square_checkout(&mut tx, payment_id, &view.id).await;
-            tx.commit().await?;
-            match attached {
-                Ok(()) => Ok(SquareStart::Started {
-                    payment_id,
-                    checkout_id: view.id,
-                }),
-                Err(e) => {
-                    // The checkout exists at Square but we
-                    // cannot point at it: end the row so it
-                    // never blocks the bill as in-flight.
-                    tracing::error!(
-                        "Square checkout attach failed for payment {payment_id}: {e:?}"
-                    );
-                    let mut tx = pool.begin().await?;
-                    payment_repository::apply_square_outcome_in_tx(
-                        &mut tx, payment_id, "failed", None,
-                    )
-                    .await?;
-                    tx.commit().await?;
-                    Ok(SquareStart::TerminalUnreachable)
-                }
+        Ok(view) => match save_checkout_id(pool, payment_id, &view.id).await {
+            Ok(()) => Ok(SquareStart::Started {
+                payment_id,
+                checkout_id: view.id,
+            }),
+            Err(e) => {
+                // The checkout is on the terminal and the guest
+                // can still pay it, so the payment is not over
+                // (SQS-21): the row stays pending, and the poll
+                // and the sweep attach the same checkout.
+                tracing::error!(
+                    "Square checkout {} not saved for payment {payment_id}: {e:?}",
+                    view.id
+                );
+                Ok(SquareStart::Unconfirmed { payment_id })
             }
-        }
+        },
         Err(CallError::Unknown) => {
             tracing::warn!("Square checkout create unconfirmed for payment {payment_id}");
             Ok(SquareStart::Unconfirmed { payment_id })
@@ -490,6 +481,18 @@ pub async fn start_session_payment(
             Ok(SquareStart::TerminalUnreachable)
         }
     }
+}
+
+/// Stores Square's checkout id on its pending payment.
+async fn save_checkout_id(
+    pool: &PgPool,
+    payment_id: i64,
+    checkout_id: &str,
+) -> Result<(), AppError> {
+    let mut tx = pool.begin().await?;
+    payment_repository::attach_square_checkout(&mut tx, payment_id, checkout_id).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Re-sends the idempotent checkout create for a pending
@@ -519,9 +522,7 @@ pub async fn attach_missing_checkout(
         .await
     {
         Ok(view) => {
-            let mut tx = pool.begin().await?;
-            payment_repository::attach_square_checkout(&mut tx, payment_id, &view.id).await?;
-            tx.commit().await?;
+            save_checkout_id(pool, payment_id, &view.id).await?;
             Ok(Some(view.id))
         }
         Err(CallError::Refused) => {

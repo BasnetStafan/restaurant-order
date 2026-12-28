@@ -86,6 +86,7 @@ Star to poll the tunnel.
 | P-42 | Placement, payment, refund, drawer, report or reprint for a station with no printer set up (D) | No job row; drawer/report/reprint say so (msg_counter_printer_not_set_up / msg_station_printer_not_set_up); orders and payments still complete | ✓ build + TM-U16c (annex now needs a printer row to queue); 0 pending residue to drain |
 | P-43 | PS-07 no-credential poll (E1) | 404 from a scratch instance on :3201 with no CLOUDPRNT_* in its environment; the live app stopped meanwhile; the suite restores the settings row it found | ✓ printer_settings 21/21 |
 | P-44 | Real Star: one dine-in and one takeout order, then a receipt (C, A, B) | Exactly one full-width English slip per order; receipt at 48 columns | ⏳ Star not polling |
+| P-45 | A refund slip on a StarPRNT counter printer (2026-12-28) | Composed two columns inside the paper like every other StarPRNT slip (46 on 80mm, 30 on 58mm), so the amounts and 返金合計 do not lose their last digits to the next line. ESC/POS slips stay at 48 / 32 | ✅ 2026-12-28 against the fake printer: 48 columns before, 46 after. A stopgap: why a StarPRNT printer needs two columns fewer is still unproven and needs the real printer |
 
 ## Bill slip on bill request (お会計票, owner brief 2026-12-19)
 

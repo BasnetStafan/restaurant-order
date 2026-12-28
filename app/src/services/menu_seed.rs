@@ -191,6 +191,11 @@ fn check_name(problems: &mut Vec<String>, label: &str, field: &str, value: &str)
     }
 }
 
+/// The served path of one item's seed photo.
+fn served_path(key: &str) -> String {
+    format!("/assets/images/uploads/seed-{key}.jpg")
+}
+
 fn photo_file(dir: &Path, photo: &str) -> std::path::PathBuf {
     dir.join("photos").join(format!("{photo}.jpg"))
 }
@@ -222,8 +227,10 @@ fn check_photo(dir: &Path, photo: &str) -> Result<(), String> {
 }
 
 /// Copies one item's photo into the uploads directory as
-/// `seed-<key>.jpg` with its derivatives; an existing file is
-/// kept. Returns the served path and whether a file was
+/// `seed-<key>.jpg` with its derivatives. An intact photo is
+/// kept as it is; whatever an interrupted run left missing or
+/// cut short is made again (MH-40). The photo itself is placed
+/// last. Returns the served path and whether a file was
 /// written now.
 fn install_photo(
     dir: &Path,
@@ -232,23 +239,45 @@ fn install_photo(
     key: &str,
 ) -> Result<(String, bool), String> {
     let filename = format!("seed-{key}.jpg");
-    let served = format!("/assets/images/uploads/{filename}");
+    let served = served_path(key);
     let target = uploads.join(&filename);
-    if target.is_file() {
+    let spec = DerivativeSpec::from_config();
+    let placed = image::open(&target).is_ok();
+    if placed && derivatives_intact(uploads, &served, &spec) {
         return Ok((served, false));
     }
-    let bytes = std::fs::read(photo_file(dir, photo)).map_err(|e| format!("photo {photo}: {e}"))?;
+    let source = if placed {
+        target.clone()
+    } else {
+        photo_file(dir, photo)
+    };
+    let bytes = std::fs::read(&source).map_err(|e| format!("photo {photo}: {e}"))?;
     std::fs::create_dir_all(uploads).map_err(|e| format!("create uploads dir: {e}"))?;
+    generate_derivatives(&bytes, uploads, &format!("seed-{key}"), &spec)?;
+    if placed {
+        return Ok((served, true));
+    }
     let partial = uploads.join(format!(".{filename}.part"));
     std::fs::write(&partial, &bytes).map_err(|e| format!("write {filename}: {e}"))?;
     std::fs::rename(&partial, &target).map_err(|e| format!("place {filename}: {e}"))?;
-    generate_derivatives(
-        &bytes,
-        uploads,
-        &format!("seed-{key}"),
-        &DerivativeSpec::from_config(),
-    )?;
     Ok((served, true))
+}
+
+/// Whether every derivative the settings ask for is there and
+/// decodes.
+fn derivatives_intact(uploads: &Path, served: &str, spec: &DerivativeSpec) -> bool {
+    use crate::image_paths::{medium_path, small_path, thumb_path};
+    let mut wanted = vec![small_path(served)];
+    if spec.thumb_max_px > 0 {
+        wanted.push(thumb_path(served));
+    }
+    if spec.medium_max_px > 0 {
+        wanted.push(medium_path(served));
+    }
+    wanted.iter().all(|path| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        image::open(uploads.join(name)).is_ok()
+    })
 }
 
 /// Loads the seed into the default branch. One transaction:
@@ -321,16 +350,24 @@ pub async fn seed_menu(pool: &PgPool, dir: &Path) -> Result<SeedReport, String> 
             id
         };
         for (position, item) in category.items.iter().enumerate() {
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM menu_items WHERE category_id = $1 \
-                 AND lower(btrim(name_en)) = lower(btrim($2)))",
+            let existing: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT image_path FROM menu_items WHERE category_id = $1 \
+                 AND lower(btrim(name_en)) = lower(btrim($2)) ORDER BY id LIMIT 1",
             )
             .bind(category_id)
             .bind(&item.name_en)
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            if exists {
+            if let Some(stored) = existing {
+                // A dish still showing its seed photo gets missing
+                // files made again; an owner's photo is not touched.
+                if let Some(photo) = &item.photo
+                    && stored.as_deref() == Some(served_path(&item.key).as_str())
+                {
+                    let (_, written) = install_photo(dir, &uploads, photo, &item.key)?;
+                    report.photos_written += usize::from(written);
+                }
                 report.items_kept += 1;
                 continue;
             }
@@ -420,6 +457,35 @@ mod tests {
                 "{expected} missing in {message}"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// MH-40: a run stopped after the photo, or in the middle of
+    /// a thumbnail, is repaired by the next one.
+    #[test]
+    fn a_second_run_repairs_missing_and_cut_short_thumbnails() {
+        let dir = scratch("repair");
+        let uploads = dir.join("uploads");
+        std::fs::create_dir_all(dir.join("photos")).unwrap();
+        image::RgbImage::from_pixel(1200, 800, image::Rgb([190, 90, 40]))
+            .save(dir.join("photos/dish.jpg"))
+            .unwrap();
+        let run = || install_photo(&dir, &uploads, "dish", "dish").unwrap();
+        assert_eq!(run(), (served_path("dish"), true));
+        assert_eq!(run(), (served_path("dish"), false));
+        let photo = uploads.join("seed-dish.jpg");
+        let original = std::fs::read(&photo).unwrap();
+        let thumb = uploads.join("seed-dish_thumb.jpg");
+        let small = uploads.join("seed-dish_s320.jpg");
+        std::fs::remove_file(&thumb).unwrap();
+        std::fs::write(&small, b"").unwrap();
+        assert!(run().1);
+        assert!(image::open(&thumb).is_ok() && image::open(&small).is_ok());
+        assert_eq!(std::fs::read(&photo).unwrap(), original);
+        assert!(!run().1);
+        std::fs::write(&photo, &original[..200]).unwrap();
+        assert!(run().1);
+        assert_eq!(std::fs::read(&photo).unwrap(), original);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

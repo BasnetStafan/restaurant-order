@@ -1205,6 +1205,12 @@ pub struct StaffText {
     pub shop_map_link_bad: &'static str,
     /// Shop: map save button
     pub shop_map_save: &'static str,
+    /// Shop: refused map picture, over the size limit
+    pub shop_map_too_large: &'static str,
+    /// Shop: refused map picture, not an accepted image
+    pub shop_map_unsupported: &'static str,
+    /// Shop: the map picture could not be stored
+    pub shop_map_store_failed: &'static str,
     /// Shop: map image remove button
     pub shop_map_remove: &'static str,
     /// Phase 4: field over its cap; {} is the cap
@@ -4898,6 +4904,18 @@ pub fn texts(locale: Locale) -> StaffText {
             "https:// または http:// で始まるリンクを入力してください。",
         ),
         shop_map_save: p("Save map", "地図を保存"),
+        shop_map_too_large: p(
+            crate::messages::IMAGE_TOO_LARGE_MESSAGE,
+            "画像は20 MB以下にしてください。",
+        ),
+        shop_map_unsupported: p(
+            crate::messages::IMAGE_UNSUPPORTED_MESSAGE,
+            "対応していない画像形式です。PNG・JPEG・WebP・GIFの画像をお使いください。",
+        ),
+        shop_map_store_failed: p(
+            crate::messages::IMAGE_STORE_FAILED_MESSAGE,
+            "画像を保存できませんでした。もう一度お試しください。",
+        ),
         shop_map_remove: p("Remove map image", "地図の画像を削除"),
         msg_square_refund_confirming: p(
             "The card refund is recorded and is being confirmed with Square. It shows its status here once Square answers.",
@@ -8463,6 +8481,9 @@ mod tests {
             ja.shop_map_link_placeholder,
             ja.shop_map_link_bad,
             ja.shop_map_save,
+            ja.shop_map_too_large,
+            ja.shop_map_unsupported,
+            ja.shop_map_store_failed,
             ja.shop_map_remove,
             ja.hp_too_long,
             ja.hp_link,

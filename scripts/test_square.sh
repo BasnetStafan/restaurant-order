@@ -415,6 +415,30 @@ if [ -n "$CHK" ] && [ "$N1" = "$N2" ] && [ "$(sq_field status $PID)" = "captured
   ok "SQS-16 the poll re-sent the same create, attached the checkout, and its completion closed the bill"
 else ng "SQS-16 attach (checkout '$CHK', status $(sq_field status $PID))"; fi
 
+echo "== SQ-22 (SQS-21): the checkout is made but its id cannot be saved"
+J=/tmp/t1_sq_s22.txt; new_session "SQ22-$RUN" $J
+add_order $J $IB 1; request_bill $J
+# The save is made to fail for this one bill only.
+sqs21_off() { db "DROP TRIGGER IF EXISTS sqs21_block ON payments; DROP FUNCTION IF EXISTS sqs21_block();" >/dev/null 2>&1; }
+trap sqs21_off EXIT
+db "CREATE OR REPLACE FUNCTION sqs21_block() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''sqs21''; END'; CREATE TRIGGER sqs21_block BEFORE UPDATE OF square_checkout_id ON payments FOR EACH ROW WHEN (NEW.table_session_id = $CUR_SID) EXECUTE FUNCTION sqs21_block();" >/dev/null
+start_square ""
+PID=$(sq_payment); ST=$(sq_field status $PID)
+curl -s -b $JA $BASE/admin/billing/$CUR_SID -o /tmp/t1_sq_bill22.html
+start_square ""
+NROWS=$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $CUR_SID")
+if [ "$ST" = "pending" ] && [ -z "$(sq_field square_checkout_id $PID)" ] && grep -q "square-waiting" /tmp/t1_sq_bill22.html && [ "$NROWS" = "1" ]; then
+  ok "SQS-21 the payment stays pending with the waiting panel; a second start is refused"
+else ng "SQS-21 unsaved checkout id (status $ST, payment rows $NROWS)"; fi
+sqs21_off
+curl -s -b $JA -o /dev/null "$BASE/admin/billing/$CUR_SID/square/status"
+CHK=$(sq_field square_checkout_id $PID)
+[ -n "$CHK" ] && stub "complete/$CHK"
+if [ -n "$CHK" ] && [ "$(sq_field status $PID)" = "captured" ] && [ "$(session_status)" = "closed" ] \
+   && [ "$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $CUR_SID AND status = 'captured'")" = "1" ]; then
+  ok "SQS-21 the next poll attached the checkout; its completion settled the bill once"
+else ng "SQS-21 recovery (checkout '$CHK', status $(sq_field status $PID))"; fi
+
 echo "== SQ-21 (SQS-13): Square in the day's figures"
 spost $JA "/admin/register/closing/check" "/admin/register/closing" \
   --data-urlencode "business_date=$TODAY_B" --data-urlencode "counted_total=0" >/dev/null

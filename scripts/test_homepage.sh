@@ -127,6 +127,17 @@ MAP2=$(db1 "SELECT map_image_path FROM shop_profile WHERE branch_id = $SUITE_BID
 if [ "$CODE" = "200" ] && [ -n "$MAP2" ] && [ "$MAP2" != "$MAP1" ] && [ -f "$(upfile "$MAP2")" ] && [ ! -f "$F1" ]; then
   ok "MH-11 replacing the map stores the new file and deletes the old one"
 else ng "MH-11 replace (code $CODE, $MAP1 -> $MAP2)"; fi
+# Over the limit on both sides of the request-size cap.
+KEPT=$(map_row); AUD0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action LIKE 'shop_profile.map%'")
+for MB in 205 220; do
+  { head -c 1000 $W/map1.png; head -c $((MB * 1024 * 1024 / 10)) /dev/zero; } > $W/big.png
+  CODE=$(mpost $JA /admin/content/shop/map -F "map_image=@$W/big.png;type=image/png" -F "map_link_url=https://maps.example.com/?q=timmur")
+  if [ "$CODE" = "200" ] && [ "$(map_row)" = "$KEPT" ] && ! grep -qi '^hx-redirect' $W/hdr.txt && grep -q '20 MB' $W/mresp.html \
+     && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action LIKE 'shop_profile.map%'")" = "$AUD0" ]; then
+    ok "MH-38 a $((MB / 10)).$((MB % 10)) MB map picture is refused in place; the link and the picture stay"
+  else ng "MH-38 oversized map (code $CODE, row '$(map_row)', was '$KEPT')"; fi
+done
+rm -f $W/big.png
 CODE=$(mpost $JA /admin/content/shop/map -F "map_link_url=")
 [ "$CODE" = "200" ] && [ "$(map_row)" = "$MAP2|" ] && ok "MH-11 an empty link clears it and keeps the image" || ng "MH-11 clear link ('$(map_row)')"
 curl -s -b $JA $BASE/admin/content/shop -o $W/shop3.html

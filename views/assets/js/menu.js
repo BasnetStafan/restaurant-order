@@ -252,6 +252,10 @@ document.addEventListener("click", function (event) {
     var modalBody = backdrop.querySelector("[data-modal-body]");
     var closeBtn = backdrop.querySelector("[data-modal-close]");
     var lastTrigger = null;
+    // Read before any swap: the server's toast region does not
+    // carry this text.
+    var toastRegion = document.getElementById("toast-region");
+    var failedText = (toastRegion && toastRegion.dataset.errorMessage) || "";
 
     // GUX-7: while the sheet is open the page behind it is
     // inert, and Tab cycles inside the sheet. GBUG-5: the
@@ -328,6 +332,20 @@ document.addEventListener("click", function (event) {
         }
     }
 
+    // The reason an add did not go through, at the top of the
+    // sheet's form.
+    function showAddRefusal(form, text) {
+        var note = form.querySelector(".form-error[data-add-refusal]");
+        if (!note) {
+            note = document.createElement("p");
+            note.className = "form-error";
+            note.setAttribute("role", "alert");
+            note.setAttribute("data-add-refusal", "");
+            form.insertBefore(note, form.firstChild);
+        }
+        note.textContent = text;
+    }
+
     function wireForm(form) {
         var base = parseInt(form.getAttribute("data-base-price-yen") || "0", 10) || 0;
         var qtyInput = form.querySelector(".qty-input");
@@ -375,6 +393,14 @@ document.addEventListener("click", function (event) {
                 headers: { "HX-Request": "true" },
                 credentials: "same-origin"
             }).then(function (response) {
+                // W4-49: once the visit has ended (or the phone
+                // must scan again) the answer is empty and names
+                // the page to show. The button stays disabled.
+                var next = response.headers.get("HX-Redirect");
+                if (next) {
+                    window.location.assign(next);
+                    return undefined;
+                }
                 // GBUG-4: the server marks a refused add with
                 // this header; the body still carries the
                 // (unchanged) badge and bar, so their presence
@@ -385,15 +411,7 @@ document.addEventListener("click", function (event) {
                     swapFragment(doc, "toast-region");
                     if (refused) {
                         var toastText = doc.querySelector("#toast-region .toast-text");
-                        var note = form.querySelector(".form-error[data-add-refusal]");
-                        if (!note) {
-                            note = document.createElement("p");
-                            note.className = "form-error";
-                            note.setAttribute("role", "alert");
-                            note.setAttribute("data-add-refusal", "");
-                            form.insertBefore(note, form.firstChild);
-                        }
-                        note.textContent = toastText ? toastText.textContent : "";
+                        showAddRefusal(form, toastText ? toastText.textContent : "");
                         if (submit) {
                             submit.disabled = false;
                         }
@@ -413,8 +431,12 @@ document.addEventListener("click", function (event) {
                     }
                     if (added) {
                         closeModal();
-                    } else if (submit) {
-                        submit.disabled = false;
+                    } else {
+                        // W4-50: an error page or an empty answer.
+                        showAddRefusal(form, failedText);
+                        if (submit) {
+                            submit.disabled = false;
+                        }
                     }
                 });
             }).catch(function () {

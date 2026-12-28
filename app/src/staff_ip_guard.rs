@@ -210,7 +210,16 @@ fn effective_ip_with(
     client_ip(peer, headers).parse().ok()
 }
 
-/// The key the login throttle counts an address under. One
+/// The throttle key of a request's source: its effective
+/// address under the guard's proxy rules (a forwarded header
+/// counts only where the config trusts it), grouped by
+/// [`throttle_key`]. An unusable forwarded address falls back
+/// to the peer, so no request goes uncounted.
+pub fn throttle_source(peer: &SocketAddr, headers: &HeaderMap) -> String {
+    throttle_key(effective_ip(peer, headers).unwrap_or_else(|| peer.ip()))
+}
+
+/// The key a throttle counts an address under. One
 /// IPv6 connection is handed a whole /64, so its addresses
 /// count together; otherwise a single visitor could take a
 /// fresh address, and fresh attempts, for every guess. An
@@ -280,6 +289,23 @@ mod tests {
         assert!(v4_only.allows(&v4) && !v4_only.allows(&v6));
         let both = list(&["0.0.0.0/0", "::/0"]);
         assert!(both.allows(&v4) && both.allows(&v6));
+    }
+
+    /// SF-25e, SF-25f: by default no forwarded header is
+    /// trusted, so the peer's network is the source whatever
+    /// the headers claim.
+    #[test]
+    fn throttle_source_groups_the_peer_and_ignores_forged_headers() {
+        let source = |peer_ip: &str, claimed: &str| {
+            throttle_source(
+                &SocketAddr::new(ip(peer_ip), 50000),
+                &headers_with_cf(claimed),
+            )
+        };
+        let own = source("2001:db8:1:2::7", "198.51.100.1");
+        assert_eq!(own, "2001:db8:1:2::/64");
+        assert_eq!(source("2001:db8:1:2::8", "198.51.100.2"), own);
+        assert_eq!(source("192.0.2.10", "2001:db8:1:2::7"), "192.0.2.10");
     }
 
     /// SF-25d: one IPv6 /64 is one throttle key.

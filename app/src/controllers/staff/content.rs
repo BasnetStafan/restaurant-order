@@ -669,7 +669,16 @@ async fn shop_page_with_map_error(
             if let Some(link) = typed_link {
                 template.map_link_url = link;
             }
-            template.map_error = Some(message);
+            // The upload service words its refusals in English.
+            let text = &template.text;
+            template.map_error = Some(match message.as_str() {
+                crate::messages::IMAGE_TOO_LARGE_MESSAGE => text.shop_map_too_large.to_string(),
+                crate::messages::IMAGE_UNSUPPORTED_MESSAGE => text.shop_map_unsupported.to_string(),
+                crate::messages::IMAGE_STORE_FAILED_MESSAGE => {
+                    text.shop_map_store_failed.to_string()
+                }
+                _ => message,
+            });
             render(template)
         }
         Err(response) => response,
@@ -685,6 +694,29 @@ fn map_saved_answer(hx: bool) -> Response {
     } else {
         response
     }
+}
+
+/// The largest map form that is read to its end. A browser
+/// shows the answer only once its whole upload is taken, so a
+/// picture over the limit is read and dropped, not cut off.
+pub const MAP_FORM_MAX_BYTES: usize = 200 * 1024 * 1024;
+
+/// Reads the map picture, keeping at most the image limit in
+/// memory. `None` when it is larger (read to its end anyway).
+async fn read_map_image(
+    field: &mut axum::extract::multipart::Field<'_>,
+) -> Result<Option<Vec<u8>>, axum::extract::multipart::MultipartError> {
+    let mut kept = Some(Vec::new());
+    while let Some(chunk) = field.chunk().await? {
+        if let Some(bytes) = &mut kept {
+            if bytes.len() + chunk.len() > crate::services::image_upload::MAX_IMAGE_BYTES {
+                kept = None;
+            } else {
+                bytes.extend_from_slice(&chunk);
+            }
+        }
+    }
+    Ok(kept)
 }
 
 /// Saves the visit section's map: an optional new image and
@@ -705,31 +737,50 @@ pub async fn shop_map_save(
     }
     let (branch_id, _) = crate::session::branch_context(&pool, &session, &staff).await;
     let mut upload: Option<(Option<String>, Vec<u8>)> = None;
-    let mut link_raw = String::new();
-    loop {
+    let mut link_field: Option<String> = None;
+    let mut oversized = false;
+    // A form that could not be read to its end is refused whole
+    // (MH-38): a field missing from it is not an empty field.
+    let failed = loop {
         match multipart.next_field().await {
-            Ok(Some(field)) => match field.name() {
+            Ok(Some(mut field)) => match field.name() {
                 Some("map_image") => {
                     let name = field.file_name().map(str::to_string);
-                    match field.bytes().await {
-                        Ok(bytes) if !bytes.is_empty() => upload = Some((name, bytes.to_vec())),
-                        Ok(_) => {}
-                        Err(e) => tracing::warn!("map image field read failed: {e}"),
+                    match read_map_image(&mut field).await {
+                        Ok(Some(bytes)) if !bytes.is_empty() => upload = Some((name, bytes)),
+                        Ok(Some(_)) => {}
+                        Ok(None) => oversized = true,
+                        Err(e) => break Some(e),
                     }
                 }
-                Some("map_link_url") => link_raw = field.text().await.unwrap_or_default(),
+                Some("map_link_url") => match field.text().await {
+                    Ok(link) => link_field = Some(link),
+                    Err(e) => break Some(e),
+                },
                 _ => {}
             },
-            Ok(None) => break,
-            Err(e) => {
-                tracing::warn!("map multipart read failed: {e}");
-                break;
-            }
+            Ok(None) => break None,
+            Err(e) => break Some(e),
         }
+    };
+    if let Some(e) = &failed {
+        tracing::warn!("map form read failed: {e}");
+        oversized |= e.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE;
+    }
+    if oversized || failed.is_some() {
+        let message = if oversized {
+            crate::messages::IMAGE_TOO_LARGE_MESSAGE
+        } else {
+            crate::messages::IMAGE_STORE_FAILED_MESSAGE
+        };
+        return shop_page_with_map_error(&pool, &staff, &session, link_field, message.to_string())
+            .await;
     }
     if !cms_repository::profile_exists(&pool, branch_id).await {
         return map_saved_answer(hx);
     }
+    let before = cms_repository::get_map(&pool, branch_id).await;
+    let link_raw = link_field.unwrap_or_else(|| before.map_link_url.clone());
     let link = match cms_admin::map_link_value(&link_raw) {
         Ok(link) => link,
         Err(error) => {
@@ -743,7 +794,6 @@ pub async fn shop_map_save(
             .await;
         }
     };
-    let before = cms_repository::get_map(&pool, branch_id).await;
     if let Some((original_name, bytes)) = upload {
         match crate::services::image_upload::store_image(original_name.as_deref(), &bytes).await {
             Ok(stored) => {

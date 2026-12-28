@@ -1059,18 +1059,21 @@ pub async fn bulk_set_item_prices(
 
 /// The landing hero's photo: the stored image path of the
 /// branch's recommended item, falling back to a popular
-/// item, then to any active item with a photo. None when
+/// item, then to any active item with a photo, among the
+/// visible categories only (MH-39). None when
 /// the branch has no item photo at all - the landing then
 /// keeps its designed medallion visual. A lookup failure
 /// also degrades to None: the hero must never take the
 /// landing page down.
 pub async fn hero_image_path(pool: &PgPool, branch_id: i64) -> Option<String> {
     sqlx::query_scalar(
-        "SELECT image_path FROM menu_items \
-         WHERE branch_id = $1 AND is_active \
-         AND image_path IS NOT NULL AND image_path <> '' \
-         ORDER BY CASE highlight WHEN 'recommended' THEN 0 \
-         WHEN 'popular' THEN 1 ELSE 2 END, display_order, id \
+        "SELECT i.image_path FROM menu_items i \
+         JOIN menu_categories c ON c.id = i.category_id AND c.branch_id = $1 AND c.is_active \
+         LEFT JOIN menu_categories parent ON parent.id = c.parent_id \
+         WHERE i.branch_id = $1 AND i.is_active AND COALESCE(parent.is_active, true) \
+         AND i.image_path IS NOT NULL AND i.image_path <> '' \
+         ORDER BY CASE i.highlight WHEN 'recommended' THEN 0 \
+         WHEN 'popular' THEN 1 ELSE 2 END, i.display_order, i.id \
          LIMIT 1",
     )
     .bind(branch_id)
@@ -1218,8 +1221,9 @@ pub struct HighlightedItem {
     pub image_path: Option<String>,
 }
 
-/// The branch's active items carrying one highlight kind
-/// ("recommended" or "popular"), in menu order. Powers the
+/// The active items of the branch's visible categories
+/// (MH-39) carrying one highlight kind ("recommended" or
+/// "popular"), in menu order. Powers the
 /// homepage's signature and popular sections; an empty vec
 /// hides the section, and a lookup failure degrades to
 /// empty for the same reason the hero lookup does.
@@ -1229,11 +1233,14 @@ pub async fn highlighted_items(
     highlight: &str,
 ) -> Vec<HighlightedItem> {
     sqlx::query_as(
-        "SELECT name, name_en, description, description_en, price_yen, image_path \
-         FROM menu_items \
-         WHERE branch_id = $1 AND is_active AND highlight = $2 \
-         AND NOT is_sold_out AND COALESCE(stock_quantity, 1) <> 0 \
-         ORDER BY display_order, id",
+        "SELECT i.name, i.name_en, i.description, i.description_en, i.price_yen, i.image_path \
+         FROM menu_items i \
+         JOIN menu_categories c ON c.id = i.category_id AND c.branch_id = $1 AND c.is_active \
+         LEFT JOIN menu_categories parent ON parent.id = c.parent_id \
+         WHERE i.branch_id = $1 AND i.is_active AND COALESCE(parent.is_active, true) \
+         AND i.highlight = $2 \
+         AND NOT i.is_sold_out AND COALESCE(i.stock_quantity, 1) <> 0 \
+         ORDER BY i.display_order, i.id",
     )
     .bind(branch_id)
     .bind(highlight)
@@ -1244,13 +1251,17 @@ pub async fn highlighted_items(
 
 /// The stored photo path of one item of the branch, by id
 /// (the homepage story photo, phase 4). None when the item
-/// is missing, inactive, of another branch or has no photo;
+/// is missing, inactive, of another branch, in a hidden
+/// category (MH-39) or has no photo;
 /// failures degrade to None as above.
 pub async fn item_image_path_by_id(pool: &PgPool, branch_id: i64, item_id: i64) -> Option<String> {
     sqlx::query_scalar(
-        "SELECT image_path FROM menu_items \
-         WHERE branch_id = $1 AND id = $2 AND is_active \
-         AND image_path IS NOT NULL AND image_path <> ''",
+        "SELECT i.image_path FROM menu_items i \
+         JOIN menu_categories c ON c.id = i.category_id AND c.branch_id = $1 AND c.is_active \
+         LEFT JOIN menu_categories parent ON parent.id = c.parent_id \
+         WHERE i.branch_id = $1 AND i.id = $2 AND i.is_active \
+         AND COALESCE(parent.is_active, true) \
+         AND i.image_path IS NOT NULL AND i.image_path <> ''",
     )
     .bind(branch_id)
     .bind(item_id)

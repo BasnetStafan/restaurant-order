@@ -824,9 +824,7 @@ pub async fn checkout(
     };
     // Phase 6 (SEC-7): placement limits per phone and per
     // client IP, checked before the order transaction.
-    let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(|| addr.ip().to_string());
+    let ip = crate::staff_ip_guard::throttle_source(&addr, &headers);
     if !crate::auth_throttle::takeout_placement_allowed(&phone, &ip) {
         return render_cart(
             &pool,
@@ -990,9 +988,7 @@ pub async fn status_lookup(
     };
     // S2: keyed on the effective client IP (the guard's
     // derivation), not the raw tunnel peer.
-    let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(|| addr.ip().to_string());
+    let ip = crate::staff_ip_guard::throttle_source(&addr, &headers);
     // The pickup number + phone pair is the only credential
     // here, and pickup numbers are sequential within a day:
     // failed lookups are throttled per phone + IP, on the
@@ -1135,9 +1131,7 @@ pub async fn reorder(
     if !own {
         let phone = normalise_phone(&form.phone).unwrap_or_default();
         let pickup = form.pickup.trim().to_uppercase();
-        let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
-            .map(|ip| ip.to_string())
-            .unwrap_or_else(|| addr.ip().to_string());
+        let ip = crate::staff_ip_guard::throttle_source(&addr, &headers);
         if crate::auth_throttle::lookup_is_blocked(&phone, &ip) {
             return Redirect::to("/takeout/status").into_response();
         }

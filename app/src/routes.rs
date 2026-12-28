@@ -633,8 +633,9 @@ pub fn create_router(
         )
         .route(
             "/admin/content/shop/map",
-            post(staff::content::shop_map_save)
-                .layer(axum::extract::DefaultBodyLimit::max(21 * 1024 * 1024)),
+            post(staff::content::shop_map_save).layer(axum::extract::DefaultBodyLimit::max(
+                staff::content::MAP_FORM_MAX_BYTES,
+            )),
         )
         .route(
             "/admin/content/shop/map/remove",

@@ -312,5 +312,15 @@ ROW=$(db1 "SELECT id <> ${CID:-0} AND counted_yen = 0 AND note IS NULL FROM regi
   && ok "W4-48 a drawer counted at ¥0 still carries ¥0 forward" || ng "W4-48 counted zero (row $ROW, next float $(floats_next))"
 suite_branch_use $JA
 
+echo "== W4-49/50: the item sheet after the visit ends, and a failed add (browser)"
+PW_PY="$HOME/tools/vp-venv/bin/python"; PW_LIBS="$HOME/tools/chromelibs/usr/lib/x86_64-linux-gnu"
+VE_TOKEN=$(create_table $JA "UW4-VE-$RUN")
+VE_TID=$(db1 "SELECT id FROM dining_tables WHERE label = 'UW4-VE-$RUN' ORDER BY id DESC LIMIT 1")
+LD_LIBRARY_PATH="$PW_LIBS" "$PW_PY" "$(dirname "$0")/item_sheet_proof.py" "$BASE" "$VE_TOKEN" "$VE_TID" "$IN" /tmp/t1_uw4_shots > /tmp/t1_uw4_sheet.log 2>&1
+while IFS= read -r LINE; do
+  case "$LINE" in "OK "*) ok "${LINE#OK }" ;; "NG "*) ng "${LINE#NG }" ;; esac
+done < /tmp/t1_uw4_sheet.log
+grep -q '^DONE' /tmp/t1_uw4_sheet.log || ng "W4-49 browser pass did not finish (see /tmp/t1_uw4_sheet.log)"
+
 result
 [ "$FAIL" = "0" ]

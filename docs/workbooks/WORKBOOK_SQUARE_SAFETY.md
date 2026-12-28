@@ -28,6 +28,7 @@ OpenSpec change: `openspec/changes/phase-5-square-safety/`. Audit B1 (CR-1..11, 
 | SQS-19 | Open alerts visible | The bill page lists the open alert; the dashboard attention list counts open payment alerts |
 | SQS-19b | A register admin marks the alert checked | Alert status resolved with resolved_by and resolved_at; `payment_alert.resolve` audited; the alert leaves the bill |
 | SQS-20 | Regression | check.sh; suites square, billing, register, reconcile, tamper, printing, dashboard standalone, 0 failed; Square off afterwards (app restarted clean) |
+| SQS-21 | The checkout is made at Square but its id cannot be saved (2026-12-28) | The payment stays pending and the bill shows the waiting panel, never "failed": the terminal can still take the card. A second start for the same amount is refused. The next poll or sweep re-sends the same key, attaches the checkout, and its completion settles the bill once |
 
 ## 2. Outcomes (2026-12-26, against the local Square stub; Square stays off)
 
@@ -55,6 +56,7 @@ OpenSpec change: `openspec/changes/phase-5-square-safety/`. Audit B1 (CR-1..11, 
 | SQS-19 | PASS | Bill lists the alert; dashboard shows "Square payments to check" / 「確認が必要なSquare決済」; browser-checked at 390/768/1440 EN+JA, no overflow, buttons 44–48 px |
 | SQS-19b | PASS | Resolved with who and when, audited, gone from the bill |
 | SQS-20 | PASS | check.sh (182 unit tests); square 40, billing 68, register 39 (yesterday pre-closed branch), reconcile 24, tamper 107, printing 66, dashboard 61, i18n 24, rbac 153 — all 0 failed; app restarted without Square settings |
+| SQS-21 | PASS (2026-12-28) | test_square, with the save blocked in the database. Before the fix the payment was marked failed and a second start sent a second checkout. After: pending, second start refused, the retry attached the same checkout and settled the bill once |
 
 **Incident during the build (fixed).** The first square-suite run recorded a real Z-close for branch 1 on 2026-12-26 (closing row 200) because the refund cases ahead of SQS-12 failed, so nothing blocked the close. The row (and no slip job) was deleted at 02:13 JST; its audit row stays. The suite now attempts each close only while its blocker is verified in place, and asserts at the end that it recorded no Z-close.
 

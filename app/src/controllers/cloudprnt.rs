@@ -79,17 +79,13 @@ async fn gate(
     // logins. Only failures are recorded, and a success
     // clears the source's counters, so a correctly
     // configured printer is never held out by traffic.
-    let source_ip =
-        crate::staff_ip_guard::effective_ip(&peer, headers).map(|addr| addr.to_string());
+    let source_ip = crate::staff_ip_guard::throttle_source(&peer, headers);
     let mac_key = mac.unwrap_or("");
     let any_configured = all
         .iter()
         .any(|(_, printers)| printers.any_cloudprnt_auth_configured());
-    if any_configured
-        && let Some(ip) = &source_ip
-        && crate::auth_throttle::cloudprnt_is_blocked(mac_key, ip)
-    {
-        tracing::warn!("cloudprnt authentication throttled for mac {mac_key} from {ip}");
+    if any_configured && crate::auth_throttle::cloudprnt_is_blocked(mac_key, &source_ip) {
+        tracing::warn!("cloudprnt authentication throttled for mac {mac_key} from {source_ip}");
         return (
             Some(StatusCode::TOO_MANY_REQUESTS.into_response()),
             resolved_printers,
@@ -123,16 +119,12 @@ async fn gate(
     };
     let refusal = match gate_result {
         AuthGate::Ok => {
-            if let Some(ip) = &source_ip {
-                crate::auth_throttle::cloudprnt_record_success(mac_key, ip);
-            }
+            crate::auth_throttle::cloudprnt_record_success(mac_key, &source_ip);
             None
         }
         AuthGate::Unconfigured => Some(StatusCode::NOT_FOUND.into_response()),
         AuthGate::Rejected => {
-            if let Some(ip) = &source_ip {
-                crate::auth_throttle::cloudprnt_record_failure(mac_key, ip);
-            }
+            crate::auth_throttle::cloudprnt_record_failure(mac_key, &source_ip);
             Some(
                 (
                     StatusCode::UNAUTHORIZED,

@@ -837,6 +837,18 @@ if [ -n "$RJOB20" ] && [ "$COPY20" = "refund/$(db1 "SELECT refund_id FROM print_
   ok "SF-20 the refund slip copy keeps kind refund and its refund, prints 返金伝票 stamped 【再印刷】"
 else ng "SF-20 refund slip reprint (copy $COPY20, file $CAP20)"; fi
 
+echo "== P-45: a refund slip on a StarPRNT printer keeps inside the paper"
+rule_width() { grep -ao -- '-\{20,\}' "$1" | awk '{ if (length($0) > w) w = length($0) } END { print w + 0 }'; }
+db "UPDATE printer_settings SET counter_format = 'starprnt' WHERE branch_id = $SUITE_BID" >/dev/null
+MARK=$CAP/mark_p45; touch $MARK
+spost $JA "/admin/print-jobs/${RJOB20:-0}/reprint" "/admin/orders" >/dev/null
+CAP45=$(wait_new_with $MARK "理由: SF10 void $RUN" 25)
+db "UPDATE printer_settings SET counter_format = 'escpos' WHERE branch_id = $SUITE_BID" >/dev/null
+W45=$(rule_width "${CAP45:-/dev/null}"); W20=$(rule_width "${CAP20:-/dev/null}")
+[ "$W45" = "46" ] && [ "$W20" = "48" ] \
+  && ok "P-45 the StarPRNT refund slip is composed at 46 columns, the ESC/POS one at 48" \
+  || ng "P-45 refund slip width (StarPRNT $W45, ESC/POS $W20)"
+
 echo "== SF-16: a cash receipt's copy never opens the drawer (WORKBOOK_SAFETY_FIXES)"
 J=/tmp/t1_pr_sf16.txt; new_session_order "T1PRSF16-$RUN" $J $KP 1
 spost $JA "/admin/billing/$SID/start" "/admin/billing/$SID" >/dev/null

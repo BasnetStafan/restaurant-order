@@ -1161,7 +1161,7 @@ pub async fn render_refund_job(
             method_label,
             kick,
             job.reprint_of.is_some(),
-            crate::escpos::paper_columns(printers.station(&job.target).paper_mm),
+            crate::escpos::starprnt_columns(printers.station(&job.target).paper_mm),
         )),
         crate::config::PrinterFormat::EscPos => {
             Ok(crate::escpos::render_refund_slip::<crate::escpos::Ticket>(
