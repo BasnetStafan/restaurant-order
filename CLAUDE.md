@@ -23,7 +23,8 @@ kitchen KDS, register/billing, RBAC, bilingual EN+JA). Brand name: **TIMuRu**.
   locking 14, tax 7, reconcile 24, printer_settings 21, ux_wave2 45, ux_wave3 18).
   Run suites standalone, not back-to-back. After any test battery run
   `scripts/cleanup_fixtures.sh` and verify the showcase data (branch 1:
-  43 items, 8 categories, 18 tables, shop name Timmur; TIMuRu is the product).
+  43 items, 8 menu categories plus the system "Uncategorised" row (9 rows),
+  18 tables, shop name Timmur; TIMuRu is the product).
 - Login throttles are in-memory and shared from 127.0.0.1 (5 fails / 15 min per
   email+IP). Never hand-probe login endpoints around suite runs; log in once
   and reuse the session (`scripts/lib.sh` helpers take a cookie-jar path).
