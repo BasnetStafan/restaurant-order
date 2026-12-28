@@ -48,6 +48,11 @@ pub const SESSION_TABLE_PHONE_ID: &str = "table_phone_id";
 /// Customer session key: the "visit to this table ended" notes,
 /// (table ID, business date, visit ID) triples (KR-1, TA-4).
 pub const SESSION_ENDED_VISITS: &str = "ended_visits";
+
+/// Customer session key: this phone's rows (IDs) of the visits it
+/// joined at other tables before the bound one (KR-1, TA-19).
+pub const SESSION_OTHER_PHONE_IDS: &str = "other_table_phone_ids";
+
 /// Session key (customer phone session) for the takeout cart
 /// key, created on first use in Session 4.
 pub const SESSION_CART_KEY: &str = "cart_key";

@@ -852,7 +852,37 @@ L1=$(kr_scan $QB "$KTOK18"); L2=$(kr_scan $QA "$KTOK18")
 if [ -n "$U3" ] && [ "$U3" != "$U2" ] && [ "$U2" != "$U1" ] && [ "$L1" = "303 /visit-ended" ] && [ "$L2" = "303 /menu" ] && [ "$(klive $KT18)" = "$U3" ]; then
   ok "TA-18 a phone of the first party is kept out of a visit started by a stranger who only sat with its friend; the friend may join"
 else ng "TA-18 mixed parties (visits $U1/$U2/$U3, first party $L1, friend $L2)"; fi
-for T_ID in $KT11 $KT12 $KT13 $KT17 $KT18; do spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null; done
+
+# TA-19: a phone that scanned a second table before its first bill was paid.
+MA=/tmp/t1_di_kma.txt; MB=/tmp/t1_di_kmb.txt; MC=/tmp/t1_di_kmc.txt; MD=/tmp/t1_di_kmd.txt; rm -f $MA $MB $MC $MD
+KTOK19=$(create_table $JA "DI-KA-$RUN"); KT19=$(ktable "DI-KA-$RUN"); KTOK19B=$(create_table $JA "DI-KB-$RUN"); KT19B=$(ktable "DI-KB-$RUN")
+kr_scan $MA "$KTOK19" >/dev/null; kr_scan $MB "$KTOK19" >/dev/null; A1V=$(klive $KT19)
+B1=$(kr_scan $MA "$KTOK19B"); B1V=$(klive $KT19B)
+kround $MB; kpay $A1V
+kr_scan $MC "$KTOK19" >/dev/null; A2V=$(klive $KT19); kround $MC
+EV0=$(db1 "SELECT count(*) FROM table_access_events WHERE table_id = $KT19 AND kind = 'join_refused'")
+R19=$(kr_scan $MA "$KTOK19"); EV1=$(db1 "SELECT count(*) FROM table_access_events WHERE table_id = $KT19 AND kind = 'join_refused'"); kround $MA
+O19=$(db1 "SELECT (SELECT count(*) FROM table_session_phones WHERE table_session_id = $A2V) || '/' || (SELECT count(*) FROM orders WHERE table_session_id = $A2V)")
+OB19=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = $B1V")
+kpay $A2V; R19B=$(kr_scan $MA "$KTOK19"); A3V=$(klive $KT19)
+RF19=$(db1 "SELECT returned_from FROM table_session_phones WHERE table_session_id = ${A3V:-0}")
+if [ "$B1" = "303 /menu" ] && [ -n "$A2V" ] && [ "$A2V" != "$A1V" ] && [ "$R19" = "303 /visit-ended" ] && [ "$O19" = "1/1" ] && [ "$((EV1 - EV0))" = "1" ] \
+   && [ "$OB19" = "1" ] && [ "$R19B" = "303 /menu" ] && [ "$RF19" = "$A1V" ]; then
+  ok "TA-19 a phone that scanned a second table before its first bill was paid is kept out of the next party's visit; its second table still works, and the free table opens it a new visit"
+else ng "TA-19 second table (scan B $B1, back at A $R19, new party's phones/orders $O19, events $EV0->$EV1, orders at B $OB19, free table $R19B from ${RF19:-none} want $A1V)"; fi
+
+# TA-20: coming back to the first table while its visit is still open.
+rm -f $MA $MB; KTOK20=$(create_table $JA "DI-KC-$RUN"); KT20=$(ktable "DI-KC-$RUN")
+kr_scan $MA "$KTOK20" >/dev/null; kr_scan $MD "$KTOK20" >/dev/null; C1V=$(klive $KT20)
+kr_scan $MA "$KTOK19B" >/dev/null; K1=$(kr_scan $MA "$KTOK20"); cpost $MA "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null; cpost $MA /order /cart >/dev/null
+PH20=$(db1 "SELECT (SELECT count(*) FROM table_session_phones WHERE table_session_id = $C1V) || '/' || (SELECT string_agg(p.phone_no::text, ',') FROM orders o JOIN table_session_phones p ON p.id = o.phone_id WHERE o.table_session_id = $C1V)")
+spost $JA "/admin/table-sessions/$C1V/phones/2/remove" "/admin/billing/$C1V" >/dev/null
+kr_scan $MD "$KTOK19B" >/dev/null; K2=$(kr_scan $MD "$KTOK20"); PH20B=$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = $C1V")
+kpay $C1V; K3=$(kr_scan $MD "$KTOK20")
+if [ "$K1" = "303 /menu" ] && [ "$PH20" = "2/1" ] && [ "$K2" = "303 /visit-ended" ] && [ "$PH20B" = "2" ] && [ "$K3" = "303 /visit-ended" ] && [ -z "$(klive $KT20)" ]; then
+  ok "TA-20 back at the first table a phone keeps its number; one staff removed stays out after scanning another table, also once the bill is paid"
+else ng "TA-20 back at the first table (scan $K1, phones/ordering $PH20, removed: $K2 rows $PH20B, after the bill $K3)"; fi
+for T_ID in $KT11 $KT12 $KT13 $KT17 $KT18 $KT19 $KT19B $KT20; do spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null; done
 
 # TA-10: refused attempts on the board and the tile, cleared at the rollover.
 curl -s -b $JA "$BASE/admin/orders" | tr -d '\n' > /tmp/t1_di_kboard2.html

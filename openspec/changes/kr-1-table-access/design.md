@@ -29,7 +29,7 @@ The read-only pages (menu, item, cart, orders, bill) keep `table_view_context`. 
 ## Entry (`/t/{token}`)
 
 1. Resolve the table, as today.
-2. If the phone's bound session is closed, write its ended note.
+2. Write the ended note of every closed visit the phone joined: the bound one, and those at tables it scanned before (`other_table_phone_ids`).
 3. If an ended note matches this table and today's business date (branch cutoff) and a visit is open that the phone's own party did not start again: record `join_refused` against it and redirect to `/visit-ended`. At a free table the phone opens a new visit (changed 2026-12-28). Steps 3 onwards run in one transaction under a lock on the table's row, so the phone joins only the visit it was checked against.
 4. If the phone's row belongs to this table's open visit with `removal = 'removed'`: same refusal.
 5. Open or join the visit. Reuse the phone's live row when it already belongs to this visit; otherwise insert a new one. The new `phone_no` is the maximum plus one, under the session row lock. Then store the keys.

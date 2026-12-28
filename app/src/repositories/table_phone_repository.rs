@@ -62,6 +62,17 @@ impl RefusedKind {
     }
 }
 
+/// Loads the phone rows with these IDs.
+pub async fn find_many(db: impl sqlx::PgExecutor<'_>, ids: &[i64]) -> Result<Vec<Phone>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT id, table_session_id, phone_no, joined_at, removal \
+         FROM table_session_phones WHERE id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?)
+}
+
 /// Loads one phone row.
 pub async fn find(db: impl sqlx::PgExecutor<'_>, id: i64) -> Result<Option<Phone>, AppError> {
     Ok(sqlx::query_as(

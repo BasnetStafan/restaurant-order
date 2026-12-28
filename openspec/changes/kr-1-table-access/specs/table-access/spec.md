@@ -27,6 +27,10 @@ When a visit closes, its phones SHALL keep a note of the table and the business 
 - **WHEN** a phone of a paid visit opens the table's link the same business date and the table is free
 - **THEN** a new visit with its own bill opens, and the paid visit does not change
 
+#### Scenario: Second table scanned before the bill is paid
+- **WHEN** a phone joins table A, scans table B, the A bill is paid by the others, another party opens a visit at A, and the phone opens A's link
+- **THEN** it is not joined to that visit, sees "Your visit to this table has ended", and a refused join is recorded
+
 #### Scenario: Next business date
 - **WHEN** the same phone opens the link on the next business date
 - **THEN** it opens or joins normally

@@ -56,7 +56,7 @@ spec §5.1, §5.2, §5.4, §6.1.
 |---|---|
 | Token hash matches an active table in an active branch | Phone session bound to the table's live session (opened if none) → redirect to `/menu` |
 | Unknown token, regenerated token, inactive table or inactive branch | Render C-04. No session is created and the reason is not revealed |
-| Phone already bound to another table | Rebound to the new table (the last scan wins) |
+| Phone already bound to another table | Rebound to the new table (the last scan wins). The phone still counts as one of its first visit's phones: back at the first table it keeps its number while that visit is open, and gets C-04c in another party's visit once it is paid (TA-19, TA-20) |
 | Token regenerated while a phone is bound | The phone is evicted at its next request and shown C-04 |
 
 **Built 🔒 (KR-1 decision, spec §15.4; approved 2026-12-12, built 2026-12-26).** C-03 changes as follows:

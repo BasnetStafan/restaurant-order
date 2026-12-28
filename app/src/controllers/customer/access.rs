@@ -15,14 +15,17 @@ use crate::models::ordering::TableSession;
 use crate::models::table::DiningTable;
 use crate::repositories::table_phone_repository::{self as phones, Phone, RefusedKind};
 use crate::repositories::{report_repository, table_repository, table_session_repository};
-use crate::session::{SESSION_ENDED_VISITS, SESSION_TABLE_PHONE_ID, SESSION_TABLE_SESSION_ID};
+use crate::session::{
+    SESSION_ENDED_VISITS, SESSION_OTHER_PHONE_IDS, SESSION_TABLE_PHONE_ID, SESSION_TABLE_SESSION_ID,
+};
 
 /// The C-04c page: "Your visit to this table has ended".
 pub const VISIT_ENDED_PATH: &str = "/visit-ended";
 
-/// The most "visit ended" notes a phone keeps (older dates are
-/// dropped first; only today's matter).
-const ENDED_NOTE_CAP: usize = 8;
+/// The most "visit ended" notes, and visits at other tables, a
+/// phone keeps (the oldest are dropped first; only today's
+/// matter). Above any number of tables one guest sits at in a day.
+const KEPT_VISITS_CAP: usize = 50;
 
 /// What a handler is about to do, for the refusal record. A read
 /// (the cart poll, the orders page) is checked but never recorded,
@@ -186,7 +189,7 @@ pub async fn note_ended_visit(
     }
     notes.push((table_session.table_id, date, table_session.id));
     notes.sort_by(|a, b| (&b.1, b.2).cmp(&(&a.1, a.2)));
-    notes.truncate(ENDED_NOTE_CAP);
+    notes.truncate(KEPT_VISITS_CAP);
     let _ = session.insert(SESSION_ENDED_VISITS, notes).await;
     Ok(())
 }
@@ -210,6 +213,64 @@ pub async fn note_closed_binding(pool: &PgPool, session: &Session) -> Result<(),
         note_ended_visit(pool, session, &table_session).await?;
     }
     Ok(())
+}
+
+/// The rows this phone holds: the bound one and those of visits it
+/// joined at other tables before (TA-19). Scanning another table
+/// does not end a visit, so each keeps counting until it closes.
+async fn own_phone_ids(session: &Session) -> Vec<i64> {
+    let mut ids: Vec<i64> = session
+        .get(SESSION_OTHER_PHONE_IDS)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let bound: Option<i64> = session.get(SESSION_TABLE_PHONE_ID).await.ok().flatten();
+    if let Some(bound) = bound {
+        ids.retain(|id| *id != bound);
+        ids.push(bound);
+    }
+    ids
+}
+
+/// Writes the "visit ended" note of every visit among these rows
+/// that has closed, and returns the rows still worth keeping: those
+/// of open visits, and those staff removed.
+async fn note_closed_visits(
+    pool: &PgPool,
+    session: &Session,
+    ids: &[i64],
+) -> Result<Vec<i64>, AppError> {
+    let rows = phones::find_many(pool, ids).await?;
+    let mut keep = Vec::new();
+    for id in ids {
+        let Some(phone) = rows.iter().find(|phone| phone.id == *id) else {
+            continue;
+        };
+        let Some(visit) =
+            table_session_repository::find_by_id(pool, phone.table_session_id).await?
+        else {
+            continue;
+        };
+        let closed = visit.status == "closed";
+        if closed {
+            note_ended_visit(pool, session, &visit).await?;
+        }
+        if !closed || phone.removal.as_deref() == Some("removed") {
+            keep.push(*id);
+        }
+    }
+    Ok(keep)
+}
+
+/// Remembers the rows of the visits left behind when the phone is
+/// bound to `entered`.
+async fn keep_other_visits(session: &Session, mut ids: Vec<i64>, entered: i64) {
+    ids.retain(|id| *id != entered);
+    if ids.len() > KEPT_VISITS_CAP {
+        ids.drain(..ids.len() - KEPT_VISITS_CAP);
+    }
+    let _ = session.insert(SESSION_OTHER_PHONE_IDS, ids).await;
 }
 
 /// This phone's visits to the table that ended earlier on the
@@ -264,45 +325,43 @@ const ENTRY_ATTEMPTS: usize = 3;
 /// A phone whose visit here was billed today may start a new visit
 /// at the free table, and join one its own party started again; it
 /// stays out of another party's. A phone staff removed stays out of
-/// the table for the rest of the day. Everyone else enters.
+/// the table for the rest of the day. Everyone else enters. Scanning
+/// another table in between changes none of this (TA-19, TA-20).
 pub async fn enter(
     pool: &PgPool,
     session: &Session,
     table: &DiningTable,
 ) -> Result<Entry, AppError> {
     note_closed_binding(pool, session).await?;
+    let own_ids = own_phone_ids(session).await;
+    let kept = note_closed_visits(pool, session, &own_ids).await?;
     let ended = ended_today(pool, session, table).await?;
-    let own_id = session
-        .get::<i64>(SESSION_TABLE_PHONE_ID)
-        .await
-        .ok()
-        .flatten();
 
     let mut tx = pool.begin().await?;
     phones::lock_table_entry(&mut tx, table.id).await?;
-    let own = match own_id {
-        Some(id) => phones::find(&mut *tx, id).await?,
-        None => None,
+    let own = phones::find_many(&mut *tx, &own_ids).await?;
+    let removed_from = |visit: i64| {
+        own.iter().any(|phone| {
+            phone.table_session_id == visit && phone.removal.as_deref() == Some("removed")
+        })
     };
-    let removed_from = own
-        .as_ref()
-        .filter(|phone| phone.removal.as_deref() == Some("removed"))
-        .map(|phone| phone.table_session_id);
-    let holds = own.filter(|phone| phone.removal.is_none());
+    let removed_today = ended.iter().any(|visit| removed_from(*visit));
 
     for _ in 0..ENTRY_ATTEMPTS {
         let live = table_session_repository::find_live_by_table(&mut *tx, table.id).await?;
-        if let Some(visit) = removed_from
-            && (ended.contains(&visit) || live.as_ref().is_some_and(|open| open.id == visit))
-        {
+        if removed_today || live.as_ref().is_some_and(|open| removed_from(open.id)) {
             return Ok(Entry::Refused {
                 open: live.map(|open| open.id),
             });
         }
         if let Some(open) = live {
-            if let Some(phone) = holds.as_ref().filter(|p| p.table_session_id == open.id) {
+            let held = own
+                .iter()
+                .find(|phone| phone.table_session_id == open.id && phone.removal.is_none());
+            if let Some(phone) = held {
                 let phone = phone.clone();
                 tx.commit().await?;
+                keep_other_visits(session, kept, phone.id).await;
                 return Ok(Entry::Entered {
                     table_session: Box::new(open),
                     phone,
@@ -318,6 +377,7 @@ pub async fn enter(
                 }
                 let phone = phones::join_on(&mut tx, open.id, ended.first().copied()).await?;
                 tx.commit().await?;
+                keep_other_visits(session, kept, phone.id).await;
                 return Ok(Entry::Entered {
                     table_session: Box::new(open),
                     phone,
@@ -332,6 +392,7 @@ pub async fn enter(
         {
             let phone = phones::join_on(&mut tx, opened.id, ended.first().copied()).await?;
             tx.commit().await?;
+            keep_other_visits(session, kept, phone.id).await;
             return Ok(Entry::Entered {
                 table_session: Box::new(opened),
                 phone,

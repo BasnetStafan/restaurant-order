@@ -99,6 +99,8 @@ No change to `dining_tables` or the token hashes.
 | TA-16 | A phone staff removed from a visit stays out of that table for the rest of the business date, also after the bill, when the table is free |
 | TA-17 | A paid phone scans the free table at the same moment another party's visit opens there: it gets C-04c and is not in that visit. Two phones of one paid party scanning together land in one new visit |
 | TA-18 | Party 1 (A and P9) pays; A returns and a stranger B joins; that bill is paid; B starts the next visit. P9 never sat with B and gets C-04c; A did and may join |
+| TA-19 | A phone joins table A and, without paying, scans table B. The rest of the A party pays; a new party opens a visit at A. The phone scans A: C-04c, no row and no order in the new party's visit, one event; its visit at B still works. Once A is free it may start a new visit there, as if it had never scanned B |
+| TA-20 | A phone that scans B and comes back to A while A's visit is still open keeps its Phone n (no second row). One that staff removed at A stays out of A after scanning B, during the visit and after its bill |
 
 ---
 
@@ -217,6 +219,8 @@ Tamper: TM-KR-1a, 1b, 2 and 4 pass. TM-KR-4 holds the session lock in psql while
 | TA-04, TA-11…TA-18 | Pass | `test_dine_in.sh` (104 checks). TA-17 and TA-18 failed on the first build (found in review) and pass since |
 | Stale and forged links | Pass | `test_tamper.sh` (TM-KR-1…4) |
 | Browser | Pass | Old page → C-04c → scan → new order → new bill, EN and JA; C-04c at 390, 768 and 1440 |
+
+**Second table (TA-19, TA-20).** Reproduced on fe910d1: a phone that scanned table B before its bill at A was paid joined the next party at A and ordered on their bill. The same cause let a phone staff removed at A back in after one scan of B. Fixed by keeping every visit the phone joined, not only the last. No migration. `test_dine_in.sh`: 104 passed, 2 failed (TA-19, TA-20) before; 106 passed after. Browser, on the final build: the second-table journey in EN and JA, with C-04c at 390, 768 and 1440, and the ordering-again journey; `kr1_browser_proof.py` 40/40.
 
 **Beyond the rule's wording** (each can be dropped on its own):
 
