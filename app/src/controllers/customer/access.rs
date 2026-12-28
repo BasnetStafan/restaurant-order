@@ -146,11 +146,14 @@ async fn refuse(pool: &PgPool, table_session: &TableSession, attempt: Attempt) {
     }
 }
 
-/// The phone's stored "visit ended" notes: (table ID, business
-/// date as YYYY-MM-DD).
-async fn ended_notes(session: &Session) -> Vec<(i64, String)> {
+/// One stored "visit ended" note: (table ID, business date as
+/// YYYY-MM-DD, the ended visit's ID).
+type EndedNote = (i64, String, i64);
+
+/// The phone's stored "visit ended" notes.
+async fn ended_notes(session: &Session) -> Vec<EndedNote> {
     session
-        .get::<Vec<(i64, String)>>(SESSION_ENDED_VISITS)
+        .get::<Vec<EndedNote>>(SESSION_ENDED_VISITS)
         .await
         .ok()
         .flatten()
@@ -159,11 +162,12 @@ async fn ended_notes(session: &Session) -> Vec<(i64, String)> {
 
 /// Writes "visit to this table ended, business date D" into the
 /// phone's session (TA-4), D being the business date the visit was
-/// billed on, also when it opened before the day start (TA-11). A
-/// visit billed out today blocks the phone for the rest of today;
-/// an empty visit the day rollover closed belongs to the date it
-/// opened on and blocks nothing. Written when the phone next touches its closed
-/// visit, so the close itself needs no cross-session write.
+/// billed on, also when it opened before the day start (TA-11). For
+/// the rest of D the note keeps the phone out of another party's
+/// visit here; an empty visit the day rollover closed belongs to
+/// the date it opened on and keeps it out of nothing. Written when
+/// the phone next touches its closed visit, so the close itself
+/// needs no cross-session write.
 pub async fn note_ended_visit(
     pool: &PgPool,
     session: &Session,
@@ -176,12 +180,12 @@ pub async fn note_ended_visit(
     let mut notes = ended_notes(session).await;
     if notes
         .iter()
-        .any(|(table, day)| *table == table_session.table_id && *day == date)
+        .any(|(_, day, visit)| *visit == table_session.id && *day == date)
     {
         return Ok(());
     }
-    notes.push((table_session.table_id, date));
-    notes.sort_by(|a, b| b.1.cmp(&a.1));
+    notes.push((table_session.table_id, date, table_session.id));
+    notes.sort_by(|a, b| (&b.1, b.2).cmp(&(&a.1, a.2)));
     notes.truncate(ENDED_NOTE_CAP);
     let _ = session.insert(SESSION_ENDED_VISITS, notes).await;
     Ok(())
@@ -208,66 +212,135 @@ pub async fn note_closed_binding(pool: &PgPool, session: &Session) -> Result<(),
     Ok(())
 }
 
-/// Whether this phone's visit to the table ended earlier on the
-/// table's current business date (TQ-1 (a)): it may then neither
-/// join nor open a visit there today.
-pub async fn ended_today(
+/// This phone's visits to the table that ended earlier on the
+/// table's current business date, latest first.
+async fn ended_today(
     pool: &PgPool,
     session: &Session,
     table: &DiningTable,
-) -> Result<bool, AppError> {
+) -> Result<Vec<i64>, AppError> {
     let notes = ended_notes(session).await;
-    if !notes.iter().any(|(id, _)| *id == table.id) {
-        return Ok(false);
+    if !notes.iter().any(|(id, _, _)| *id == table.id) {
+        return Ok(Vec::new());
     }
     let today = report_repository::current_business_date(pool, table.branch_id)
         .await?
         .format("%Y-%m-%d")
         .to_string();
-    Ok(notes
-        .iter()
-        .any(|(id, day)| *id == table.id && *day == today))
+    let mut visits: Vec<i64> = notes
+        .into_iter()
+        .filter(|(id, day, _)| *id == table.id && *day == today)
+        .map(|(_, _, visit)| visit)
+        .collect();
+    visits.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(visits)
 }
 
-/// Whether staff removed this phone from the table's open visit:
-/// it sees C-04c for that visit, even when it scans again.
-pub async fn removed_from(
+/// How the QR entry ended for one phone at one table.
+pub enum Entry {
+    /// The phone holds a right to the table's open visit.
+    Entered {
+        /// The visit it opened or joined.
+        table_session: Box<TableSession>,
+        /// Its row there.
+        phone: Phone,
+    },
+    /// It was kept out (C-04c).
+    Refused {
+        /// The visit it was kept out of, if one is open.
+        open: Option<i64>,
+    },
+}
+
+/// How often the entry decides again after staff opened the visit
+/// (counter entry) between its check and its own open.
+const ENTRY_ATTEMPTS: usize = 3;
+
+/// The QR entry (KR-1, TA-1 and TA-4): decides, opens or joins the
+/// visit and adds the phone in one transaction, one entry per table
+/// at a time, so a phone only ever joins the visit it was checked
+/// against (TA-17).
+///
+/// A phone whose visit here was billed today may start a new visit
+/// at the free table, and join one its own party started again; it
+/// stays out of another party's. A phone staff removed stays out of
+/// the table for the rest of the day. Everyone else enters.
+pub async fn enter(
     pool: &PgPool,
     session: &Session,
-    open: &TableSession,
-) -> Result<bool, AppError> {
-    let Some(id) = session
+    table: &DiningTable,
+) -> Result<Entry, AppError> {
+    note_closed_binding(pool, session).await?;
+    let ended = ended_today(pool, session, table).await?;
+    let own_id = session
         .get::<i64>(SESSION_TABLE_PHONE_ID)
         .await
         .ok()
-        .flatten()
-    else {
-        return Ok(false);
+        .flatten();
+
+    let mut tx = pool.begin().await?;
+    phones::lock_table_entry(&mut tx, table.id).await?;
+    let own = match own_id {
+        Some(id) => phones::find(&mut *tx, id).await?,
+        None => None,
     };
-    Ok(matches!(
-        phones::find(pool, id).await?,
-        Some(phone) if phone.table_session_id == open.id && phone.removal.as_deref() == Some("removed")
-    ))
-}
+    let removed_from = own
+        .as_ref()
+        .filter(|phone| phone.removal.as_deref() == Some("removed"))
+        .map(|phone| phone.table_session_id);
+    let holds = own.filter(|phone| phone.removal.is_none());
 
-/// The phone's live row of this visit, or a new one (Phone n).
-pub async fn phone_for(
-    pool: &PgPool,
-    session: &Session,
-    table_session: &TableSession,
-) -> Result<Phone, AppError> {
-    if let Some(id) = session
-        .get::<i64>(SESSION_TABLE_PHONE_ID)
-        .await
-        .ok()
-        .flatten()
-        && let Some(phone) = phones::find(pool, id).await?
-        && phone.table_session_id == table_session.id
-        && phone.removal.is_none()
-    {
-        return Ok(phone);
+    for _ in 0..ENTRY_ATTEMPTS {
+        let live = table_session_repository::find_live_by_table(&mut *tx, table.id).await?;
+        if let Some(visit) = removed_from
+            && (ended.contains(&visit) || live.as_ref().is_some_and(|open| open.id == visit))
+        {
+            return Ok(Entry::Refused {
+                open: live.map(|open| open.id),
+            });
+        }
+        if let Some(open) = live {
+            if let Some(phone) = holds.as_ref().filter(|p| p.table_session_id == open.id) {
+                let phone = phone.clone();
+                tx.commit().await?;
+                return Ok(Entry::Entered {
+                    table_session: Box::new(open),
+                    phone,
+                });
+            }
+            let same_party =
+                !ended.is_empty() && phones::is_same_party(&mut tx, open.id, &ended).await?;
+            if same_party || !phones::close_unused_return(&mut tx, open.id).await? {
+                if !same_party && !ended.is_empty() {
+                    return Ok(Entry::Refused {
+                        open: Some(open.id),
+                    });
+                }
+                let phone = phones::join_on(&mut tx, open.id, ended.first().copied()).await?;
+                tx.commit().await?;
+                return Ok(Entry::Entered {
+                    table_session: Box::new(open),
+                    phone,
+                });
+            }
+        }
+        // The table is free. When someone else's visit opens first,
+        // the phone is checked against that one.
+        if table_session_repository::insert_unless_live(&mut *tx, table.id).await?
+            && let Some(opened) =
+                table_session_repository::find_live_by_table(&mut *tx, table.id).await?
+        {
+            let phone = phones::join_on(&mut tx, opened.id, ended.first().copied()).await?;
+            tx.commit().await?;
+            return Ok(Entry::Entered {
+                table_session: Box::new(opened),
+                phone,
+            });
+        }
     }
-    phones::join(pool, table_session.id).await
+    Err(AppError::Conflict(
+        "table session could not be opened".to_string(),
+    ))
 }
 
 /// The answer once the phone's right ended: C-04c, in full (an

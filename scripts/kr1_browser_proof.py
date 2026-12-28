@@ -4,8 +4,8 @@
 
 Drives phones as separate browser contexts: three phones join one
 visit and order, the bill is paid, a billed-out phone reopens the
-link while the table is free and again while the next party orders
-(C-04c), a late phone joins and one phone is removed. Then it opens
+link while the table is free (a new visit) and again while the next
+party orders (C-04c), a late phone joins and one phone is removed. Then it opens
 S-11 (tiles), S-12 (Phones panel), S-05 (board), C-08 (orders) and
 C-04c at 390, 768 and 1440 in English and Japanese, checks the
 texts, the tool sizes and that nothing overflows sideways, and saves
@@ -126,9 +126,11 @@ with sync_playwright() as play:
 
     # The billed-out phone reopens the link: free table, then during the next party.
     p1.goto(f"{BASE}/t/{TOKEN}")
-    free_ok = p1.url.endswith("/visit-ended") and "このテーブルでのご利用は終了しました" in p1.content()
-    opened = db1(f"SELECT count(*) FROM table_sessions WHERE table_id = {table_id} AND status <> 'closed'")
-    report(free_ok and opened == "0", "KB-05", "a billed-out phone reopening the link at the free table sees C-04c; no visit opens")
+    again = db1(f"SELECT id FROM table_sessions WHERE table_id = {table_id} AND status <> 'closed'")
+    report(p1.url.endswith("/menu") and again not in ("", sid), "KB-05", "a billed-out phone reopening the link at the free table opens a new visit")
+    # Nobody uses it for 20 minutes, so it makes way for the next party.
+    db1(f"UPDATE table_sessions SET opened_at = opened_at - interval '20 minutes' WHERE id = {again} RETURNING id")
+    db1(f"UPDATE table_session_phones SET joined_at = joined_at - interval '20 minutes' WHERE table_session_id = {again} RETURNING id")
     (c4, p4), (c5, p5), (c6, p6) = phone(), phone(), phone()
     p4.goto(f"{BASE}/t/{TOKEN}")
     sid2 = db1(f"SELECT id FROM table_sessions WHERE table_id = {table_id} AND status <> 'closed' ORDER BY id DESC LIMIT 1")
@@ -208,9 +210,11 @@ with sync_playwright() as play:
             p1.goto(f"{BASE}/t/{TOKEN}")
             title = "Your visit to this table has ended. Thank you!" if lang == "en" else "このテーブルでのご利用は終了しました。ありがとうございました。"
             exits = p1.locator(".visit-ended-exits a")
-            exit_ok = exits.count() == 2 and all(exits.nth(i).bounding_box()["height"] >= 44 for i in range(2))
+            # The takeout exit shows only while the first branch takes takeout (RS-03).
+            want_exits = 2 if db1("SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1") == "t" else 1
+            exit_ok = exits.count() == want_exits and all(exits.nth(i).bounding_box()["height"] >= 44 for i in range(want_exits))
             report(p1.url.endswith("/visit-ended") and title in p1.content() and exit_ok and no_sideways(p1),
-                   f"KB-C04c-{tag}", "C-04c reached from the table link: title, guidance, two exits ≥44px")
+                   f"KB-C04c-{tag}", "C-04c reached from the table link: title, guidance, exits ≥44px")
             p1.screenshot(path=f"{OUT}/c04c-{tag}.png", full_page=True)
             shots += 5
     report(shots == 30, "KB-SHOTS", f"{shots} screenshots saved to {OUT}")

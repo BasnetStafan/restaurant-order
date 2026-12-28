@@ -46,7 +46,7 @@ pub const SESSION_TABLE_TOKEN_HASH: &str = "table_token_hash";
 pub const SESSION_TABLE_PHONE_ID: &str = "table_phone_id";
 
 /// Customer session key: the "visit to this table ended" notes,
-/// (table ID, business date) pairs (KR-1, TQ-1 (a)).
+/// (table ID, business date, visit ID) triples (KR-1, TA-4).
 pub const SESSION_ENDED_VISITS: &str = "ended_visits";
 /// Session key (customer phone session) for the takeout cart
 /// key, created on first use in Session 4.

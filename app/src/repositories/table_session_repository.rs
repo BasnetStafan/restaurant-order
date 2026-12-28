@@ -10,7 +10,7 @@ const COLUMNS: &str = "id, table_id, branch_id, status, opened_at, closed_at, cr
 /// The table's live session (open or bill_requested), if any.
 /// At most one can exist — a partial unique index enforces it.
 pub async fn find_live_by_table(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     table_id: i64,
 ) -> Result<Option<TableSession>, AppError> {
     let session = sqlx::query_as::<_, TableSession>(&format!(
@@ -18,7 +18,7 @@ pub async fn find_live_by_table(
          WHERE table_id = $1 AND status IN ('open', 'bill_requested') ORDER BY id DESC"
     ))
     .bind(table_id)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?;
     Ok(session)
 }
@@ -41,23 +41,33 @@ pub async fn find_by_id(
 /// exists (the insert is ignored on the partial unique index),
 /// so concurrent first scans converge on one session.
 pub async fn open_for_table(pool: &PgPool, table_id: i64) -> Result<TableSession, AppError> {
-    // The session inherits its branch from the table
-    // row itself (W1): the token -> table -> branch
-    // chain is resolved in SQL, never from a request.
-    sqlx::query(
-        "INSERT INTO table_sessions (table_id, branch_id) \
-         SELECT id, branch_id FROM dining_tables WHERE id = $1 \
-         ON CONFLICT (table_id) WHERE status IN ('open', 'bill_requested') DO NOTHING",
-    )
-    .bind(table_id)
-    .execute(pool)
-    .await?;
+    insert_unless_live(pool, table_id).await?;
     match find_live_by_table(pool, table_id).await? {
         Some(session) => Ok(session),
         None => Err(AppError::Conflict(
             "table session could not be opened".to_string(),
         )),
     }
+}
+
+/// Inserts a live session for the table unless one exists. True
+/// when this call opened it; false when someone else's is live.
+pub async fn insert_unless_live(
+    db: impl sqlx::PgExecutor<'_>,
+    table_id: i64,
+) -> Result<bool, AppError> {
+    // The session inherits its branch from the table
+    // row itself (W1): the token -> table -> branch
+    // chain is resolved in SQL, never from a request.
+    let done = sqlx::query(
+        "INSERT INTO table_sessions (table_id, branch_id) \
+         SELECT id, branch_id FROM dining_tables WHERE id = $1 \
+         ON CONFLICT (table_id) WHERE status IN ('open', 'bill_requested') DO NOTHING",
+    )
+    .bind(table_id)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Freezes the bill (M6): open → bill_requested and writes

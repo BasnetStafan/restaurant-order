@@ -10,7 +10,7 @@
 ## Session keys
 
 - `table_phone_id`: the phone's row id (its right).
-- `ended_visits`: a short list of `(table_id, business date)`. Entries from earlier dates are dropped when read.
+- `ended_visits`: a short list of `(table_id, business date, visit ID)`. Entries from earlier dates are dropped when read.
 
 ## The gate (`controllers/customer/mod.rs`)
 
@@ -30,7 +30,7 @@ The read-only pages (menu, item, cart, orders, bill) keep `table_view_context`. 
 
 1. Resolve the table, as today.
 2. If the phone's bound session is closed, write its ended note.
-3. If an ended note matches this table and today's business date (branch cutoff): record `join_refused` against the open visit, if any, and redirect to `/visit-ended`. Nothing is opened or joined.
+3. If an ended note matches this table and today's business date (branch cutoff) and a visit is open that the phone's own party did not start again: record `join_refused` against it and redirect to `/visit-ended`. At a free table the phone opens a new visit (changed 2026-12-28). Steps 3 onwards run in one transaction under a lock on the table's row, so the phone joins only the visit it was checked against.
 4. If the phone's row belongs to this table's open visit with `removal = 'removed'`: same refusal.
 5. Open or join the visit. Reuse the phone's live row when it already belongs to this visit; otherwise insert a new one. The new `phone_no` is the maximum plus one, under the session row lock. Then store the keys.
 

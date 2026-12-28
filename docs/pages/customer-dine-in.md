@@ -66,8 +66,10 @@ spec §5.1, §5.2, §5.4, §6.1.
 | Table **free** (no open session) | As today: the scan opens the session and the phone joins as Phone 1 → `/menu` (TA-1) |
 | Session open, phone **already joined** | → `/menu` as today |
 | Session open, any **other** phone | Joins as Phone n at once → `/menu` (TA-1): no code, no staff |
-| Phone whose **visit to this table ended today** (bill closed), whether the table is free or another party is ordering | No session is opened or joined → **C-04c "Your visit has ended"** (below), recorded as a refused join (TA-4) |
-| Phone that staff removed from the current visit | → C-04c for this visit |
+| Phone whose **visit to this table was billed today**, table free | Opens a new visit with its own bill → `/menu` (TA-13, owner 2026-12-28) |
+| The same, while its own party's new visit is open | Joins it → `/menu` (TA-14; not through a visit a new phone also joined, TA-18) |
+| The same, while **another party** is ordering | Not joined → **C-04c "Your visit has ended"** (below), recorded as a refused join (TA-4) |
+| Phone that staff removed from a visit today | → C-04c for the rest of the business date (TA-16) |
 
 **Acceptance**
 
@@ -104,8 +106,8 @@ Template `table_error.html`.
 
 ### C-04c Your visit has ended 🔒 (built 2026-12-26, spec §15.4 TA-4; `/visit-ended`)
 
-Shown to a phone whose visit to this table ended today (the bill
-closed), or that staff removed from the current visit. A guest who
+Shown to a phone that acts from a page of its billed visit, that
+scans while another party is ordering, or that staff removed. A guest who
 has just sat down never sees it.
 
 ```
@@ -113,7 +115,8 @@ has just sat down never sees it.
 │ TIMuRu                      │
 │ Your visit to this table    │
 │ has ended. Thank you!       │
-│ To order again, please tell │
+│ To order again, scan the QR │
+│ code on your table, or ask  │
 │ our staff.                  │
 │ [ Order takeout ]           │
 │ Back to top                 │
@@ -123,7 +126,7 @@ has just sat down never sees it.
 | Element | EN | JA |
 |---|---|---|
 | Title | Your visit to this table has ended. Thank you! | このテーブルでのご利用は終了しました。ありがとうございました。 |
-| Guidance | To order again, please tell our staff. | 追加のご注文はスタッフにお申し付けください。 |
+| Guidance | To order again, scan the QR code on your table, or ask our staff. | 追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。 |
 | Actions | Order takeout → C-10 · Back to top → C-01 | |
 
 The table's cart, orders and bill are **not** shown here. No

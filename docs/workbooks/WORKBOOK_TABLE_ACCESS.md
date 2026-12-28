@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Purpose** | Stop a billed-out guest's phone from ordering again through the table's permanent QR link, without rotating printed codes, without raising the guest bar, and with **no staff step** |
+| **Purpose** | Stop a billed-out guest's phone from ordering on the next party's bill through the table's permanent QR link, without rotating printed codes, without raising the guest bar, and with **no staff step** |
 | **Opened** | 2026-12-12 |
 | **Decision** | Spec §15.4 (KR-1 decision). **Approved by the owner 2026-12-12**, TQ-1…TQ-4 as recommended (§1.1). Not yet built; built after Wave 5 |
 | **Owner requirements** | 2026-12-12: everyone at the table scans and orders at once; no staff step at all (no seating tap, no approvals, no codes). An earlier draft (staff Seat, join window, invites) was dropped |
@@ -18,7 +18,7 @@
 
 | ID | Question | Options | Recommendation |
 |---|---|---|---|
-| TQ-1 | How long does a billed-out phone stay **blocked at that table**? | (a) The rest of the business date. (b) Only while the next party's visit is open. (c) Always (a long-lived cookie) | (a): it covers the guest walking home with the link; a guest returning another day is a new visit. (b) would let the phone open a visit at the empty table; (c) blocks real regulars on their next visit |
+| TQ-1 | How long does a billed-out phone stay **blocked at that table**? | (a) The rest of the business date. (b) Only while the next party's visit is open. (c) Always (a long-lived cookie) | (a): it covers the guest walking home with the link; a guest returning another day is a new visit. (b) would let the phone open a visit at the empty table; (c) blocks real regulars on their next visit. **Replaced 2026-12-28, see §1.1** |
 | TQ-2 | When does a joining phone show as **"New phone"** on the tile? | (a) Joining more than 15 minutes after the visit opened. (b) Never; Phone n labels only | (a): a notice only, it blocks nothing, and it is the one hint a stranger leaves |
 | TQ-3 | Where does **"Phone n"** show? | (a) The board, the bill (S-12) and the guests' own orders page; not the kitchen slip. (b) Also on the slip | (a): the label matters when sorting out a bill, not when cooking |
 | TQ-4 | **Going live** with visits already open | (a) A phone bound to an open visit before the deploy gets its phone row on its next request (no break for seated guests). (b) Deploy before opening only | (a): a few lines of code, no disruption whenever it ships |
@@ -29,7 +29,7 @@ Owner, 2026-12-12: "go ahead with all the recommended".
 
 | ID | Answer |
 |---|---|
-| TQ-1 | (a) blocked at that table for the rest of the business date |
+| TQ-1 | Answered (a) on 2026-12-12; **replaced by the owner 2026-12-28:** a guest may order again the same day after paying, by starting a new visit (TA-13…TA-16, close to option (b)). The owner was told first that a saved link cannot be told from a fresh scan, so a guest who has left can open a visit at an empty table and order |
 | TQ-2 | (a) "New phone" after 15 minutes, a notice only |
 | TQ-3 | (a) "Phone n" on the board, S-12 and C-08; not the kitchen slip |
 | TQ-4 | (a) phones bound to an open visit at go-live get their phone row on their next request |
@@ -44,9 +44,10 @@ Owner, 2026-12-12: "go ahead with all the recommended".
 | Others scan | Phone 2, 3… (any time during the visit) | Menu, shared cart | "{n} phones"; "New phone · 19:40" after 15 min (TQ-2) |
 | Ordering | Each round stores its phone | "Phone n" on C-08 | "Phone n" on the board and S-12 |
 | Bill requested | Existing freeze (M6) | Frozen banner | As today |
-| Bill closed | Session closed; every phone right ends; each phone keeps "visit to Table 5 ended, date D" | That phone: C-04c at that table for the rest of D | Free tile |
+| Bill closed | Session closed; every phone right ends; each phone keeps "visit to Table 5 ended, date D" | That phone's open pages: C-04c, until it scans again | Free tile |
 | Next party scans | New session, new Phone 1… | Menu | As above |
-| Billed-out phone reopens the link | Nothing opened or joined; `join_refused` recorded | C-04c | "Blocked attempt · 19:05" on the tile and board |
+| Billed-out phone reopens the link, table free (since 2026-12-28) | New session, new bill; the phone row's `returned_from` names the paid visit | Menu | As a first scan |
+| Billed-out phone reopens the link, another party ordering | Nothing opened or joined; `join_refused` recorded | C-04c | "Blocked attempt · 19:05" on the tile and board |
 
 ---
 
@@ -83,15 +84,21 @@ No change to `dining_tables` or the token hashes.
 | TA-01 | The first scan at a free table opens the visit as Phone 1; two more phones become Phone 2 and 3 and share one cart (UX-G5 unchanged); no staff action anywhere |
 | TA-02 | A phone joining 20 minutes after the visit opened orders normally and shows "New phone · {time}" on the tile (TQ-2) |
 | TA-03 | After the bill is paid, a phone of that visit: add, place, reorder, call staff and request bill are refused; nothing prints; an access event is written |
-| TA-04 | That phone reopening the link the same business date: while the table is free, no session is opened (C-04c); while the next party's visit is open, it does not join (C-04c), and the next party's cart and orders are untouched |
-| TA-05 | The same phone on the next business date opens or joins normally (TQ-1 (a)) |
+| TA-04 | That phone reopening the link the same business date while the next party's visit is open does not join (C-04c), and the next party's cart and orders are untouched. At the free table it opens a new visit (TA-13; until 2026-12-28 it was refused there too) |
+| TA-05 | The same phone on the next business date opens or joins normally |
 | TA-06 | A fresh browser context (no cookies) opening the same link joins the current visit: documented residual risk; it shows as Phone n / "New phone" |
 | TA-07 | Remove phone 2: Phone 2's next add is refused (C-04c) and the others carry on; Reset phones: every phone must scan again |
 | TA-08 | Each phone round shows "Phone n" on the board, S-12 and C-08; counter rounds show "Staff entry" |
 | TA-09 | Remove and Reset by an account without `service` or `billing` → 403; for another branch's session → 404; each is audited |
 | TA-10 | A refused attempt shows as "Blocked attempt · {time}" on the board and the tile, and clears at the day rollover |
-| TA-11 | A visit opened before the day start and paid (or voided) after it: a phone of that visit reopening the link later that business date gets C-04c, both at the free table and during the next party's visit; nothing is opened or joined (added 2026-12-28) |
+| TA-11 | A visit opened before the day start and paid (or voided) after it: a phone of that visit reopening the link later that business date during the next party's visit gets C-04c and does not join (added 2026-12-28) |
 | TA-12 | A visit nobody ordered on, closed by the day rollover, still blocks nothing on the new date (added 2026-12-28) |
+| TA-13 | After paying, the old open page stays refused. Scanning again the same day at the free table opens a new visit with its own bill; the paid visit's orders and payments do not change |
+| TA-14 | The other paid phones of that party join the visit their own party started again, also after a further bill; a rescan does not add a second row |
+| TA-15 | A visit that only returning phones joined, with nothing ordered, in the cart or asked of staff for 15 minutes, closes when another party's phone scans: that party gets a fresh visit, and the returning phone is not in it. With a cart line it stays open |
+| TA-16 | A phone staff removed from a visit stays out of that table for the rest of the business date, also after the bill, when the table is free |
+| TA-17 | A paid phone scans the free table at the same moment another party's visit opens there: it gets C-04c and is not in that visit. Two phones of one paid party scanning together land in one new visit |
+| TA-18 | Party 1 (A and P9) pays; A returns and a stranger B joins; that bill is paid; B starts the next visit. P9 never sat with B and gets C-04c; A did and may join |
 
 ---
 
@@ -140,7 +147,7 @@ Built 2026-12-26 as OpenSpec change `kr-1-table-access`. Uncommitted; awaits the
   - A reset phone is told to scan again.
   - Each refusal writes a `table_access_events` row. Reads (cart badge, orders page) are refused but not logged; the cart poll stops (htmx 286).
   - The place transaction re-proves the phone under the session lock (TM-KR-4).
-- **`/t/{token}`**: a phone whose visit to the table ended on the business date, or that staff removed from the open visit, neither opens nor joins (C-04c, `join_refused`). Every other phone joins as the visit's next Phone n.
+- **`/t/{token}`**: a phone whose visit to the table was billed on the business date does not join another party's visit, and one staff removed stays out (C-04c, `join_refused`). At a free table the billed-out phone opens a new visit (§10). Every other phone joins as the visit's next Phone n.
 - **Orders** carry `phone_id`. Counter entry leaves it empty and is labelled "Staff entry".
 - **Labels and notices**:
   - S-11 tiles: "{n} phones", "New phone · time" after 15 min (TQ-2), "Blocked attempt · time".
@@ -154,7 +161,7 @@ Built 2026-12-26 as OpenSpec change `kr-1-table-access`. Uncommitted; awaits the
 
 ### 9.2 Clarifications made in the build (spec decision log 2026-12-26)
 
-1. **Which date counts as "today" for TQ-1 (a).** The ended-visit note uses the business date the visit *opened* on, not the date it closed. Without that, a visit that the day rollover closes would block its own phones the next morning, which SA-6-03 caught. **Corrected 2026-12-28** (TA-11): the opening date is now used only for an empty visit the rollover closed; a billed or voided visit uses the date it ended on.
+1. **Which date the ended-visit note carries.** The ended-visit note uses the business date the visit *opened* on, not the date it closed. Without that, a visit that the day rollover closes would keep its own phones out the next morning, which SA-6-03 caught. **Corrected 2026-12-28** (TA-11): the opening date is now used only for an empty visit the rollover closed; a billed or voided visit uses the date it ended on.
 2. **Where Remove and Reset live.** They sit on S-12, not in a ⋯ menu on the S-11 tile. The tile is a link that re-renders every 30 s, so a menu on it would close mid-tap. The tile keeps the notices.
 3. **The board list groups repeats.** The board's blocked list folds repeats of one kind at one table into one line ("Reopened the table link ×2 · 19:05"; JA "2回"). The browser pass showed six identical lines from one guest. The tile still reads "Blocked attempt · time".
 4. **Owner note vs workbook.** The owner's note mentions "seat/join window/invite" and "TQ-1..TQ-6". This workbook has TQ-1..TQ-4, and §1 and spec §15.4 record that the staff Seat step, join window and invites were dropped (2026-12-12). The build follows this workbook: no Seat step, no join window, no invites. The late-join notice is the TQ-2 answer. The mismatch is flagged in the report.
@@ -199,3 +206,25 @@ Tamper: TM-KR-1a, 1b, 2 and 4 pass. TM-KR-4 holds the session lock in psql while
 - The dine_in KR section uses its own option-free item ("T1 KR Tea"), because the suite's shared item has a required option group.
 - No other scanning suite needed a fresh jar.
 
+## 10. Ordering again the same day (2026-12-28) — outcome
+
+**Owner's rule.** A phone whose visit was paid may open a new visit at the same table on the same business date when the table is free. It still may not join a visit opened by another party, and an empty visit closed by the day rollover still keeps nobody out.
+
+**Before.** On 39b03b6 the paid phone was refused at the free table (its TA-04 and TA-11 asserted that).
+
+| Case | Result | Evidence |
+|---|---|---|
+| TA-04, TA-11…TA-18 | Pass | `test_dine_in.sh` (104 checks). TA-17 and TA-18 failed on the first build (found in review) and pass since |
+| Stale and forged links | Pass | `test_tamper.sh` (TM-KR-1…4) |
+| Browser | Pass | Old page → C-04c → scan → new order → new bill, EN and JA; C-04c at 390, 768 and 1440 |
+
+**Beyond the rule's wording** (each can be dropped on its own):
+
+1. **Same party rejoins (TA-14).** The paid visit's other phones may join the visit one of them started again. Without it, only the first phone of a group that stays could order.
+2. **An unused returned visit closes (TA-15).** After 15 minutes with nothing ordered, in the cart or asked of staff, it makes way when another phone scans. Without it, a guest who opened the saved link at home would be Phone 1 on the next party's bill.
+3. **Migration 74**, `table_session_phones.returned_from`, which both of these need. It adds one nullable column and changes no existing row.
+4. **Removed phones (TA-16).** A phone staff removed stays out of the table for the rest of the date, as it did before; the new rule would otherwise have let it back in once the bill was paid.
+
+**Limits of the extras.** The server cannot tell a returning group reading the menu from a guest who left. If a returning group adds nothing for 15 minutes and then a friend's new phone scans, the group's old visit closes and only the friend's phone may order; the others see C-04c until staff enter their order or they use the friend's phone. Likewise (TA-18), a phone that sat out a returned visit which a new phone joined needs staff at the visit after it.
+
+**Residual risk.** A saved link cannot be told from a fresh scan. A guest who has left can open a visit at an empty table and order; and a newcomer who scans within the 15 minutes, or after that phone put something in the cart, shares its visit.

@@ -689,7 +689,7 @@ if [ "$R2" = "303 /visit-ended" ] && [ "$L1" = "$((L0 + 1))" ] && [ "$RS2" = "30
 else ng "TA-07 remove (p2 add $R2 rescan $RS2 lines $L0->$L1 audit $AUD events $E0->$(k_events))"; fi
 curl -s -b $KP2 $BASE/visit-ended | tr -d '\n' > /tmp/t1_di_kended.html
 grep -q '<h1>このテーブルでのご利用は終了しました。ありがとうございました。</h1>' /tmp/t1_di_kended.html \
-  && grep -q '追加のご注文はスタッフにお申し付けください。' /tmp/t1_di_kended.html \
+  && grep -q '追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。' /tmp/t1_di_kended.html \
   && grep -q 'href="/"' /tmp/t1_di_kended.html \
   && { { [ "$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1")" = "f" ] && ! grep -q 'href="/takeout"' /tmp/t1_di_kended.html; } \
        || { [ "$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1")" = "t" ] && grep -q 'href="/takeout"' /tmp/t1_di_kended.html; }; } \
@@ -728,9 +728,10 @@ if [ "$KST" = "closed" ] && [ "$A1 $A2 $A3 $A4 $A5" = "303 /visit-ended 303 /vis
   ok "TA-03 after payment: add, place, reorder, call staff and request bill all answer C-04c; nothing prints; five events"
 else ng "TA-03 paid visit ($KST: $A1|$A2|$A3|$A4|$A5 events $E1->$(k_events))"; fi
 
-# TA-04: the same phone reopens the link on the same business date.
+# TA-04: the paid phone reopens the link while the next party is ordering.
+# The phone staff removed from that visit (KP2) stays out even at the free table.
 SC0=$(k_sessions); E2=$(k_events)
-F1=$(kr_scan $KP1 "$KTOK")
+F1=$(kr_scan $KP2 "$KTOK")
 FREE_OK=$([ "$F1" = "303 /visit-ended" ] && [ "$(k_sessions)" = "$SC0" ] && echo y)
 N1=$(kr_scan $KP4 "$KTOK")
 KSID2=$(db1 "SELECT id FROM table_sessions WHERE table_id = $KTID AND status <> 'closed' ORDER BY id DESC LIMIT 1")
@@ -738,11 +739,11 @@ cpost $KP4 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=2" >/dev/null
 F2=$(kr_scan $KP1 "$KTOK")
 J2=$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = $KSID2")
 Q2=$(db1 "SELECT coalesce(sum(quantity), 0) FROM cart_lines WHERE table_session_id = $KSID2")
-if [ "$FREE_OK" = "y" ] && [ "$N1" = "303 /menu" ] && [ -n "$KSID2" ] && [ "$KSID2" != "$KSID" ] \
-   && [ "$F2" = "303 /visit-ended" ] && [ "$J2" = "1" ] && [ "$Q2" = "2" ] && [ "$(k_events)" = "$((E2 + 2))" ] \
-   && [ "$(db1 "SELECT count(*) FROM table_access_events WHERE table_id = $KTID AND kind = 'join_refused' AND table_session_id IS NULL")" -ge 1 ]; then
-  ok "TA-04 the paid phone gets C-04c at the free table (no visit opened) and during the next party's visit (not joined; their cart untouched)"
-else ng "TA-04 reopen (free $F1 sessions $SC0->$(k_sessions) next $N1 sid $KSID2 reopen $F2 phones $J2 cart $Q2)"; fi
+if [ "$N1" = "303 /menu" ] && [ -n "$KSID2" ] && [ "$KSID2" != "$KSID" ] \
+   && [ "$F2" = "303 /visit-ended" ] && [ "$J2" = "1" ] && [ "$Q2" = "2" ] && [ "$(k_events)" = "$((E2 + 2))" ]; then
+  ok "TA-04 during the next party's visit the paid phone gets C-04c: not joined, their cart untouched, one event"
+else ng "TA-04 reopen (next $N1 sid $KSID2 reopen $F2 phones $J2 cart $Q2)"; fi
+[ "$FREE_OK" = "y" ] && ok "TA-16 a phone staff removed stays out for the day, also at the free table after the bill" || ng "TA-16 removed phone at the free table ($F1)"
 
 # TA-06 (the documented residual risk): a fresh browser context joins the current visit.
 N5=$(kr_scan $KP5 "$KTOK")
@@ -761,7 +762,7 @@ if [ "$Y1" = "303 /menu" ] && [ -n "$KSID3" ] && [ "$KSID3" != "$KSID2" ]; then
 else ng "TA-05 next business date ($Y1 sid $KSID3)"; fi
 
 # TA-11: opened before the day start, paid after it. The visit is billed on
-# today's business date, so its phone stays blocked today.
+# today's business date, so its phone stays out of the next party's visit.
 KP6=/tmp/t1_di_kp6.txt; KP7=/tmp/t1_di_kp7.txt; KP8=/tmp/t1_di_kp8.txt; rm -f $KP6 $KP7 $KP8
 ktable() { db1 "SELECT id FROM dining_tables WHERE label = '$1'"; }
 klive() { db1 "SELECT id FROM table_sessions WHERE table_id = $1 AND status <> 'closed' ORDER BY id DESC LIMIT 1"; }
@@ -773,13 +774,12 @@ db "UPDATE table_sessions SET opened_at = opened_at - interval '1 day' WHERE id 
 spost $JA "/admin/billing/$KS11/start" "/admin/billing/$KS11" >/dev/null
 spost $JA "/admin/billing/$KS11/pay" "/admin/billing/$KS11" --data-urlencode "method=cash" --data-urlencode "tendered_yen=100000" >/dev/null
 ST11=$(db1 "SELECT status FROM table_sessions WHERE id = $KS11")
-X1=$(kr_scan $KP6 "$KTOK11"); OPEN11=$(klive $KT11)
 kr_scan $KP7 "$KTOK11" >/dev/null; NEXT11=$(klive $KT11)
 X2=$(kr_scan $KP6 "$KTOK11")
 J11=$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = ${NEXT11:-0}")
-if [ "$ST11" = "closed" ] && [ "$X1" = "303 /visit-ended" ] && [ -z "$OPEN11" ] && [ -n "$NEXT11" ] && [ "$X2" = "303 /visit-ended" ] && [ "$J11" = "1" ]; then
-  ok "TA-11 a visit opened before the day start and paid after it blocks its phone today, at the free table and during the next party's visit"
-else ng "TA-11 across the day start (bill $ST11, reopen $X1 opened '$OPEN11', next $NEXT11, reopen $X2 phones $J11)"; fi
+if [ "$ST11" = "closed" ] && [ -n "$NEXT11" ] && [ "$X2" = "303 /visit-ended" ] && [ "$J11" = "1" ]; then
+  ok "TA-11 a phone of a visit opened before the day start and paid after it stays out of the next party's visit today"
+else ng "TA-11 across the day start (bill $ST11, next $NEXT11, reopen $X2 phones $J11)"; fi
 
 # TA-12: an empty visit the rollover closed blocks nothing.
 KTOK12=$(create_table $JA "DI-KY-$RUN"); KT12=$(ktable "DI-KY-$RUN")
@@ -788,7 +788,71 @@ db "UPDATE table_sessions SET opened_at = opened_at - interval '1 day', status =
 X3=$(kr_scan $KP8 "$KTOK12"); KS12B=$(klive $KT12)
 [ "$X3" = "303 /menu" ] && [ -n "$KS12B" ] && [ "$KS12B" != "$KS12" ] \
   && ok "TA-12 an empty visit closed by the day rollover blocks nothing on the new date" || ng "TA-12 empty visit ($X3, sid $KS12B)"
-for T_ID in $KT11 $KT12; do spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null; done
+# TA-13..15: returning guests, the same day after payment.
+RA=/tmp/t1_di_kra.txt; RB=/tmp/t1_di_krb.txt; RC=/tmp/t1_di_krc.txt; RD=/tmp/t1_di_krd.txt; RE=/tmp/t1_di_kre.txt; rm -f $RA $RB $RC $RD $RE
+kpay() { spost $JA "/admin/billing/$1/start" "/admin/billing/$1" >/dev/null
+  spost $JA "/admin/billing/$1/pay" "/admin/billing/$1" --data-urlencode "method=cash" --data-urlencode "tendered_yen=100000" >/dev/null; }
+kround() { cpost $1 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null; cpost $1 /order /cart >/dev/null; }
+kmoney() { db1 "SELECT (SELECT string_agg(o::text, ';' ORDER BY id) FROM orders o WHERE table_session_id = $1) || (SELECT string_agg(p::text, ';' ORDER BY id) FROM payments p WHERE table_session_id = $1)"; }
+KTOK13=$(create_table $JA "DI-KQ-$RUN"); KT13=$(ktable "DI-KQ-$RUN")
+kr_scan $RA "$KTOK13" >/dev/null; kr_scan $RB "$KTOK13" >/dev/null; kr_scan $RE "$KTOK13" >/dev/null; V1=$(klive $KT13)
+kround $RA; kpay $V1; M1=$(kmoney $V1)
+O1=$(kr_loc_of $RA "/item/$IB/add" --data-urlencode "quantity=1")
+G1=$(kr_scan $RA "$KTOK13"); V2=$(klive $KT13); kround $RA
+N2=$(db1 "SELECT count(*) FROM orders WHERE table_session_id = ${V2:-0}")
+if [ "$O1" = "303 /visit-ended" ] && [ "$G1" = "303 /menu" ] && [ -n "$V2" ] && [ "$V2" != "$V1" ] && [ "$N2" = "1" ] && [ -n "$M1" ] && [ "$(kmoney $V1)" = "$M1" ]; then
+  ok "TA-13 after paying, the old page stays refused; scanning again the same day opens a new visit and orders on it; the paid bill is untouched"
+else ng "TA-13 return (old page $O1, scan $G1, visits $V1/$V2, orders $N2)"; fi
+G2=$(kr_scan $RB "$KTOK13"); G2B=$(kr_scan $RB "$KTOK13")
+J13=$(db1 "SELECT count(*) || '/' || count(returned_from) FROM table_session_phones WHERE table_session_id = ${V2:-0}")
+kpay $V2; kr_scan $RA "$KTOK13" >/dev/null; V3=$(klive $KT13); kround $RA
+G3=$(kr_scan $RB "$KTOK13"); G4=$(kr_scan $RE "$KTOK13")
+[ "$G2 $G2B $G3 $G4" = "303 /menu 303 /menu 303 /menu 303 /menu" ] && [ "$J13" = "2/2" ] && [ -n "$V3" ] && [ "$V3" != "$V2" ] \
+  && ok "TA-14 the party's other paid phone joins the visit its own party started again (a rescan adds no second row), also after a second bill and for a phone that sat that one out" \
+  || ng "TA-14 same party ($G2 / $G2B / $G3 / $G4, phones $J13, visits $V2/$V3)"
+kpay $V3
+
+# TA-15: a returning phone alone, nothing ordered. In use or recent, it is a visit
+# like any other; unused for 15 minutes, it makes way for the next party.
+kr_scan $RA "$KTOK13" >/dev/null; V4=$(klive $KT13)
+age20() { db "UPDATE table_sessions SET opened_at = opened_at - interval '20 minutes' WHERE id = $1" >/dev/null; db "UPDATE table_session_phones SET joined_at = joined_at - interval '20 minutes' WHERE table_session_id = $1" >/dev/null; }
+cpost $RA "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null; age20 $V4
+rm -f $RC; kr_scan $RC "$KTOK13" >/dev/null; V4B=$(klive $KT13)
+kround $RA; kpay $V4
+kr_scan $RA "$KTOK13" >/dev/null; V5=$(klive $KT13); age20 $V5
+rm -f $RD; H1=$(kr_scan $RD "$KTOK13"); V6=$(klive $KT13); H2=$(kr_scan $RA "$KTOK13")
+if [ -n "$V4" ] && [ "$V4" = "$V4B" ] && [ -n "$V5" ] && [ "$V5" != "$V4" ] && [ "$H1" = "303 /menu" ] && [ -n "$V6" ] && [ "$V6" != "$V5" ] \
+   && [ "$(db1 "SELECT status FROM table_sessions WHERE id = $V5")" = "closed" ] && [ "$H2" = "303 /visit-ended" ] \
+   && [ "$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = $V6")" = "1" ]; then
+  ok "TA-15 a returning phone's visit unused for 15 minutes makes way for the next party, who does not share it; one with a cart line stays"
+else ng "TA-15 unused return (kept $V4/$V4B, replaced $V5/$V6, scans $H1 / $H2)"; fi
+# TA-17: the paid phone's scan meets another party's visit being opened (the
+# insert is held open for 3 s, so the scan starts while the table is still free).
+QA=/tmp/t1_di_kqa.txt; QB=/tmp/t1_di_kqb.txt; QC=/tmp/t1_di_kqc.txt; rm -f $QA $QB $QC
+KTOK17=$(create_table $JA "DI-KZ-$RUN"); KT17=$(ktable "DI-KZ-$RUN")
+kr_scan $QA "$KTOK17" >/dev/null; kr_scan $QB "$KTOK17" >/dev/null; W1=$(klive $KT17)
+kround $QA; kpay $W1
+db "BEGIN; INSERT INTO table_sessions (table_id, branch_id) SELECT id, branch_id FROM dining_tables WHERE id = $KT17; INSERT INTO table_session_phones (table_session_id, phone_no) SELECT id, 1 FROM table_sessions WHERE table_id = $KT17 AND status = 'open'; SELECT pg_sleep(3); COMMIT;" >/dev/null &
+HOLD=$!; sleep 1; BEFORE17=$(klive $KT17); I1=$(kr_scan $QA "$KTOK17"); wait $HOLD; W2=$(klive $KT17)
+JN17=$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = ${W2:-0}")
+db "UPDATE table_sessions SET status = 'closed', closed_at = now() WHERE id = ${W2:-0}" >/dev/null
+kr_scan $QA "$KTOK17" > /tmp/t1_di_kq1.txt & P17A=$!; kr_scan $QB "$KTOK17" > /tmp/t1_di_kq2.txt & P17B=$!; wait $P17A $P17B
+W3=$(klive $KT17); JN17B=$(db1 "SELECT count(*) || '/' || count(returned_from) FROM table_session_phones WHERE table_session_id = ${W3:-0}")
+if [ -z "$BEFORE17" ] && [ -n "$W2" ] && [ "$I1" = "303 /visit-ended" ] && [ "$JN17" = "1" ] \
+   && [ "$(cat /tmp/t1_di_kq1.txt /tmp/t1_di_kq2.txt | grep -o '303 /menu' | wc -l)" = "2" ] && [ "$JN17B" = "2/2" ]; then
+  ok "TA-17 a paid phone scanning while another party's visit opens is kept out of it; two phones of one paid party scanning together share one new visit"
+else ng "TA-17 simultaneous scans (free before: '$BEFORE17', scan $I1, phones $JN17; together $(cat /tmp/t1_di_kq1.txt /tmp/t1_di_kq2.txt | tr '\n' ' ')phones $JN17B)"; fi
+
+# TA-18: two parties mixed on a returned visit do not vouch for each other later.
+KTOK18=$(create_table $JA "DI-KW-$RUN"); KT18=$(ktable "DI-KW-$RUN")
+rm -f $QA $QB $QC; kr_scan $QA "$KTOK18" >/dev/null; kr_scan $QB "$KTOK18" >/dev/null; U1=$(klive $KT18); kround $QA; kpay $U1
+kr_scan $QA "$KTOK18" >/dev/null; U2=$(klive $KT18); kr_scan $QC "$KTOK18" >/dev/null; kround $QA; kpay $U2
+kr_scan $QC "$KTOK18" >/dev/null; U3=$(klive $KT18)
+L1=$(kr_scan $QB "$KTOK18"); L2=$(kr_scan $QA "$KTOK18")
+if [ -n "$U3" ] && [ "$U3" != "$U2" ] && [ "$U2" != "$U1" ] && [ "$L1" = "303 /visit-ended" ] && [ "$L2" = "303 /menu" ] && [ "$(klive $KT18)" = "$U3" ]; then
+  ok "TA-18 a phone of the first party is kept out of a visit started by a stranger who only sat with its friend; the friend may join"
+else ng "TA-18 mixed parties (visits $U1/$U2/$U3, first party $L1, friend $L2)"; fi
+for T_ID in $KT11 $KT12 $KT13 $KT17 $KT18; do spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null; done
 
 # TA-10: refused attempts on the board and the tile, cleared at the rollover.
 curl -s -b $JA "$BASE/admin/orders" | tr -d '\n' > /tmp/t1_di_kboard2.html

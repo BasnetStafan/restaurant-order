@@ -30,7 +30,6 @@ use crate::messages::{
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
 use crate::repositories::table_phone_repository::{self as phones, RefusedKind};
-use crate::repositories::table_session_repository;
 use crate::repositories::{
     menu_repository, options_repository, order_repository, staff_call_repository,
 };
@@ -55,11 +54,11 @@ use crate::views::jst_text;
 /// beside the session ID (RP-06), so a later regeneration
 /// evicts this phone at its next request.
 ///
-/// KR-1 (spec §15.4): a phone whose visit to this table ended
-/// earlier on the business date neither opens nor joins a visit
-/// here (C-04c, a `join_refused` event), and a phone staff removed
-/// from the open visit stays out of it. Every other phone joins as
-/// the visit's next Phone n (or keeps its number on a rescan).
+/// KR-1 (spec §15.4, [`access::enter`]): a phone whose visit here
+/// was billed today may start a new one at the free table, but not
+/// land in another party's (C-04c, a `join_refused` event), and a
+/// phone staff removed stays out. Every other phone joins as the
+/// visit's next Phone n (or keeps its number on a rescan).
 pub async fn entry(
     State(pool): State<PgPool>,
     session: Session,
@@ -78,18 +77,16 @@ pub async fn entry(
         }
         Err(e) => return server_error("table resolution failed", &e, is_en(&session).await),
     };
-    match entry_refused(&pool, &session, &table).await {
-        Ok(false) => {}
-        Ok(true) => return Redirect::to(access::VISIT_ENDED_PATH).into_response(),
-        Err(e) => return super::context_failed(&session, &e).await,
-    }
-    let table_session = match ordering_service::open_table_session(&pool, table.id).await {
-        Ok(table_session) => table_session,
-        Err(e) => return server_error("table session open failed", &e, is_en(&session).await),
-    };
-    let phone = match access::phone_for(&pool, &session, &table_session).await {
-        Ok(phone) => phone,
-        Err(e) => return server_error("table phone join failed", &e, is_en(&session).await),
+    let (table_session, phone) = match access::enter(&pool, &session, &table).await {
+        Ok(access::Entry::Entered {
+            table_session,
+            phone,
+        }) => (table_session, phone),
+        Ok(access::Entry::Refused { open }) => {
+            phones::record_refused(&pool, table.branch_id, table.id, open, RefusedKind::Join).await;
+            return Redirect::to(access::VISIT_ENDED_PATH).into_response();
+        }
+        Err(e) => return server_error("table entry failed", &e, is_en(&session).await),
     };
     let _ = session
         .insert(SESSION_TABLE_SESSION_ID, table_session.id)
@@ -99,35 +96,6 @@ pub async fn entry(
         .await;
     let _ = session.insert(SESSION_TABLE_PHONE_ID, phone.id).await;
     Redirect::to("/menu").into_response()
-}
-
-/// The entry's refusal (KR-1): true, with the refusal recorded,
-/// when this phone's visit to the table ended today (TQ-1 (a)) or
-/// staff removed it from the table's open visit. Nothing is opened
-/// or joined.
-async fn entry_refused(
-    pool: &PgPool,
-    session: &Session,
-    table: &crate::models::table::DiningTable,
-) -> Result<bool, AppError> {
-    access::note_closed_binding(pool, session).await?;
-    let live = table_session_repository::find_live_by_table(pool, table.id).await?;
-    let refused = access::ended_today(pool, session, table).await?
-        || match &live {
-            Some(open) => access::removed_from(pool, session, open).await?,
-            None => false,
-        };
-    if refused {
-        phones::record_refused(
-            pool,
-            table.branch_id,
-            table.id,
-            live.as_ref().map(|open| open.id),
-            RefusedKind::Join,
-        )
-        .await;
-    }
-    Ok(refused)
 }
 
 /// GET /visit-ended (C-04c, KR-1): where a phone lands once its

@@ -16,12 +16,16 @@ Every dine-in action that changes something SHALL require a phone right: the pho
 - **WHEN** staff remove Phone 2 and Phone 2 then adds an item
 - **THEN** the add is refused with the visit-ended page, the other phones carry on, and an access event is recorded
 
-### Requirement: A billed-out phone cannot return the same business date
-When a visit closes, its phones SHALL keep a note of the table and the business date. For the rest of that date, opening the table's link from that phone SHALL neither open nor join a visit.
+### Requirement: A billed-out phone never joins another party's visit
+When a visit closes, its phones SHALL keep a note of the table and the business date. For the rest of that date, opening the table's link from that phone SHALL open a new visit when the table is free, SHALL join a visit started again by a phone of the same paid visit, and SHALL NOT join any other visit, also when that visit opens at the same moment. A visit a new phone also joined SHALL NOT link the parties before and after it. A visit that only such phones joined and nobody used for 15 minutes SHALL close when another phone scans.
 
 #### Scenario: Reopened link after payment
-- **WHEN** a phone of a paid visit reopens the table's link the same business date, while the table is free or the next party is ordering
-- **THEN** no visit is opened or joined, the phone sees "Your visit to this table has ended", and a refused join is recorded
+- **WHEN** a phone of a paid visit reopens the table's link the same business date, while another party is ordering
+- **THEN** no visit is joined, the phone sees "Your visit to this table has ended", and a refused join is recorded
+
+#### Scenario: Ordering again the same day
+- **WHEN** a phone of a paid visit opens the table's link the same business date and the table is free
+- **THEN** a new visit with its own bill opens, and the paid visit does not change
 
 #### Scenario: Next business date
 - **WHEN** the same phone opens the link on the next business date

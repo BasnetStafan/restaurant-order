@@ -319,7 +319,7 @@ decision 2026-12-06, Q2).
 
 | Step | Guest action | System behaviour |
 |---|---|---|
-| 1 | Scan the table QR | The token hash finds the table and the phone joins its single live session (or opens one). Inactive tables and branches refuse. **Built 🔒 (§15.4, approved 2026-12-12, built 2026-12-26):** each phone gets a right to the visit it joined; when the bill closes every right ends, and that phone cannot order at this table again for the rest of the business date. |
+| 1 | Scan the table QR | The token hash finds the table and the phone joins its single live session (or opens one). Inactive tables and branches refuse. **Built 🔒 (§15.4, approved 2026-12-12, built 2026-12-26):** each phone gets a right to the visit it joined; when the bill closes every right ends. To order again that phone scans again, which starts a new visit, or joins one its own party started; it never joins another party's (changed 2026-12-28). |
 | 2 | Build the order | Every phone at the table edits one **shared cart**. Each phone sees another phone's change within 15 s (UX-G5, Wave 1 🔵). |
 | 3 | Place the order | The guest reviews the cart in a summary sheet first (UX-G4, Wave 1 🔵). The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. **Pending owner question UQ-3:** whether a placement is refused when the cart changed after the summary was shown. |
 | 4 | Follow status | Placed (注文済) → Cooking (調理中) → Served (提供済) |
@@ -389,7 +389,7 @@ fixed number on the item.
 | Rule | Detail |
 |---|---|
 | Freeze | In `bill_requested`, no cart changes or placements are accepted from any source. |
-| Phone rights 🔒 | Approved 2026-12-12, built 2026-12-26 (§15.4): a phone may change the session only while it holds a phone right for it (TA-2); `closed` ends every right of the session, and a phone whose visit to the table ended today cannot open or join that table's next session (TA-4). |
+| Phone rights 🔒 | Approved 2026-12-12, built 2026-12-26 (§15.4): a phone may change the session only while it holds a phone right for it (TA-2); `closed` ends every right of the session, and a phone whose visit to the table ended today can open a new session there or join one its own party opened, never another party's (TA-4). |
 | Unlock | Needs `register_admin` and a reason (kept in the audit, 2026-12-25). Allowed only while no payment exists. Clears the frozen total. |
 | Bill discount | Allowed only while no payment exists. Re-freezes the total. |
 | Void | Only on a `closed` (settled) bill, checked under the session's row lock (2026-12-25): an open or bill-requested bill is cancelled or comped instead. Stamps the session voided, voids its orders, and refunds its payments (§8.5). A voided session takes no orders, payments, formal receipt or receipt reprint. |
@@ -1031,7 +1031,7 @@ written in the sections referenced.
 ### 15.4 KR-1 decision: the visit ends at payment 🔒 (approved 2026-12-12)
 
 > **Status: approved by the owner 2026-12-12** (TQ-1…TQ-4 as
-> recommended: blocked for the rest of the business date; "New
+> recommended; TQ-1 replaced 2026-12-28, see the rule below; "New
 > phone" after 15 minutes; "Phone n" on the board, the bill and the
 > guest's orders page, not the slip; phones already seated at go-live
 > keep working). Normative; **built 2026-12-26** (migration 70,
@@ -1047,35 +1047,40 @@ written in the sections referenced.
 **The rule in one sentence.** Scanning a table's QR joins the
 table's current visit (opening one if the table is free) and lets
 that phone order until the bill is paid; **after payment, that
-phone can never order at that table again for the rest of the
-business date**.
+phone must scan again, which starts a new visit with its own
+bill, and it never lands in another party's visit** (changed by
+the owner 2026-12-28; until then it was refused at a free table
+too).
 
 | # | Rule |
 |---|---|
 | TA-1 | **Scan and order.** As today: the first scan at a free table opens its session; every phone that scans while it is open joins as **Phone 1, 2, 3…** and orders at once. Shared cart (UX-G5) unchanged. No staff step |
 | TA-2 | **Phone right.** Joining records a row for the phone against the session; the phone's customer session holds that row's id. Every dine-in action that changes something (add, change a line, place, reorder, call staff, request the bill, pay at register, the cart poll) checks the right on the server first. Reading the menu does not need it |
 | TA-3 | **Rights end with the visit.** When the session is **closed** (paid, voided, or closed by the day rollover) every phone right of it ends at once. A phone bound to a closed session can change nothing (today it can already change nothing while frozen; this makes "closed" final for its phones too) |
-| TA-4 | **The finished visit is remembered on the phone.** At close, each phone of the session keeps a note in its customer session: "visit to Table 5 ended, business date D". D is the business date the visit was billed or voided on, under the branch cutoff, also when it opened before the day start (corrected 2026-12-28). An empty visit the day rollover closed keeps the date it opened on, so it blocks nothing on the new date. For the rest of D, that phone opening Table 5's link **neither joins the next party's session nor opens a new one**: it sees "Your visit to this table has ended. Thank you!" with the shop's information and the takeout link. This is how the billed-out guest is blocked |
+| TA-4 | **The finished visit is remembered on the phone.** At close, each phone of the session keeps a note in its customer session: "visit to Table 5 ended, business date D". D is the business date the visit was billed or voided on, under the branch cutoff, also when it opened before the day start (corrected 2026-12-28). An empty visit the day rollover closed keeps the date it opened on, so it blocks nothing on the new date. For the rest of D, that phone opening Table 5's link **opens a new visit if the table is free**, **joins one its own party started again** (`returned_from` on the phone row names the visit it came from; a visit that a new phone also joined does not link the parties before and after it), and **never joins another party's**: there it sees "Your visit to this table has ended. Thank you!". A visit only returning phones joined, unused for 15 minutes, closes when another party scans, so a link opened from elsewhere does not put a past guest in the next party's visit. The check, the open and the join are one step per table, so simultaneous scans cannot mix parties. A phone staff removed stays out of the table for the rest of D |
 | TA-5 | **Refused, never silent.** An add or an order from a phone without a right is refused **before** the order transaction: no line, no order, no print job. The guest sees the TA-4 page or the closed banner. The attempt is recorded (append-only) and shows on the orders board and the table's tile as "Blocked attempt · Table 5 · 19:05" for the rest of the business date |
 | TA-6 | **Visible to staff, without asking anything of them.** Every phone round shows "Phone n" on the board and the bill. A phone joining more than 15 minutes after the session opened shows on the tile as "New phone · 19:40" (a notice only). Staff *may* **Remove phone n** or **Reset phones** (tools for a dispute, never a required step); `service` or `billing`, branch-scoped, audited. Built on the bill page (S-12, "Phones at this table"): the S-11 tile is a link that refreshes every 30 s, so it carries the notices but not the tools |
 
-**How the billed-out guest is blocked.**
+**What the billed-out guest's phone can do.**
 
 | They reopen the link… | Result |
 |---|---|
-| on the same phone, the same business date | Refused, whether the table is free or the next party is ordering (TA-4) |
+| on the same phone, the same business date, table free | Opens a new visit (TA-4) |
+| on the same phone, the same business date, another party ordering | Refused (TA-4) |
 | on the same phone, after the business date (or after the customer session ended: 12 h without use) | Treated as a new phone (below) |
 | on another device, a cleared browser, from a photo or a forwarded link | The server cannot tell them from a guest at the table: they join the current visit, or open one at a free table |
 
 **Residual risk, stated plainly.** With no staff step, a person
 holding the link on a device the server has not seen at this table
 today can still order: into a seated party's visit, or by opening
-a visit at an empty table. Nothing in the guest flow can tell them
+a visit at an empty table. A billed-out guest's phone can do the
+latter too (the server cannot tell a saved link from a fresh
+scan). Nothing in the guest flow can tell them
 from a guest who just sat down. The design makes it **visible**
 (Phone n on every round, the late "New phone" notice, a visit
 opened at a table staff know is empty) and **reversible** (Remove
-phone; cancel or comp under the existing rules), and it fully
-blocks the most likely case, the billed-out guest's own phone.
+phone; cancel or comp under the existing rules), and it keeps
+the billed-out guest's own phone out of the next party's bill.
 Preventing the rest needs a step only people at the table can take
 (staff seating, a code, an invite), which the owner ruled out.
 
@@ -1084,7 +1089,7 @@ Preventing the rest needs a step only people at the table can take
 | Direction | Verdict | Why |
 |---|---|---|
 | (a) Staff "seated" step | **Rejected by the owner** | It would close empty tables and closed bills to every link, at one tap per party; the owner wants no staff step |
-| (b) Per-session phone right, remembered on the phone | **Chosen** (TA-2…TA-4) | Ends a phone's rights at payment and keeps the billed-out phone out for the day, with no staff and no guest friction |
+| (b) Per-session phone right, remembered on the phone | **Chosen** (TA-2…TA-4) | Ends a phone's rights at payment and keeps the billed-out phone out of other parties' visits, with no staff and no guest friction |
 | (c) Time-boxed ordering window | **Rejected** | A window after each scan stops no one (a rescan restarts it); a window after opening would lock out late arrivals |
 | (d) Network checks (shop Wi-Fi, IP, geolocation) | **Rejected** | Guests on mobile data would be refused unless made to join Wi-Fi; the tunnel and proxies hide real IPs; geolocation asks a permission scared guests decline, is unreliable indoors and is spoofable. Every failure falls on a genuine guest |
 
@@ -1094,7 +1099,7 @@ Preventing the rest needs a step only people at the table can take
 |---|---|---|
 | A guest arrives late, or a party changes phones mid-meal | Scans and orders (TA-1); after 15 minutes shows as "New phone" on the tile | None |
 | A guest's browser clears cookies mid-meal | Scans again and joins as a new Phone n | None |
-| The billed-out guest reopens the link on the same phone | Refused (TA-4); nothing reaches the kitchen | None |
+| The billed-out guest reopens the link on the same phone | Table free: a new visit (TA-4). Another party ordering: refused, nothing reaches the kitchen | A tap on a saved link at a free table opens a visit; staff see an order at a table with nobody at it |
 | A same-day returning guest sits at the same table again | Their phone is refused by TA-4; they order by telling staff (counter entry), or from another phone | Only if they ask |
 | A stranger with the link on another device | Orders like a guest; visible as Phone n / "New phone" or as a visit at an empty table; staff may remove the phone and cancel or comp | Only when noticed |
 | Ordering after the bill closes | Every right of that visit is gone (TA-3) | None |
@@ -1129,7 +1134,8 @@ separate upgrade.
 | 2026-12-13 | **App review fixes, owner answers AR-1…AR-4** (`WORKBOOK_APP_REVIEW_FIXES.md`, review `docs/APP_REVIEW_2026-12-13.md`). AR-1: after the Z-close a bill left open is refused at the counter (no payment into a closed date); the close and every money write share a per-branch register lock. AR-2: option price deltas are read live until placement, as item prices are. AR-3: the refactors land as first slices (payment status and method enums; catalogue moves). AR-4: `reqwest` kept until its removal is confirmed. No other money rule changes | Approved by owner; built, uncommitted, for owner review |
 | 2026-12-12 | **UX Wave 4 owner answers UQ4-1…UQ4-10** (`WORKBOOK_UX_WAVE4.md` §1). M2: the setup checklist shows on Home to anyone who can fix an open step, links each fix, vanishes when complete, reopens from Settings; a printer is done only after a test print that printed; every step can be marked not applicable. M4: the guided day-end wraps the existing closing endpoints and DV-6 rules (no second implementation), steps in any order with Z last; **closing rule added: a Z needs a drawer count unless a reason is recorded** (kept in the closing's note and the audit); open bills keep the DV-6 warning. M5: the item preview shows the guest card in JA and EN side by side; quick register unchanged. K3: all-day counts = Placed + Cooking per item, options rolled in, on the kitchen display and the Kitchen and All presets. K5: one card per table, ordered by the oldest unhandled event. **X6 hard rule: only reads and polls are retried; a write is never re-sent, its outcome is checked with the server.** C5: keyboard and scanner on counter entry only; unknown barcode shows not-found and stays in search; a sold-out item is never added by scan. C8: undo covers draft and counter lines only (5 s, exact lines restored); placed-order removals keep their audited path. G8: takeout name and phone stored on the device (browser storage), prefilled with a visible clear control, never auto-submitted — correcting the proposal's "session only" wording. Build order K3 → K5 → C8 → G8 → C5 → M5 → M2 → X6 → M4, after the Wave 5 commit, on the main tree | Approved by owner |
 | 2026-12-12 | UX Wave 4 (UX-M2, M4, M5, K3, K5, X6, C5, C8, G8) written into `docs/pages/` (README §1.8 rules W4-R1…R9 and the area files, marked 🟠) and `docs/workbooks/WORKBOOK_UX_WAVE4.md` (W4-01…45). No money calculation changes; one closing rule added (above): the server already refused a Z with no count (typing 0 was the only way past); now a recorded reason is the other way, the close records ¥0 counted as a typed 0 does, and the reason goes into the closing's note and its own audit entry (`register.close_uncounted`). One migration (59, the per-branch "not applicable" marks of M2) | Built 2026-12-13 on spec-alignment-phase-2, uncommitted, for owner review |
-| 2026-12-12 | KR-1 fix designed: **the visit ends at payment** (§15.4, `WORKBOOK_TABLE_ACCESS.md`, TQ-1…TQ-4). Owner requirements: everyone at the table scans and orders at once, and no staff step at all. Each phone gets a right to its visit; all rights end when the bill closes; the billed-out phone cannot order at that table again for the rest of the business date; refused actions never reach the kitchen and are shown to staff. Staff seating, join windows, invites and network checks rejected; residual risk (a link on another device) stated in §15.4. TQ-1…TQ-4 answered as recommended | Approved by owner; build after Wave 5 |
+| 2026-12-12 | KR-1 fix designed: **the visit ends at payment** (§15.4, `WORKBOOK_TABLE_ACCESS.md`, TQ-1…TQ-4). Owner requirements: everyone at the table scans and orders at once, and no staff step at all. Each phone gets a right to its visit; all rights end when the bill closes; the billed-out phone is refused at that table (replaced 2026-12-28); refused actions never reach the kitchen and are shown to staff. Staff seating, join windows, invites and network checks rejected; residual risk (a link on another device) stated in §15.4. TQ-1…TQ-4 answered as recommended | Approved by owner; build after Wave 5 |
+| 2026-12-28 | KR-1 rule **changed by the owner**, replacing TQ-1 (a): a guest may order again the same day after paying, by scanning again (a new visit, a new bill). A paid phone still never joins another party's visit. The owner was told that a saved link cannot be told from a fresh scan, so a guest who has left can open a visit at an empty table. Migration 74 (`table_session_phones.returned_from`) lets the same party rejoin and lets an unused returned visit make way for the next party (TA-13…TA-18) |
 | 2026-12-26 | KR-1 **built** per `WORKBOOK_TABLE_ACCESS.md` (migration 70: `table_session_phones`, `table_access_events`, `orders.phone_id`). Three build clarifications: the "visit ended" note dates to the business date the visit opened on (a rollover-closed visit blocks nothing); the Remove / Reset tools sit on S-12, the tile keeping the notices; the board's blocked list folds repeats of one kind at one table into one line with a count. The owner's 2026-12-26 build note named "seat / join window / invite" and "TQ-1…TQ-6"; the workbook holds TQ-1…TQ-4 and records that draft as dropped (2026-12-12), so the build follows the workbook | Built; owner to confirm the three clarifications |
 | 2026-12-26 | **First-release scope** (`WORKBOOK_RELEASE_SCOPE.md`, change `release-scope-first-release`, migration 71). (1) **Takeout off for this release**: a per-branch switch in shop settings (`shop_profile.takeout_enabled`, default off; branch 1 off). Off shows guests a not-available page on every takeout URL and gates counter entry's takeout mode and receipts; takeout links and the service pickup table hide; no takeout code or data is removed. REL-16 (privacy) and REL-17 (特定商取引法) are parked while takeout is off and reopen if it is switched on (a note sits next to the switch). (2) **Invoice details from admin**: issuer name (new), address, phone and registration number per branch; a number that is not T + 13 digits saves with a warning (it was refused before); the formal receipt and the refund/return slip print each when set, nothing when empty. (3) **Square deferred** until after the first release: dormant, with no Square UI or route reachable without credentials | Approved by owner |
 | 2026-12-12 | **UX Wave 5 owner answers UQ5-1…UQ5-11, all as recommended.** Takeout wait: ≥ 10 completed in 7 days, median, nearest 5 min, floor 5, drink-only orders count. Allergens print on the kitchen slip as a boxed ALLERGENS row from the tags snapshotted at placement, and show the same boxed row on the kitchen display. Guest language choice kept 1 year in a `guest_lang` cookie (`en`/`ja` only). Split evenly remembers N per bill on the device; next part = remaining ÷ parts left. A second call reason is appended to the open call and alerts again. An `allergens checked` tick; unchecked items show "ask staff" and are hidden by every allergen filter; the showcase starts unchecked. Chips: Vegetarian plus "No X" for allergens present, AND, no spicy chip. Items CSV gains `tags` and `allergens_checked`; no option tags. **Permission rule:** new key `qr_reset` gates M7, held only by the Owner and Super Administrator presets (§7.1). M7 covers every table, active and inactive, allowed with guests seated. The stale table link is a known risk (§15 KR-1), no fix this wave | Approved by owner |

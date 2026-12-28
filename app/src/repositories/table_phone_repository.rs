@@ -18,6 +18,10 @@ use crate::models::ordering::TableSession;
 /// opened shows as "New phone" on the tile (TQ-2 (a)).
 pub const LATE_JOIN_MINUTES: i64 = 15;
 
+/// A visit only returning phones joined, still unused after this
+/// many minutes, makes way for the next party (TA-15).
+pub const RETURN_IDLE_MINUTES: i64 = 15;
+
 /// One phone of a visit.
 #[derive(Clone, sqlx::FromRow)]
 pub struct Phone {
@@ -59,36 +63,129 @@ impl RefusedKind {
 }
 
 /// Loads one phone row.
-pub async fn find(pool: &PgPool, id: i64) -> Result<Option<Phone>, AppError> {
+pub async fn find(db: impl sqlx::PgExecutor<'_>, id: i64) -> Result<Option<Phone>, AppError> {
     Ok(sqlx::query_as(
         "SELECT id, table_session_id, phone_no, joined_at, removal \
          FROM table_session_phones WHERE id = $1",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?)
+}
+
+/// Locks the table's row for one QR entry, so entries at one table
+/// run one after another (TA-17). Orders and payments only refer
+/// to the row and do not wait for it.
+pub async fn lock_table_entry(
+    conn: &mut sqlx::PgConnection,
+    table_id: i64,
+) -> Result<(), AppError> {
+    sqlx::query("SELECT id FROM dining_tables WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(table_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Adds a phone to the visit in a transaction of its own; see
+/// [`join_on`].
+pub async fn join(pool: &PgPool, table_session_id: i64) -> Result<Phone, AppError> {
+    let mut tx = pool.begin().await?;
+    let phone = join_on(&mut tx, table_session_id, None).await?;
+    tx.commit().await?;
+    Ok(phone)
 }
 
 /// Adds a phone to the visit as the next Phone n. The session
 /// row lock serialises simultaneous scans, so two phones never
-/// share a number.
-pub async fn join(pool: &PgPool, table_session_id: i64) -> Result<Phone, AppError> {
-    let mut tx = pool.begin().await?;
+/// share a number. `returned_from` is the visit this phone was
+/// billed on earlier today, when it comes back (TA-4).
+pub async fn join_on(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+    returned_from: Option<i64>,
+) -> Result<Phone, AppError> {
     sqlx::query("SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE")
         .bind(table_session_id)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     let phone: Phone = sqlx::query_as(
-        "INSERT INTO table_session_phones (table_session_id, phone_no) \
-         SELECT $1, COALESCE(MAX(phone_no), 0) + 1 FROM table_session_phones \
+        "INSERT INTO table_session_phones (table_session_id, phone_no, returned_from) \
+         SELECT $1, COALESCE(MAX(phone_no), 0) + 1, $2::bigint FROM table_session_phones \
           WHERE table_session_id = $1 \
          RETURNING id, table_session_id, phone_no, joined_at, removal",
     )
     .bind(table_session_id)
-    .fetch_one(&mut *tx)
+    .bind(returned_from)
+    .fetch_one(&mut *conn)
     .await?;
-    tx.commit().await?;
     Ok(phone)
+}
+
+/// Whether the visit was started again by the party of one of the
+/// `ended` visits: a phone in it (not one staff removed) came from
+/// such a visit, directly or through visits in between. A visit a
+/// phone joined fresh may have held two parties, so nothing is
+/// followed back through it (TA-18).
+pub async fn is_same_party(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+    ended: &[i64],
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE earlier (id) AS ( \
+             SELECT returned_from FROM table_session_phones \
+              WHERE table_session_id = $1 AND returned_from IS NOT NULL \
+                AND removal IS DISTINCT FROM 'removed' \
+             UNION \
+             SELECT p.returned_from FROM table_session_phones p \
+               JOIN earlier e ON e.id = p.table_session_id \
+              WHERE p.returned_from IS NOT NULL \
+                AND p.removal IS DISTINCT FROM 'removed' \
+                AND NOT EXISTS (SELECT 1 FROM table_session_phones n \
+                                 WHERE n.table_session_id = e.id \
+                                   AND n.returned_from IS NULL \
+                                   AND n.removal IS DISTINCT FROM 'removed')) \
+         SELECT EXISTS (SELECT 1 FROM earlier WHERE id = ANY($2))",
+    )
+    .bind(table_session_id)
+    .bind(ended)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Closes an unused visit that only returning phones ever joined
+/// (TA-15): open, with nothing ordered, in the cart or asked of
+/// staff, and no phone joining for [`RETURN_IDLE_MINUTES`]. A paid
+/// guest who opened the link from elsewhere must not be sitting in
+/// the next party's visit. The visit is locked first and checked
+/// after, so a cart line, order or call being added is seen. True
+/// when it was closed.
+pub async fn close_unused_return(
+    conn: &mut sqlx::PgConnection,
+    table_session_id: i64,
+) -> Result<bool, AppError> {
+    sqlx::query("SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE")
+        .bind(table_session_id)
+        .execute(&mut *conn)
+        .await?;
+    let done = sqlx::query(&format!(
+        "UPDATE table_sessions ts SET status = 'closed', closed_at = now() \
+          WHERE ts.id = $1 AND ts.status = 'open' \
+            AND EXISTS (SELECT 1 FROM table_session_phones p WHERE p.table_session_id = ts.id) \
+            AND NOT EXISTS (SELECT 1 FROM table_session_phones p \
+                             WHERE p.table_session_id = ts.id \
+                               AND (p.returned_from IS NULL \
+                                    OR p.joined_at > now() - interval '{RETURN_IDLE_MINUTES} minutes')) \
+            AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.table_session_id = ts.id) \
+            AND NOT EXISTS (SELECT 1 FROM payments y WHERE y.table_session_id = ts.id) \
+            AND NOT EXISTS (SELECT 1 FROM cart_lines c WHERE c.table_session_id = ts.id) \
+            AND NOT EXISTS (SELECT 1 FROM staff_calls s WHERE s.table_session_id = ts.id)"
+    ))
+    .bind(table_session_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Whether the phone still holds a right to the visit, read on
