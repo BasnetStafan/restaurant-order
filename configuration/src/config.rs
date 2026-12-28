@@ -218,7 +218,7 @@ pub struct Config {
     /// "production". Production turns the deploy-day
     /// postures into hard validation errors (RP-03): a
     /// staff allowlist range wider than /8 (the deliberate
-    /// 0.0.0.0/0 wildcard excepted), `cookie_secure = false`
+    /// 0.0.0.0/0 and ::/0 wildcards excepted), `cookie_secure = false`
     /// or a loopback `public_base_url` refuse the boot
     /// instead of shipping silently.
     #[serde(default = "default_environment")]
@@ -1022,8 +1022,8 @@ fn production_problems(
     // SEC-18: not only the literal wildcards. Any range wider
     // than /8 (IPv4) or /32 (IPv6) is refused, so splits such
     // as 0.0.0.0/1 + 128.0.0.0/1 cannot open the surface. The
-    // single exception is the full IPv4 wildcard 0.0.0.0/0,
-    // which the owner may set as a deliberate posture.
+    // only exceptions are the full wildcards 0.0.0.0/0 and
+    // ::/0, which the owner may set as a deliberate posture.
     let broad: Vec<&str> = staff_allowed_ips
         .iter()
         .map(String::as_str)
@@ -1033,7 +1033,7 @@ fn production_problems(
         problems.push(format!(
             "staff_allowed_ips has entries wider than /8 (IPv4) or /32 (IPv6) \
              while environment is \"production\": {}; scope the staff allowlist \
-             to the shop's addresses, or set 0.0.0.0/0 to open every address",
+             to the shop's addresses, or set both 0.0.0.0/0 and ::/0 to open every address",
             broad.join(", ")
         ));
     }
@@ -1095,11 +1095,12 @@ fn clamp_stack_mib(mib: u32) -> usize {
 }
 
 /// Whether one allowlist entry covers more than a /8 (IPv4)
-/// or a /32 (IPv6). A bare address is a single host. The one
-/// exception is the full IPv4 wildcard 0.0.0.0/0, allowed as
-/// a deliberate owner posture; every other range wider than
-/// /8 stays refused, so a split pair such as 0.0.0.0/1 +
-/// 128.0.0.0/1 cannot quietly add up to the same surface.
+/// or a /32 (IPv6). A bare address is a single host. The only
+/// exceptions are the full wildcards 0.0.0.0/0 and ::/0,
+/// allowed as a deliberate owner posture (each opens its own
+/// address family only); every other wider range stays
+/// refused, so a split pair such as 0.0.0.0/1 + 128.0.0.0/1
+/// cannot quietly add up to the same surface.
 fn allowlist_entry_too_broad(entry: &str) -> bool {
     let Some((address, prefix)) = entry.trim().split_once('/') else {
         return false;
@@ -1109,7 +1110,7 @@ fn allowlist_entry_too_broad(entry: &str) -> bool {
     };
     match address.trim().parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V4(addr)) => prefix < 8 && !(prefix == 0 && addr.is_unspecified()),
-        Ok(std::net::IpAddr::V6(_)) => prefix < 32,
+        Ok(std::net::IpAddr::V6(addr)) => prefix < 32 && !(prefix == 0 && addr.is_unspecified()),
         Err(_) => false,
     }
 }
@@ -1232,11 +1233,11 @@ mod tests {
 
     #[test]
     fn production_gate_flags_each_open_posture() {
-        let wildcard = vec!["0.0.0.0/0".to_string(), "::/0".to_string()];
+        let open = vec!["0.0.0.0/1".to_string(), "::/1".to_string()];
         let scoped = vec!["203.0.113.7".to_string()];
-        // The live dev posture trips all three checks.
+        // An open posture trips all three checks.
         assert_eq!(
-            production_problems(&wildcard, false, "http://127.0.0.1:3200").len(),
+            production_problems(&open, false, "http://127.0.0.1:3200").len(),
             3
         );
         // A scoped production config passes clean.
@@ -1251,15 +1252,15 @@ mod tests {
             1
         );
         assert_eq!(
-            production_problems(&wildcard, true, "https://shop.example.jp").len(),
+            production_problems(&open, true, "https://shop.example.jp").len(),
             1
         );
     }
 
     /// SF-25: split wildcards and any range wider than /8
     /// (v4) or /32 (v6) are refused and named; a shop range
-    /// passes, and so does the full IPv4 wildcard 0.0.0.0/0,
-    /// the owner's one deliberate exception.
+    /// passes, and so do the full wildcards 0.0.0.0/0 and ::/0
+    /// (SF-25b), the owner's deliberate exceptions.
     #[test]
     fn production_gate_refuses_broad_ranges() {
         let split = vec!["0.0.0.0/1".to_string(), "128.0.0.0/1".to_string()];
@@ -1271,15 +1272,20 @@ mod tests {
             production_problems(&broad_v4, true, "https://shop.example.jp").len(),
             1
         );
-        let v6 = vec!["2001:db8::/16".to_string()];
-        assert_eq!(
-            production_problems(&v6, true, "https://shop.example.jp").len(),
-            1
-        );
+        for v6 in ["2001:db8::/16", "::/1", "8000::/1"] {
+            let problems = production_problems(&[v6.to_string()], true, "https://shop.example.jp");
+            assert_eq!(problems.len(), 1, "{v6}");
+            assert!(problems[0].contains(v6));
+        }
+        for open in ["0.0.0.0/0", "::/0"] {
+            let alone = [open.to_string()];
+            assert!(production_problems(&alone, true, "https://shop.example.jp").is_empty());
+        }
         let ok = vec![
             "203.0.113.0/24".to_string(),
             "10.0.0.0/8".to_string(),
             "0.0.0.0/0".to_string(),
+            "::/0".to_string(),
             "2001:db8::/48".to_string(),
             "198.51.100.7".to_string(),
         ];

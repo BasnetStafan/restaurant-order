@@ -210,6 +210,21 @@ fn effective_ip_with(
     client_ip(peer, headers).parse().ok()
 }
 
+/// The key the login throttle counts an address under. One
+/// IPv6 connection is handed a whole /64, so its addresses
+/// count together; otherwise a single visitor could take a
+/// fresh address, and fresh attempts, for every guess. An
+/// IPv4 address (mapped or plain) counts on its own.
+pub fn throttle_key(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let network = u128::from(v6) >> 64 << 64;
+            format!("{}/64", std::net::Ipv6Addr::from(network))
+        }
+    }
+}
+
 /// The staff router's outermost middleware: requests from a
 /// source outside the allowlist are answered 404 and logged;
 /// allowed requests pass through untouched.
@@ -249,6 +264,33 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("cf-connecting-ip", value.parse().unwrap());
         headers
+    }
+
+    /// SF-25c: a wildcard opens its own address family only.
+    #[test]
+    fn each_wildcard_opens_one_family() {
+        let list = |entries: &[&str]| {
+            StaffAllowlist(Arc::new(
+                entries.iter().map(|e| Entry::parse(e).unwrap()).collect(),
+            ))
+        };
+        let v4 = ip("198.51.100.7");
+        let v6 = ip("2001:db8:1:2::7");
+        let v4_only = list(&["0.0.0.0/0"]);
+        assert!(v4_only.allows(&v4) && !v4_only.allows(&v6));
+        let both = list(&["0.0.0.0/0", "::/0"]);
+        assert!(both.allows(&v4) && both.allows(&v6));
+    }
+
+    /// SF-25d: one IPv6 /64 is one throttle key.
+    #[test]
+    fn throttle_key_groups_an_ipv6_network() {
+        let key = |s: &str| throttle_key(ip(s));
+        assert_eq!(key("2001:db8:1:2::7"), key("2001:db8:1:2:ffff::9"));
+        assert_ne!(key("2001:db8:1:2::7"), key("2001:db8:1:3::7"));
+        assert_eq!(key("198.51.100.7"), "198.51.100.7");
+        assert_eq!(key("::ffff:198.51.100.7"), "198.51.100.7");
+        assert_ne!(key("198.51.100.7"), key("198.51.100.8"));
     }
 
     #[test]

@@ -129,9 +129,8 @@ pub async fn login(
     // guard's own derivation), so through the tunnel each
     // visitor carries their own bucket instead of the whole
     // shop sharing the loopback peer's.
-    let ip = crate::staff_ip_guard::effective_ip(&addr, &headers)
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(|| addr.ip().to_string());
+    let ip = crate::staff_ip_guard::effective_ip(&addr, &headers).unwrap_or_else(|| addr.ip());
+    let ip = crate::staff_ip_guard::throttle_key(ip);
     let email_key = form.email.trim().to_lowercase();
     // L10: the attempt is reserved under the throttle lock
     // before the Argon2 verify, so concurrent attempts cannot

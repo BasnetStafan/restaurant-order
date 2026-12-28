@@ -47,6 +47,9 @@
 | SF-23 | CF header / REL-1 | Flag off: a request from 127.0.0.1 with `CF-Connecting-IP` is judged by its resolved address (unit test + tamper probe) |
 | SF-24 | CF header | Flag on with 127.0.0.1 in `trusted_proxy_ips`: the header address is used (unit test) |
 | SF-25 | Production gate / SEC-18 | Production refuses `0.0.0.0/1` + `128.0.0.0/1` (naming both), accepts `203.0.113.0/24` (unit tests) |
+| SF-25b | Production gate / IPv6 (2026-12-28) | Production accepts the full wildcards `0.0.0.0/0` and `::/0`, together or alone; still refuses `::/1`, `8000::/1`, `2001:db8::/16` and `0.0.0.0/7` (unit tests) |
+| SF-25c | Staff guard / IPv6 | `0.0.0.0/0` alone refuses an IPv6 visitor; with `::/0` listed the visitor is let in (unit test). One wildcard without the other logs a startup warning naming the missing one |
+| SF-25d | Login throttle / IPv6 | Addresses in one IPv6 /64 share one login throttle key; another /64 and every IPv4 address keep their own (unit test) |
 | SF-26 | Production gate | Production with Square configured and `square_payments_approved` off → refused. `SQUARE_API_BASE` set in production → refused. Dev with the stub → starts (unit tests + dev boot) |
 | SF-27 | Floor date / ROB-3 | Branch with a 04:00 business-day start: an open order placed before midnight appears in the KDS columns, service view and board after midnight (current business date), and not also in the leftovers strip |
 | SF-28 | Floor date | Branch with a 00:00 start: the screens show the same orders as before |
@@ -101,3 +104,10 @@ Notes:
 - SF-01 and SF-17 now check that the kitchen account is signed in first. A guest's 403 had made them pass without testing anything. SF-01 signs in with the RB-23 password.
 - printer_settings: 14 passed, 7 failed, the same cases as the audit run (13/8; known W5-F4). Not part of this change, but two causes were found: (a) `cloudprnt_sim.py` assumes the receipt is the first counter job, but the freeze now queues a bill slip first, so the poll hands it that slip; (b) the print worker claims the oldest due job across both TCP stations, so a held counter claim stalls the kitchen queue until the claim times out. Raised for owner review.
 
+### IPv6 follow-up (2026-12-28) — outcome
+
+| Case | Result | Evidence |
+|---|---|---|
+| SF-25b | Pass | Unit tests in `configuration`, and a production start: the build before this change refuses `["0.0.0.0/0", "::/0"]`, this one accepts it and still refuses `::/1` |
+| SF-25d | Pass | Unit test in `staff_ip_guard`, and live with `CF-Connecting-IP`: eight wrong logins, each from a new address in one /64, were never throttled before; now the sixth is. Another /64 and an IPv4 address are unaffected |
+| SF-25c | Pass | Unit test, and live on a spare port with `CF-Connecting-IP`: `0.0.0.0/0` alone answers IPv4 200 and IPv6 404 with the startup warning; both wildcards answer 200 for both |

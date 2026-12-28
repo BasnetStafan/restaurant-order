@@ -6,7 +6,7 @@ Settings the server refuses to start with when `environment = "production"`, so 
 ## ADDED Requirements
 
 ### Requirement: Production refuses an open staff surface
-In production the system SHALL refuse to start when any staff allowlist entry covers more than a /8 (IPv4) or /32 (IPv6) network, including combinations that together cover everything (e.g. `0.0.0.0/1` and `128.0.0.0/1`), and SHALL name the offending entry in its error.
+In production the system SHALL refuse to start when any staff allowlist entry covers more than a /8 (IPv4) or /32 (IPv6) network, including combinations that together cover everything (e.g. `0.0.0.0/1` and `128.0.0.0/1`), and SHALL name the offending entry in its error. The full wildcards `0.0.0.0/0` and `::/0` are the only exceptions: the owner may set them on purpose, and the server SHALL warn at startup when one is listed without the other.
 
 #### Scenario: Split wildcard
 - **WHEN** production starts with `staff_allowed_ips = ["0.0.0.0/1", "128.0.0.0/1"]`

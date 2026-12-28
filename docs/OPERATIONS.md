@@ -126,6 +126,6 @@ The service restarts the app on any exit. Five failed starts within two minutes 
 
 ## 7. Settings that matter in production
 
-The production gate refuses to start, naming each problem, on: a staff allowlist wider than /8 (IPv4) or /32 (IPv6), the full IPv4 wildcard 0.0.0.0/0 excepted; `cookie_secure = false`; a loopback `public_base_url`; a relative `log_dir`; an unset or relative `uploads_dir`; an unset, relative or missing `ASSETS_DIR`; Square settings without `SQUARE_PAYMENTS_APPROVED=1` (Square ships off, decision D4); `SQUARE_API_BASE`; and any pending migration.
+The production gate refuses to start, naming each problem, on: a staff allowlist wider than /8 (IPv4) or /32 (IPv6), the full wildcards `0.0.0.0/0` and `::/0` excepted (each opens one address family; list both, or staff on the other one get a 404); `cookie_secure = false`; a loopback `public_base_url`; a relative `log_dir`; an unset or relative `uploads_dir`; an unset, relative or missing `ASSETS_DIR`; Square settings without `SQUARE_PAYMENTS_APPROVED=1` (Square ships off, decision D4); `SQUARE_API_BASE`; and any pending migration.
 
 Runtime sizing: `worker_stack_mib` (default 8) and `db_max_connections` (default 15).

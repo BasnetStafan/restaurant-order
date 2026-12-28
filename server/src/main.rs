@@ -413,15 +413,29 @@ fn warn_on_open_config() {
              will also be sent over plain HTTP; set cookie_secure = true"
         );
     }
-    for open in ["0.0.0.0/0", "::/0"] {
-        if config
+    let listed = |open: &str| {
+        config
             .staff_allowed_ips
             .iter()
             .any(|entry| entry.trim() == open)
-        {
+    };
+    for (open, family, other, other_family) in [
+        ("0.0.0.0/0", "IPv4", "::/0", "IPv6"),
+        ("::/0", "IPv6", "0.0.0.0/0", "IPv4"),
+    ] {
+        if !listed(open) {
+            continue;
+        }
+        tracing::warn!(
+            "staff_allowed_ips contains {open}: the /admin back office accepts \
+             every {family} address; list the shop's addresses for a deployment"
+        );
+        // Each wildcard covers its own family only, so staff on
+        // the other one would meet a 404.
+        if !listed(other) {
             tracing::warn!(
-                "staff_allowed_ips contains {open}: the /admin back office accepts \
-                 every address; list the shop's addresses for a deployment"
+                "staff_allowed_ips contains {open} but not {other}: staff connecting \
+                 over {other_family} get a 404 on /admin unless their address is listed"
             );
         }
     }

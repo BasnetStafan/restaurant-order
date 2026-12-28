@@ -173,6 +173,8 @@ One consequence to remember: any process **on the VPS itself** can send the head
 
 **Choosing `staff_allowed_ips`:** it must be the shop's fixed public address (/32, or a narrow range). **A shop line with a changing address will lock staff out of `/admin`.** Confirm the line has a fixed address before go-live. Staff on mobile data cannot reach `/admin`; that is by design.
 
+If the shop line also has IPv6, list its IPv6 range (usually a /56 or /64) next to the IPv4 address: the two families never match each other, and a phone that connects over IPv6 would get a 404. To open `/admin` to every address on purpose, list both wildcards, `["0.0.0.0/0", "::/0"]`; with only one of them the log warns at startup.
+
 ## 7. Printers over CloudPRNT
 
 On each printer's web setup:
