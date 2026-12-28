@@ -217,7 +217,8 @@ pub struct Config {
     /// Deployment environment: "dev" (the default) or
     /// "production". Production turns the deploy-day
     /// postures into hard validation errors (RP-03): a
-    /// wildcard staff allowlist, `cookie_secure = false`
+    /// staff allowlist range wider than /8 (the deliberate
+    /// 0.0.0.0/0 wildcard excepted), `cookie_secure = false`
     /// or a loopback `public_base_url` refuse the boot
     /// instead of shipping silently.
     #[serde(default = "default_environment")]
@@ -1020,7 +1021,9 @@ fn production_problems(
     let mut problems = Vec::new();
     // SEC-18: not only the literal wildcards. Any range wider
     // than /8 (IPv4) or /32 (IPv6) is refused, so splits such
-    // as 0.0.0.0/1 + 128.0.0.0/1 cannot open the surface.
+    // as 0.0.0.0/1 + 128.0.0.0/1 cannot open the surface. The
+    // single exception is the full IPv4 wildcard 0.0.0.0/0,
+    // which the owner may set as a deliberate posture.
     let broad: Vec<&str> = staff_allowed_ips
         .iter()
         .map(String::as_str)
@@ -1030,7 +1033,7 @@ fn production_problems(
         problems.push(format!(
             "staff_allowed_ips has entries wider than /8 (IPv4) or /32 (IPv6) \
              while environment is \"production\": {}; scope the staff allowlist \
-             to the shop's addresses",
+             to the shop's addresses, or set 0.0.0.0/0 to open every address",
             broad.join(", ")
         ));
     }
@@ -1092,7 +1095,11 @@ fn clamp_stack_mib(mib: u32) -> usize {
 }
 
 /// Whether one allowlist entry covers more than a /8 (IPv4)
-/// or a /32 (IPv6). A bare address is a single host.
+/// or a /32 (IPv6). A bare address is a single host. The one
+/// exception is the full IPv4 wildcard 0.0.0.0/0, allowed as
+/// a deliberate owner posture; every other range wider than
+/// /8 stays refused, so a split pair such as 0.0.0.0/1 +
+/// 128.0.0.0/1 cannot quietly add up to the same surface.
 fn allowlist_entry_too_broad(entry: &str) -> bool {
     let Some((address, prefix)) = entry.trim().split_once('/') else {
         return false;
@@ -1101,7 +1108,7 @@ fn allowlist_entry_too_broad(entry: &str) -> bool {
         return false;
     };
     match address.trim().parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(_)) => prefix < 8,
+        Ok(std::net::IpAddr::V4(addr)) => prefix < 8 && !(prefix == 0 && addr.is_unspecified()),
         Ok(std::net::IpAddr::V6(_)) => prefix < 32,
         Err(_) => false,
     }
@@ -1251,13 +1258,19 @@ mod tests {
 
     /// SF-25: split wildcards and any range wider than /8
     /// (v4) or /32 (v6) are refused and named; a shop range
-    /// passes.
+    /// passes, and so does the full IPv4 wildcard 0.0.0.0/0,
+    /// the owner's one deliberate exception.
     #[test]
     fn production_gate_refuses_broad_ranges() {
         let split = vec!["0.0.0.0/1".to_string(), "128.0.0.0/1".to_string()];
         let problems = production_problems(&split, true, "https://shop.example.jp");
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("0.0.0.0/1") && problems[0].contains("128.0.0.0/1"));
+        let broad_v4 = vec!["0.0.0.0/7".to_string()];
+        assert_eq!(
+            production_problems(&broad_v4, true, "https://shop.example.jp").len(),
+            1
+        );
         let v6 = vec!["2001:db8::/16".to_string()];
         assert_eq!(
             production_problems(&v6, true, "https://shop.example.jp").len(),
@@ -1266,6 +1279,7 @@ mod tests {
         let ok = vec![
             "203.0.113.0/24".to_string(),
             "10.0.0.0/8".to_string(),
+            "0.0.0.0/0".to_string(),
             "2001:db8::/48".to_string(),
             "198.51.100.7".to_string(),
         ];

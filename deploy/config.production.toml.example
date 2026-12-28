@@ -6,7 +6,8 @@
 #
 # With environment = "production" the server refuses to start on
 # unsafe settings and names each one: a staff allowlist wider than
-# /8 (IPv4) or /32 (IPv6), cookie_secure = false, a loopback
+# /8 (IPv4) or /32 (IPv6) (the full IPv4 wildcard 0.0.0.0/0
+# excepted), cookie_secure = false, a loopback
 # public_base_url, a relative log_dir, an unset or relative
 # uploads_dir, an unset ASSETS_DIR, Square settings without
 # SQUARE_PAYMENTS_APPROVED=1, and any pending migration (run
@@ -65,7 +66,8 @@ staff_per_page = 20
 
 # Addresses allowed to reach /admin: the shop's own public
 # address(es). EDIT before the first start; production refuses
-# anything wider than /8 (IPv4) or /32 (IPv6).
+# anything wider than /8 (IPv4) or /32 (IPv6), except the full
+# IPv4 wildcard 0.0.0.0/0, which opens /admin to every address.
 staff_allowed_ips = ["203.0.113.10/32"]       # EDIT
 # The proxy in front of the server, when it sets X-Forwarded-For
 # or CF-Connecting-IP (see docs/HARDWARE.md). Loopback is not
