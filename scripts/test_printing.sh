@@ -309,6 +309,104 @@ PY
 done
 pin_fake_printer
 
+echo "== CS-01..CS-10: staff calls print at the counter (WORKBOOK_CALL_SLIP)"
+CSJ=/tmp/t1_pr_cs1.txt; CSJ2=/tmp/t1_pr_cs2.txt
+CSTOK=$(create_table $JA "CS-7")
+curl -s -c $CSJ -o /dev/null $BASE/t/$CSTOK; curl -s -c $CSJ2 -o /dev/null $BASE/t/$CSTOK
+CSSID=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'CS-7' AND s.branch_id = $SUITE_BID ORDER BY s.id DESC LIMIT 1")
+CSSID=${CSSID:-0}
+cs_call() { cpost "$1" /call-staff /menu --data-urlencode "reason=$2"; }
+cs_jobs() { db1 "SELECT count(*) FROM print_jobs WHERE kind = 'staff_call' AND table_session_id = $CSSID"; }
+cs_last() { db1 "SELECT id FROM print_jobs WHERE kind = 'staff_call' AND table_session_id = $CSSID ORDER BY id DESC LIMIT 1"; }
+cs_open() { db1 "SELECT id FROM staff_calls WHERE table_session_id = $CSSID AND resolved_at IS NULL"; }
+# The capture holds the text right after the size command.
+cs_sized() { # bin size-byte text
+  python3 -c "import sys; sys.exit(0 if b'\x1d\x21' + bytes([int(sys.argv[2], 16)]) + sys.argv[3].encode('shift_jis') + b'\n' in open(sys.argv[1], 'rb').read() else 1)" "$1" "$2" "$3"
+}
+MARK=$CAP/mark_cs01; touch $MARK
+cs_call $CSJ water >/dev/null
+CS1=$(cs_last); CSCALL=$(cs_open)
+CSBIN=$(wait_new_with $MARK 'STAFF CALL' 25)
+CSROW=$(db1 "SELECT target || '/' || (staff_call_id = ${CSCALL:-0}) || '/' || array_to_string(call_reasons, ',') FROM print_jobs WHERE id = ${CS1:-0}")
+CSTIME=$(db1 "SELECT to_char(created_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI') FROM staff_calls WHERE id = ${CSCALL:-0}")
+if [ "$(cs_jobs)" = "1" ] && [ "$CSROW" = "counter/true/water" ] && [ -n "$CSBIN" ] \
+   && cs_sized "$CSBIN" 22 "CS-7" && cs_sized "$CSBIN" 11 "お水 / Water" \
+   && grep -q "呼出 $CSTIME" "${CSBIN%.bin}.txt" && ! has_kick "$CSBIN"; then
+  ok "CS-01 a call prints one counter slip: table at 3x, reason at 2x, its time, no drawer kick"
+else ng "CS-01 call slip (jobs $(cs_jobs), row $CSROW, file $CSBIN)"; fi
+
+cs_call $CSJ water >/dev/null; cs_call $CSJ2 water >/dev/null
+[ "$(cs_jobs)" = "1" ] && [ "$(cs_open)" = "$CSCALL" ] \
+  && ok "CS-02 the same reason again, from either phone, prints nothing" || ng "CS-02 repeated reason (jobs $(cs_jobs))"
+
+MARK=$CAP/mark_cs03; touch $MARK
+cs_call $CSJ2 question >/dev/null
+CSBIN=$(wait_new_with $MARK 'CALL UPDATE' 25)
+if [ "$(cs_jobs)" = "2" ] && [ -n "$CSBIN" ] && cs_sized "$CSBIN" 22 "CS-7" && cs_sized "$CSBIN" 11 "+ 質問 / Question" \
+   && grep -q '^  お水 / Water$' "${CSBIN%.bin}.txt" && grep -q "最初の呼出 $CSTIME" "${CSBIN%.bin}.txt"; then
+  ok "CS-03 an added reason prints one follow-up: the new reason large, the earlier one and first call time below"
+else ng "CS-03 follow-up slip (jobs $(cs_jobs), file $CSBIN)"; fi
+
+for R in cutlery other water cutlery question other; do cs_call $CSJ $R >/dev/null; done
+[ "$(cs_jobs)" = "4" ] && [ "$(cs_open)" = "$CSCALL" ] \
+  && ok "CS-04 all four reasons and repeats stop at 4 slips for the open call" || ng "CS-04 slip limit (jobs $(cs_jobs))"
+
+CSBAD=$(cs_call $CSJ towel)
+[ "$CSBAD" = "400" ] && [ "$(cs_jobs)" = "4" ] \
+  && ok "CS-10 an unknown reason is refused and prints nothing" || ng "CS-10 unknown reason ($CSBAD, jobs $(cs_jobs))"
+wait_db "SELECT count(*) FROM print_jobs WHERE kind = 'staff_call' AND table_session_id = $CSSID AND status <> 'printed'" 0 30 >/dev/null
+
+# CS-05 and CS-06 share one new call, made with the printer down.
+spost $JA "/admin/calls/$CSCALL/resolve" /admin/orders >/dev/null
+stop_printer
+cs_call $CSJ water >/dev/null
+CS5=$(cs_last); CSCALL2=$(cs_open)
+if [ "$(cs_jobs)" = "5" ] && [ -n "$CSCALL2" ] && [ "$CSCALL2" != "$CSCALL" ] \
+   && [ "$(db1 "SELECT staff_call_id || '/' || array_to_string(call_reasons, ',') FROM print_jobs WHERE id = $CS5")" = "$CSCALL2/water" ]; then
+  ok "CS-05 a call after staff resolved the last one is a new call with its own slip"
+else ng "CS-05 call after resolve (jobs $(cs_jobs), call $CSCALL2)"; fi
+db "UPDATE print_jobs SET attempts = 7, next_attempt_at = now() WHERE id = $CS5" >/dev/null
+wait_db "SELECT status FROM print_jobs WHERE id = $CS5" failed 40 >/dev/null
+curl -s -b $JA "$BASE/admin/orders" -o /tmp/t1_pr_csboard.html
+if [ "$(db1 "SELECT status FROM print_jobs WHERE id = $CS5")" = "failed" ] \
+   && grep -q "/admin/print-jobs/$CS5/reprint" /tmp/t1_pr_csboard.html \
+   && grep -A3 "#$CS5</td>" /tmp/t1_pr_csboard.html | grep -q '>Staff call<'; then
+  ok "CS-06 a failed call slip is listed under Printing problems with Reprint"
+else ng "CS-06 failed call slip on the board (status $(db1 "SELECT status FROM print_jobs WHERE id = $CS5"))"; fi
+
+cs_call $CSJ question >/dev/null
+start_printer
+MARK=$CAP/mark_cs07; touch $MARK
+spost $JA "/admin/print-jobs/$CS5/reprint" /admin/orders >/dev/null
+CSBIN=$(wait_new_with $MARK '【再印刷】 REPRINT' 25)
+CSCOPY=$(db1 "SELECT kind || '/' || staff_call_id || '/' || array_to_string(call_reasons, ',') || '/' || (called_at = (SELECT called_at FROM print_jobs WHERE id = $CS5)) FROM print_jobs WHERE reprint_of = $CS5")
+wait_db "SELECT status FROM print_jobs WHERE reprint_of = $CS5" printed 25 >/dev/null
+curl -s -b $JA "$BASE/admin/orders" -o /tmp/t1_pr_csboard.html
+if [ "$CSCOPY" = "staff_call/$CSCALL2/water/true" ] && [ -n "$CSBIN" ] && cs_sized "$CSBIN" 11 "お水 / Water" \
+   && ! grep -q 'Question' "${CSBIN%.bin}.txt" && ! grep -q "/admin/print-jobs/$CS5/reprint" /tmp/t1_pr_csboard.html; then
+  ok "CS-07 the reprint prints what the failed slip said, stamped, and clears the problem"
+else ng "CS-07 call slip reprint (copy $CSCOPY, file $CSBIN)"; fi
+
+spost $JA "/admin/calls/$CSCALL2/resolve" /admin/orders >/dev/null
+CSN=$(cs_jobs)
+db "UPDATE printer_settings SET counter_host = NULL, counter_port = NULL, counter_channel = NULL WHERE branch_id = $SUITE_BID" >/dev/null
+cs_call $CSJ water >/dev/null
+CSCALL3=$(cs_open)
+[ -n "$CSCALL3" ] && [ "$(cs_jobs)" = "$CSN" ] \
+  && ok "CS-08 with no counter printer the call is saved and nothing is queued" || ng "CS-08 no counter printer (call $CSCALL3, jobs $(cs_jobs), before $CSN)"
+pin_fake_printer
+spost $JA "/admin/calls/$CSCALL3/resolve" /admin/orders >/dev/null
+
+CSN=$(cs_jobs); CSPIDS=()
+for J in $CSJ $CSJ2; do curl -s -b $J "$BASE/menu" -o "$J.page"; done
+for J in $CSJ $CSJ2 $CSJ $CSJ2; do
+  curl -s -b $J -o /dev/null -X POST "$BASE/call-staff" --data-urlencode "reason=other" --data-urlencode "$CTF=$(csrf "$J.page")" & CSPIDS+=($!)
+done
+wait "${CSPIDS[@]}"
+CSC=$(db1 "SELECT count(*) FROM staff_calls WHERE table_session_id = $CSSID AND resolved_at IS NULL")
+[ "$CSC" = "1" ] && [ "$(cs_jobs)" = "$((CSN + 1))" ] \
+  && ok "CS-09 four taps at once from two phones make one call and one slip" || ng "CS-09 simultaneous taps (calls $CSC, jobs $(cs_jobs), before $CSN)"
+
 echo "== P-30: the complete receipt (RP-14)"
 # Snapshot the profile's receipt fields, set this
 # check's values, and restore them afterwards (the

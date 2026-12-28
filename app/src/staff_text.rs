@@ -1591,6 +1591,8 @@ pub struct StaffText {
     pub print_kind_bill: &'static str,
     /// Print job kind: a table's QR slip.
     pub print_kind_table_qr: &'static str,
+    /// Print job kind: a guest's staff call slip.
+    pub print_kind_staff_call: &'static str,
     /// Permission name: counter order entry.
     pub perm_order_update: &'static str,
     /// Permission name: billing.
@@ -5349,6 +5351,7 @@ pub fn texts(locale: Locale) -> StaffText {
         print_kind_test: p("Test print", "テスト印刷"),
         print_kind_bill: p("Bill slip", "お会計票"),
         print_kind_table_qr: p("Table QR", "テーブルQR"),
+        print_kind_staff_call: p("Staff call", "スタッフ呼び出し"),
         perm_order_update: p("Counter order entry", "注文入力"),
         perm_billing: p("Billing", "会計"),
         perm_orders: p("Orders board", "注文ボード"),
@@ -7909,6 +7912,7 @@ impl StaffText {
             "test" => self.print_kind_test,
             "bill" => self.print_kind_bill,
             "table_qr" => self.print_kind_table_qr,
+            "staff_call" => self.print_kind_staff_call,
             other => other,
         }
     }
@@ -8709,6 +8713,7 @@ mod tests {
             ja.print_kind_test,
             ja.print_kind_bill,
             ja.print_kind_table_qr,
+            ja.print_kind_staff_call,
             ja.perm_order_update,
             ja.perm_billing,
             ja.perm_orders,

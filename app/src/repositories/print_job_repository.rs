@@ -654,8 +654,8 @@ pub async fn list_stale_claims(
 /// Marks `copy_id` as a reprint of `original_id` (DV-9:
 /// once the copy prints, the original leaves the panel) and
 /// gives it the original's record links (formal receipt,
-/// refund, closing), in one statement inside the caller's
-/// transaction: the copy is never seen without them.
+/// refund, closing, staff call), in one statement inside the
+/// caller's transaction: the copy is never seen without them.
 pub async fn link_copy_in_tx(
     conn: &mut sqlx::PgConnection,
     copy_id: i64,
@@ -663,7 +663,8 @@ pub async fn link_copy_in_tx(
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE print_jobs c SET reprint_of = o.id, formal_receipt_id = o.formal_receipt_id, \
-                refund_id = o.refund_id, closing_id = o.closing_id \
+                refund_id = o.refund_id, closing_id = o.closing_id, staff_call_id = o.staff_call_id, \
+                call_reasons = o.call_reasons, called_at = o.called_at \
          FROM print_jobs o WHERE o.id = $2 AND c.id = $1",
     )
     .bind(copy_id)

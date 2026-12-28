@@ -132,6 +132,8 @@ spost $JA "/admin/items/$ID/sold-out" "/admin/items" --data-urlencode "sold_out=
 cpost $JC /call-staff /menu >/dev/null
 CALLID=$(db1 "SELECT id FROM staff_calls WHERE table_session_id = $SID AND resolved_at IS NULL ORDER BY id DESC LIMIT 1")
 [ -n "$CALLID" ] && ok "DI-13 staff call recorded" || ng "DI-13 staff call recorded"
+[ "$(db1 "SELECT string_agg(target || '/' || array_to_string(call_reasons, ','), ' ') FROM print_jobs WHERE kind = 'staff_call' AND staff_call_id = ${CALLID:-0}")" = "counter/other" ] \
+  && ok "DI-13 the call queued one slip for the counter" || ng "DI-13 the call queued one slip for the counter"
 spost $JA "/admin/calls/$CALLID/resolve" "/admin/orders" >/dev/null
 [ -n "$(db1 "SELECT resolved_at FROM staff_calls WHERE id = $CALLID")" ] \
   && ok "DI-13 staff call resolved" || ng "DI-13 staff call resolved"

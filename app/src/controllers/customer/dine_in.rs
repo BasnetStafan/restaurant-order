@@ -1326,9 +1326,10 @@ pub struct CallStaffForm {
 
 /// POST /call-staff - the table-side staff call with a reason
 /// (UX-G3): one open call per table session; a further reason
-/// while it is open is appended to it (UQ5-5). The floor screen
-/// lists it until a staff member resolves it. A reason outside
-/// the fixed four is refused (400) and creates nothing.
+/// while it is open is appended to it (UQ5-5). Each of the two
+/// prints a slip at the counter. The floor screen lists it
+/// until a staff member resolves it. A reason outside the fixed
+/// four is refused (400) and creates nothing.
 pub async fn call_staff(
     State(pool): State<PgPool>,
     session: Session,
@@ -1350,8 +1351,15 @@ pub async fn call_staff(
             axum::http::StatusCode::BAD_REQUEST,
         );
     }
-    match staff_call_repository::open_call(&pool, ctx.table_session.id, reason).await {
-        Ok(_) => {
+    match crate::services::staff_call_service::place_call(
+        &pool,
+        ctx.table_session.branch_id,
+        ctx.table_session.id,
+        reason,
+    )
+    .await
+    {
+        Ok(()) => {
             if hx {
                 // The postback build (B1-17): the call is
                 // placed and the block swaps to its waiting

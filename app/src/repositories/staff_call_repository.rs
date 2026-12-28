@@ -34,52 +34,64 @@ pub struct OpenCall {
     pub created_at: DateTime<Utc>,
 }
 
+/// What a guest's tap changed: the call, and its reasons after
+/// the change with the one just sent last.
+pub struct CallChange {
+    /// The open call.
+    pub call_id: i64,
+    /// Its reason codes, in the order they were sent.
+    pub reasons: Vec<String>,
+}
+
 /// Opens a call for the table session with one reason, or,
 /// when a call is already open, appends the reason to it
-/// (UQ5-5; a reason already on the call is not repeated).
-/// Returns true when a new call was created. `reason` must be
-/// one of [`REASONS`]; the database check refuses any other.
-pub async fn open_call(
-    pool: &PgPool,
+/// (UQ5-5), inside the caller's transaction. None when the open
+/// call already has the reason: nothing changed. `reason` must
+/// be one of [`REASONS`]; the database check refuses any other.
+pub async fn open_call_in_tx(
+    conn: &mut sqlx::PgConnection,
     table_session_id: i64,
     reason: &str,
-) -> Result<bool, AppError> {
-    let mut tx = pool.begin().await?;
+) -> Result<Option<CallChange>, AppError> {
     // Serialise calls from the table's phones on the session
     // row, so two simultaneous first calls cannot both insert.
     sqlx::query("SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE")
         .bind(table_session_id)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    let appended = sqlx::query(
-        "UPDATE staff_calls \
-         SET reasons = CASE WHEN $2 = ANY(reasons) THEN reasons \
-                            ELSE array_append(reasons, $2) END \
-         WHERE table_session_id = $1 AND resolved_at IS NULL",
+    // Locked too, so a call staff resolve in this very moment
+    // counts as closed and the tap opens a new one.
+    let open: Option<(i64, Vec<String>)> = sqlx::query_as(
+        "SELECT id, reasons FROM staff_calls \
+         WHERE table_session_id = $1 AND resolved_at IS NULL ORDER BY id LIMIT 1 FOR UPDATE",
     )
     .bind(table_session_id)
-    .bind(reason)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    let created = if appended == 0 {
-        sqlx::query(
-            "INSERT INTO staff_calls (table_session_id, reasons) \
-             SELECT $1, ARRAY[$2]::TEXT[] WHERE NOT EXISTS (\
-                 SELECT 1 FROM staff_calls \
-                 WHERE table_session_id = $1 AND resolved_at IS NULL)",
-        )
-        .bind(table_session_id)
-        .bind(reason)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-            > 0
-    } else {
-        false
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (call_id, reasons): (i64, Vec<String>) = match open {
+        Some((_, reasons)) if reasons.iter().any(|sent| sent == reason) => return Ok(None),
+        Some((id, _)) => {
+            sqlx::query_as(
+                "UPDATE staff_calls SET reasons = array_append(reasons, $2) \
+                 WHERE id = $1 RETURNING id, reasons",
+            )
+            .bind(id)
+            .bind(reason)
+            .fetch_one(&mut *conn)
+            .await?
+        }
+        None => {
+            sqlx::query_as(
+                "INSERT INTO staff_calls (table_session_id, reasons) \
+                 VALUES ($1, ARRAY[$2]::TEXT[]) RETURNING id, reasons",
+            )
+            .bind(table_session_id)
+            .bind(reason)
+            .fetch_one(&mut *conn)
+            .await?
+        }
     };
-    tx.commit().await?;
-    Ok(created)
+    Ok(Some(CallChange { call_id, reasons }))
 }
 
 /// The reasons on the table session's open call, or None when

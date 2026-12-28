@@ -76,6 +76,9 @@ pub fn reprint_kind(kind: &str) -> &'static str {
         // A table QR re-renders from the original job's
         // held link (followed through reprint_of).
         "table_qr" => "table_qr",
+        // A staff call slip re-renders from what its job
+        // stored (copied onto the copy by link_copy_in_tx).
+        "staff_call" => "staff_call",
         _ => "reprint",
     }
 }
@@ -271,6 +274,7 @@ pub(crate) async fn render_job_bytes(
             })
         }
         "table_qr" => crate::services::table_qr_print::render_job(pool, printers, job).await,
+        "staff_call" => crate::services::staff_call_service::render_job(pool, printers, job).await,
         "bill" => crate::services::billing_service::render_bill_job(pool, printers, job)
             .await
             .map_err(|e| e.to_string()),
@@ -669,6 +673,7 @@ mod reprint_kind_tests {
         assert_eq!(reprint_kind("refund"), "refund");
         assert_eq!(reprint_kind("report"), "report");
         assert_eq!(reprint_kind("receipt"), "receipt");
+        assert_eq!(reprint_kind("staff_call"), "staff_call");
         assert_eq!(reprint_kind("kitchen"), "reprint");
     }
 }

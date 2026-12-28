@@ -25,6 +25,7 @@ pub mod setup_checklist;
 pub mod square_service;
 pub mod staff_admin;
 pub mod staff_auth;
+pub mod staff_call_service;
 pub mod stock_admin;
 pub mod table_qr_print;
 pub mod tables_admin;

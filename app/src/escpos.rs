@@ -330,9 +330,18 @@ fn dish_lines(name: &str, quantity: i32, width: usize) -> Vec<String> {
     if text_width(&whole) <= width {
         return vec![whole];
     }
+    let mut lines = wrap_words(name, width);
+    lines.push(format!("x{quantity}"));
+    lines
+}
+
+/// Text as lines none wider than `width` columns, wrapped
+/// between words, and inside one only when the word alone is
+/// wider than the line.
+pub(crate) fn wrap_words(text: &str, width: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut current = String::new();
-    for word in name.split_whitespace() {
+    for word in text.split_whitespace() {
         if !current.is_empty() {
             if text_width(&current) + 1 + text_width(word) <= width {
                 current.push(' ');
@@ -353,7 +362,6 @@ fn dish_lines(name: &str, quantity: i32, width: usize) -> Vec<String> {
     if !current.is_empty() {
         lines.push(current);
     }
-    lines.push(format!("x{quantity}"));
     lines
 }
 
@@ -456,7 +464,7 @@ pub fn allergen_row(tags: &[String]) -> String {
 
 /// A line's printed width in half-width columns: each
 /// full-width glyph counts as 2.
-fn text_width(text: &str) -> usize {
+pub(crate) fn text_width(text: &str) -> usize {
     text.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum()
 }
 
