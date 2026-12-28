@@ -1311,6 +1311,8 @@ pub struct StaffText {
     pub closing_no_count_help: &'static str,
     /// UX-M4: the server refusal.
     pub closing_count_or_reason: &'static str,
+    /// W4-46: refuses carry forward on a close without a count.
+    pub closing_carry_needs_count: &'static str,
     /// UX-M4: stored note prefix; {} = reason.
     pub closing_uncounted_note: &'static str,
     /// UX-M4 audit sentence; {1} who, {2} date, {3} reason.
@@ -5107,6 +5109,10 @@ pub fn texts(locale: Locale) -> StaffText {
             "Count the drawer, or give a reason for closing without a count.",
             "現金を数えるか、数えずに締める理由を入力してください。",
         ),
+        closing_carry_needs_count: p(
+            "The day was not closed: without a count there is no amount to carry forward. Count the drawer, or untick carry forward.",
+            "締めは完了していません。現金を数えていないため、引き継ぐ金額がありません。現金を数えるか、引き継ぎのチェックを外してください。",
+        ),
         closing_uncounted_note: p("Not counted: {}", "未計数: {}"),
         audit_s_close_uncounted: p(
             "{1} closed {2} without counting the drawer: {3}",
@@ -8506,6 +8512,7 @@ mod tests {
             ja.closing_no_count_reason,
             ja.closing_no_count_help,
             ja.closing_count_or_reason,
+            ja.closing_carry_needs_count,
             ja.closing_uncounted_note,
             ja.audit_s_close_uncounted,
             ja.board_card_reprint,

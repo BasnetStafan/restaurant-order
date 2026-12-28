@@ -772,7 +772,10 @@ pub enum CloseOutcome {
 /// is recorded on the row (section 5.5). With
 /// `carry_forward`, the counted amount becomes the next
 /// business date's float: the one future-dated movement
-/// the movement-date guard permits, created only here.
+/// the movement-date guard permits, created only here. A
+/// close without a count has no amount to carry, so the two
+/// together are refused (W4-46); a drawer counted at ¥0
+/// carries its ¥0.
 #[allow(clippy::too_many_arguments)]
 pub async fn record_close(
     pool: &PgPool,
@@ -792,6 +795,13 @@ pub async fn record_close(
             date,
         ))
     };
+    if carry_forward && uncounted_reason.is_some() {
+        return Err(AppError::Conflict(
+            crate::staff_text::current()
+                .closing_carry_needs_count
+                .to_string(),
+        ));
+    }
     // App review H3: the close is one transaction under the
     // per-branch register lock. Every business-day money
     // write takes the same row FOR SHARE, so none can commit

@@ -118,7 +118,7 @@ Template `register_closing.html` + `parts/closing_summary.html`
 | Action | Result | Refusal |
 |---|---|---|
 | Record check (X) | Stores an X row with the figures and the count; repeatable | Closed date |
-| Close the day (Z) | Confirm sheet ("Close this business day? This cannot be undone.") → stores the Z row with frozen figures, prints the closing report, and with carry-forward sets the next date's float to the counted amount | Already closed; open sessions exist and the open-bills tick is not set 🔵 (DV-6) |
+| Close the day (Z) | Confirm sheet ("Close this business day? This cannot be undone.") → stores the Z row with frozen figures, prints the closing report, and with carry-forward sets the next date's float to the counted amount (a drawer counted at ¥0 carries ¥0) | Already closed; open sessions exist and the open-bills tick is not set 🔵 (DV-6) |
 | Print report | Queues a report print job for that row | — |
 
 **Online payment line.** "Online payment sales" appears
@@ -132,7 +132,7 @@ only for dates that have historical online-payment sales
 | S15-A1 | Gross, net and tax per rate equal the Day report for the same date (SA-1-06, RC-01, RC-02) |
 | S15-A2 | A second Z for the same branch and date is refused |
 | S15-A3 | Z with an open session and no tick is refused (SA-6-01); with the tick it succeeds (SA-6-02) |
-| S15-A4 | Carry-forward sets the next business date's float |
+| S15-A4 | Carry-forward sets the next business date's float to the counted amount; without a count the Z is refused while it is ticked (W4-46…48) |
 | S15-A5 | A past closed date shows its frozen figures, even if later data changed |
 
 **Deviations**
@@ -143,4 +143,4 @@ only for dates that have historical online-payment sales
 | PD-17 | All labels are hard-coded English (DV-16) |
 | PD-18 | "Still open" shows counts only; there is no per-session list and no confirmation tick (DV-6) |
 
-**Wave 4 🟠 (UX-M4, W4-R9, UQ4-3).** Four steps with a progress row — ① Open bills ② X-check ③ Count ④ Close (Z) — each marked done, waiting or blocked; the same posts and DV-6 rules; steps in any order, Close last. **Rule:** the server refuses a Z with no count unless a reason is given; the reason goes into the closing's note and the audit. A closed date shows its record without steps. Workbook W4-38…42.
+**Wave 4 🟠 (UX-M4, W4-R9, UQ4-3).** Four steps with a progress row — ① Open bills ② X-check ③ Count ④ Close (Z) — each marked done, waiting or blocked; the same posts and DV-6 rules; steps in any order, Close last. **Rule:** the server refuses a Z with no count unless a reason is given; the reason goes into the closing's note and the audit. **Carry forward needs a count** (2026-12-28): with a reason instead of a count and carry forward ticked, the server refuses the Z until the drawer is counted or the tick is removed. A closed date shows its record without steps. Workbook W4-38…42, W4-46…48.

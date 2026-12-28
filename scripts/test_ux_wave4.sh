@@ -281,6 +281,17 @@ curl -s -b $JA "$BASE$LOC" -o /tmp/t1_uw4_close.html
 [ "$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $FB AND kind = 'close'")" = "$C0" ] \
   && grep -q "Count the drawer, or give a reason for closing without a count." /tmp/t1_uw4_close.html \
   && ok "W4-40 a close with no count and no reason is refused; nothing recorded" || ng "W4-40 refused"
+floats_next() { db1 "SELECT coalesce(string_agg(amount_yen::text, ','), 'none') FROM cash_movements WHERE branch_id = $FB AND kind = 'float' AND business_date = '$BD'::date + 1"; }
+AU0=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action IN ('register.close', 'register.close_uncounted')")
+spost $JA /admin/register/closing/close /admin/register/closing --data-urlencode "business_date=$BD" \
+  --data-urlencode "no_count_reason=drawer key lost" --data-urlencode "carry_forward=1" >/dev/null
+LOC=$(grep -i '^location:' /tmp/t1_uw4_hdr.txt | tr -d '\r' | sed 's/^[Ll]ocation: //')
+curl -s -b $JA "$BASE$LOC" -o /tmp/t1_uw4_close.html
+[ "$(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $FB AND kind = 'close'")" = "$C0" ] && [ "$(floats_next)" = "none" ] \
+  && [ "$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action IN ('register.close', 'register.close_uncounted')")" = "$AU0" ] \
+  && grep -q "Count the drawer, or untick carry forward." /tmp/t1_uw4_close.html \
+  && ok "W4-46 an uncounted close with carry forward ticked is refused; no closing, no float, no audit" \
+  || ng "W4-46 uncounted carry forward (closings $C0 -> $(db1 "SELECT count(*) FROM register_closings WHERE branch_id = $FB AND kind = 'close'"), next float $(floats_next))"
 spost $JA /admin/register/closing/close /admin/register/closing --data-urlencode "business_date=$BD" \
   --data-urlencode "no_count_reason=drawer key lost" --data-urlencode "note=see manager" >/dev/null
 ROW=$(db1 "SELECT counted_yen || '|' || note FROM register_closings WHERE branch_id = $FB AND kind = 'close' ORDER BY id DESC LIMIT 1")
@@ -288,8 +299,17 @@ CID=$(db1 "SELECT id FROM register_closings WHERE branch_id = $FB AND kind = 'cl
 AUD=$(db1 "SELECT count(*) FROM staff_audit_logs WHERE action = 'register.close_uncounted' AND target_id = ${CID:-0} AND detail LIKE '%closed without a count: drawer key lost'")
 [ "$ROW" = "0|Not counted: drawer key lost / see manager" ] && [ "$AUD" = "1" ] \
   && ok "W4-41 with a reason: closed, ¥0 counted, the reason in the note and the audit" || ng "W4-41 reason close ($ROW, audit $AUD)"
+[ -n "$CID" ] && [ "$(floats_next)" = "none" ] && ok "W4-47 with carry forward unticked, the next day has no float" || ng "W4-47 next float $(floats_next)"
 curl -s -b $JA $BASE/admin/register/closing -o /tmp/t1_uw4_close.html
 grep -q 'id="closing-steps" hx-swap-oob="true" hidden' /tmp/t1_uw4_close.html && ok "W4-42 a closed date shows no steps" || ng "W4-42 closed date"
+# W4-48: the fixture branch's close moves to an earlier date, so today can be
+# closed again, this time with the drawer counted at 0.
+db "UPDATE register_closings SET business_date = business_date - 1 WHERE id = ${CID:-0}" >/dev/null
+spost $JA /admin/register/closing/close /admin/register/closing --data-urlencode "business_date=$BD" \
+  --data-urlencode "counted_total=0" --data-urlencode "carry_forward=1" >/dev/null
+ROW=$(db1 "SELECT id <> ${CID:-0} AND counted_yen = 0 AND note IS NULL FROM register_closings WHERE branch_id = $FB AND kind = 'close' AND business_date = '$BD'")
+[ "$ROW" = "t" ] && [ "$(floats_next)" = "0" ] \
+  && ok "W4-48 a drawer counted at ¥0 still carries ¥0 forward" || ng "W4-48 counted zero (row $ROW, next float $(floats_next))"
 suite_branch_use $JA
 
 result

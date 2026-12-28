@@ -163,6 +163,9 @@ State at `4f010c0`, read 2026-12-13.
 | W4-43 | Connection lost while a board is open (requests blocked) | "Reconnecting…" within one poll; polls retry; the bar clears when one succeeds |
 | W4-44 | A write (advance, pay, add) fails to send | Not re-sent. "Checking…" while the page asks the server; then the result is shown (done, or not done and the button live again); pressing again after reconnecting acts once |
 | W4-45 | Guest pages | The same bar; the cart is never lost |
+| W4-46 | Close with no count, a reason, and "carry forward" ticked (added 2026-12-28) | Refused by the server: count the drawer, or untick carry forward. No closing, no float for the next day, no audit row |
+| W4-47 | The same with carry forward unticked | Closes as W4-41; the next business date has no float, so its "no float has been set" note shows |
+| W4-48 | A drawer counted at ¥0 with carry forward ticked | Closes; the next business date's float is ¥0, because it was counted |
 
 ---
 
@@ -222,6 +225,7 @@ M5 → M2 → X6 → M4. Not committed; for owner review.
 | W4-38, 39 | Pass | suite: steps row; the X-check answer redraws it with ② done; browser part 2: ③ ticks when a count is typed |
 | W4-40, 41 | Pass | suite on a fixture branch: refused with the message and nothing recorded; with a reason → counted ¥0, note "Not counted: drawer key lost / see manager", `register.close_uncounted` audit |
 | W4-42 | Pass | suite: a closed date shows no steps |
+| W4-46…48 | Pass (2026-12-28) | suite on a fixture branch. Before the fix W4-46 closed the day and set the next float to ¥0. Browser: the refusal shows at 390, 768 and 1440 in EN and JA, no sideways scroll, no page errors |
 | W4-43 | Pass | browser: KDS offline → "Reconnecting…" within one poll; clears when back |
 | W4-44 | Pass | browser: answer lost after the server acted → one post, "Checking…", reload shows it added once; never-arrived → one post, reload shows not added, pressing again adds once |
 | W4-45 | Pass | browser part 2: guest page shows the same Checking bar, one post, the cart kept |
