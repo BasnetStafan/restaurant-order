@@ -12,6 +12,7 @@ use sqlx::PgPool;
 
 use crate::error::AppError;
 use crate::models::jst::branch_business_date_sql;
+use crate::models::ordering::TableSession;
 
 /// A phone joining more than this many minutes after the visit
 /// opened shows as "New phone" on the tile (TQ-2 (a)).
@@ -210,6 +211,31 @@ pub async fn business_date_of(
         .bind(instant)
         .fetch_one(pool)
         .await?)
+}
+
+/// The business date a closed visit ended on (TA-4): the date it
+/// was billed or voided, whichever date it opened on. A visit with
+/// no live order, payment or void is one the day rollover closed
+/// (the same test the rollover selects by), and it stays with the
+/// date it opened on.
+pub async fn ended_business_date(
+    pool: &PgPool,
+    visit: &TableSession,
+) -> Result<NaiveDate, AppError> {
+    let settled: bool = visit.voided_at.is_some()
+        || sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM orders o WHERE o.table_session_id = $1 \
+                            AND o.status NOT IN ('cancelled', 'voided')) \
+                 OR EXISTS (SELECT 1 FROM payments p WHERE p.table_session_id = $1)",
+        )
+        .bind(visit.id)
+        .fetch_one(pool)
+        .await?;
+    let ended = match visit.closed_at {
+        Some(closed_at) if settled => closed_at,
+        _ => visit.opened_at,
+    };
+    business_date_of(pool, visit.branch_id, ended).await
 }
 
 /// The access notices of one live visit's tile.

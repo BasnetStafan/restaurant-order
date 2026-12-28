@@ -90,6 +90,8 @@ No change to `dining_tables` or the token hashes.
 | TA-08 | Each phone round shows "Phone n" on the board, S-12 and C-08; counter rounds show "Staff entry" |
 | TA-09 | Remove and Reset by an account without `service` or `billing` → 403; for another branch's session → 404; each is audited |
 | TA-10 | A refused attempt shows as "Blocked attempt · {time}" on the board and the tile, and clears at the day rollover |
+| TA-11 | A visit opened before the day start and paid (or voided) after it: a phone of that visit reopening the link later that business date gets C-04c, both at the free table and during the next party's visit; nothing is opened or joined (added 2026-12-28) |
+| TA-12 | A visit nobody ordered on, closed by the day rollover, still blocks nothing on the new date (added 2026-12-28) |
 
 ---
 
@@ -152,7 +154,7 @@ Built 2026-12-26 as OpenSpec change `kr-1-table-access`. Uncommitted; awaits the
 
 ### 9.2 Clarifications made in the build (spec decision log 2026-12-26)
 
-1. **Which date counts as "today" for TQ-1 (a).** The ended-visit note uses the business date the visit *opened* on, not the date it closed. Without that, a visit that the day rollover closes would block its own phones the next morning, which SA-6-03 caught.
+1. **Which date counts as "today" for TQ-1 (a).** The ended-visit note uses the business date the visit *opened* on, not the date it closed. Without that, a visit that the day rollover closes would block its own phones the next morning, which SA-6-03 caught. **Corrected 2026-12-28** (TA-11): the opening date is now used only for an empty visit the rollover closed; a billed or voided visit uses the date it ended on.
 2. **Where Remove and Reset live.** They sit on S-12, not in a ⋯ menu on the S-11 tile. The tile is a link that re-renders every 30 s, so a menu on it would close mid-tap. The tile keeps the notices.
 3. **The board list groups repeats.** The board's blocked list folds repeats of one kind at one table into one line ("Reopened the table link ×2 · 19:05"; JA "2回"). The browser pass showed six identical lines from one guest. The tile still reads "Blocked attempt · time".
 4. **Owner note vs workbook.** The owner's note mentions "seat/join window/invite" and "TQ-1..TQ-6". This workbook has TQ-1..TQ-4, and §1 and spec §15.4 record that the staff Seat step, join window and invites were dropped (2026-12-12). The build follows this workbook: no Seat step, no join window, no invites. The late-join notice is the TQ-2 answer. The mismatch is flagged in the report.
@@ -171,6 +173,8 @@ Built 2026-12-26 as OpenSpec change `kr-1-table-access`. Uncommitted; awaits the
 | TA-08 | PASS | dine_in TA-08; counter_entry TA-08; browser KB-03, KB-C08 (×6), KB-S05 (×6) |
 | TA-09 | PASS | rbac TA-09 for every role: super/owner/admin/cashier/service allowed; kitchen and custom 403; annex manager on a branch-1 session 404; audited |
 | TA-10 | PASS | dine_in TA-10: shows on the board and tile, clears at the rollover |
+| TA-11 | PASS (2026-12-28) | dine_in TA-11. Before the fix the paid phone opened a new visit at the free table and then rejoined during the next party's |
+| TA-12 | PASS (2026-12-28) | dine_in TA-12, with SA-6-03 |
 
 Tamper: TM-KR-1a, 1b, 2 and 4 pass. TM-KR-4 holds the session lock in psql while the removal and the place race; the place is refused.
 

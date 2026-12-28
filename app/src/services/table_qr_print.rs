@@ -228,9 +228,7 @@ fn base_url_from(
 
 /// Whether a Host header value is shaped like a host (name
 /// or address, optional port): non-empty, and nothing that
-/// could break out of the URL's authority component. The
-/// printer settings' CloudPRNT URL derivation applies the
-/// same rule.
+/// could break out of the URL's authority component.
 fn is_host_shaped(host: &str) -> bool {
     !host.is_empty()
         && host.len() <= 255

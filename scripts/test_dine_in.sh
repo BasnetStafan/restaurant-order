@@ -760,6 +760,36 @@ if [ "$Y1" = "303 /menu" ] && [ -n "$KSID3" ] && [ "$KSID3" != "$KSID2" ]; then
   ok "TA-05 a phone whose visit ended on an earlier business date opens a new visit normally"
 else ng "TA-05 next business date ($Y1 sid $KSID3)"; fi
 
+# TA-11: opened before the day start, paid after it. The visit is billed on
+# today's business date, so its phone stays blocked today.
+KP6=/tmp/t1_di_kp6.txt; KP7=/tmp/t1_di_kp7.txt; KP8=/tmp/t1_di_kp8.txt; rm -f $KP6 $KP7 $KP8
+ktable() { db1 "SELECT id FROM dining_tables WHERE label = '$1'"; }
+klive() { db1 "SELECT id FROM table_sessions WHERE table_id = $1 AND status <> 'closed' ORDER BY id DESC LIMIT 1"; }
+KTOK11=$(create_table $JA "DI-KX-$RUN"); KT11=$(ktable "DI-KX-$RUN")
+kr_scan $KP6 "$KTOK11" >/dev/null; KS11=$(klive $KT11)
+cpost $KP6 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
+cpost $KP6 /order /cart >/dev/null
+db "UPDATE table_sessions SET opened_at = opened_at - interval '1 day' WHERE id = $KS11" >/dev/null
+spost $JA "/admin/billing/$KS11/start" "/admin/billing/$KS11" >/dev/null
+spost $JA "/admin/billing/$KS11/pay" "/admin/billing/$KS11" --data-urlencode "method=cash" --data-urlencode "tendered_yen=100000" >/dev/null
+ST11=$(db1 "SELECT status FROM table_sessions WHERE id = $KS11")
+X1=$(kr_scan $KP6 "$KTOK11"); OPEN11=$(klive $KT11)
+kr_scan $KP7 "$KTOK11" >/dev/null; NEXT11=$(klive $KT11)
+X2=$(kr_scan $KP6 "$KTOK11")
+J11=$(db1 "SELECT count(*) FROM table_session_phones WHERE table_session_id = ${NEXT11:-0}")
+if [ "$ST11" = "closed" ] && [ "$X1" = "303 /visit-ended" ] && [ -z "$OPEN11" ] && [ -n "$NEXT11" ] && [ "$X2" = "303 /visit-ended" ] && [ "$J11" = "1" ]; then
+  ok "TA-11 a visit opened before the day start and paid after it blocks its phone today, at the free table and during the next party's visit"
+else ng "TA-11 across the day start (bill $ST11, reopen $X1 opened '$OPEN11', next $NEXT11, reopen $X2 phones $J11)"; fi
+
+# TA-12: an empty visit the rollover closed blocks nothing.
+KTOK12=$(create_table $JA "DI-KY-$RUN"); KT12=$(ktable "DI-KY-$RUN")
+kr_scan $KP8 "$KTOK12" >/dev/null; KS12=$(klive $KT12)
+db "UPDATE table_sessions SET opened_at = opened_at - interval '1 day', status = 'closed', closed_at = now() WHERE id = $KS12" >/dev/null
+X3=$(kr_scan $KP8 "$KTOK12"); KS12B=$(klive $KT12)
+[ "$X3" = "303 /menu" ] && [ -n "$KS12B" ] && [ "$KS12B" != "$KS12" ] \
+  && ok "TA-12 an empty visit closed by the day rollover blocks nothing on the new date" || ng "TA-12 empty visit ($X3, sid $KS12B)"
+for T_ID in $KT11 $KT12; do spost $JA "/admin/tables/$T_ID/active" "/admin/tables" --data-urlencode "active=0" >/dev/null; done
+
 # TA-10: refused attempts on the board and the tile, cleared at the rollover.
 curl -s -b $JA "$BASE/admin/orders" | tr -d '\n' > /tmp/t1_di_kboard2.html
 curl -s -b $JA "$BASE/admin/billing?view=tiles" > /tmp/t1_di_ktiles2.html

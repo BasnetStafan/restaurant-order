@@ -158,18 +158,18 @@ async fn ended_notes(session: &Session) -> Vec<(i64, String)> {
 }
 
 /// Writes "visit to this table ended, business date D" into the
-/// phone's session (TA-4), D being the business date the visit
-/// belongs to: the date it opened on under the branch cutoff. A
+/// phone's session (TA-4), D being the business date the visit was
+/// billed on, also when it opened before the day start (TA-11). A
 /// visit billed out today blocks the phone for the rest of today;
-/// a visit the day rollover closed belongs to an earlier date and
-/// blocks nothing. Written when the phone next touches its closed
+/// an empty visit the day rollover closed belongs to the date it
+/// opened on and blocks nothing. Written when the phone next touches its closed
 /// visit, so the close itself needs no cross-session write.
 pub async fn note_ended_visit(
     pool: &PgPool,
     session: &Session,
     table_session: &TableSession,
 ) -> Result<(), AppError> {
-    let date = phones::business_date_of(pool, table_session.branch_id, table_session.opened_at)
+    let date = phones::ended_business_date(pool, table_session)
         .await?
         .format("%Y-%m-%d")
         .to_string();

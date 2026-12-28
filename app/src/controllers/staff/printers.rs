@@ -174,18 +174,16 @@ async fn form_error_page(
     pool: &PgPool,
     staff: &crate::models::staff::StaffIdentity,
     session: &Session,
-    headers: &HeaderMap,
     effective: &EffectivePrinters,
     form: &PrinterSettingsForm,
     errors: Vec<FieldError>,
 ) -> Response {
-    render(build_form_error(pool, staff, session, headers, effective, form, errors).await)
+    render(build_form_error(pool, staff, session, effective, form, errors).await)
 }
 
-/// The CloudPRNT server URL for the printers' own web
-/// pages, derived from this request: the forwarded
-/// scheme when a proxy set one, else http; the Host
-/// see why, instead of saving a half pair.
+/// The station-pair check: a station user name needs its
+/// credential, typed now or stored before. Staff are told on
+/// the field and see why, instead of saving a half pair.
 fn station_pair_errors(
     form: &PrinterSettingsForm,
     values: &crate::models::printer_settings::PrinterSettings,
@@ -219,45 +217,12 @@ fn station_pair_errors(
 }
 
 /// The CloudPRNT server URL for the printers' own web
-/// pages, derived from this request: the forwarded
-/// scheme when a proxy set one, else http; the Host
-/// header as addressed.
-fn cloudprnt_url(headers: &HeaderMap) -> String {
-    // The URL is pasted into the printers themselves,
-    // which then present the shop's CloudPRNT credentials
-    // to whatever it names (CR-15) — so the forwarded
-    // scheme is honoured only behind a trusted proxy
-    // (the session's own rule for forwarded headers),
-    // and a Host that is not host-shaped falls back to
-    // the local address instead of being echoed into a
-    // credential-bearing URL.
-    let scheme = if crate::config::CONFIG.trust_proxy_headers {
-        headers
-            .get("x-forwarded-proto")
-            .and_then(|value| value.to_str().ok())
-            .filter(|proto| *proto == "http" || *proto == "https")
-            .unwrap_or("http")
-    } else {
-        "http"
-    };
-    let host = headers
-        .get("host")
-        .and_then(|value| value.to_str().ok())
-        .filter(|host| is_host_shaped(host))
-        .unwrap_or("127.0.0.1:3200");
-    format!("{scheme}://{host}/cloudprnt")
-}
-
-/// Whether a Host header value is shaped like a host
-/// (name or address, optional port): non-empty, and
-/// nothing that could break out of the URL's authority
-/// component.
-fn is_host_shaped(host: &str) -> bool {
-    !host.is_empty()
-        && host.len() <= 255
-        && host
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+/// pages: always the configured public address (PS-13). The
+/// URL is typed into the printers, which then present the
+/// shop's CloudPRNT credentials to whatever it names (CR-15),
+/// so nothing in it comes from the request.
+fn cloudprnt_url(public_base_url: &str) -> String {
+    crate::services::table_qr_print::absolute_url(public_base_url, "/cloudprnt")
 }
 
 /// The form-ticket scope for the printer settings
@@ -294,16 +259,14 @@ async fn stale_page(
     pool: &PgPool,
     staff: &crate::models::staff::StaffIdentity,
     session: &Session,
-    headers: &HeaderMap,
 ) -> Response {
-    render(build_stale(pool, staff, session, headers).await)
+    render(build_stale(pool, staff, session).await)
 }
 
 /// Builds the page.
 #[allow(clippy::too_many_arguments)]
 fn build_page(
     staff: &crate::models::staff::StaffIdentity,
-    headers: &HeaderMap,
     effective: &EffectivePrinters,
     kitchen: StationSettingsView,
     counter: StationSettingsView,
@@ -343,7 +306,7 @@ fn build_page(
                 .msg_not_set_cloudprnt_stays_closed
                 .to_string(),
         },
-        cloudprnt_url: cloudprnt_url(headers),
+        cloudprnt_url: cloudprnt_url(&crate::config::CONFIG.public_base_url),
         form_ticket,
         stale_message,
     }
@@ -353,7 +316,6 @@ fn build_page(
 #[allow(clippy::too_many_arguments)]
 fn page(
     staff: &crate::models::staff::StaffIdentity,
-    headers: &HeaderMap,
     effective: &EffectivePrinters,
     kitchen: StationSettingsView,
     counter: StationSettingsView,
@@ -368,7 +330,6 @@ fn page(
 ) -> Response {
     render(build_page(
         staff,
-        headers,
         effective,
         kitchen,
         counter,
@@ -398,13 +359,11 @@ async fn build_stale(
     pool: &PgPool,
     staff: &crate::models::staff::StaffIdentity,
     session: &Session,
-    headers: &HeaderMap,
 ) -> PrintersTemplate {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let effective = printer_settings::load_effective(pool, branch_id).await;
     build_page(
         staff,
-        headers,
         &effective,
         station_view(
             crate::staff_text::current().msg_kitchen_printer,
@@ -433,13 +392,11 @@ async fn build_saved(
     pool: &PgPool,
     staff: &crate::models::staff::StaffIdentity,
     session: &Session,
-    headers: &HeaderMap,
 ) -> PrintersTemplate {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let effective = printer_settings::load_effective(pool, branch_id).await;
     build_page(
         staff,
-        headers,
         &effective,
         station_view(
             crate::staff_text::current().msg_kitchen_printer,
@@ -468,7 +425,6 @@ async fn build_form_error(
     pool: &PgPool,
     staff: &crate::models::staff::StaffIdentity,
     session: &Session,
-    headers: &HeaderMap,
     effective: &EffectivePrinters,
     form: &PrinterSettingsForm,
     errors: Vec<FieldError>,
@@ -476,7 +432,6 @@ async fn build_form_error(
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     build_page(
         staff,
-        headers,
         effective,
         station_view_echo(
             crate::staff_text::current().msg_kitchen_printer,
@@ -520,7 +475,6 @@ pub async fn show(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
-    headers: HeaderMap,
     Query(query): Query<PageQuery>,
 ) -> Response {
     if let Some(response) = gate(&pool, staff.id).await {
@@ -534,7 +488,6 @@ pub async fn show(
         .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
     page(
         &staff,
-        &headers,
         &effective,
         station_view(
             crate::staff_text::current().msg_kitchen_printer,
@@ -623,9 +576,9 @@ pub async fn save(
         form_ticket_service::consume(&session, PRINTERS_SCOPE, &form.form_ticket).await
     else {
         if hx {
-            return printers_form_answer(&build_stale(&pool, &staff, &session, &headers).await);
+            return printers_form_answer(&build_stale(&pool, &staff, &session).await);
         }
-        return stale_page(&pool, &staff, &session, &headers).await;
+        return stale_page(&pool, &staff, &session).await;
     };
     let settings_form = PrinterSettingsForm {
         kitchen: StationForm {
@@ -661,7 +614,6 @@ pub async fn save(
                             &pool,
                             &staff,
                             &session,
-                            &headers,
                             &effective,
                             &settings_form,
                             pair_errors,
@@ -673,7 +625,6 @@ pub async fn save(
                     &pool,
                     &staff,
                     &session,
-                    &headers,
                     &effective,
                     &settings_form,
                     pair_errors,
@@ -685,28 +636,12 @@ pub async fn save(
         Err(errors) => {
             if hx {
                 return printers_form_answer(
-                    &build_form_error(
-                        &pool,
-                        &staff,
-                        &session,
-                        &headers,
-                        &effective,
-                        &settings_form,
-                        errors,
-                    )
-                    .await,
+                    &build_form_error(&pool, &staff, &session, &effective, &settings_form, errors)
+                        .await,
                 );
             }
-            return form_error_page(
-                &pool,
-                &staff,
-                &session,
-                &headers,
-                &effective,
-                &settings_form,
-                errors,
-            )
-            .await;
+            return form_error_page(&pool, &staff, &session, &effective, &settings_form, errors)
+                .await;
         }
     };
     // A credential typed into the form is stored only
@@ -721,9 +656,9 @@ pub async fn save(
         // form (CR-27), never an unguarded save.
         Err(_) => {
             if hx {
-                return printers_form_answer(&build_stale(&pool, &staff, &session, &headers).await);
+                return printers_form_answer(&build_stale(&pool, &staff, &session).await);
             }
-            return stale_page(&pool, &staff, &session, &headers).await;
+            return stale_page(&pool, &staff, &session).await;
         }
     };
     match printer_settings_repository::save_settings(&pool, branch_id, &values, staff.id, stamp)
@@ -734,9 +669,9 @@ pub async fn save(
         // after this form was rendered.
         Ok(_) => {
             if hx {
-                return printers_form_answer(&build_stale(&pool, &staff, &session, &headers).await);
+                return printers_form_answer(&build_stale(&pool, &staff, &session).await);
             }
-            return stale_page(&pool, &staff, &session, &headers).await;
+            return stale_page(&pool, &staff, &session).await;
         }
         Err(e) => return super::server_error("printer settings save failed", &e),
     }
@@ -750,7 +685,7 @@ pub async fn save(
     )
     .await;
     if hx {
-        return printers_form_answer(&build_saved(&pool, &staff, &session, &headers).await);
+        return printers_form_answer(&build_saved(&pool, &staff, &session).await);
     }
     Redirect::to("/admin/printers?saved=1").into_response()
 }
@@ -890,4 +825,23 @@ async fn test_state_answer(
         .channel;
     let text = crate::session::staff_text(session).await;
     super::fragment_response(super::fragment(test_state_view(&text, &job, channel)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cloudprnt_url;
+
+    /// PS-13: the address typed into the printers is the
+    /// configured public one.
+    #[test]
+    fn cloudprnt_url_is_the_public_address() {
+        assert_eq!(
+            cloudprnt_url("https://shop.example"),
+            "https://shop.example/cloudprnt"
+        );
+        assert_eq!(
+            cloudprnt_url("https://shop.example/"),
+            "https://shop.example/cloudprnt"
+        );
+    }
 }
