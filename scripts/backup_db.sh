@@ -4,7 +4,9 @@
 # pg_dumps the database to a timestamped file OUTSIDE
 # the repo, then PROVES the dump: it is restored into a
 # scratch database and every public table's row count is
-# compared against the live database. The script fails
+# compared against the live database, counted in the same
+# snapshot the dump was taken from, so rows written while
+# the backup runs do not count as a difference. The script fails
 # loudly (non-zero exit, BACKUP NOT PROVEN) when any step
 # fails; the scratch database is dropped either way. The
 # dump file is kept either way (an unproven dump is still
@@ -62,16 +64,43 @@ run_psql() { # db [psql args...]
   if [ "$MODE" = docker ]; then docker exec -i "$CONTAINER" psql -U "$DB_USER" -d "$db" "$@"
   else psql -U "$DB_USER" -d "$db" "$@"; fi
 }
-run_dump() {
-  if [ "$MODE" = docker ]; then docker exec "$CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME"
-  else pg_dump -U "$DB_USER" -d "$DB_NAME"; fi
+run_dump() { # [pg_dump args...]
+  if [ "$MODE" = docker ]; then docker exec "$CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" "$@"
+  else pg_dump -U "$DB_USER" -d "$DB_NAME" "$@"; fi
 }
-psql_db() { # db sql
-  run_psql "$1" -t -A -c "$2"
+# Every public table with its row count, as "name|count" lines.
+COUNTS_SQL="SELECT format('SELECT %L, count(*) FROM public.%I', tablename, tablename) \
+FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename \\gexec"
+
+# One session holds a read-only snapshot open: the dump reads
+# from it, and the live counts are taken inside it.
+SNAP_IN=""; SNAP_OUT=""
+snapshot_open() { # sets SNAPSHOT
+  coproc SNAP { run_psql "$DB_NAME" -q -t -A -v ON_ERROR_STOP=1 2>"$RESTORE_LOG"; }
+  SNAP_OUT=${SNAP[0]} SNAP_IN=${SNAP[1]}
+  printf '%s\n' "SET idle_in_transaction_session_timeout = 0;" \
+    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" "SELECT pg_export_snapshot();" >&"$SNAP_IN"
+  read -r -t 30 SNAPSHOT <&"$SNAP_OUT" && [[ "$SNAPSHOT" =~ ^[0-9A-Fa-f-]+$ ]]
+}
+snapshot_counts() { # the live counts, on stdout
+  printf '%s\n' "$COUNTS_SQL" "\\echo end-of-counts" >&"$SNAP_IN" || return 1
+  local line
+  while read -r line <&"$SNAP_OUT"; do
+    [ "$line" = "end-of-counts" ] && return 0
+    printf '%s\n' "$line"
+  done
+  return 1
+}
+snapshot_close() {
+  [ -n "$SNAP_IN" ] || return 0
+  exec {SNAP_IN}>&- {SNAP_OUT}<&-
+  SNAP_IN=""
+  wait "${SNAP_PID:-}" 2>/dev/null || true
 }
 
 SCRATCH_CREATED=0
 cleanup() {
+  snapshot_close 2>/dev/null || true
   if [ "$SCRATCH_CREATED" = "1" ]; then
     run_psql "$DB_NAME" -q -c "DROP DATABASE IF EXISTS $SCRATCH" >/dev/null 2>&1 || true
   fi
@@ -88,12 +117,15 @@ fail() {
 mkdir -p "$DEST_DIR"
 
 echo "backup_db: dumping $DB_NAME -> $DEST"
-if ! run_dump > "$DEST"; then
+snapshot_open || { cat "$RESTORE_LOG" >&2; fail "could not open a snapshot of $DB_NAME"; }
+if ! run_dump --snapshot="$SNAPSHOT" > "$DEST"; then
   rm -f "$DEST"
   fail "pg_dump failed (partial file removed)"
 fi
 [ -s "$DEST" ] || fail "dump file is empty"
 grep -q "PostgreSQL database dump" "$DEST" || fail "dump file lacks the pg_dump header"
+LIVE=$(snapshot_counts) || { cat "$RESTORE_LOG" >&2; fail "could not count the rows of $DB_NAME"; }
+snapshot_close
 
 if [ -n "$UPLOADS_DIR" ]; then
   [ -d "$UPLOADS_DIR" ] || fail "BACKUP_UPLOADS_DIR ($UPLOADS_DIR) is not a directory"
@@ -115,20 +147,19 @@ if ! run_psql "$SCRATCH" -q -v ON_ERROR_STOP=1 < "$DEST" > "$RESTORE_LOG" 2>&1; 
   fail "restore into the scratch database failed"
 fi
 
-echo "backup_db: comparing row counts (live vs restored)"
-TABLES=$(psql_db "$DB_NAME" "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")
-[ -n "$TABLES" ] || fail "no tables found in $DB_NAME"
+echo "backup_db: comparing row counts (live, in the dump's snapshot, vs restored)"
+[ -n "$LIVE" ] || fail "no tables found in $DB_NAME"
+RESTORED=$(run_psql "$SCRATCH" -q -t -A -v ON_ERROR_STOP=1 <<<"$COUNTS_SQL") || fail "could not count the restored rows"
 MISMATCH=0
-for t in $TABLES; do
-  A=$(psql_db "$DB_NAME" "SELECT count(*) FROM \"$t\"")
-  B=$(psql_db "$SCRATCH" "SELECT count(*) FROM \"$t\"")
+while IFS='|' read -r t A; do
+  B=$(sed -n "s/^$t|//p" <<<"$RESTORED")
   if [ "$A" = "$B" ]; then
     printf '  %-28s %s\n' "$t" "$A"
   else
-    printf '  %-28s live=%s restored=%s  MISMATCH\n' "$t" "$A" "$B"
+    printf '  %-28s live=%s restored=%s  MISMATCH\n' "$t" "$A" "${B:-missing}"
     MISMATCH=1
   fi
-done
+done <<<"$LIVE"
 [ "$MISMATCH" = "0" ] || fail "row counts differ between the live database and the restored dump"
 
 echo "backup_db: PROVEN — $DEST restores cleanly and every table count matches"

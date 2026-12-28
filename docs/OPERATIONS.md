@@ -68,7 +68,7 @@ On the host:
 tar -C /tmp -xzf timuru-<sha>.tar.gz
 /tmp/timuru-<sha>/scripts/deploy.sh /tmp/timuru-<sha>
 ```
-The script takes a proven backup, provisions (applies migrations), switches `/opt/timuru/current`, restarts the service and waits for `/healthz`. It stops before migrating when the backup is not proven, and prints the rollback steps when the health check fails. Rehearse with `DEPLOY_DRY_RUN=1`, which takes the backup for real and prints the remaining steps.
+The script takes a proven backup, provisions (applies migrations), switches `/opt/timuru/current`, restarts the service and waits for `/healthz`. It stops before migrating when the backup is not proven, and prints the rollback steps when the health check fails. It never deletes an installed release: when the bundle's name is already taken, the new build goes in beside it as `<name>.<timestamp>`. Remove old releases by hand, never the one `current` points to. Rehearse with `DEPLOY_DRY_RUN=1`, which takes the backup for real and prints the remaining steps.
 
 The production server **never migrates at boot**: started with a pending migration it refuses, naming it. That is deliberate: migrations only arrive through `deploy.sh`, after a backup.
 
@@ -78,7 +78,7 @@ The production server **never migrates at boot**: started with a pending migrati
 
 1. dumps the database to `/var/backups/timuru/timuru-<timestamp>.sql`;
 2. archives `/var/lib/timuru/uploads` beside it (`…-uploads.tar.gz`);
-3. restores the dump into a scratch database and compares every table's row count; only a match prints `PROVEN`;
+3. restores the dump into a scratch database and compares every table's row count with the live database as it was at the moment of the dump, so a backup can run while the shop is open; only a match prints `PROVEN`;
 4. after PROVEN only: deletes dumps and archives older than `BACKUP_RETENTION_DAYS`, then copies the new pair to `BACKUP_COPY_TO`.
 
 Check it: `systemctl list-timers timuru-backup.timer` and `journalctl -u timuru-backup -n 20`. A failed unit means **the last backup is not proven**: fix it the same day.
@@ -97,12 +97,20 @@ Use this after data loss, a bad migration, or a move to a new host. Restoring re
    sudo -u postgres psql -c "CREATE DATABASE timuru OWNER timuru_owner"
    sudo -u postgres psql -d timuru -v ON_ERROR_STOP=1 -f /var/backups/timuru/timuru-<timestamp>.sql
    ```
+   A dump from an installation that still had the stand-in role `restaurant_app` names it, and stops with `role "restaurant_app" does not exist` on a server without it. Create it for the restore (`CREATE ROLE restaurant_app`), then remove it as below.
 4. **Photos:** `tar -C /var/lib/timuru/uploads -xzf /var/backups/timuru/timuru-<timestamp>-uploads.tar.gz && chown -R timuru:timuru /var/lib/timuru/uploads`.
 5. **Match the release to the schema.** The dump carries its migration history. Start the release that wrote it. If you restored an older dump under a newer release, run that release's `--provision` (it applies the missing migrations). A release older than the dump cannot start on it.
 6. **Start and check:** `systemctl start timuru`, `/healthz` answers 200, sign in, open today's orders and the register.
 7. **Prove the restore:** run a backup (`systemctl start timuru-backup`); it must print PROVEN.
 
 Practise this on a scratch database once per quarter: `scripts/backup_db.sh` already restores every dump into a scratch database, but only a full restore also proves the photos and the release match.
+
+**Removing the stand-in role `restaurant_app`.** Releases before 2026-12-28 needed a role of that name to provision. Nothing uses it when `app_user` is another name (check `/etc/timuru/config.toml` first). It has to lose its rights before it can be dropped:
+```sh
+sudo -u postgres psql -d timuru -c "REVOKE ALL ON refunds, refund_items FROM restaurant_app"
+sudo -u postgres psql -c "DROP ROLE restaurant_app"
+```
+Take a new backup straight after: older dumps still name the role. Keep the role while a rollback to an older release may still need to provision a new database.
 
 ## 6. Everyday checks
 

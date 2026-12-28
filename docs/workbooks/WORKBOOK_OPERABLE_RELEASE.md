@@ -24,6 +24,22 @@ OpenSpec change: `openspec/changes/phase-2-operable-release/`. Decisions taken o
 | OR-16 | Env coverage | Every `env::var` name read by the code appears in `.env.example` (commented where optional) |
 | OR-17 | Regression | `scripts/check.sh` passes; tamper, rbac, branches and staff suites standalone 0 failed |
 
+### Deploy blockers (added 2026-12-28)
+
+| Case | Scenario | Expected |
+|---|---|---|
+| OR-18 | Clean server, own role names | On a new PostgreSQL 16 server holding only `timuru_owner` (`CREATEDB CREATEROLE`), `--provision` with `app_user = "timuru_app"`: exit 0, every migration recorded, no `restaurant_app` role created; a second run applies 0 |
+| OR-19 | Databases that already ran migration 61 | They start unchanged: the migration file and its checksum stay as recorded, and a database provisioned by the new build records the same checksum as the old ones. The runtime role's rights on `refunds` and `refund_items` are read and add only, as before |
+| OR-19b | Production's stand-in `restaurant_app` role | After its rights are revoked the role can be dropped; the app then starts, `--provision` applies 0, and a new dump restores on a server without the role |
+| OR-20 | New release name | `deploy.sh` installs it under its own name and it goes live |
+| OR-21 | A second build with the live release's name | It goes live beside the running release, whose files stay as they were until and after the switch |
+| OR-22 | That build fails its health check | The printed rollback brings the earlier build back |
+| OR-23 | Deploying the live release itself | No file changes; on a failed health check the script says there is no earlier release instead of printing a rollback to the same one |
+| OR-24 | OR-23 through a symlinked install root | The bundle survives |
+| OR-25 | Backup while rows are being written | PROVEN, in docker and local mode: the live counts come from the same snapshot as the dump |
+| OR-26 | A dump that lost a row | Still BACKUP NOT PROVEN, naming the table; no open transaction or scratch database is left behind |
+| OR-27 | The database cannot be reached | BACKUP NOT PROVEN with a non-zero exit; no dump file is left |
+
 ## 2. Baseline
 
 | Item | Value |
@@ -60,3 +76,14 @@ Notes:
 - Follow-up, not built: run the HTTP suites in CI against a throwaway database (the suites need a base URL and database name setting first).
 - A previous release cannot start on a schema with migrations it does not know (sqlx refuses unknown applied versions), so a rollback after a migrating deploy restores the backup first; `deploy.sh` and OPERATIONS.md say so.
 
+## 4. Deploy blockers (2026-12-28) — outcome
+
+| Case | Result | Evidence |
+|---|---|---|
+| OR-18 | Pass | A new PostgreSQL 16 server with only `timuru_owner`. Before: `role "restaurant_app" does not exist`, stopped after 60 migrations. After: 73 applied, second run 0, roles `timuru_owner` and `timuru_app` only |
+| OR-19 | Pass | A database provisioned by the old build starts on the new one with 0 migrations to apply; both record checksum `4cd6bd90…`; `timuru_app` holds SELECT and INSERT on both refund tables. The development database starts too. Unit tests pin the checksum and refuse a grant in any migration that runs |
+| OR-19b | Pass | DROP is refused until the rights are revoked; then the app starts, provision applies 0 and the backup is PROVEN. A dump taken after the drop restores without the role; one taken before it does not (OPERATIONS §5) |
+| OR-20…OR-27 | Pass | `scripts/test_release_tools.sh`, 10 checks. The old scripts fail OR-21…OR-25 |
+
+- **Migration 61.** Its SQL runs as a no-op and the file is untouched, so its checksum holds everywhere. Editing the file would have stopped every existing database from starting. Its grants had no effect: the start-up step revokes and re-grants the runtime role's rights after the migrations.
+- **Disk use.** `deploy.sh` never deletes a release, so old ones are removed by hand (OPERATIONS §3).

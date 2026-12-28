@@ -138,7 +138,7 @@ pub async fn init_pool_with(policy: MigrationPolicy) -> Result<PoolInit, sqlx::E
             .to_string(),
     )
     .await?;
-    let migrator = sqlx::migrate!("../migrations");
+    let migrator = migrator();
     let pending = pending_migrations(&owner_pool, &migrator).await?;
     if policy == MigrationPolicy::RefusePending && !pending.is_empty() {
         owner_pool.close().await;
@@ -167,6 +167,26 @@ pub async fn init_pool_with(policy: MigrationPolicy) -> Result<PoolInit, sqlx::E
         pool,
         applied: pending,
     })
+}
+
+/// Migration 61 granted rights to one fixed role name, which a
+/// server with another `app_user` does not have (OR-18). Its
+/// grants never took effect: `ensure_runtime_role` revokes and
+/// re-grants everything after the migrations.
+const FIXED_ROLE_GRANTS: i64 = 20_261_114_000_061;
+
+/// The embedded migrations, with [`FIXED_ROLE_GRANTS`] run as a
+/// no-op. The file, and so the checksum every existing database
+/// has recorded, stays as it was (OR-19); a new database records
+/// the same one.
+fn migrator() -> sqlx::migrate::Migrator {
+    let mut migrator = sqlx::migrate!("../migrations");
+    for migration in migrator.migrations.to_mut() {
+        if migration.version == FIXED_ROLE_GRANTS {
+            migration.sql = "SELECT 1".into();
+        }
+    }
+    migrator
 }
 
 /// The installation's staff-account and branch counts, for
@@ -376,4 +396,51 @@ async fn ensure_runtime_role(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// OR-18: a migration cannot know the installation's role
+    /// names, so none that runs may grant to one.
+    #[test]
+    fn no_migration_that_runs_grants_to_a_role() {
+        for migration in migrator().iter() {
+            let code: String = migration
+                .sql
+                .lines()
+                .map(|line| line.split("--").next().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_uppercase();
+            let mut words = code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            assert!(
+                !words.any(|w| matches!(w, "GRANT" | "REVOKE" | "RESTAURANT_APP")),
+                "migration {} grants to a fixed role; grants belong in ensure_runtime_role",
+                migration.version
+            );
+        }
+    }
+
+    /// OR-19: the checksum existing databases recorded for
+    /// migration 61. Editing that file would stop them booting.
+    #[test]
+    fn migration_61_keeps_its_recorded_checksum() {
+        let migrator = migrator();
+        let migration = migrator
+            .iter()
+            .find(|m| m.version == FIXED_ROLE_GRANTS)
+            .expect("migration 61 is embedded");
+        let hex: String = migration
+            .checksum
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "4cd6bd90bc56faccedc61c430d03b67fd165e98f5e0015b6b307833b0fac2c06\
+             6a9b58a49e1d71004be7df357bf9c761"
+        );
+    }
 }

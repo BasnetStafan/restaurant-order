@@ -77,8 +77,8 @@ fn qr_svg(url: &str) -> String {
     }
 }
 
-/// The one-time link as an absolute URL on the address
-/// this request was browsed on (DV-21), so the QR shown,
+/// The one-time link as an absolute URL on the shop's public
+/// address (DV-21, `request_base_url`), so the QR shown,
 /// sheeted and printed from it opens on a phone.
 fn browsed_link(headers: &axum::http::HeaderMap, path: &str) -> String {
     crate::services::table_qr_print::absolute_url(

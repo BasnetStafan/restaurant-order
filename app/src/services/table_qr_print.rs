@@ -180,10 +180,12 @@ pub fn absolute_url(base: &str, link: &str) -> String {
     }
 }
 
-/// The base URL of the address staff are browsing on, for
-/// the one-time table links (DV-21): a QR shown or printed
-/// while the admin is open on the shop's public address
-/// must carry that address, not a fixed one. The forwarded
+/// The base URL of the one-time table links (DV-21). Printed
+/// cards are permanent, so an `https://` `public_base_url` is
+/// used as configured, whatever address staff are browsing on
+/// (TQ-10): behind a tunnel the request itself arrives as plain
+/// HTTP. Without one (development) the link carries the address
+/// staff are browsing on. There the forwarded
 /// scheme is honoured only behind a trusted proxy (the
 /// session's own rule for forwarded headers), the Host
 /// header is taken as addressed when it is host-shaped,
@@ -197,14 +199,20 @@ pub fn request_base_url(headers: &axum::http::HeaderMap) -> String {
 fn base_url_from(
     headers: &axum::http::HeaderMap,
     trust_proxy_headers: bool,
-    fallback: &str,
+    public_base_url: &str,
 ) -> String {
+    if public_base_url
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+    {
+        return public_base_url.trim_end_matches('/').to_string();
+    }
     let host = headers
         .get("host")
         .and_then(|value| value.to_str().ok())
         .filter(|host| is_host_shaped(host));
     let Some(host) = host else {
-        return fallback.trim_end_matches('/').to_string();
+        return public_base_url.trim_end_matches('/').to_string();
     };
     let scheme = if trust_proxy_headers {
         headers
@@ -429,20 +437,40 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("host", HeaderValue::from_static("shop.example:3200"));
         assert_eq!(
-            base_url_from(&headers, false, "https://fallback.example"),
+            base_url_from(&headers, false, "http://fallback.example"),
             "http://shop.example:3200"
         );
         headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
         // Untrusted: a client-written forwarded scheme is ignored.
         assert_eq!(
-            base_url_from(&headers, false, "https://fallback.example"),
+            base_url_from(&headers, false, "http://fallback.example"),
             "http://shop.example:3200"
         );
         // Trusted (the tunnel / ALB deployment): it is honoured.
         assert_eq!(
-            base_url_from(&headers, true, "https://fallback.example"),
+            base_url_from(&headers, true, "http://fallback.example"),
             "https://shop.example:3200"
         );
+    }
+
+    /// TQ-10: an https public address is what a card carries,
+    /// however the request reached the app.
+    #[test]
+    fn https_public_address_always_wins() {
+        use axum::http::{HeaderMap, HeaderValue};
+        for host in ["shop.example", "192.168.1.20:3200", "127.0.0.1:3200"] {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", HeaderValue::from_static(host));
+            headers.insert("x-forwarded-proto", HeaderValue::from_static("http"));
+            for trusted in [false, true] {
+                for base in ["https://shop.example", "https://shop.example/"] {
+                    assert_eq!(
+                        base_url_from(&headers, trusted, base),
+                        "https://shop.example"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -450,14 +478,14 @@ mod tests {
         use axum::http::{HeaderMap, HeaderValue};
         let headers = HeaderMap::new();
         assert_eq!(
-            base_url_from(&headers, true, "https://fallback.example/"),
-            "https://fallback.example"
+            base_url_from(&headers, true, "http://fallback.example/"),
+            "http://fallback.example"
         );
         let mut headers = HeaderMap::new();
         headers.insert("host", HeaderValue::from_static("not a host/x"));
         assert_eq!(
-            base_url_from(&headers, true, "https://fallback.example"),
-            "https://fallback.example"
+            base_url_from(&headers, true, "http://fallback.example"),
+            "http://fallback.example"
         );
     }
 

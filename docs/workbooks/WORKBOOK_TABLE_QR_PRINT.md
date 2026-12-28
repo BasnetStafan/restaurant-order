@@ -65,6 +65,8 @@ Japanese header, printed in the station's command set:
 | TQ-07 | Counter station not set up | No job; the answer says the station printer is not set up |  ✓ suite |
 | TQ-08 | A ticket printed after its hold has expired | Refused; no job. A job whose hold expired before it was served fails with the "no longer held" error and is never printed with any other link (unit test) |  ✓ unit (prune at TTL; unknown/other-branch ticket); expiry not waited out in a suite |
 | TQ-09 | The panel and both sheets at 390/768/1440, EN and JA | The form shows with Receipt printer selected; the button disables in flight; nothing overflows | ✓ panel, single sheet, and all-tables sheet (Print all + one Print <table> only per table, each at the counter by default) at 390/768/1440 EN/JA. The tables list at 390 scrolls sideways because of the Regenerate-all card (420px), which predates this work |
+| TQ-10 | `public_base_url` is `https://`, and staff open the tables page through the tunnel (plain HTTP to the app, no forwarded scheme trusted) or on any other address | The link shown, sheeted and printed is `public_base_url` + `/t/{token}`, never `http://` | ✓ unit; live on a spare instance set up as behind the tunnel (`http://shop.example/t/…` before, `https://shop.example/t/…` after) |
+| TQ-11 | `public_base_url` is `http://` (development) | The link follows the browsed address, as before | ✓ unit; printing suite |
 
 ## 5. Outcome record
 

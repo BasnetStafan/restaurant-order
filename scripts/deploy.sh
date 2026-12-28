@@ -8,7 +8,9 @@
 #   1. proven backup        (scripts/backup_db.sh must print PROVEN)
 #   2. provision            (bin/server --provision: migrations + role)
 #   3. switch               (/opt/timuru/current -> the new bundle;
-#                            the previous bundle is kept)
+#                            nothing already installed is deleted: a
+#                            bundle whose name is taken goes in beside
+#                            it as <name>.<timestamp>)
 #   4. restart              (systemctl restart timuru)
 #   5. health check         (/healthz answers 200 within 30 s)
 # The production server never migrates at boot, so step 2 is the
@@ -78,13 +80,20 @@ else
   APPLIED=$(sed -n 's/^provision: \([0-9]*\) migration(s) applied now/\1/p' "$LOG")
 fi
 
-step "3/5 switch $ROOT_DIR/current -> $NAME"
+step "3/5 switch $ROOT_DIR/current to $NAME"
 PREVIOUS=$(readlink -f "$ROOT_DIR/current" 2>/dev/null || true)
-if [ "$BUNDLE" != "$ROOT_DIR/$NAME" ]; then
-  run rm -rf "$ROOT_DIR/$NAME"
-  run cp -a "$BUNDLE" "$ROOT_DIR/$NAME"
+TARGET=$ROOT_DIR/$NAME
+if ! [ "$BUNDLE" -ef "$TARGET" ]; then
+  # The name may belong to the running release (every -dirty build
+  # of one commit shares it), and a rollback needs that one intact.
+  if [ -e "$TARGET" ]; then
+    TARGET=$ROOT_DIR/$NAME.$(date +%Y%m%d-%H%M%S)
+    [ ! -e "$TARGET" ] || stop "$TARGET already exists; run the deploy again"
+    echo "deploy: $NAME is already installed; installing this build as $(basename "$TARGET")"
+  fi
+  run cp -a "$BUNDLE" "$TARGET"
 fi
-run ln -sfn "$ROOT_DIR/$NAME" "$ROOT_DIR/current.new"
+run ln -sfn "$TARGET" "$ROOT_DIR/current.new"
 run mv -T "$ROOT_DIR/current.new" "$ROOT_DIR/current"
 
 step "4/5 restart $SERVICE"
@@ -98,7 +107,7 @@ if [ "$DRY" = "1" ]; then
 fi
 for _ in $(seq 1 30); do
   if [ "$(curl -s -o /dev/null -w '%{http_code}' "$HEALTH_URL")" = "200" ]; then
-    echo "deploy: DONE — $NAME is live (previous: ${PREVIOUS:-none}, backup: $DUMP)"
+    echo "deploy: DONE — $(basename "$TARGET") is live (previous: ${PREVIOUS:-none}, backup: $DUMP)"
     exit 0
   fi
   sleep 1
@@ -112,7 +121,10 @@ if [ "${APPLIED:-0}" != "0" ]; then
   echo "  migrations it does not know. First stop $SERVICE and restore $DUMP" >&2
   echo "  (docs/OPERATIONS.md, Restore); then:" >&2
 fi
-if [ -n "$PREVIOUS" ]; then
+if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" -ef "$TARGET" ]; then
+  echo "  $NAME was already the live release, so there is no earlier one to switch back to;" >&2
+  echo "  the releases installed are in $ROOT_DIR" >&2
+elif [ -n "$PREVIOUS" ]; then
   echo "  ln -sfn $PREVIOUS $ROOT_DIR/current && systemctl restart $SERVICE" >&2
 fi
 exit 1
