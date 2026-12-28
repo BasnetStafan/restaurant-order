@@ -24,6 +24,11 @@ perform):
 | takeout | cooking | ready     | kitchen |
 | dine_in | cooking | served    | service |
 | takeout | ready   | picked_up | service |
+| dine_in | cooking | ready     | kitchen |
+| dine_in | ready   | served    | service |
+
+The last two rows were added 2026-12-28: `ready` is an optional
+dine-in step (WORKBOOK_UX_WAVE1.md §7.2, UW1-67…72).
 
 Side paths (NOT advance transitions; each keeps its own
 guarded handler, all recorded as events):
@@ -123,10 +128,10 @@ guess.
 - Actions (all POST to the EXISTING endpoints; a `ret=kitchen`
   field brings the redirect home to the KDS):
   - Placed: **Start cooking** (advance to=cooking).
-  - Cooking, takeout: **Mark ready** (advance to=ready).
-  - Cooking, dine-in: no button — a "With service" chip
+  - Cooking: **Mark ready** (advance to=ready).
+  - Ready, dine-in: no button — a "With service" chip
     (serving is the service area's transition).
-  - Ready: no button — a "Ready for pickup" chip.
+  - Ready, takeout: no button — a "Ready for pickup" chip.
   - **Urgent toggle** (priority endpoint, section 6).
   - **Reject**: a details block with a reason input posting
     to the existing cancel endpoint (placed/cooking only).
@@ -143,7 +148,7 @@ guess.
      method/tendered inputs for pay-at-pickup orders
      (the same fields, the same endpoint, the same §5.4
      payment transaction).
-  2. **To serve** — dine-in `cooking` orders: table label,
+  2. **To serve** — dine-in `cooking` or `ready` orders: table label,
      age; **Mark served** (advance to=served).
   3. **Just served** — the latest dine-in `served` orders of
      the day (max 10): table, served time, prep duration.

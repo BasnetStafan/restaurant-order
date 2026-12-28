@@ -111,7 +111,7 @@ pub struct ServiceTemplate {
     /// takes takeout, or a takeout order is still waiting.
     pub show_pickups: bool,
     /// UX-K5: one card per table — its open calls and its
-    /// dine-in orders cooking (service marks them served),
+    /// dine-in orders cooking or ready (service marks them served),
     /// the oldest unhandled event first.
     pub tables: Vec<TableCard>,
     /// The latest dine-in orders served today (max 10).

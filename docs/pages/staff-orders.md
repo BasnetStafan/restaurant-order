@@ -192,9 +192,8 @@ prep time once cooking.
 | Column | Shows | Action |
 |---|---|---|
 | Placed | Orders `placed` with ≥ 1 kitchen line | **Start cooking** → cooking |
-| Cooking (takeout) | | **Mark ready** → ready |
-| Cooking (dine-in) | | No button; a "With service" chip (serving belongs to service) |
-| Ready | Takeout orders `ready` | No button; a "Ready for pickup" chip |
+| Cooking | Orders `cooking`, dine-in and takeout | **Mark ready** → ready (optional for dine-in: service can also serve from cooking) |
+| Ready | Orders `ready` | No button; "Ready for pickup" chip on takeout, "With service" chip on dine-in (serving belongs to service) |
 | Leftovers strip | Open orders from earlier business dates ("Leftovers from earlier days — still open" / 前日以前の未完了分) | The same actions; up to 100 shown, then "+{n} more" |
 
 On every card: **Urgent / Clear urgent** · **Reject…**
@@ -249,9 +248,8 @@ are all counter-station never appear.
 | Card | Header | ⋯ More menu |
 |---|---|---|
 | Placed (any kind) | The whole header is one button, ≥ 64px high: kind and place, age, and "▶ Start cooking" / "▶ 調理開始" at the right | Mark urgent or Clear urgent · Reject… (reason form, as today) |
-| Cooking, takeout | The whole header is the button: "✓ Mark ready" / "✓ 提供準備完了" | Same |
-| Cooking, dine-in | Plain header (no button) with the "With service" chip | Same |
-| Ready | Plain header with the "Ready for pickup" chip | Mark urgent or Clear urgent only (Reject is placed/cooking only) |
+| Cooking (any kind) | The whole header is the button: "✓ Mark ready" / "✓ 提供準備完了" | Same |
+| Ready | Plain header with the "Ready for pickup" chip (takeout) or the "With service" chip (dine-in) | Mark urgent or Clear urgent only (Reject is placed/cooking only) |
 
 | Element | EN | JA |
 |---|---|---|
@@ -326,7 +324,7 @@ Permission: `service`. It refreshes every 30 s.
 | Section | Content | Action |
 |---|---|---|
 | Ready for pickup | Takeout orders `ready`, urgent first, then oldest: pickup no., name, time since ready, total, payment state | **Picked up**. For pay-at-pickup, the method and tendered fields are inline, with the change computed live |
-| To serve | Dine-in orders `cooking`: table, age, urgent | **Mark served** |
+| To serve | Dine-in orders `cooking` or `ready`: table, age, urgent | **Mark served** |
 | Just served | The latest 10 dine-in orders served today: table, time, prep duration | — |
 | Open calls | Unresolved calls: table, time, reason 🟤 (UX-G3, as on S-05) | **On my way** |
 

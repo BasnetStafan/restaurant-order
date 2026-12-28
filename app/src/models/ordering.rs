@@ -510,12 +510,15 @@ impl PaymentMethod {
 /// awaiting_payment) keep their own guarded handlers and
 /// are deliberately NOT advance transitions.
 ///
-/// The next advance status from `status` for `kind`;
-/// None when no advance exists from there.
+/// The next advance status from `status` for `kind` (the
+/// orders board's one button); None when no advance exists
+/// from there. A cooking dine-in order may also be marked
+/// ready first: see [`is_valid_transition`].
 pub fn next_status(kind: &str, status: &str) -> Option<&'static str> {
     match (kind, status) {
         (_, "placed") => Some("cooking"),
         ("dine_in", "cooking") => Some("served"),
+        ("dine_in", "ready") => Some("served"),
         ("takeout", "cooking") => Some("ready"),
         ("takeout", "ready") => Some("picked_up"),
         _ => None,
@@ -523,9 +526,11 @@ pub fn next_status(kind: &str, status: &str) -> Option<&'static str> {
 }
 
 /// Whether `from -> to` is a valid advance transition for
-/// `kind` under the one machine definition.
+/// `kind` under the one machine definition. Ready is an
+/// optional step for a dine-in order: the kitchen may mark
+/// it, and service may serve from cooking without it.
 pub fn is_valid_transition(kind: &str, from: &str, to: &str) -> bool {
-    next_status(kind, from) == Some(to)
+    next_status(kind, from) == Some(to) || (kind, from, to) == ("dine_in", "cooking", "ready")
 }
 
 /// Which work area an advance transition belongs to (W7):
@@ -533,9 +538,10 @@ pub fn is_valid_transition(kind: &str, from: &str, to: &str) -> bool {
 /// serves dine-in orders and hands takeout orders over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitionArea {
-    /// placed -> cooking, takeout cooking -> ready.
+    /// placed -> cooking, cooking -> ready.
     Kitchen,
-    /// dine-in cooking -> served, takeout ready -> picked_up.
+    /// dine-in cooking or ready -> served, takeout ready ->
+    /// picked_up.
     Service,
 }
 
@@ -549,7 +555,7 @@ pub fn transition_area(kind: &str, from: &str, to: &str) -> Option<TransitionAre
     match (from, to) {
         ("placed", "cooking") => Some(TransitionArea::Kitchen),
         ("cooking", "ready") => Some(TransitionArea::Kitchen),
-        ("cooking", "served") => Some(TransitionArea::Service),
+        ("cooking" | "ready", "served") => Some(TransitionArea::Service),
         ("ready", "picked_up") => Some(TransitionArea::Service),
         _ => None,
     }
@@ -586,8 +592,8 @@ pub struct OrderStatusEvent {
 pub struct PrepDurations {
     /// Birth (placed) -> cooking started, in seconds.
     pub wait_secs: Option<i64>,
-    /// Cooking started -> ready (takeout) or served
-    /// (dine-in), in seconds.
+    /// Cooking started -> ready, or served when a dine-in
+    /// order was never marked ready, in seconds.
     pub prep_secs: Option<i64>,
     /// Ready -> picked up (takeout), in seconds.
     pub ready_secs: Option<i64>,
@@ -643,7 +649,7 @@ mod kitchen_machine_tests {
         assert_eq!(next_status("dine_in", "cooking"), Some("served"));
         assert_eq!(next_status("takeout", "cooking"), Some("ready"));
         assert_eq!(next_status("takeout", "ready"), Some("picked_up"));
-        assert_eq!(next_status("dine_in", "ready"), None);
+        assert_eq!(next_status("dine_in", "ready"), Some("served"));
         assert_eq!(next_status("dine_in", "served"), None);
         assert_eq!(next_status("takeout", "picked_up"), None);
         assert_eq!(next_status("takeout", "awaiting_payment"), None);
@@ -656,7 +662,25 @@ mod kitchen_machine_tests {
         assert!(!is_valid_transition("takeout", "placed", "picked_up"));
         assert!(!is_valid_transition("dine_in", "placed", "ready"));
         assert!(!is_valid_transition("dine_in", "cooking", "picked_up"));
+        assert!(!is_valid_transition("dine_in", "ready", "picked_up"));
+        assert!(!is_valid_transition("takeout", "cooking", "served"));
+        assert!(!is_valid_transition("takeout", "ready", "served"));
         assert!(is_valid_transition("takeout", "cooking", "ready"));
+    }
+
+    #[test]
+    fn dine_in_ready_is_an_optional_step() {
+        assert!(is_valid_transition("dine_in", "cooking", "ready"));
+        assert!(is_valid_transition("dine_in", "ready", "served"));
+        assert!(is_valid_transition("dine_in", "cooking", "served"));
+        assert_eq!(
+            transition_area("dine_in", "cooking", "ready"),
+            Some(TransitionArea::Kitchen)
+        );
+        assert_eq!(
+            transition_area("dine_in", "ready", "served"),
+            Some(TransitionArea::Service)
+        );
     }
 
     #[test]

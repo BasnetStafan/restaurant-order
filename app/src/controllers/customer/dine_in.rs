@@ -18,7 +18,8 @@ use super::{
 };
 use crate::controllers::render;
 use crate::customer_text::{
-    UiText, display_description, display_name, localize_message, status_label, tax_note, texts,
+    UiText, dine_in_status_label, display_description, display_name, localize_message,
+    status_label, tax_note, texts,
 };
 use crate::error::AppError;
 use crate::image_paths;
@@ -1201,7 +1202,7 @@ pub async fn orders_page(
         // stepper — their label already says it.
         let stage: Option<usize> = match order.status.as_str() {
             "placed" => Some(0),
-            "cooking" => Some(1),
+            "cooking" | "ready" => Some(1),
             "served" | "picked_up" => Some(2),
             _ => None,
         };
@@ -1234,7 +1235,7 @@ pub async fn orders_page(
         rounds.push(RoundView {
             who_text,
             id: order.id,
-            status_label: status_label(&order.status, en).to_string(),
+            status_label: dine_in_status_label(&order.status, en).to_string(),
             time_text: jst_text(order.created_at),
             lines: items
                 .iter()

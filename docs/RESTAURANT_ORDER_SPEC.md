@@ -397,7 +397,7 @@ fixed number on the item.
 ### 6.2 Order status machine
 
 ```
- dine-in   placed ──► cooking ──► served
+ dine-in   placed ──► cooking ──► (ready) ──► served
  takeout   placed ──► cooking ──► ready ──► picked_up
  any       ──cancel──► cancelled          ──void──► voided
 ```
@@ -405,8 +405,8 @@ fixed number on the item.
 | Transition | Area | Permission |
 |---|---|---|
 | placed → cooking | Kitchen | `kitchen` or `orders` |
-| takeout cooking → ready | Kitchen | `kitchen` or `orders` |
-| dine-in cooking → served | Service | `service` or `orders` |
+| cooking → ready (optional for dine-in) | Kitchen | `kitchen` or `orders` |
+| dine-in cooking or ready → served | Service | `service` or `orders` |
 | takeout ready → picked_up (with payment if due) | Service | `service` or `orders` |
 | Cancel from placed / cooking (reason required) | Board, KDS | `orders`, `kitchen` or `service` |
 | Remove a served / ready order from an unpaid bill (comp) | Billing | **`register_admin`** (DV-3) |
@@ -427,6 +427,10 @@ page of that audience (DV-7; decided 2026-12-05).
 | `picked_up` | Picked up | 受取済 | Picked up | 受取済み |
 | `cancelled` | Cancelled | 取消 | Cancelled | キャンセル |
 | `voided` | Voided | 無効 | Cancelled | キャンセル |
+
+On a table's own pages a dine-in order in `ready` reads as
+`cooking` until it is served: the customer `ready` words are
+about collecting a takeout order (2026-12-28).
 
 `awaiting_payment` belonged to online prepayment. New
 orders never enter it. Existing historical rows keep
@@ -595,7 +599,7 @@ Each badge uses the same query as the screen it opens.
 | Language | English for every account (owner decision 2026-12-12): labels, and each line by its English name (the registered name when none is set). Actions sent from the screen answer in English too |
 | Age | Normal under 5 min, amber at 5 min, red at 10 min |
 | Sort | Urgent first, then oldest first |
-| Actions | Start cooking · Mark ready (takeout) · Urgent · Reject (placed/cooking, reason required) |
+| Actions | Start cooking · Mark ready · Urgent · Reject (placed/cooking, reason required) |
 | Alerts 🔵 | A sound and a flash when a new ticket reaches Placed (UX-K1, Wave 1). The sound is **off by default on every device** and is switched on or muted from the KDS top bar. The flash rule is pending owner question UQ-5 |
 | Allergens 🟤 | Each line whose snapshot carries allergen tags shows a boxed ⚠ row "Allergens: Egg, Wheat" in the line-note style (UX-G2, UQ5-2) |
 | Display 🔵 | An optional **dark kitchen theme** (UX-K2, Wave 1), off by default, chosen per device from the top bar. In both themes line text is 20% larger, the quantity is bold before the name, and every line note sits in a boxed ⚠ row |
@@ -606,7 +610,7 @@ Each badge uses the same query as the screen it opens.
 | Section | Content and action |
 |---|---|
 | Ready for pickup | Takeout orders that are ready. Hand over, taking payment if due. |
-| To serve | Dine-in orders cooking. Mark served. |
+| To serve | Dine-in orders cooking or ready. Mark served. |
 | Just served | The last 10 dine-in orders served today, with prep time |
 | Open calls | Staff calls. Resolve. Each call shows its reason 🟤 (UX-G3, Wave 5), as on the board |
 | Alerts 🔵 | A sound and a flash for a new open call or a new order ready for pickup (UX-K1, Wave 1). Off by default on every device; switched from this page's top bar; a separate device choice from the KDS |

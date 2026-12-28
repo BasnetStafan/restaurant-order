@@ -931,6 +931,17 @@ pub fn status_label(status: &str, en: bool) -> &'static str {
     }
 }
 
+/// The status label on a table's own pages. The `ready` words
+/// are about collecting a takeout order; to a seated guest the
+/// food is still on its way, so it reads as cooking until it
+/// is served.
+pub fn dine_in_status_label(status: &str, en: bool) -> &'static str {
+    match status {
+        "ready" => status_label("cooking", en),
+        _ => status_label(status, en),
+    }
+}
+
 /// Picks the display name: the English one in English mode
 /// when registered, the registered (Japanese) one otherwise.
 pub fn display_name<'a>(name: &'a str, name_en: &'a Option<String>, en: bool) -> &'a str {

@@ -350,8 +350,25 @@ Urgent sits.
 |---|---|---|
 | UW1-30 | A placed card's header is a single submit button to `advance` with `to=cooking`, ≥ 64px high (computed) | kitchen + browser |
 | UW1-31 | A takeout cooking card's header button marks it ready | kitchen |
-| UW1-32 | Dine-in cooking and ready cards have no header button | kitchen |
+| UW1-32 | Ready cards have no header button (dine-in cooking had none either until 2026-12-28, see UW1-67) | kitchen |
 | UW1-33 | Reject is reached through ⋯ and still needs a reason (S06-A3 kept) | kitchen + browser |
+
+#### Dine-in Mark ready (added 2026-12-28)
+
+A dine-in order gains an optional `ready` step: cooking →
+ready is the kitchen's, ready → served is the service area's.
+Cooking → served stays legal, so an order the kitchen never
+marked is not stuck. Takeout is unchanged. No migration (the
+status CHECK already allows `ready` for either kind).
+
+| ID | Expected result | Where |
+|---|---|---|
+| UW1-67 | A dine-in order goes placed → cooking → ready from the kitchen screen alone: the cooking header is "✓ Mark ready", each move writes one event naming the kitchen account | kitchen |
+| UW1-68 | The ready dine-in card sits in the Ready column and its count, has no header button, shows "With service" and never "Ready for pickup" | kitchen + browser |
+| UW1-69 | The service view keeps a ready dine-in order in its table's card with Mark served, and never in Ready for pickup; serving it writes ready → served naming the server. The kitchen account is refused that move | kitchen |
+| UW1-70 | A dine-in order straight from cooking is still served from the service view (cooking → served) | kitchen |
+| UW1-71 | Takeout unchanged: cooking → ready → picked_up; cooking → served and ready → served refused; the ready card still says "Ready for pickup" | kitchen |
+| UW1-72 | The guest's order page and bill show a ready dine-in order as "Cooking" / 「調理中」 until it is served, with the three-step progress on Cooking; never "Ready for pickup" | kitchen + browser |
 
 ### 7.3 UX-K1 Alert sound and flash
 
@@ -612,3 +629,16 @@ Known limits: the headless browser has no emoji font, so 🔕/🔔 draw as narro
 - Found by the browser proof, fixed after 944907c: (1) the test-print state line inherited the settings form's `hx-target`, so its first poll replaced the whole form. The form now has `hx-disinherit="*"`, and the line targets itself. (2) The page-wide in-flight bridge disabled Save for the poll and never restored it, because the polling line swaps itself out. A control declaring `hx-disabled-elt="this"` now disables only itself, and the poll line opts out (`data-inflight-skip`). (3) The header button measured 51px at 1440: the older `.kds-card button` 48px floor outranked it, and the selector is now `.kds-card .kds-head-button`. The suites could not see any of the three, which shows why the browser proof is required.
 - S-07's "To serve" section had the Ready bar; it now has the Cooking bar, as the page spec says.
 - The Printers page itself is still mostly English in JA (from before this batch; the full i18n sweep stays with UX-X1, Wave 3). The new test-print strings are catalogued EN+JA.
+
+### 12.10 Dine-in Mark ready (2026-12-28) — outcome
+
+| Case | Result | Evidence |
+|---|---|---|
+| UW1-67, 69, 70, 71 | Pass | `test_kitchen.sh` (46 checks) |
+| UW1-68, 72 | Pass | `test_kitchen.sh`; browser at 390, 768 and 1440, EN and JA (the kitchen screen is English for every account), no horizontal scroll, no page errors |
+
+- **KDS chip.** A ready dine-in card reuses "With service". That chip moved from the cooking card, whose header is now the Mark ready button.
+- **Guest wording.** The customer words for `ready` are about collecting a takeout order, so a table's order page and bill keep "Cooking" / 「調理中」 until the order is served.
+- **Service view.** It built its serve list from `cooking` alone, so a ready dine-in order would have left the page. The list now takes both. It does not yet tell the two apart, and a dine-in order becoming ready raises no alert.
+- **Follows from existing rules.** A ready order can no longer be rejected or cancelled, only removed from the bill by a register admin (DV-3). Its stock is not restored.
+- **Open.** An order never marked served stays in the KDS leftovers after the day start with no action to finish it. Paying the bill does not complete it. This was already so for paid cooking orders.

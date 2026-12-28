@@ -444,12 +444,66 @@ if echo "$CARD_C" | grep -q 'data-kds-head="ready"' && echo "$CARD_C" | grep -q 
     || ng "UW1-31 mark ready via header (status $(status_of $C_C))"
 else ng "UW1-31 takeout cooking header button missing"; fi
 
-echo "== UW1-32: dine-in cooking and ready cards have no header button"
-if [ -n "$CARD_D" ] && [ -n "$CARD_R" ] && ! echo "$CARD_D$CARD_R" | grep -q 'kds-head-button' \
-   && echo "$CARD_D" | grep -q '<header class="kds-card-head">.*With service' \
-   && echo "$CARD_R" | grep -q '<header class="kds-card-head">.*Ready for pickup'; then
-  ok "UW1-32 dine-in cooking (With service) and ready (Ready for pickup) keep a plain header"
-else ng "UW1-32 plain headers"; fi
+echo "== UW1-32: a ready takeout card has no header button"
+if [ -n "$CARD_R" ] && ! echo "$CARD_R" | grep -q 'kds-head-button' \
+   && echo "$CARD_R" | grep -q '<header class="kds-card-head">.*Ready for pickup' && ! echo "$CARD_R" | grep -q 'With service'; then
+  ok "UW1-32 a ready takeout card keeps a plain header with Ready for pickup"
+else ng "UW1-32 plain header"; fi
+
+echo "== UW1-67..72: the optional dine-in Mark ready step"
+# One order's event count for a move made by a given account.
+moved_by() { db1 "SELECT count(*) FROM order_status_events WHERE order_id = $1 AND from_status = '$2' AND to_status = '$3' AND staff_id = $4"; }
+ready_count() { tr -d '\n' < "$1" | grep -o 'data-kds-tab-button="ready"[^>]*>Ready ([0-9]*)' | grep -o '[0-9]*)' | tr -d ')'; }
+D_R=$(dinein_order /tmp/t1_k_udr.txt "K-UW67-$RUN")
+hxadv $JK "/admin/kitchen" $D_R --data-urlencode "to=cooking" --data-urlencode "ret=kitchen"
+curl -s -b $JK "$BASE/admin/kitchen" -o /tmp/t1_k_uw67.html
+CARD=$(kds_card /tmp/t1_k_uw67.html $D_R); NR0=$(ready_count /tmp/t1_k_uw67.html)
+echo "$CARD" | grep -q 'data-kds-head="ready"' && echo "$CARD" | grep -q '✓</span> Mark ready</span>' && ! echo "$CARD" | grep -q 'With service' && HEAD=ok || HEAD=ng
+hxadv $JK "/admin/kitchen" $D_R --data-urlencode "to=ready" --data-urlencode "ret=kitchen"
+if [ "$HEAD" = "ok" ] && [ "$(status_of $D_R)" = "ready" ] && [ "$(moved_by $D_R placed cooking $KID)" = "1" ] && [ "$(moved_by $D_R cooking ready $KID)" = "1" ]; then
+  ok "UW1-67 the kitchen takes a dine-in order placed -> cooking -> ready from its own screen"
+else ng "UW1-67 dine-in mark ready (header $HEAD status $(status_of $D_R))"; fi
+curl -s -b $JK "$BASE/admin/kitchen" -o /tmp/t1_k_uw68.html
+CARD=$(kds_card /tmp/t1_k_uw68.html $D_R); NR1=$(ready_count /tmp/t1_k_uw68.html)
+INCOL=$(tr -d '\n' < /tmp/t1_k_uw68.html | grep -o 'data-kds-col="ready".*' | grep -c "/admin/orders/$D_R/")
+if [ "$INCOL" = "1" ] && [ "$NR1" = "$((NR0 + 1))" ] && ! echo "$CARD" | grep -q 'kds-head-button\|/advance"\|Ready for pickup' && echo "$CARD" | grep -q '<header class="kds-card-head">.*With service'; then
+  ok "UW1-68 the ready dine-in card is in the Ready column and count ($NR0 -> $NR1), With service, no further action"
+else ng "UW1-68 ready dine-in card (in column $INCOL, count $NR0 -> $NR1)"; fi
+
+# Guest pages while the order is ready, in both languages.
+G72=ok
+for L in en ja; do
+  [ "$L" = "en" ] && COOK="Cooking" || COOK="調理中"
+  cpost /tmp/t1_k_udr.txt /lang /orders --data-urlencode "lang=$L" >/dev/null
+  for P in orders bill; do
+    curl -s -b /tmp/t1_k_udr.txt "$BASE/$P" | tr -d '\n' > /tmp/t1_k_uw72_${P}_$L.html
+    grep -q "$COOK" /tmp/t1_k_uw72_${P}_$L.html && ! grep -q 'Ready for pickup\|できあがりました' /tmp/t1_k_uw72_${P}_$L.html || G72="ng ($P $L)"
+  done
+  grep -q "order-step is-current\"><span class=\"order-step-dot\"></span>$COOK<" /tmp/t1_k_uw72_orders_$L.html || G72="ng (steps $L)"
+done
+[ "$G72" = "ok" ] && ok "UW1-72 the guest's order page and bill show a ready dine-in order as Cooking / 調理中, progress included" || ng "UW1-72 guest status $G72"
+
+EV0=$(events_of $D_R)
+spost $JK "/admin/orders/$D_R/advance" "/admin/kitchen" --data-urlencode "to=served" --data-urlencode "ret=kitchen" >/dev/null
+S69K=$(status_of $D_R); EV1=$(events_of $D_R)
+curl -s -b $JW "$BASE/admin/service" | tr -d '\n' > /tmp/t1_k_uw69.html
+ROW=$(grep -o '<ul class="svc-tables".*' /tmp/t1_k_uw69.html | sed 's/<section .*//' | sed 's/<li>/\n<li>/g' | grep "/admin/orders/$D_R/advance" | grep -c 'name="to" value="served"')
+PICK=$(grep -c "<tr data-alert-id=\"o$D_R\"" /tmp/t1_k_uw69.html)
+spost $JW "/admin/orders/$D_R/advance" "/admin/service" --data-urlencode "to=served" --data-urlencode "ret=service" >/dev/null
+if [ "$S69K" = "ready" ] && [ "$EV0" = "$EV1" ] && [ "$ROW" = "1" ] && [ "$PICK" = "0" ] && [ "$(status_of $D_R)" = "served" ] && [ "$(moved_by $D_R ready served $WID)" = "1" ]; then
+  ok "UW1-69 the service view lists the ready dine-in order at its table and serves it; the kitchen account is refused that move"
+else ng "UW1-69 serve from ready (kitchen try $S69K, row $ROW, pickup row $PICK, status $(status_of $D_R))"; fi
+
+# C_D is still cooking: never marked ready.
+spost $JW "/admin/orders/$C_D/advance" "/admin/service" --data-urlencode "to=served" --data-urlencode "ret=service" >/dev/null
+[ "$(status_of $C_D)" = "served" ] && [ "$(moved_by $C_D cooking served $WID)" = "1" ] && [ "$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $C_D AND to_status = 'ready'")" = "0" ] \
+  && ok "UW1-70 a dine-in order the kitchen never marked ready is served straight from cooking" || ng "UW1-70 serve from cooking (status $(status_of $C_D))"
+
+T_X=$(takeout_order /tmp/t1_k_utx.txt "$(phone 915)" $KW); adv $T_X cooking; adv $T_X served; T1=$(status_of $T_X)
+adv $T_X ready; T2=$(status_of $T_X); adv $T_X served; T3=$(status_of $T_X)
+spost $JV "/admin/orders/$T_X/advance" "/admin/service" --data-urlencode "to=picked_up" --data-urlencode "ret=service" --data-urlencode "method=cash" --data-urlencode "tendered_yen=2500" >/dev/null
+[ "$T1/$T2/$T3/$(status_of $T_X)" = "cooking/ready/ready/picked_up" ] \
+  && ok "UW1-71 takeout is unchanged: cooking -> ready -> picked_up, served refused at both steps" || ng "UW1-71 takeout path ($T1/$T2/$T3/$(status_of $T_X))"
 
 echo "== UW1-33: Reject is reached through ⋯ and still needs a reason"
 MORE_P=$(echo "$CARD_P" | grep -o '<details class="kds-more">.*</details>')

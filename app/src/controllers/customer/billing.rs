@@ -16,7 +16,7 @@ use crate::controllers::customer::{
     customer_chrome, error_response_chrome, is_en, set_flash_message, take_flash_message,
 };
 use crate::controllers::render;
-use crate::customer_text::{display_name, status_label, texts};
+use crate::customer_text::{dine_in_status_label, display_name, texts};
 use crate::error::AppError;
 use crate::messages::CUSTOMER_NO_TABLE_SESSION_MESSAGE;
 use crate::pricing::display_price;
@@ -178,7 +178,7 @@ async fn build_bill(
         .iter()
         .map(|order| BillOrderView {
             id: order.order.id,
-            status_label: status_label(&order.order.status, en).to_string(),
+            status_label: dine_in_status_label(&order.order.status, en).to_string(),
             lines: order
                 .items
                 .iter()

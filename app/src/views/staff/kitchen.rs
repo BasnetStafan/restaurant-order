@@ -53,9 +53,9 @@ pub struct KdsCard {
     pub lines: Vec<KdsLine>,
     /// The kitchen's advance action, when it has one.
     pub action: Option<KdsAction>,
-    /// Dine-in cooking: serving is the service area's
-    /// move, so the card shows the hand-off chip instead
-    /// of a button.
+    /// Dine-in ready: serving is the service area's move,
+    /// so the card shows the hand-off chip instead of a
+    /// button.
     pub with_service: bool,
     /// Takeout ready: waiting for the service hand-over.
     pub ready_chip: bool,

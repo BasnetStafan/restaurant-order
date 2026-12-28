@@ -164,8 +164,11 @@ async fn build_view(
         })
         .collect();
 
-    let to_serve: Vec<(chrono::DateTime<chrono::Utc>, ServiceRow)> = cooking_rows
+    // Marking a dine-in order ready is the kitchen's option,
+    // so service can serve it from ready or from cooking.
+    let to_serve: Vec<(chrono::DateTime<chrono::Utc>, ServiceRow)> = ready_rows
         .iter()
+        .chain(&cooking_rows)
         .filter(|row| row.kind == "dine_in")
         .map(|row| {
             let (age_text, _) = crate::views::staff::age_badge(&text, row.created_at);

@@ -886,8 +886,7 @@ pub async fn advance(
         Ok(order) => order,
         Err(response) => return response,
     };
-    let allowed = next_status(&order.kind, &order.status).map(|(status, _)| status);
-    if allowed.as_deref() != Some(form.to.as_str()) {
+    if !crate::models::ordering::is_valid_transition(&order.kind, &order.status, &form.to) {
         return back(
             &pool,
             &session,

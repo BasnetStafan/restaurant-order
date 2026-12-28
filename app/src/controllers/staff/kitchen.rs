@@ -171,7 +171,7 @@ async fn build_board(
                 to: "cooking".to_string(),
                 label: text.kds_start_cooking.to_string(),
             }),
-            ("takeout", "cooking") => Some(KdsAction {
+            (_, "cooking") => Some(KdsAction {
                 to: "ready".to_string(),
                 label: text.kds_mark_ready.to_string(),
             }),
@@ -195,8 +195,8 @@ async fn build_board(
             age_class,
             lines,
             action,
-            with_service: row.kind == "dine_in" && row.status == "cooking",
-            ready_chip: row.status == "ready",
+            with_service: row.kind == "dine_in" && row.status == "ready",
+            ready_chip: row.kind != "dine_in" && row.status == "ready",
             prep_text: if row.status == "ready" {
                 events_by_order
                     .get(&row.id)
