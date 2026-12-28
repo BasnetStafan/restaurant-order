@@ -26,19 +26,20 @@ pub struct AllDayCount {
 
 /// The start of the branch's current business day (the shop
 /// profile's day-start, JST), as a UTC instant. Orders before
-/// it are the kitchen display's leftovers.
-pub async fn business_day_start(pool: &PgPool, branch_id: i64) -> DateTime<Utc> {
-    let cutoff = crate::repositories::register_repository::business_day_start(pool, branch_id)
-        .await
-        .unwrap_or_default();
+/// it are the kitchen display's leftovers, which may be closed
+/// outside the status machine, so a failed lookup is an error,
+/// never a guessed midnight start (UW1-81).
+pub async fn business_day_start(pool: &PgPool, branch_id: i64) -> Result<DateTime<Utc>, AppError> {
+    let cutoff =
+        crate::repositories::register_repository::business_day_start(pool, branch_id).await?;
     let business_today = crate::models::jst::business_date_of(Utc::now(), cutoff);
-    chrono::TimeZone::from_local_datetime(
+    Ok(chrono::TimeZone::from_local_datetime(
         &crate::models::jst::jst(),
         &business_today.and_time(cutoff),
     )
     .single()
     .map(|local| local.with_timezone(&Utc))
-    .unwrap_or_else(Utc::now)
+    .unwrap_or_else(Utc::now))
 }
 
 /// The display name of a line: English (the stored name when
@@ -99,7 +100,7 @@ pub async fn load(
     branch_id: i64,
     english: bool,
 ) -> Result<Vec<AllDayCount>, AppError> {
-    let start = business_day_start(pool, branch_id).await;
+    let start = business_day_start(pool, branch_id).await?;
     let rows = order_repository::list_floor_orders(pool, branch_id, &["placed", "cooking"]).await?;
     let ids: Vec<i64> = rows
         .iter()
@@ -145,6 +146,17 @@ mod tests {
             discount_yen: 0,
             allergen_tags: Vec::new(),
         }
+    }
+
+    /// UW1-81: a database that cannot answer gives an error,
+    /// not a midnight day start.
+    #[tokio::test]
+    async fn unreadable_day_start_is_an_error() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(std::time::Duration::from_millis(200))
+            .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+            .expect("a lazy pool needs no server");
+        assert!(business_day_start(&pool, 1).await.is_err());
     }
 
     #[test]

@@ -370,6 +370,28 @@ status CHECK already allows `ready` for either kind).
 | UW1-71 | Takeout unchanged: cooking → ready → picked_up; cooking → served and ready → served refused; the ready card still says "Ready for pickup" | kitchen |
 | UW1-72 | The guest's order page and bill show a ready dine-in order as "Cooking" / 「調理中」 until it is served, with the three-step progress on Cooking; never "Ready for pickup" | kitchen + browser |
 
+#### Leftovers and the ready alert (added 2026-12-28)
+
+A dine-in order still open after the day start can be
+finished from the KDS leftovers strip: **Mark served** from
+placed, cooking or ready. Only the strip shows these orders,
+so any account that can open the board may do it. Today's
+orders keep the normal steps and areas. The service view tells a
+ready dine-in order from a cooking one and alerts on it.
+No migration, no payment change.
+
+| ID | Expected result | Where |
+|---|---|---|
+| UW1-73 | A dine-in leftover in placed, cooking or ready has a Mark served button; the kitchen account's tap moves it to served with one event naming that account, and the card leaves the strip | kitchen |
+| UW1-74 | Today's dine-in orders have no such button, and placed → served is refused for them, also for an account with every permission | kitchen |
+| UW1-75 | A takeout leftover has no Mark served button and served is refused | kitchen |
+| UW1-76 | Marking a leftover on a paid bill served changes neither the order total nor the payment rows | kitchen |
+| UW1-77 | The open leftovers strip stays open after a tap and across refreshes, and does not hold the board's refresh | browser |
+| UW1-78 | On the service view a ready dine-in order shows the "Ready to serve" / 「提供準備完了」 chip and carries an alert id; a cooking one has neither | kitchen + browser |
+| UW1-79 | When the kitchen marks a dine-in order ready, the open service view flashes that row with the New tag and raises one alert (chime when sound is on); it does not repeat on the next refresh | browser |
+| UW1-80 | Under a later day start, last night's dine-in order placed after that start is still today's: no Mark served button, and the kitchen account's placed → served is refused with no event | kitchen |
+| UW1-81 | When the day start cannot be read, nothing is closed as a leftover: the tap answers with an error and the order keeps its status and events. Once it can be read again, a real leftover closes as in UW1-73 | unit test + scratch database |
+
 ### 7.3 UX-K1 Alert sound and flash
 
 **Current state.** None.
@@ -639,6 +661,21 @@ Known limits: the headless browser has no emoji font, so 🔕/🔔 draw as narro
 
 - **KDS chip.** A ready dine-in card reuses "With service". That chip moved from the cooking card, whose header is now the Mark ready button.
 - **Guest wording.** The customer words for `ready` are about collecting a takeout order, so a table's order page and bill keep "Cooking" / 「調理中」 until the order is served.
-- **Service view.** It built its serve list from `cooking` alone, so a ready dine-in order would have left the page. The list now takes both. It does not yet tell the two apart, and a dine-in order becoming ready raises no alert.
+- **Service view.** It built its serve list from `cooking` alone, so a ready dine-in order would have left the page. The list now takes both. Telling them apart, and the alert, followed in §12.11.
 - **Follows from existing rules.** A ready order can no longer be rejected or cancelled, only removed from the bill by a register admin (DV-3). Its stock is not restored.
-- **Open.** An order never marked served stays in the KDS leftovers after the day start with no action to finish it. Paying the bill does not complete it. This was already so for paid cooking orders.
+- **Leftovers.** Paying the bill does not complete an order, so one never marked served stayed in the KDS leftovers with no action to finish it. Fixed in §12.11.
+
+### 12.11 Leftovers and the ready alert (2026-12-28) — outcome
+
+| Case | Result | Evidence |
+|---|---|---|
+| UW1-73…76, 78 | Pass | `test_kitchen.sh` (51 checks) |
+| UW1-77, 79 | Pass | Browser: the page's own 5 s and 30 s refreshes, chime playing |
+| UW1-80 | Pass | `test_kitchen.sh` (52 checks) |
+| UW1-81 | Pass | Unit test, and a spare instance on a scratch database with the day-start query made to fail: before the fix the kitchen account got an error page but the order moved placed → served; after it, the order and its events are unchanged |
+| Layout | Pass | Service at 390, 768 and 1440 in EN and JA; the strip at the same widths (the kitchen screen is English for every account), light and dark; buttons ≥ 44px, no horizontal scroll, no page errors |
+
+- **Who may close a leftover.** Any account that can open the board. A Service-only account cannot open the KDS, and no other screen shows these orders, so the Service area rule would have left a kitchen-only screen unable to finish them. Today's orders keep the rule: the kitchen still cannot serve them (UW1-69, 74).
+- **Unreadable day start.** The lookup used to fall back to midnight, which could make tonight's order look like a leftover. It now returns the error, so the tap, the kitchen board and the all-day counts answer with an error instead of guessing.
+- **The strip.** It used to close after every tap, and while open it held the board's refresh, and with it the new-order alert. It now uses `data-keep-open`, like the order card's Details.
+- **Not covered.** A takeout leftover in `ready` still has no finishing action: its hand-over can take money, so it needs its own decision.

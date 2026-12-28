@@ -494,6 +494,13 @@ if [ "$S69K" = "ready" ] && [ "$EV0" = "$EV1" ] && [ "$ROW" = "1" ] && [ "$PICK"
   ok "UW1-69 the service view lists the ready dine-in order at its table and serves it; the kitchen account is refused that move"
 else ng "UW1-69 serve from ready (kitchen try $S69K, row $ROW, pickup row $PICK, status $(status_of $D_R))"; fi
 
+# UW1-78: that same service page, D_R ready beside C_D cooking.
+svc_row() { grep -o '<ul class="svc-tables".*' /tmp/t1_k_uw69.html | sed 's/<section .*//' | sed 's/<li/\n<li/g' | grep "/admin/orders/$1/advance"; }
+R78=$(svc_row $D_R); C78=$(svc_row $C_D)
+if echo "$R78" | grep -q "<li data-alert-id=\"o$D_R\">.*Ready to serve" && [ -n "$C78" ] && ! echo "$C78" | grep -q 'data-alert-id\|Ready to serve'; then
+  ok "UW1-78 the ready dine-in row carries the Ready to serve chip and an alert id; the cooking one has neither"
+else ng "UW1-78 service ready chip"; fi
+
 # C_D is still cooking: never marked ready.
 spost $JW "/admin/orders/$C_D/advance" "/admin/service" --data-urlencode "to=served" --data-urlencode "ret=service" >/dev/null
 [ "$(status_of $C_D)" = "served" ] && [ "$(moved_by $C_D cooking served $WID)" = "1" ] && [ "$(db1 "SELECT count(*) FROM order_status_events WHERE order_id = $C_D AND to_status = 'ready'")" = "0" ] \
@@ -504,6 +511,44 @@ adv $T_X ready; T2=$(status_of $T_X); adv $T_X served; T3=$(status_of $T_X)
 spost $JV "/admin/orders/$T_X/advance" "/admin/service" --data-urlencode "to=picked_up" --data-urlencode "ret=service" --data-urlencode "method=cash" --data-urlencode "tendered_yen=2500" >/dev/null
 [ "$T1/$T2/$T3/$(status_of $T_X)" = "cooking/ready/ready/picked_up" ] \
   && ok "UW1-71 takeout is unchanged: cooking -> ready -> picked_up, served refused at both steps" || ng "UW1-71 takeout path ($T1/$T2/$T3/$(status_of $T_X))"
+
+echo "== UW1-73..76: dine-in leftovers can be marked served"
+served_btn() { kds_card "$1" "$2" | grep -c 'class="kds-served-form".*name="to" value="served".*Mark served</button>'; }
+backdate() { db "UPDATE orders SET created_at = now() - interval '2 days' WHERE id = $1" >/dev/null; }
+L_P=$(dinein_order /tmp/t1_k_ul1.txt "K-UW73P-$RUN"); L_C=$(dinein_order /tmp/t1_k_ul2.txt "K-UW73C-$RUN"); L_R=$(dinein_order /tmp/t1_k_ul3.txt "K-UW73R-$RUN")
+adv $L_C cooking; adv $L_R cooking; adv $L_R ready
+curl -s -b $JK "$BASE/admin/kitchen" -o /tmp/t1_k_uw74.html
+B74="$(served_btn /tmp/t1_k_uw74.html $L_P)$(served_btn /tmp/t1_k_uw74.html $L_C)$(served_btn /tmp/t1_k_uw74.html $L_R)"
+EV0=$(events_of $L_P)
+hxadv $JK "/admin/kitchen" $L_P --data-urlencode "to=served" --data-urlencode "ret=kitchen"; K74=$(status_of $L_P)
+hxadv $JA "/admin/kitchen" $L_P --data-urlencode "to=served" --data-urlencode "ret=kitchen"
+[ "$B74" = "000" ] && [ "$K74/$(status_of $L_P)" = "placed/placed" ] && [ "$(events_of $L_P)" = "$EV0" ] \
+  && ok "UW1-74 today's dine-in orders have no Mark served on the KDS, and placed -> served is refused (kitchen and full account)" \
+  || ng "UW1-74 today's orders (buttons $B74, status $K74/$(status_of $L_P))"
+
+# L_C's bill is recorded as paid and closed, as after a guest has left.
+L_S=$(db1 "SELECT table_session_id FROM orders WHERE id = $L_C")
+db "INSERT INTO payments (table_session_id, branch_id, method, status, amount_yen) SELECT table_session_id, branch_id, 'cash', 'captured', total_yen FROM orders WHERE id = $L_C" >/tmp/t1_k_uw76.log 2>&1
+db "UPDATE table_sessions SET status = 'closed', closed_at = now() WHERE id = $L_S" >/dev/null
+money76() { db1 "SELECT (SELECT total_yen FROM orders WHERE id = $L_C) || '|' || (SELECT string_agg(p::text, ';' ORDER BY p.id) FROM payments p WHERE table_session_id = $L_S)"; }
+M0=$(money76)
+backdate $L_P; backdate $L_C; backdate $L_R
+curl -s -b $JK "$BASE/admin/kitchen" -o /tmp/t1_k_uw73.html
+B73="$(served_btn /tmp/t1_k_uw73.html $L_P)$(served_btn /tmp/t1_k_uw73.html $L_C)$(served_btn /tmp/t1_k_uw73.html $L_R)"
+for O in $L_P $L_C $L_R; do hxadv $JK "/admin/kitchen" $O --data-urlencode "to=served" --data-urlencode "ret=kitchen"; done
+curl -s -b $JK "$BASE/admin/kitchen" -o /tmp/t1_k_uw73b.html
+GONE=$(grep -c "/admin/orders/\($L_P\|$L_C\|$L_R\)/" /tmp/t1_k_uw73b.html)
+E73="$(moved_by $L_P placed served $KID)$(moved_by $L_C cooking served $KID)$(moved_by $L_R ready served $KID)"
+[ "$B73" = "111" ] && [ "$(status_of $L_P)/$(status_of $L_C)/$(status_of $L_R)" = "served/served/served" ] && [ "$E73" = "111" ] && [ "$GONE" = "0" ] \
+  && ok "UW1-73 the kitchen marks placed, cooking and ready dine-in leftovers served; one event each, and the cards leave the strip" \
+  || ng "UW1-73 leftovers (buttons $B73, status $(status_of $L_P)/$(status_of $L_C)/$(status_of $L_R), events $E73, still shown $GONE)"
+[ -n "$M0" ] && [ "$M0" = "$(money76)" ] && ok "UW1-76 a paid bill's leftover: the order total and payment row are untouched" || ng "UW1-76 money moved or no payment row ($M0 -> $(money76); $(head -c 200 /tmp/t1_k_uw76.log))"
+
+L_T=$(takeout_order /tmp/t1_k_ul4.txt "$(phone 916)" $KW); adv $L_T cooking; adv $L_T ready; backdate $L_T
+curl -s -b $JK "$BASE/admin/kitchen" -o /tmp/t1_k_uw75.html
+hxadv $JA "/admin/kitchen" $L_T --data-urlencode "to=served" --data-urlencode "ret=kitchen"
+[ -n "$(kds_card /tmp/t1_k_uw75.html $L_T)" ] && [ "$(served_btn /tmp/t1_k_uw75.html $L_T)" = "0" ] && [ "$(status_of $L_T)" = "ready" ] \
+  && ok "UW1-75 a takeout leftover has no Mark served and served is refused" || ng "UW1-75 takeout leftover (status $(status_of $L_T))"
 
 echo "== UW1-33: Reject is reached through ⋯ and still needs a reason"
 MORE_P=$(echo "$CARD_P" | grep -o '<details class="kds-more">.*</details>')
@@ -553,22 +598,30 @@ else
   SF_PH=$(phone 927)
   SF_O=$(takeout_order /tmp/t1_k_sf27.txt "$SF_PH" $KW)
   SF_PN=$(pickup_of $SF_O)
+  D80=$(dinein_order /tmp/t1_k_uw80.txt "K-UW80-$RUN")
   # Ready, so the service view lists it too (its cooking rows are
   # dine-in only; a takeout order shows once ready for pickup).
   hxadv $JK "/admin/kitchen" $SF_O --data-urlencode "to=cooking" --data-urlencode "ret=kitchen"
   hxadv $JK "/admin/kitchen" $SF_O --data-urlencode "to=ready" --data-urlencode "ret=kitchen"
   db "UPDATE shop_profile SET business_day_start = '$SF_CUT' WHERE branch_id = $SUITE_BID" >/dev/null
-  db "UPDATE orders SET created_at = (((now() AT TIME ZONE 'Asia/Tokyo')::date - 1 + '$SF_CUT'::time + interval '1 minute') AT TIME ZONE 'Asia/Tokyo') WHERE id = $SF_O" >/dev/null
+  db "UPDATE orders SET created_at = (((now() AT TIME ZONE 'Asia/Tokyo')::date - 1 + '$SF_CUT'::time + interval '1 minute') AT TIME ZONE 'Asia/Tokyo') WHERE id IN ($SF_O, $D80)" >/dev/null
   SF_PREV=$(db1 "SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date < (now() AT TIME ZONE 'Asia/Tokyo')::date FROM orders WHERE id = $SF_O")
   curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf27.html
   curl -s -b $JA $BASE/admin/service -o /tmp/t1_k_sf27s.html
   curl -s -b $JA $BASE/admin/orders -o /tmp/t1_k_sf27b.html
   # The leftovers strip runs from its <details> to the first column.
-  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf27.html | sed -n 's/.*<details class="kds-leftovers">//p' | sed 's/<section class="kds-column.*//' | grep -c "/admin/orders/$SF_O/")
+  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf27.html | sed -n 's/.*<details class="kds-leftovers"[^>]*>//p' | sed 's/<section class="kds-column.*//' | grep -c "/admin/orders/$SF_O/")
   if [ "$SF_PREV" = "t" ] && [ -n "$(kds_card /tmp/t1_k_sf27.html $SF_O)" ] && [ "$SF_LEFT" = "0" ] \
      && grep -q "/admin/orders/$SF_O/" /tmp/t1_k_sf27s.html && grep -q "/admin/orders/$SF_O" /tmp/t1_k_sf27b.html; then
     ok "SF-27 under a $SF_CUT day start, last night's open order is on the KDS columns, service view and board, not in the leftovers"
   else ng "SF-27 business-date window (previous calendar date $SF_PREV, KDS card $( [ -n "$(kds_card /tmp/t1_k_sf27.html $SF_O)" ] && echo y || echo n), in leftovers $SF_LEFT, service $(grep -c "/admin/orders/$SF_O/" /tmp/t1_k_sf27s.html), board $(grep -c "/admin/orders/$SF_O" /tmp/t1_k_sf27b.html))"; fi
+  # UW1-80: the same window for a dine-in order. It is still today's,
+  # so the leftover close does not apply to it.
+  EV0=$(events_of $D80); B80=$(served_btn /tmp/t1_k_sf27.html $D80)
+  hxadv $JK "/admin/kitchen" $D80 --data-urlencode "to=served" --data-urlencode "ret=kitchen"
+  [ -n "$(kds_card /tmp/t1_k_sf27.html $D80)" ] && [ "$B80" = "0" ] && [ "$(status_of $D80)" = "placed" ] && [ "$(events_of $D80)" = "$EV0" ] \
+    && ok "UW1-80 last night's dine-in order after a $SF_CUT day start is today's: no Mark served, and placed -> served is refused" \
+    || ng "UW1-80 last night's dine-in order (button $B80, status $(status_of $D80), events $EV0 -> $(events_of $D80))"
   cpost /tmp/t1_k_sf27.txt /takeout/status /takeout/status \
     --data-urlencode "pickup=$SF_PN" --data-urlencode "phone=$SF_PH" >/dev/null
   grep -q "data-order-id=\"$SF_O\"" /tmp/t1_k_cresp.html \
@@ -578,13 +631,14 @@ else
   # a leftover, exactly as before the change.
   db "UPDATE shop_profile SET business_day_start = '00:00' WHERE branch_id = $SUITE_BID" >/dev/null
   curl -s -b $JK $BASE/admin/kitchen -o /tmp/t1_k_sf28.html
-  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed -n 's/.*<details class="kds-leftovers">//p' | sed 's/<section class="kds-column.*//' | grep -c "/admin/orders/$SF_O/")
+  SF_LEFT=$(tr -d '\n' < /tmp/t1_k_sf28.html | sed -n 's/.*<details class="kds-leftovers"[^>]*>//p' | sed 's/<section class="kds-column.*//' | grep -c "/admin/orders/$SF_O/")
   SF_COLS=$(tr -d '\n' < /tmp/t1_k_sf28.html | grep -o '<section class="kds-column.*' | grep -c "/admin/orders/$SF_O/")
   [ "$SF_LEFT" = "1" ] && [ "$SF_COLS" = "0" ] \
     && ok "SF-28 with a 00:00 start, a previous-day order stays a leftover, not in today's columns" \
     || ng "SF-28 midnight start (leftovers $SF_LEFT, columns $SF_COLS)"
   restore_cutoff
   spost $JA "/admin/orders/$SF_O/cancel" "/admin/orders" --data-urlencode "reason=suite cleanup" >/dev/null
+  spost $JA "/admin/orders/$D80/cancel" "/admin/orders" --data-urlencode "reason=suite cleanup" >/dev/null
 fi
 
 echo "== cleanup: fixture accounts deactivated"

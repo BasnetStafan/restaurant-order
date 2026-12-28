@@ -2971,8 +2971,8 @@ syncPayChoice(document);
 //
 // Alert sound and flash (UX-K1, spec §7.4–7.5). The KDS
 // board and the service board mark the things that should
-// alert with data-alert-id (today's Placed cards; open calls
-// and ready-for-pickup rows). The first render is the
+// alert with data-alert-id (today's Placed cards; open calls,
+// ready-for-pickup rows and dine-in orders ready to serve). The first render is the
 // baseline and never alerts; after each board swap an id this
 // screen has not shown since it opened flashes, chimes once
 // when sound is on, and raises a timuru:alert event. The sound

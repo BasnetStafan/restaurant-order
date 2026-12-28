@@ -53,9 +53,9 @@ pub struct KdsCard {
     pub lines: Vec<KdsLine>,
     /// The kitchen's advance action, when it has one.
     pub action: Option<KdsAction>,
-    /// Dine-in ready: serving is the service area's move,
-    /// so the card shows the hand-off chip instead of a
-    /// button.
+    /// Dine-in ready today: serving is the service area's
+    /// move, so the card shows the hand-off chip instead of
+    /// a button.
     pub with_service: bool,
     /// Takeout ready: waiting for the service hand-over.
     pub ready_chip: bool,
@@ -66,6 +66,9 @@ pub struct KdsCard {
     /// The card can raise the new-order alert (UX-K1): today's
     /// Placed column only, never a leftover.
     pub alert: bool,
+    /// A dine-in leftover: the card can close it as served
+    /// (UW1-73), whatever open status it was left in.
+    pub can_mark_served: bool,
 }
 
 /// The kitchen display page. It stands alone (no staff

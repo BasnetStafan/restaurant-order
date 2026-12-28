@@ -32,6 +32,13 @@
         {% endfor %}
       </ul>
       {% if let Some(prep) = card.prep_text %}<p class="kds-prep">{{ text.kds_prep }}: {{ prep }}</p>{% endif %}
+      {% if card.can_mark_served %}
+      <form method="post" action="/admin/orders/{{ card.id }}/advance" class="kds-served-form" hx-post="/admin/orders/{{ card.id }}/advance" hx-target="#kds-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+        <input type="hidden" name="to" value="served">
+        <input type="hidden" name="ret" value="kitchen">
+        <button type="submit" class="secondary-button kds-btn">{{ text.svc_mark_served }}</button>
+      </form>
+      {% endif %}
       <details class="kds-more">
         <summary class="kds-more-button" aria-label="{{ text.kds_more }}" title="{{ text.kds_more }}"><span aria-hidden="true">⋯</span></summary>
         <div class="kds-more-menu" role="group" aria-label="{{ text.kds_more }}">

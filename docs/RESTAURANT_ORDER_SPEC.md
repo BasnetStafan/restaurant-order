@@ -407,6 +407,7 @@ fixed number on the item.
 | placed → cooking | Kitchen | `kitchen` or `orders` |
 | cooking → ready (optional for dine-in) | Kitchen | `kitchen` or `orders` |
 | dine-in cooking or ready → served | Service | `service` or `orders` |
+| dine-in left open from before the business day: placed, cooking or ready → served (KDS leftovers strip only) | Kitchen or Service | `kitchen`, `service` or `orders` |
 | takeout ready → picked_up (with payment if due) | Service | `service` or `orders` |
 | Cancel from placed / cooking (reason required) | Board, KDS | `orders`, `kitchen` or `service` |
 | Remove a served / ready order from an unpaid bill (comp) | Billing | **`register_admin`** (DV-3) |
@@ -599,7 +600,7 @@ Each badge uses the same query as the screen it opens.
 | Language | English for every account (owner decision 2026-12-12): labels, and each line by its English name (the registered name when none is set). Actions sent from the screen answer in English too |
 | Age | Normal under 5 min, amber at 5 min, red at 10 min |
 | Sort | Urgent first, then oldest first |
-| Actions | Start cooking · Mark ready · Urgent · Reject (placed/cooking, reason required) |
+| Actions | Start cooking · Mark ready · Urgent · Reject (placed/cooking, reason required) · Mark served on a dine-in leftover from an earlier business day |
 | Alerts 🔵 | A sound and a flash when a new ticket reaches Placed (UX-K1, Wave 1). The sound is **off by default on every device** and is switched on or muted from the KDS top bar. The flash rule is pending owner question UQ-5 |
 | Allergens 🟤 | Each line whose snapshot carries allergen tags shows a boxed ⚠ row "Allergens: Egg, Wheat" in the line-note style (UX-G2, UQ5-2) |
 | Display 🔵 | An optional **dark kitchen theme** (UX-K2, Wave 1), off by default, chosen per device from the top bar. In both themes line text is 20% larger, the quantity is bold before the name, and every line note sits in a boxed ⚠ row |
@@ -610,10 +611,10 @@ Each badge uses the same query as the screen it opens.
 | Section | Content and action |
 |---|---|
 | Ready for pickup | Takeout orders that are ready. Hand over, taking payment if due. |
-| To serve | Dine-in orders cooking or ready. Mark served. |
+| To serve | Dine-in orders cooking or ready; a ready one is marked "Ready to serve". Mark served. |
 | Just served | The last 10 dine-in orders served today, with prep time |
 | Open calls | Staff calls. Resolve. Each call shows its reason 🟤 (UX-G3, Wave 5), as on the board |
-| Alerts 🔵 | A sound and a flash for a new open call or a new order ready for pickup (UX-K1, Wave 1). Off by default on every device; switched from this page's top bar; a separate device choice from the KDS |
+| Alerts 🔵 | A sound and a flash for a new open call, a new order ready for pickup or a dine-in order marked ready (UX-K1, Wave 1). Off by default on every device; switched from this page's top bar; a separate device choice from the KDS |
 
 ### 7.6 Counter entry (register)
 

@@ -24,9 +24,9 @@
       {% if !card.orders.is_empty() %}
       <ul class="svc-table-orders" role="list">
         {% for row in card.orders %}
-        <li>
+        <li{% if row.ready_to_serve %} data-alert-id="o{{ row.id }}"{% endif %}>
           <div class="svc-table-order">
-            <span>{{ row.items_text }}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}</span>
+            <span>{% if row.ready_to_serve %}<span class="admin-badge status-ready">{{ text.svc_ready_to_serve }}</span> {% endif %}{{ row.items_text }}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}</span>
             <span class="svc-table-time">{{ row.age_text }}</span>
           </div>
           <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">

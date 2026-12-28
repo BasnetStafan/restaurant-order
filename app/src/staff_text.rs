@@ -610,6 +610,9 @@ pub struct StaffText {
     pub svc_to_serve: &'static str,
     /// Service view: just-served heading (W7).
     pub svc_just_served: &'static str,
+    /// Service view: chip on a dine-in order the kitchen has
+    /// marked ready (UW1-78).
+    pub svc_ready_to_serve: &'static str,
     /// Service view: mark-served button (W7).
     pub svc_mark_served: &'static str,
     /// Service view: mark-picked-up button (W7).
@@ -4341,6 +4344,7 @@ pub fn texts(locale: Locale) -> StaffText {
         svc_ready_for_pickup: p("Ready for pickup", "受け渡し待ち"),
         svc_to_serve: p("To serve", "提供待ち"),
         svc_just_served: p("Just served", "提供済み"),
+        svc_ready_to_serve: p("Ready to serve", "提供準備完了"),
         svc_mark_served: p("Mark served", "提供済みにする"),
         svc_mark_picked_up: p("Mark picked up", "受け渡し完了"),
         svc_open_calls: p("Open calls", "呼び出し"),
@@ -8321,6 +8325,7 @@ mod tests {
             ja.all_day_label,
             ja.svc_tables,
             ja.svc_card_serve,
+            ja.svc_ready_to_serve,
             ja.svc_card_call,
             ja.pos_undo_removed_one,
             ja.pos_undo_removed_many,

@@ -886,7 +886,25 @@ pub async fn advance(
         Ok(order) => order,
         Err(response) => return response,
     };
-    if !crate::models::ordering::is_valid_transition(&order.kind, &order.status, &form.to) {
+    // UW1-73: a dine-in order from before the business day is
+    // closed as served from the KDS leftovers strip, the only
+    // screen that still shows it. Any account past the board
+    // gate may do it; today's orders keep the machine below.
+    // UW1-81: without the day start nothing is a leftover, so
+    // a failed lookup refuses the move.
+    let closes_leftover = if form.to == "served"
+        && crate::models::ordering::can_close_leftover(&order.kind, &order.status)
+    {
+        match crate::services::all_day::business_day_start(&pool, order.branch_id).await {
+            Ok(start) => order.created_at < start,
+            Err(e) => return super::server_error("day start load failed", &e),
+        }
+    } else {
+        false
+    };
+    if !closes_leftover
+        && !crate::models::ordering::is_valid_transition(&order.kind, &order.status, &form.to)
+    {
         return back(
             &pool,
             &session,
@@ -914,6 +932,7 @@ pub async fn advance(
     // writes nothing — no status change, no event.
     let area = crate::models::ordering::transition_area(&order.kind, &order.status, &form.to);
     let area_ok = match area {
+        _ if closes_leftover => Ok(true),
         Some(crate::models::ordering::TransitionArea::Kitchen) => {
             crate::services::staff_auth::has_permission(
                 &pool,

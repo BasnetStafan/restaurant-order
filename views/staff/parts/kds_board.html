@@ -1,7 +1,7 @@
 {% if let Some(error) = page_error %}<p class="admin-error" role="alert">{{ error }}</p>{% endif %}
 {% include "staff/parts/all_day_strip.html" %}
 {% if !leftovers.is_empty() %}
-<details class="kds-leftovers">
+<details class="kds-leftovers" data-keep-open="kds-leftovers">
   <summary>{{ text.kds_leftovers }} ({{ leftovers.len() }})</summary>
   {% for card in leftovers %}
   {% include "staff/parts/kds_card.html" %}

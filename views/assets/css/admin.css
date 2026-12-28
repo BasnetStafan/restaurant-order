@@ -5742,6 +5742,13 @@ summary.board-ghost::-webkit-details-marker { display: none; }
 .kds-card-head .kds-chip {
     margin-left: 4px;
 }
+/* A dine-in leftover's own Mark served button. */
+.kds-served-form {
+    margin: 10px 0 0;
+}
+.kds-served-form .kds-btn {
+    width: 100%;
+}
 
 /* The ⋯ More menu. */
 .kds-more {

@@ -145,6 +145,7 @@ async fn build_view(
                 items_text: items_text(row.id),
                 age_text,
                 urgent: row.priority == "urgent",
+                ready_to_serve: false,
                 payment_label: if paid_orders.contains(&row.id) {
                     Some(text.order_paid_badge.to_string())
                 } else {
@@ -181,6 +182,7 @@ async fn build_view(
                     items_text: items_text(row.id),
                     age_text,
                     urgent: row.priority == "urgent",
+                    ready_to_serve: row.status == "ready",
                     payment_label: None,
                     needs_pickup_payment: false,
                     can_comp: false,
@@ -202,6 +204,7 @@ async fn build_view(
             items_text: items_text(row.id),
             age_text: String::new(),
             urgent: row.priority == "urgent",
+            ready_to_serve: false,
             payment_label: None,
             needs_pickup_payment: false,
             can_comp: false,

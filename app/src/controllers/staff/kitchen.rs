@@ -75,7 +75,10 @@ async fn build_board(
     // night's pre-cutoff orders and anything older —
     // collect in the leftovers strip instead of ageing
     // inside today's columns.
-    let business_start = crate::services::all_day::business_day_start(pool, branch_id).await;
+    let business_start = match crate::services::all_day::business_day_start(pool, branch_id).await {
+        Ok(start) => start,
+        Err(e) => return Err(super::server_error("kitchen day start load failed", &e)),
+    };
     let older_rows = match order_repository::list_open_orders_before(
         pool,
         branch_id,
@@ -195,7 +198,7 @@ async fn build_board(
             age_class,
             lines,
             action,
-            with_service: row.kind == "dine_in" && row.status == "ready",
+            with_service: row.kind == "dine_in" && row.status == "ready" && !is_leftover,
             ready_chip: row.kind != "dine_in" && row.status == "ready",
             prep_text: if row.status == "ready" {
                 events_by_order
@@ -208,6 +211,8 @@ async fn build_board(
             },
             can_cancel: matches!(row.status.as_str(), "placed" | "cooking"),
             alert: row.status == "placed" && !is_leftover,
+            can_mark_served: is_leftover
+                && crate::models::ordering::can_close_leftover(&row.kind, &row.status),
         };
         if is_leftover {
             leftovers.push(card);

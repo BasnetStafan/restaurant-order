@@ -37,6 +37,9 @@ pub struct ServiceRow {
     pub age_text: String,
     /// The staff urgency flag.
     pub urgent: bool,
+    /// A dine-in order the kitchen has marked ready: the row
+    /// carries the chip and raises the alert (UW1-78, 79).
+    pub ready_to_serve: bool,
     /// Payment label (takeout): pay at pickup.
     pub payment_label: Option<String>,
     /// A pay-at-pickup order: the hand-over collects the

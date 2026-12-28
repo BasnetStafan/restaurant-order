@@ -194,7 +194,7 @@ prep time once cooking.
 | Placed | Orders `placed` with ≥ 1 kitchen line | **Start cooking** → cooking |
 | Cooking | Orders `cooking`, dine-in and takeout | **Mark ready** → ready (optional for dine-in: service can also serve from cooking) |
 | Ready | Orders `ready` | No button; "Ready for pickup" chip on takeout, "With service" chip on dine-in (serving belongs to service) |
-| Leftovers strip | Open orders from earlier business dates ("Leftovers from earlier days — still open" / 前日以前の未完了分) | The same actions; up to 100 shown, then "+{n} more" |
+| Leftovers strip | Open orders from earlier business dates ("Leftovers from earlier days — still open" / 前日以前の未完了分) | The same actions, plus **Mark served** on every dine-in card (placed, cooking or ready; any account that can open the board): no other screen shows these orders. The strip stays open across refreshes. Up to 100 shown, then "+{n} more" |
 
 On every card: **Urgent / Clear urgent** · **Reject…**
 (placed and cooking only; reason required; it is a cancel).
@@ -273,6 +273,7 @@ a bar in their status chip colour (README §1.4).
 | S06-A2 | A card turns amber at 5 min and red at 10 min |
 | S06-A3 | Reject without a reason is refused; with a reason, the card leaves and stock is restored |
 | S06-A4 | Orders before the business-day start appear in Leftovers, not in the columns |
+| S06-A11 | A dine-in leftover can be marked served from the strip and then leaves it; a takeout leftover cannot (UW1-73…UW1-77) |
 | S06-A5 | A Kitchen-only account can use the whole page and nothing else |
 | S06-A6 🔵 | Sound is off on first visit; after turning it on, a new order placed by a guest chimes and flashes within 10 s; the first render and leftovers never chime (UW1-20…UW1-23) |
 | S06-A7 🔵 | The dark-theme and sound choices survive a reload on the same device and do not follow the account to another device (UW1-24, UW1-28) |
@@ -324,7 +325,7 @@ Permission: `service`. It refreshes every 30 s.
 | Section | Content | Action |
 |---|---|---|
 | Ready for pickup | Takeout orders `ready`, urgent first, then oldest: pickup no., name, time since ready, total, payment state | **Picked up**. For pay-at-pickup, the method and tendered fields are inline, with the change computed live |
-| To serve | Dine-in orders `cooking` or `ready`: table, age, urgent | **Mark served** |
+| To serve | Dine-in orders `cooking` or `ready`: table, age, urgent; a ready one carries the "Ready to serve" / 「提供準備完了」 chip | **Mark served** |
 | Just served | The latest 10 dine-in orders served today: table, time, prep duration | — |
 | Open calls | Unresolved calls: table, time, reason 🟤 (UX-G3, as on S-05) | **On my way** |
 
@@ -334,7 +335,7 @@ Empty sections show "Nothing here right now."
 
 | Item | Rule |
 |---|---|
-| Alert sound and flash (UX-K1) | The same sound toggle as S-06, in the top bar of this page, off by default and saved on the device (a separate choice from the KDS). It alerts on a **new open call** or a **new order in Ready for pickup** that this screen has not shown since it was opened; the first render is the baseline. The new call row or pickup card flashes as on S-06. Refresh is 30 s, so the alert comes within 30 s |
+| Alert sound and flash (UX-K1) | The same sound toggle as S-06, in the top bar of this page, off by default and saved on the device (a separate choice from the KDS). It alerts on a **new open call** a **new order in Ready for pickup** or a **dine-in order the kitchen has just marked ready** that this screen has not shown since it was opened; the first render is the baseline. The new call row or pickup card flashes as on S-06. Refresh is 30 s, so the alert comes within 30 s |
 | Change card (UX-C2) | A cash **Picked up** for a pay-at-pickup order shows the change card (README §1.4) |
 | Status colours (UX-K8) | Section headings for Ready for pickup and To serve carry a bar in the Ready and Cooking chip colours |
 
@@ -343,7 +344,7 @@ Empty sections show "Nothing here right now."
 | S07-A1 | Picked up for a pay-at-pickup order records the payment and the status in one step; a tendered amount below the total is refused |
 | S07-A2 | A Service-only account can serve and hand over, but sees no Start cooking control |
 | S07-A3 | Yesterday's calls are gone after rollover (DV-6, SA-6-05) |
-| S07-A4 🔵 | With sound on, a new staff call or a takeout order marked ready alerts within 30 s; with sound off, it does not chime (UW1-25) |
+| S07-A4 🔵 | With sound on, a new staff call or an order marked ready (takeout or dine-in) alerts within 30 s; with sound off, it does not chime (UW1-25, UW1-79) |
 | S07-A5 🔵 | A cash Picked up with tendered ¥3,000 on ¥2,500 shows the change card with ¥500 (UW1-47) |
 | S07-A6 🟤 | A call made with "Question" reads "Question" on an EN account and 「質問」 on a JA account, on S-07 and S-05 |
 | S07-A7 🟤 | A second reason added to an open call (UQ5-5) shows both reasons and alerts like a new call when the sound is on |

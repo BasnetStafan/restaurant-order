@@ -533,6 +533,15 @@ pub fn is_valid_transition(kind: &str, from: &str, to: &str) -> bool {
     next_status(kind, from) == Some(to) || (kind, from, to) == ("dine_in", "cooking", "ready")
 }
 
+/// Whether an order left open from before the business day
+/// may be closed as served (UW1-73): a dine-in order in any
+/// open kitchen status. It is a tidy-up, not an advance
+/// transition: the caller must have checked that the order is
+/// a leftover, and today's orders keep the machine above.
+pub fn can_close_leftover(kind: &str, status: &str) -> bool {
+    kind == "dine_in" && matches!(status, "placed" | "cooking" | "ready")
+}
+
 /// Which work area an advance transition belongs to (W7):
 /// the kitchen starts and finishes cooking; service
 /// serves dine-in orders and hands takeout orders over.
@@ -629,6 +638,20 @@ pub fn prep_durations(events: &[OrderStatusEvent]) -> PrepDurations {
 #[cfg(test)]
 mod kitchen_machine_tests {
     use super::*;
+
+    /// UW1-73..75: only an open dine-in order closes this
+    /// way, and placed -> served stays outside the machine.
+    #[test]
+    fn leftover_close_is_dine_in_and_open_only() {
+        for status in ["placed", "cooking", "ready"] {
+            assert!(can_close_leftover("dine_in", status));
+            assert!(!can_close_leftover("takeout", status));
+        }
+        for status in ["served", "cancelled", "voided", "awaiting_payment"] {
+            assert!(!can_close_leftover("dine_in", status));
+        }
+        assert!(!is_valid_transition("dine_in", "placed", "served"));
+    }
 
     fn event(id: i64, to: &str, at_secs: i64) -> OrderStatusEvent {
         OrderStatusEvent {
