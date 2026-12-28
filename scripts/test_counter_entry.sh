@@ -39,7 +39,7 @@ cpost() { # jar url referrer-page [data args...]
 wait_cap() { # text timeout
   local want=$1 t=${2:-25} i=0
   while [ $i -lt $t ]; do
-    grep -l "$want" "$CAP"/conn_*.txt >/dev/null 2>&1 && return 0
+    cap_find "$want" >/dev/null && return 0
     sleep 1; i=$((i+1))
   done
   return 1

@@ -37,6 +37,23 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # same handle every live proof in this project has used).
 db() { docker exec agentic-db psql -U agentic -d restaurant_order -t -A -c "$1"; }
 db1() { db "$1" | head -1; }
+# A captured ticket as one line: the kitchen slip wraps dish names
+# (KS-01), so a name is looked for with its line breaks as spaces.
+cap_text() { tr '\n' ' ' < "$1"; }
+cap_find() { # text -> the first capture in $CAP that contains it
+  local f
+  for f in "$CAP"/conn_*.txt; do
+    [ -f "$f" ] && cap_text "$f" | grep -qF -- "$1" && { echo "$f"; return 0; }
+  done
+  return 1
+}
+cap_matches() { # text -> how many captures in $CAP contain it
+  local f n=0
+  for f in "$CAP"/conn_*.txt; do
+    [ -f "$f" ] && cap_text "$f" | grep -qF -- "$1" && n=$((n + 1))
+  done
+  echo $n
+}
 
 # Counter entry no longer creates a takeout draft on a page
 # view (BUG-1, WORKBOOK_SAFETY_FIXES SF-30): the first add does.

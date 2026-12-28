@@ -123,3 +123,38 @@ Owner: the logo on the receipt is too large; make it four times smaller, left-al
 | RH-02 | Header | The receipt opens left-aligned with the emblem and the shop name beside it in the brand serif, drawn from the profile's name; a name the Latin font cannot draw (Japanese) prints as the small emblem then the name in bold double-size text; a name too long for the roll falls back the same way | PASS (unit: header tests in logo_raster and escpos; P-06 accepts the name as text or drawn beside the emblem) |
 | RH-03 | Japanese layout | Address lines, TEL, 登録番号; 領収書 / お会計票 centred in double size; date/time then the place; one line per item with the amount on the right when it fits (options keep their own lines); 小計 with the piece count (n点); 合計 in bold double size; then n%対象 with (内消費税); payments, お預かり, お釣り; ※ footnote; ありがとうございました / またのご来店をお待ちしております | PASS (pinned ESC/POS and StarPRNT bytes; sample picture) |
 | RH-04 | Money unchanged | Every amount, tax class and tax figure is the same as before; only placement changed | PASS (tax 7/7, billing 70/70, reconcile 31/31, printing 71/71) |
+
+## Large dish lines on the kitchen slip (owner request, 2026-12-28)
+
+Owner: print each dish line (name and quantity) at 3x width and 3x height; everything else keeps its size; wrap long names at the scaled width instead of letting the printer clip them; keep the quantity readable with the name; halve the slip's top and bottom padding.
+
+**Width at 3x.** 80 mm: 16 columns on ESC/POS (48 / 3), 15 on StarPRNT (its lines run up to two columns wide on paper, see `starprnt_columns`). 58 mm: 10 on both. A full-width character takes two.
+
+**Quantity.** On the name's line when both fit; otherwise **on its own line after the name**. At the start of a continuation line ("x1 Sadheko (Veg)") it would read as part of the dish.
+
+Expected, 80 mm (`[3x]` marks the large lines; the mark is not printed):
+
+```
+------------------------------------------------
+Table 5                                             bold, as before
+Order #42  2026/12/28 19:05
+------------------------------------------------
+[3x] Timmur Momo
+[3x] Sadheko (Veg)
+[3x] x1
+  Spice Level: 3 Medium
+  Note: no onion
+[3x] Samosa x2
+------------------------------------------------
+```
+
+| ID | Case | Expected | Outcome |
+|---|---|---|---|
+| KS-01 | "Timmur Momo Sadheko (Veg)" x1, 80 mm, both command sets | Three large lines as above; no line wider than the paper; words stay whole | PASS (unit dish_lines_wrap_at_the_scaled_width; suite, both command sets) |
+| KS-02 | "Samosa" x2 | One large line, "Samosa x2" | PASS (unit and suite) |
+| KS-03 | The same long name on 58 mm (10 columns) | "Timmur", "Momo", "Sadheko", "(Veg)", "x1" | PASS (unit) |
+| KS-04 | A name with no spaces wider than the line (Japanese, or one long word) | Broken between characters at the scaled width; nothing lost | PASS (unit) |
+| KS-05 | Size and bold around the dish lines | ESC/POS `GS ! 22h` … `GS ! 00h`; StarPRNT `ESC i 2 2` … `ESC i 0 0`; rules, place, order, options, notes and the allergen box print at the size they had | PASS (pinned bytes of both slips; suite) |
+| KS-06 | Bottom padding | Half the feed before the cut: ESC/POS 5.6 mm (45 units of 1/203 inch) for three 3.75 mm lines; StarPRNT 5 mm for three lines of 3 or 4 mm (the printer's own setting). Receipts, bill slips and other paper keep theirs | PASS (pinned bytes; suite) |
+| KS-07 | Top padding | The slip sends no feed before its first line, before or after this change. The blank strip there is the gap between print head and cutter, a **setting on the printer** (Epson TM-m30III: 9.5 mm by default, Epson advises 5 mm or more; Star mC-Print3: 11 mm by default, reducible on the second generation), so it is halved on the printer, not by the slip | Not changed by the slip; to be set on each kitchen printer |
+| KS-08 | Real printers: size, wrap and both paddings on paper | As above | ⏳ needs the real printers |

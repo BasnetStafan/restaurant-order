@@ -75,6 +75,16 @@ pub trait TicketBuilder {
     /// Double width+height on/off.
     fn double(&mut self, on: bool) -> &mut Self;
 
+    /// Triple width+height on/off: the kitchen slip's dish
+    /// lines.
+    fn triple(&mut self, on: bool) -> &mut Self;
+
+    /// The columns a triple-size line holds on paper of this
+    /// many text columns.
+    fn triple_columns(columns: usize) -> usize {
+        columns / 3
+    }
+
     /// Alignment: 0 left, 1 centre, 2 right.
     fn align(&mut self, mode: u8) -> &mut Self;
 
@@ -128,6 +138,10 @@ pub trait TicketBuilder {
     /// Feeds a few lines, cuts the paper, and returns
     /// the finished ticket bytes.
     fn cut(self) -> Vec<u8>;
+
+    /// [`cut`](Self::cut) with half the feed: the kitchen
+    /// slip's bottom margin.
+    fn cut_close(self) -> Vec<u8>;
 }
 
 /// A ticket under construction on an ESC/POS printer:
@@ -165,6 +179,13 @@ impl TicketBuilder for Ticket {
     fn double(&mut self, on: bool) -> &mut Self {
         self.bytes
             .extend_from_slice(&[0x1D, 0x21, if on { 0x11 } else { 0x00 }]);
+        self
+    }
+
+    /// Triple width+height on/off (GS !).
+    fn triple(&mut self, on: bool) -> &mut Self {
+        self.bytes
+            .extend_from_slice(&[0x1D, 0x21, if on { 0x22 } else { 0x00 }]);
         self
     }
 
@@ -231,6 +252,17 @@ impl TicketBuilder for Ticket {
         self.bytes.extend_from_slice(&[0x1D, 0x56, 0x42, 0x00]);
         self.bytes
     }
+
+    /// Half of the three 3.75 mm lines `cut` feeds: GS P sets
+    /// the vertical unit to 1/203 inch, ESC J feeds 45 of them
+    /// (5.6 mm), then the same cut. ESC @ at the start of the
+    /// next ticket restores the unit.
+    fn cut_close(mut self) -> Vec<u8> {
+        self.bytes.extend_from_slice(&[0x1D, 0x50, 0x00, 0xCB]);
+        self.bytes.extend_from_slice(&[0x1B, 0x4A, 0x2D]);
+        self.bytes.extend_from_slice(&[0x1D, 0x56, 0x42, 0x00]);
+        self.bytes
+    }
 }
 
 impl Default for Ticket {
@@ -288,6 +320,43 @@ pub fn slip_place_label(
     }
 }
 
+/// The large lines of one dish on the kitchen slip, none wider
+/// than `width` columns: "name xN" when it fits, otherwise the
+/// name wrapped between words (inside one only when the word
+/// alone is wider than the line) and the quantity on its own
+/// line after it.
+fn dish_lines(name: &str, quantity: i32, width: usize) -> Vec<String> {
+    let whole = format!("{name} x{quantity}");
+    if text_width(&whole) <= width {
+        return vec![whole];
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in name.split_whitespace() {
+        if !current.is_empty() {
+            if text_width(&current) + 1 + text_width(word) <= width {
+                current.push(' ');
+                current.push_str(word);
+                continue;
+            }
+            lines.push(std::mem::take(&mut current));
+        }
+        for ch in word.chars() {
+            let mut buf = [0u8; 4];
+            let wide = text_width(ch.encode_utf8(&mut buf));
+            if !current.is_empty() && text_width(&current) + wide > width {
+                lines.push(std::mem::take(&mut current));
+            }
+            current.push(ch);
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines.push(format!("x{quantity}"));
+    lines
+}
+
 /// Renders the kitchen ticket (the order slip) for one order
 /// and one target: only the items routed to that target
 /// appear. A cancelled order renders as a cancellation
@@ -297,7 +366,8 @@ pub fn slip_place_label(
 /// The slip prints in English (owner decision 2026-12-12;
 /// the customer receipt stays Japanese): each item by its
 /// English name, falling back to the Japanese name when none
-/// is set. Option names and the customer's note are printed
+/// is set, in triple size with its quantity (see
+/// `dish_lines`). Option names and the customer's note are printed
 /// as stored. `columns` is the station's paper width in
 /// text columns (see [`paper_columns`]); the rules run the
 /// full width. There is no shop-name header: the kitchen
@@ -348,10 +418,11 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .unwrap_or(&line.item.name);
-        ticket
-            .bold(true)
-            .line(&format!("{} x{}", name, line.item.quantity))
-            .bold(false);
+        ticket.bold(true).triple(true);
+        for text in dish_lines(name, line.item.quantity, T::triple_columns(columns)) {
+            ticket.line(&text);
+        }
+        ticket.triple(false).bold(false);
         // UX-G2 / UQ5-2: the allergens snapshotted at placement,
         // boxed between rules of `*` with the commands both
         // printer channels already use.
@@ -374,7 +445,7 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
         }
     }
     ticket.line(&rule);
-    ticket.cut()
+    ticket.cut_close()
 }
 
 /// The slip's allergen row (UX-G2): `ALLERGENS: EGG, WHEAT`.
@@ -1145,12 +1216,17 @@ mod tests {
         push_line(&mut expected, "Order #42  2026/11/20 21:00");
         push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45, 0x01]);
-        push_line(&mut expected, "Fried chicken set x1");
+        expected.extend([0x1D, 0x21, 0x22]);
+        push_line(&mut expected, "Fried chicken");
+        push_line(&mut expected, "set");
+        push_line(&mut expected, "x1");
+        expected.extend([0x1D, 0x21, 0x00]);
         expected.extend([0x1B, 0x45, 0x00]);
         push_line(&mut expected, "  Size: Large");
         push_line(&mut expected, "  Note: アレルギー: 卵");
         push_line(&mut expected, &"-".repeat(48));
-        expected.extend([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
+        expected.extend([0x1D, 0x50, 0x00, 0xCB, 0x1B, 0x4A, 0x2D]);
+        expected.extend([0x1D, 0x56, 0x42, 0x00]);
         assert_eq!(bytes, expected);
         // The counter-routed item never reaches the
         // kitchen ticket.
@@ -1197,6 +1273,53 @@ mod tests {
             "TAKEOUT  Pickup T-012"
         );
         assert_eq!(super::slip_place_label("dine_in", None, None), "Dine-in");
+    }
+
+    /// KS-01..KS-04: the dish lines wrap at the triple-size
+    /// width; the quantity shares the name's line or has its own.
+    #[test]
+    fn dish_lines_wrap_at_the_scaled_width() {
+        use super::{TicketBuilder, dish_lines, text_width};
+        use crate::starprnt::StarTicket;
+        assert_eq!(Ticket::triple_columns(48), 16);
+        assert_eq!(Ticket::triple_columns(32), 10);
+        assert_eq!(StarTicket::triple_columns(48), 15);
+        assert_eq!(StarTicket::triple_columns(32), 10);
+        let long = "Timmur Momo Sadheko (Veg)";
+        for width in [16, 15] {
+            assert_eq!(
+                dish_lines(long, 1, width),
+                ["Timmur Momo", "Sadheko (Veg)", "x1"]
+            );
+            assert_eq!(dish_lines("Samosa", 2, width), ["Samosa x2"]);
+        }
+        assert_eq!(
+            dish_lines(long, 1, 10),
+            ["Timmur", "Momo", "Sadheko", "(Veg)", "x1"]
+        );
+        // Exactly full, and one column over.
+        assert_eq!(dish_lines("Sadheko (Veg)", 1, 16), ["Sadheko (Veg) x1"]);
+        assert_eq!(
+            dish_lines("Sadheko (Veg)", 12, 16),
+            ["Sadheko (Veg)", "x12"]
+        );
+        // No spaces: broken between characters, nothing lost.
+        assert_eq!(
+            dish_lines("ティムルモモサデコ野菜", 1, 15),
+            ["ティムルモモサ", "デコ野菜", "x1"]
+        );
+        assert_eq!(
+            dish_lines("Set Supercalifragilistic", 3, 10),
+            ["Set", "Supercalif", "ragilistic", "x3"]
+        );
+        for name in [long, "ティムルモモ Sadheko 盛り合わせ特大サイズ", "W"] {
+            for width in [10, 15, 16] {
+                let lines = dish_lines(name, 99, width);
+                assert!(lines.iter().all(|line| text_width(line) <= width));
+                let bare = |s: &str| s.split_whitespace().collect::<String>();
+                assert_eq!(bare(&lines.concat()), bare(&format!("{name}x99")));
+            }
+        }
     }
 
     /// The receipt follows the station's paper too (print
@@ -1347,8 +1470,8 @@ mod tests {
                 columns,
             );
             let mut box_bytes = Vec::new();
-            push_line(&mut box_bytes, "Fried chicken set x1");
-            box_bytes.extend([0x1B, 0x45, 0x00]);
+            push_line(&mut box_bytes, "x1");
+            box_bytes.extend([0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00]);
             push_line(&mut box_bytes, &"*".repeat(columns));
             box_bytes.extend([0x1B, 0x45, 0x01]);
             push_line(&mut box_bytes, "ALLERGENS: EGG, WHEAT");

@@ -55,6 +55,20 @@ impl TicketBuilder for StarTicket {
         self
     }
 
+    /// Triple width+height on/off (ESC i n1 n2, 2 = ×3).
+    fn triple(&mut self, on: bool) -> &mut Self {
+        let n = if on { 2 } else { 0 };
+        self.bytes.extend_from_slice(&[0x1B, 0x69, n, n]);
+        self
+    }
+
+    /// A line can run up to two columns wider on paper than
+    /// its text (see `starprnt_columns`), so the large lines
+    /// are measured two columns inside it.
+    fn triple_columns(columns: usize) -> usize {
+        columns.saturating_sub(2) / 3
+    }
+
     /// Alignment: 0 left, 1 centre, 2 right (ESC GS a).
     fn align(&mut self, mode: u8) -> &mut Self {
         self.bytes.extend_from_slice(&[0x1B, 0x1D, 0x61, mode]);
@@ -122,6 +136,15 @@ impl TicketBuilder for StarTicket {
     /// (ESC d 3).
     fn cut(mut self) -> Vec<u8> {
         self.bytes.extend_from_slice(&[0x0A, 0x0A, 0x0A]);
+        self.bytes.extend_from_slice(&[0x1B, 0x64, 0x03]);
+        self.bytes
+    }
+
+    /// About half of the three lines `cut` feeds (3 or 4 mm
+    /// each, a setting of the printer): ESC J in quarter
+    /// millimetres, 5 mm, then the same cut.
+    fn cut_close(mut self) -> Vec<u8> {
+        self.bytes.extend_from_slice(&[0x1B, 0x4A, 0x14]);
         self.bytes.extend_from_slice(&[0x1B, 0x64, 0x03]);
         self.bytes
     }
@@ -237,12 +260,16 @@ mod tests {
         push_line(&mut expected, "Order #42  2026/11/20 21:00");
         push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x45]);
-        push_line(&mut expected, "Fried chicken set x1");
+        expected.extend([0x1B, 0x69, 0x02, 0x02]);
+        push_line(&mut expected, "Fried chicken");
+        push_line(&mut expected, "set");
+        push_line(&mut expected, "x1");
+        expected.extend([0x1B, 0x69, 0x00, 0x00]);
         expected.extend([0x1B, 0x46]);
         push_line(&mut expected, "  Size: Large");
         push_line(&mut expected, "  Note: アレルギー: 卵");
         push_line(&mut expected, &"-".repeat(48));
-        expected.extend([0x0A, 0x0A, 0x0A, 0x1B, 0x64, 0x03]);
+        expected.extend([0x1B, 0x4A, 0x14, 0x1B, 0x64, 0x03]);
         assert_eq!(bytes, expected);
         assert!(!contains(&bytes, &sjis("ウーロン茶")));
     }
@@ -378,7 +405,7 @@ mod tests {
             assert!(!contains(bytes, &[0x1B, 0x70]), "ESC p kick leaked");
             assert!(!contains(bytes, &[0x1D, 0x21]), "GS ! double leaked");
         }
-        assert!(contains(&kitchen, b"Fried chicken set"));
+        assert!(contains(&kitchen, b"Fried chicken"));
         assert!(contains(&receipt, &sjis("唐揚げ定食")));
         assert!(contains(&receipt, &sjis("ウーロン茶")));
         assert!(contains(&receipt, &sjis("10%対象")));

@@ -319,7 +319,8 @@ def main():
         own_caps = []
         for fname in new_caps:
             with open(os.path.join(CAP_DIR, fname), "rb") as fh:
-                if item_name.encode() in fh.read():
+                # The slip wraps dish names (KS-01).
+                if item_name.encode() in fh.read().replace(b"\n", b" "):
                     own_caps.append(fname)
         new_caps = own_caps
         admin.post_form(f"/admin/billing/{session_id}/start",
