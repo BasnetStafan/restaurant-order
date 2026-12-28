@@ -159,3 +159,42 @@ Order #42  2026/12/28 19:05
 | KS-06 | Bottom padding | Half the feed before the cut: ESC/POS 5.6 mm (45 units of 1/203 inch) for three 3.75 mm lines; StarPRNT 5 mm for three lines of 3 or 4 mm (the printer's own setting). Receipts, bill slips and other paper keep theirs | PASS (pinned bytes; suite) |
 | KS-07 | Top padding | The slip sends no feed before its first line, before or after this change. The blank strip there is the gap between print head and cutter, a **setting on the printer** (Epson TM-m30III: 9.5 mm by default, Epson advises 5 mm or more; Star mC-Print3: 11 mm by default, reducible on the second generation), so it is halved on the printer, not by the slip | Not changed by the slip; to be set on each kitchen printer |
 | KS-08 | Real printers: size, wrap and both paddings on paper | As above | ⏳ needs the real printers |
+
+## Kitchen slip at exact sizes (owner request, 2026-12-28, after KS)
+
+Owner: the dish line at 60% of its 3x size, and the note 30% larger than normal. Chosen from two pictures: exact sizes (option A), not the printer's nearest whole sizes. Replaces the sizes and widths of KS-01 to KS-05; the padding (KS-06, KS-07) stays.
+
+Printer text comes in whole sizes only, so the dish lines (1.8x, bold) and the notes (1.3x) are **drawn by the app and sent as pictures**, on both command sets, from an embedded monospaced Latin and Japanese font. Everything else stays printer text. A column is 21.6 dots on a dish line and 15.6 on a note line:
+
+| Paper | Dish line | Note line |
+|---|---|---|
+| 80 mm (576 dots) | 26 columns | 36 columns |
+| 58 mm (384 dots) | 17 columns | 24 columns |
+
+Expected, 80 mm (`[1.8x]`, `[1.3x]`: drawn lines; the marks are not printed):
+
+```
+------------------------------------------------
+Table 5
+Order #42  2026/12/28 19:05
+------------------------------------------------
+[1.8x] Timmur Momo Sadheko (Veg)
+[1.8x] x1
+  Spice Level: 3 Medium
+[1.3x]   Note: no onion
+[1.8x] Samosa x2
+------------------------------------------------
+```
+
+| ID | Case | Expected | Outcome |
+|---|---|---|---|
+| KS-11 | "Timmur Momo Sadheko (Veg)" x1 and "Samosa" x2, 80 mm, both command sets | As above: the long name on one line and "x1" on its own line; "Samosa x2" on one line; the same picture on both printer types | Pass 2026-12-28: exact bytes in unit tests for both command sets; the printing suite finds the drawn lines in slips captured from the app, ESC/POS and StarPRNT |
+| KS-12 | The same on 58 mm | Wrapped at 17 columns: "Timmur Momo" / "Sadheko (Veg)" / "x1", and "Samosa x2" on one line | Pass (unit tests: the lines at 17 columns, and a 58 mm slip byte for byte) |
+| KS-13 | A note longer than its line, or of several lines | Wrapped at the note's width, every line indented by two columns, nothing lost | Pass (unit tests; the suite checks a two-line English and Japanese note on both command sets) |
+| KS-14 | Japanese dish names and notes | Drawn in the same sizes; a full-width character takes two columns | Pass (unit tests; Japanese note in the captured slips) |
+| KS-15 | A character the font cannot draw (an emoji) | `・` in its place, as on printer text (P-33) | Pass (unit test) |
+| KS-16 | Letter size | A dish character is 21.6 dots wide, 60% of 36; a note character 15.6, 130% of 12; no line is wider than the paper | Pass (unit tests: letter widths, columns, full lines inside 576 and 384 dots, nothing cut off above or below) |
+| KS-17 | Rules, table, order, options, allergen box, CANCELLED, REPRINT | Printer text at the size they had | Pass (pinned bytes in unit tests; the suite finds the rules and feed unchanged) |
+| KS-18 | Real printers: sizes, darkness and speed on paper | As the picture the owner chose | Open: needs one slip on each real kitchen printer |
+
+Suites on isolated copies of the app, 2026-12-28, on top of 994e25e: printing 84/0, counter_entry 35/0, printer_settings 21/0 (CloudPRNT simulator 40/0), dine_in 107/0; `scripts/check.sh` passed.

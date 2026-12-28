@@ -160,12 +160,13 @@ impl Default for StarTicket {
 mod tests {
     use super::StarTicket;
     use crate::escpos::test_support::{
-        contains, padded_row, push_line, push_text_header_starprnt, sample_order,
-        sample_receipt_lines, sample_receipt_shop, sjis,
+        STARPRNT, contains, padded_row, push_drawn, push_line, push_text_header_starprnt,
+        sample_order, sample_receipt_lines, sample_receipt_shop, sjis,
     };
     use crate::escpos::{
         TicketBuilder, render_formal_receipt, render_kitchen_ticket, render_receipt,
     };
+    use crate::slip_text::SlipFace;
 
     /// The StarPRNT initialisation prefix: ESC @, then
     /// ESC $ 1 switching Shift_JIS kanji mode on.
@@ -259,15 +260,19 @@ mod tests {
         expected.extend([0x1B, 0x46]);
         push_line(&mut expected, "Order #42  2026/11/20 21:00");
         push_line(&mut expected, &"-".repeat(48));
-        expected.extend([0x1B, 0x45]);
-        expected.extend([0x1B, 0x69, 0x02, 0x02]);
-        push_line(&mut expected, "Fried chicken");
-        push_line(&mut expected, "set");
-        push_line(&mut expected, "x1");
-        expected.extend([0x1B, 0x69, 0x00, 0x00]);
-        expected.extend([0x1B, 0x46]);
+        push_drawn(
+            &mut expected,
+            STARPRNT,
+            SlipFace::Dish,
+            &["Fried chicken set x1"],
+        );
         push_line(&mut expected, "  Size: Large");
-        push_line(&mut expected, "  Note: アレルギー: 卵");
+        push_drawn(
+            &mut expected,
+            STARPRNT,
+            SlipFace::Note,
+            &["  Note: アレルギー: 卵"],
+        );
         push_line(&mut expected, &"-".repeat(48));
         expected.extend([0x1B, 0x4A, 0x14, 0x1B, 0x64, 0x03]);
         assert_eq!(bytes, expected);
@@ -405,7 +410,14 @@ mod tests {
             assert!(!contains(bytes, &[0x1B, 0x70]), "ESC p kick leaked");
             assert!(!contains(bytes, &[0x1D, 0x21]), "GS ! double leaked");
         }
-        assert!(contains(&kitchen, b"Fried chicken"));
+        let mut dish = Vec::new();
+        push_drawn(
+            &mut dish,
+            STARPRNT,
+            SlipFace::Dish,
+            &["Fried chicken set x1"],
+        );
+        assert!(contains(&kitchen, &dish));
         assert!(contains(&receipt, &sjis("唐揚げ定食")));
         assert!(contains(&receipt, &sjis("ウーロン茶")));
         assert!(contains(&receipt, &sjis("10%対象")));

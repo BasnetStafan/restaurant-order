@@ -64,14 +64,14 @@ pub struct LogoRaster {
 }
 
 /// A 1-bit image before packing: `true` = a black dot.
-struct Bits {
+pub(crate) struct Bits {
     width: u32,
     height: u32,
     dots: Vec<bool>,
 }
 
 impl Bits {
-    fn blank(width: u32, height: u32) -> Self {
+    pub(crate) fn blank(width: u32, height: u32) -> Self {
         Bits {
             width,
             height,
@@ -79,7 +79,7 @@ impl Bits {
         }
     }
 
-    fn set(&mut self, x: i64, y: i64) {
+    pub(crate) fn set(&mut self, x: i64, y: i64) {
         if x >= 0 && y >= 0 && (x as u32) < self.width && (y as u32) < self.height {
             self.dots[(y as u32 * self.width + x as u32) as usize] = true;
         }
@@ -91,7 +91,7 @@ impl Bits {
 
     /// Packs the dots into printer rows; the width rounds up
     /// to whole bytes with paper on the right.
-    fn pack(&self) -> LogoRaster {
+    pub(crate) fn pack(&self) -> LogoRaster {
         let bytes_per_row = self.width.div_ceil(8) as usize;
         let mut data = vec![0u8; bytes_per_row * self.height as usize];
         for y in 0..self.height {

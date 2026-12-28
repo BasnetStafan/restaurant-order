@@ -38,6 +38,7 @@ pub mod seo;
 pub mod services;
 pub mod session;
 pub mod session_store;
+pub mod slip_text;
 pub mod staff_ip_guard;
 pub mod staff_text;
 pub mod starprnt;

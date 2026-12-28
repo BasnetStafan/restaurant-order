@@ -54,6 +54,36 @@ cap_matches() { # text -> how many captures in $CAP contain it
   done
   echo $n
 }
+# The kitchen slip draws its dish and note lines (KS-11): they are
+# pictures in a capture, compared with what the app draws for the
+# same lines. cap_plain is the slip's printer text without them.
+cap_drawn() { # capture dish|note line... -> 0 when these exact lines are drawn there
+  local f=${1%.txt}; f=${f%.bin}; shift
+  local tool=${SLIP_LINES:-$ROOT/target/debug/examples/slip_lines}
+  [ -x "$tool" ] || (cd "$ROOT" && cargo build -q -p app --example slip_lines) || return 2
+  "$tool" "$@" | python3 -c '
+import sys
+size, rows = (bytes.fromhex(part) for part in sys.stdin.read().split())
+data = open(sys.argv[1], "rb").read()
+escpos, star = b"\x1dv0\x00" + size + rows, b"\x1b\x1dS\x01" + size + b"\x00" + rows
+sys.exit(0 if escpos in data or star in data else 1)' "$f.bin"
+}
+cap_plain() { # capture -> its text, pictures removed
+  local f=${1%.txt}
+  python3 -c '
+import sys
+data, out, i = open(sys.argv[1], "rb").read(), b"", 0
+while i < len(data):
+    for head, gap in ((b"\x1dv0\x00", 0), (b"\x1b\x1dS\x01", 1)):
+        if data.startswith(head, i):
+            wide, high = (int.from_bytes(data[i + 4 + n:i + 6 + n], "little") for n in (0, 2))
+            i += 8 + gap + wide * high
+            break
+    else:
+        out += data[i:i + 1]
+        i += 1
+sys.stdout.write(out.decode("shift_jis", "replace"))' "${f%.bin}.bin"
+}
 
 # Counter entry no longer creates a takeout draft on a page
 # view (BUG-1, WORKBOOK_SAFETY_FIXES SF-30): the first add does.

@@ -313,14 +313,16 @@ def main():
         # carries a backlog of other suites' kitchen jobs, and
         # the worker correctly flushes those to the configured
         # printer too - foreign captures are not this check's
-        # subject. The run-unique item name keeps the
-        # exactly-once assertion at full strength for the
-        # ticket this order produced. (W0, 2026-12-02)
+        # subject. The order's number keeps the exactly-once
+        # assertion at full strength for the ticket this order
+        # produced. (W0, 2026-12-02)
+        order_id = db1("SELECT id FROM orders "
+                       f"WHERE table_session_id = {session_id} "
+                       "ORDER BY id DESC LIMIT 1")
         own_caps = []
         for fname in new_caps:
             with open(os.path.join(CAP_DIR, fname), "rb") as fh:
-                # The slip wraps dish names (KS-01).
-                if item_name.encode() in fh.read().replace(b"\n", b" "):
+                if f"Order #{order_id} ".encode() in fh.read():
                     own_caps.append(fname)
         new_caps = own_caps
         admin.post_form(f"/admin/billing/{session_id}/start",

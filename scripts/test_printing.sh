@@ -107,10 +107,10 @@ OID2=$(db1 "SELECT id FROM orders WHERE table_session_id = $SID ORDER BY id DESC
 KF=""; CF=""
 # The order slip prints in English (owner decision 2026-12-12):
 # items by their English name, English labels.
-if wait_cap "T1 PrintKitchen EN $RUN" 25; then KF=$(cap_find "T1 PrintKitchen EN $RUN"); fi
-if wait_cap "T1 PrintCounter EN $RUN" 25; then CF=$(cap_find "T1 PrintCounter EN $RUN"); fi
-if [ -n "$KF" ] && grep -q "Table T1PR1-$RUN" "$KF" && cap_text "$KF" | grep -q "T1 PrintKitchen EN $RUN x1" \
-   && grep -q "Order #" "$KF" && ! cap_text "$KF" | grep -q "T1 PrintKitchen $RUN"; then
+if wait_cap "Order #$OID " 25; then KF=$(cap_find "Order #$OID "); fi
+if wait_cap "Order #$OID2 " 25; then CF=$(cap_find "Order #$OID2 "); fi
+if [ -n "$KF" ] && grep -q "Table T1PR1-$RUN" "$KF" && cap_drawn "$KF" dish "T1 PrintKitchen EN" "$RUN" x1 \
+   && ! cap_drawn "$KF" dish "T1 PrintKitchen" "$RUN" x1; then
   ok "P-01 kitchen slip delivered in English: table label, English item name and quantity"
 else ng "P-01 kitchen slip content (file: $KF)"; fi
 # The slip runs the full 80mm width: 48-column rules (the
@@ -118,10 +118,10 @@ else ng "P-01 kitchen slip content (file: $KF)"; fi
 if [ -n "$KF" ] && grep -qE -- '(^|[^-])-{48}([^-]|$)' "$KF" && ! grep -qE -- '(^|[^-])-{42}([^-]|$)' "$KF"; then
   ok "P-31 the slip's rules run 48 columns on 80mm paper"
 else ng "P-31 slip width (file: $KF)"; fi
-if [ -n "$KF" ] && ! LC_ALL=C grep -qP '[\x80-\xFF]' <(grep -v "T1 PrintKitchen" "$KF" | grep -v '^$'); then
+if [ -n "$KF" ] && ! LC_ALL=C grep -qP '[\x80-\xFF]' <(cap_plain "$KF" | grep -v '^$'); then
   ok "P-32 the slip's labels carry no Japanese text"
 else ng "P-32 slip labels in English (file: $KF)"; fi
-if [ -n "$CF" ] && [ -n "$KF" ] && ! cap_text "$KF" | grep -q "T1 PrintCounter EN $RUN" && ! cap_text "$CF" | grep -q "T1 PrintKitchen EN $RUN"; then
+if [ -n "$CF" ] && [ -n "$KF" ] && cap_drawn "$CF" dish "T1 PrintCounter EN" "$RUN" x1 && ! cap_drawn "$KF" dish "T1 PrintCounter EN" "$RUN" x1 && ! cap_drawn "$CF" dish "T1 PrintKitchen EN" "$RUN" x1; then
   ok "P-02 counter ticket delivered; tickets carry only their own target's items"
 else ng "P-02 counter ticket separation"; fi
 wait_db "SELECT count(*) FROM print_jobs WHERE order_id IN ($OID,$OID2) AND status = 'printed'" 2 25 >/dev/null \
@@ -183,17 +183,14 @@ echo "== P-04: reprints"
 # POST /admin/print-jobs/{job_id}/reprint queues a stamped
 # copy of that job's ticket.
 JOB0=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID AND kind = 'kitchen' ORDER BY id DESC LIMIT 1")
-# The reprint carries the ORIGINAL job's ticket content,
-# which is that order's own item — not necessarily the
-# kitchen fixture item (an order of the counter item
-# reprints the counter name). Count captures by that name.
-JOBITEM=$(db1 "SELECT coalesce(nullif(name_en, ''), name) FROM order_items WHERE order_id = $OID ORDER BY id DESC LIMIT 1")
-BEFORE=$(cap_matches "$JOBITEM")
+# The reprint is that order's own ticket again: count the
+# captures by the order's number.
+BEFORE=$(cap_matches "Order #$OID ")
 spost $JA "/admin/print-jobs/$JOB0/reprint" "/admin/orders" >/dev/null
 RJOB=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID AND kind = 'reprint' ORDER BY id DESC LIMIT 1")
 if [ -n "$RJOB" ]; then
   wait_db "SELECT status FROM print_jobs WHERE id = $RJOB" printed 25 >/dev/null
-  NOWC=$(cap_matches "$JOBITEM")
+  NOWC=$(cap_matches "Order #$OID ")
   NEWEST=$(ls -t $CAP/conn_*.txt | head -1)
   if [ "$NOWC" -gt "$BEFORE" ] && grep -q '\*\* REPRINT \*\*' "$NEWEST"; then
     ok "P-04 reprint prints once more, stamped as a reprint"
@@ -262,9 +259,9 @@ VIOL=$(db1 "SELECT count(*) FROM orders o WHERE o.id > $ORDMARK AND o.status <> 
 
 echo "== P-12: queued jobs print in order"
 stop_printer
-J=/tmp/t1_pr_c4.txt; new_session_order "T1PR4-$RUN" $J $PA 1
+J=/tmp/t1_pr_c4.txt; new_session_order "T1PR4-$RUN" $J $PA 1; OA=$OID
 JOBA=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID ORDER BY id DESC LIMIT 1")
-J=/tmp/t1_pr_c5.txt; new_session_order "T1PR5-$RUN" $J $PB 1
+J=/tmp/t1_pr_c5.txt; new_session_order "T1PR5-$RUN" $J $PB 1; OB=$OID
 JOBB=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID ORDER BY id DESC LIMIT 1")
 # Both jobs must have burned their first attempt before
 # the printer returns: a job claimed after the printer is
@@ -275,37 +272,32 @@ JOBB=$(db1 "SELECT id FROM print_jobs WHERE order_id = $OID ORDER BY id DESC LIM
 wait_db "SELECT attempts >= 1 FROM print_jobs WHERE id = $JOBA" t 40 >/dev/null
 wait_db "SELECT attempts >= 1 FROM print_jobs WHERE id = $JOBB" t 40 >/dev/null
 start_printer
-if wait_cap "T1 PrintOrderA EN $RUN" 60 && wait_cap "T1 PrintOrderB EN $RUN" 60; then
-  FA=$(cap_find "T1 PrintOrderA EN $RUN")
-  FB=$(cap_find "T1 PrintOrderB EN $RUN")
+if wait_cap "Order #$OA " 60 && wait_cap "Order #$OB " 60; then
+  FA=$(cap_find "Order #$OA ")
+  FB=$(cap_find "Order #$OB ")
   [ "$FA" \< "$FB" ] && ok "P-12 earlier order prints before the later one" || ng "P-12 print order ($FA vs $FB)"
 else ng "P-12 both queued jobs print"; fi
 
 
-echo "== KS-01..KS-06: large dish lines on the kitchen slip"
+echo "== KS-06, KS-11..KS-17: the kitchen slip's drawn dish and note lines"
 KL=$(create_item $JA "$CAT" "T1 長い $RUN" "Timmur Momo Sadheko (Veg)" 700 10 kitchen)
 KS=$(create_item $JA "$CAT" "T1 短い $RUN" "Samosa" 300 10 kitchen)
+KN="No onion, no garlic, 玉ねぎ抜きでお願いします"
 for FMT in escpos starprnt; do
   db "UPDATE printer_settings SET kitchen_format = '$FMT' WHERE branch_id = $SUITE_BID" >/dev/null
   J=/tmp/t1_pr_ks_$FMT.txt; rm -f $J; TOKEN_K=$(create_table $JA "KS-$FMT-$RUN"); curl -s -c $J -o /dev/null $BASE/t/$TOKEN_K
-  cpost $J "/item/$KL/add" "/item/$KL" --data-urlencode "quantity=1" --data-urlencode "note=no onion" >/dev/null
+  cpost $J "/item/$KL/add" "/item/$KL" --data-urlencode "quantity=1" --data-urlencode "note=$KN" >/dev/null
   cpost $J "/item/$KS/add" "/item/$KS" --data-urlencode "quantity=2" >/dev/null
   cpost $J /order /cart >/dev/null
   wait_cap "Table KS-$FMT-$RUN" 25; KSF=$(cap_find "Table KS-$FMT-$RUN")
   [ -n "$KSF" ] && cp "${KSF%.txt}.bin" /tmp/t1_pr_ks_$FMT.bin
-  if [ -n "$KSF" ] && python3 - "${KSF%.txt}.bin" $FMT <<'PY'
-import sys
-data, star = open(sys.argv[1], "rb").read(), sys.argv[2] == "starprnt"
-bold, plain = (b"\x1bE", b"\x1bF") if star else (b"\x1bE\x01", b"\x1bE\x00")
-big, small = (b"\x1bi\x02\x02", b"\x1bi\x00\x00") if star else (b"\x1d!\x22", b"\x1d!\x00")
-feed = b"\x1bJ\x14\x1bd\x03" if star else b"\x1dP\x00\xcb\x1bJ\x2d\x1dVB\x00"
-rule = b"-" * 48 + b"\n"
-dish = lambda text: bold + big + text + small + plain
-want = rule + dish(b"Timmur Momo\nSadheko (Veg)\nx1\n") + b"  Note: no onion\n" + dish(b"Samosa x2\n") + rule + feed
-sys.exit(0 if data.endswith(want) and data.count(big) == 2 else 1)
-PY
-  then ok "KS-01/02/05/06 $FMT: the long name wraps to 'Timmur Momo' / 'Sadheko (Veg)' / 'x1' and 'Samosa x2' stays on one line, all at 3x; the note and rules keep their size; half the feed before the cut"
-  else ng "KS-01 $FMT kitchen slip (${KSF:-no capture})"; fi
+  FEED=$([ "$FMT" = "escpos" ] && echo 1d5000cb1b4a2d1d564200 || echo 1b4a141b6403)
+  if [ -n "$KSF" ] && cap_drawn "$KSF" dish "Timmur Momo Sadheko (Veg)" x1 && cap_drawn "$KSF" dish "Samosa x2" \
+     && cap_drawn "$KSF" note "  Note: No onion, no garlic," "  玉ねぎ抜きでお願いします" \
+     && [ "$(cap_plain "$KSF" | grep -acE -- '-{48}$')" = "3" ] && ! cap_plain "$KSF" | grep -qaE "Samosa|Note" \
+     && [ "$(tail -c $((${#FEED} / 2)) "${KSF%.txt}.bin" | od -An -tx1 | tr -d ' \n')" = "$FEED" ]; then
+    ok "KS-11..17 $FMT: 'Timmur Momo Sadheko (Veg)' / 'x1', 'Samosa x2' and the wrapped note are drawn at their sizes; the rest is printer text; half the feed before the cut"
+  else ng "KS-11 $FMT kitchen slip (${KSF:-no capture})"; fi
 done
 pin_fake_printer
 
