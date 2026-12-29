@@ -86,7 +86,7 @@ Star to poll the tunnel.
 | P-42 | Placement, payment, refund, drawer, report or reprint for a station with no printer set up (D) | No job row; drawer/report/reprint say so (msg_counter_printer_not_set_up / msg_station_printer_not_set_up); orders and payments still complete | ✓ build + TM-U16c (annex now needs a printer row to queue); 0 pending residue to drain |
 | P-43 | PS-07 no-credential poll (E1) | 404 from a scratch instance on :3201 with no CLOUDPRNT_* in its environment; the live app stopped meanwhile; the suite restores the settings row it found | ✓ printer_settings 21/21 |
 | P-44 | Real Star: one dine-in and one takeout order, then a receipt (C, A, B) | Exactly one full-width English slip per order; receipt at 48 columns | ⏳ Star not polling |
-| P-45 | A refund slip on a StarPRNT counter printer (2026-12-28) | Composed two columns inside the paper like every other StarPRNT slip (46 on 80mm, 30 on 58mm), so the amounts and 返金合計 do not lose their last digits to the next line. ESC/POS slips stay at 48 / 32 | ✅ 2026-12-28 against the fake printer: 48 columns before, 46 after. A stopgap: why a StarPRNT printer needs two columns fewer is still unproven and needs the real printer |
+| P-45 | A refund slip on a StarPRNT counter printer (2026-12-28) | Composed two columns inside the paper like every other StarPRNT slip (46 on 80mm, 30 on 58mm), so the amounts and 返金合計 do not lose their last digits to the next line. ESC/POS slips stay at 48 / 32 | ✅ 2026-12-28 against the fake printer: 48 columns before, 46 after. A stopgap; the cause was found on 2026-12-29, see "Receipt amounts never split" below |
 
 ## Bill slip on bill request (お会計票, owner brief 2026-12-19)
 
@@ -198,3 +198,53 @@ Order #42  2026/12/28 19:05
 | KS-18 | Real printers: sizes, darkness and speed on paper | As the picture the owner chose | Open: needs one slip on each real kitchen printer |
 
 Suites on isolated copies of the app, 2026-12-28, on top of 994e25e: printing 84/0, counter_entry 35/0, printer_settings 21/0 (CloudPRNT simulator 40/0), dine_in 107/0; `scripts/check.sh` passed.
+
+## Receipt amounts never split (owner report, 2026-12-28 evening)
+
+On the counter MCP31LB, the bill slip and the receipt of 2026-12-28 21:46 / 21:50 split amounts on lines with long names: ￥550 printed as "￥55" with "0" on the next line, ￥800 as "￥8" and "00".
+
+Owner: limit the dish name to 10 characters, print it smaller, and never let the digits of a price go down to the next line.
+
+**Cause.** The app counts a full-width character as 24 dots (two 12-dot columns). This printer advances 26: the 24-dot glyph plus 2 dots of space. StarPRNT sets that space with `ESC s n1 n2`; its initial value is the printer's *memory switch setting* (Star, StarPRNT Command Specifications, "Set Full-Size Kanji character left/right spaces"), and the app never sent it. The two columns kept free (24 dots) absorb 12 full-width characters, ￥ and × included; the 13th pushes the last digit off the 576-dot line.
+
+| Printed line | Full-width | App's count | On paper (26) | Of 576 |
+|---|---|---|---|---|
+| スチームモモ（ベジタブル） ×1 ￥550 | 15 | 552 | 582 | last digit wraps |
+| ティムル・モモサデコ（ベジタブル） ×1 ￥800 | 19 | 552 | 590 | two digits wrap |
+| ムラコアチャール ×1 ￥350 | 10 | 552 | 572 | fits |
+
+Replaying the app's bytes at 23 to 29 dots per full-width character, only 26 breaks all eight distinct item lines of the photographed papers where the paper did.
+
+**Fix.**
+1. Every StarPRNT slip states its own spacing: `ESC s 0 0` (full-width) and `ESC SP 0` (half-width), so a column is 12 dots whatever the printer's switches say.
+2. An item row on the bill slip and the receipt is **one picture**: the name at 20 dots (printer text is 24), at most 10 full-width characters (20 half-width) to a line, the quantity and the amount at the size they had, both on the name's first line. A picture has no line breaks, so its amount cannot split. A longer name continues underneath, broken at a space, after ・ or ／, or before （ where it can be; nothing is dropped.
+3. In the text rows (小計, discounts, 合計, tax, payments, change) an amount that does not fit beside its label moves to its own line whole.
+
+Expected, 80 mm (names at the smaller size):
+
+```
+スチームモモ         ×1                ￥550
+（ベジタブル）
+ティムル・モモサデコ ×1                ￥800
+（ベジタブル）
+スチームモモ         ×20           ￥100,000
+（ベジタブル）
+ドライ／ギロ・       ×1                ￥600
+チャットパット
+（ティムル入り）
+パニプリ             ×1                ￥500
+```
+
+| ID | Case | Expected | Outcome |
+|---|---|---|---|
+| RW-01 | スチームモモ（ベジタブル） ×1 ￥550, both command sets, 80 mm | As above: ￥550 whole, on the first line, right-aligned; the name on two lines | PASS (unit: name lines, amount dots; sample pictures) |
+| RW-02 | ティムル・モモサデコ（ベジタブル） ×1 ￥800 | As above | PASS (unit; sample pictures) |
+| RW-03 | A ￥100,000 line (×20) | As above | PASS (unit; sample pictures) |
+| RW-04 | The longest name on the menu, ドライ／ギロ・チャットパット（ティムル入り） (22 characters) | Three name lines as above, nothing lost, no line over 10 characters | PASS (unit; sample pictures) |
+| RW-05 | Every name on the printed menu, with ￥1 to ￥1,000,000 and ×1 to ×99, 8% marker or not, 80 and 58 mm | Name, quantity and amount never touch; the row is inside the paper. On 58 mm a large amount narrows the name, never the amount | PASS (unit: every menu name at both papers and command sets) |
+| RW-06 | Text rows at ￥1,000,000, a long discount label, 80 and 58 mm | Label and amount on one line, or the amount whole on its own line; no line over the paper | PASS (unit; the sample's rows are at most 552 of 576 dots and 360 of 384) |
+| RW-07 | StarPRNT spacing | Every StarPRNT slip opens with `ESC s 0 0` and `ESC SP 0`; the old bytes at 26 dots still split as on the photographed paper (the printer model is right), the new ones never do | PASS (unit: opening bytes, replay of the eight photographed lines) |
+| RW-08 | Money | Amounts, tax and totals unchanged; options and discounts print under their item | PASS (printing P-30, BS-01..03; tax TX-06, TX-07) |
+| RW-09 | Real MCP31LB: one bill slip and one receipt with tonight's dishes | As above on paper | ⏳ needs the real printer |
+
+Suites on isolated copies of the app, 2026-12-29, on top of ff6ebe7: printing 85/0. On 3b73d70 with the same change: tax 7/0, counter_entry 35/0, printer_settings 21/0 (CloudPRNT simulator 40/0), register 43/0. `scripts/check.sh` passed on ff6ebe7.

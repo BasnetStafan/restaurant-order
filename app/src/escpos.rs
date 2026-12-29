@@ -16,7 +16,7 @@
 
 use crate::models::ordering::OrderWithItems;
 use crate::pricing::display_price;
-use crate::slip_text::{SlipFace, slip_raster};
+use crate::slip_text::{SlipFace, item_name_lines, item_raster, slip_raster};
 
 /// Encodes one ticket line to Shift_JIS bytes.
 ///
@@ -283,18 +283,12 @@ pub fn paper_columns(paper_mm: u16) -> usize {
     if paper_mm == 58 { 32 } else { 48 }
 }
 
-/// The StarPRNT layout width for a paper size: two
-/// columns narrower than the ESC/POS width. On the
-/// mC-Print3 in kanji mode, a composed line runs wider
-/// on paper than its column count when it carries a
-/// full-width glyph (one extra column) and wider again
-/// when the amount is negative (the minus sign runs one
-/// more column wide) — seen live 2026-12-19, when every
-/// receipt amount shed its final digit onto the next
-/// line and the discount line shed two. StarPRNT
-/// tickets are composed two columns inside the paper
-/// width so the widest line (a negative amount) still
-/// fits.
+/// The StarPRNT layout width for a paper size: two columns
+/// narrower than the ESC/POS width. A column is 12 dots because
+/// every StarPRNT slip sets its own character spacing (see
+/// `StarTicket::new`); without that the counter printer adds two
+/// dots to each full-width character, and the two columns only
+/// hid the first 12 of them.
 pub fn starprnt_columns(paper_mm: u16) -> usize {
     paper_columns(paper_mm).saturating_sub(2)
 }
@@ -497,14 +491,51 @@ pub(crate) fn text_width(text: &str) -> usize {
     text.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum()
 }
 
-/// One receipt line: label left, amount right-aligned in the
+/// One receipt row: label left, amount right-aligned in the
 /// station's text width (counting each full-width glyph as 2).
-fn receipt_row(label: &str, amount_yen: i64, columns: usize) -> String {
+/// The amount never splits: when it does not fit beside the
+/// label it takes its own line whole.
+fn receipt_row(label: &str, amount_yen: i64, columns: usize) -> Vec<String> {
     let amount = display_price(amount_yen);
-    let pad = columns
-        .saturating_sub(text_width(label))
-        .saturating_sub(text_width(&amount));
-    format!("{}{}{}", label, " ".repeat(pad.max(1)), amount)
+    let taken = text_width(label) + text_width(&amount);
+    if label.is_empty() || taken < columns {
+        let pad = " ".repeat(columns.saturating_sub(taken));
+        return vec![format!("{label}{pad}{amount}")];
+    }
+    let mut lines = wrap_words(label, columns);
+    lines.extend(receipt_row("", amount_yen, columns));
+    lines
+}
+
+/// Prints one [`receipt_row`].
+fn amount_row<T: TicketBuilder>(ticket: &mut T, label: &str, amount_yen: i64, columns: usize) {
+    for line in receipt_row(label, amount_yen, columns) {
+        ticket.line(&line);
+    }
+}
+
+/// Prints one item: name, quantity and amount as one picture
+/// (see [`item_raster`]). Should the font not load, the name
+/// prints as printer text and the amount under it.
+fn item_row<T: TicketBuilder>(ticket: &mut T, line: &ReceiptLine, columns: usize) {
+    let marker = if line.tax_rate == REDUCED_TAX_RATE {
+        " ※"
+    } else {
+        ""
+    };
+    let quantity = format!("×{}{}", line.quantity, marker);
+    let amount = display_price(line.line_total_yen);
+    match item_raster(&line.name, &quantity, &amount, columns) {
+        Some(raster) => {
+            ticket.raster(&raster);
+        }
+        None => {
+            for text in item_name_lines(&line.name, &quantity, &amount, columns) {
+                ticket.line(&text);
+            }
+            amount_row(ticket, &quantity, line.line_total_yen, columns);
+        }
+    }
 }
 
 /// The shop block at the head of a receipt (RP-14):
@@ -708,7 +739,7 @@ pub fn render_formal_receipt<T: TicketBuilder>(
     ticket.line("上記正に領収いたしました");
     ticket.line(&rule);
     for (rate, subtotal, tax) in tax_rows {
-        ticket.line(&receipt_row(&format!("{rate}%対象"), *subtotal, columns));
+        amount_row(&mut ticket, &format!("{rate}%対象"), *subtotal, columns);
         ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
     }
     ticket.line(&rule);
@@ -791,23 +822,9 @@ fn render_bill_layout<T: TicketBuilder>(
     ticket.line(place_label);
     ticket.line(&rule);
     for line in lines {
-        let marker = if line.tax_rate == REDUCED_TAX_RATE {
-            " ※"
-        } else {
-            ""
-        };
-        // Name and amount share one line when they fit, as on
-        // a register receipt; a long name keeps its own line.
-        let label = format!("{} ×{}{}", line.name, line.quantity, marker);
-        let amount = display_price(line.line_total_yen);
-        if text_width(&label) + 1 + text_width(&amount) <= columns && line.options.is_empty() {
-            ticket.line(&receipt_row(&label, line.line_total_yen, columns));
-        } else {
-            ticket.line(&label);
-            for option in &line.options {
-                ticket.line(&format!("  {}: {}", option.0, option.1));
-            }
-            ticket.line(&receipt_row("", line.line_total_yen, columns));
+        item_row(&mut ticket, line, columns);
+        for option in &line.options {
+            ticket.line(&format!("  {}: {}", option.0, option.1));
         }
         if let Some(discount_text) = &line.discount_text {
             ticket.line(discount_text);
@@ -815,38 +832,36 @@ fn render_bill_layout<T: TicketBuilder>(
     }
     ticket.line(&rule);
     let pieces: i64 = lines.iter().map(|line| i64::from(line.quantity)).sum();
-    ticket.line(&receipt_row(
+    amount_row(
+        &mut ticket,
         &format!("小計 ({pieces}点)"),
         subtotal_gross.unwrap_or(total_yen),
         columns,
-    ));
+    );
     if let Some((label, yen)) = bill_discount {
         let name = if label.is_empty() {
             "お会計値引き".to_string()
         } else {
             format!("お会計値引き {label}")
         };
-        ticket.line(&receipt_row(&name, -yen, columns));
+        amount_row(&mut ticket, &name, -yen, columns);
     }
     // The total in double size: half the columns.
-    ticket
-        .bold(true)
-        .double(true)
-        .line(&receipt_row("合計", total_yen, columns / 2))
-        .double(false)
-        .bold(false);
+    ticket.bold(true).double(true);
+    amount_row(&mut ticket, "合計", total_yen, columns / 2);
+    ticket.double(false).bold(false);
     for (rate, subtotal, tax) in tax_rows {
-        ticket.line(&receipt_row(&format!("{rate}%対象"), *subtotal, columns));
+        amount_row(&mut ticket, &format!("{rate}%対象"), *subtotal, columns);
         ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
     }
     for (label, amount) in payment_rows {
-        ticket.line(&receipt_row(label, *amount, columns));
+        amount_row(&mut ticket, label, *amount, columns);
     }
     if tendered_yen > 0 {
-        ticket.line(&receipt_row("お預かり", tendered_yen, columns));
+        amount_row(&mut ticket, "お預かり", tendered_yen, columns);
     }
     if change_yen > 0 {
-        ticket.line(&receipt_row("お釣り", change_yen, columns));
+        amount_row(&mut ticket, "お釣り", change_yen, columns);
     }
     ticket.line(&rule);
     if lines.iter().any(|line| line.tax_rate == REDUCED_TAX_RATE) {
@@ -1006,17 +1021,16 @@ pub fn render_refund_slip<T: TicketBuilder>(
     ticket.line(&rule);
     for line in lines {
         ticket.line(&format!("{} ×{}", line.name, line.quantity));
-        ticket.line(&receipt_row("", line.amount_yen, columns));
+        amount_row(&mut ticket, "", line.amount_yen, columns);
     }
     ticket.line(&rule);
     for (rate, base, tax) in tax_rows {
-        ticket.line(&receipt_row(&format!("{rate}%対象"), *base, columns));
+        amount_row(&mut ticket, &format!("{rate}%対象"), *base, columns);
         ticket.line(&format!("  (内消費税 {})", display_price(*tax)));
     }
-    ticket
-        .bold(true)
-        .line(&receipt_row("返金合計", total_yen, columns))
-        .bold(false);
+    ticket.bold(true);
+    amount_row(&mut ticket, "返金合計", total_yen, columns);
+    ticket.bold(false);
     ticket.line(&format!("理由: {reason}"));
     ticket.line(&format!("担当: {staff_name}"));
     ticket.line(&rule);
@@ -1064,11 +1078,32 @@ pub(crate) mod test_support {
     ) {
         let lines: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
         let raster = crate::slip_text::slip_raster(face, &lines).expect("the slip font loads");
+        push_raster(bytes, family, &raster);
+    }
+
+    fn push_raster(
+        bytes: &mut Vec<u8>,
+        family: (&[u8], &[u8]),
+        raster: &crate::logo_raster::LogoRaster,
+    ) {
         bytes.extend(family.0);
         bytes.extend(raster.bytes_per_row.to_le_bytes());
         bytes.extend(raster.height_dots.to_le_bytes());
         bytes.extend(family.1);
         bytes.extend(&raster.data);
+    }
+
+    /// Appends the expected bytes of one item row on the
+    /// 42-column layout.
+    pub(crate) fn push_item(
+        bytes: &mut Vec<u8>,
+        family: (&[u8], &[u8]),
+        name: &str,
+        quantity: &str,
+        amount: &str,
+    ) {
+        let raster = crate::slip_text::item_raster(name, quantity, amount, 42).unwrap();
+        push_raster(bytes, family, &raster);
     }
 
     /// The receipt's shop block for a name the header
@@ -1225,8 +1260,8 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{
-        ESCPOS, contains, padded_row, push_drawn, push_line, push_text_header_escpos, sample_order,
-        sample_receipt_lines, sample_receipt_shop, sjis,
+        ESCPOS, contains, padded_row, push_drawn, push_item, push_line, push_text_header_escpos,
+        sample_order, sample_receipt_lines, sample_receipt_shop, sjis,
     };
     use super::{
         Ticket, encode_ticket_text, render_formal_receipt, render_kitchen_ticket, render_receipt,
@@ -1623,10 +1658,9 @@ mod tests {
     }
 
     /// Byte-stability pin for the receipt, including the
-    /// 42-column rows: an amount row pads to 37 spaces
-    /// (￥600 is 5 columns wide), the tax and total rows
-    /// to 28 and 31 (labels 7 and 4 columns, ￥1,100 is
-    /// 7). The yen symbol is the configured ￥.
+    /// 42-column rows: the tax and total rows pad to 28 and
+    /// 31 spaces (labels 7 and 4 columns, ￥1,100 is 7). The
+    /// yen symbol is the configured ￥.
     /// The formal receipt: recipient, large amount with
     /// the anti-tamper dash, description, the received
     /// line, the tax breakdown and the issuer block — and
@@ -1790,10 +1824,9 @@ mod tests {
         push_line(&mut expected, "2026/11/20 21:00");
         push_line(&mut expected, "T-3");
         push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, &padded_row("唐揚げ定食 ×1", 23, "￥600"));
-        push_line(&mut expected, "ウーロン茶 ×2");
+        push_item(&mut expected, ESCPOS, "唐揚げ定食", "×1", "￥600");
+        push_item(&mut expected, ESCPOS, "ウーロン茶", "×2", "￥500");
         push_line(&mut expected, "  サイズ: 大盛り");
-        push_line(&mut expected, &padded_row("", 37, "￥500"));
         push_line(&mut expected, &"-".repeat(42));
         push_line(&mut expected, &padded_row("小計 (3点)", 25, "￥1,100"));
         expected.extend([0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11]);
@@ -1810,6 +1843,27 @@ mod tests {
         expected.extend([0x1B, 0x70, 0x00, 0x3C, 0x78]);
         expected.extend([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
         assert_eq!(bytes, expected);
+    }
+
+    /// The amounts of the text rows (RW-06): beside the label
+    /// when they fit, whole on their own line when they do not.
+    #[test]
+    fn text_row_amounts_never_split() {
+        use super::{receipt_row, text_width};
+        assert_eq!(receipt_row("合計", 800, 12), ["合計   ￥800"]);
+        assert_eq!(receipt_row("合計", 800, 10), ["合計 ￥800"]);
+        assert_eq!(receipt_row("合計", 800, 9), ["合計", "    ￥800"]);
+        let long = "お会計値引き 常連のお客様への感謝をこめた特別割引クーポン";
+        for columns in [48, 46, 32, 30, 24, 23, 16, 15] {
+            for label in ["", "小計 (999点)", "合計", "10%対象", long] {
+                for yen in [1, 550, 99_999, 100_000, 1_000_000, -1_000_000] {
+                    let rows = receipt_row(label, yen, columns);
+                    let amount = super::display_price(yen);
+                    assert!(rows.last().unwrap().ends_with(&amount));
+                    assert!(rows.iter().all(|row| text_width(row) <= columns));
+                }
+            }
+        }
     }
 
     /// The complete receipt (RP-14), pinned byte for
@@ -1874,8 +1928,8 @@ mod tests {
         push_line(&mut expected, "2026/11/20 21:00");
         push_line(&mut expected, "T-3");
         push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, &padded_row("パン ×1 ※", 26, "￥108"));
-        push_line(&mut expected, &padded_row("唐揚げ定食 ×1", 23, "￥600"));
+        push_item(&mut expected, ESCPOS, "パン", "×1 ※", "￥108");
+        push_item(&mut expected, ESCPOS, "唐揚げ定食", "×1", "￥600");
         push_line(&mut expected, &"-".repeat(42));
         push_line(&mut expected, &padded_row("小計 (2点)", 27, "￥708"));
         expected.extend([0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11]);

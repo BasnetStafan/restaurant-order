@@ -57,6 +57,8 @@ cap_matches() { # text -> how many captures in $CAP contain it
 # The kitchen slip draws its dish and note lines (KS-11): they are
 # pictures in a capture, compared with what the app draws for the
 # same lines. cap_plain is the slip's printer text without them.
+# The receipt's and the bill slip's item rows are pictures too
+# (RW-01): `item COLUMNS NAME QUANTITY AMOUNT`.
 cap_drawn() { # capture dish|note line... -> 0 when these exact lines are drawn there
   local f=${1%.txt}; f=${f%.bin}; shift
   local tool=${SLIP_LINES:-$ROOT/target/debug/examples/slip_lines}

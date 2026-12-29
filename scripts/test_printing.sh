@@ -437,8 +437,8 @@ else ng "P-30 receipt header (file: $NEWBIN)"; fi
 # DV-2: the reduced-eligible item was ordered at a table, so it
 # is eaten in at 10% and the receipt carries no reduced-rate
 # marker. The marker on a genuine 8% line is TX-06 (tax suite).
-if [ -n "$NEWBIN" ] && grep -q "T1 PrintEight $RUN ×1" "$NEWTXT" \
-   && ! grep -q "T1 PrintEight $RUN ×1 ※" "$NEWTXT" && ! grep -q '※は軽減税率対象です' "$NEWTXT"; then
+if [ -n "$NEWBIN" ] && cap_drawn "$NEWTXT" item 48 "T1 PrintEight $RUN" "×1" "￥108" \
+   && ! cap_drawn "$NEWTXT" item 48 "T1 PrintEight $RUN" "×1 ※" "￥108" && ! grep -q '※は軽減税率対象です' "$NEWTXT"; then
   ok "P-30 a reduced-eligible item eaten in prints without the 8% marker or footnote"
 else ng "P-30 reduced-rate marker absent on an eat-in line"; fi
 if [ -n "$NEWBIN" ] && grep -q 'お預かり' "$NEWTXT" && grep -q '￥1,000' "$NEWTXT" && grep -q 'お釣り' "$NEWTXT" && grep -q '￥292' "$NEWTXT"; then
@@ -461,7 +461,7 @@ FROZEN=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID")
 FT=$(yen "$FROZEN")
 SLIP=$(wait_new_with $MARK 'お会計票' 25)
 STXT="${SLIP%.bin}.txt"
-if [ -n "$SLIP" ] && grep -q "合計.*$FT" "$STXT" && grep -q "T1 PrintKitchen $RUN ×2" "$STXT" && grep -q "テーブル T1PRBS1-$RUN" "$STXT" \
+if [ -n "$SLIP" ] && grep -q "合計.*$FT" "$STXT" && cap_drawn "$STXT" item 48 "T1 PrintKitchen $RUN" "×2" "￥1,200" && grep -q "テーブル T1PRBS1-$RUN" "$STXT" \
    && grep -q '内消費税' "$STXT" && ! grep -q '領収書' "$STXT" && ! grep -q 'お預かり' "$STXT" && ! grep -q 'お釣り' "$STXT"; then
   ok "BS-02 the served slip reads お会計票 with the frozen total $FT, items and tax, and no 領収書 or payment lines"
 else ng "BS-02 bill slip content (file: $SLIP, frozen $FT)"; fi
@@ -481,7 +481,7 @@ FROZEN2=$(db1 "SELECT frozen_total_yen FROM table_sessions WHERE id = $SID")
 FT2=$(yen "$FROZEN2")
 SLIP2=$(wait_new_with $MARK "合計.*$FT2" 25)
 if [ "$(bill_jobs)" = "2" ] && [ "$FROZEN2" -gt "$FROZEN" ] && [ -n "$SLIP2" ] && grep -q 'お会計票' "${SLIP2%.bin}.txt" \
-   && grep -q "T1 PrintCounter $RUN ×1" "${SLIP2%.bin}.txt"; then
+   && cap_drawn "$SLIP2" item 48 "T1 PrintCounter $RUN" "×1" "￥250"; then
   ok "BS-03 the refreeze queued a second slip showing the new frozen total $FT2 (was $FT)"
 else ng "BS-03 refreeze slip (bill jobs $(bill_jobs), totals $FROZEN -> $FROZEN2, file $SLIP2)"; fi
 

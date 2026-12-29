@@ -22,6 +22,13 @@ impl TicketBuilder for StarTicket {
         let mut ticket = StarTicket { bytes: Vec::new() };
         ticket.bytes.extend_from_slice(&[0x1B, 0x40]); // ESC @
         ticket.bytes.extend_from_slice(&[0x1B, 0x24, 0x01]); // ESC $ 1 (kanji on)
+        // The space added around each character starts from the
+        // printer's memory switches (2 dots per full-width
+        // character on the MCP31LB, which pushed amounts off the
+        // line). Set to none, a column is 12 dots on any printer:
+        // ESC s 0 0 (full-width), ESC SP 0 (half-width).
+        ticket.bytes.extend_from_slice(&[0x1B, 0x73, 0x00, 0x00]);
+        ticket.bytes.extend_from_slice(&[0x1B, 0x20, 0x00]);
         ticket
     }
 
@@ -62,9 +69,8 @@ impl TicketBuilder for StarTicket {
         self
     }
 
-    /// A line can run up to two columns wider on paper than
-    /// its text (see `starprnt_columns`), so the large lines
-    /// are measured two columns inside it.
+    /// The large lines are measured two columns inside the
+    /// slip's text width.
     fn triple_columns(columns: usize) -> usize {
         columns.saturating_sub(2) / 3
     }
@@ -160,8 +166,8 @@ impl Default for StarTicket {
 mod tests {
     use super::StarTicket;
     use crate::escpos::test_support::{
-        STARPRNT, contains, padded_row, push_drawn, push_line, push_text_header_starprnt,
-        sample_order, sample_receipt_lines, sample_receipt_shop, sjis,
+        STARPRNT, contains, padded_row, push_drawn, push_item, push_line,
+        push_text_header_starprnt, sample_order, sample_receipt_lines, sample_receipt_shop, sjis,
     };
     use crate::escpos::{
         TicketBuilder, render_formal_receipt, render_kitchen_ticket, render_receipt,
@@ -169,8 +175,11 @@ mod tests {
     use crate::slip_text::SlipFace;
 
     /// The StarPRNT initialisation prefix: ESC @, then
-    /// ESC $ 1 switching Shift_JIS kanji mode on.
-    const INIT: [u8; 5] = [0x1B, 0x40, 0x1B, 0x24, 0x01];
+    /// ESC $ 1 switching Shift_JIS kanji mode on, then no space
+    /// around full-width (ESC s) or half-width (ESC SP) glyphs.
+    const INIT: [u8; 12] = [
+        0x1B, 0x40, 0x1B, 0x24, 0x01, 0x1B, 0x73, 0x00, 0x00, 0x1B, 0x20, 0x00,
+    ];
 
     #[test]
     fn star_init_and_cut_bytes() {
@@ -354,10 +363,9 @@ mod tests {
         push_line(&mut expected, "2026/11/20 21:00");
         push_line(&mut expected, "T-3");
         push_line(&mut expected, &"-".repeat(42));
-        push_line(&mut expected, &padded_row("唐揚げ定食 ×1", 23, "￥600"));
-        push_line(&mut expected, "ウーロン茶 ×2");
+        push_item(&mut expected, STARPRNT, "唐揚げ定食", "×1", "￥600");
+        push_item(&mut expected, STARPRNT, "ウーロン茶", "×2", "￥500");
         push_line(&mut expected, "  サイズ: 大盛り");
-        push_line(&mut expected, &padded_row("", 37, "￥500"));
         push_line(&mut expected, &"-".repeat(42));
         push_line(&mut expected, &padded_row("小計 (3点)", 25, "￥1,100"));
         expected.extend([0x1B, 0x45, 0x1B, 0x69, 0x01, 0x01]);
@@ -418,8 +426,9 @@ mod tests {
             &["Fried chicken set x1"],
         );
         assert!(contains(&kitchen, &dish));
-        assert!(contains(&receipt, &sjis("唐揚げ定食")));
-        assert!(contains(&receipt, &sjis("ウーロン茶")));
+        let mut item = Vec::new();
+        push_item(&mut item, STARPRNT, "唐揚げ定食", "×1", "￥600");
+        assert!(contains(&receipt, &item));
         assert!(contains(&receipt, &sjis("10%対象")));
         assert!(contains(&receipt, &sjis("合計")));
     }
@@ -463,13 +472,69 @@ mod tests {
             "東京都小金井市1-2-3",
             "TEL 042-000-0000",
             "登録番号 T1234567890123",
-            "パン ×1 ※",
             "※は軽減税率対象です",
             "お預かり",
             "お釣り",
         ] {
             assert!(contains(&bytes, &sjis(text)), "missing {text}");
         }
-        assert!(!contains(&bytes, &[0x1B, 0x70]), "ESC p kick leaked");
+        let mut item = Vec::new();
+        push_item(&mut item, STARPRNT, "パン", "×1 ※", "￥108");
+        assert!(contains(&bytes, &item));
+        assert!(
+            !contains(&bytes, &[0x1B, 0x70, 0x00, 0x3C, 0x78]),
+            "ESC p kick leaked"
+        );
+    }
+
+    /// Printer text as it breaks on 576-dot paper when each
+    /// full-width character advances `wide` dots.
+    fn on_paper(text: &str, wide: usize) -> Vec<String> {
+        let (mut lines, mut x) = (vec![String::new()], 0);
+        for c in text.chars() {
+            let dots = if c.is_ascii() { 12 } else { wide };
+            if x + dots > 576 {
+                lines.push(String::new());
+                x = 0;
+            }
+            lines.last_mut().unwrap().push(c);
+            x += dots;
+        }
+        lines
+    }
+
+    /// RW-07: the item lines of the 2026-12-28 papers, as sent
+    /// then (46 columns), break where the paper did when a
+    /// full-width character advances 26 dots (24 plus the
+    /// printer's own spacing) and at no other width; at the 24
+    /// dots every slip now sets, the amounts stay whole.
+    #[test]
+    fn the_photographed_splits_are_two_dots_of_spacing() {
+        let long = "ドライ／ギロ・チャットパット（ティムル入り） ×1";
+        let row = |label: &str, spaces, amount| padded_row(label, spaces, amount);
+        let printed = [
+            (row("スチームモモ（ベジタブル） ×1", 11, "￥550"), "0"),
+            (row("スチームモモ（チキン） ×1", 15, "￥600"), "0"),
+            (row("ムラコアチャール ×1", 21, "￥350"), ""),
+            (row("パニプリ ×1", 29, "￥500"), ""),
+            (row("バトマスサデコ ×1", 23, "￥500"), ""),
+            (
+                row("ティムル・モモサデコ（ベジタブル） ×1", 3, "￥800"),
+                "00",
+            ),
+            (row("チリモモ（ベジタブル） ×1", 15, "￥700"), "0"),
+            (long.to_string(), " ×1"),
+        ];
+        let matches = |wide| {
+            printed
+                .iter()
+                .filter(|(text, rest)| on_paper(text, wide)[1..].concat() == *rest)
+                .count()
+        };
+        assert_eq!(matches(26), printed.len());
+        assert!((20..=32).all(|wide| wide == 26 || matches(wide) < printed.len()));
+        for (text, _) in &printed[..7] {
+            assert_eq!(on_paper(text, 24).len(), 1);
+        }
     }
 }

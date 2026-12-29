@@ -139,7 +139,7 @@ NEWCAP=$(wait_receipt_cap "$RECEIPT_TABLE")
 if [ -n "$NEWCAP" ] && grep -q "領収書" "$NEWCAP" \
    && grep -q "8%対象" "$NEWCAP" && grep -q "内消費税 ￥37" "$NEWCAP" \
    && grep -q "10%対象" "$NEWCAP" && grep -q "内消費税 ￥509" "$NEWCAP" \
-   && grep -q "TX Eight $RUN ×1 ※" "$NEWCAP" && grep -q "※は軽減税率対象です" "$NEWCAP" \
+   && cap_drawn "$NEWCAP" item 48 "TX Eight $RUN" "×1 ※" "￥500" && grep -q "※は軽減税率対象です" "$NEWCAP" \
    && grep -q "￥6,100" "$NEWCAP"; then
   ok "TX-06 ESC/POS receipt shows 8%対象/￥37 with ※, 10%対象/￥509, 合計 ￥6,100"
 else ng "TX-06 ESC/POS receipt (cap=$NEWCAP)"; fi
@@ -207,6 +207,7 @@ db "UPDATE staff SET permissions = '$ADMIN_PERMS_SAVED', role = NULLIF('$ADMIN_R
 if [ -n "$NEWCAP" ] && grep -q "領収書" "$NEWCAP" \
    && grep -q "10%対象" "$NEWCAP" && grep -q "内消費税 ￥509" "$NEWCAP" \
    && ! grep -q "8%対象" "$NEWCAP" && ! grep -q "※" "$NEWCAP" \
+   && cap_drawn "$NEWCAP" item 46 "TX Eight $RUN" "×1" "￥500" \
    && grep -q "￥5,600" "$NEWCAP"; then
   ok "TX-07 / SA-2-08 StarPRNT receipt: one 10% class ￥5,600 / ￥509, no 8% class, no ※"
 else ng "TX-07 / SA-2-08 StarPRNT receipt (cap=$NEWCAP)"; fi
