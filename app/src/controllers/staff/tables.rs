@@ -368,8 +368,13 @@ async fn row_answer(
         html.push_str(&super::oob_flash(&message, true));
     }
     if let Some(flash) = url_flash {
+        // The answer opens with a bare `<tr>`, so what follows
+        // it is parsed by table rules, which close a `<form>`
+        // the moment it opens: the print form would lose its
+        // fields and its button. A `<template>` is parsed on
+        // its own, and htmx swaps the block out of it.
         html.push_str(&format!(
-            "<div id=\"table-flash\" hx-swap-oob=\"innerHTML\">{}</div>",
+            "<template><div id=\"table-flash\" hx-swap-oob=\"innerHTML\">{}</div></template>",
             super::fragment(crate::views::staff::tables::TableFlashTemplate {
                 text: crate::staff_text::current(),
                 flash,

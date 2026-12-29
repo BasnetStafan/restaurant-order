@@ -638,6 +638,14 @@ if [ "$(qr_jobs)" = "2" ] && [ "$(db1 "SELECT target FROM print_jobs WHERE id = 
    && wait_db "SELECT status FROM print_jobs WHERE id = ${QJ2:-0}" printed 25 >/dev/null; then
   ok "TQ-02 choosing the kitchen printer queues the slip there, and it prints"
 else ng "TQ-02 kitchen station (jobs $(qr_jobs), job $QJ2)"; fi
+# The row's htmx answer opens with a bare <tr>: the panel must sit in
+# a <template>, or the browser empties its print form (TQ-12).
+spost $JA "/admin/tables/$QTID/regenerate" /admin/tables -H 'HX-Request: true' >/dev/null
+Q12=$(tr -d '\n' < /tmp/t1_pr_sresp.html | grep -o '<template><div id="table-flash" hx-swap-oob="innerHTML">.*</template>')
+if grep -q "<tr id=\"table-row-$QTID\"" /tmp/t1_pr_sresp.html \
+   && [[ "$Q12" == *'action="/admin/tables/print-qr"'*'name="csrf_token"'*'name="ticket" value="'* ]]; then
+  ok "TQ-12 the regenerated row's answer carries the print panel in a template, its form with token and ticket"
+else ng "TQ-12 print panel in the row's htmx answer"; fi
 LEAK=$(db1 "SELECT (SELECT count(*) FROM print_jobs p WHERE row_to_json(p)::text LIKE '%$QTOK%') + (SELECT count(*) FROM staff_audit_logs a WHERE row_to_json(a)::text LIKE '%$QTOK%')")
 AUDQ=$(db1 "SELECT string_agg(detail, ',' ORDER BY id) FROM staff_audit_logs WHERE action = 'tables.print_qr' AND id > $AMARK")
 if [ -n "$QTOK" ] && [ "$LEAK" = "0" ] && [ "$AUDQ" = "1 to counter,1 to kitchen" ]; then

@@ -67,6 +67,7 @@ Japanese header, printed in the station's command set:
 | TQ-09 | The panel and both sheets at 390/768/1440, EN and JA | The form shows with Receipt printer selected; the button disables in flight; nothing overflows | ✓ panel, single sheet, and all-tables sheet (Print all + one Print <table> only per table, each at the counter by default) at 390/768/1440 EN/JA. The tables list at 390 scrolls sideways because of the Regenerate-all card (420px), which predates this work |
 | TQ-10 | `public_base_url` is `https://`, and staff open the tables page through the tunnel (plain HTTP to the app, no forwarded scheme trusted) or on any other address | The link shown, sheeted and printed is `public_base_url` + `/t/{token}`, never `http://` | ✓ unit; live on a spare instance set up as behind the tunnel (`http://shop.example/t/…` before, `https://shop.example/t/…` after) |
 | TQ-11 | `public_base_url` is `http://` (development) | The link follows the browsed address, as before | ✓ unit; printing suite |
+| TQ-12 | On the tables list in a browser, press Regenerate on a row, then Print on printer on the panel that appears, without reloading the page | The panel's print form holds its fields and its button; one job is queued and the slip prints the new link | ✓ reproduced in a browser before the fix (the form was empty and Print sent no request); after it, every print at 390/768/1440 in EN and JA queued and printed, and the slip carried the new link; printing suite checks the answer's markup |
 
 ## 5. Outcome record
 
