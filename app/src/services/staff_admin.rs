@@ -356,9 +356,8 @@ async fn account_values(
 /// Parses and validates a submitted home-branch value:
 /// it must name an existing ACTIVE branch (W1). An
 /// absent field falls back to the shop's default branch;
-/// only a new account takes that fallback (the create
-/// form has no home select), an edit keeps the current
-/// home instead.
+/// only a new account posted without one takes that
+/// fallback, an edit keeps the current home instead.
 async fn home_branch_value(pool: &PgPool, raw: Option<&str>) -> Result<i64, AppError> {
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
         return crate::repositories::branch_repository::default_branch_id(pool).await;
@@ -514,9 +513,7 @@ pub async fn update_staff(
         && staff_repository::count_active_settings_holders_except(pool, target_id).await? == 0
     {
         return Err(AppError::Conflict(
-            "At least one active account must keep the settings permission. \
-             Grant it to another account first."
-                .to_string(),
+            crate::staff_text::current().staff_last_settings.to_string(),
         ));
     }
     // The password is hashed BEFORE the gate (CR-03):

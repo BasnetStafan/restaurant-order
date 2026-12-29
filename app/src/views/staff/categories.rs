@@ -52,10 +52,18 @@ pub struct CategoryBulkRow {
     /// The colour this row renders with (stored or
     /// rotation), as a palette index.
     pub effective_color: usize,
-    /// Display order.
-    pub display_order: i32,
+    /// Display order, as stored or as typed.
+    pub display_order: String,
     /// Active (visible) checkbox state.
     pub is_active: bool,
+    /// The version of the row this sheet shows, sent back
+    /// with the save so a colleague's change in between is
+    /// noticed; "" for an added row.
+    pub was: String,
+    /// Marked for deletion on the next save.
+    pub delete_marked: bool,
+    /// Why this row stopped the last save, when it did.
+    pub error: Option<String>,
     /// Hierarchy depth (W5): 0 top-level, 1 subcategory.
     pub depth: usize,
     /// Whether the category carries an availability
@@ -97,9 +105,10 @@ pub struct CategoryListTemplate {
     /// Whether the "saved" notice shows (after the PRG
     /// redirect back to this screen).
     pub saved: bool,
-    /// Validation messages from a refused save (the save
-    /// is all-or-nothing; nothing was written).
-    pub errors: Vec<String>,
+    /// Whether this sheet shows a refused save (the save is
+    /// all-or-nothing; nothing was written). Each failing row
+    /// carries its own message.
+    pub refused: bool,
 }
 
 /// The category create/edit form. One struct for both: the
@@ -187,8 +196,8 @@ pub struct CategoryBulkTemplate {
     pub palette: Vec<PaletteColor>,
     /// Whether the "saved" notice shows.
     pub saved: bool,
-    /// Validation messages from a refused save.
-    pub errors: Vec<String>,
+    /// Whether this sheet shows a refused save.
+    pub refused: bool,
 }
 
 impl CategoryBulkTemplate {
@@ -199,7 +208,7 @@ impl CategoryBulkTemplate {
             rows: page.rows.clone(),
             palette: page.palette.clone(),
             saved: page.saved,
-            errors: page.errors.clone(),
+            refused: page.refused,
         }
     }
 }

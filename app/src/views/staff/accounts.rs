@@ -230,6 +230,9 @@ pub struct StaffEditTemplate {
     /// Active checkbox state (edit page; always true when
     /// registering).
     pub is_active: bool,
+    /// Whether the account on record is active: the question on
+    /// unticking compares with this, not with a refused form.
+    pub was_active: bool,
     /// Whether the active checkbox renders (edit only).
     pub show_active: bool,
     /// A refusal message (lockout guards), when any.
@@ -282,6 +285,9 @@ pub struct StaffFormTemplate {
     pub email: String,
     /// Active checkbox state.
     pub is_active: bool,
+    /// Whether the account on record is active: the question on
+    /// unticking compares with this, not with a refused form.
+    pub was_active: bool,
     /// Whether the active checkbox renders (edit only).
     pub show_active: bool,
     /// A refusal message, when any.
@@ -322,6 +328,7 @@ impl StaffFormTemplate {
             display_name: page.display_name.clone(),
             email: page.email.clone(),
             is_active: page.is_active,
+            was_active: page.was_active,
             show_active: page.show_active,
             message: page.message.clone(),
             errors: page.errors.clone(),

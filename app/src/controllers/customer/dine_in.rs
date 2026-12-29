@@ -14,17 +14,18 @@ use tower_sessions::Session;
 use super::access::{self, Attempt, Right};
 use super::{
     TableContext, error_response_chrome, fragment, fragment_response, is_en, is_hx, reorder_lines,
-    set_flash_message, table_view_context, take_flash_message, tax_summary_rows, toggle_return,
+    scan_again, set_flash_message, table_view_context, take_flash_message, tax_summary_rows,
+    toggle_return,
 };
 use crate::controllers::render;
 use crate::customer_text::{
-    UiText, dine_in_status_label, display_description, display_name, localize_message,
-    status_label, tax_note, texts,
+    UiText, dine_in_status_label, display_description, display_name, localize_message, tax_note,
+    texts,
 };
 use crate::error::AppError;
 use crate::image_paths;
 use crate::messages::{
-    CUSTOMER_NO_TABLE_SESSION_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE,
+    CUSTOMER_ORDER_ALREADY_SENT_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE,
     CUSTOMER_VISIT_ENDED_MESSAGE,
 };
 use crate::pricing::display_price;
@@ -43,7 +44,8 @@ use crate::views::customer::dinein::{
     CallStaffBlockTemplate, CartBadgeTemplate, CartBarTemplate, CartBarView, CartLineView,
     CartLinesTemplate, CartSummaryTemplate, CartTemplate, CartToastTemplate, ItemTagsView,
     ItemTemplate, MenuFiltersView, MenuGroup, MenuListItem, MenuTemplate, OptionGroupView,
-    OptionValueView, OrdersRoundsTemplate, OrdersTemplate, RecentOrderView, RoundStep, RoundView,
+    OptionValueView, OrdersRoundsTemplate, OrdersTemplate, RecentOrderView, RoundLineView,
+    RoundView,
 };
 use crate::views::jst_text;
 
@@ -152,20 +154,47 @@ async fn guarded(
     match access::table_right(pool, session, attempt).await {
         Ok(Right::Allowed(ctx)) => Ok(*ctx),
         Ok(Right::Ended) => Err(access::ended_response(hx)),
-        Ok(Right::Rescan) => Err(no_context_response(pool, session).await),
+        Ok(Right::Rescan) => Err(scan_again(pool, session, hx).await),
         Err(e) => Err(super::context_failed(session, &e).await),
     }
 }
 
-/// The refusal response for a phone with no table binding.
-async fn no_context_response(pool: &PgPool, session: &Session) -> Response {
-    error_response_chrome(
-        pool,
-        CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
-        is_en(session).await,
-        axum::http::StatusCode::OK,
-    )
-    .await
+/// GET /scan-again: where an action of a phone without a table
+/// lands. A plain page: it needs no binding and changes nothing.
+pub async fn scan_again_page(State(pool): State<PgPool>, session: Session) -> Response {
+    scan_again(&pool, &session, false).await
+}
+
+/// "Group: Value / Group: Value" in the guest's language.
+fn options_line(options: &[crate::models::ordering::LineOption], en: bool) -> String {
+    options
+        .iter()
+        .map(|o| {
+            format!(
+                "{}: {}",
+                display_name(&o.option_name, &o.option_name_en, en),
+                display_name(&o.value_name, &o.value_name_en, en)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+/// What to say about an add: "added", or how the quantity limit
+/// cut it short. The second value is true when nothing went in,
+/// which the page shows as a refusal.
+pub fn added_message(added: ordering_service::Added, name: &str, t: &UiText) -> (String, bool) {
+    if added.added == 0 {
+        (t.cart_line_full.to_string(), true)
+    } else if added.added < added.requested {
+        (
+            t.added_up_to_limit
+                .replacen("{}", &added.added.to_string(), 1),
+            false,
+        )
+    } else {
+        (t.added_to_cart.replacen("{}", name, 1), false)
+    }
 }
 
 /// The shared cart's lines and totals for the layout badge
@@ -314,9 +343,10 @@ fn table_cart_bar(
 }
 
 /// The quick-add answer for htmx submits: an out-of-band
-/// toast when the cart grew, plus the badge and bottom-bar
-/// swaps. A refused add (`refusal`, GBUG-4) answers with the
-/// reason in the toast's refusal form and the
+/// toast saying what went in, plus the badge and bottom-bar
+/// swaps. A refused add (GBUG-4), or one the quantity limit left
+/// nothing of, answers with the reason in the toast's refusal
+/// form and the
 /// `HX-Trigger: cart-refused` header, so the item modal
 /// stays open and shows it; the badge and bar still swap,
 /// unchanged.
@@ -325,41 +355,37 @@ async fn add_answer(
     ctx: &TableContext,
     en: bool,
     item_id: i64,
-    prev_count: i32,
-    refusal: Option<&str>,
+    outcome: Result<ordering_service::Added, &str>,
 ) -> Response {
-    let added = refusal.is_none();
     let lines = match cart_lines(pool, ctx).await {
         Ok(lines) => lines,
         Err(e) => return server_error("cart load failed", &e, en),
     };
     let (count, _) = cart_totals(&lines);
     let t = texts(en);
-    let mut body = String::new();
-    if added && count > prev_count {
-        let name = match menu_repository::find_item(pool, item_id).await {
-            Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
-            _ => String::new(),
-        };
-        body.push_str(&fragment(CartToastTemplate {
-            close_label: t.close_label.to_string(),
-            message: t.added_to_cart.replace("{}", &name),
-            refused: false,
-        }));
-    }
-    if let Some(message) = refusal {
-        body.push_str(&fragment(CartToastTemplate {
-            close_label: t.close_label.to_string(),
-            message: localize_message(message, en).to_string(),
-            refused: true,
-        }));
-    }
+    let (message, refused) = match outcome {
+        Ok(added) => added_message(added, &item_name(pool, item_id, en).await, &t),
+        Err(message) => (localize_message(message, en), true),
+    };
+    let mut body = fragment(CartToastTemplate {
+        close_label: t.close_label.to_string(),
+        message,
+        refused,
+    });
     body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
     body.push_str(&fragment(CartBarTemplate {
         bar: table_cart_bar(&lines, &t),
         oob: true,
     }));
-    super::refused_add_header(fragment_response(body), refusal.is_some())
+    super::refused_add_header(fragment_response(body), refused)
+}
+
+/// A dish's name in the guest's language; empty when it is gone.
+async fn item_name(pool: &PgPool, item_id: i64, en: bool) -> String {
+    match menu_repository::find_item(pool, item_id).await {
+        Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
+        _ => String::new(),
+    }
 }
 
 /// Builds the item pages' option-group views (W5
@@ -457,7 +483,7 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,
     }) else {
-        return no_context_response(&pool, &session).await;
+        return scan_again(&pool, &session, false).await;
     };
     let en = is_en(&session).await;
     let categories =
@@ -584,6 +610,7 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
     let bar = table_cart_bar(&lines, &t);
     let banner = FrozenBanner::for_session(
         &ctx.table_session.status,
+        ctx.table_session.voided_at.is_some(),
         ctx.table_session.bill_started_by,
         &t,
     );
@@ -724,6 +751,7 @@ async fn render_item(
         tags: item_tags(&item, &texts(en)),
         banner: FrozenBanner::for_session(
             &ctx.table_session.status,
+            ctx.table_session.voided_at.is_some(),
             ctx.table_session.bill_started_by,
             &texts(en),
         ),
@@ -740,7 +768,7 @@ pub async fn item_page(
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,
     }) else {
-        return no_context_response(&pool, &session).await;
+        return scan_again(&pool, &session, false).await;
     };
     let en = is_en(&session).await;
     render_item(&pool, &ctx, item_id, en, None, None).await
@@ -771,7 +799,9 @@ pub async fn add_to_cart(
     // message. A missing field defaults to 1.
     let quantity: i32 = match form.get("quantity") {
         None => 1,
-        Some(v) => v.parse().unwrap_or(0),
+        Some(v) => crate::validation::whole_number(v)
+            .and_then(|value| i32::try_from(value).ok())
+            .unwrap_or(0),
     };
     let chosen: Vec<i64> = form.option_value_ids();
     let note = form.get("note");
@@ -803,10 +833,6 @@ pub async fn add_to_cart(
         )
         .await;
     }
-    let prev_count = cart_lines(&pool, &ctx)
-        .await
-        .map(|lines| cart_totals(&lines).0)
-        .unwrap_or(0);
     match ordering_service::add_to_cart(
         &pool,
         &CartOwner::TableSession(ctx.table_session.id),
@@ -817,21 +843,21 @@ pub async fn add_to_cart(
     )
     .await
     {
-        Ok(()) => {
+        Ok(added) => {
             if is_hx(&headers) {
-                add_answer(&pool, &ctx, en, item_id, prev_count, None).await
-            } else {
-                let name = match menu_repository::find_item(&pool, item_id).await {
-                    Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
-                    _ => String::new(),
-                };
-                set_flash_message(&session, texts(en).added_to_cart.replace("{}", &name)).await;
-                Redirect::to("/menu").into_response()
+                return add_answer(&pool, &ctx, en, item_id, Ok(added)).await;
             }
+            let (message, refused) =
+                added_message(added, &item_name(&pool, item_id, en).await, &texts(en));
+            if refused {
+                return render_item(&pool, &ctx, item_id, en, Some(message), Some(echo)).await;
+            }
+            set_flash_message(&session, message).await;
+            Redirect::to("/menu").into_response()
         }
         Err(AppError::Conflict(message)) => {
             if is_hx(&headers) {
-                add_answer(&pool, &ctx, en, item_id, prev_count, Some(&message)).await
+                add_answer(&pool, &ctx, en, item_id, Err(&message)).await
             } else {
                 render_item(&pool, &ctx, item_id, en, Some(message), Some(echo)).await
             }
@@ -854,27 +880,27 @@ async fn build_cart(
         Err(e) => return Err(server_error("cart load failed", &e, en)),
     };
     let (cart_count, total) = cart_totals(&lines);
+    let unavailable = match ordering_service::unavailable_lines(
+        pool,
+        ctx.table_session.branch_id,
+        &lines,
+    )
+    .await
+    {
+        Ok(unavailable) => unavailable,
+        Err(e) => return Err(server_error("cart availability load failed", &e, en)),
+    };
     let views = lines
         .iter()
         .map(|line| CartLineView {
             line_id: line.line.id,
             name: display_name(&line.line.item_name, &line.line.item_name_en, en).to_string(),
-            options_text: line
-                .options
-                .iter()
-                .map(|o| {
-                    format!(
-                        "{}: {}",
-                        display_name(&o.option_name, &o.option_name_en, en),
-                        display_name(&o.value_name, &o.value_name_en, en)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(" / "),
+            options_text: options_line(&line.options, en),
             unit_price_text: display_price(line.unit_price_yen()),
             quantity: line.line.quantity,
             line_total_text: display_price(line.line_total_yen()),
             note: line.line.note.clone().unwrap_or_default(),
+            unavailable: unavailable.contains(&line.line.id),
         })
         .collect();
     let frozen = ctx.table_session.status != "open";
@@ -894,11 +920,13 @@ async fn build_cart(
         chrome: super::customer_chrome(pool, en).await,
         lines: views,
         total_text: display_price(total),
+        total_yen: total,
         tax_rows: tax_summary_rows(&lines),
         error: error.map(|message| localize_message(&message, en)),
         frozen,
         banner: FrozenBanner::for_session(
             &ctx.table_session.status,
+            ctx.table_session.voided_at.is_some(),
             ctx.table_session.bill_started_by,
             &t,
         ),
@@ -930,6 +958,11 @@ async fn cart_lines_answer(
     en: bool,
     error: Option<String>,
 ) -> Response {
+    // The reason also shows as a toast: the line that was touched
+    // can be far below the top of the region.
+    let toast = error
+        .as_deref()
+        .map(|message| localize_message(message, en));
     match build_cart(pool, ctx, en, error).await {
         Ok(template) => {
             let t = texts(en);
@@ -941,6 +974,13 @@ async fn cart_lines_answer(
                 bar: table_cart_bar(&lines, &t),
                 oob: true,
             }));
+            if let Some(message) = toast {
+                body.push_str(&fragment(CartToastTemplate {
+                    close_label: t.close_label.to_string(),
+                    message,
+                    refused: true,
+                }));
+            }
             fragment_response(body)
         }
         Err(response) => response,
@@ -953,7 +993,7 @@ pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,
     }) else {
-        return no_context_response(&pool, &session).await;
+        return scan_again(&pool, &session, false).await;
     };
     let en = is_en(&session).await;
     render_cart(&pool, &ctx, en, None).await
@@ -961,9 +1001,9 @@ pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response
 
 /// GET /cart/summary (UX-G5): the shared cart's bar and
 /// signature for the 15 s refresh. Read-only, and bound to
-/// the table session like `/cart` (a phone without one gets
-/// the same refusal). A frozen session says so, and the
-/// phone stops asking.
+/// the table session like `/cart` (a phone without one is told
+/// to stop asking; its next action explains). A frozen session
+/// says so, and the phone stops asking.
 pub async fn cart_summary(State(pool): State<PgPool>, session: Session) -> Response {
     // The 15 s poll: once this phone's right ended, htmx's
     // stop-polling answer (KR-1), never a page swapped into the
@@ -971,7 +1011,7 @@ pub async fn cart_summary(State(pool): State<PgPool>, session: Session) -> Respo
     let ctx = match access::table_right(&pool, &session, Attempt::Read).await {
         Ok(Right::Allowed(ctx)) => *ctx,
         Ok(Right::Ended) => return access::stop_polling(),
-        Ok(Right::Rescan) => return no_context_response(&pool, &session).await,
+        Ok(Right::Rescan) => return access::stop_polling(),
         Err(e) => return super::context_failed(&session, &e).await,
     };
     let en = is_en(&session).await;
@@ -993,6 +1033,12 @@ pub struct LineQuantityForm {
     /// The new quantity (0 removes the line).
     #[serde(default, deserialize_with = "super::empty_as_none_i32")]
     pub quantity: Option<i32>,
+    /// The quantity the page showed when the change was made: the
+    /// cart belongs to every phone at the table, so a change made
+    /// from an old number must not undo another phone's. Absent on
+    /// a page from before the rule.
+    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
+    pub shown: Option<i32>,
 }
 
 /// Changes one cart line's quantity (0 removes it) and
@@ -1028,35 +1074,58 @@ pub async fn update_line(
         .await;
     }
     let Some(quantity) = form.quantity else {
+        // A cleared field changes nothing; the lines come back with
+        // the quantity they have.
+        if hx {
+            let en = is_en(&session).await;
+            return cart_lines_answer(&pool, &ctx, en, None).await;
+        }
         return Redirect::to("/cart").into_response();
     };
-    match cart_repository::set_quantity(
-        &pool,
-        &CartOwner::TableSession(ctx.table_session.id),
-        form.line_id,
-        quantity,
-    )
-    .await
-    {
-        Ok(()) => {
-            if hx {
-                let en = is_en(&session).await;
-                cart_lines_answer(&pool, &ctx, en, None).await
-            } else {
-                Redirect::to("/cart").into_response()
-            }
+    let owner = CartOwner::TableSession(ctx.table_session.id);
+    let changed = match form.shown {
+        Some(shown) => {
+            cart_repository::set_quantity_from(&pool, &owner, form.line_id, quantity, shown).await
         }
-        Err(e) => server_error("cart update failed", &e, is_en(&session).await),
+        None => cart_repository::set_quantity(&pool, &owner, form.line_id, quantity)
+            .await
+            .map(|()| true),
+    };
+    let en = is_en(&session).await;
+    let refusal = match changed {
+        Ok(true) => None,
+        Ok(false) => match cart_lines(&pool, &ctx).await {
+            // Another phone was first: its quantity stays.
+            Ok(lines) => match lines.iter().find(|line| line.line.id == form.line_id) {
+                // It asked for the same number: nothing to say.
+                Some(line) if line.line.quantity == quantity => None,
+                Some(line) => Some(texts(en).cart_line_moved.replacen(
+                    "{}",
+                    &line.line.quantity.to_string(),
+                    1,
+                )),
+                None if quantity <= 0 => None,
+                None => Some(texts(en).cart_line_gone.to_string()),
+            },
+            Err(e) => return server_error("cart load failed", &e, en),
+        },
+        Err(e) => return server_error("cart update failed", &e, en),
+    };
+    match (hx, refusal) {
+        (true, refusal) => cart_lines_answer(&pool, &ctx, en, refusal).await,
+        (false, Some(message)) => render_cart(&pool, &ctx, en, Some(message)).await,
+        (false, None) => Redirect::to("/cart").into_response(),
     }
 }
 
 /// Places the order: the service transaction inserts the
 /// order, its lines and its print jobs atomically. Success
 /// lands on the history page with a confirmation banner.
-/// The review sheet (UX-G4) sends the cart signature it was
-/// rendered with; a cart changed since then places nothing
-/// (UQ-3 (a)). A post without one (no JavaScript, the plain
-/// Place order form) places the cart as it stands.
+/// The page (the review sheet, UX-G4, or the plain Place order
+/// form without JavaScript) sends the cart signature and the
+/// total it showed; when either differs from the cart now, or the
+/// total is missing, nothing is placed and the guest confirms
+/// again (UQ-3 (a), CF-D3).
 pub async fn place_order(
     State(pool): State<PgPool>,
     session: Session,
@@ -1068,6 +1137,9 @@ pub async fn place_order(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
+    let confirmed_total = form
+        .get("confirmed_total")
+        .and_then(crate::validation::whole_number);
     let ctx = match guarded(&pool, &session, Attempt::Order, false).await {
         Ok(ctx) => ctx,
         Err(response) => return response,
@@ -1077,7 +1149,10 @@ pub async fn place_order(
         ctx.table_session.id,
         None,
         ctx.phone.as_ref().map(|phone| phone.id),
-        expected.as_deref(),
+        &ordering_service::Confirmed::Guest {
+            signature: expected.as_deref(),
+            total_yen: confirmed_total,
+        },
     )
     .await
     {
@@ -1095,6 +1170,13 @@ pub async fn place_order(
             .await;
             access::ended_response(false)
         }
+        // The other phone at the table (or this one, twice) was
+        // first: show the order that went in, not an empty cart.
+        Err(AppError::Conflict(message)) if message == CUSTOMER_ORDER_ALREADY_SENT_MESSAGE => {
+            let en = is_en(&session).await;
+            set_flash_message(&session, localize_message(&message, en)).await;
+            Redirect::to("/orders").into_response()
+        }
         Err(AppError::Conflict(message)) => {
             let en = is_en(&session).await;
             render_cart(&pool, &ctx, en, Some(message)).await
@@ -1109,7 +1191,8 @@ pub struct OrdersQuery {
     /// Present as ?placed=ID right after a placement.
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub placed: Option<i64>,
-    /// Present as ?reorder=added|partial after a reorder.
+    /// Present as ?reorder=added|partial|none|frozen after a
+    /// reorder; what exactly happened travels in the session.
     pub reorder: Option<String>,
 }
 
@@ -1123,12 +1206,7 @@ pub async fn orders_page(
     let ctx = match access::table_right(&pool, &session, Attempt::Read).await {
         Ok(Right::Allowed(ctx)) => *ctx,
         Ok(Right::Ended) => return access::ended_response(is_hx(&headers)),
-        Ok(Right::Rescan) => {
-            if is_hx(&headers) {
-                return super::hx_navigate("/orders");
-            }
-            return no_context_response(&pool, &session).await;
-        }
+        Ok(Right::Rescan) => return scan_again(&pool, &session, is_hx(&headers)).await,
         Err(e) => return super::context_failed(&session, &e).await,
     };
     let en = is_en(&session).await;
@@ -1158,39 +1236,12 @@ pub async fn orders_page(
     let t = texts(en);
     let mut rounds: Vec<RoundView> = Vec::new();
     let mut grand_total: i64 = 0;
-    for order in &orders {
+    // Newest first (C-08); the repository lists them as placed.
+    for order in orders.iter().rev() {
         if order.status != "cancelled" {
             grand_total += order.total_yen;
         }
         let items = items_by_order.remove(&order.id).unwrap_or_default();
-        // The progression stepper: the four kitchen
-        // stages, marked done/current/todo from the
-        // round's status. Terminal off-path statuses
-        // (cancelled, voided, awaiting payment) get no
-        // stepper — their label already says it.
-        let stage: Option<usize> = match order.status.as_str() {
-            "placed" => Some(0),
-            "cooking" | "ready" => Some(1),
-            "served" | "picked_up" => Some(2),
-            _ => None,
-        };
-        let steps: Vec<RoundStep> = match stage {
-            Some(stage) => ["placed", "cooking", "served"]
-                .iter()
-                .enumerate()
-                .map(|(index, key)| RoundStep {
-                    label: status_label(key, en).to_string(),
-                    state: if index < stage {
-                        "done".to_string()
-                    } else if index == stage {
-                        "current".to_string()
-                    } else {
-                        "todo".to_string()
-                    },
-                })
-                .collect(),
-            None => Vec::new(),
-        };
         let who_text = if order.entered_by_staff_id.is_some() {
             Some(t.round_staff_entry.to_string())
         } else {
@@ -1203,21 +1254,22 @@ pub async fn orders_page(
         rounds.push(RoundView {
             who_text,
             id: order.id,
-            status_label: dine_in_status_label(&order.status, en).to_string(),
+            status_label: dine_in_status_label(&order.status, en).map(str::to_string),
             time_text: jst_text(order.created_at),
             lines: items
                 .iter()
-                .map(|line| {
-                    format!(
+                .map(|line| RoundLineView {
+                    text: format!(
                         "{} ×{} — {}",
                         display_name(&line.item.name, &line.item.name_en, en),
                         line.item.quantity,
                         display_price(line.item.line_total_yen)
-                    )
+                    ),
+                    options_text: options_line(&line.options, en),
+                    note: line.item.note.clone().unwrap_or_default(),
                 })
                 .collect(),
             total_text: display_price(order.total_yen),
-            steps,
             reorderable: ctx.table_session.status == "open" && order.status != "cancelled",
         });
     }
@@ -1226,6 +1278,13 @@ pub async fn orders_page(
         .unwrap_or(None);
     let call_active = call_reasons.is_some();
     let call_reasons = call_reasons.unwrap_or_default();
+    // The one-shot notice (a reorder's outcome, an order that had
+    // already gone in) belongs to a full load, never to a refresh.
+    let notice = if is_hx(&headers) {
+        None
+    } else {
+        take_flash_message(&session).await
+    };
     let template = OrdersTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
@@ -1236,11 +1295,14 @@ pub async fn orders_page(
         call_reasons: call_reasons.clone(),
         chrome: super::customer_chrome(&pool, en).await,
         placed_id: query.placed,
-        reorder_notice: query.reorder.as_deref().map(|key| {
-            if key == "partial" {
-                texts(en).reorder_skipped.to_string()
-            } else {
-                texts(en).reorder_notice.to_string()
+        reorder_notice: notice.or_else(|| {
+            // A reloaded address: the names are gone, the outcome is
+            // not.
+            match query.reorder.as_deref()? {
+                "added" => Some(texts(en).reorder_notice.to_string()),
+                "partial" | "none" => Some(texts(en).reorder_skipped.to_string()),
+                "frozen" => Some(localize_message(CUSTOMER_SESSION_FROZEN_MESSAGE, en)),
+                _ => None,
             }
         }),
         rounds,
@@ -1265,8 +1327,8 @@ fn server_error(context: &str, err: &AppError, en: bool) -> Response {
 
 /// POST /orders/{id}/reorder - order-again: puts one past
 /// round's lines back into the shared cart. Lines that no
-/// longer resolve are skipped and reported on the history
-/// page (the ?reorder=partial notice).
+/// longer resolve are left out and named on the history page;
+/// while the bill is being settled it says so.
 pub async fn reorder(
     State(pool): State<PgPool>,
     session: Session,
@@ -1306,12 +1368,11 @@ pub async fn reorder(
     )
     .await
     {
-        Ok(skipped) => Redirect::to(if skipped {
-            "/orders?reorder=partial"
-        } else {
-            "/orders?reorder=added"
-        })
-        .into_response(),
+        Ok(outcome) => {
+            let en = is_en(&session).await;
+            set_flash_message(&session, outcome.message(en)).await;
+            Redirect::to(&format!("/orders?reorder={}", outcome.outcome())).into_response()
+        }
         Err(e) => server_error("reorder failed", &e, is_en(&session).await),
     }
 }
@@ -1322,6 +1383,37 @@ pub struct CallStaffForm {
     /// One of the fixed reason codes; absent on a page cached
     /// from before reasons existed (stored as `other`).
     pub reason: Option<String>,
+}
+
+/// GET /call-staff: the call block as it stands now. Every page
+/// that shows it asks now and then, so the "Staff has been called"
+/// line and the used reasons clear once staff resolve the call
+/// (UX-G3). Read-only; a phone without a right to the table is told
+/// to stop asking. Opened as a page it goes to the menu.
+pub async fn call_staff_state(
+    State(pool): State<PgPool>,
+    session: Session,
+    headers: HeaderMap,
+) -> Response {
+    if !is_hx(&headers) {
+        return Redirect::to("/menu").into_response();
+    }
+    let ctx = match access::table_right(&pool, &session, Attempt::Read).await {
+        Ok(Right::Allowed(ctx)) => *ctx,
+        Ok(Right::Ended | Right::Rescan) => return access::stop_polling(),
+        Err(e) => return super::context_failed(&session, &e).await,
+    };
+    let en = is_en(&session).await;
+    let open = match staff_call_repository::open_call_reasons(&pool, ctx.table_session.id).await {
+        Ok(open) => open,
+        Err(e) => return server_error("staff call load failed", &e, en),
+    };
+    fragment_response(fragment(CallStaffBlockTemplate {
+        t: texts(en),
+        call_active: open.is_some(),
+        call_reasons: open.unwrap_or_default(),
+        call_oob: false,
+    }))
 }
 
 /// POST /call-staff - the table-side staff call with a reason

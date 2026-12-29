@@ -3,16 +3,22 @@
 {% block content %}
 <p class="admin-back no-print"><a href="{{ back_href }}">{{ text.receipt_back }}</a></p>
 <h1 class="admin-h1 no-print">{{ text.receipt_title }}</h1>
+{% if voided %}
+<p class="admin-note no-print">{{ text.msg_no_receipt_for_a_voided_bill }}</p>
+{% else %}
 <div class="receipt-toolbar no-print">
   <button type="button" class="secondary-button is-active" data-receipt-format="80">{{ text.receipt_80mm }}</button>
   <button type="button" class="secondary-button" data-receipt-format="a4">{{ text.receipt_a4 }}</button>
   <button type="button" class="primary-button" data-print-page>{{ text.receipt_print }}</button>
 </div>
-<div class="receipt-sheet">
+{% endif %}
+<div class="receipt-sheet{% if voided %} is-voided{% endif %}">
   <p class="receipt-shop">{{ shop_name }}</p>
   {% if !shop_address.is_empty() %}<p class="receipt-meta">{{ shop_address }}</p>{% endif %}
   {% if !shop_phone.is_empty() %}<p class="receipt-meta">{{ text.fill1(text.ui_tel, shop_phone) }}</p>{% endif %}
   {% if !invoice_number.is_empty() %}<p class="receipt-meta">登録番号 {{ invoice_number }}</p>{% endif %}
+  <p class="receipt-heading">{% if settled || voided %}領収書{% else %}お会計票{% endif %}</p>
+  {% if voided %}<p class="receipt-void">取消済み</p>{% endif %}
   <p class="receipt-meta">{{ issued_text }}{% if !table_label.is_empty() %} テーブル {{ table_label }}{% endif %}</p>
   <hr class="receipt-rule">
   {% for line in lines %}
@@ -24,7 +30,16 @@
   {% if !line.discount_text.is_empty() %}<p class="receipt-sub">{{ line.discount_text }}</p>{% endif %}
   {% endfor %}
   <hr class="receipt-rule">
-  {% if !discount_note.is_empty() %}<div class="receipt-line"><span>{{ discount_note }}</span><span></span></div>{% endif %}
+  <div class="receipt-line">
+    <span>小計 ({{ pieces }}点)</span>
+    <span class="receipt-line-amount">{{ subtotal_text }}</span>
+  </div>
+  {% if let Some(discount) = bill_discount %}
+  <div class="receipt-line">
+    <span class="receipt-line-name">{{ discount.0 }}</span>
+    <span class="receipt-line-amount">{{ discount.1 }}</span>
+  </div>
+  {% endif %}
   <div class="receipt-line receipt-total">
     <span>合計（税込）</span>
     <span>{{ total_text }}</span>
@@ -56,6 +71,7 @@
     <span>{{ remaining_text }}</span>
   </div>
   {% endif %}
-  <p class="receipt-foot">ありがとうございました</p>
+  {% if has_reduced %}<p class="receipt-sub">※は軽減税率対象です</p>{% endif %}
+  {% if !voided %}<p class="receipt-foot">ありがとうございました</p>{% endif %}
 </div>
 {% endblock %}

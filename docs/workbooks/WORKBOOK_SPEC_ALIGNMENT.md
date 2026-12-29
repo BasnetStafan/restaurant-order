@@ -479,8 +479,10 @@ runs one transaction: stock, order, lines, kitchen print
 jobs and commit. The pickup payment
 (`orders.rs`, "Mark picked up") inserts a captured row with
 `payment_repository::insert_captured_counter_for_order` in
-its own transaction. **It queues no receipt and no drawer
-kick today.**
+its own transaction. It queued no receipt and no drawer
+kick when this was written; since 2026-12-29 (rule CF-D6,
+`WORKBOOK_CAMPAIGN_FIXES.md`) it queues both, the drawer for
+cash only.
 
 **DV-19 change**
 

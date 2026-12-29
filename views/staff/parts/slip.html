@@ -104,7 +104,7 @@
             <span class="pos-tax-note">{{ line.tax_note }}</span>
           </div>
           {% if !session_frozen %}
-          <details class="pos-line-discount">
+          <details class="pos-line-discount"{% if line.discount_error.is_some() %} open{% endif %}>
             <summary>{{ text.ui_discount }}</summary>
             <form method="post" action="/admin/counter-entry/line-discount" class="admin-inline-form" hx-post="/admin/counter-entry/line-discount" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
               <input type="hidden" name="mode" value="{{ mode }}">
@@ -117,9 +117,10 @@
                 <option value="yen"{% if line.discount_kind == "yen" %} selected{% endif %}>{{ text.ui_off }}</option>
                 <option value="percent"{% if line.discount_kind == "percent" %} selected{% endif %}>{{ text.ui_off_2 }}</option>
               </select>
-              <input type="text" autocomplete="off" inputmode="numeric" name="discount_value" value="{{ line.discount_value }}" min="0" aria-label="{{ text.pos_aria_discount_value }}">
+              <input type="text" autocomplete="off" inputmode="numeric" name="discount_value" value="{{ line.discount_value }}" min="0" aria-label="{{ text.pos_aria_discount_value }}"{% if line.discount_error.is_some() %} aria-invalid="true" aria-describedby="line-discount-error-{{ line.id }}"{% endif %}>
               <button type="submit" class="secondary-button">{{ text.ui_set_discount }}</button>
             </form>
+            {% if let Some(note_text) = line.discount_error %}<p class="field-error" role="alert" id="line-discount-error-{{ line.id }}">{{ note_text }}</p>{% endif %}
           </details>
           {% endif %}
         </div>
@@ -141,41 +142,44 @@
       <input type="hidden" name="mode" value="takeout">
       {% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}
       <label>{{ text.ui_customer_name }} <span class="badge-required">{{ text.ui_required }}</span>
-        <input type="text" name="name" value="{{ name_value }}" maxlength="50" aria-required="true">
+        <input type="text" name="name" value="{{ name_value }}" maxlength="50" aria-required="true"{% if place.fix == "name" %} aria-invalid="true"{% endif %}>
       </label>
       <label>{{ text.ui_phone }} <span class="badge-required">{{ text.ui_required }}</span>
-        <input type="tel" name="phone" value="{{ phone_value }}" aria-required="true">
+        <input type="tel" name="phone" value="{{ phone_value }}" aria-required="true"{% if place.fix == "phone" %} aria-invalid="true"{% endif %}>
         <span class="admin-field-help">{{ text.ui_ask_the_customer_and_type }}</span>
       </label>
-      <div id="bill-discount-fields">
+      <div id="bill-discount-fields" hx-get="/admin/counter-entry/quote?mode=takeout{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}" hx-trigger="change, input delay:400ms" hx-include="[name='bill_discount_kind'], [name='bill_discount_value']" hx-target="#pos-bill-quote" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="unset" data-inflight-skip>
       <label>{{ text.ui_bill_discount_kind }}
         <select name="bill_discount_kind">
           <option value="">{{ text.ui_no_bill_discount }}</option>
-          <option value="yen">{{ text.ui_off_the_bill }}</option>
-          <option value="percent">{{ text.ui_off_the_bill_2 }}</option>
+          <option value="yen"{% if place.bill_discount_kind == "yen" %} selected{% endif %}>{{ text.ui_off_the_bill }}</option>
+          <option value="percent"{% if place.bill_discount_kind == "percent" %} selected{% endif %}>{{ text.ui_off_the_bill_2 }}</option>
         </select>
       </label>
       <label>{{ text.ui_bill_discount_value }}
-        <input type="text" autocomplete="off" inputmode="numeric" name="bill_discount_value" min="0">
+        <input type="text" autocomplete="off" inputmode="numeric" name="bill_discount_value" value="{{ place.bill_discount_value }}" min="0" aria-describedby="pos-bill-quote"{% if place.fix == "bill_discount_value" %} aria-invalid="true"{% endif %}>
       </label>
+      <p id="pos-bill-quote" class="pos-bill-quote" aria-live="polite">{% include "staff/parts/pos_bill_quote.html" %}</p>
       <label>{{ text.ui_bill_discount_label }}
-        <input type="text" name="bill_discount_label" maxlength="50" placeholder="{{ text.ui_e_g_coupon_name }}">
+        <input type="text" name="bill_discount_label" value="{{ place.bill_discount_label }}" maxlength="50" placeholder="{{ text.ui_e_g_coupon_name }}">
       </label>
       </div>
       <fieldset class="pos-pay-choice" data-pay-choice>
         <legend>{{ text.pos_pay_heading }}</legend>
-        <label class="pos-pay-option"><input type="radio" name="pay" value="pickup" checked> {{ text.pos_pay_at_pickup }}</label>
-        <label class="pos-pay-option"><input type="radio" name="pay" value="now"> {{ text.pos_pay_now }}</label>
-        <div class="pos-pay-now-fields pay-panel" data-pay-now-fields data-pay-panel data-method-field="pay_method" data-collect-yen="{{ total_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}">
-          <p class="pay-panel-collect"><span class="billing-hero-label">{{ text.pay_to_collect }}</span><strong class="pay-panel-amount" data-pay-collect aria-live="polite">{{ total_text }}</strong></p>
+        <label class="pos-pay-option"><input type="radio" name="pay" value="pickup"{% if !place.pay_now %} checked{% endif %}> {{ text.pos_pay_at_pickup }}</label>
+        <label class="pos-pay-option"><input type="radio" name="pay" value="now"{% if place.pay_now %} checked{% endif %}> {{ text.pos_pay_now }}</label>
+        <div class="pos-pay-now-fields pay-panel" data-pay-now-fields data-pay-panel data-method-field="pay_method" data-collect-yen="{{ quote.collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}">
+          <div id="pos-pay-collect">
+{% include "staff/parts/pos_pay_collect.html" %}
+          </div>
           <label class="pay-panel-method">{{ text.pay_method_label }}
             <select name="pay_method">
               <option value="cash">{{ text.pay_method_cash }}</option>
-              <option value="card_external">{{ text.pay_method_card }}</option>
+              <option value="card_external"{% if place.pay_card %} selected{% endif %}>{{ text.pay_method_card }}</option>
             </select>
           </label>
           <label class="pay-panel-tendered" data-pay-cash-only>{{ text.pay_tendered_label }}
-            <input data-yen type="text" inputmode="numeric" name="tendered_yen" autocomplete="off">
+            <input data-yen type="text" inputmode="numeric" name="tendered_yen" value="{{ place.tendered_yen }}" autocomplete="off"{% if place.fix == "tendered_yen" %} aria-invalid="true"{% endif %}>
           </label>
           <p class="billing-change pay-panel-change" id="pos-pay-change" data-change-readout data-pay-cash-only data-no-change-text="{{ text.billing_no_change }}" hidden aria-live="polite"><span data-change-prefix>{{ text.change_card_label }}:</span> <strong data-change-amount></strong></p>
           {% if !cart_empty %}<button type="submit" form="register-place-form" class="primary-button" data-pay-now-submit data-pay-submit aria-describedby="pos-pay-change">{{ text.pos_pay_place_button }}</button>{% endif %}

@@ -44,7 +44,7 @@ pub async fn business_day_start(pool: &PgPool, branch_id: i64) -> Result<DateTim
 
 /// The display name of a line: English (the stored name when
 /// none is set) or the stored Japanese name.
-fn line_name(line: &OrderItem, english: bool) -> String {
+pub(crate) fn line_name(line: &OrderItem, english: bool) -> String {
     if english {
         line.name_en
             .as_deref()

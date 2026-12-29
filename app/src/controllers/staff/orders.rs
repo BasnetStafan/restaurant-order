@@ -13,6 +13,7 @@ use tower_sessions::Session;
 use crate::controllers::render;
 use crate::error::AppError;
 use crate::pricing::display_price;
+use crate::repositories::order_repository::{BoardFilter, BoardPreset, BoardTab};
 use crate::repositories::{
     order_repository, payment_repository, print_job_repository, staff_call_repository,
     table_session_repository,
@@ -21,8 +22,8 @@ use crate::session::CurrentStaff;
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
 use crate::views::staff::orders::{
-    FailedPrintRow, InFlightPrintRow, OpenCallView, OrdersBoardTemplate, StaffOrderRowView,
-    StaffOrdersTemplate,
+    BoardLink, BoardScope, FailedPrintRow, InFlightPrintRow, OpenCallView, OrdersBoardTemplate,
+    RefusalView, RowRefusal, StaffOrderRowView, StaffOrdersTemplate,
 };
 
 /// Query of the orders page: the filters.
@@ -47,6 +48,11 @@ pub struct ListQuery {
     /// The list page (1-based; clamped by the pager).
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
+    /// The role preset (UX-K6): "all" / "kitchen" / "service";
+    /// absent for the device's last choice.
+    pub preset: Option<String>,
+    /// The view tab: "all" / "inflight" / "print".
+    pub tab: Option<String>,
 }
 
 /// The advance form.
@@ -58,34 +64,26 @@ pub struct AdvanceForm {
     /// advancing to picked_up, design section 5.4):
     /// cash / card_external.
     pub method: Option<String>,
-    /// Tendered amount for a cash pickup payment.
-    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
-    pub tendered_yen: Option<i64>,
-    /// The board's kind filter, carried home (U7).
-    pub f_kind: Option<String>,
-    /// The board's status filter, carried home (U7).
-    pub f_status: Option<String>,
-    /// The board's table filter, carried home (U7).
-    pub f_table: Option<String>,
-    /// The originating live screen (W7): "kitchen" or
-    /// "service" returns there instead of the board.
-    pub ret: Option<String>,
+    /// The status the button was drawn for. The move is refused
+    /// when the order has left it since, so a second tap or a
+    /// stale screen never moves an order a further step.
+    pub from: Option<String>,
+    /// Tendered amount for a cash pickup payment, as typed.
+    pub tendered_yen: Option<String>,
+    /// Where to return to.
+    #[serde(flatten)]
+    pub ret: BoardReturn,
 }
 
 /// The cancel form.
 #[derive(Deserialize)]
 pub struct CancelForm {
     /// Why the order is cancelled (goes to the audit log).
+    #[serde(default)]
     pub reason: String,
-    /// The board's kind filter, carried home (U7).
-    pub f_kind: Option<String>,
-    /// The board's status filter, carried home (U7).
-    pub f_status: Option<String>,
-    /// The board's table filter, carried home (U7).
-    pub f_table: Option<String>,
-    /// The originating live screen (W7): "kitchen" or
-    /// "service" returns there instead of the board.
-    pub ret: Option<String>,
+    /// Where to return to.
+    #[serde(flatten)]
+    pub ret: BoardReturn,
 }
 
 /// The board's active filters, posted back by every row
@@ -99,12 +97,61 @@ pub struct BoardReturn {
     pub f_status: Option<String>,
     /// Table session filter value ("" when unset).
     pub f_table: Option<String>,
+    /// The search text.
+    pub f_q: Option<String>,
+    /// The list page.
+    pub f_page: Option<String>,
+    /// The role preset.
+    pub f_preset: Option<String>,
+    /// The view tab.
+    pub f_tab: Option<String>,
     /// The originating live screen (W7): "kitchen" or
     /// "service" returns there instead of the board.
     pub ret: Option<String>,
+    /// The order and the form this post came from, with what
+    /// was typed: a refusal is shown beside that order and the
+    /// entry is kept.
+    #[serde(skip)]
+    pub attempt: Option<RefusalView>,
 }
 
 impl BoardReturn {
+    /// Records the post's order and form, so a refusal lands
+    /// there; the caller adds what was typed.
+    fn attempted(&mut self, order_id: i64, form: &'static str) -> &mut RefusalView {
+        self.attempt.insert(RefusalView {
+            order_id,
+            form,
+            ..RefusalView::default()
+        })
+    }
+
+    /// Builds a message in the language of the screen it goes
+    /// to: the kitchen display is English for everyone, every
+    /// other screen speaks the account's language.
+    fn say<T>(&self, make: impl FnOnce(&crate::staff_text::StaffText) -> T) -> T {
+        if self.ret.as_deref() == Some("kitchen") {
+            make(&crate::staff_text::texts(crate::staff_text::Locale::En))
+        } else {
+            make(&crate::staff_text::current())
+        }
+    }
+
+    /// The board query these filters stand for.
+    fn query(&self, notice: Option<String>) -> ListQuery {
+        ListQuery {
+            kind: self.f_kind.clone(),
+            status: self.f_status.clone(),
+            table_session: self.f_table.as_deref().and_then(|v| v.parse().ok()),
+            q: self.f_q.clone(),
+            error: None,
+            notice,
+            page: self.f_page.as_deref().and_then(|v| v.parse().ok()),
+            preset: self.f_preset.clone(),
+            tab: self.f_tab.clone(),
+        }
+    }
+
     /// The board URL carrying these filters (and an error
     /// when given).
     fn url(&self, error: Option<&str>) -> String {
@@ -122,14 +169,18 @@ impl BoardReturn {
             };
         }
         let mut params: Vec<String> = Vec::new();
-        if let Some(value) = self.f_kind.as_deref().filter(|v| !v.is_empty()) {
-            params.push(format!("kind={}", urlencoding(value)));
-        }
-        if let Some(value) = self.f_status.as_deref().filter(|v| !v.is_empty()) {
-            params.push(format!("status={}", urlencoding(value)));
-        }
-        if let Some(value) = self.f_table.as_deref().filter(|v| !v.is_empty()) {
-            params.push(format!("table_session={}", urlencoding(value)));
+        for (name, value) in [
+            ("kind", &self.f_kind),
+            ("status", &self.f_status),
+            ("table_session", &self.f_table),
+            ("q", &self.f_q),
+            ("preset", &self.f_preset),
+            ("tab", &self.f_tab),
+            ("page", &self.f_page),
+        ] {
+            if let Some(value) = value.as_deref().filter(|v| !v.is_empty()) {
+                params.push(format!("{name}={}", urlencoding(value)));
+            }
         }
         if let Some(message) = error {
             params.push(format!("error={}", urlencoding(message)));
@@ -143,12 +194,17 @@ impl BoardReturn {
 }
 
 /// The next status allowed from `status` for `kind`, with its
-/// button label; None when the order is in a final state.
-fn next_status(kind: &str, status: &str) -> Option<(String, String)> {
+/// button label; None when the order is in a final state. An
+/// order with nothing for the kitchen takes the floor's steps.
+fn next_status(kind: &str, status: &str, counter_only: bool) -> Option<(String, String)> {
     // The transition table itself is the ONE machine
     // definition in models::ordering (W7); this wrapper
     // only attaches the board's button labels.
-    let next = crate::models::ordering::next_status(kind, status);
+    let next = if counter_only {
+        crate::models::ordering::next_floor_status(kind, status)
+    } else {
+        crate::models::ordering::next_status(kind, status)
+    };
     next.map(|status| {
         let label = match status {
             "cooking" => crate::staff_text::current().msg_start_cooking,
@@ -255,6 +311,7 @@ async fn build_list(
     session: &Session,
     staff: &crate::models::staff::StaffIdentity,
     mut query: ListQuery,
+    mut refusal: Option<RefusalView>,
 ) -> Result<StaffOrdersTemplate, Response> {
     if let Some(response) = board_gate(pool, staff.id).await {
         return Err(response);
@@ -266,6 +323,29 @@ async fn build_list(
     query.kind = non_empty_filter(query.kind);
     query.status = non_empty_filter(query.status);
     query.q = non_empty_filter(query.q);
+    // The preset a device starts from follows the account's
+    // role (UX-K6) until one is chosen.
+    let role_preset = match staff.role.as_deref() {
+        Some(crate::models::staff::ROLE_KITCHEN) => BoardPreset::Kitchen,
+        Some(crate::models::staff::ROLE_SERVICE) => BoardPreset::Service,
+        _ => BoardPreset::All,
+    };
+    let preset = query
+        .preset
+        .as_deref()
+        .and_then(BoardPreset::parse)
+        .unwrap_or(role_preset);
+    let tab = BoardTab::parse(query.tab.as_deref().unwrap_or_default());
+    query.preset = Some(preset.as_str().to_string());
+    query.tab = (tab != BoardTab::All).then(|| tab.as_str().to_string());
+    let search = query.q.as_deref().map(crate::validation::half_width);
+    let filter = BoardFilter {
+        kind: query.kind.as_deref(),
+        status: query.status.as_deref(),
+        table_session_id: query.table_session,
+        search: search.as_deref(),
+        preset,
+    };
 
     // The table filter options come from one DISTINCT query
     // (D3): a table with no orders today is not a useful
@@ -291,29 +371,22 @@ async fn build_list(
     // print jobs of the whole page fetched as one set
     // query (D3).
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match order_repository::count_today(
-        pool,
-        branch_id,
-        query.kind.as_deref(),
-        query.status.as_deref(),
-        query.table_session,
-        query.q.as_deref(),
-    )
-    .await
-    {
-        Ok(total) => total,
-        Err(e) => return Err(super::server_error("orders count failed", &e)),
+    // The tab counts cover every matching order, not only the
+    // rendered page (DV-8); the open tab's count is the
+    // pager's total.
+    let (tab_all_count, tab_inflight_count, tab_print_count) =
+        match order_repository::count_today_tabs(pool, branch_id, &filter).await {
+            Ok(counts) => counts,
+            Err(e) => return Err(super::server_error("orders count failed", &e)),
+        };
+    let total = match tab {
+        BoardTab::All => tab_all_count,
+        BoardTab::InFlight => tab_inflight_count,
+        BoardTab::Print => tab_print_count,
     };
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
     let rows = match order_repository::list_today_paged(
-        pool,
-        branch_id,
-        query.kind.as_deref(),
-        query.status.as_deref(),
-        query.table_session,
-        limit,
-        offset,
-        query.q.as_deref(),
+        pool, branch_id, &filter, tab, limit, offset,
     )
     .await
     {
@@ -360,6 +433,7 @@ async fn build_list(
         };
     let mut views: Vec<StaffOrderRowView> = Vec::new();
     for row in rows {
+        let refused = RowRefusal(refusal.take_if(|r| r.order_id == row.id));
         let failed_jobs = failed_by_order.get(&row.id).cloned().unwrap_or_default();
         let items = items_by_order.remove(&row.id).unwrap_or_default();
         let correction = if can_correct
@@ -367,13 +441,16 @@ async fn build_list(
             && paid_orders.contains(&row.id)
             && !matches!(row.status.as_str(), "voided" | "cancelled")
         {
-            match takeout_correction(pool, row.id, &items).await {
+            match takeout_correction(pool, row.id, &items, !text.ja, &refused).await {
                 Ok(correction) => correction,
                 Err(e) => return Err(super::server_error("takeout correction load failed", &e)),
             }
         } else {
             None
         };
+        let counter_only = !items
+            .iter()
+            .any(|line| line.item.printer_target == "kitchen");
         let (lines, more_lines) = board_lines(&text, items);
         let time_text = jst_text(row.created_at);
         let who_label = if row.kind == "dine_in" {
@@ -413,9 +490,13 @@ async fn build_list(
             time_text,
             lines,
             more_lines,
-            next: next_status(&row.kind, &row.status),
+            next: next_status(&row.kind, &row.status, counter_only),
             can_cancel: can_cancel(&row.status),
             payment_label: match (row.kind.as_str(), row.payment_method.as_deref()) {
+                ("takeout", _) if matches!(row.status.as_str(), "voided" | "cancelled") => None,
+                ("takeout", _) if paid_orders.contains(&row.id) => {
+                    Some(text.order_paid_badge.to_string())
+                }
                 ("takeout", Some("pickup")) => Some(text.svc_pay_at_pickup.to_string()),
                 _ => None,
             },
@@ -435,27 +516,14 @@ async fn build_list(
                 "served" | "picked_up" | "cancelled" | "voided"
             ),
             correction,
+            refusal: refused,
         });
     }
-
-    // Board tab counts over every matching order, not only
-    // the rendered page (DV-8): All is the pager's total;
-    // In flight and Printing problems use the rows' own
-    // rules (status, and a failed print job) in SQL.
-    let (tab_inflight_count, tab_print_count) = match order_repository::count_today_tabs(
-        pool,
-        branch_id,
-        query.kind.as_deref(),
-        query.status.as_deref(),
-        query.table_session,
-        query.q.as_deref(),
-    )
-    .await
-    {
-        Ok(counts) => counts,
-        Err(e) => return Err(super::server_error("board tab counts failed", &e)),
-    };
-    let tab_all_count = total;
+    // The refused order is not among these rows (it left the
+    // filter, or the page): the message leads the board.
+    if let Some(refusal) = refusal {
+        query.error = Some(refusal.message);
+    }
 
     let print_panel = match print_panel(pool, &text, branch_id).await {
         Ok(panel) => panel,
@@ -527,7 +595,7 @@ async fn build_list(
         branch_id,
         query.kind.as_deref(),
         query.table_session,
-        query.q.as_deref(),
+        search.as_deref(),
     )
     .await
     {
@@ -566,7 +634,75 @@ async fn build_list(
             class: "status-cancelled",
         },
     ];
-    let board_poll_url = orders_href(&query, query.page.unwrap_or(1));
+    let board_poll_url = orders_href(&query, pager.current_page);
+    let link = |key: &'static str, label: &str, active: bool, preset: &str, tab: &str| BoardLink {
+        key,
+        label: label.to_string(),
+        active,
+        href: orders_href(
+            &ListQuery {
+                kind: query.kind.clone(),
+                status: query.status.clone(),
+                table_session: query.table_session,
+                q: query.q.clone(),
+                error: None,
+                notice: None,
+                page: None,
+                preset: Some(preset.to_string()),
+                tab: (tab != "all").then(|| tab.to_string()),
+            },
+            1,
+        ),
+    };
+    let presets = [
+        (BoardPreset::All, text.board_preset_all),
+        (BoardPreset::Kitchen, text.board_preset_kitchen),
+        (BoardPreset::Service, text.board_preset_service),
+    ];
+    let scope = BoardScope {
+        q: query.q.clone().unwrap_or_default(),
+        page: pager.current_page,
+        preset: preset.as_str(),
+        preset_label: presets
+            .iter()
+            .find(|(value, _)| *value == preset)
+            .map(|(_, label)| label.to_string())
+            .unwrap_or_default(),
+        tab: tab.as_str(),
+        role_preset: role_preset.as_str(),
+        presets: presets
+            .iter()
+            .map(|(value, label)| {
+                link(
+                    value.as_str(),
+                    label,
+                    *value == preset,
+                    value.as_str(),
+                    tab.as_str(),
+                )
+            })
+            .collect(),
+        tabs: [
+            (BoardTab::All, text.board_tab_all, tab_all_count),
+            (
+                BoardTab::InFlight,
+                text.board_tab_inflight,
+                tab_inflight_count,
+            ),
+            (BoardTab::Print, text.board_tab_print, tab_print_count),
+        ]
+        .into_iter()
+        .map(|(value, label, count)| {
+            link(
+                value.as_str(),
+                &format!("{label} ({count})"),
+                value == tab,
+                preset.as_str(),
+                value.as_str(),
+            )
+        })
+        .collect(),
+    };
     let no_change_label = text.billing_no_change.to_string();
     let change_label = text.billing_change.to_string();
     let status_options = {
@@ -609,11 +745,6 @@ async fn build_list(
     Ok(StaffOrdersTemplate {
         all_day,
         asset_version: crate::asset_fingerprint().to_string(),
-        role_preset: match staff.role.as_deref() {
-            Some(crate::models::staff::ROLE_KITCHEN) => "kitchen",
-            Some(crate::models::staff::ROLE_SERVICE) => "service",
-            _ => "all",
-        },
         no_change_label,
         change_label,
         text,
@@ -635,9 +766,8 @@ async fn build_list(
             .map(|id| id.to_string())
             .unwrap_or_default(),
         rows: views,
+        scope,
         tab_all_count,
-        tab_inflight_count,
-        tab_print_count,
         page_error: query.error,
         page_notice: query.notice,
         board_poll_url,
@@ -713,9 +843,8 @@ fn board_html(template: StaffOrdersTemplate) -> String {
         table_value: template.table_value,
         board_poll_url: template.board_poll_url,
         status_chips: template.status_chips,
+        scope: template.scope,
         tab_all_count: template.tab_all_count,
-        tab_inflight_count: template.tab_inflight_count,
-        tab_print_count: template.tab_print_count,
         no_change_label: template.text.billing_no_change.to_string(),
         change_label: template.text.billing_change.to_string(),
         text: template.text,
@@ -731,9 +860,12 @@ pub async fn list(
     session: Session,
     CurrentStaff(staff): CurrentStaff,
     headers: axum::http::HeaderMap,
-    Query(query): Query<ListQuery>,
+    Query(mut query): Query<ListQuery>,
 ) -> Response {
-    match build_list(&pool, &session, &staff, query).await {
+    if query.preset.is_none() {
+        query.preset = remembered_preset(&headers);
+    }
+    match build_list(&pool, &session, &staff, query, None).await {
         Ok(template) => {
             if super::is_hx(&headers) {
                 super::fragment_response(board_html(template))
@@ -749,6 +881,19 @@ pub async fn list(
             }
         }
     }
+}
+
+/// The preset last chosen on this device: the page keeps it in
+/// a `board_preset` cookie, so the first render already lists
+/// the right orders.
+fn remembered_preset(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get_all(axum::http::header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix("board_preset="))
+        .map(str::to_string)
 }
 
 /// Returns to the originating board, carrying an
@@ -806,29 +951,70 @@ async fn render_back(
         }
         return Redirect::to(&url).into_response();
     }
+    // A refusal goes beside the order it is about; one that is
+    // not about an order leads the board.
+    let (error, refusal) = match (error, ret.attempt.clone()) {
+        (Some(message), Some(attempt)) => (None, Some(RefusalView { message, ..attempt })),
+        (error, _) => (error, None),
+    };
     match ret.ret.as_deref() {
-        Some("kitchen") => super::kitchen::board_fragment(pool, session, staff, error).await,
-        Some("service") => super::service::board_fragment(pool, session, staff, error).await,
+        Some("kitchen") => {
+            let error = error.or(refusal.map(|r| r.message));
+            super::kitchen::board_fragment(pool, session, staff, error).await
+        }
+        Some("service") => {
+            super::service::board_fragment(pool, session, staff, error, refusal).await
+        }
         _ => {
-            let query = ListQuery {
-                kind: non_empty_filter(ret.f_kind.clone()),
-                status: non_empty_filter(ret.f_status.clone()),
-                table_session: ret
-                    .f_table
-                    .as_deref()
-                    .filter(|value| !value.is_empty())
-                    .and_then(|value| value.parse().ok()),
-                q: None,
-                error,
-                notice,
-                page: None,
-            };
-            match build_list(pool, session, staff, query).await {
+            let mut query = ret.query(notice);
+            query.error = error;
+            match build_list(pool, session, staff, query, refusal).await {
                 Ok(template) => super::fragment_response(board_html(template)),
                 Err(response) => super::hx_full_redirect(response),
             }
         }
     }
+}
+
+/// An order as staff know it, for a message: the table or the
+/// pickup number, with the order number.
+async fn order_name(
+    pool: &PgPool,
+    order: &crate::models::ordering::Order,
+    ret: &BoardReturn,
+) -> String {
+    let place = match order.pickup_number.clone() {
+        Some(number) => Some(number),
+        None => order_repository::table_label(pool, order.id)
+            .await
+            .unwrap_or_default()
+            .map(|label| ret.say(|text| text.table_name(&label))),
+    };
+    match place {
+        Some(place) => format!("{place} (#{})", order.id),
+        None => format!("#{}", order.id),
+    }
+}
+
+/// The refusal for an order another action has moved: where it
+/// stands now, read fresh.
+async fn moved_message(
+    pool: &PgPool,
+    order: &crate::models::ordering::Order,
+    ret: &BoardReturn,
+) -> String {
+    let status = match order_repository::find(pool, order.id).await {
+        Ok(Some(now)) => now.status,
+        _ => order.status.clone(),
+    };
+    let name = order_name(pool, order, ret).await;
+    ret.say(|text| {
+        text.fill2(
+            text.msg_order_has_already_moved_from,
+            &name,
+            text.status_word(&status),
+        )
+    })
 }
 
 /// Builds a list href for one page, preserving the
@@ -846,6 +1032,12 @@ fn orders_href(query: &ListQuery, page: i64) -> String {
     }
     if let Some(q) = &query.q {
         parts.push(format!("q={}", urlencoding(q)));
+    }
+    if let Some(preset) = &query.preset {
+        parts.push(format!("preset={}", urlencoding(preset)));
+    }
+    if let Some(tab) = &query.tab {
+        parts.push(format!("tab={}", urlencoding(tab)));
     }
     parts.push(format!("page={page}"));
     format!("/admin/orders?{}", parts.join("&"))
@@ -876,15 +1068,52 @@ pub async fn advance(
         return response;
     }
     let hx = super::is_hx(&headers);
-    let ret = BoardReturn {
-        f_kind: form.f_kind.clone(),
-        f_status: form.f_status.clone(),
-        f_table: form.f_table.clone(),
-        ret: form.ret.clone(),
-    };
+    let mut ret = form.ret;
+    let attempt = ret.attempted(id, "advance");
+    attempt.method = form.method.clone().unwrap_or_default();
+    attempt.tendered = form.tendered_yen.clone().unwrap_or_default();
     let order = match guard_order(&pool, &session, &staff, id).await {
         Ok(order) => order,
         Err(response) => return response,
+    };
+    // One tap is one step: the button says which status it was
+    // drawn for, and a second step within a double tap's time
+    // of the first is refused even when the two agree (the
+    // first answer had already redrawn the button).
+    let drawn_for = form.from.as_deref().filter(|from| !from.is_empty());
+    if drawn_for.is_some_and(|from| from != order.status) {
+        let message = moved_message(&pool, &order, &ret).await;
+        return back(&pool, &session, &staff, hx, Some(message), &ret).await;
+    }
+    if drawn_for.is_some() {
+        match order_repository::moved_just_now(&pool, id, staff.id).await {
+            Ok(false) => {}
+            Ok(true) => {
+                let name = order_name(&pool, &order, &ret).await;
+                let message = ret.say(|text| {
+                    text.fill2(
+                        text.msg_order_just_moved,
+                        &name,
+                        text.status_word(&order.status),
+                    )
+                });
+                return back(&pool, &session, &staff, hx, Some(message), &ret).await;
+            }
+            Err(e) => return super::server_error("recent move check failed", &e),
+        }
+    }
+    // An order with nothing for the kitchen is the floor's from
+    // the start: service serves it, or marks it ready, without
+    // the kitchen's steps.
+    let floor_move = if crate::models::ordering::next_floor_status(&order.kind, &order.status)
+        == Some(form.to.as_str())
+    {
+        match order_repository::is_counter_only(&pool, id).await {
+            Ok(counter_only) => counter_only,
+            Err(e) => return super::server_error("order lines check failed", &e),
+        }
+    } else {
+        false
     };
     // UW1-73: a dine-in order from before the business day is
     // closed as served from the KDS leftovers strip, the only
@@ -903,25 +1132,22 @@ pub async fn advance(
         false
     };
     if !closes_leftover
+        && !floor_move
         && !crate::models::ordering::is_valid_transition(&order.kind, &order.status, &form.to)
     {
-        return back(
-            &pool,
-            &session,
-            &staff,
-            hx,
-            Some({
-                let text = crate::staff_text::current();
+        let message = if form.to == order.status {
+            moved_message(&pool, &order, &ret).await
+        } else {
+            ret.say(|text| {
                 text.fill3(
                     text.msg_order_cannot_move_from_to,
                     id,
                     text.status_word(&order.status),
                     text.status_word(&form.to),
                 )
-            }),
-            &ret,
-        )
-        .await;
+            })
+        };
+        return back(&pool, &session, &staff, hx, Some(message), &ret).await;
     }
     // W7: the transition's area gate. Holding the orders
     // permission covers every advance (the board's
@@ -930,7 +1156,11 @@ pub async fn advance(
     // transitions. The machine above said the move
     // exists; this says WHO may make it. A refusal here
     // writes nothing — no status change, no event.
-    let area = crate::models::ordering::transition_area(&order.kind, &order.status, &form.to);
+    let area = if floor_move {
+        Some(crate::models::ordering::TransitionArea::Service)
+    } else {
+        crate::models::ordering::transition_area(&order.kind, &order.status, &form.to)
+    };
     let area_ok = match area {
         _ if closes_leftover => Ok(true),
         Some(crate::models::ordering::TransitionArea::Kitchen) => {
@@ -963,17 +1193,8 @@ pub async fn advance(
             return super::server_error("permission check failed", &e);
         }
         _ => {
-            let locale = crate::session::staff_locale(&session).await;
-            let text = crate::staff_text::texts(locale);
-            return back(
-                &pool,
-                &session,
-                &staff,
-                hx,
-                Some(text.msg_transition_forbidden.to_string()),
-                &ret,
-            )
-            .await;
+            let message = ret.say(|text| text.msg_transition_forbidden.to_string());
+            return back(&pool, &session, &staff, hx, Some(message), &ret).await;
         }
     }
     // Takeout pay-at-pickup (design section 5.4): picking
@@ -999,54 +1220,28 @@ pub async fn advance(
     {
         let method = form.method.as_deref().unwrap_or("");
         if !matches!(method, "cash" | "card_external") {
-            return back(
-                &pool,
-                &session,
-                &staff,
-                hx,
-                Some(
-                    crate::staff_text::current()
-                        .msg_choose_how_the_customer_paid
-                        .to_string(),
-                ),
-                &ret,
-            )
-            .await;
+            let message = ret.say(|text| text.msg_choose_how_the_customer_paid.to_string());
+            return back(&pool, &session, &staff, hx, Some(message), &ret).await;
         }
         let (tendered, change) = if method == "cash" {
-            let Some(tendered) = form.tendered_yen else {
-                return back(
-                    &pool,
-                    &session,
-                    &staff,
-                    hx,
-                    Some(
-                        crate::staff_text::current()
-                            .msg_enter_the_tendered_amount_for
-                            .to_string(),
-                    ),
-                    &ret,
-                )
-                .await;
-            };
-            if tendered < order.total_yen {
-                return back(
-                    &pool,
-                    &session,
-                    &staff,
-                    hx,
-                    Some({
-                        let text = crate::staff_text::current();
-                        text.fill2(
+            let typed = form.tendered_yen.as_deref().unwrap_or("").trim();
+            let tendered = match crate::validation::whole_number(typed) {
+                Some(tendered) if tendered >= order.total_yen => tendered,
+                refused => {
+                    let message = ret.say(|text| match refused {
+                        Some(tendered) => text.fill2(
                             text.msg_tendered_is_short_of_the,
-                            crate::pricing::display_price(tendered),
-                            crate::pricing::display_price(order.total_yen),
-                        )
-                    }),
-                    &ret,
-                )
-                .await;
-            }
+                            display_price(tendered),
+                            display_price(order.total_yen),
+                        ),
+                        None if typed.is_empty() => {
+                            text.msg_enter_the_tendered_amount_for.to_string()
+                        }
+                        None => text.fill1(text.msg_tendered_not_an_amount, typed),
+                    });
+                    return back(&pool, &session, &staff, hx, Some(message), &ret).await;
+                }
+            };
             (Some(tendered), Some(tendered - order.total_yen))
         } else {
             (None, Some(0))
@@ -1061,7 +1256,7 @@ pub async fn advance(
             {
                 return Err(AppError::Conflict(
                     crate::staff_text::current()
-                        .msg_that_business_day_is_already
+                        .msg_day_closed_no_payment
                         .to_string(),
                 ));
             }
@@ -1101,6 +1296,27 @@ pub async fn advance(
                 )),
             )
             .await?;
+            // CF-D6: a pickup payment prints like any other counter
+            // payment: the receipt, and the drawer for cash. Queued
+            // with the payment, so once however often it is tapped.
+            if order.total_yen > 0 {
+                let kinds: &[&str] = if method == "cash" {
+                    &["receipt", "drawer"]
+                } else {
+                    &["receipt"]
+                };
+                for kind in kinds {
+                    crate::services::print_service::queue_in_tx(
+                        &mut tx,
+                        order.branch_id,
+                        Some(id),
+                        None,
+                        "counter",
+                        kind,
+                    )
+                    .await?;
+                }
+            }
             tx.commit().await?;
             Ok(true)
         }
@@ -1136,22 +1352,8 @@ pub async fn advance(
                 super::append_html(answer, super::change_card_oob(card)).await
             }
             Ok(false) => {
-                back(
-                    &pool,
-                    &session,
-                    &staff,
-                    hx,
-                    Some({
-                        let text = crate::staff_text::current();
-                        text.fill2(
-                            text.msg_order_has_already_moved_from,
-                            id,
-                            text.status_word(&order.status),
-                        )
-                    }),
-                    &ret,
-                )
-                .await
+                let message = moved_message(&pool, &order, &ret).await;
+                back(&pool, &session, &staff, hx, Some(message), &ret).await
             }
             Err(AppError::Conflict(message)) => {
                 back(&pool, &session, &staff, hx, Some(message), &ret).await
@@ -1165,22 +1367,8 @@ pub async fn advance(
     match order_repository::set_status(&pool, id, &order.status, &form.to, Some(staff.id)).await {
         Ok(true) => {}
         Ok(false) => {
-            return back(
-                &pool,
-                &session,
-                &staff,
-                hx,
-                Some({
-                    let text = crate::staff_text::current();
-                    text.fill2(
-                        text.msg_order_has_already_moved_from,
-                        id,
-                        text.status_word(&order.status),
-                    )
-                }),
-                &ret,
-            )
-            .await;
+            let message = moved_message(&pool, &order, &ret).await;
+            return back(&pool, &session, &staff, hx, Some(message), &ret).await;
         }
         Err(e) => return super::server_error("order advance failed", &e),
     }
@@ -1210,12 +1398,8 @@ pub async fn comp(
     Form(form): Form<CancelForm>,
 ) -> Response {
     let hx = super::is_hx(&headers);
-    let ret = BoardReturn {
-        f_kind: form.f_kind.clone(),
-        f_status: form.f_status.clone(),
-        f_table: form.f_table.clone(),
-        ret: form.ret.clone(),
-    };
+    let mut ret = form.ret;
+    ret.attempted(id, "comp").reason = form.reason.clone();
     let text = crate::session::staff_text(&session).await;
     match crate::services::staff_auth::has_permission(
         &pool,
@@ -1278,12 +1462,8 @@ pub async fn cancel(
         return response;
     }
     let hx = super::is_hx(&headers);
-    let ret = BoardReturn {
-        f_kind: form.f_kind.clone(),
-        f_status: form.f_status.clone(),
-        f_table: form.f_table.clone(),
-        ret: form.ret.clone(),
-    };
+    let mut ret = form.ret;
+    ret.attempted(id, "cancel").reason = form.reason.clone();
     let reason = form.reason.trim();
     if reason.is_empty() {
         return back(
@@ -1291,11 +1471,7 @@ pub async fn cancel(
             &session,
             &staff,
             hx,
-            Some(
-                crate::staff_text::current()
-                    .msg_a_cancellation_needs_a_reason
-                    .to_string(),
-            ),
+            Some(ret.say(|text| text.msg_a_cancellation_needs_a_reason.to_string())),
             &ret,
         )
         .await;
@@ -1305,6 +1481,20 @@ pub async fn cancel(
         Err(response) => return response,
     };
     if matches!(order.status.as_str(), "served" | "ready") {
+        // The kitchen may have marked it ready a moment ago: the
+        // screen the tap came from is redrawn with the order's
+        // real status, and says why nothing was cancelled.
+        if hx {
+            let name = order_name(&pool, &order, &ret).await;
+            let message = ret.say(|text| {
+                text.fill2(
+                    text.msg_order_too_late_to_cancel,
+                    &name,
+                    text.status_word(&order.status),
+                )
+            });
+            return back(&pool, &session, &staff, hx, Some(message), &ret).await;
+        }
         let text = crate::session::staff_text(&session).await;
         return super::forbidden(text.comp_cancel_refused_heading, text.comp_cancel_refused);
     }
@@ -1314,14 +1504,13 @@ pub async fn cancel(
             &session,
             &staff,
             hx,
-            Some({
-                let text = crate::staff_text::current();
+            Some(ret.say(|text| {
                 text.fill2(
                     text.msg_order_in_status_cannot_be,
                     id,
                     text.status_word(&order.status),
                 )
-            }),
+            })),
             &ret,
         )
         .await;
@@ -1361,10 +1550,7 @@ pub async fn cancel(
             &session,
             &staff,
             hx,
-            Some(crate::staff_text::current().fill1(
-                crate::staff_text::current().msg_order_captured_no_cancel,
-                id,
-            )),
+            Some(ret.say(|text| text.fill1(text.msg_order_captured_no_cancel, id))),
             &ret,
         )
         .await;
@@ -1483,10 +1669,7 @@ pub async fn cancel(
                 &session,
                 &staff,
                 hx,
-                Some(
-                    crate::staff_text::current()
-                        .fill1(crate::staff_text::current().msg_order_is_on_a_frozen, id),
-                ),
+                Some(ret.say(|text| text.fill1(text.msg_order_is_on_a_frozen, id))),
                 &ret,
             )
             .await;
@@ -1497,31 +1680,14 @@ pub async fn cancel(
                 &session,
                 &staff,
                 hx,
-                Some(
-                    crate::staff_text::current()
-                        .fill1(crate::staff_text::current().msg_order_is_on_a_closed, id),
-                ),
+                Some(ret.say(|text| text.fill1(text.msg_order_is_on_a_closed, id))),
                 &ret,
             )
             .await;
         }
         Ok(CancelOutcome::AlreadyMoved) => {
-            return back(
-                &pool,
-                &session,
-                &staff,
-                hx,
-                Some({
-                    let text = crate::staff_text::current();
-                    text.fill2(
-                        text.msg_order_has_already_moved_from,
-                        id,
-                        text.status_word(&order.status),
-                    )
-                }),
-                &ret,
-            )
-            .await;
+            let message = moved_message(&pool, &order, &ret).await;
+            return back(&pool, &session, &staff, hx, Some(message), &ret).await;
         }
         Err(e) => return super::server_error("order cancel failed", &e),
     }
@@ -1832,15 +1998,11 @@ pub async fn resolve_call(
 #[derive(Deserialize)]
 pub struct VoidForm {
     /// Why the bill is voided (required).
+    #[serde(default)]
     pub reason: String,
-    /// The originating live screen (W7).
-    pub ret: Option<String>,
-    /// The board's kind filter, carried home (U7).
-    pub f_kind: Option<String>,
-    /// The board's status filter, carried home (U7).
-    pub f_status: Option<String>,
-    /// The board's table filter, carried home (U7).
-    pub f_table: Option<String>,
+    /// Where to return to.
+    #[serde(flatten)]
+    pub ret: BoardReturn,
 }
 
 /// The register_admin gate for the refund actions:
@@ -1879,12 +2041,8 @@ pub async fn void_order(
     Path(id): Path<i64>,
     Form(form): Form<VoidForm>,
 ) -> Response {
-    let ret = BoardReturn {
-        f_kind: form.f_kind.clone(),
-        f_status: form.f_status.clone(),
-        f_table: form.f_table.clone(),
-        ret: form.ret.clone(),
-    };
+    let mut ret = form.ret;
+    ret.attempted(id, "void").reason = form.reason.clone();
     let hx = super::is_hx(&headers);
     if let Err(message) = refund_gate(&pool, staff.id).await {
         return back(&pool, &session, &staff, hx, Some(message), &ret).await;
@@ -1923,12 +2081,27 @@ pub async fn refund_order(
     Path(id): Path<i64>,
     Form(form): Form<std::collections::HashMap<String, String>>,
 ) -> Response {
-    let ret = BoardReturn {
+    let mut ret = BoardReturn {
         f_kind: form.get("f_kind").cloned(),
         f_status: form.get("f_status").cloned(),
         f_table: form.get("f_table").cloned(),
+        f_q: form.get("f_q").cloned(),
+        f_page: form.get("f_page").cloned(),
+        f_preset: form.get("f_preset").cloned(),
+        f_tab: form.get("f_tab").cloned(),
         ret: form.get("ret").cloned(),
+        attempt: None,
     };
+    let typed: std::collections::HashMap<i64, String> = form
+        .iter()
+        .filter_map(|(key, value)| {
+            let item_id = key.strip_prefix("qty_")?.parse().ok()?;
+            Some((item_id, value.trim().to_string()))
+        })
+        .collect();
+    let attempt = ret.attempted(id, "refund");
+    attempt.reason = form.get("reason").cloned().unwrap_or_default();
+    attempt.quantities = typed;
     let hx = super::is_hx(&headers);
     if let Err(message) = refund_gate(&pool, staff.id).await {
         return back(&pool, &session, &staff, hx, Some(message), &ret).await;
@@ -1955,20 +2128,13 @@ pub async fn refund_order(
         .await;
     };
     let reason = form.get("reason").map(String::as_str).unwrap_or("");
-    let mut lines: Vec<crate::services::refund_service::ReturnLine> = Vec::new();
-    for (key, value) in &form {
-        if let Some(item_id) = key
-            .strip_prefix("qty_")
-            .and_then(|rest| rest.parse::<i64>().ok())
-            && let Ok(quantity) = value.parse::<i32>()
-            && quantity > 0
-        {
-            lines.push(crate::services::refund_service::ReturnLine {
-                order_item_id: item_id,
-                quantity,
-            });
+    let lines = match crate::services::refund_service::return_lines_from_form(&form) {
+        Ok(lines) => lines,
+        Err(AppError::Conflict(message)) => {
+            return back(&pool, &session, &staff, hx, Some(message), &ret).await;
         }
-    }
+        Err(e) => return super::server_error("order refund failed", &e),
+    };
     match crate::services::refund_service::create_item_return(
         &pool,
         staff.id,
@@ -1997,14 +2163,9 @@ pub async fn refund_order(
 pub struct PriorityForm {
     /// "urgent" or "normal".
     pub priority: String,
-    /// The board's kind filter, carried home (U7).
-    pub f_kind: Option<String>,
-    /// The board's status filter, carried home (U7).
-    pub f_status: Option<String>,
-    /// The board's table filter, carried home (U7).
-    pub f_table: Option<String>,
-    /// The originating live screen (W7).
-    pub ret: Option<String>,
+    /// Where to return to.
+    #[serde(flatten)]
+    pub ret: BoardReturn,
 }
 
 /// Sets (or clears) one order's urgency flag. Audited:
@@ -2021,12 +2182,8 @@ pub async fn set_priority(
         return response;
     }
     let hx = super::is_hx(&headers);
-    let ret = BoardReturn {
-        f_kind: form.f_kind.clone(),
-        f_status: form.f_status.clone(),
-        f_table: form.f_table.clone(),
-        ret: form.ret.clone(),
-    };
+    let mut ret = form.ret;
+    ret.attempted(id, "priority");
     if !matches!(form.priority.as_str(), "urgent" | "normal") {
         return back(
             &pool,
@@ -2095,6 +2252,8 @@ async fn takeout_correction(
     pool: &PgPool,
     order_id: i64,
     items: &[crate::models::ordering::OrderItemWithOptions],
+    english: bool,
+    refused: &RowRefusal,
 ) -> Result<Option<crate::views::staff::orders::TakeoutCorrectionView>, AppError> {
     let mut payment_id = None;
     for payment in crate::repositories::payment_repository::list_for_order(pool, order_id).await? {
@@ -2121,11 +2280,12 @@ async fn takeout_correction(
                 order_item_id: line.item.id,
                 text: format!(
                     "{} ×{} — {}",
-                    line.item.name,
+                    crate::services::all_day::line_name(&line.item, english),
                     line.item.quantity,
                     display_price(line.item.line_total_yen)
                 ),
                 max_quantity: i32::try_from(left).unwrap_or(0),
+                value: refused.quantity(line.item.id).to_string(),
             })
         })
         .collect();

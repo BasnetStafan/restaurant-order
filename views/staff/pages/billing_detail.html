@@ -4,13 +4,7 @@
 <div class="bill-detail-stack">
 <p class="admin-back"><a href="/admin/billing">{{ text.ui_back_to_billing_list }}</a></p>
 <h1 class="admin-h1">{{ text.fill2(text.ui_billing_table_session, text.table_name(table_label), session_id) }}</h1>
-{% if let Some(message) = page_error %}
-<p class="form-error" role="alert">{{ message }}</p>
-{% endif %}
-{% if let Some(message) = page_notice %}
-<p class="admin-flash">{{ message }}</p>
-{% endif %}
-<div id="hx-flash" aria-live="polite"></div>
+<div id="hx-flash" aria-live="polite">{% if let Some(message) = page_error %}<p class="form-error" role="alert">{{ message }}</p>{% endif %}{% if let Some(message) = page_notice %}<p class="admin-flash">{{ message }}</p>{% endif %}</div>
 <p><a class="secondary-button" href="/admin/billing/{{ session_id }}/receipt">{{ text.receipt_link }}</a></p>
 <div id="bill-body">
 {% include "staff/parts/bill_body.html" %}

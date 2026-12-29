@@ -46,6 +46,21 @@ pub struct BulkForm {
     /// apply re-plans exactly what was previewed.
     #[serde(default)]
     pub confirm: String,
+    /// The prices the preview was computed from ([`seen_prices`]),
+    /// echoed by the apply step of a price change.
+    #[serde(default)]
+    pub seen: String,
+}
+
+/// The prices a preview was computed from, as the apply form
+/// carries them: `id:price` pairs in item-ID order.
+pub fn seen_prices(mut prices: Vec<(i64, i64)>) -> String {
+    prices.sort_unstable();
+    prices
+        .iter()
+        .map(|(id, price)| format!("{id}:{price}"))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// A validated bulk plan: what the preview shows and the
@@ -126,9 +141,16 @@ pub async fn plan_bulk(
                 "fixed".to_string()
             }
         };
-        amount = match form.amount.trim().parse::<i64>() {
-            Ok(value) => value,
-            Err(_) => {
+        let typed = if mode == "percent" {
+            crate::validation::percent_number(&form.amount)
+        } else {
+            crate::validation::whole_number(&form.amount)
+        };
+        // An unreadable amount gets its own message only.
+        let readable = typed.is_some();
+        amount = match typed {
+            Some(value) => value,
+            None => {
                 errors.push(FieldError::new(
                     "amount",
                     crate::staff_text::current().msg_amount_must_be_a_whole,
@@ -136,7 +158,7 @@ pub async fn plan_bulk(
                 0
             }
         };
-        if amount == 0 {
+        if readable && amount == 0 {
             errors.push(FieldError::new(
                 "amount",
                 crate::staff_text::current().msg_amount_must_not_be_zero,
@@ -183,13 +205,17 @@ pub async fn plan_bulk(
 }
 
 /// Applies a validated plan in one transaction; returns
-/// the number of rows that changed.
+/// the number of rows that changed. A price change is applied
+/// only to the prices its preview showed (`seen`, compared under
+/// the row locks): None means a price or the scope moved since,
+/// and nothing was written.
 pub async fn apply_bulk(
     pool: &PgPool,
     branch_id: i64,
     plan: &BulkPlan,
+    seen: &str,
     staff_id: i64,
-) -> Result<u64, AppError> {
+) -> Result<Option<u64>, AppError> {
     let mut tx = pool.begin().await?;
     let changed = match plan.op.as_str() {
         "activate" | "deactivate" => {
@@ -202,10 +228,27 @@ pub async fn apply_bulk(
             )
             .await?
         }
-        _ => menu_repository::bulk_set_item_prices(&mut tx, &plan.updates, staff_id).await?,
+        _ => {
+            let current =
+                menu_repository::lock_scope_prices(&mut tx, branch_id, plan.category_id).await?;
+            if seen_prices(current.clone()) != seen.trim() {
+                return Ok(None);
+            }
+            let updates: Vec<(i64, i64)> = current
+                .into_iter()
+                .map(|(id, price)| (id, price, adjusted_price(price, &plan.mode, plan.amount)))
+                .filter(|(_, price, new_price)| new_price != price)
+                .map(|(id, _, new_price)| (id, new_price))
+                .collect();
+            // The preview refuses these before it offers Apply.
+            if updates.iter().any(|(_, new_price)| *new_price < 0) {
+                return Ok(None);
+            }
+            menu_repository::bulk_set_item_prices(&mut tx, &updates, staff_id).await?
+        }
     };
     tx.commit().await?;
-    Ok(changed)
+    Ok(Some(changed))
 }
 
 // ---------------------------------------------------------------------
@@ -447,13 +490,25 @@ pub struct CategoryRowData {
 
 /// Decodes an uploaded file (the EC discipline): a UTF-8
 /// BOM is stripped, strict UTF-8 is used as-is, and
-/// anything else is read as Shift_JIS.
-pub fn decode_csv(bytes: &[u8]) -> String {
+/// anything else is read as Shift_JIS. None when the file is
+/// not text at all (a spreadsheet, a picture): bytes neither
+/// encoding knows, or control characters no CSV holds.
+pub fn decode_csv(bytes: &[u8]) -> Option<String> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    match std::str::from_utf8(bytes) {
+    let text = match std::str::from_utf8(bytes) {
         Ok(text) => text.to_string(),
-        Err(_) => encoding_rs::SHIFT_JIS.decode(bytes).0.into_owned(),
-    }
+        Err(_) => {
+            let (text, _, unreadable) = encoding_rs::SHIFT_JIS.decode(bytes);
+            if unreadable {
+                return None;
+            }
+            text.into_owned()
+        }
+    };
+    let binary = text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'));
+    (!binary).then_some(text)
 }
 
 /// The column the items header named `tax_rate` before
@@ -549,6 +604,11 @@ fn parse_records_with_legacy(
     records
 }
 
+/// One row message from the catalogue, in the staff language.
+fn line_text(pick: impl Fn(&crate::staff_text::StaffText) -> String) -> String {
+    pick(&crate::staff_text::current())
+}
+
 fn cell(record: &[String], index: usize) -> &str {
     record.get(index).map(|s| s.trim()).unwrap_or("")
 }
@@ -560,7 +620,7 @@ fn parse_bool(report: &mut ImportReport, line: usize, field: &str, raw: &str) ->
         _ => {
             report.errors.push(ImportLineError {
                 line,
-                message: format!("{field} must be true or false."),
+                message: line_text(|text| text.fill1(text.csv_bool, field)),
             });
             false
         }
@@ -617,7 +677,7 @@ fn parse_window_cells(
             Err(_) => {
                 report.errors.push(ImportLineError {
                     line,
-                    message: format!("{label} must be a date (YYYY-MM-DD)."),
+                    message: line_text(|text| text.fill1(text.err_bad_date, label)),
                 });
                 None
             }
@@ -632,7 +692,7 @@ fn parse_window_cells(
             Err(_) => {
                 report.errors.push(ImportLineError {
                     line,
-                    message: format!("{label} must be a time (HH:MM)."),
+                    message: line_text(|text| text.fill1(text.err_bad_time, label)),
                 });
                 None
             }
@@ -645,7 +705,7 @@ fn parse_window_cells(
     {
         report.errors.push(ImportLineError {
             line,
-            message: "available_to must not be before available_from.".to_string(),
+            message: line_text(|text| text.csv_dates_order.to_string()),
         });
     }
     let start_time = parse_time(report, start, "available_start_time");
@@ -655,7 +715,7 @@ fn parse_window_cells(
     {
         report.errors.push(ImportLineError {
             line,
-            message: "available_start_time and available_end_time must differ.".to_string(),
+            message: line_text(|text| text.csv_times_differ.to_string()),
         });
     }
     let weekdays_mask = if weekdays.is_empty() {
@@ -671,8 +731,7 @@ fn parse_window_cells(
     } else {
         report.errors.push(ImportLineError {
             line,
-            message: "available_weekdays must be blank or 7 characters of 0/1 (Monday first)."
-                .to_string(),
+            message: line_text(|text| text.csv_weekdays.to_string()),
         });
         None
     };
@@ -690,12 +749,12 @@ fn required_name(report: &mut ImportReport, line: usize, raw: &str) -> String {
     if name.is_empty() {
         report.errors.push(ImportLineError {
             line,
-            message: "name is required.".to_string(),
+            message: line_text(|text| text.fill1(text.err_required, "name")),
         });
     } else if name.chars().count() > 100 {
         report.errors.push(ImportLineError {
             line,
-            message: "name must be 100 characters or fewer.".to_string(),
+            message: line_text(|text| text.fill2(text.err_too_long, "name", 100)),
         });
     }
     name
@@ -714,12 +773,12 @@ fn parse_display_order(report: &mut ImportReport, line: usize, raw: &str) -> i32
     if raw.is_empty() {
         return 0;
     }
-    match raw.parse::<i32>() {
-        Ok(value) => value,
-        Err(_) => {
+    match crate::validation::whole_number(raw).and_then(|value| i32::try_from(value).ok()) {
+        Some(value) => value,
+        None => {
             report.errors.push(ImportLineError {
                 line,
-                message: "display_order must be a whole number.".to_string(),
+                message: line_text(|text| text.fill1(text.err_whole_number, "display_order")),
             });
             0
         }
@@ -784,7 +843,7 @@ pub async fn validate_items(
                 _ => {
                     report.errors.push(ImportLineError {
                         line: *line,
-                        message: "id must be blank (new item) or an existing item id.".to_string(),
+                        message: line_text(|text| text.csv_item_id.to_string()),
                     });
                     None
                 }
@@ -795,18 +854,17 @@ pub async fn validate_items(
             _ => {
                 report.errors.push(ImportLineError {
                     line: *line,
-                    message: "category_id must be an existing category id in this branch."
-                        .to_string(),
+                    message: line_text(|text| text.csv_category_ref.to_string()),
                 });
                 0
             }
         };
-        let price_yen = match get(7).parse::<i64>() {
-            Ok(value) if value >= 0 => value,
+        let price_yen = match crate::validation::whole_number(get(7)) {
+            Some(value) if value >= 0 => value,
             _ => {
                 report.errors.push(ImportLineError {
                     line: *line,
-                    message: "price_yen must be a whole number of yen (0 or more).".to_string(),
+                    message: line_text(|text| text.csv_price.to_string()),
                 });
                 0
             }
@@ -816,8 +874,7 @@ pub async fn validate_items(
             None => {
                 report.errors.push(ImportLineError {
                     line: *line,
-                    message: "tax_class must be standard or reduced (or the old 8 / 10)."
-                        .to_string(),
+                    message: line_text(|text| text.csv_tax_class.to_string()),
                 });
                 crate::models::tax::CLASS_STANDARD
             }
@@ -828,7 +885,7 @@ pub async fn validate_items(
             _ => {
                 report.errors.push(ImportLineError {
                     line: *line,
-                    message: "printer_target must be kitchen or counter.".to_string(),
+                    message: line_text(|text| text.csv_printer_target.to_string()),
                 });
                 "kitchen".to_string()
             }
@@ -840,7 +897,7 @@ pub async fn validate_items(
             _ => {
                 report.errors.push(ImportLineError {
                     line: *line,
-                    message: "highlight must be blank, popular or recommended.".to_string(),
+                    message: line_text(|text| text.csv_highlight.to_string()),
                 });
                 String::new()
             }
@@ -918,8 +975,7 @@ pub async fn validate_categories(
                 _ => {
                     report.errors.push(ImportLineError {
                         line: *line,
-                        message: "id must be blank (new category) or an existing category id."
-                            .to_string(),
+                        message: line_text(|text| text.csv_category_id.to_string()),
                     });
                     None
                 }
@@ -932,7 +988,7 @@ pub async fn validate_categories(
                 _ => {
                     report.errors.push(ImportLineError {
                         line: *line,
-                        message: "parent_id must be blank or a category id.".to_string(),
+                        message: line_text(|text| text.csv_parent_id.to_string()),
                     });
                     None
                 }
@@ -987,7 +1043,7 @@ pub async fn validate_categories(
         match final_parent(parent_id) {
             None => report.errors.push(ImportLineError {
                 line,
-                message: format!("parent_id {parent_id} does not exist in this branch."),
+                message: line_text(|text| text.fill1(text.csv_parent_missing, parent_id)),
             }),
             Some(Some(_)) => report.errors.push(ImportLineError {
                 line,

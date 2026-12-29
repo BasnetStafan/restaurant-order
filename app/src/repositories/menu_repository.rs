@@ -221,6 +221,25 @@ pub async fn update_category(
     Ok(rows)
 }
 
+/// Locks the named categories of one branch for the caller's
+/// transaction, in ID order (two sheet saves then never wait on
+/// each other in a circle), and returns them as they are now.
+pub async fn lock_categories(
+    conn: &mut PgConnection,
+    branch_id: i64,
+    ids: &[i64],
+) -> Result<Vec<MenuCategory>, AppError> {
+    let categories = sqlx::query_as::<_, MenuCategory>(&format!(
+        "SELECT {CATEGORY_COLUMNS} FROM menu_categories \
+         WHERE branch_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE"
+    ))
+    .bind(branch_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(categories)
+}
+
 /// Counts menu items, for the dashboard.
 /// The items page's stat-strip counts for one branch:
 /// active items, how many of them are effectively sold
@@ -551,24 +570,31 @@ pub async fn update_item(
 
 /// Sets (or clears) one item's image path: the image
 /// upload flow's attach step, kept apart from update_item
-/// so the edit form never carries the path.
+/// so the edit form never carries the path. Returns the row's
+/// stamps before and after the write, read under one lock, so
+/// the edit form open beside the photo can stay valid; `None`
+/// when the item is not in the branch.
 pub async fn update_item_image(
     pool: &PgPool,
     branch_id: i64,
     id: i64,
     image_path: Option<&str>,
     updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE menu_items SET image_path = $2, updated_by = $3 WHERE id = $1 AND branch_id = $4",
+) -> Result<Option<(DateTime<Utc>, DateTime<Utc>)>, AppError> {
+    let stamps = sqlx::query_as::<_, (DateTime<Utc>, DateTime<Utc>)>(
+        "WITH prev AS (SELECT id, updated_at FROM menu_items \
+         WHERE id = $1 AND branch_id = $4 FOR UPDATE) \
+         UPDATE menu_items m SET image_path = $2, updated_by = $3 \
+         FROM prev WHERE m.id = prev.id \
+         RETURNING prev.updated_at, m.updated_at",
     )
     .bind(id)
     .bind(image_path)
     .bind(updated_by)
     .bind(branch_id)
-    .execute(pool)
+    .fetch_optional(pool)
     .await?;
-    Ok(())
+    Ok(stamps)
 }
 
 /// Flips one item's sold-out flag: the floor's quick action.
@@ -720,7 +746,9 @@ pub async fn delete_category(
     .ok_or(AppError::NotFound)?;
     if category.is_system {
         return Err(AppError::Conflict(
-            "The uncategorised category cannot be deleted.".to_string(),
+            crate::staff_text::current()
+                .cat_system_no_delete
+                .to_string(),
         ));
     }
     let system_id = ensure_system_category(tx, branch_id, updated_by).await?;
@@ -987,6 +1015,25 @@ pub async fn orderability_on(
     .fetch_optional(&mut *conn)
     .await?;
     Ok(row)
+}
+
+/// The bulk scope's current prices, (item id, price) in ID
+/// order, locking the rows until the caller's transaction ends.
+pub async fn lock_scope_prices(
+    conn: &mut PgConnection,
+    branch_id: i64,
+    category_id: Option<i64>,
+) -> Result<Vec<(i64, i64)>, AppError> {
+    let rows = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT id, price_yen FROM menu_items \
+         WHERE branch_id = $1 AND ($2::BIGINT IS NULL OR category_id = $2) \
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(branch_id)
+    .bind(category_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows)
 }
 
 /// The items a bulk operation would touch, in menu order:

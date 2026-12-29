@@ -129,6 +129,11 @@ const confirmSheet = (() => {
     let onGo = null;
     let onBack = null;
     let opener = null;
+    // The sheet ignores taps for a moment after it opens: a
+    // double tap on the button that opened it would otherwise
+    // answer it (or close it) unseen.
+    const ARMING_MS = 400;
+    let armTimer = null;
     back.addEventListener("click", () => dialog.close());
     // Tab and Shift+Tab loop between the two buttons: the
     // modal keeps the page inert, but Tab could still leave
@@ -143,7 +148,7 @@ const confirmSheet = (() => {
     // A click on the dialog box itself (not its body) is a
     // click on the backdrop.
     dialog.addEventListener("click", (event) => {
-        if (event.target === dialog) {
+        if (event.target === dialog && !dialog.classList.contains("is-arming")) {
             dialog.close();
         }
     });
@@ -190,6 +195,9 @@ const confirmSheet = (() => {
             opener = from || document.activeElement;
             onGo = run;
             onBack = cancel || (() => {});
+            dialog.classList.add("is-arming");
+            clearTimeout(armTimer);
+            armTimer = setTimeout(() => dialog.classList.remove("is-arming"), ARMING_MS);
             dialog.showModal();
             back.focus();
         },
@@ -223,10 +231,26 @@ const sheetSpec = (el, title) => ({
 // reads its catalogue text from the form's data attributes;
 // null when the form needs no question this time.
 // UX-X4: yen fields carry thousands separators while
-// typing; every reader takes the digits only, and the
-// separators are stripped before the value is posted.
+// typing. A typed amount reads the way the server reads it
+// (validation.rs whole_number): full-width digits, commas, a
+// yen sign and 円 are fine. Anything else (a minus sign, a
+// decimal point, a letter) is NOT a number: characters are
+// never dropped to make one, since "12.5" would become 125.
 function yenDigits(value) {
-    return String(value || "").replace(/[^0-9]/g, "");
+    const text = halfWidth(value).replace(/^\u00A5/, "").replace(/円$/, "").replace(/,/g, "").trim();
+    return /^\d+$/.test(text) ? text : "";
+}
+function halfWidth(value) {
+    return String(value || "")
+        .replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+        .replace(/\uFFE5/g, "\u00A5")
+        .replace(/\u2212/g, "-")
+        .trim();
+}
+// What a yen field posts: its digits, or what was typed when
+// it is not an amount, so the server refuses it with a message.
+function yenPosted(value) {
+    return yenDigits(value) || String(value || "").trim();
 }
 function yenValue(field) {
     return field ? parseInt(yenDigits(field.value), 10) : NaN;
@@ -239,7 +263,8 @@ const submitConfirmation = (form) => {
     if (form.matches(".price-change-form") && form.dataset.confirmPrice) {
         const price = form.querySelector("[name=price_yen]");
         const original = form.dataset.originalPrice || "";
-        if (price && original !== "" && yenDigits(price.value) !== yenDigits(original)) {
+        if (price && original !== "" && yenDigits(price.value) !== ""
+            && yenDigits(price.value) !== yenDigits(original)) {
             return {
                 title: fillSlot(form.dataset.confirmPrice, yenText(yenDigits(price.value))),
                 detail: fillSlot(form.dataset.confirmPriceDetail, yenText(original)),
@@ -277,6 +302,23 @@ const submitConfirmation = (form) => {
             action: form.dataset.confirmPayAction || "",
             danger: false,
         };
+    }
+    // An item return pays money back: ask with the number of
+    // units. Quantities that cannot be read, or none at all,
+    // go to the server, which refuses them with a message.
+    if (form.matches(".bill-return-form") && form.dataset.confirmReturn) {
+        const typed = Array.from(form.querySelectorAll("input[name^='qty_']"))
+            .map((field) => field.value.trim())
+            .filter((value) => value !== "");
+        const units = typed.reduce((sum, value) => sum + parseInt(yenDigits(value), 10), 0);
+        if (units > 0) {
+            return {
+                title: fillSlot(form.dataset.confirmReturn, units.toLocaleString("en-US")),
+                detail: form.dataset.confirmDetail || "",
+                action: form.dataset.confirmAction || "",
+                danger: true,
+            };
+        }
     }
     return null;
 };
@@ -338,6 +380,12 @@ document.addEventListener("htmx:confirm", (event) => {
     const detail = event.detail || {};
     const elt = detail.elt;
     if (!elt) {
+        return;
+    }
+    // A discount typed on the bill but not applied yet goes
+    // first; the question then names the discounted amount.
+    if (holdForDiscount(elt)) {
+        event.preventDefault();
         return;
     }
     const submitter = detail.triggeringEvent && detail.triggeringEvent.submitter
@@ -495,6 +543,10 @@ window.addEventListener("pageshow", (event) => {
 // state), and a read-only (archived) form never warns —
 // nothing on it can change.
 (() => {
+    // One entry per live form: a form the server redrew takes
+    // its state with it, so a saved page never warns for the
+    // form it replaced.
+    const guarded = new Map();
     const enhanceUnsavedGuard = (form) => {
         if (form.dataset.unsavedGuardReady) {
             return;
@@ -508,10 +560,10 @@ window.addEventListener("pageshow", (event) => {
         saveButtons.forEach((b) => {
             b.disabled = true;
         });
-        let dirty = false;
-        let submitting = false;
+        const state = { dirty: false, submitting: false };
+        guarded.set(form, state);
         const mark = () => {
-            dirty = true;
+            state.dirty = true;
             if (note) note.hidden = false;
             saveButtons.forEach((b) => {
                 b.disabled = false;
@@ -525,15 +577,38 @@ window.addEventListener("pageshow", (event) => {
         };
         form.addEventListener("input", markUnlessSearch);
         form.addEventListener("change", mark);
-        form.addEventListener("submit", () => {
-            submitting = true;
-        });
-        window.addEventListener("beforeunload", (event) => {
-            if (dirty && !submitting) {
+        // A refused save comes back holding unsaved text: still
+        // unsaved, and ready to be sent again at once.
+        if (form.hasAttribute("data-unsaved-dirty")) {
+            mark();
+        }
+    };
+    window.addEventListener("beforeunload", (event) => {
+        guarded.forEach((state, form) => {
+            if (!form.isConnected) {
+                guarded.delete(form);
+            } else if (state.dirty && !state.submitting) {
                 event.preventDefault();
             }
         });
-    };
+    });
+    // Leaving through the form's own save never asks. For a
+    // plain submit that is known here, after every handler that
+    // may have stopped it (the price question); an htmx save
+    // leaves the page only when its answer says so.
+    window.addEventListener("submit", (event) => {
+        const state = guarded.get(event.target);
+        if (state) {
+            state.submitting = !event.defaultPrevented;
+        }
+    });
+    document.addEventListener("htmx:beforeOnLoad", (event) => {
+        const detail = event.detail || {};
+        const state = guarded.get(detail.elt);
+        if (state) {
+            state.submitting = !!(detail.xhr && detail.xhr.getResponseHeader("HX-Redirect"));
+        }
+    });
     document.querySelectorAll("form[data-unsaved-guard]").forEach(enhanceUnsavedGuard);
     document.body.addEventListener("htmx:afterSwap", () => {
         document.querySelectorAll("form[data-unsaved-guard]").forEach(enhanceUnsavedGuard);
@@ -996,61 +1071,6 @@ document.addEventListener("change", (event) => {
 
 
 
-// ------------------------------------------------------------------
-// Restaurant addition (bring-in pass, 2026-11-14): multipart
-// forms marked data-csrf-header (the menu-item image upload)
-// submit via fetch with the token in the x-csrf-token header -
-// the CSRF middleware's upload contract, the same pattern as
-// the product image upload above. The body is never the token
-// carrier for multipart. The server's answer (a redirect to
-// the edit page, or the edit page re-rendered with the
-// refusal) replaces the current document, so the plain-form
-// behaviour, including per-field errors, is preserved exactly.
-// ------------------------------------------------------------------
-(() => {
-    document.querySelectorAll("form[data-csrf-header]").forEach((form) => {
-        form.addEventListener("submit", async (event) => {
-            event.preventDefault();
-            const tokenInput = form.querySelector('input[name="csrf_token"]');
-            // The document-level multiple-click guard skips
-            // this form (its submit is already prevented), so
-            // the upload disables its own submitter for the
-            // duration of the fetch (U10) — a slow 20 MB
-            // upload must not be submittable twice.
-            const submitters = form.querySelectorAll("button[type=submit], input[type=submit]");
-            submitters.forEach((b) => { b.disabled = true; });
-            try {
-                const response = await fetch(form.action, {
-                    method: "POST",
-                    headers: {
-                        "x-csrf-token": tokenInput ? tokenInput.value : "",
-                    },
-                    body: new FormData(form),
-                });
-                const html = await response.text();
-                document.open();
-                document.write(html);
-                document.close();
-            } catch (error) {
-                form.submit();
-            } finally {
-                submitters.forEach((b) => { b.disabled = false; });
-            }
-        });
-    });
-})();
-
-// Quick register (postback conversion): after a
-// successful save the rows region has already swapped;
-// clear the quick form so the next burst starts blank.
-// A refused save keeps the typed rows for correction.
-document.body.addEventListener("htmx:afterRequest", (event) => {
-    const form = event.target;
-    if (form && form.id === "quick-register-form" && event.detail.successful) {
-        form.reset();
-    }
-});
-
 // The amount the counter will record: the part typed in
 // the form's amount field (DV-20 split payment) when it
 // holds a whole number of at least 1, otherwise the form's
@@ -1058,6 +1078,11 @@ document.body.addEventListener("htmx:afterRequest", (event) => {
 function counterCollectYen(form) {
     const field = form.querySelector("[name='amount_yen']");
     const typed = yenValue(field);
+    // The counter slip's amount is the server's quote, not a
+    // typed part: it counts as it is, a zero included.
+    if (field && field.type === "hidden" && !Number.isNaN(typed)) {
+        return typed;
+    }
     if (!Number.isNaN(typed) && typed >= 1) {
         return typed;
     }
@@ -1168,8 +1193,9 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
         document.querySelectorAll("[data-pos-panel]").forEach((panel) => {
             let anyVisible = false;
             panel.querySelectorAll("[data-name]").forEach((el) => {
-                const hit =
-                    !needle || el.getAttribute("data-name").toLowerCase().includes(needle);
+                // The registered and the English name, whichever is shown.
+                const names = el.getAttribute("data-search") || el.getAttribute("data-name");
+                const hit = !needle || names.toLowerCase().includes(needle);
                 el.hidden = !hit;
                 if (hit) {
                     anyVisible = true;
@@ -1231,7 +1257,9 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
 (() => {
     const total = document.querySelector(".register-total");
     const panel = document.getElementById("current-order");
-    if (!total || !panel) {
+    // The counter-entry action bar has its own slip button with
+    // the total; a second bar would lie on top of Place order.
+    if (!total || !panel || document.querySelector("[data-slip-toggle]")) {
         return;
     }
     const bar = document.createElement("a");
@@ -1292,7 +1320,7 @@ document.querySelectorAll(".counter-payment-form").forEach(function (form) {
             }
             button.setAttribute("data-pad-key", key);
             button.addEventListener("click", () => {
-                const digits = (input.value || "").replace(/[^0-9]/g, "");
+                const digits = yenDigits(input.value);
                 if (key === "C") {
                     apply("0");
                 } else if (key === "del") {
@@ -1443,6 +1471,7 @@ document.addEventListener("click", (event) => {
     });
     body.appendChild(row);
     countInput.value = String(next + 1);
+    countInput.dispatchEvent(new Event("change", { bubbles: true }));
     const nameField = row.querySelector("input[type=text]");
     if (nameField) {
         nameField.focus();
@@ -1581,6 +1610,11 @@ document.addEventListener("click", (event) => {
             event.preventDefault();
             return;
         }
+        // A refusal just shown at an order stays readable.
+        if (region.querySelector("[data-refusal]") && Date.now() - refusalShownAt < 15000) {
+            event.preventDefault();
+            return;
+        }
         // An open <details> marked data-keep-open (the order
         // card's Details, Rail) does not hold the refresh: it
         // is reopened after the swap. Any other open
@@ -1676,146 +1710,159 @@ document.body.addEventListener("htmx:afterSwap", (event) => {
     }
 });
 
-// Orders board tabs: the same client-held pattern as
-// the KDS tabs above. The active tab is view state,
-// kept here and re-applied after every board swap
-// (action posts and the 30s poll alike), so working
-// the Printing problems tab never bounces the board
-// back to All. Filtering runs over the rendered rows:
-// each row carries data-board-inflight /
-// data-board-print-failed markers derived server-side
-// from the same status and failed-print signals the
-// row itself displays. The two print-job sections
-// follow the tab they belong to; All shows everything.
-let boardActiveTab = "all";
-// UX-K6: the role preset is a second view over the same
-// rows. The first preset on a device comes from the
-// account's role (server-rendered, owner answer UQ2-3);
-// the last one chosen is kept per device. Printing
-// problems show under every preset.
-const BOARD_PRESET_KEY = "board-preset";
-let boardPresetChoice = null;
-function boardPreset() {
-    const box = document.querySelector("[data-board-presets]");
-    if (!box) {
-        return "all";
-    }
-    if (boardPresetChoice) {
-        return boardPresetChoice;
-    }
-    let stored = null;
-    try {
-        stored = window.localStorage.getItem(BOARD_PRESET_KEY);
-    } catch (e) {
-        stored = null;
-    }
-    return ["all", "kitchen", "service"].includes(stored) ? stored : (box.dataset.rolePreset || "all");
-}
-function presetShows(preset, row) {
-    const status = row.getAttribute("data-status");
-    if (preset === "kitchen") {
-        return status === "placed" || status === "cooking";
-    }
-    if (preset === "service") {
-        return status === "ready" || (status === "cooking" && row.getAttribute("data-kind") === "dine_in");
-    }
-    return true;
-}
-function applyBoardTab() {
-    const board = document.getElementById("board");
-    if (!board) {
-        return;
-    }
-    document.querySelectorAll(".board-tabs [data-board-tab-button]").forEach((other) => {
-        const active = other.getAttribute("data-board-tab-button") === boardActiveTab;
-        other.classList.toggle("is-active", active);
-        other.setAttribute("aria-selected", active ? "true" : "false");
-    });
-    const preset = boardPreset();
-    document.querySelectorAll("[data-board-presets] [data-board-preset]").forEach((button) => {
-        button.setAttribute("aria-pressed", button.dataset.boardPreset === preset ? "true" : "false");
-    });
-    let visible = 0;
-    let presetVisible = 0;
-    board.querySelectorAll("[data-board-row]").forEach((row) => {
-        const inPreset = presetShows(preset, row);
-        const show = inPreset && (boardActiveTab === "all"
-            || (boardActiveTab === "inflight" && row.hasAttribute("data-board-inflight"))
-            || (boardActiveTab === "print" && row.hasAttribute("data-board-print-failed")));
-        row.classList.toggle("board-row-off", !show);
-        if (show) {
-            visible += 1;
-        }
-        if (inPreset) {
-            presetVisible += 1;
-        }
-    });
-    const calls = board.querySelector("[data-board-section='calls']");
-    if (calls) {
-        calls.hidden = preset === "kitchen";
-    }
-    // UX-K3: the all-day strip is the kitchen's; Service
-    // hides it.
-    const allDay = board.querySelector("[data-board-section='all-day']");
-    if (allDay) {
-        allDay.hidden = preset === "service";
-    }
-    const presetEmpty = document.querySelector("[data-board-preset-empty]");
-    if (presetEmpty) {
-        const hasCalls = calls && !calls.hidden;
-        presetEmpty.hidden = preset === "all" || presetVisible > 0 || hasCalls;
-        const label = document.querySelector("[data-board-presets] [data-board-preset='" + preset + "']");
-        const box = document.querySelector("[data-board-presets]");
-        const textEl = presetEmpty.querySelector("[data-board-preset-empty-text]");
-        if (textEl && box && label) {
-            textEl.textContent = fillSlot(box.dataset.emptyText, label.textContent.trim());
-        }
-    }
-    const printSection = board.querySelector("[data-board-section='print']");
-    if (printSection) {
-        printSection.style.display = boardActiveTab === "inflight" ? "none" : "";
-    }
-    const inflightSection = board.querySelector("[data-board-section='inflight']");
-    if (inflightSection) {
-        inflightSection.style.display = boardActiveTab === "print" ? "none" : "";
-    }
-    // An empty preset says so once (its own line below the
-    // preset buttons); the tab's empty line covers a tab that
-    // is empty inside a preset that is not.
-    const empty = board.querySelector("[data-board-tab-empty]");
-    if (empty) {
-        empty.classList.toggle("is-shown", visible === 0 && (preset === "all" || presetVisible > 0));
-    }
-}
-document.addEventListener("click", (event) => {
-    const button = event.target.closest ? event.target.closest("[data-board-tab-button]") : null;
-    if (!button) {
-        return;
-    }
-    boardActiveTab = button.getAttribute("data-board-tab-button");
-    applyBoardTab();
-});
+// UX-K6: the role preset last chosen on the orders board is
+// kept per device, in a cookie so the server's first render
+// already lists the right orders. The buttons themselves are
+// ordinary board requests.
 document.addEventListener("click", (event) => {
     const button = event.target.closest ? event.target.closest("[data-board-preset]") : null;
-    if (!button) {
-        return;
+    if (button) {
+        document.cookie = "board_preset=" + button.dataset.boardPreset
+            + "; path=/admin; max-age=31536000; samesite=lax";
     }
-    boardPresetChoice = button.dataset.boardPreset;
-    try {
-        window.localStorage.setItem(BOARD_PRESET_KEY, button.dataset.boardPreset);
-    } catch (e) {
-        // Storage refused: the choice lasts for this page only.
-    }
-    applyBoardTab();
-});
-if (document.querySelector("[data-board-presets]")) {
-    applyBoardTab();
-}
-document.body.addEventListener("htmx:afterSwap", (event) => {
-    const target = event.target;
-    if (target && (target.id === "board"
-        || (target.querySelector && target.querySelector(".board-tabs")))) {
-        applyBoardTab();
+}, true);
+
+// One tap, one step. A board redraws under the finger: after a
+// tap the next card slides into the same place, so the second
+// half of a double tap would move an order nobody chose, or
+// the same order twice. An advance form names the order and
+// the status it was drawn for (data-advance), and a tap on it
+// is dropped when
+// - that order's move is still being sent;
+// - another control was there when the finger went down;
+// - the board changed a moment ago and this place showed
+//   something else before.
+// Quick taps on other cards that did not move are untouched.
+// The server checks the same status again.
+(() => {
+    const AFTER_ACTION_MS = 800;
+    const AFTER_POLL_MS = 400;
+    const NEAR_PX = 48;
+    const sending = new Map();
+    const isSending = (key) => Date.now() - (sending.get(key) || 0) < 10000;
+    let pressed = null;
+    let lastTap = null;
+    let before = [];
+    let swappedAt = 0;
+    let quietMs = 0;
+    // Polls that started before the latest action are out of
+    // date: their answer would draw the old board again.
+    let actions = 0;
+    const startedAt = new WeakMap();
+    const answered = new WeakSet();
+    const buttonAt = (target) => (target && target.closest
+        ? target.closest("[data-advance] button[type=submit]") : null);
+    const keyOf = (button) => (button ? button.closest("[data-advance]").getAttribute("data-advance") : "");
+    const isPoll = (elt) => Boolean(elt && elt.hasAttribute && elt.hasAttribute("data-poll"));
+
+    document.addEventListener("pointerdown", (event) => {
+        pressed = keyOf(buttonAt(event.target));
+    }, true);
+    document.addEventListener("click", (event) => {
+        const button = buttonAt(event.target);
+        if (!button) {
+            return;
+        }
+        const key = keyOf(button);
+        const byPointer = event.detail > 0;
+        const down = pressed;
+        pressed = null;
+        let drop = isSending(key);
+        if (!drop && byPointer) {
+            drop = down !== null && down !== key;
+            if (!drop && Date.now() - swappedAt < quietMs) {
+                const x = event.clientX;
+                const y = event.clientY;
+                const was = before.find((old) => x >= old.left && x <= old.right
+                    && y >= old.top && y <= old.bottom);
+                const again = lastTap && lastTap.key !== key
+                    && Math.hypot(x - lastTap.x, y - lastTap.y) < NEAR_PX;
+                drop = !was || was.key !== key || Boolean(again);
+            }
+        }
+        if (drop) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        if (byPointer) {
+            lastTap = { key, x: event.clientX, y: event.clientY };
+        }
+    }, true);
+
+    const formKey = (elt) => (elt && elt.getAttribute ? elt.getAttribute("data-advance") : null);
+    // On the document: the refresh rules on the body may still
+    // cancel a poll, and a cancelled request never ends.
+    document.addEventListener("htmx:beforeRequest", (event) => {
+        if (event.defaultPrevented) {
+            return;
+        }
+        const elt = event.detail.elt;
+        if (isPoll(elt)) {
+            startedAt.set(event.detail.xhr, actions);
+            return;
+        }
+        actions += 1;
+        if (formKey(elt)) {
+            sending.set(formKey(elt), Date.now());
+        }
+    });
+    document.body.addEventListener("htmx:beforeSwap", (event) => {
+        const detail = event.detail;
+        const elt = detail.requestConfig ? detail.requestConfig.elt : null;
+        const poll = isPoll(elt);
+        if (poll && startedAt.has(detail.xhr) && startedAt.get(detail.xhr) !== actions) {
+            detail.shouldSwap = false;
+            return;
+        }
+        answered.add(detail.xhr);
+        if (!detail.shouldSwap) {
+            return;
+        }
+        before = Array.from(document.querySelectorAll("[data-advance] button[type=submit]"), (button) => {
+            const box = button.getBoundingClientRect();
+            return { key: keyOf(button), left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+        });
+        // A refresh never shortens the pause after an action.
+        const left = swappedAt + quietMs - Date.now();
+        swappedAt = Date.now();
+        quietMs = poll ? Math.max(AFTER_POLL_MS, left) : AFTER_ACTION_MS;
+    });
+    document.body.addEventListener("htmx:afterRequest", (event) => {
+        const config = event.detail.requestConfig;
+        const elt = config ? config.elt : event.detail.elt;
+        if (isPoll(elt)) {
+            return;
+        }
+        actions += 1;
+        if (formKey(elt)) {
+            sending.delete(formKey(elt));
+        }
+        // Two cards tapped in a row on a board that is replaced
+        // whole: the first answer took away the board the second
+        // one was sent from, so its answer went nowhere. The
+        // board on screen asks again.
+        const target = event.detail.target;
+        const live = target && target.id && !target.isConnected && !answered.has(event.detail.xhr)
+            ? document.getElementById(target.id) : null;
+        if (event.detail.successful !== false && live && isPoll(live)) {
+            window.htmx.ajax("GET", live.getAttribute("hx-get"), {
+                target: live,
+                swap: live.getAttribute("hx-swap") || "innerHTML",
+            });
+        }
+    });
+})();
+
+// A refusal shown at its order: brought into view, and the
+// board's refresh waits long enough for it to be read.
+let refusalShownAt = 0;
+document.body.addEventListener("htmx:afterSettle", () => {
+    const line = document.querySelector("[data-refusal]");
+    if (line && !line.dataset.shown) {
+        line.dataset.shown = "";
+        refusalShownAt = Date.now();
+        line.scrollIntoView({ block: "center" });
     }
 });
 
@@ -2199,8 +2246,8 @@ document.addEventListener("input", (event) => {
 // Categories sheet: up/down order buttons swap the two
 // rows' order values and move the row, and the delete
 // button asks with the category's name before ticking
-// its (hidden) delete box and saving the sheet. The
-// bulk-save endpoint stays the one writer.
+// its (hidden) delete box: the sheet's own save applies
+// it. The bulk-save endpoint stays the one writer.
 document.addEventListener("click", (event) => {
     const move = event.target.closest ? event.target.closest("[data-cat-move]") : null;
     if (move) {
@@ -2220,6 +2267,7 @@ document.addEventListener("click", (event) => {
             const swap = mine.value;
             mine.value = theirs.value;
             theirs.value = swap;
+            mine.dispatchEvent(new Event("change", { bubbles: true }));
         }
         if (parseInt(move.dataset.catMove, 10) < 0) {
             row.parentElement.insertBefore(row, other);
@@ -2238,10 +2286,7 @@ document.addEventListener("click", (event) => {
             return;
         }
         const name = nameInput ? nameInput.value : "";
-        const apply = () => {
-            box.checked = true;
-            form.requestSubmit();
-        };
+        const apply = () => markCategoryRow(row, box, true);
         if (!confirmSheet) {
             apply();
             return;
@@ -2252,8 +2297,31 @@ document.addEventListener("click", (event) => {
             action: del.dataset.confirmAction || "",
             danger: true,
         }, del, apply);
+        return;
+    }
+    const undo = event.target.closest ? event.target.closest("[data-cat-undelete]") : null;
+    if (undo) {
+        const row = undo.closest("tr");
+        const box = row ? row.querySelector('input[name$="_delete"]') : null;
+        if (box) {
+            markCategoryRow(row, box, false);
+        }
     }
 });
+
+// A category row marked for deletion says so and offers the
+// way back; nothing is deleted before the sheet is saved.
+function markCategoryRow(row, box, marked) {
+    box.checked = marked;
+    row.classList.toggle("is-delete-marked", marked);
+    row.querySelectorAll("[data-cat-delete]").forEach((el) => { el.hidden = marked; });
+    row.querySelectorAll("[data-cat-delete-pending]").forEach((el) => { el.hidden = !marked; });
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    const next = row.querySelector(marked ? "[data-cat-undelete]" : "[data-cat-delete]");
+    if (next) {
+        next.focus();
+    }
+}
 
 // Items list Photos toggle: thumbnails stay hidden
 // until asked (the rush-hour list is text-first).
@@ -2844,6 +2912,28 @@ document.addEventListener("change", (event) => {
     });
 })();
 
+// A panel an action just produced (a table's new QR code)
+// comes into view with the focus on it: the button that made
+// it can sit far below, at the end of a long list.
+(() => {
+    const show = (event) => {
+        const root = event.detail && event.detail.target ? event.detail.target : event.target;
+        const panel = root && root.querySelector ? root.querySelector("[data-focus-panel]") : null;
+        if (!panel || panel.dataset.focusDone) {
+            return;
+        }
+        panel.dataset.focusDone = "1";
+        // After the swap has settled, so that the restored
+        // focus of the pressed button does not win.
+        setTimeout(() => {
+            panel.scrollIntoView({ block: "start" });
+            panel.focus({ preventScroll: true });
+        }, 60);
+    };
+    document.body.addEventListener("htmx:oobAfterSwap", show);
+    document.body.addEventListener("htmx:afterSwap", show);
+})();
+
 // Bill discount auto-apply (2026-12-04): the discount
 // block has no Save button - edits debounce for 1.8s
 // after the last keystroke or kind change, then submit
@@ -2908,6 +2998,116 @@ document.body.addEventListener("htmx:afterRequest", (event) => {
             event.target.querySelector(".bill-discount-form"))
     ) {
         billDiscountInFlight = false;
+    }
+    // A refused discount leaves the form on the page: its
+    // fields open again with what was typed, and an action
+    // waiting for it is dropped, since the bill is not what
+    // the person meant yet.
+    const form = elt && elt.closest ? elt.closest(".bill-discount-form") : null;
+    if (!form) return;
+    const answer = event.detail.xhr ? event.detail.xhr.responseText || "" : "";
+    if (!event.detail.successful || answer.includes("form-error")) {
+        heldForDiscount = null;
+    }
+    if (form.isConnected) {
+        form.querySelectorAll("input, select, button").forEach((el) => {
+            el.disabled = false;
+        });
+        const value = form.querySelector('[name="value"]');
+        // Back to the field, unless the person has moved on
+        // to another one meanwhile.
+        if (value && document.activeElement === document.body) value.focus();
+    }
+});
+
+// An action on the bill (start, pay, send to the terminal,
+// close) while a typed discount has not been applied yet:
+// the discount is sent first and the action is repeated on
+// the redrawn bill, with the method and the cash as entered.
+// Without this the redraw would drop the discount and the
+// guest would pay the full price.
+let heldForDiscount = null;
+
+function billDiscountUnsaved(form) {
+    const kind = form.querySelector('[name="kind"]');
+    const value = form.querySelector('[name="value"]');
+    const label = form.querySelector('[name="label"]');
+    if (!kind || !value) return false;
+    const saved = Array.from(kind.options).find((option) => option.defaultSelected);
+    if (kind.value !== (saved ? saved.value : "")) return true;
+    if (value.value.trim() !== value.defaultValue.trim()) return true;
+    return !!label && kind.value !== "" && label.value.trim() !== label.defaultValue.trim();
+}
+
+function holdForDiscount(form) {
+    const step = form.dataset ? form.dataset.afterDiscount : "";
+    const discount = step ? document.querySelector("#bill-body .bill-discount-form") : null;
+    if (!discount || !(billDiscountInFlight || billDiscountUnsaved(discount))) {
+        return false;
+    }
+    window.clearTimeout(billDiscountTimer);
+    const read = (name) => {
+        const field = form.querySelector(`[name="${name}"]`);
+        return field ? field.value : "";
+    };
+    const part = read("amount_yen");
+    heldForDiscount = {
+        step,
+        method: read("method"),
+        tendered: read("tendered_yen"),
+        // The whole balance follows the discount; a part that
+        // was typed stays.
+        part: yenDigits(part) !== form.dataset.collectYen ? part : "",
+    };
+    if (!billDiscountInFlight) discount.requestSubmit();
+    return true;
+}
+
+document.body.addEventListener("htmx:afterSettle", (event) => {
+    const held = heldForDiscount;
+    if (!held || !event.target || event.target.id !== "bill-body") return;
+    heldForDiscount = null;
+    const form = event.target.querySelector(`[data-after-discount="${held.step}"]`);
+    if (!form) return;
+    const fill = (name, value) => {
+        const field = form.querySelector(`[name="${name}"]`);
+        if (!field || !value) return;
+        field.value = value;
+        const type = field.tagName === "SELECT" ? "change" : "input";
+        field.dispatchEvent(new Event(type, { bubbles: true }));
+    };
+    if (held.step === "pay") {
+        fill("method", held.method);
+        fill("tendered_yen", held.tendered);
+    }
+    if (held.step === "pay" || held.step === "square") {
+        fill("amount_yen", held.part);
+    }
+    // After the panel has worked out whether the cash is
+    // enough: a button it switched off is not pressed.
+    window.setTimeout(() => {
+        const submit = form.querySelector("button[type=submit]");
+        if (form.isConnected && submit && !submit.disabled) form.requestSubmit(submit);
+    }, 0);
+});
+
+// The server's own check of the same thing: a payment sent
+// while a discount is still unapplied carries it, and is
+// refused.
+document.body.addEventListener("htmx:configRequest", (event) => {
+    const elt = event.detail.elt;
+    const step = elt && elt.dataset ? elt.dataset.afterDiscount : "";
+    const discount = step ? document.querySelector("#bill-body .bill-discount-form") : null;
+    if (!discount || step === "start" || !billDiscountUnsaved(discount)) return;
+    event.detail.parameters.unsaved_discount_kind = discount.querySelector('[name="kind"]').value;
+    event.detail.parameters.unsaved_discount_value = discount.querySelector('[name="value"]').value;
+});
+
+// A recorded float, cash in or cash out empties its form; a
+// refused one keeps what was typed.
+document.body.addEventListener("cash-recorded", (event) => {
+    if (event.target && event.target.tagName === "FORM") {
+        event.target.reset();
     }
 });
 
@@ -3258,6 +3458,16 @@ document.body.addEventListener("htmx:afterSettle", () => {
         }
     };
     const lift = () => {
+        // A refusal is lifted too, as the red box that stays: at
+        // the top of a scrolled board nobody would see it, and
+        // the next refresh would take it away.
+        document.querySelectorAll("[data-toast-error]").forEach((line) => {
+            const message = line.textContent.trim();
+            line.remove();
+            if (message) {
+                show(message, true);
+            }
+        });
         document.querySelectorAll("[data-toast]").forEach((line) => {
             if (host.contains(line)) {
                 return;
@@ -3286,6 +3496,12 @@ document.body.addEventListener("htmx:afterSettle", () => {
         }
         return /\bevery\b/.test(elt.getAttribute("hx-trigger") || "");
     };
+    // The next action answers for itself: the last refusal goes.
+    document.body.addEventListener("htmx:beforeRequest", (event) => {
+        if (current && current.classList.contains("is-error") && !isBackground(event.detail.elt)) {
+            close();
+        }
+    });
     const connectionLost = (event) => {
         // UX-X6: the connection bar speaks for a lost
         // connection where the page carries it.
@@ -3296,21 +3512,51 @@ document.body.addEventListener("htmx:afterSettle", () => {
     };
     document.body.addEventListener("htmx:sendError", connectionLost);
     document.body.addEventListener("htmx:timeout", connectionLost);
+    // A refused action (any 4xx or 5xx answer) is not swapped
+    // in, so without this the page looked untouched and staff
+    // could believe the action worked. The server's own words
+    // are shown, from its styled error page; they stay until
+    // dismissed. A poll that fails stays silent.
+    document.body.addEventListener("htmx:responseError", (event) => {
+        const detail = event.detail || {};
+        if (isBackground(detail.elt)) {
+            return;
+        }
+        let message = "";
+        const type = detail.xhr ? (detail.xhr.getResponseHeader("content-type") || "") : "";
+        if (type.includes("text/html")) {
+            const page = new DOMParser().parseFromString(detail.xhr.responseText || "", "text/html");
+            const line = page.querySelector(".admin-error .admin-note, #main-content > .admin-note, .form-error");
+            message = line ? line.textContent.trim() : "";
+        }
+        show(message || host.dataset.toastActionError || "", true);
+    });
     window.timuruToast = show;
 })();
 
 // UX-X4: thousands separators on yen fields (data-yen)
 // while typing, the caret kept after the same digit; the
 // posted value is digits only (htmx parameters and plain
-// form posts alike), since some server parsers refuse a
-// comma.
+// form posts alike). Text that is not an amount stays as
+// typed and is marked invalid; the server says why. While a
+// Japanese keyboard is composing, the field is left alone:
+// rewriting it then would drop the digits being entered.
 (() => {
     const format = (field) => {
         const raw = field.value;
         const caret = field.selectionStart;
-        const digitsBefore = caret == null ? null : yenDigits(raw.slice(0, caret)).length;
+        const digitsBefore = caret == null ? null : halfWidth(raw.slice(0, caret)).replace(/\D/g, "").length;
         const digits = yenDigits(raw).replace(/^0+(?=\d)/, "");
-        const next = digits === "" ? "" : Number(digits).toLocaleString("en-US");
+        if (digits === "" && raw.trim() !== "") {
+            field.setAttribute("aria-invalid", "true");
+            field.dataset.yenInvalid = "";
+            return;
+        }
+        if ("yenInvalid" in field.dataset) {
+            field.removeAttribute("aria-invalid");
+            delete field.dataset.yenInvalid;
+        }
+        const next = digits.replace(/\B(?=(\d{3})+$)/g, ",");
         if (next === raw) {
             return;
         }
@@ -3329,8 +3575,16 @@ document.body.addEventListener("htmx:afterSettle", () => {
     };
     document.addEventListener("input", (event) => {
         const field = event.target;
+        if (field && field.matches && field.matches("input[data-yen]") && !event.isComposing) {
+            format(field);
+        }
+    }, true);
+    document.addEventListener("compositionend", (event) => {
+        const field = event.target;
         if (field && field.matches && field.matches("input[data-yen]")) {
             format(field);
+            // The readouts (change, to collect) listen for input.
+            field.dispatchEvent(new Event("input", { bubbles: true }));
         }
     }, true);
     document.querySelectorAll("input[data-yen]").forEach(format);
@@ -3350,10 +3604,10 @@ document.body.addEventListener("htmx:afterSettle", () => {
             }
             if (params instanceof FormData) {
                 if (params.has(field.name)) {
-                    params.set(field.name, yenDigits(field.value));
+                    params.set(field.name, yenPosted(field.value));
                 }
             } else if (field.name in params) {
-                params[field.name] = yenDigits(field.value);
+                params[field.name] = yenPosted(field.value);
             }
         });
     });
@@ -3363,7 +3617,7 @@ document.body.addEventListener("htmx:afterSettle", () => {
             return;
         }
         form.querySelectorAll("input[data-yen]").forEach((field) => {
-            field.value = yenDigits(field.value);
+            field.value = yenPosted(field.value);
         });
     });
 })();
@@ -3407,11 +3661,20 @@ document.body.addEventListener("htmx:afterSettle", () => {
             if (!cash) {
                 readout.hidden = true;
             } else {
-                const tendered = yenValue(root.querySelector("input[name='tendered_yen']"));
+                const field = root.querySelector("input[name='tendered_yen']");
+                const tendered = yenValue(field);
                 if (prefix) {
                     prefix.hidden = true;
                 }
-                if (Number.isNaN(tendered)) {
+                // Text that is no amount, or more than the nine
+                // digits the server takes, says so here.
+                const unreadable = field && field.value.trim() !== ""
+                    && (Number.isNaN(tendered) || tendered > 999999999);
+                if (unreadable && root.dataset.textInvalid) {
+                    readout.classList.add("is-short");
+                    amount.textContent = root.dataset.textInvalid;
+                    blocked = true;
+                } else if (Number.isNaN(tendered) && collect > 0) {
                     readout.classList.add("is-prompt");
                     amount.textContent = root.dataset.textEnter || "";
                     blocked = true;
@@ -3900,4 +4163,120 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
     window.matchMedia("(min-width: 901px)").addEventListener("change", function (q) { if (q.matches) { setOpen(false); } });
     document.body.addEventListener("htmx:afterSwap", sync);
     sync();
+})();
+
+/* Counter entry: the slip is replaced whole on every action, so
+   what is typed in the takeout form (name, phone, discount,
+   payment) is carried into the new one; only placing the order
+   answers with its own form. The bar's main button follows the
+   payment choice, and a refused field takes the focus. */
+(function () {
+    const bar = document.getElementById("pos-actionbar");
+    if (!bar) { return; }
+    const placeForm = () => {
+        const form = document.getElementById("register-place-form");
+        return form && form.elements.pay ? form : null;
+    };
+    const carried = ["name", "phone", "bill_discount_kind", "bill_discount_value",
+        "bill_discount_label", "pay_method", "tendered_yen"];
+    let kept = null;
+    let answered = false;
+    document.body.addEventListener("htmx:beforeSwap", (event) => {
+        const detail = event.detail || {};
+        if (!detail.target || detail.target.id !== "current-order" || !detail.shouldSwap) {
+            return;
+        }
+        answered = true;
+        kept = { scroll: detail.target.scrollTop, values: null };
+        const form = placeForm();
+        const path = detail.pathInfo ? detail.pathInfo.requestPath || "" : "";
+        if (form && !path.startsWith("/admin/counter-entry/place")) {
+            kept.values = {};
+            carried.forEach((name) => {
+                const field = form.elements[name];
+                if (field) { kept.values[name] = field.value; }
+            });
+            kept.values.pay = form.elements.pay.value;
+        }
+    });
+    // Place order, or the payment's own words while Pay now is
+    // chosen; it is off whenever the payment cannot be recorded.
+    const syncMain = () => {
+        const main = document.querySelector("#pos-actionbar [data-pos-primary]");
+        const form = placeForm();
+        if (!main || !form || form.classList.contains("htmx-request")) {
+            return;
+        }
+        const now = form.elements.pay.value === "now";
+        const pay = form.querySelector("[data-pay-now-submit]");
+        main.textContent = now ? main.dataset.textPayNow : main.dataset.textPlace;
+        main.disabled = "cartEmpty" in main.dataset || (now && !!pay && pay.disabled);
+    };
+    const measure = () => {
+        const actionbar = document.getElementById("pos-actionbar");
+        if (actionbar) {
+            document.documentElement.style.setProperty("--pos-bar-h", actionbar.offsetHeight + "px");
+        }
+    };
+    const settle = () => {
+        if (answered) {
+            answered = false;
+            const slip = document.getElementById("current-order");
+            const form = placeForm();
+            const before = kept;
+            kept = null;
+            if (form && before && before.values) {
+                carried.forEach((name) => {
+                    const field = form.elements[name];
+                    if (field && name in before.values) { field.value = before.values[name]; }
+                });
+                form.elements.pay.value = before.values.pay || "pickup";
+                ["tendered_yen", "pay_method"].forEach((name) => {
+                    const field = form.elements[name];
+                    if (field) { field.dispatchEvent(new Event(name === "pay_method" ? "change" : "input", { bubbles: true })); }
+                });
+                const choice = form.querySelector("input[name='pay']:checked");
+                if (choice) { choice.dispatchEvent(new Event("change", { bubbles: true })); }
+                // The discount is quoted again for the new lines.
+                if (before.values.bill_discount_kind) {
+                    form.elements.bill_discount_kind.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            }
+            if (slip && before) { slip.scrollTop = before.scroll; }
+            const wrong = slip && slip.querySelector("[aria-invalid='true']");
+            if (wrong && wrong.offsetParent !== null
+                && !(before && before.values && "yenInvalid" in wrong.dataset)) {
+                wrong.focus();
+            }
+        }
+        syncMain();
+        measure();
+    };
+    document.body.addEventListener("htmx:afterSettle", settle);
+    // A corrected field is no longer marked.
+    document.addEventListener("input", (event) => {
+        const field = event.target;
+        if (field && field.closest && field.closest("#current-order")
+            && field.getAttribute("aria-invalid") && !("yenInvalid" in field.dataset)) {
+            field.removeAttribute("aria-invalid");
+        }
+        syncMain();
+    });
+    document.addEventListener("change", syncMain);
+    document.addEventListener("click", () => window.setTimeout(() => { syncMain(); measure(); }, 0));
+    window.addEventListener("resize", measure);
+    // A plain page load after a refusal shows the same marks.
+    const wrong = document.querySelector("#current-order [aria-invalid='true']");
+    if (wrong && wrong.offsetParent !== null) { wrong.focus(); }
+    syncMain();
+    measure();
+    // A custom item that went in leaves an empty panel for the
+    // next one; a refused one stays as typed.
+    document.body.addEventListener("htmx:afterRequest", (event) => {
+        const form = event.detail && event.detail.elt;
+        if (form && form.matches && form.matches(".pos-custom-form") && event.detail.successful
+            && document.querySelector("#current-order .pos-line.just-added")) {
+            form.reset();
+        }
+    });
 })();

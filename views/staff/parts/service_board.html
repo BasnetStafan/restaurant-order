@@ -1,4 +1,4 @@
-{% if let Some(error) = page_error %}<p class="admin-error" role="alert">{{ error }}</p>{% endif %}
+{% if let Some(error) = page_error %}<p class="admin-error" role="alert" data-toast-error>{{ error }}</p>{% endif %}
 
 <section class="admin-panel status-bar status-bar-cooking">
   <h2 class="admin-h2">{{ text.svc_tables }}</h2>
@@ -24,17 +24,7 @@
       {% if !card.orders.is_empty() %}
       <ul class="svc-table-orders" role="list">
         {% for row in card.orders %}
-        <li{% if row.ready_to_serve %} data-alert-id="o{{ row.id }}"{% endif %}>
-          <div class="svc-table-order">
-            <span>{% if row.ready_to_serve %}<span class="admin-badge status-ready">{{ text.svc_ready_to_serve }}</span> {% endif %}{{ row.items_text }}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}</span>
-            <span class="svc-table-time">{{ row.age_text }}</span>
-          </div>
-          <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-            <input type="hidden" name="to" value="served">
-            <input type="hidden" name="ret" value="service">
-            <button type="submit" class="primary-button">{{ text.svc_mark_served }}</button>
-          </form>
-        </li>
+        {% include "staff/parts/service_order.html" %}
         {% endfor %}
       </ul>
       {% endif %}
@@ -44,39 +34,52 @@
   {% endif %}
 </section>
 
+{% if !leftovers.is_empty() %}
+<section class="admin-panel status-bar">
+  <h2 class="admin-h2">{{ text.kds_leftovers }}</h2>
+  <ul class="svc-table-orders" role="list">
+    {% for row in leftovers %}
+    {% include "staff/parts/service_order.html" %}
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if show_pickups %}
 <section class="admin-panel status-bar status-bar-ready">
   <h2 class="admin-h2">{{ text.svc_ready_for_pickup }}</h2>
   {% if pickups.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
+  <table class="admin-table sp-stack service-pickup-table">
     <thead><tr><th>{{ text.kds_takeout }}</th><th>{{ text.svc_prep }}</th><th>{{ text.svc_pay_at_pickup }}</th><th></th></tr></thead>
     <tbody>
       {% for row in pickups %}
       <tr data-alert-id="o{{ row.id }}">
-        <td data-label="{{ text.kds_takeout }}"><strong>{{ row.place_label }}</strong>{% if let Some(name) = row.customer_name %} {{ name }}{% endif %}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}<br>{{ row.items_text }}<br>{{ row.age_text }}</td>
+        <td data-label="{{ text.kds_takeout }}"><strong>{{ row.place_label }}</strong>{% if let Some(name) = row.customer_name %} {{ name }}{% endif %}{% if row.urgent %} <span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}{% if row.from_counter && row.next == "ready" %} <span class="admin-badge">{{ text.svc_from_counter }}</span>{% endif %}<br>{{ row.items_text }}<br>{{ row.age_text }}</td>
         <td data-label="{{ text.svc_prep }}">{% if let Some(prep) = row.prep_text %}{{ prep }}{% else %}-{% endif %}</td>
         <td data-label="{{ text.svc_pay_at_pickup }}">{% if row.needs_pickup_payment %}<strong class="service-due">{{ row.due_text }}</strong>{% else if let Some(label) = row.payment_label %}{{ label }}{% else %}-{% endif %}</td>
         <td>
-          <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form service-pickup-form" data-collect-yen="{{ row.due_yen }}" hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
-            <input type="hidden" name="to" value="picked_up">
+          {% if let Some(message) = row.refusal.message() %}<p class="order-refusal" role="alert" data-refusal>{{ message }}</p>{% endif %}
+          <form method="post" action="/admin/orders/{{ row.id }}/advance" class="admin-inline-form service-pickup-form" data-advance="{{ row.id }}:{{ row.status }}" data-collect-yen="{{ row.due_yen }}" hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#service-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+            <input type="hidden" name="to" value="{{ row.next }}">
+            <input type="hidden" name="from" value="{{ row.status }}">
             <input type="hidden" name="ret" value="service">
             {% if row.needs_pickup_payment %}
             <select name="method" aria-label="{{ text.svc_pay_at_pickup }}">
               <option value="cash">{{ text.svc_method_cash }}</option>
-              <option value="card_external">{{ text.svc_method_card }}</option>
+              <option value="card_external"{% if row.refusal.method_is("card_external") %} selected{% endif %}>{{ text.svc_method_card }}</option>
             </select>
-            <input data-yen type="text" inputmode="numeric" name="tendered_yen" placeholder="{{ text.svc_tendered }}" aria-label="{{ text.svc_tendered }}">
+            <input data-yen type="text" inputmode="numeric" name="tendered_yen" value="{{ row.refusal.tendered() }}" placeholder="{{ text.svc_tendered }}" aria-label="{{ text.svc_tendered }}">
             <p class="billing-change" data-change-readout data-no-change-text="{{ text.billing_no_change }}" hidden aria-live="polite"><span data-change-prefix>{{ text.billing_change }}:</span> <strong data-change-amount></strong></p>
             {% endif %}
-            <button type="submit" class="primary-button">{{ text.svc_mark_picked_up }}</button>
+            <button type="submit" class="primary-button">{% if row.next == "ready" %}{{ text.msg_mark_ready }}{% else %}{{ text.svc_mark_picked_up }}{% endif %}</button>
           </form>
           {% if row.can_comp %}
-          <details class="service-comp">
+          <details class="service-comp"{% if row.refusal.came_from("comp") %} open{% endif %}>
             <summary>{{ text.comp_heading }}</summary>
             <form method="post" action="/admin/orders/{{ row.id }}/comp" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/comp" hx-target="#service-board" hx-swap="innerHTML" hx-confirm="{{ text.comp_confirm }}" data-confirm-action="{{ text.confirm_comp_action }}" data-confirm-tone="danger" hx-disabled-elt="button[type=submit]">
               <input type="hidden" name="ret" value="service">
-              <input type="text" name="reason" maxlength="200" required placeholder="{{ text.comp_reason_label }}" aria-label="{{ text.comp_reason_label }}">
+              <input type="text" name="reason" maxlength="200" required value="{{ row.refusal.reason("comp") }}" placeholder="{{ text.comp_reason_label }}" aria-label="{{ text.comp_reason_label }}">
               <button type="submit" class="secondary-button danger">{{ text.comp_button }}</button>
             </form>
           </details>
@@ -96,7 +99,7 @@
   {% if just_served.is_empty() %}<p class="admin-empty">{{ text.svc_empty }}</p>{% else %}
   <ul class="admin-served-list">
     {% for row in just_served %}
-    <li><strong>{{ row.place_label }}</strong> — {{ row.items_text }} ({{ row.time_text }}){% if let Some(prep) = row.prep_text %} — {{ text.svc_prep }} {{ prep }}{% endif %}</li>
+    <li><strong>{{ row.place_label }}</strong> — {{ row.items_text }} ({{ text.fill1(text.svc_served_at, row.time_text) }}){% if let Some(prep) = row.prep_text %} — {{ text.svc_prep }} {{ prep }}{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}

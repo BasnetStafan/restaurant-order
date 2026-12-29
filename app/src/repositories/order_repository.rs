@@ -331,6 +331,17 @@ pub async fn list_for_table_session(
     Ok(orders)
 }
 
+/// The columns of a [`StaffOrderRow`], over `orders o` and
+/// [`STAFF_ROW_JOINS`].
+const STAFF_ROW_COLUMNS: &str = "o.id, o.kind, o.table_session_id, o.pickup_number, \
+     o.payment_method, dt.label AS table_label, o.status, o.priority, o.total_yen, \
+     o.created_at, o.customer_name, o.entered_by_staff_id, s.display_name AS entered_by_name";
+
+/// The joins behind [`STAFF_ROW_COLUMNS`].
+const STAFF_ROW_JOINS: &str = "LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
+     LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
+     LEFT JOIN staff s ON s.id = o.entered_by_staff_id";
+
 /// One row of the staff orders list: the order plus its table
 /// label when it is a dine-in order.
 #[derive(Debug, sqlx::FromRow)]
@@ -367,77 +378,167 @@ pub struct StaffOrderRow {
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// The today filter shared by the staff floor list and its
-/// count: the branch's current business date (ROB-3), with the kind / status /
-/// table-session refinements. A NULL status hides
-/// awaiting_payment (prepay orders are not the floor's
-/// business until they are paid and placed).
-fn today_where(branch_id: i64) -> String {
+/// An order (alias `o`) with nothing for the kitchen: every
+/// line is prepared at the counter. The kitchen display never
+/// shows it, so the floor looks after it (Service).
+const COUNTER_ONLY: &str = "NOT EXISTS (SELECT 1 FROM order_items oi \
+     WHERE oi.order_id = o.id AND oi.printer_target = 'kitchen')";
+
+/// The order-id branch of the board's search; 18 digits always
+/// fit a BIGINT, so a longer number finds nothing instead of
+/// failing the cast.
+const ID_SEARCH: &str = "^[0-9]{1,18}$";
+
+/// The board's role preset (UX-K6): which of today's orders it
+/// lists. It is applied by the query, never to a rendered page,
+/// so no matching order hides on a later page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoardPreset {
+    /// Every order.
+    All,
+    /// What the kitchen owes: placed and cooking.
+    Kitchen,
+    /// What the floor owes: ready, dine-in cooking, and the
+    /// orders with nothing for the kitchen from placement.
+    Service,
+}
+
+impl BoardPreset {
+    /// The preset of a request value; None for anything else.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "all" => Some(Self::All),
+            "kitchen" => Some(Self::Kitchen),
+            "service" => Some(Self::Service),
+            _ => None,
+        }
+    }
+
+    /// The request value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Kitchen => "kitchen",
+            Self::Service => "service",
+        }
+    }
+
+    /// The SQL condition on `o`.
+    fn sql(self) -> String {
+        match self {
+            Self::All => "TRUE".to_string(),
+            Self::Kitchen => {
+                format!("(o.status IN ('placed', 'cooking') AND NOT ({COUNTER_ONLY}))")
+            }
+            Self::Service => format!(
+                "(o.status = 'ready' OR (o.kind = 'dine_in' AND o.status = 'cooking') \
+                  OR (o.status IN ('placed', 'cooking') AND {COUNTER_ONLY}))"
+            ),
+        }
+    }
+}
+
+/// The board's view tab, applied by the query like the preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoardTab {
+    /// Every order of the preset.
+    All,
+    /// Orders still being worked.
+    InFlight,
+    /// Orders with an unresolved failed print job.
+    Print,
+}
+
+impl BoardTab {
+    /// The tab of a request value; All for anything else.
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "inflight" => Self::InFlight,
+            "print" => Self::Print,
+            _ => Self::All,
+        }
+    }
+
+    /// The request value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::InFlight => "inflight",
+            Self::Print => "print",
+        }
+    }
+
+    /// The SQL condition on `o`.
+    fn sql(self) -> String {
+        match self {
+            Self::All => "TRUE".to_string(),
+            Self::InFlight => {
+                "o.status NOT IN ('served', 'picked_up', 'cancelled', 'voided')".to_string()
+            }
+            Self::Print => format!(
+                "EXISTS (SELECT 1 FROM print_jobs j WHERE j.order_id = o.id AND {})",
+                crate::repositories::print_job_repository::UNRESOLVED_FAILED
+            ),
+        }
+    }
+}
+
+/// The board's filters: the form's (kind, status, table,
+/// search) and the role preset.
+#[derive(Debug, Clone, Copy)]
+pub struct BoardFilter<'a> {
+    /// "dine_in" / "takeout"; None for both.
+    pub kind: Option<&'a str>,
+    /// One status; None hides awaiting_payment (prepay orders
+    /// are not the floor's business until paid and placed).
+    pub status: Option<&'a str>,
+    /// One table session.
+    pub table_session_id: Option<i64>,
+    /// Pickup number part, phone ending or exact order ID.
+    pub search: Option<&'a str>,
+    /// The role preset.
+    pub preset: BoardPreset,
+}
+
+/// The board filter's SQL over today's orders (the branch's
+/// current business date, ROB-3), shared by the list and its
+/// counts: $1 kind, $2 status, $3 table session, $4 branch,
+/// $5 search.
+fn today_where(branch_id: i64, preset: BoardPreset) -> String {
     format!(
-        "{} \
+        "{} AND o.branch_id = $4 \
  AND ($1::TEXT IS NULL OR o.kind = $1) \
  AND (($2::TEXT IS NULL AND o.status <> 'awaiting_payment') OR o.status = $2) \
  AND ($3::BIGINT IS NULL OR o.table_session_id = $3) \
- AND ($7::TEXT IS NULL OR o.pickup_number ILIKE '%' || $7 || '%' \
-      OR o.customer_phone LIKE '%' || $7 \
-      OR ($7 ~ '^[0-9]+$' AND o.id = $7::BIGINT))",
-        since_business_day_start_sql("o.created_at", branch_id)
+ AND ($5::TEXT IS NULL OR o.pickup_number ILIKE '%' || $5 || '%' \
+      OR o.customer_phone LIKE '%' || $5 \
+      OR (CASE WHEN $5 ~ '{ID_SEARCH}' THEN o.id = $5::BIGINT ELSE FALSE END)) \
+ AND {}",
+        since_business_day_start_sql("o.created_at", branch_id),
+        preset.sql()
     )
 }
 
-/// How many of today's orders match the floor filters
-/// (the pager's total).
-pub async fn count_today(
-    pool: &PgPool,
-    branch_id: i64,
-    kind: Option<&str>,
-    status: Option<&str>,
-    table_session_id: Option<i64>,
-    search: Option<&str>,
-) -> Result<i64, AppError> {
-    let today = today_where(branch_id);
-    let count: i64 = sqlx::query_scalar(&format!(
-        "SELECT count(*) FROM orders o WHERE {today} AND o.branch_id = $4"
-    ))
-    .bind(kind)
-    .bind(status)
-    .bind(table_session_id)
-    .bind(branch_id)
-    .bind(None::<i64>)
-    .bind(None::<i64>)
-    .bind(search)
-    .fetch_one(pool)
-    .await?;
-    Ok(count)
-}
-
 /// The board's tab counts over every matching order, not
-/// just the rendered page (DV-8): (in flight, printing
-/// problems). Same filters as [`count_today`].
+/// just the rendered page (DV-8): (all, in flight, printing
+/// problems). The active tab's count is the pager's total.
 pub async fn count_today_tabs(
     pool: &PgPool,
     branch_id: i64,
-    kind: Option<&str>,
-    status: Option<&str>,
-    table_session_id: Option<i64>,
-    search: Option<&str>,
-) -> Result<(i64, i64), AppError> {
-    let today = today_where(branch_id);
-    let counts: (i64, i64) = sqlx::query_as(&format!(
-        "SELECT \
-           count(*) FILTER (WHERE o.status NOT IN ('served', 'picked_up', 'cancelled', 'voided')), \
-           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM print_jobs j \
-                                          WHERE j.order_id = o.id AND {failed})) \
-         FROM orders o WHERE {today} AND o.branch_id = $4",
-        failed = crate::repositories::print_job_repository::UNRESOLVED_FAILED
+    filter: &BoardFilter<'_>,
+) -> Result<(i64, i64, i64), AppError> {
+    let today = today_where(branch_id, filter.preset);
+    let counts: (i64, i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(*), count(*) FILTER (WHERE {inflight}), count(*) FILTER (WHERE {print}) \
+         FROM orders o WHERE {today}",
+        inflight = BoardTab::InFlight.sql(),
+        print = BoardTab::Print.sql(),
     ))
-    .bind(kind)
-    .bind(status)
-    .bind(table_session_id)
+    .bind(filter.kind)
+    .bind(filter.status)
+    .bind(filter.table_session_id)
     .bind(branch_id)
-    .bind(None::<i64>)
-    .bind(None::<i64>)
-    .bind(search)
+    .bind(filter.search)
     .fetch_one(pool)
     .await?;
     Ok(counts)
@@ -486,7 +587,7 @@ pub async fn count_today_by_status(
            AND ($2::BIGINT IS NULL OR o.table_session_id = $2) \
            AND ($4::TEXT IS NULL OR o.pickup_number ILIKE '%' || $4 || '%' \
                 OR o.customer_phone LIKE '%' || $4 \
-                OR ($4 ~ '^[0-9]+$' AND o.id = $4::BIGINT))",
+                OR (CASE WHEN $4 ~ '{ID_SEARCH}' THEN o.id = $4::BIGINT ELSE FALSE END))",
     ))
     .bind(kind)
     .bind(table_session_id)
@@ -499,36 +600,28 @@ pub async fn count_today_by_status(
 
 /// One page of today's orders for the staff floor,
 /// newest first.
-#[allow(clippy::too_many_arguments)]
 pub async fn list_today_paged(
     pool: &PgPool,
     branch_id: i64,
-    kind: Option<&str>,
-    status: Option<&str>,
-    table_session_id: Option<i64>,
+    filter: &BoardFilter<'_>,
+    tab: BoardTab,
     limit: i64,
     offset: i64,
-    search: Option<&str>,
 ) -> Result<Vec<StaffOrderRow>, AppError> {
-    let today = today_where(branch_id);
+    let today = today_where(branch_id, filter.preset);
     let rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
-        "SELECT o.id, o.kind, o.table_session_id, o.pickup_number, o.payment_method, dt.label AS table_label, \
-         o.status, o.priority, o.total_yen, o.created_at, o.customer_name, \
-         o.entered_by_staff_id, s.display_name AS entered_by_name \
-         FROM orders o \
-         LEFT JOIN table_sessions ts ON ts.id = o.table_session_id \
-         LEFT JOIN dining_tables dt ON dt.id = ts.table_id \
-         LEFT JOIN staff s ON s.id = o.entered_by_staff_id \
-         WHERE {today} AND o.branch_id = $6 \
-         ORDER BY o.id DESC LIMIT $4 OFFSET $5"
+        "SELECT {STAFF_ROW_COLUMNS} FROM orders o {STAFF_ROW_JOINS} \
+         WHERE {today} AND {tab} \
+         ORDER BY o.id DESC LIMIT $6 OFFSET $7",
+        tab = tab.sql()
     ))
-    .bind(kind)
-    .bind(status)
-    .bind(table_session_id)
+    .bind(filter.kind)
+    .bind(filter.status)
+    .bind(filter.table_session_id)
+    .bind(branch_id)
+    .bind(filter.search)
     .bind(limit)
     .bind(offset)
-    .bind(branch_id)
-    .bind(search)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -909,4 +1002,100 @@ pub async fn session_orders_since(
     .fetch_one(pool)
     .await?;
     Ok(count)
+}
+
+/// The branch's open orders with nothing for the kitchen, of
+/// today and of earlier days, oldest first (at most the newest
+/// 200): the kitchen display never shows them, so the service
+/// view does, from the moment they are placed.
+pub async fn list_open_counter_only(
+    pool: &PgPool,
+    branch_id: i64,
+) -> Result<Vec<StaffOrderRow>, AppError> {
+    let mut rows = sqlx::query_as::<_, StaffOrderRow>(&format!(
+        "SELECT {STAFF_ROW_COLUMNS} FROM orders o {STAFF_ROW_JOINS} \
+         WHERE o.branch_id = $1 AND o.status IN ('placed', 'cooking', 'ready') \
+           AND {COUNTER_ONLY} \
+         ORDER BY o.created_at DESC, o.id DESC LIMIT 200"
+    ))
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await?;
+    rows.reverse();
+    Ok(rows)
+}
+
+/// Whether an order has nothing for the kitchen.
+pub async fn is_counter_only(pool: &PgPool, id: i64) -> Result<bool, AppError> {
+    let found: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM orders o WHERE o.id = $1 AND {COUNTER_ONLY})"
+    ))
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
+    Ok(found)
+}
+
+/// A dine-in order served today, with when.
+#[derive(Debug, sqlx::FromRow)]
+pub struct ServedOrderRow {
+    /// The order.
+    #[sqlx(flatten)]
+    pub order: StaffOrderRow,
+    /// When it was marked served (its latest serving).
+    pub served_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The dine-in orders last served in the current business day,
+/// latest first by the time they were served, whenever they
+/// were placed.
+pub async fn list_just_served(
+    pool: &PgPool,
+    branch_id: i64,
+    limit: i64,
+) -> Result<Vec<ServedOrderRow>, AppError> {
+    let today = since_business_day_start_sql("e.created_at", branch_id);
+    let rows = sqlx::query_as::<_, ServedOrderRow>(&format!(
+        "SELECT {STAFF_ROW_COLUMNS}, ev.served_at \
+         FROM (SELECT e.order_id, max(e.created_at) AS served_at FROM order_status_events e \
+               WHERE e.branch_id = $1 AND e.to_status = 'served' AND {today} \
+               GROUP BY e.order_id) ev \
+         JOIN orders o ON o.id = ev.order_id {STAFF_ROW_JOINS} \
+         WHERE o.kind = 'dine_in' AND o.status = 'served' \
+         ORDER BY ev.served_at DESC, o.id DESC LIMIT $2"
+    ))
+    .bind(branch_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// The table label of a dine-in order.
+pub async fn table_label(pool: &PgPool, id: i64) -> Result<Option<String>, AppError> {
+    let label: Option<String> = sqlx::query_scalar(
+        "SELECT dt.label FROM orders o \
+         JOIN table_sessions ts ON ts.id = o.table_session_id \
+         JOIN dining_tables dt ON dt.id = ts.table_id WHERE o.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(label)
+}
+
+/// Whether this member moved the order within the last 0.7 s: a
+/// second step that soon is the other half of a double tap, not
+/// a decision.
+pub async fn moved_just_now(pool: &PgPool, id: i64, staff_id: i64) -> Result<bool, AppError> {
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM order_status_events \
+          WHERE order_id = $1 AND staff_id = $2 AND from_status IS NOT NULL \
+            AND created_at > now() - interval '700 milliseconds')",
+    )
+    .bind(id)
+    .bind(staff_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(found)
 }

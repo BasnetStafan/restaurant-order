@@ -217,7 +217,7 @@ async fn notice_rows_answer(pool: &PgPool, session: &Session) -> Response {
         .map(|notice| NoticeRow {
             id: notice.id,
             title: if notice.title.is_empty() {
-                "(no title)".to_string()
+                crate::staff_text::current().msg_no_title.to_string()
             } else {
                 notice.title
             },
@@ -289,7 +289,7 @@ fn stale_message(query: &SavedQuery) -> Option<String> {
     query
         .stale
         .is_some()
-        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string())
+        .then(|| crate::staff_text::current().stale_form.to_string())
 }
 
 // --- Shop profile ---
@@ -505,62 +505,22 @@ pub async fn shop_save(
     let profile_form = form.profile_form();
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
-    let Some(expected) =
-        form_ticket_service::consume(&session, SHOP_SCOPE, &form.form_ticket).await
-    else {
-        let response = Redirect::to("/admin/content/shop?stale=1").into_response();
-        return if hx {
-            super::hx_full_redirect(response)
-        } else {
-            response
-        };
-    };
-    // The changeover time validates before anything is
-    // saved: a bad HH:MM re-renders the form with the
-    // typed input kept, like the profile's own errors.
-    let cutoff = match form.cutoff() {
-        Ok(cutoff) => cutoff,
-        Err(error) => {
-            let form_ticket = match cms_repository::get_profile(&pool, branch_id).await {
-                Ok(profile) => {
-                    form_ticket_service::issue(
-                        &session,
-                        SHOP_SCOPE,
-                        profile.updated_at.timestamp_micros(),
-                    )
-                    .await
-                }
-                Err(_) => String::new(),
-            };
-            let template = profile_template(
-                &staff,
-                false,
-                form.shop_name.clone(),
-                form.phone.clone(),
-                form.address.clone(),
-                form.opening_hours.clone(),
-                form.invoice_registration_number.clone(),
-                form.invoice_issuer_name.clone().unwrap_or_default(),
-                form.takeout_choice().unwrap_or(false),
-                form.business_day_start.clone(),
-                vec![error],
-                form_ticket,
-                None,
-                branch_id,
-                branches,
-                cms_repository::get_map(&pool, branch_id).await,
-                crate::session::staff_text(&session).await,
-            );
-            return if hx {
-                shop_form_answer(&template)
-            } else {
-                render(template)
-            };
-        }
+    let expected = form_ticket_service::consume(&session, SHOP_SCOPE, &form.form_ticket).await;
+    // The changeover time validates before anything is saved.
+    let cutoff = match (expected, form.cutoff()) {
+        (None, _) => Err(form_ticket_service::stale_conflict()),
+        (Some(_), Err(error)) => Err(AppError::Validation(vec![error])),
+        (Some(_), Ok(cutoff)) => Ok(cutoff),
     };
     let takeout_before = cms_repository::takeout_enabled(&pool, branch_id).await;
-    match cms_admin::save_profile(&pool, branch_id, &profile_form, staff.id, Some(expected)).await {
-        Ok(()) => {
+    let saved = match cutoff {
+        Ok(cutoff) => cms_admin::save_profile(&pool, branch_id, &profile_form, staff.id, expected)
+            .await
+            .map(|()| cutoff),
+        Err(refusal) => Err(refusal),
+    };
+    match saved {
+        Ok(cutoff) => {
             // The takeout switch is audited on its own (RS-06):
             // it changes what guests and the counter can do.
             if let Some(after) = form.takeout_choice()
@@ -602,33 +562,60 @@ pub async fn shop_save(
             }
             Redirect::to("/admin/content/shop?saved=1").into_response()
         }
-        Err(AppError::Validation(errors)) => {
-            let form_ticket = match cms_repository::get_profile(&pool, branch_id).await {
-                Ok(profile) => {
-                    form_ticket_service::issue(
-                        &session,
-                        SHOP_SCOPE,
-                        profile.updated_at.timestamp_micros(),
-                    )
-                    .await
-                }
-                Err(_) => String::new(),
+        Err(error) => {
+            // A refusal keeps everything typed.
+            let (mut errors, stale) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("shop profile save failed", &e),
             };
-            let takeout_shown = form.takeout_choice().unwrap_or(takeout_before);
+            let profile = match cms_repository::get_profile(&pool, branch_id).await {
+                Ok(profile) => profile,
+                Err(e) => return super::server_error("shop profile load failed", &e),
+            };
+            if stale.is_some() {
+                let changeover = cutoff_text(&pool, branch_id).await;
+                errors.extend(
+                    [
+                        ("shop_name", form.shop_name.as_str(), &profile.shop_name),
+                        ("phone", form.phone.as_str(), &profile.phone),
+                        ("address", form.address.as_str(), &profile.address),
+                        (
+                            "opening_hours",
+                            form.opening_hours.as_str(),
+                            &profile.opening_hours,
+                        ),
+                        (
+                            "business_day_start",
+                            form.business_day_start.as_str(),
+                            &changeover,
+                        ),
+                    ]
+                    .into_iter()
+                    .filter_map(|(field, typed, now)| {
+                        form_ticket_service::saved_now_note(field, typed, now)
+                    }),
+                );
+            }
+            let form_ticket = form_ticket_service::issue(
+                &session,
+                SHOP_SCOPE,
+                form_ticket_service::redraw_stamp(expected, stale.is_some(), profile.updated_at),
+            )
+            .await;
             let template = profile_template(
                 &staff,
                 false,
-                form.shop_name,
-                form.phone,
-                form.address,
-                form.opening_hours,
+                form.shop_name.clone(),
+                form.phone.clone(),
+                form.address.clone(),
+                form.opening_hours.clone(),
                 form.invoice_registration_number.clone(),
                 form.invoice_issuer_name.clone().unwrap_or_default(),
-                takeout_shown,
+                form.takeout_choice().unwrap_or(false),
                 form.business_day_start.clone(),
                 errors,
                 form_ticket,
-                None,
+                stale,
                 branch_id,
                 branches,
                 cms_repository::get_map(&pool, branch_id).await,
@@ -640,15 +627,6 @@ pub async fn shop_save(
                 render(template)
             }
         }
-        Err(AppError::Conflict(_)) => {
-            let response = Redirect::to("/admin/content/shop?stale=1").into_response();
-            if hx {
-                super::hx_full_redirect(response)
-            } else {
-                response
-            }
-        }
-        Err(e) => super::server_error("shop profile save failed", &e),
     }
 }
 
@@ -669,16 +647,7 @@ async fn shop_page_with_map_error(
             if let Some(link) = typed_link {
                 template.map_link_url = link;
             }
-            // The upload service words its refusals in English.
-            let text = &template.text;
-            template.map_error = Some(match message.as_str() {
-                crate::messages::IMAGE_TOO_LARGE_MESSAGE => text.shop_map_too_large.to_string(),
-                crate::messages::IMAGE_UNSUPPORTED_MESSAGE => text.shop_map_unsupported.to_string(),
-                crate::messages::IMAGE_STORE_FAILED_MESSAGE => {
-                    text.shop_map_store_failed.to_string()
-                }
-                _ => message,
-            });
+            template.map_error = Some(message);
             render(template)
         }
         Err(response) => response,
@@ -696,14 +665,14 @@ fn map_saved_answer(hx: bool) -> Response {
     }
 }
 
-/// The largest map form that is read to its end. A browser
+/// The largest picture form that is read to its end. A browser
 /// shows the answer only once its whole upload is taken, so a
 /// picture over the limit is read and dropped, not cut off.
 pub const MAP_FORM_MAX_BYTES: usize = 200 * 1024 * 1024;
 
-/// Reads the map picture, keeping at most the image limit in
+/// Reads an uploaded picture, keeping at most the image limit in
 /// memory. `None` when it is larger (read to its end anyway).
-async fn read_map_image(
+pub async fn read_image_field(
     field: &mut axum::extract::multipart::Field<'_>,
 ) -> Result<Option<Vec<u8>>, axum::extract::multipart::MultipartError> {
     let mut kept = Some(Vec::new());
@@ -746,7 +715,7 @@ pub async fn shop_map_save(
             Ok(Some(mut field)) => match field.name() {
                 Some("map_image") => {
                     let name = field.file_name().map(str::to_string);
-                    match read_map_image(&mut field).await {
+                    match read_image_field(&mut field).await {
                         Ok(Some(bytes)) if !bytes.is_empty() => upload = Some((name, bytes)),
                         Ok(Some(_)) => {}
                         Ok(None) => oversized = true,
@@ -769,9 +738,9 @@ pub async fn shop_map_save(
     }
     if oversized || failed.is_some() {
         let message = if oversized {
-            crate::messages::IMAGE_TOO_LARGE_MESSAGE
+            crate::staff_text::current().shop_map_too_large
         } else {
-            crate::messages::IMAGE_STORE_FAILED_MESSAGE
+            crate::staff_text::current().shop_map_store_failed
         };
         return shop_page_with_map_error(&pool, &staff, &session, link_field, message.to_string())
             .await;
@@ -826,7 +795,9 @@ pub async fn shop_map_save(
                     &staff,
                     &session,
                     Some(link_raw),
-                    crate::messages::IMAGE_STORE_FAILED_MESSAGE.to_string(),
+                    crate::staff_text::current()
+                        .shop_map_store_failed
+                        .to_string(),
                 )
                 .await;
             }
@@ -901,7 +872,7 @@ pub async fn notices_list(
         .map(|notice| NoticeRow {
             id: notice.id,
             title: if notice.title.is_empty() {
-                "(no title)".to_string()
+                crate::staff_text::current().msg_no_title.to_string()
             } else {
                 notice.title
             },
@@ -1120,18 +1091,13 @@ pub async fn notice_update(
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
-    let Some(expected) =
-        form_ticket_service::consume(&session, &notice_scope(id), &form.form_ticket).await
-    else {
-        let response =
-            Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response();
-        return if hx {
-            super::hx_full_redirect(response)
-        } else {
-            response
-        };
+    let expected =
+        form_ticket_service::consume(&session, &notice_scope(id), &form.form_ticket).await;
+    let saved = match expected {
+        Some(_) => cms_admin::update_notice(&pool, id, &form, staff.id, expected).await,
+        None => Err(form_ticket_service::stale_conflict()),
     };
-    match cms_admin::update_notice(&pool, id, &form, staff.id, Some(expected)).await {
+    match saved {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -1150,7 +1116,51 @@ pub async fn notice_update(
             }
             Redirect::to(&format!("/admin/content/notices/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => {
+        Err(AppError::NotFound) => super::not_found(),
+        Err(error) => {
+            // A refusal keeps everything typed.
+            let (mut errors, stale) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("notice update failed", &e),
+            };
+            let notice = match cms_repository::find_notice(&pool, id).await {
+                Ok(Some(notice)) => notice,
+                Ok(None) => return super::not_found(),
+                Err(e) => return super::server_error("notice load failed", &e),
+            };
+            if stale.is_some() {
+                errors.extend(
+                    [
+                        ("title", form.title.as_str(), notice.title.clone()),
+                        ("body", form.body.as_str(), notice.body.clone()),
+                        (
+                            "title_en",
+                            form.title_en.as_str(),
+                            notice.title_en.clone().unwrap_or_default(),
+                        ),
+                        (
+                            "body_en",
+                            form.body_en.as_str(),
+                            notice.body_en.clone().unwrap_or_default(),
+                        ),
+                        (
+                            "display_order",
+                            form.display_order.as_str(),
+                            notice.display_order.to_string(),
+                        ),
+                    ]
+                    .into_iter()
+                    .filter_map(|(field, typed, now)| {
+                        form_ticket_service::saved_now_note(field, typed, &now)
+                    }),
+                );
+            }
+            let form_ticket = form_ticket_service::issue(
+                &session,
+                &notice_scope(id),
+                form_ticket_service::redraw_stamp(expected, stale.is_some(), notice.updated_at),
+            )
+            .await;
             let template = notice_template(
                 &staff,
                 crate::staff_text::current().msg_edit_notice,
@@ -1164,18 +1174,8 @@ pub async fn notice_update(
                 form.is_published.is_some(),
                 Some(format!("/admin/content/notices/{id}/delete")),
                 errors,
-                match cms_repository::find_notice(&pool, id).await {
-                    Ok(Some(notice)) => {
-                        form_ticket_service::issue(
-                            &session,
-                            &notice_scope(id),
-                            notice.updated_at.timestamp_micros(),
-                        )
-                        .await
-                    }
-                    _ => String::new(),
-                },
-                None,
+                form_ticket,
+                stale,
                 branch_id,
                 branches,
                 crate::session::staff_text(&session).await,
@@ -1186,17 +1186,6 @@ pub async fn notice_update(
                 render(template)
             }
         }
-        Err(AppError::Conflict(_)) => {
-            let response =
-                Redirect::to(&format!("/admin/content/notices/{id}/edit?stale=1")).into_response();
-            if hx {
-                super::hx_full_redirect(response)
-            } else {
-                response
-            }
-        }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("notice update failed", &e),
     }
 }
 
@@ -1470,18 +1459,12 @@ pub async fn page_update(
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
-    let Some(expected) =
-        form_ticket_service::consume(&session, &page_scope(id), &form.form_ticket).await
-    else {
-        let response =
-            Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response();
-        return if hx {
-            super::hx_full_redirect(response)
-        } else {
-            response
-        };
+    let expected = form_ticket_service::consume(&session, &page_scope(id), &form.form_ticket).await;
+    let saved = match expected {
+        Some(_) => cms_admin::update_page(&pool, id, &form, staff.id, expected).await,
+        None => Err(form_ticket_service::stale_conflict()),
     };
-    match cms_admin::update_page(&pool, id, &form, staff.id, Some(expected)).await {
+    match saved {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -1500,7 +1483,47 @@ pub async fn page_update(
             }
             Redirect::to(&format!("/admin/content/pages/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => {
+        Err(AppError::NotFound) => super::not_found(),
+        Err(error) => {
+            // A refusal keeps everything typed.
+            let (mut errors, stale) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("content page update failed", &e),
+            };
+            let page = match cms_repository::find_page(&pool, id).await {
+                Ok(Some(page)) => page,
+                Ok(None) => return super::not_found(),
+                Err(e) => return super::server_error("content page load failed", &e),
+            };
+            if stale.is_some() {
+                errors.extend(
+                    [
+                        ("slug", form.slug.as_str(), page.slug.clone()),
+                        ("title", form.title.as_str(), page.title.clone()),
+                        (
+                            "title_en",
+                            form.title_en.as_str(),
+                            page.title_en.clone().unwrap_or_default(),
+                        ),
+                        ("body", form.body.as_str(), page.body.clone()),
+                        (
+                            "body_en",
+                            form.body_en.as_str(),
+                            page.body_en.clone().unwrap_or_default(),
+                        ),
+                    ]
+                    .into_iter()
+                    .filter_map(|(field, typed, now)| {
+                        form_ticket_service::saved_now_note(field, typed, &now)
+                    }),
+                );
+            }
+            let form_ticket = form_ticket_service::issue(
+                &session,
+                &page_scope(id),
+                form_ticket_service::redraw_stamp(expected, stale.is_some(), page.updated_at),
+            )
+            .await;
             let template = page_template(
                 &staff,
                 crate::staff_text::current().msg_edit_page,
@@ -1514,18 +1537,8 @@ pub async fn page_update(
                 form.is_published.is_some(),
                 Some(format!("/admin/content/pages/{id}/delete")),
                 errors,
-                match cms_repository::find_page(&pool, id).await {
-                    Ok(Some(page)) => {
-                        form_ticket_service::issue(
-                            &session,
-                            &page_scope(id),
-                            page.updated_at.timestamp_micros(),
-                        )
-                        .await
-                    }
-                    _ => String::new(),
-                },
-                None,
+                form_ticket,
+                stale,
                 branch_id,
                 branches,
                 crate::session::staff_text(&session).await,
@@ -1536,17 +1549,6 @@ pub async fn page_update(
                 render(template)
             }
         }
-        Err(AppError::Conflict(_)) => {
-            let response =
-                Redirect::to(&format!("/admin/content/pages/{id}/edit?stale=1")).into_response();
-            if hx {
-                super::hx_full_redirect(response)
-            } else {
-                response
-            }
-        }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("content page update failed", &e),
     }
 }
 

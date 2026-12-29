@@ -617,6 +617,10 @@ pub struct StaffText {
     pub svc_mark_served: &'static str,
     /// Service view: mark-picked-up button (W7).
     pub svc_mark_picked_up: &'static str,
+    /// Service: chip of an order with nothing for the kitchen.
+    pub svc_from_counter: &'static str,
+    /// Service: when a just-served order was served.
+    pub svc_served_at: &'static str,
     /// Service view: open-calls heading (W7).
     pub svc_open_calls: &'static str,
     /// Service view: resolve-call button (W7).
@@ -753,6 +757,24 @@ pub struct StaffText {
     pub pos_pay_mismatch: &'static str,
     /// Pay now refused: today's register is already closed.
     pub pos_pay_day_closed: &'static str,
+    /// Pay now refused: the amount shown is not the total any
+    /// more; {} = the total now.
+    pub pos_pay_total_changed: &'static str,
+    /// Pay now refused: the amount received is not a number.
+    pub pos_pay_tendered_unreadable: &'static str,
+    /// Takeout slip: the total after the typed bill discount {1}
+    /// and the discount {2}.
+    pub pos_quote_after: &'static str,
+    /// Counter entry refused: the table's bill was requested.
+    pub pos_session_frozen: &'static str,
+    /// Slip footer: {1} lines taxed at {2} percent.
+    pub pos_lines_at_rate: &'static str,
+    /// Slip line: {1} percent off, {2} the amount.
+    pub pos_line_percent_off: &'static str,
+    /// Counter entry: the line was already at its limit.
+    pub pos_add_full: &'static str,
+    /// Counter entry: only {} went in before the line's limit.
+    pub pos_add_partly: &'static str,
     /// Branch switch refused: heading (DV-4).
     pub branch_switch_refused_heading: &'static str,
     /// Branch switch refused: explanation (DV-4).
@@ -1939,6 +1961,36 @@ pub struct StaffText {
     pub msg_order_captured_no_cancel: &'static str,
     /// UX-X1 message: a discount cannot change once a payment exists.
     pub msg_discount_after_payment: &'static str,
+    /// A payment refused because today's business day is closed.
+    pub msg_day_closed_no_payment: &'static str,
+    /// A payment refused because the balance moved; {} is the balance now.
+    pub msg_bill_balance_changed: &'static str,
+    /// A payment refused because the typed discount was never applied.
+    pub msg_discount_not_saved: &'static str,
+    /// A discount value typed with no kind chosen.
+    pub msg_choose_discount_kind: &'static str,
+    /// An amount received that cannot be read.
+    pub pay_tendered_invalid: &'static str,
+    /// A return refused because a quantity cannot be read.
+    pub msg_return_quantity_unreadable: &'static str,
+    /// A recorded return; {} is the amount refunded.
+    pub msg_return_recorded: &'static str,
+    /// Confirm: an item return; {} is the number of units.
+    pub confirm_return: &'static str,
+    /// Confirm: what an item return does.
+    pub confirm_return_detail: &'static str,
+    /// Confirm: the item return action.
+    pub confirm_return_action: &'static str,
+    /// Bill summary: the sales at one tax rate; {} is the rate.
+    pub ui_rate_items: &'static str,
+    /// Payment status: started, not settled.
+    pub pay_status_pending: &'static str,
+    /// Payment status: money taken.
+    pub pay_status_captured: &'static str,
+    /// Payment status: refused.
+    pub pay_status_failed: &'static str,
+    /// Payment status: given up before it was taken.
+    pub pay_status_cancelled: &'static str,
     /// UX-X1 message: Edit Staff
     pub msg_edit_staff: &'static str,
     /// UX-X1 message: Custom (individual permissions)
@@ -2187,8 +2239,14 @@ pub struct StaffText {
     pub msg_enter_the_tendered_amount_for: &'static str,
     /// UX-X1 message: Tendered {1} is short of the {2} due.
     pub msg_tendered_is_short_of_the: &'static str,
+    /// Pickup payment: a tendered amount that cannot be read.
+    pub msg_tendered_not_an_amount: &'static str,
     /// UX-X1 message: Order #{1} has already moved from {2}; reload the board.
     pub msg_order_has_already_moved_from: &'static str,
+    /// Order advance: a second step straight after the first ({1} order, {2} status).
+    pub msg_order_just_moved: &'static str,
+    /// Order cancel: the order is ready or served ({1} order, {2} status).
+    pub msg_order_too_late_to_cancel: &'static str,
     /// UX-X1 message: A cancellation needs a reason.
     pub msg_a_cancellation_needs_a_reason: &'static str,
     /// UX-X1 message: Order #{1} in status {2} cannot be cancelled.
@@ -2309,8 +2367,6 @@ pub struct StaffText {
     pub msg_bill_already_started: &'static str,
     /// App review: There are no orders to bill.
     pub msg_nothing_to_bill: &'static str,
-    /// App review: (empty)
-    pub msg_draft_empty: &'static str,
     /// App review: created {1} · updated {2}
     pub msg_draft_age: &'static str,
     /// UX-X1 message: Unknown counter method.
@@ -2435,6 +2491,99 @@ pub struct StaffText {
     pub msg_category_id_appears_twice_in: &'static str,
     /// UX-X1 message: Subcategories nest one level only: the parent must be top-level.
     pub msg_subcategories_nest_one_level_only_2: &'static str,
+    /// Form error: a required field is empty; {} is its label.
+    pub err_required: &'static str,
+    /// Form error: {1} is the label, {2} the most characters.
+    pub err_too_long: &'static str,
+    /// Form error: {} must be a date.
+    pub err_bad_date: &'static str,
+    /// Form error: {} must be a time.
+    pub err_bad_time: &'static str,
+    /// Form error: {} must be a count, or blank.
+    pub err_count_or_blank: &'static str,
+    /// Form error: {} must be a whole number.
+    pub err_whole_number: &'static str,
+    /// A refused stale save, the page showing the stored values.
+    pub stale_form: &'static str,
+    /// A refused stale save, the form keeping what was typed.
+    pub stale_form_kept: &'static str,
+    /// An empty stored value in a "saved now" note.
+    pub stale_blank: &'static str,
+    /// The stored value under a refused field; {} is the value.
+    pub stale_saved_now: &'static str,
+    /// A ticked box in a "saved now" note.
+    pub stale_box_on: &'static str,
+    /// An unticked box in a "saved now" note.
+    pub stale_box_off: &'static str,
+    /// Image upload: no file was chosen.
+    pub msg_image_file_required: &'static str,
+    /// Image upload: {} is the most megapixels taken.
+    pub msg_image_too_many_pixels: &'static str,
+    /// Notices: a notice without a title in the list.
+    pub msg_no_title: &'static str,
+    /// Password hashing failed inside the server.
+    pub msg_password_failed: &'static str,
+    /// Staff: the last account able to manage staff.
+    pub staff_last_settings: &'static str,
+    /// Category sheet: one category posted on two rows.
+    pub cat_sheet_twice: &'static str,
+    /// Categories: the Uncategorised category stays.
+    pub cat_system_no_delete: &'static str,
+    /// Category sheet: the row changed since it was opened.
+    pub cat_sheet_changed: &'static str,
+    /// Category sheet: the row changed; {} is what is saved now.
+    pub cat_sheet_changed_to: &'static str,
+    /// Category sheet: the row's category was deleted.
+    pub cat_sheet_gone: &'static str,
+    /// Category sheet: the save was refused.
+    pub cat_sheet_refused: &'static str,
+    /// Category sheet: the mark on a row to be deleted.
+    pub cat_delete_pending: &'static str,
+    /// Category sheet: takes a delete mark off.
+    pub cat_delete_undo: &'static str,
+    /// Items: the quick register was refused.
+    pub item_quick_refused: &'static str,
+    /// Bulk prices: prices moved after the preview.
+    pub bulk_prices_moved: &'static str,
+    /// Option values: guests can choose this value.
+    pub option_value_on_offer: &'static str,
+    /// Audit: {1} changed the choice {3} of {2}.
+    pub audit_s_value_update: &'static str,
+    /// Confirm: deactivating a table with an open visit; {} is
+    /// the amount still to pay.
+    pub confirm_table_deactivate_visit: &'static str,
+    /// Tables: the visit changed since the question was asked.
+    pub table_visit_changed: &'static str,
+    /// Tables: a new QR code was made; {} is the table.
+    pub table_qr_ready: &'static str,
+    /// CSV import: the file is not text.
+    pub csv_not_text: &'static str,
+    /// CSV import: {} is a true/false column.
+    pub csv_bool: &'static str,
+    /// CSV import: the availability dates are reversed.
+    pub csv_dates_order: &'static str,
+    /// CSV import: the availability times are the same.
+    pub csv_times_differ: &'static str,
+    /// CSV import: the weekdays column.
+    pub csv_weekdays: &'static str,
+    /// CSV import: an item row's id column.
+    pub csv_item_id: &'static str,
+    /// CSV import: an item row's category column.
+    pub csv_category_ref: &'static str,
+    /// CSV import: the price column.
+    pub csv_price: &'static str,
+    /// CSV import: the tax class column.
+    pub csv_tax_class: &'static str,
+    /// CSV import: the printer column.
+    pub csv_printer_target: &'static str,
+    /// CSV import: the highlight column.
+    pub csv_highlight: &'static str,
+    /// CSV import: a category row's id column.
+    pub csv_category_id: &'static str,
+    /// CSV import: the parent column.
+    pub csv_parent_id: &'static str,
+    /// CSV import: {} is a parent category id not in the branch.
+    pub csv_parent_missing: &'static str,
     /// UX-X1 message: Name is required.
     pub msg_name_is_required: &'static str,
     /// UX-X1 message: Name must be 100 characters or fewer.
@@ -3193,7 +3342,7 @@ pub struct StaffText {
     pub ui_item_image: &'static str,
     /// UX-X1: Remove image
     pub ui_remove_image: &'static str,
-    /// UX-X1: Upload a new image (PNG, JPEG, WebP or GIF, up to 20 MB)
+    /// UX-X1: Upload a new image (PNG, JPEG or WebP, up to 20 MB)
     pub ui_upload_a_new_image_png: &'static str,
     /// UX-X1: Upload image
     pub ui_upload_image: &'static str,
@@ -3735,6 +3884,8 @@ pub struct StaffText {
     pub toast_region: &'static str,
     /// Toast: the request never reached the server (UX-X3).
     pub toast_conn_error: &'static str,
+    /// An htmx action the server refused without its own words.
+    pub toast_action_error: &'static str,
     /// Confirm sheet: the generic Delete action (UX-X2).
     pub confirm_delete: &'static str,
     /// Confirm sheet: the fallback action label (UX-X2).
@@ -3895,6 +4046,20 @@ pub struct StaffText {
     pub print_inflight_heading: &'static str,
     /// In-flight print jobs: what the list means (UX-K7).
     pub print_inflight_note: &'static str,
+    /// Print jobs: queued, not yet taken by the printer.
+    pub print_status_waiting: &'static str,
+    /// Print jobs: taken by the printer, not yet confirmed.
+    pub print_status_sending: &'static str,
+    /// KDS: one kitchen slip failed today.
+    pub kds_print_failed_one: &'static str,
+    /// KDS: kitchen slips that failed today.
+    pub kds_print_failed_many: &'static str,
+    /// KDS: one kitchen slip is waiting for the printer.
+    pub kds_print_waiting_one: &'static str,
+    /// KDS: kitchen slips waiting for the printer.
+    pub kds_print_waiting_many: &'static str,
+    /// KDS: what to do while the kitchen printer is not printing.
+    pub kds_print_check: &'static str,
     /// KDS: the ⋯ More button's accessible name (UX-K4).
     pub kds_more: &'static str,
     /// KDS and service: the tag on a newly arrived card (UX-K1).
@@ -3972,11 +4137,15 @@ pub async fn with_request_locale<F: std::future::Future>(locale: Locale, work: F
 /// member's language inside a staff request, English
 /// outside one (UX-X1).
 pub fn current() -> StaffText {
-    texts(
-        REQUEST_LOCALE
-            .try_with(|locale| *locale)
-            .unwrap_or(Locale::En),
-    )
+    texts(current_locale())
+}
+
+/// The language itself behind [`current`], for the few places
+/// that choose between two stored names.
+pub fn current_locale() -> Locale {
+    REQUEST_LOCALE
+        .try_with(|locale| *locale)
+        .unwrap_or(Locale::En)
 }
 
 /// Resolves the string set for the locale.
@@ -4357,6 +4526,8 @@ pub fn texts(locale: Locale) -> StaffText {
         svc_ready_to_serve: p("Ready to serve", "提供準備完了"),
         svc_mark_served: p("Mark served", "提供済みにする"),
         svc_mark_picked_up: p("Mark picked up", "受け渡し完了"),
+        svc_from_counter: p("From the counter", "カウンター提供"),
+        svc_served_at: p("served {}", "{} 提供"),
         svc_open_calls: p("Open calls", "呼び出し"),
         svc_resolve: p("Resolve", "対応済みにする"),
         svc_empty: p("Nothing waiting", "待ち注文はありません"),
@@ -4552,7 +4723,30 @@ pub fn texts(locale: Locale) -> StaffText {
         ),
         pos_pay_day_closed: p(
             "Today's register is already closed, so a payment cannot be taken now. Nothing was recorded; choose Pay at pickup.",
-            "本日のレジは締め済みのため、今は会計できません。何も記録していません。「受け取り時に支払い」を選んでください。",
+            "本日のレジは締め済みのため、今は会計できません。何も記録していません。「受け渡し時に支払い」を選んでください。",
+        ),
+        pos_pay_total_changed: p(
+            "The total is now {}. Nothing was recorded. Check the amount and take the payment again.",
+            "合計が{}に変わりました。まだ記録していません。金額を確認して、もう一度支払いを記録してください。",
+        ),
+        pos_pay_tendered_unreadable: p(
+            "Enter the amount received as a whole number of yen.",
+            "お預かり金額は円単位の数字で入力してください。",
+        ),
+        pos_quote_after: p("After the discount: {1} (−{2})", "割引後：{1}（−{2}）"),
+        pos_session_frozen: p(
+            "This table's bill has been requested, so the session is frozen. Unlock the bill on the Billing screen to enter orders again.",
+            "このテーブルは会計依頼済みのため、注文を変更できません。会計画面で会計のロックを解除してから入力してください。",
+        ),
+        pos_lines_at_rate: p("{1} lines at {2}%", "{2}%対象 {1}行"),
+        pos_line_percent_off: p("{1}% off −{2}", "{1}%引き −{2}"),
+        pos_add_full: p(
+            "This line already has 20, the most it can hold. Nothing was added.",
+            "この行はすでに上限の20個です。追加していません。",
+        ),
+        pos_add_partly: p(
+            "Only {} added. One line holds 20 at most.",
+            "{}個だけ追加しました。1行の上限は20個です。",
         ),
         branch_switch_refused_heading: p(
             "That branch is not available to this account",
@@ -4910,7 +5104,7 @@ pub fn texts(locale: Locale) -> StaffText {
         ),
         shop_map_unsupported: p(
             crate::messages::IMAGE_UNSUPPORTED_MESSAGE,
-            "対応していない画像形式です。PNG・JPEG・WebP・GIFの画像をお使いください。",
+            "対応していない画像形式です。PNG・JPEG・WebPの画像をお使いください。",
         ),
         shop_map_store_failed: p(
             crate::messages::IMAGE_STORE_FAILED_MESSAGE,
@@ -5735,9 +5929,51 @@ pub fn texts(locale: Locale) -> StaffText {
             "注文 #{} は支払いを受領済みのため、キャンセルできません。代わりに返金か伝票全体の取消を使ってください。",
         ),
         msg_discount_after_payment: p(
-            "A discount cannot be applied or changed after a payment has been made or started. Unlock the bill first, adjust the discount, then request the bill again.",
-            "支払いが行われた後、または始まった後は、割引を設定・変更できません。先に伝票の確定を解除して割引を調整し、もう一度会計を依頼してください。",
+            "A discount cannot be applied or changed after a payment has been made or started. To correct the bill, return items or void it once it is settled.",
+            "支払いが行われた後、または始まった後は、割引を設定・変更できません。訂正するには、会計の完了後に返品か取消をしてください。",
         ),
+        msg_day_closed_no_payment: p(
+            "Today's register is already closed (Z), so no more payments can be recorded today.",
+            "本日のレジは精算済みのため、これ以上支払いを記録できません。",
+        ),
+        msg_bill_balance_changed: p(
+            "The bill has changed: {} is due now. Nothing was recorded. Check the amount and record the payment again.",
+            "会計の金額が変わりました。現在の残額は{}です。支払いは記録していません。金額を確認して、もう一度記録してください。",
+        ),
+        msg_discount_not_saved: p(
+            "The discount typed here had not been applied yet, so nothing was recorded. Check the amount and record the payment again.",
+            "入力した割引がまだ反映されていなかったため、支払いは記録していません。金額を確認して、もう一度記録してください。",
+        ),
+        msg_choose_discount_kind: p(
+            "Choose yen off or percent off for this discount.",
+            "割引の種類（円引き・%引き）を選んでください。",
+        ),
+        pay_tendered_invalid: p(
+            "Enter the amount received in whole yen, up to 9 digits.",
+            "お預かり金額は、円単位の整数（9桁まで）で入力してください。",
+        ),
+        msg_return_quantity_unreadable: p(
+            "Enter each return quantity as a whole number, 0 for items that stay. Nothing was returned.",
+            "返品数は整数で入力してください（返品しない商品は0）。返品は記録していません。",
+        ),
+        msg_return_recorded: p(
+            "Return recorded: {} refunded.",
+            "返品を記録しました。返金額は{}です。",
+        ),
+        confirm_return: p(
+            "Items to return: {}. Refund them now?",
+            "返品は{}点です。返金しますか？",
+        ),
+        confirm_return_detail: p(
+            "The guest gets back what they paid for these items, and a refund slip prints. This cannot be undone.",
+            "お客様がこの商品に支払った金額を返金し、返金伝票を印刷します。取り消しはできません。",
+        ),
+        confirm_return_action: p("Refund", "返金する"),
+        ui_rate_items: p("{} items", "{}対象"),
+        pay_status_pending: p("In progress", "処理中"),
+        pay_status_captured: p("Paid", "支払い済み"),
+        pay_status_failed: p("Failed", "失敗"),
+        pay_status_cancelled: p("Cancelled", "キャンセル"),
         msg_edit_staff: p("Edit Staff", "スタッフの編集"),
         msg_custom_individual_permissions: p(
             "Custom (individual permissions)",
@@ -6018,9 +6254,21 @@ pub fn texts(locale: Locale) -> StaffText {
             "Tendered {1} is short of the {2} due.",
             "お預かり {1} では請求額 {2} に足りません。",
         ),
+        msg_tendered_not_an_amount: p(
+            "“{}” is not an amount. Enter the tendered amount in whole yen.",
+            "「{}」は金額として読み取れません。お預かり金額を円の整数で入力してください。",
+        ),
         msg_order_has_already_moved_from: p(
-            "Order #{1} has already moved from {2}; reload the board.",
-            "注文 #{1} はすでに「{2}」から進んでいます。ボードを再読み込みしてください。",
+            "{1} is already {2}. Nothing was changed.",
+            "{1} はすでに「{2}」です。変更はありません。",
+        ),
+        msg_order_just_moved: p(
+            "{1} moved to {2} a moment ago. To move it on, tap again.",
+            "{1} は今「{2}」になりました。さらに進める場合は、もう一度押してください。",
+        ),
+        msg_order_too_late_to_cancel: p(
+            "{1} is already {2}, so it was not cancelled. A register admin can remove it from the bill, with a reason.",
+            "{1} はすでに「{2}」のため、取消できませんでした。レジ管理者が理由を入力して会計から除外できます。",
         ),
         msg_a_cancellation_needs_a_reason: p(
             "A cancellation needs a reason.",
@@ -6190,7 +6438,6 @@ pub fn texts(locale: Locale) -> StaffText {
             "There are no orders to bill.",
             "お会計できる注文がありません。",
         ),
-        msg_draft_empty: p("(empty)", "（空）"),
         msg_draft_age: p("created {1} · updated {2}", "作成 {1} · 更新 {2}"),
         msg_unknown_counter_method: p("Unknown counter method.", "不明な支払方法です。"),
         msg_cash_needs_the_tendered_amount: p(
@@ -6336,6 +6583,163 @@ pub fn texts(locale: Locale) -> StaffText {
         msg_subcategories_nest_one_level_only_2: p(
             "Subcategories nest one level only: the parent must be top-level.",
             "サブカテゴリーは1段階までです。親は最上位のカテゴリーにしてください。",
+        ),
+        err_required: p("{} is required.", "{}は必須です。"),
+        err_too_long: p(
+            "{1} must be {2} characters or fewer.",
+            "{1}は{2}文字以内で入力してください。",
+        ),
+        err_bad_date: p(
+            "{} must be a date (YYYY-MM-DD).",
+            "{}は日付（年-月-日）で入力してください。",
+        ),
+        err_bad_time: p(
+            "{} must be a time (HH:MM).",
+            "{}は時刻（時:分）で入力してください。",
+        ),
+        err_count_or_blank: p(
+            "{} must be a whole number (0 or more), or blank.",
+            "{}は0以上の整数で入力するか、空欄にしてください。",
+        ),
+        err_whole_number: p("{} must be a whole number.", "{}は整数で入力してください。"),
+        stale_form: p(
+            crate::messages::STALE_FORM_MESSAGE,
+            "この画面を開いたあとに内容が変更されたため、保存しませんでした（上書きはしていません）。現在の内容を表示しています。確認して、必要ならもう一度保存してください。",
+        ),
+        stale_form_kept: p(
+            "This record was changed after you opened this form, so nothing was saved. What you typed is still here. Check it against the current values, then save again if you still want your change.",
+            "この画面を開いたあとに、ほかの操作で内容が変更されたため、保存していません。入力した内容は残っています。現在の内容と見比べて、必要ならもう一度保存してください。",
+        ),
+        stale_blank: p("(blank)", "（空欄）"),
+        stale_saved_now: p("Saved now: {}", "現在の登録内容：{}"),
+        stale_box_on: p("On", "オン"),
+        stale_box_off: p("Off", "オフ"),
+        msg_image_file_required: p(
+            "Choose an image file to upload.",
+            "アップロードする画像を選んでください。",
+        ),
+        msg_image_too_many_pixels: p(
+            "The picture is too large (over {} megapixels). Make it smaller and try again.",
+            "画像が大きすぎます（{}00万画素を超えています）。小さくしてからもう一度お試しください。",
+        ),
+        msg_no_title: p("(no title)", "（題名なし）"),
+        msg_password_failed: p(
+            "Password processing failed. Please try again.",
+            "パスワードを処理できませんでした。もう一度お試しください。",
+        ),
+        staff_last_settings: p(
+            "At least one active account must keep the settings permission. Grant it to another account first.",
+            "設定の権限を持つ有効なアカウントが少なくとも1つ必要です。先に別のアカウントに権限を付けてください。",
+        ),
+        cat_sheet_twice: p(
+            "This category is on the sheet twice. Reload the page.",
+            "同じカテゴリーが2行あります。画面を読み込み直してください。",
+        ),
+        cat_system_no_delete: p(
+            "The uncategorised category cannot be deleted.",
+            "「未分類」のカテゴリーは削除できません。",
+        ),
+        cat_sheet_changed: p(
+            "Someone else changed this category after you opened the sheet. Check the row, then save all again.",
+            "この画面を開いたあとに、ほかの人がこのカテゴリーを変更しました。行を確認して、もう一度すべて保存してください。",
+        ),
+        cat_sheet_changed_to: p(
+            "Someone else changed this category after you opened the sheet. Saved now: {}. Save all again to replace it with your row.",
+            "この画面を開いたあとに、ほかの人がこのカテゴリーを変更しました。現在の登録内容：{}。この行の内容に置き換えるには、もう一度すべて保存してください。",
+        ),
+        cat_sheet_gone: p(
+            "This category was deleted after you opened the sheet. Save all again to create it anew, or reload the page to leave it deleted.",
+            "この画面を開いたあとに、このカテゴリーは削除されました。新しく作り直すには、もう一度すべて保存してください。削除のままにするには、画面を読み込み直してください。",
+        ),
+        cat_sheet_refused: p(
+            "Nothing was saved. Check the marked rows.",
+            "まだ保存していません。印の付いた行を確認してください。",
+        ),
+        cat_delete_pending: p(
+            "Will be deleted when you save all",
+            "「すべて保存」で削除されます",
+        ),
+        cat_delete_undo: p("Undo", "元に戻す"),
+        item_quick_refused: p(
+            "Nothing was registered. Check the marked rows.",
+            "まだ登録していません。印の付いた行を確認してください。",
+        ),
+        bulk_prices_moved: p(
+            "Prices or dishes changed after the preview, so nothing was applied. This is a new preview with the current prices.",
+            "プレビューのあとに価格または商品が変わったため、変更していません。現在の価格でプレビューを作り直しました。",
+        ),
+        option_value_on_offer: p("On offer", "提供中"),
+        audit_s_value_update: p(
+            "{1} changed the choice {3} of {2}",
+            "{1}が{2}の選択肢{3}を変更しました",
+        ),
+        confirm_table_deactivate_visit: p(
+            "A visit is still open on this table, with {} left to pay. Its QR code stops working now; Billing keeps showing the table until the visit is closed.",
+            "このテーブルには会計が済んでいないお客様がいます（未払い {}）。QRコードはすぐに使えなくなります。会計が終わるまで、会計画面には表示されます。",
+        ),
+        table_visit_changed: p(
+            "A visit started on this table after you opened this page. Press Deactivate again to see what is open.",
+            "この画面を開いたあとに、このテーブルのご利用が始まりました。もう一度「無効にする」を押すと、現在の状況を確認できます。",
+        ),
+        table_qr_ready: p(
+            "The new QR code for {} is ready. Print it and replace the old one.",
+            "{}の新しいQRコードができました。印刷して、古いものと取り替えてください。",
+        ),
+        csv_not_text: p(
+            "This file is not a CSV text file. Save it as CSV and choose it again.",
+            "このファイルはCSVではありません。CSV形式で保存してから、もう一度選んでください。",
+        ),
+        csv_bool: p(
+            "{} must be true or false.",
+            "{}はtrueかfalseで入力してください。",
+        ),
+        csv_dates_order: p(
+            "available_to must not be before available_from.",
+            "available_toはavailable_from以降の日付にしてください。",
+        ),
+        csv_times_differ: p(
+            "available_start_time and available_end_time must differ.",
+            "available_start_timeとavailable_end_timeは別の時刻にしてください。",
+        ),
+        csv_weekdays: p(
+            "available_weekdays must be blank or 7 characters of 0/1 (Monday first).",
+            "available_weekdaysは空欄か、月曜日から順に0と1の7文字で入力してください。",
+        ),
+        csv_item_id: p(
+            "id must be blank (new item) or an existing item id.",
+            "idは空欄（新しい商品）か、登録済みの商品IDにしてください。",
+        ),
+        csv_category_ref: p(
+            "category_id must be an existing category id in this branch.",
+            "category_idはこの店舗に登録済みのカテゴリーIDにしてください。",
+        ),
+        csv_price: p(
+            "price_yen must be a whole number of yen (0 or more).",
+            "price_yenは0以上の整数（円）で入力してください。",
+        ),
+        csv_tax_class: p(
+            "tax_class must be standard or reduced (or the old 8 / 10).",
+            "tax_classはstandardかreduced（以前の8／10も可）で入力してください。",
+        ),
+        csv_printer_target: p(
+            "printer_target must be kitchen or counter.",
+            "printer_targetはkitchenかcounterで入力してください。",
+        ),
+        csv_highlight: p(
+            "highlight must be blank, popular or recommended.",
+            "highlightは空欄、popular、recommendedのどれかにしてください。",
+        ),
+        csv_category_id: p(
+            "id must be blank (new category) or an existing category id.",
+            "idは空欄（新しいカテゴリー）か、登録済みのカテゴリーIDにしてください。",
+        ),
+        csv_parent_id: p(
+            "parent_id must be blank or a category id.",
+            "parent_idは空欄か、カテゴリーIDにしてください。",
+        ),
+        csv_parent_missing: p(
+            "parent_id {} does not exist in this branch.",
+            "parent_id {}はこの店舗にありません。",
         ),
         msg_name_is_required: p("Name is required.", "名前は必須です。"),
         msg_name_must_be_100_characters: p(
@@ -7091,8 +7495,8 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_item_image: p("Item image", "商品の画像"),
         ui_remove_image: p("Remove image", "画像を削除"),
         ui_upload_a_new_image_png: p(
-            "Upload a new image (PNG, JPEG, WebP or GIF, up to 20 MB)",
-            "新しい画像をアップロード（PNG・JPEG・WebP・GIF、20 MB まで）",
+            "Upload a new image (PNG, JPEG or WebP, up to 20 MB)",
+            "新しい画像をアップロード（PNG・JPEG・WebP、20 MB まで）",
         ),
         ui_upload_image: p("Upload image", "画像をアップロード"),
         ui_group: p("Group", "グループ"),
@@ -7556,6 +7960,10 @@ pub fn texts(locale: Locale) -> StaffText {
             "Couldn't reach the server. Nothing was changed.",
             "サーバーに接続できませんでした。変更は行われていません。",
         ),
+        toast_action_error: p(
+            "That didn't work. Check the screen and try again.",
+            "処理できませんでした。画面を確認して、もう一度お試しください。",
+        ),
         confirm_delete: p("Delete", "削除する"),
         confirm_continue: p("Continue", "続ける"),
         confirm_logout: p("Log out?", "ログアウトしますか？"),
@@ -7738,6 +8146,28 @@ pub fn texts(locale: Locale) -> StaffText {
             "Paper queued or claimed but not yet confirmed printed. A job that stays here is stuck — check the printer for that station.",
             "送信待ち・送信中で、まだ印刷完了の確認がない伝票です。ここに残り続ける場合は、そのステーションのプリンターを確認してください。",
         ),
+        print_status_waiting: p("Waiting", "送信待ち"),
+        print_status_sending: p("Sending", "送信中"),
+        kds_print_failed_one: p(
+            "⚠ 1 kitchen slip did not print today",
+            "⚠ 本日、キッチン伝票1件が印刷できていません",
+        ),
+        kds_print_failed_many: p(
+            "⚠ {} kitchen slips did not print today",
+            "⚠ 本日、キッチン伝票{}件が印刷できていません",
+        ),
+        kds_print_waiting_one: p(
+            "⚠ 1 kitchen slip is waiting for the printer",
+            "⚠ キッチン伝票1件がプリンターを待っています",
+        ),
+        kds_print_waiting_many: p(
+            "⚠ {} kitchen slips are waiting for the printer",
+            "⚠ キッチン伝票{}件がプリンターを待っています",
+        ),
+        kds_print_check: p(
+            "Check the kitchen printer. This screen still shows every kitchen order.",
+            "キッチンのプリンターを確認してください。キッチンの注文はこの画面ですべて確認できます。",
+        ),
         kds_more: p("More actions", "その他の操作"),
         kds_new: p("New", "新規"),
         alert_sound_off: p("🔕 Sound off", "🔕 音オフ"),
@@ -7876,6 +8306,16 @@ impl StaffText {
         }
     }
 
+    /// An unfinished print job's state in words; an unknown code
+    /// reads as itself.
+    pub fn print_status_label<'a>(&self, status: &'a str) -> &'a str {
+        match status {
+            "pending" => self.print_status_waiting,
+            "claimed" => self.print_status_sending,
+            other => other,
+        }
+    }
+
     /// A table's name with the "Table" word (BUG-6): the
     /// label as it is when it already starts with the word
     /// ("Table-2", 「テーブル3」), else "Table {label}".
@@ -7891,6 +8331,17 @@ impl StaffText {
             "capture_on_closed_day" => self.pay_alert_capture_on_closed_day,
             "refund_failed" => self.pay_alert_refund_failed,
             _ => self.pay_alert_other,
+        }
+    }
+
+    /// Shop data in the reader's language: the English name for
+    /// an English reader when one is registered, the registered
+    /// (Japanese) name otherwise.
+    #[must_use]
+    pub fn own_name<'a>(&self, name: &'a str, name_en: Option<&'a str>) -> &'a str {
+        match name_en.map(str::trim) {
+            Some(name_en) if !self.ja && !name_en.is_empty() => name_en,
+            _ => name,
         }
     }
 
@@ -8013,6 +8464,18 @@ impl StaffText {
             "card_external" => self.pay_method_card,
             "square" => self.pay_method_square,
             "komoju" => self.dash_method_komoju,
+            _ => "-",
+        }
+    }
+
+    /// The staff word for a payment status code: never the
+    /// raw code on screen.
+    pub fn pay_status_word(&self, status: &str) -> &'static str {
+        match status {
+            "pending" => self.pay_status_pending,
+            "captured" => self.pay_status_captured,
+            "failed" => self.pay_status_failed,
+            "cancelled" => self.pay_status_cancelled,
             _ => "-",
         }
     }
@@ -8263,6 +8726,14 @@ mod tests {
             ja.pos_pay_short,
             ja.pos_pay_mismatch,
             ja.pos_pay_day_closed,
+            ja.pos_pay_total_changed,
+            ja.pos_pay_tendered_unreadable,
+            ja.pos_quote_after,
+            ja.pos_session_frozen,
+            ja.pos_lines_at_rate,
+            ja.pos_line_percent_off,
+            ja.pos_add_full,
+            ja.pos_add_partly,
             ja.branch_switch_refused_heading,
             ja.branch_switch_refused_body,
             ja.staff_extra_branches_label,
@@ -8905,6 +9376,21 @@ mod tests {
             ja.ui_audit_intro,
             ja.msg_order_captured_no_cancel,
             ja.msg_discount_after_payment,
+            ja.msg_day_closed_no_payment,
+            ja.msg_bill_balance_changed,
+            ja.msg_discount_not_saved,
+            ja.msg_choose_discount_kind,
+            ja.pay_tendered_invalid,
+            ja.msg_return_quantity_unreadable,
+            ja.msg_return_recorded,
+            ja.confirm_return,
+            ja.confirm_return_detail,
+            ja.confirm_return_action,
+            ja.ui_rate_items,
+            ja.pay_status_pending,
+            ja.pay_status_captured,
+            ja.pay_status_failed,
+            ja.pay_status_cancelled,
             ja.msg_edit_staff,
             ja.msg_custom_individual_permissions,
             ja.msg_staff_accounts_are_not_permitted,
@@ -9029,7 +9515,10 @@ mod tests {
             ja.msg_choose_how_the_customer_paid,
             ja.msg_enter_the_tendered_amount_for,
             ja.msg_tendered_is_short_of_the,
+            ja.msg_tendered_not_an_amount,
             ja.msg_order_has_already_moved_from,
+            ja.msg_order_just_moved,
+            ja.msg_order_too_late_to_cancel,
             ja.msg_a_cancellation_needs_a_reason,
             ja.msg_order_in_status_cannot_be,
             ja.msg_order_is_on_a_frozen,
@@ -9090,7 +9579,6 @@ mod tests {
             ja.msg_session_is_not_awaiting_payment,
             ja.msg_bill_already_started,
             ja.msg_nothing_to_bill,
-            ja.msg_draft_empty,
             ja.msg_draft_age,
             ja.msg_unknown_counter_method,
             ja.msg_cash_needs_the_tendered_amount,
@@ -9153,6 +9641,52 @@ mod tests {
             ja.msg_item_id_does_not_exist,
             ja.msg_category_id_appears_twice_in,
             ja.msg_subcategories_nest_one_level_only_2,
+            ja.err_required,
+            ja.err_too_long,
+            ja.err_bad_date,
+            ja.err_bad_time,
+            ja.err_count_or_blank,
+            ja.err_whole_number,
+            ja.stale_form,
+            ja.stale_form_kept,
+            ja.stale_blank,
+            ja.stale_saved_now,
+            ja.stale_box_on,
+            ja.stale_box_off,
+            ja.msg_image_file_required,
+            ja.msg_image_too_many_pixels,
+            ja.msg_no_title,
+            ja.msg_password_failed,
+            ja.staff_last_settings,
+            ja.cat_sheet_twice,
+            ja.cat_system_no_delete,
+            ja.cat_sheet_changed,
+            ja.cat_sheet_changed_to,
+            ja.cat_sheet_gone,
+            ja.cat_sheet_refused,
+            ja.cat_delete_pending,
+            ja.cat_delete_undo,
+            ja.item_quick_refused,
+            ja.bulk_prices_moved,
+            ja.option_value_on_offer,
+            ja.audit_s_value_update,
+            ja.confirm_table_deactivate_visit,
+            ja.table_visit_changed,
+            ja.table_qr_ready,
+            ja.csv_not_text,
+            ja.csv_bool,
+            ja.csv_dates_order,
+            ja.csv_times_differ,
+            ja.csv_weekdays,
+            ja.csv_item_id,
+            ja.csv_category_ref,
+            ja.csv_price,
+            ja.csv_tax_class,
+            ja.csv_printer_target,
+            ja.csv_highlight,
+            ja.csv_category_id,
+            ja.csv_parent_id,
+            ja.csv_parent_missing,
             ja.msg_name_is_required,
             ja.msg_name_must_be_100_characters,
             ja.msg_choose_a_selection_type,
@@ -9802,6 +10336,7 @@ mod tests {
             ja.toast_dismiss,
             ja.toast_region,
             ja.toast_conn_error,
+            ja.toast_action_error,
             ja.confirm_delete,
             ja.confirm_continue,
             ja.confirm_logout,
@@ -9865,6 +10400,15 @@ mod tests {
             ja.print_col_queued,
             ja.print_inflight_heading,
             ja.print_inflight_note,
+            ja.svc_from_counter,
+            ja.svc_served_at,
+            ja.print_status_waiting,
+            ja.print_status_sending,
+            ja.kds_print_failed_one,
+            ja.kds_print_failed_many,
+            ja.kds_print_waiting_one,
+            ja.kds_print_waiting_many,
+            ja.kds_print_check,
         ];
         assert!(entries.iter().all(|entry| !entry.is_empty()));
     }

@@ -8,9 +8,13 @@ except the option registry, which is global.
 Common form rules:
 - Each form has a form ticket. Saving a stale copy (someone
   else saved since you opened it) is refused and nothing is
-  overwritten: "This record was changed after you opened
-  this form, so your save was refused and nothing was
-  overwritten. The page now shows the current values …"
+  overwritten. What was typed stays in the form, with the
+  value saved now under each field that differs; saving
+  again applies it on purpose. A person's own photo upload
+  or stock change does not make their open form stale.
+- A typed number that cannot be read (`abc`, `12.5`, a
+  negative price) is refused beside its field; `１０００` and
+  `1,000` are read as 1000.
 - Leaving with changes shows "Unsaved changes".
 - Errors appear beside their fields.
 
@@ -41,8 +45,8 @@ Template `categories.html` + `parts/categories_bulk.html`.
 | Inline fields | Order, Japanese name, English name, short name, code, colour (12-colour palette or Auto), visible |
 | System row | "Uncategorised": its name and order are editable; there is no Delete |
 | Add row | Adds a blank row; it is created on Save all |
-| Save all | Saves every row in one transaction; any invalid row → nothing saved and the errors are listed by row |
-| Delete | Confirm → items move to Uncategorised and subcategories become top level; audited |
+| Save all | Saves the changed rows in one transaction; any invalid row → nothing saved, the errors are listed by row and everything typed stays. A row someone else changed since the sheet was opened is refused the same way, naming the row and what is saved now; rows not touched here never overwrite another person's change. Saving again applies it |
+| Delete | Confirm → the row is marked "Will be deleted when you save all", with **Undo**. On Save all, items move to Uncategorised and subcategories become top level; audited |
 | Full edit | → S-17 |
 | Export | CSV export (link on S-23) |
 
@@ -51,6 +55,7 @@ Template `categories.html` + `parts/categories_bulk.html`.
 | S16-A1 | Deleting a category with 3 items moves them to Uncategorised; no item is deleted |
 | S16-A2 | The system category has no Delete; a crafted delete is refused |
 | S16-A3 | A Save all with one blank Japanese name saves nothing and names the row |
+| S16-A4 | Two people change different rows of the same sheet: both changes stand. The same row: the second save is refused and names it |
 
 ---
 
@@ -105,8 +110,8 @@ Template `items.html` + `parts/items_rows.html` +
 | Filters | Search (name, English name, code, barcode) · category (combobox) · stock (all / tracked / untracked / low / out) · paginated, with the filters kept |
 | Row | Photo · name (+ ⏱ when scheduled) · category · price · tax class (after DV-2: "Reduced" / "Standard") · printer station · stock (number, ⚠ when low, "—" when not tracked) · status |
 | Sold-out toggle | **Mark sold out** / **Back on sale**; instant; audited |
-| Stock adjust | Add / Subtract / Set / Waste (quantity ≥ 0, reason required) / Stop tracking. Writes a stock movement (spec §6.3) |
-| Quick register | Several rows of name, category, price and tax class → creates active items with defaults (kitchen station, no image) |
+| Stock adjust | Add / Subtract / Set / Waste (quantity ≥ 0, reason required) / Stop tracking. Writes a stock movement (spec §6.3). A refusal is shown on that item, with the quantity and reason kept |
+| Quick register | Several rows of name, category, price and tax class → creates active items with defaults (kitchen station, no image). Any wrong row → nothing is registered, every row stays filled in and the wrong one carries its message |
 
 | ID | Check |
 |---|---|
@@ -173,7 +178,7 @@ Template `item_edit.html` + `parts/item_form.html` +
 | Display | Display order · Highlight (none / Popular / Recommended) · Active · Sold out | |
 | Stock | Initial stock (empty = not tracked) · Low-stock threshold | On create; on edit, stock moves only through the adjust block |
 | Availability | Same as S-17 | |
-| Image | Upload (PNG, JPEG, WebP or GIF, ≤ 20 MB) → resized copies; Remove | |
+| Image | Upload (PNG, JPEG or WebP, ≤ 20 MB and ≤ 64 megapixels) → resized, upright copies; a picture whose copies cannot be made is refused, never "Saved"; an upload does not disturb what is typed in the form above; Remove | |
 | Options | Link to S-20 | |
 | Allergens and dietary 🟤 | Ten ticks in two groups: **Allergens** (the 8, fixed order) and **Dietary** (Vegetarian, Spicy), labels from the catalogue with their icons. UQ5-6: an "I have checked this item's allergens" tick, required to save any allergen state; until ticked once, guests see "ask staff". A change is audited (`menu_item.tags`, detail lists the codes added and removed) | Fieldset with legend; each tick ≥ 44px |
 
@@ -231,7 +236,7 @@ Template `option_edit.html` + `parts/option_form.html` +
 |---|---|---|
 | Group | Japanese name (required) · English name | |
 | Selection | Single or Multi; min and max picks (Multi) | 0 ≤ min ≤ max; max ≤ number of values |
-| Values | Japanese name (required) · English name · price change (signed yen) · display order · active | Add value / Delete value |
+| Values | Japanese name (required) · English name · price change (signed yen) · display order · on offer | Add value / Save (each value is edited in its row) / Delete value. A value in an open cart cannot be deleted; its price can change, and carts holding it are priced as at sending. A value not on offer is no longer offered |
 | Delete group | | Refused while attached: "This group is attached to {n} item(s). Detach it from every item before deleting it." |
 
 | ID | Check |
@@ -250,13 +255,14 @@ Template `menu_bulk.html` + `parts/bulk_workspace.html` +
 |---|---|
 | 1. Choose | Scope (all items, or one category) · operation (change price / activate / deactivate) · price mode (fixed yen or percent) · amount (signed; percent −99 … 1000) |
 | 2. Preview | A table of each item: Now → After, with the count. Percent rounds half-up to whole yen; a price never goes below ¥0 |
-| 3. Apply | Confirm → all items in one transaction; audited with the count |
+| 3. Apply | Confirm → all items in one transaction; audited with the count. If a price moved after the preview, or the dishes in the scope changed, nothing is changed and a fresh preview is shown |
 | CSV | Export categories · Export items · Import (→ S-24) |
 
 | ID | Check |
 |---|---|
 | S23-A1 | +10% on ¥1,155 previews ¥1,271 (half-up) |
-| S23-A2 | Apply changes exactly the previewed items, even if an item was added in between |
+| S23-A3 | A price changed elsewhere between preview and apply: nothing is applied, and the new preview shows the current prices |
+| S23-A2 | A price change applies to exactly the previewed items; if one was added in between, nothing is changed and a fresh preview is shown |
 
 ---
 
@@ -267,7 +273,7 @@ Template `menu_import.html` + `menu_import_preview.html` +
 
 | Step | Rule |
 |---|---|
-| 1. Upload | Kind (categories or items) + a CSV file (UTF-8; a header row in the export's format) |
+| 1. Upload | Kind (categories or items) + a CSV file (UTF-8; a header row in the export's format). A file that is not text is refused with a message |
 | 2. Validate | Every row is checked; the batch is stored |
 | 3. Preview | Counts of new / updated rows; an error table (line, error). Any error → Apply is disabled |
 | 4. Apply | Once only (a second apply is refused); only in the branch the batch was uploaded in |

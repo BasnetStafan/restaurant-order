@@ -229,6 +229,11 @@ pub fn create_router(
     // Warm the asset fingerprint at boot: computed lazily, its
     // tree read would otherwise land on the first page request.
     crate::asset_fingerprint();
+    // And the shop's name, for error pages built without a
+    // database.
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(crate::controllers::customer::warm_shop_name(pool.clone()));
+    }
 
     // Uploads have their own directory (L5); the more specific
     // prefix wins over the asset tree's.
@@ -276,6 +281,7 @@ pub fn create_router(
         .route("/info/{slug}", get(info::info_page))
         .route("/t/{token}", get(dine_in::entry))
         .route("/visit-ended", get(dine_in::visit_ended))
+        .route("/scan-again", get(dine_in::scan_again_page))
         .route("/lang", post(dine_in::set_lang))
         .route("/menu", get(dine_in::menu))
         .route("/item/{id}", get(dine_in::item_page))
@@ -286,7 +292,10 @@ pub fn create_router(
         .route("/order", post(dine_in::place_order))
         .route("/orders", get(dine_in::orders_page))
         .route("/orders/{id}/reorder", post(dine_in::reorder))
-        .route("/call-staff", post(dine_in::call_staff))
+        .route(
+            "/call-staff",
+            get(dine_in::call_staff_state).post(dine_in::call_staff),
+        )
         .route("/bill", get(billing::bill_page))
         .route("/bill/request", post(billing::request_bill))
         .route("/bill/pay-at-register", post(billing::pay_at_register))
@@ -364,6 +373,10 @@ pub fn create_router(
             "/admin/counter-entry/undo",
             post(staff::counter_entry::undo),
         )
+        .route(
+            "/admin/counter-entry/quote",
+            get(staff::counter_entry::quote),
+        )
         .route_layer(axum::middleware::from_fn_with_state(
             pool.clone(),
             staff::takeout_gate::counter_entry,
@@ -414,7 +427,11 @@ pub fn create_router(
         .route("/admin/items/export", get(staff::menu_bulk::export_items))
         .route(
             "/admin/items/import",
-            get(staff::menu_bulk::import_page).post(staff::menu_bulk::import_upload),
+            // Read well past the CSV limit, so a file over it
+            // gets its message instead of a cut connection.
+            get(staff::menu_bulk::import_page)
+                .post(staff::menu_bulk::import_upload)
+                .layer(axum::extract::DefaultBodyLimit::max(21 * 1024 * 1024)),
         )
         .route(
             "/admin/items/import/{id}",
@@ -437,8 +454,9 @@ pub fn create_router(
         .route("/admin/items/{id}/stock", post(staff::items::adjust_stock))
         .route(
             "/admin/items/{id}/image",
-            post(staff::items::upload_image)
-                .layer(axum::extract::DefaultBodyLimit::max(21 * 1024 * 1024)),
+            post(staff::items::upload_image).layer(axum::extract::DefaultBodyLimit::max(
+                staff::content::MAP_FORM_MAX_BYTES,
+            )),
         )
         .route(
             "/admin/items/{id}/image/remove",
@@ -478,6 +496,10 @@ pub fn create_router(
         .route(
             "/admin/options/{id}/values",
             post(staff::options::value_create),
+        )
+        .route(
+            "/admin/options/{id}/values/{vid}",
+            post(staff::options::value_update),
         )
         .route(
             "/admin/options/{id}/values/{vid}/delete",

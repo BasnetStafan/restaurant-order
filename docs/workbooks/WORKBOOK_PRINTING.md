@@ -178,8 +178,8 @@ Expected, 80 mm (`[1.8x]`, `[1.3x]`: drawn lines; the marks are not printed):
 Table 5
 Order #42  2026/12/28 19:05
 ------------------------------------------------
-[1.8x] Timmur Momo Sadheko (Veg)
-[1.8x] x1
+[1.8x] Timmur Momo Sadheko
+[1.8x] (Veg) x1
   Spice Level: 3 Medium
 [1.3x]   Note: no onion
 [1.8x] Samosa x2
@@ -188,8 +188,8 @@ Order #42  2026/12/28 19:05
 
 | ID | Case | Expected | Outcome |
 |---|---|---|---|
-| KS-11 | "Timmur Momo Sadheko (Veg)" x1 and "Samosa" x2, 80 mm, both command sets | As above: the long name on one line and "x1" on its own line; "Samosa x2" on one line; the same picture on both printer types | Pass 2026-12-28: exact bytes in unit tests for both command sets; the printing suite finds the drawn lines in slips captured from the app, ESC/POS and StarPRNT |
-| KS-12 | The same on 58 mm | Wrapped at 17 columns: "Timmur Momo" / "Sadheko (Veg)" / "x1", and "Samosa x2" on one line | Pass (unit tests: the lines at 17 columns, and a 58 mm slip byte for byte) |
+| KS-11 | "Timmur Momo Sadheko (Veg)" x1 and "Samosa" x2, 80 mm, both command sets | As above: the quantity stays with the last word: "Timmur Momo Sadheko" / "(Veg) x1" (since 2026-12-29, CF-KS-QTY; before, "x1" stood alone); "Samosa x2" on one line; the same picture on both printer types | Pass 2026-12-28: exact bytes in unit tests for both command sets; the printing suite finds the drawn lines in slips captured from the app, ESC/POS and StarPRNT |
+| KS-12 | The same on 58 mm | Wrapped at 17 columns: "Timmur Momo" / "Sadheko (Veg) x1", and "Samosa x2" on one line | Pass (unit tests: the lines at 17 columns, and a 58 mm slip byte for byte) |
 | KS-13 | A note longer than its line, or of several lines | Wrapped at the note's width, every line indented by two columns, nothing lost | Pass (unit tests; the suite checks a two-line English and Japanese note on both command sets) |
 | KS-14 | Japanese dish names and notes | Drawn in the same sizes; a full-width character takes two columns | Pass (unit tests; Japanese note in the captured slips) |
 | KS-15 | A character the font cannot draw (an emoji) | `・` in its place, as on printer text (P-33) | Pass (unit test) |

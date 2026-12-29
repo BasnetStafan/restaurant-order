@@ -147,34 +147,83 @@ pub async fn insert_line_option(
     Ok(())
 }
 
-/// Adds to a line's quantity (the identical-line merge).
-/// The owner predicate matches every other line mutation:
-/// a bare line id must never be enough to touch a cart.
 /// The one line-quantity cap, shared by every write path
 /// (M12): a single add, the quantity update and a merge
 /// all stop at the same number.
 pub const MAX_LINE_QUANTITY: i32 = 20;
 
+/// Adds to a line's quantity (the identical-line merge), up to
+/// the cap, and returns how many were really added; None when the
+/// line is no longer there. The owner predicate matches every
+/// other line mutation: a bare line id must never be enough to
+/// touch a cart. The row is locked between the read and the
+/// write, so two phones adding at once each hear the truth.
 pub async fn add_quantity(
     pool: &PgPool,
     owner: &CartOwner,
     line_id: i64,
     delta: i32,
-) -> Result<(), AppError> {
+) -> Result<Option<i32>, AppError> {
     let (ts, key, draft) = owner.binds();
-    sqlx::query(&format!(
-        "UPDATE cart_lines SET quantity = LEAST(quantity + $4, {MAX_LINE_QUANTITY}) \
-         WHERE id = $5 AND {OWNER_WHERE}"
+    let mut tx = pool.begin().await?;
+    let held: Option<i32> = sqlx::query_scalar(&format!(
+        "SELECT quantity FROM cart_lines WHERE id = $4 AND {OWNER_WHERE} FOR UPDATE"
     ))
     .bind(ts)
     .bind(key)
     .bind(draft)
-    .bind(delta)
     .bind(line_id)
-    .execute(pool)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(held) = held else {
+        return Ok(None);
+    };
+    let quantity = held.saturating_add(delta).min(MAX_LINE_QUANTITY).max(held);
+    sqlx::query("UPDATE cart_lines SET quantity = $1 WHERE id = $2")
+        .bind(quantity)
+        .bind(line_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     refresh_line_discount(pool, owner, line_id).await?;
-    Ok(())
+    Ok(Some(quantity - held))
+}
+
+/// [`set_quantity`] for a change made from a quantity the person
+/// saw: it applies only while the line still holds `shown`.
+/// Returns false, with nothing changed, when another phone moved
+/// or removed the line in between, so neither change is lost
+/// without a word.
+pub async fn set_quantity_from(
+    pool: &PgPool,
+    owner: &CartOwner,
+    line_id: i64,
+    quantity: i32,
+    shown: i32,
+) -> Result<bool, AppError> {
+    let (ts, key, draft) = owner.binds();
+    let sql = if quantity <= 0 {
+        format!("DELETE FROM cart_lines WHERE id = $4 AND quantity = $5 AND {OWNER_WHERE}")
+    } else {
+        format!(
+            "UPDATE cart_lines SET quantity = LEAST($6, {MAX_LINE_QUANTITY}) \
+             WHERE id = $4 AND quantity = $5 AND {OWNER_WHERE}"
+        )
+    };
+    let mut query = sqlx::query(&sql)
+        .bind(ts)
+        .bind(key)
+        .bind(draft)
+        .bind(line_id)
+        .bind(shown);
+    if quantity > 0 {
+        query = query.bind(quantity);
+    }
+    let changed = query.execute(pool).await?.rows_affected() > 0;
+    if changed && quantity > 0 {
+        refresh_line_discount(pool, owner, line_id).await?;
+    }
+    Ok(changed)
 }
 
 /// Sets a line's quantity; 0 or less deletes the line. The

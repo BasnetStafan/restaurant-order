@@ -23,8 +23,8 @@ pub struct BillLineView {
 pub struct BillOrderView {
     /// Order ID.
     pub id: i64,
-    /// Localised status label.
-    pub status_label: String,
+    /// "Cancelled" for a round that is not charged, else None.
+    pub status_label: Option<String>,
     /// Its lines.
     pub lines: Vec<BillLineView>,
     /// Formatted order total.
@@ -42,7 +42,7 @@ pub struct PaymentView {
     pub status_label: String,
 }
 
-/// The bill page: states open / bill_requested / closed.
+/// The bill page: states open / bill_requested / closed / voided.
 #[derive(Template)]
 #[template(path = "customer/pages/bill.html")]
 pub struct BillTemplate {
@@ -58,7 +58,8 @@ pub struct BillTemplate {
     pub cart_count: i64,
     /// Footer data (shop profile + page links).
     pub chrome: crate::views::customer::CustomerChrome,
-    /// Session status: open / bill_requested / closed.
+    /// Session status: open / bill_requested / closed, or
+    /// voided once staff cancelled the bill (CF-D7).
     pub state: String,
     /// Itemised order rounds (cancelled excluded).
     pub orders: Vec<BillOrderView>,
@@ -94,7 +95,8 @@ pub struct CustomerBillBodyTemplate {
     pub en: bool,
     /// Resolved UI strings.
     pub t: crate::customer_text::UiText,
-    /// Session status: open / bill_requested / closed.
+    /// Session status: open / bill_requested / closed, or
+    /// voided once staff cancelled the bill (CF-D7).
     pub state: String,
     /// Itemised order rounds.
     pub orders: Vec<BillOrderView>,

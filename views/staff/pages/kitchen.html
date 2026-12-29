@@ -30,5 +30,6 @@
 <main class="kds-board" id="kds-board" data-alert-scope="kds-sound" data-alert-new-text="{{ text.kds_new }}" hx-get="/admin/kitchen" hx-trigger="every 5s" data-poll hx-target="#kds-board" hx-swap="innerHTML">
 {% include "staff/parts/kds_board.html" %}
 </main>
+<div class="admin-toast-host" id="toast-host" data-toast-host role="region" aria-label="{{ text.toast_region }}" data-toast-dismiss="{{ text.toast_dismiss }}" data-toast-conn-error="{{ text.toast_conn_error }}" data-toast-action-error="{{ text.toast_action_error }}"></div>
 </body>
 </html>

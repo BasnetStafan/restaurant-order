@@ -1,0 +1,2 @@
+{% if let Some(note_text) = quote.error %}<span class="field-error" role="alert">{{ note_text }}</span>{% endif %}
+{% if let Some(note_text) = quote.after_text %}<span class="admin-field-help pos-quote-after">{{ note_text }}</span>{% endif %}

@@ -120,6 +120,8 @@ pub struct TakeoutCartTemplate {
     pub lines: Vec<CartLineView>,
     /// Formatted grand total.
     pub total_text: String,
+    /// The total in yen, posted back as the one the guest saw.
+    pub total_yen: i64,
     /// Per-tax-class rows: (rate label, subtotal, included
     /// tax) - the EC cart's 内消費税 summary.
     pub tax_rows: Vec<(String, String, String)>,
@@ -131,6 +133,8 @@ pub struct TakeoutCartTemplate {
     pub phone_value: String,
     /// A checkout refusal message.
     pub error: Option<String>,
+    /// What Order again just did, shown once.
+    pub notice: Option<String>,
 }
 
 /// The takeout confirmation page.
@@ -154,6 +158,8 @@ pub struct TakeoutDoneTemplate {
     pub lines: Vec<String>,
     /// Formatted total.
     pub total_text: String,
+    /// Whether the guest still has to pay at pickup.
+    pub pay_at_pickup: bool,
     /// The typical wait line (UX-G9), while the order is not ready
     /// and enough history exists.
     pub wait_line: Option<String>,
@@ -186,7 +192,8 @@ pub struct TakeoutStatusTemplate {
     /// Received or Cooking.
     pub wait_line: Option<String>,
     /// The normalised phone the lookup ran with (the
-    /// reorder form's verification field).
+    /// reorder form's verification field); a number that could not
+    /// be read is shown again as typed.
     pub phone_value: String,
     /// The pickup number as typed (the lookup form's echo, U19).
     pub pickup_value: String,
@@ -231,6 +238,8 @@ pub struct TakeoutCartLinesTemplate {
     pub lines: Vec<super::dinein::CartLineView>,
     /// Formatted grand total.
     pub total_text: String,
+    /// The total in yen, posted back as the one the guest saw.
+    pub total_yen: i64,
     /// Per-tax-class rows.
     pub tax_rows: Vec<(String, String, String)>,
     /// A refusal message, when any.
@@ -246,6 +255,7 @@ impl TakeoutCartLinesTemplate {
             t: page.t.clone(),
             lines: page.lines.clone(),
             total_text: page.total_text.clone(),
+            total_yen: page.total_yen,
             tax_rows: page.tax_rows.clone(),
             error: page.error.clone(),
             has_lines: page.has_lines,

@@ -1,10 +1,17 @@
 {% if saved %}
 <p class="admin-flash" role="status" data-toast>{{ text.cat_saved }}</p>
 {% endif %}
-{% for message in errors %}
-<p class="form-error" role="alert">{{ message }}</p>
-{% endfor %}
-<form method="post" action="/admin/categories/bulk-save" class="cat-bulk-form" hx-post="/admin/categories/bulk-save" hx-target="#categories-bulk" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+{% if refused %}
+<div class="form-error" role="alert">
+  <p>{{ text.cat_sheet_refused }}</p>
+  <ul>
+    {% for row in rows %}{% if let Some(message) = row.error %}
+    <li>{% if row.name.is_empty() %}{{ text.fill1(text.msg_row, row.index + 1) }}{% else %}{{ row.name }}{% endif %}: {{ message }}</li>
+    {% endif %}{% endfor %}
+  </ul>
+</div>
+{% endif %}
+<form method="post" action="/admin/categories/bulk-save" class="cat-bulk-form" data-unsaved-guard{% if refused %} data-unsaved-dirty{% endif %} hx-post="/admin/categories/bulk-save" hx-target="#categories-bulk" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
   <input type="hidden" name="row_count" value="{{ rows.len() }}" data-cat-count>
   <div class="table-scroll sp-scroll" tabindex="0">
   <table class="admin-table cat-bulk-table sp-stack sp-wide">
@@ -13,7 +20,7 @@
     </thead>
     <tbody>
       {% for row in rows %}
-      <tr class="cat-row{% if row.depth == 1 %} cat-row-child{% endif %}{% if row.is_system %} cat-row-system{% endif %}">
+      <tr class="cat-row{% if row.depth == 1 %} cat-row-child{% endif %}{% if row.is_system %} cat-row-system{% endif %}{% if row.delete_marked %} is-delete-marked{% endif %}{% if row.error.is_some() %} cat-row-error{% endif %}">
         <td data-label="{{ text.cat_colour }}">
           <span class="cat-swatch cat-c{{ row.effective_color }}" aria-hidden="true"></span>
           {% if row.is_system %}
@@ -33,17 +40,18 @@
           <input type="hidden" name="row_{{ row.index }}_id" value="{{ row.id }}">
           <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}" readonly aria-label="{{ text.ui_name }}">
           {% else %}
-          {% if row.id > 0 %}<input type="hidden" name="row_{{ row.index }}_id" value="{{ row.id }}">{% endif %}
+          {% if row.id > 0 %}<input type="hidden" name="row_{{ row.index }}_id" value="{{ row.id }}"><input type="hidden" name="row_{{ row.index }}_was" value="{{ row.was }}">{% endif %}
           <input type="text" name="row_{{ row.index }}_name" value="{{ row.name }}" aria-label="{{ text.ui_name }}">
           {% endif %}
           {% if row.scheduled %} <span class="admin-badge menu-scheduled-badge">{{ text.menu_scheduled_badge }}</span>{% endif %}
+          {% if let Some(message) = row.error %}<span class="field-error">{{ message }}</span>{% endif %}
         </td>
         <td data-label="{{ text.ui_english_name }}"><input type="text" name="row_{{ row.index }}_name_en" value="{{ row.name_en }}" aria-label="{{ text.ui_english_name }}"{% if row.is_system %} readonly{% endif %}></td>
         <td data-label="{{ text.cat_short_name }}"><input type="text" name="row_{{ row.index }}_short_name" value="{{ row.short_name }}" aria-label="{{ text.cat_short_name }}"{% if row.is_system %} readonly{% endif %}></td>
         <td data-label="{{ text.cat_code }}"><input type="text" name="row_{{ row.index }}_code" value="{{ row.code }}" aria-label="{{ text.cat_code }}"{% if row.is_system %} readonly{% endif %}></td>
-        <td class="num" data-label="{{ text.ui_order }}"><input type="text" name="row_{{ row.index }}_order" value="{{ row.display_order }}" inputmode="numeric" aria-label="{{ text.ui_order }}"{% if row.is_system %} readonly{% endif %}>{% if !row.is_system %} <button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="{{ text.ui_move_up }}">↑</button> <button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="{{ text.ui_move_down }}">↓</button>{% endif %}</td>
+        <td class="num" data-label="{{ text.ui_order }}"><div class="cat-order"><input type="text" name="row_{{ row.index }}_order" value="{{ row.display_order }}" inputmode="numeric" aria-label="{{ text.ui_order }}"{% if row.is_system %} readonly{% endif %}>{% if !row.is_system %}<button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="{{ text.ui_move_up }}">↑</button><button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="{{ text.ui_move_down }}">↓</button>{% endif %}</div></td>
         <td data-label="{{ text.cat_visible }}"><input type="checkbox" name="row_{{ row.index }}_active" value="1" aria-label="{{ text.cat_visible }}"{% if row.is_active %} checked{% endif %}{% if row.is_system %} disabled{% endif %}>{% if row.is_system %}<input type="hidden" name="row_{{ row.index }}_active" value="1">{% endif %}</td>
-        <td data-label="{{ text.cat_delete }}">{% if row.id > 0 && !row.is_system %}<input type="checkbox" name="row_{{ row.index }}_delete" value="1" aria-label="{{ text.cat_delete }}" hidden><button type="button" class="secondary-button danger" data-cat-delete data-confirm-template="{{ text.confirm_delete_category }}" data-confirm-detail="{{ text.confirm_delete_category_detail }}" data-confirm-action="{{ text.confirm_delete }}">{{ text.cat_delete }}</button>{% endif %}</td>
+        <td data-label="{{ text.cat_delete }}">{% if row.id > 0 && !row.is_system %}<input type="checkbox" name="row_{{ row.index }}_delete" value="1" aria-label="{{ text.cat_delete }}" hidden{% if row.delete_marked %} checked{% endif %}><button type="button" class="secondary-button danger" data-cat-delete{% if row.delete_marked %} hidden{% endif %} data-confirm-template="{{ text.confirm_delete_category }}" data-confirm-detail="{{ text.confirm_delete_category_detail }}" data-confirm-action="{{ text.confirm_delete }}">{{ text.cat_delete }}</button><span class="cat-delete-pending" data-cat-delete-pending{% if !row.delete_marked %} hidden{% endif %}><span>{{ text.cat_delete_pending }}</span> <button type="button" class="secondary-button" data-cat-undelete>{{ text.cat_delete_undo }}</button></span>{% endif %}</td>
         <td data-label="">{% if row.id > 0 %}<a href="/admin/categories/{{ row.id }}/edit">{{ text.cat_full_edit }}</a>{% endif %}</td>
       </tr>
       {% endfor %}
@@ -65,7 +73,7 @@
       <td data-label="{{ text.ui_english_name }}"><input type="text" name="row___N___name_en" value="" aria-label="{{ text.ui_english_name }}"></td>
       <td data-label="{{ text.cat_short_name }}"><input type="text" name="row___N___short_name" value="" aria-label="{{ text.cat_short_name }}"></td>
       <td data-label="{{ text.cat_code }}"><input type="text" name="row___N___code" value="" aria-label="{{ text.cat_code }}"></td>
-      <td class="num" data-label="{{ text.ui_order }}"><input type="text" name="row___N___order" value="" inputmode="numeric" aria-label="{{ text.ui_order }}"> <button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="{{ text.ui_move_up }}">↑</button> <button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="{{ text.ui_move_down }}">↓</button></td>
+      <td class="num" data-label="{{ text.ui_order }}"><div class="cat-order"><input type="text" name="row___N___order" value="" inputmode="numeric" aria-label="{{ text.ui_order }}"><button type="button" class="secondary-button cat-move" data-cat-move="-1" aria-label="{{ text.ui_move_up }}">↑</button><button type="button" class="secondary-button cat-move" data-cat-move="1" aria-label="{{ text.ui_move_down }}">↓</button></div></td>
       <td data-label="{{ text.cat_visible }}"><input type="checkbox" name="row___N___active" value="1" aria-label="{{ text.cat_visible }}" checked></td>
       <td data-label="{{ text.cat_delete }}"></td>
       <td data-label=""></td>
@@ -74,5 +82,6 @@
   <div class="admin-form-actions">
     <button type="button" class="secondary-button" data-cat-add>{{ text.cat_add_row }}</button>
     <button type="submit" class="primary-button">{{ text.cat_save_all }}</button>
+    <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>
   </div>
 </form>

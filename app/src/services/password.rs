@@ -16,13 +16,14 @@ use argon2::{
 };
 
 use crate::error::AppError;
-use crate::messages::PASSWORD_PROCESSING_FAILED_MESSAGE;
 
 /// Hashes a password with Argon2id on the blocking thread pool.
 pub async fn hash_password_async(password: String) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || hash_password(&password))
         .await
-        .map_err(|_| AppError::Conflict(PASSWORD_PROCESSING_FAILED_MESSAGE.to_string()))?
+        .map_err(|_| {
+            AppError::Conflict(crate::staff_text::current().msg_password_failed.to_string())
+        })?
 }
 
 /// Verifies a password against a stored hash on the blocking
@@ -41,7 +42,9 @@ pub fn hash_password(password: &str) -> Result<String, AppError> {
     argon2()
         .hash_password(password.as_bytes(), &salt)
         .map(|h| h.to_string())
-        .map_err(|_| AppError::Conflict(PASSWORD_PROCESSING_FAILED_MESSAGE.to_string()))
+        .map_err(|_| {
+            AppError::Conflict(crate::staff_text::current().msg_password_failed.to_string())
+        })
 }
 
 /// The Argon2id hasher with its cost parameters PINNED

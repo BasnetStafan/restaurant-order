@@ -17,7 +17,9 @@ use crate::error::AppError;
 use crate::models::menu::MenuCategory;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::menu_repository;
-use crate::services::catalog_admin::{self, CategoryForm};
+use crate::services::catalog_admin::{
+    self, CategoryForm, CategorySheetRefusal, CategorySheetRow, CategorySheetSave,
+};
 use crate::services::form_ticket_service;
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
@@ -43,12 +45,6 @@ pub struct SavedQuery {
 /// (docs/LOCKING_INVENTORY.md).
 fn category_scope(id: i64) -> String {
     format!("category:{id}")
-}
-
-/// The stale-save refusal: back to the edit page, which
-/// reloads the current values under a fresh ticket.
-fn stale_redirect(id: i64) -> Response {
-    Redirect::to(&format!("/admin/categories/{id}/edit?stale=1")).into_response()
 }
 
 /// Parent select options (W5): top-level categories
@@ -189,19 +185,22 @@ pub async fn list(
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
-    render_bulk(&pool, &session, &staff, query.saved.is_some(), Vec::new()).await
+    render_bulk(&pool, &session, &staff, query.saved.is_some(), None).await
 }
 
 /// Renders the registration screen (reskin build): the
 /// branch's categories in hierarchy sequence, each as an
-/// editable row of the one-save form.
+/// editable row of the one-save form. After a refused save
+/// the rows the person changed show what they typed, with the
+/// reason on each row that stopped it; rows they left alone
+/// show the current record.
 #[allow(clippy::result_large_err)]
 async fn build_bulk(
     pool: &PgPool,
     session: &Session,
     staff: &StaffIdentity,
     saved: bool,
-    errors: Vec<String>,
+    refused: Option<&RefusedSheet>,
 ) -> Result<CategoryListTemplate, Response> {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let categories = match menu_repository::list_categories(pool, branch_id).await {
@@ -223,28 +222,81 @@ async fn build_bulk(
     {
         sequenced.push(orphan.clone());
     }
-    let rows = sequenced
+    let mut rows: Vec<CategoryBulkRow> = sequenced
         .iter()
         .enumerate()
-        .map(|(index, category)| CategoryBulkRow {
-            index,
-            id: category.id,
-            name: category.name.clone(),
-            name_en: category.name_en.clone().unwrap_or_default(),
-            short_name: category.short_name.clone().unwrap_or_default(),
-            code: category.code.clone().unwrap_or_default(),
-            color_value: category
-                .color_index
-                .map(|color| color.to_string())
-                .unwrap_or_default(),
-            effective_color: category.effective_color(index),
-            display_order: category.display_order,
-            is_active: category.is_active,
-            depth: usize::from(category.parent_id.is_some()),
-            scheduled: !category.window().is_unrestricted(),
-            is_system: category.is_system,
+        .map(|(index, category)| {
+            let stored = CategorySheetRow::stored(category);
+            let typed = refused.and_then(|sheet| sheet.typed(category.id));
+            let (shown, error) = match typed {
+                Some((posted, row)) if !category.is_system => {
+                    let mut row = row.clone();
+                    // A row somebody else changed is now shown
+                    // against their version: the next save is a
+                    // decision to replace it.
+                    if refused.is_some_and(|sheet| sheet.refusal.stale.contains(&posted)) {
+                        row.was = stored.was;
+                    }
+                    (row, refused.and_then(|sheet| sheet.error(posted)))
+                }
+                Some((posted, _)) => (stored, refused.and_then(|sheet| sheet.error(posted))),
+                None => (stored, None),
+            };
+            CategoryBulkRow {
+                index,
+                id: category.id,
+                name: shown.name,
+                name_en: shown.name_en,
+                short_name: shown.short_name,
+                code: shown.code,
+                color_value: shown.color,
+                effective_color: category.effective_color(index),
+                display_order: shown.order,
+                is_active: shown.active,
+                was: shown.was,
+                delete_marked: shown.delete,
+                error,
+                depth: usize::from(category.parent_id.is_some()),
+                scheduled: !category.window().is_unrestricted(),
+                is_system: category.is_system,
+            }
         })
         .collect();
+    // Added rows, and rows whose category was deleted meanwhile:
+    // the typed text stays, and the next save creates them.
+    for (posted, row) in refused
+        .map(|sheet| sheet.rows.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .enumerate()
+    {
+        if row
+            .id
+            .is_some_and(|id| categories.iter().any(|c| c.id == id))
+            || !row.touched()
+            || row.delete
+        {
+            continue;
+        }
+        rows.push(CategoryBulkRow {
+            index: rows.len(),
+            id: 0,
+            name: row.name.clone(),
+            name_en: row.name_en.clone(),
+            short_name: row.short_name.clone(),
+            code: row.code.clone(),
+            color_value: row.color.clone(),
+            effective_color: rows.len() % palette().len(),
+            display_order: row.order.clone(),
+            is_active: row.active,
+            was: String::new(),
+            delete_marked: false,
+            error: refused.and_then(|sheet| sheet.error(posted)),
+            depth: 0,
+            scheduled: false,
+            is_system: false,
+        });
+    }
     Ok(CategoryListTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(session).await,
@@ -258,8 +310,36 @@ async fn build_bulk(
         rows,
         palette: palette(),
         saved,
-        errors,
+        refused: refused.is_some(),
     })
+}
+
+/// A sheet save that was refused: the posted rows and why.
+struct RefusedSheet {
+    /// The rows exactly as posted.
+    rows: Vec<CategorySheetRow>,
+    /// The failing rows.
+    refusal: CategorySheetRefusal,
+}
+
+impl RefusedSheet {
+    /// The posted row of one category, when the person changed
+    /// it or it stopped the save, with its posted index.
+    fn typed(&self, id: i64) -> Option<(usize, &CategorySheetRow)> {
+        self.rows
+            .iter()
+            .enumerate()
+            .find(|(i, row)| row.id == Some(id) && (row.touched() || self.error(*i).is_some()))
+    }
+
+    /// The message of one posted row, when it has one.
+    fn error(&self, posted: usize) -> Option<String> {
+        self.refusal
+            .errors
+            .iter()
+            .find(|(i, _)| *i == posted)
+            .map(|(_, message)| message.clone())
+    }
 }
 
 /// Renders the registration screen.
@@ -268,9 +348,9 @@ async fn render_bulk(
     session: &Session,
     staff: &StaffIdentity,
     saved: bool,
-    errors: Vec<String>,
+    refused: Option<&RefusedSheet>,
 ) -> Response {
-    match build_bulk(pool, session, staff, saved, errors).await {
+    match build_bulk(pool, session, staff, saved, refused).await {
         Ok(template) => render(template),
         Err(response) => response,
     }
@@ -283,9 +363,9 @@ async fn bulk_answer(
     session: &Session,
     staff: &StaffIdentity,
     saved: bool,
-    errors: Vec<String>,
+    refused: Option<&RefusedSheet>,
 ) -> Response {
-    match build_bulk(pool, session, staff, saved, errors).await {
+    match build_bulk(pool, session, staff, saved, refused).await {
         Ok(template) => super::fragment_response(super::fragment(
             crate::views::staff::categories::CategoryBulkTemplate::from_page(&template),
         )),
@@ -363,8 +443,8 @@ async fn build_category_edit(
 
 /// The one-save POST of the registration screen (reskin
 /// build): the service validates every row before any
-/// write; a refusal re-renders the screen from the stored
-/// records with the messages listed (nothing was saved).
+/// write; a refusal re-renders the screen with what was typed
+/// and the reason on each failing row (nothing was saved).
 pub async fn bulk_save(
     State(pool): State<PgPool>,
     session: Session,
@@ -377,8 +457,9 @@ pub async fn bulk_save(
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    match catalog_admin::save_categories_bulk(&pool, branch_id, &form, staff.id).await {
-        Ok(outcome) => {
+    let rows = catalog_admin::category_sheet_rows(&form);
+    match catalog_admin::save_categories_bulk(&pool, branch_id, &rows, staff.id).await {
+        Ok(CategorySheetSave::Saved(outcome)) => {
             for (id, name) in &outcome.created {
                 super::audit(
                     &pool,
@@ -413,16 +494,16 @@ pub async fn bulk_save(
                 .await;
             }
             if hx {
-                return bulk_answer(&pool, &session, &staff, true, Vec::new()).await;
+                return bulk_answer(&pool, &session, &staff, true, None).await;
             }
             Redirect::to("/admin/categories?saved=1").into_response()
         }
-        Err(AppError::Validation(errors)) => {
-            let messages = errors.iter().map(|e| e.message.clone()).collect();
+        Ok(CategorySheetSave::Refused(refusal)) => {
+            let sheet = RefusedSheet { rows, refusal };
             if hx {
-                bulk_answer(&pool, &session, &staff, false, messages).await
+                bulk_answer(&pool, &session, &staff, false, Some(&sheet)).await
             } else {
-                render_bulk(&pool, &session, &staff, false, messages).await
+                render_bulk(&pool, &session, &staff, false, Some(&sheet)).await
             }
         }
         Err(e) => super::server_error("category bulk save failed", &e),
@@ -545,7 +626,7 @@ pub async fn edit_page(
     let stale_message = query
         .stale
         .is_some()
-        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+        .then(|| crate::staff_text::current().stale_form.to_string());
     let categories = load_categories(&pool, branch_id).await;
     let parent_id = category.parent_id;
     let window_data = WindowData::from_window(&category.window());
@@ -593,20 +674,19 @@ pub async fn update(
     }
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
-    let Some(expected) =
-        form_ticket_service::consume(&session, &category_scope(id), &form.form_ticket).await
-    else {
-        let response = stale_redirect(id);
-        return if hx {
-            super::hx_full_redirect(response)
-        } else {
-            response
-        };
-    };
+    let expected =
+        form_ticket_service::consume(&session, &category_scope(id), &form.form_ticket).await;
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    match catalog_admin::update_category(&pool, branch_id, id, &form, staff.id, Some(expected))
-        .await
-    {
+    let saved = match expected {
+        Some(expected) => {
+            catalog_admin::update_category(&pool, branch_id, id, &form, staff.id, Some(expected))
+                .await
+        }
+        // A form without a valid ticket was not rendered from
+        // the current record: refused as stale.
+        None => Err(form_ticket_service::stale_conflict()),
+    };
+    match saved {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -633,20 +713,31 @@ pub async fn update(
             }
             Redirect::to(&format!("/admin/categories/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => {
-            // Fresh ticket from the record's current
-            // stamp for the re-rendered form.
-            let form_ticket = match menu_repository::find_category(&pool, id).await {
-                Ok(Some(category)) => {
-                    form_ticket_service::issue(
-                        &session,
-                        &category_scope(id),
-                        category.updated_at.timestamp_micros(),
-                    )
-                    .await
-                }
-                _ => String::new(),
+        Err(AppError::NotFound) => super::not_found(),
+        Err(error) => {
+            // A refusal keeps everything typed: field errors,
+            // or the explanation that the record moved.
+            let (errors, stale_message) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("category update failed", &e),
             };
+            let form_ticket =
+                match menu_repository::find_category_in_branch(&pool, branch_id, id).await {
+                    Ok(Some(category)) => {
+                        form_ticket_service::issue(
+                            &session,
+                            &category_scope(id),
+                            form_ticket_service::redraw_stamp(
+                                expected,
+                                stale_message.is_some(),
+                                category.updated_at,
+                            ),
+                        )
+                        .await
+                    }
+                    Ok(None) => return super::not_found(),
+                    Err(e) => return super::server_error("category load failed", &e),
+                };
             let categories = load_categories(&pool, branch_id).await;
             let template = form_template(
                 &staff,
@@ -662,7 +753,7 @@ pub async fn update(
                 form.is_active.is_some(),
                 errors,
                 form_ticket,
-                None,
+                stale_message,
                 branch_id,
                 branches,
                 parent_options(&categories, Some(id), submitted_parent(&form)),
@@ -678,15 +769,5 @@ pub async fn update(
                 render(template)
             }
         }
-        Err(AppError::Conflict(_)) => {
-            let response = stale_redirect(id);
-            if hx {
-                super::hx_full_redirect(response)
-            } else {
-                response
-            }
-        }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("category update failed", &e),
     }
 }

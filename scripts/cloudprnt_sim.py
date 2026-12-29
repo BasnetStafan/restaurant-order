@@ -133,6 +133,9 @@ class Actor:
         match = CSRF_RE.search(page)
         data = dict(fields)
         data[CTF] = match.group(1) if match else ""
+        total = re.search(r'name="confirmed_total" value="([^"]*)"', page)
+        if total and path == "/order":
+            data["confirmed_total"] = total.group(1)
         body = urllib.parse.urlencode(data).encode()
         req = urllib.request.Request(BASE + path, data=body)
         try:

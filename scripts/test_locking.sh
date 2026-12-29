@@ -41,7 +41,7 @@ T1=$(item_ticket $JA); T2=$(item_ticket $JA)
 R2=$(item_save $JA "$T2" "LK Tab2 $RUN")
 R1=$(item_save $JA "$T1" "LK Tab1 STALE $RUN")
 STORED=$(db1 "SELECT name FROM menu_items WHERE id = $ITEM")
-if echo "$R2" | grep -q "saved=1" && echo "$R1" | grep -q "stale=1" && [ "$STORED" = "LK Tab2 $RUN" ]; then
+if echo "$R2" | grep -q "saved=1" && grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Tab2 $RUN" ]; then
   ok "LK-01 tab2 saved, tab1's stale save refused, stored value is tab2's"
 else ng "LK-01 two tabs (r2=$R2 r1=$R1 stored=$STORED)"; fi
 
@@ -50,7 +50,7 @@ TA=$(item_ticket $JA); TB=$(item_ticket $JB)
 RB=$(item_save $JB "$TB" "LK SessionB $RUN")
 RA=$(item_save $JA "$TA" "LK SessionA STALE $RUN")
 STORED=$(db1 "SELECT name FROM menu_items WHERE id = $ITEM")
-if echo "$RB" | grep -q "saved=1" && echo "$RA" | grep -q "stale=1" && [ "$STORED" = "LK SessionB $RUN" ]; then
+if echo "$RB" | grep -q "saved=1" && grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK SessionB $RUN" ]; then
   ok "LK-02 session B saved, session A's stale save refused"
 else ng "LK-02 two sessions (rb=$RB ra=$RA stored=$STORED)"; fi
 
@@ -59,7 +59,7 @@ T=$(item_ticket $JA)
 R1=$(item_save $JA "$T" "LK Replay First $RUN")
 R2=$(item_save $JA "$T" "LK Replay Second $RUN")
 STORED=$(db1 "SELECT name FROM menu_items WHERE id = $ITEM")
-if echo "$R1" | grep -q "saved=1" && echo "$R2" | grep -q "stale=1" && [ "$STORED" = "LK Replay First $RUN" ]; then
+if echo "$R1" | grep -q "saved=1" && grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Replay First $RUN" ]; then
   ok "LK-03 first save lands, the replayed ticket is refused and changes nothing"
 else ng "LK-03 replay (r1=$R1 r2=$R2 stored=$STORED)"; fi
 
@@ -79,7 +79,7 @@ curl -s -b $JA -c $JA -o /dev/null -X POST "$BASE/admin/items/$ITEM/sold-out" --
 R=$(item_save $JA "$T" "LK After Toggle $RUN")
 STORED=$(db1 "SELECT name FROM menu_items WHERE id = $ITEM")
 db "UPDATE menu_items SET is_sold_out = false WHERE id = $ITEM" >/dev/null
-if echo "$R" | grep -q "stale=1" && [ "$STORED" = "LK Fresh $RUN" ]; then
+if grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Fresh $RUN" ]; then
   ok "LK-10 the sold-out toggle moved the stamp; the open form's save is refused"
 else ng "LK-10 toggle invalidation (r=$R stored=$STORED)"; fi
 
@@ -97,7 +97,7 @@ R2=$(shop_save $JA "$S2" "LK Shop Tab2 $RUN")
 R1=$(shop_save $JA "$S1" "LK Shop STALE $RUN")
 STORED=$(db1 "SELECT shop_name FROM shop_profile WHERE branch_id = $SUITE_BID")
 db "UPDATE shop_profile SET shop_name = '$ORIG_SHOP' WHERE branch_id = $SUITE_BID" >/dev/null
-if echo "$R2" | grep -q "saved=1" && echo "$R1" | grep -q "stale=1" && [ "$STORED" = "LK Shop Tab2 $RUN" ]; then
+if echo "$R2" | grep -q "saved=1" && grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Shop Tab2 $RUN" ]; then
   ok "LK-05 shop profile: stale tab refused, tab2's name kept (original restored after)"
 else ng "LK-05 shop profile (r2=$R2 r1=$R1 stored=$STORED)"; fi
 
@@ -176,7 +176,7 @@ K1=$(cat_ticket $JA); K2=$(cat_ticket $JA)
 cat_save $JA "$K2" "LK Cat Tab2 $RUN" >/dev/null
 R=$(cat_save $JA "$K1" "LK Cat STALE $RUN")
 STORED=$(db1 "SELECT name FROM menu_categories WHERE id = $CAT")
-CATOK=0; echo "$R" | grep -q "stale=1" && [ "$STORED" = "LK Cat Tab2 $RUN" ] && CATOK=1
+CATOK=0; grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Cat Tab2 $RUN" ] && CATOK=1
 TOKEN=$(create_table $JA "LK-TBL-$RUN")
 TID2=$(db1 "SELECT id FROM dining_tables WHERE label = 'LK-TBL-$RUN'")
 cat > /tmp/tbl_ticket.py <<'PYEOF'
@@ -212,7 +212,7 @@ cpost() { # jar url referrer [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_lk_cpage.html
   local C=$(csrf /tmp/t1_lk_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_lk_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_lk_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_lk_cpage.html)
 }
 cpost $JC "/item/$ITEM/add" "/item/$ITEM" --data-urlencode "quantity=1" >/dev/null
 cpost $JC /order /cart >/dev/null
@@ -227,7 +227,7 @@ advance cooking >/dev/null
 S1=$(db1 "SELECT status FROM orders WHERE id = $OID")
 advance cooking >/dev/null
 S2=$(db1 "SELECT status FROM orders WHERE id = $OID")
-if [ "$S1" = "cooking" ] && [ "$S2" = "cooking" ] && grep -q "cannot move" /tmp/t1_lk_resp.html; then
+if [ "$S1" = "cooking" ] && [ "$S2" = "cooking" ] && grep -q "is already Cooking\|すでに" /tmp/t1_lk_resp.html; then
   ok "LK-08 first advance lands; the duplicate advance is refused, status unchanged"
 else ng "LK-08 advance (s1=$S1 s2=$S2)"; fi
 
@@ -244,7 +244,7 @@ G1=$(grp_ticket $JA); G2=$(grp_ticket $JA)
 grp_save $JA "$G2" "LK Group Tab2 $RUN" >/dev/null
 R=$(grp_save $JA "$G1" "LK Group STALE $RUN")
 STORED=$(db1 "SELECT name FROM option_groups WHERE id = $GID")
-if echo "$R" | grep -q "stale=1" && [ "$STORED" = "LK Group Tab2 $RUN" ]; then
+if grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Group Tab2 $RUN" ]; then
   ok "LK-11 option group: stale save refused, tab2's name kept"
 else ng "LK-11 option group (r=$R stored=$STORED)"; fi
 
@@ -265,7 +265,7 @@ N1=$(ntc_ticket $JA); N2=$(ntc_ticket $JA)
 ntc_save $JA "$N2" "LK Notice Tab2 $RUN" >/dev/null
 R=$(ntc_save $JA "$N1" "LK Notice STALE $RUN")
 STORED=$(db1 "SELECT title FROM notices WHERE id = $NID")
-if echo "$R" | grep -q "stale=1" && [ "$STORED" = "LK Notice Tab2 $RUN" ]; then
+if grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Notice Tab2 $RUN" ]; then
   ok "LK-12 notice: stale save refused, tab2's title kept"
 else ng "LK-12 notice (r=$R stored=$STORED)"; fi
 
@@ -287,7 +287,7 @@ W1=$(pg_ticket $JA); W2=$(pg_ticket $JA)
 pg_save $JA "$W2" "LK Page Tab2 $RUN" >/dev/null
 R=$(pg_save $JA "$W1" "LK Page STALE $RUN")
 STORED=$(db1 "SELECT title FROM content_pages WHERE id = $PGID")
-if echo "$R" | grep -q "stale=1" && [ "$STORED" = "LK Page Tab2 $RUN" ]; then
+if grep -q "changed after you opened" /tmp/t1_lk_resp.html && [ "$STORED" = "LK Page Tab2 $RUN" ]; then
   ok "LK-13 content page: stale save refused, tab2's title kept"
 else ng "LK-13 content page (r=$R stored=$STORED)"; fi
 

@@ -34,7 +34,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_ce_cpage.html
   local C=$(csrf /tmp/t1_ce_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_ce_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_ce_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_ce_cpage.html)
 }
 wait_cap() { # text timeout
   local want=$1 t=${2:-25} i=0
@@ -163,7 +163,7 @@ JOBS1=$(db1 "SELECT count(*) FROM print_jobs WHERE order_id = $OID1 AND target =
 if [ -n "$SID1" ] && [ "$TOTAL1" = "1600" ] && [ "$ENTERED1" = "$KID" ] && [ "$JOBS1" -ge 1 ]; then
   ok "CE-05 session opened, order 800x2=1600 on it, staff stamp, kitchen job queued"
 else ng "CE-05 dine-in entry (sid=$SID1 total=$TOTAL1 entered=$ENTERED1 jobs=$JOBS1)"; fi
-wait_cap "Order #$OID1 " && cap_drawn "$(cap_find "Order #$OID1 ")" dish "CE Main EN $RUN" x2 && ok "CE-05 kitchen ticket reached the fake printer with the English item name" \
+wait_cap "Order #$OID1 " && cap_drawn "$(cap_find "Order #$OID1 ")" dish "CE Main EN" "$RUN x2" && ok "CE-05 kitchen ticket reached the fake printer with the English item name" \
   || ng "CE-05 kitchen ticket reached the fake printer"
 
 echo "== CE-06: entry joins the phone session"

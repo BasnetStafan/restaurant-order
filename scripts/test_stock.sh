@@ -49,7 +49,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_st_cpage.html
   local C=$(csrf /tmp/t1_st_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_st_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_st_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_st_cpage.html)
 }
 stock_of() { db1 "SELECT COALESCE(stock_quantity::text, 'NULL') FROM menu_items WHERE id = $1"; }
 sale_sum() { db1 "SELECT COALESCE(sum(delta), 0) FROM stock_movements WHERE item_id = $1 AND kind = 'sale'"; }
@@ -186,11 +186,11 @@ curl -s -b $JT $BASE/takeout/cart -o /tmp/t1_st_cart1.html; C1=$(csrf /tmp/t1_st
 curl -s -b $JT2 $BASE/takeout/cart -o /tmp/t1_st_cart2.html; C2=$(csrf /tmp/t1_st_cart2.html)
 curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/takeout/checkout \
   --data-urlencode "name=ST Race1 $RUN" --data-urlencode "phone=09077770001" \
-  --data-urlencode "payment_method=pickup" --data-urlencode "$CTF=$C1" &
+  --data-urlencode "payment_method=pickup" --data-urlencode "$CTF=$C1" $(order_confirm /takeout/checkout /tmp/t1_st_cart1.html) &
 P1=$!
 curl -s -b $JT2 -c $JT2 -o /dev/null -X POST $BASE/takeout/checkout \
   --data-urlencode "name=ST Race2 $RUN" --data-urlencode "phone=09077770002" \
-  --data-urlencode "payment_method=pickup" --data-urlencode "$CTF=$C2" &
+  --data-urlencode "payment_method=pickup" --data-urlencode "$CTF=$C2" $(order_confirm /takeout/checkout /tmp/t1_st_cart2.html) &
 P2=$!
 wait $P1 $P2
 RACE_ORDERS=$(db1 "SELECT count(*) FROM orders WHERE id > $ORDWM6 AND customer_phone IN ('09077770001', '09077770002')")

@@ -101,8 +101,10 @@ fn validate_label(raw: &str) -> Result<String, AppError> {
 fn validate_seats(raw: Option<&str>) -> Result<Option<i32>, AppError> {
     match raw.map(str::trim) {
         None | Some("") => Ok(None),
-        Some(value) => match value.parse::<i32>() {
-            Ok(seats) if (1..=99).contains(&seats) => Ok(Some(seats)),
+        Some(value) => match crate::validation::whole_number(value)
+            .and_then(|seats| i32::try_from(seats).ok())
+        {
+            Some(seats) if (1..=99).contains(&seats) => Ok(Some(seats)),
             _ => Err(AppError::Validation(vec![FieldError::new(
                 "seats",
                 crate::staff_text::current().msg_seats_must_be_a_whole,

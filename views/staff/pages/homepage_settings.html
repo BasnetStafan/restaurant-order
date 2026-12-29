@@ -9,7 +9,7 @@
 <p class="admin-flash">{{ text.hp_no_profile }} <a href="/admin/content/shop">{{ text.ui_shop_profile }}</a></p>
 {% else %}
 <div id="hp-form-region">
-<form method="post" action="/admin/content/homepage" class="admin-form" data-unsaved-guard hx-post="/admin/content/homepage" hx-target="#hp-form-region" hx-select="#hp-form-region" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+<form method="post" action="/admin/content/homepage" class="admin-form" data-unsaved-guard{% if !errors.is_empty() %} data-unsaved-dirty{% endif %} hx-post="/admin/content/homepage" hx-target="#hp-form-region" hx-select="#hp-form-region" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.hp_section_top }}</h2>
     <div class="hp-pair">

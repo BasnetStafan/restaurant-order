@@ -234,7 +234,7 @@ Templates `error.html`, `forbidden_shell.html`.
 | Page | When | Content |
 |---|---|---|
 | Error | 404, 409 conflict, 500 | Heading, a plain explanation, **Back to Home**. 500 never shows internal details |
-| Forbidden | Signed in but lacking the permission | Inside the shell: "You don't have access to this page." Then **Who can do this**: the names (and emails) of active accounts holding the key, so the user knows whom to ask |
+| Forbidden | Signed in but lacking the permission | Inside the shell: "You don't have access to this page." Then **Who can do this**: the names (and emails) of up to three active accounts that hold the key and can work in this branch, its own accounts first, so the user knows whom to ask |
 | Not signed in | Any `/admin/*` URL | Redirect to S-01 |
 
 | ID | Check |

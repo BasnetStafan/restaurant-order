@@ -23,6 +23,18 @@ pub async fn find_live_by_table(
     Ok(session)
 }
 
+/// The tables of a branch with a live session (open or
+/// bill_requested).
+pub async fn live_table_ids(pool: &PgPool, branch_id: i64) -> Result<Vec<i64>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT table_id FROM table_sessions \
+         WHERE branch_id = $1 AND status IN ('open', 'bill_requested')",
+    )
+    .bind(branch_id)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// One table session by ID.
 pub async fn find_by_id(
     db: impl sqlx::PgExecutor<'_>,
@@ -102,12 +114,16 @@ pub async fn freeze_bill(
 /// freeze snapshot, so a later request re-freezes from the
 /// then-current orders. Who started the bill (DV-13) and the
 /// guest's pay-at-register choice belong to that request and
-/// are cleared with it. Returns the rows affected.
+/// are cleared with it, and so is the bill discount: it was
+/// given on the bill being taken back. Returns the rows
+/// affected.
 pub async fn unlock_bill(pool: &PgPool, id: i64) -> Result<u64, AppError> {
     let affected = sqlx::query(
         "UPDATE table_sessions
             SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL, bill_started_by = NULL,
-                register_pay_at = NULL, register_pay_amount_yen = NULL
+                register_pay_at = NULL, register_pay_amount_yen = NULL,
+                bill_discount_kind = NULL, bill_discount_value = NULL, bill_discount_label = NULL,
+                bill_discount_yen = 0
           WHERE id = $1 AND status = 'bill_requested'",
     )
     .bind(id)
@@ -320,14 +336,17 @@ pub async fn refreeze_bill(
     Ok(affected)
 }
 
-/// Unlocks the bill inside the caller's transaction (the
-/// billing service clears the session's discount shares in
-/// the same transaction, workbook §6.3).
+/// Unlocks the bill inside the caller's transaction, with
+/// the discount given on it (the billing service clears the
+/// session's discount shares in the same transaction,
+/// workbook §6.3).
 pub async fn unlock_bill_in_tx(conn: &mut sqlx::PgConnection, id: i64) -> Result<u64, AppError> {
     let affected = sqlx::query(
         "UPDATE table_sessions
             SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL, bill_started_by = NULL,
-                register_pay_at = NULL, register_pay_amount_yen = NULL
+                register_pay_at = NULL, register_pay_amount_yen = NULL,
+                bill_discount_kind = NULL, bill_discount_value = NULL, bill_discount_label = NULL,
+                bill_discount_yen = 0
           WHERE id = $1 AND status = 'bill_requested'",
     )
     .bind(id)

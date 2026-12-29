@@ -16,7 +16,7 @@ same across two signed-in staff sessions.
 
 | ID | Check | Expected |
 |----|-------|----------|
-| LK-01 | Menu item edit, two tabs | Tab 1's stale save refused (redirect to ?stale=1, explanation shown); the stored item still holds tab 2's values |
+| LK-01 | Menu item edit, two tabs | Tab 1's stale save refused (the form comes back with the explanation and the typed text; until 2026-12-29 a redirect to ?stale=1); the stored item still holds tab 2's values |
 | LK-02 | Menu item edit, two sessions | Session A's stale save refused; stored values are session B's |
 | LK-03 | Menu item edit, replayed ticket | The same ticket submitted twice: first save lands, the replay is refused and changes nothing |
 | LK-04 | Menu item edit, fresh save after a refusal | The reloaded edit page's new ticket saves successfully |

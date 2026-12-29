@@ -73,6 +73,64 @@ pub fn is_valid_email(email: &str) -> bool {
         && !email.contains(char::is_whitespace)
 }
 
+/// A typed number with its full-width forms (the Japanese
+/// keyboard's `１，０００`, `－５`, `１０％`) as their ASCII
+/// equivalents, trimmed on both sides (the ideographic space
+/// included). Nothing is removed from the middle, so what the
+/// person typed is still what gets judged.
+pub fn half_width(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .map(|c| match c {
+            // The full-width ASCII block sits at a fixed offset.
+            '\u{FF01}'..='\u{FF5E}' => {
+                char::from_u32(c as u32 - 0xFEE0).expect("full-width ASCII maps to ASCII")
+            }
+            '\u{2212}' => '-',
+            '\u{FFE5}' => '\u{A5}',
+            '\u{3000}' => ' ',
+            other => other,
+        })
+        .collect()
+}
+
+/// The one reading of a typed whole number (yen, quantity,
+/// count) on every form: full-width digits, thousands commas in
+/// their proper places (`1,000`), a leading yen sign and a
+/// trailing 円 are accepted. Anything else — a decimal, a
+/// misplaced comma, a word, nothing at all — is `None`, and the
+/// caller must refuse it with a message: an unreadable number is
+/// never skipped and never read as another number. The sign is
+/// kept, so range checks stay with the caller.
+pub fn whole_number(raw: &str) -> Option<i64> {
+    let text = half_width(raw);
+    let text = text.strip_prefix('\u{A5}').unwrap_or(&text);
+    let text = text.strip_suffix('円').unwrap_or(text).trim();
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let mut groups = digits.split(',');
+    let first = groups.next().unwrap_or("");
+    let rest: Vec<&str> = groups.collect();
+    let all_digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if !all_digits(first)
+        || (!rest.is_empty() && first.len() > 3)
+        || rest.iter().any(|part| part.len() != 3 || !all_digits(part))
+    {
+        return None;
+    }
+    let value = digits.replace(',', "").parse::<i64>().ok()?;
+    Some(if negative { -value } else { value })
+}
+
+/// A typed percentage: a [`whole_number`] that may carry a
+/// trailing percent sign (`10`, `10%`, `１０％`).
+pub fn percent_number(raw: &str) -> Option<i64> {
+    let text = half_width(raw);
+    whole_number(text.strip_suffix('%').unwrap_or(&text))
+}
+
 /// Returns the digits of a postal code when the input is exactly
 /// seven digits once hyphens are removed.
 ///
@@ -84,9 +142,10 @@ pub fn postal_code_digits(text: &str) -> Option<String> {
 
 /// Returns the digits of a phone number when the input is 10 or
 /// 11 digits once hyphens are removed (landline or mobile length).
+/// Full-width digits and hyphens read as their ASCII forms.
 /// The same strip rule as [`postal_code_digits`].
 pub fn phone_digits(text: &str) -> Option<String> {
-    digits_after_hyphen_strip(text).filter(|digits| (10..=11).contains(&digits.len()))
+    digits_after_hyphen_strip(&half_width(text)).filter(|digits| (10..=11).contains(&digits.len()))
 }
 
 /// Removes hyphens and returns the rest when it is all ASCII
@@ -159,9 +218,54 @@ pub fn is_katakana(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_katakana, is_valid_email, is_valid_slug, link_url_allowed, phone_digits,
-        postal_code_digits,
+        is_katakana, is_valid_email, is_valid_slug, link_url_allowed, percent_number, phone_digits,
+        postal_code_digits, whole_number,
     };
+
+    #[test]
+    fn whole_numbers_read_the_way_people_type_them() {
+        for (typed, value) in [
+            ("1000", 1000),
+            (" 1000 ", 1000),
+            ("1,000", 1000),
+            ("1,234,567", 1_234_567),
+            ("１０００", 1000),
+            ("１，０００", 1000),
+            ("\u{3000}５\u{3000}", 5),
+            ("￥1,000", 1000),
+            ("1000円", 1000),
+            ("-500", -500),
+            ("０", 0),
+        ] {
+            assert_eq!(whole_number(typed), Some(value), "{typed}");
+        }
+        for typed in [
+            "",
+            " ",
+            "1.5",
+            "800.00",
+            "1,00",
+            "1000,000",
+            ",100",
+            "10%",
+            "1 000",
+            "--5",
+            "-",
+            "abc",
+            "99999999999999999999",
+        ] {
+            assert_eq!(whole_number(typed), None, "{typed}");
+        }
+    }
+
+    #[test]
+    fn percentages_may_carry_the_sign() {
+        assert_eq!(percent_number("10"), Some(10));
+        assert_eq!(percent_number("10%"), Some(10));
+        assert_eq!(percent_number("１０％"), Some(10));
+        assert_eq!(percent_number("10%%"), None);
+        assert_eq!(percent_number("%"), None);
+    }
 
     #[test]
     fn email_shape_is_the_strict_rule_everywhere() {
@@ -195,6 +299,10 @@ mod tests {
             Some("09012345678")
         );
         assert_eq!(phone_digits("0312345678").as_deref(), Some("0312345678"));
+        assert_eq!(
+            phone_digits("０９０－１２３４－５６７８").as_deref(),
+            Some("09012345678")
+        );
         // Letters are refused even when the digit count would fit.
         assert_eq!(phone_digits("090-abcd-5678"), None);
         assert_eq!(phone_digits("123"), None);

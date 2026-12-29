@@ -48,7 +48,7 @@ cpost() { # jar url referrer-page [data args...] (CSRF only, no ticket)
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_rb_cpage.html
   local C=$(csrf /tmp/t1_rb_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rb_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rb_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_rb_cpage.html)
 }
 switch_branch() { # jar branch_id
   spost "$1" "/admin/branch" "/admin" --data-urlencode "branch_id=$2" >/dev/null

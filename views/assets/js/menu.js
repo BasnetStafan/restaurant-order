@@ -460,13 +460,16 @@ document.addEventListener("click", function (event) {
 
     function fillModal(doc) {
         modalBody.innerHTML = "";
+        // The allergens and the "ask staff" note come along
+        // (C06-A6): a guest can add from here without ever
+        // seeing the full page.
         var content = document.createElement("div");
         content.className = "item-modal-content";
         var figure = doc.querySelector("figure.item-image");
         if (figure) {
             modalBody.appendChild(document.importNode(figure, true));
         }
-        ["h1", ".detail-price", ".tax-lines", ".item-chips", ".item-desc", ".form-error", ".sold-out-badge"].forEach(function (selector) {
+        ["h1", ".detail-price", ".tax-lines", ".item-chips", ".frozen-banner", ".item-desc", ".item-description", ".item-tags", ".form-error", ".sold-out-badge", ".sold-out"].forEach(function (selector) {
             var node = doc.querySelector(selector);
             if (node) {
                 content.appendChild(document.importNode(node, true));
@@ -493,7 +496,14 @@ document.addEventListener("click", function (event) {
         fetch(link.href, { credentials: "same-origin" })
             .then(function (response) { return response.text(); })
             .then(function (html) {
-                fillModal(new DOMParser().parseFromString(html, "text/html"));
+                var doc = new DOMParser().parseFromString(html, "text/html");
+                // Not a dish page (the phone lost its table, or
+                // the dish is gone): show that page in full.
+                if (!doc.querySelector("figure.item-image")) {
+                    window.location.assign(link.href);
+                    return;
+                }
+                fillModal(doc);
             })
             .catch(function () {
                 window.location = link.href;

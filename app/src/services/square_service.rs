@@ -333,6 +333,9 @@ pub enum SquareStart {
         /// The balance due at the moment of the refusal.
         remaining: i64,
     },
+    /// The bill is not the one the cashier's screen showed;
+    /// nothing was started.
+    BillMoved(crate::services::billing_service::PayRefusal),
     /// The terminal could not be given the checkout; the
     /// payment row was marked failed, nothing is pending.
     TerminalUnreachable,
@@ -357,6 +360,7 @@ pub async fn start_session_payment(
     staff_id: i64,
     table_session_id: i64,
     amount_yen: Option<i64>,
+    seen: &crate::services::billing_service::SeenBill,
 ) -> Result<SquareStart, AppError> {
     let Some(client) = SquareClient::from_config() else {
         return Ok(SquareStart::TerminalUnreachable);
@@ -399,7 +403,7 @@ pub async fn start_session_payment(
     {
         return Err(AppError::Conflict(
             crate::staff_text::current()
-                .msg_that_business_day_is_already
+                .msg_day_closed_no_payment
                 .to_string(),
         ));
     }
@@ -421,6 +425,13 @@ pub async fn start_session_payment(
     let uncovered = (total - paid - in_flight).max(0);
     if uncovered == 0 {
         return Ok(SquareStart::Refused { remaining: 0 });
+    }
+    if let Err(refusal) = seen.check(
+        locked.bill_discount_kind.as_deref(),
+        locked.bill_discount_value,
+        uncovered,
+    ) {
+        return Ok(SquareStart::BillMoved(refusal));
     }
     let amount = amount_yen.unwrap_or(uncovered);
     if amount < 1 || amount > uncovered {

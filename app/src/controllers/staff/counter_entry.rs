@@ -52,9 +52,9 @@ use crate::repositories::{cart_repository, menu_repository, options_repository, 
 use crate::services::ordering_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::counter_entry::{
-    CounterEntryItemTemplate, CounterEntryTemplate, DraftsTemplate, HeldDraft, ItemSheetTemplate,
-    PosActionbarTemplate, RegisterCategory, RegisterItem, RegisterLine, RegisterOptionGroup,
-    RegisterOptionValue, SlipTemplate,
+    BillQuoteView, CounterEntryItemTemplate, CounterEntryTemplate, DraftsTemplate, HeldDraft,
+    ItemSheetTemplate, PlaceFields, PosActionbarTemplate, PosQuoteAnswerTemplate, RegisterCategory,
+    RegisterItem, RegisterLine, RegisterOptionGroup, RegisterOptionValue, SlipTemplate,
 };
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
@@ -113,20 +113,22 @@ fn pay_now_message(text: &crate::staff_text::StaffText, message: &str) -> Option
 
 fn staff_message(message: &str) -> String {
     if message == CUSTOMER_SESSION_FROZEN_MESSAGE {
-        "This table's bill has been requested, so the session is frozen. \
-         Unlock the bill on the Billing screen to enter orders again."
-            .to_string()
+        crate::staff_text::current().pos_session_frozen.to_string()
     } else if message.contains(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE) {
         crate::staff_text::current()
             .msg_that_item_is_not_available
             .to_string()
-    } else if message == CUSTOMER_OPTION_REQUIRED_MESSAGE {
+    } else if message == CUSTOMER_OPTION_REQUIRED_MESSAGE
+        || crate::messages::parse_option_missing_message(message).is_some()
+    {
         crate::staff_text::current()
             .msg_choose_one_option_in_every
             .to_string()
-    } else if let Some((name, bound, kind)) = crate::messages::parse_option_limit_message(message) {
+    } else if let Some((names, bound, kind)) = crate::messages::parse_option_limit_message(message)
+    {
         // W5: the composed multi-select limit refusals,
         // restated in staff wording with the group name.
+        let name = crate::messages::pick_name(names, !crate::staff_text::current_locale().is_ja());
         match kind {
             crate::messages::OptionLimitKind::Min => {
                 let text = crate::staff_text::current();
@@ -163,7 +165,7 @@ fn staff_message(message: &str) -> String {
 /// hidden fields so the register is stateless — the
 /// carts and sessions live in the database, as the
 /// phone flow keeps them.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct ContextQuery {
     /// "dine_in" (default) or "takeout".
     pub mode: Option<String>,
@@ -195,6 +197,207 @@ pub struct ContextQuery {
     /// the slip-panel selector ("eat_in" / "takeout");
     /// absent leaves new lines in the cart's default mode.
     pub tax_context: Option<String>,
+    /// The rest of the takeout placement form as typed, carried
+    /// back after a refusal like the name and the phone: the bill
+    /// discount's kind.
+    pub bill_discount_kind: Option<String>,
+    /// The bill discount's value, as typed.
+    pub bill_discount_value: Option<String>,
+    /// The bill discount's receipt label.
+    pub bill_discount_label: Option<String>,
+    /// The payment choice ("now" / "pickup").
+    pub pay: Option<String>,
+    /// The Pay-now method.
+    pub pay_method: Option<String>,
+    /// The amount received, as typed.
+    pub tendered_yen: Option<String>,
+    /// The form field a refusal is about, marked on the slip.
+    pub fix: Option<String>,
+}
+
+/// A bill discount as typed, read once for the quote and for
+/// the placement.
+type TypedDiscount = Option<(&'static str, i64)>;
+
+/// Why a typed bill discount cannot be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DiscountProblem {
+    /// A kind is chosen but no value is typed yet.
+    Empty,
+    /// The percentage is not a whole number from 1 to 100.
+    Percent,
+    /// The amount is not a whole number of yen over 0.
+    Value,
+}
+
+impl DiscountProblem {
+    fn message(self) -> &'static str {
+        let text = crate::staff_text::current();
+        match self {
+            Self::Percent => text.msg_a_percent_discount_must_be,
+            Self::Empty | Self::Value => text.msg_enter_a_discount_value_over,
+        }
+    }
+}
+
+/// Reads a typed bill discount. No kind means no discount,
+/// whatever stands in the value field.
+fn typed_bill_discount(
+    kind: Option<&str>,
+    value: Option<&str>,
+) -> Result<TypedDiscount, DiscountProblem> {
+    let kind = match kind.map(str::trim) {
+        None | Some("") => return Ok(None),
+        Some("yen") => "yen",
+        Some("percent") => "percent",
+        Some(_) => return Err(DiscountProblem::Value),
+    };
+    let raw = value.map(str::trim).unwrap_or("");
+    if raw.is_empty() {
+        return Err(DiscountProblem::Empty);
+    }
+    if kind == "percent" {
+        crate::validation::percent_number(raw)
+            .filter(|value| (1..=100).contains(value))
+            .map(|value| Some((kind, value)))
+            .ok_or(DiscountProblem::Percent)
+    } else {
+        crate::validation::whole_number(raw)
+            .filter(|value| *value > 0)
+            .map(|value| Some((kind, value)))
+            .ok_or(DiscountProblem::Value)
+    }
+}
+
+/// What a takeout order of these lines would be recorded at with
+/// this bill discount: (total after it, the discount). The
+/// placement's own arithmetic, so the amount the screen asks for
+/// is the amount that is recorded.
+fn bill_quote(
+    lines: &[crate::models::ordering::CartLineWithOptions],
+    discount: TypedDiscount,
+) -> (i64, i64) {
+    let mut by_rate: std::collections::BTreeMap<i32, i64> = std::collections::BTreeMap::new();
+    for line in lines {
+        *by_rate.entry(line.effective_tax_rate()).or_default() += line.line_total_yen();
+    }
+    let groups: Vec<(i32, i64)> = by_rate.into_iter().collect();
+    let total: i64 = groups.iter().map(|(_, subtotal)| subtotal).sum();
+    let (_, resolved) = crate::services::billing_service::distribute_bill_discount(
+        &groups,
+        discount.map(|(kind, _)| kind),
+        discount.map(|(_, value)| value),
+    );
+    (total - resolved, resolved)
+}
+
+/// The quote as the slip shows it, from the discount as typed.
+fn quote_view(
+    text: &crate::staff_text::StaffText,
+    lines: &[crate::models::ordering::CartLineWithOptions],
+    query: &ContextQuery,
+) -> BillQuoteView {
+    let typed = typed_bill_discount(
+        query.bill_discount_kind.as_deref(),
+        query.bill_discount_value.as_deref(),
+    );
+    let (total, discount) = bill_quote(lines, typed.unwrap_or_default());
+    BillQuoteView {
+        error: match typed {
+            Err(DiscountProblem::Empty) | Ok(_) => None,
+            Err(problem) => Some(problem.message().to_string()),
+        },
+        after_text: (discount > 0).then(|| {
+            text.fill2(
+                text.pos_quote_after,
+                display_price(total),
+                display_price(discount),
+            )
+        }),
+        collect_yen: total,
+        collect_text: display_price(total),
+    }
+}
+
+/// GET /admin/counter-entry/quote — the takeout slip's amount to
+/// collect with the bill discount typed so far. Reads only.
+pub async fn quote(
+    State(pool): State<PgPool>,
+    session: Session,
+    CurrentStaff(staff): CurrentStaff,
+    Query(query): Query<ContextQuery>,
+) -> Response {
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    let text = crate::session::staff_text(&session).await;
+    let lines = async {
+        match find_takeout_draft(&pool, branch_id, staff.id, query.draft_id).await? {
+            Some(id) => cart_repository::list_lines(&pool, &CartOwner::Draft(id)).await,
+            None => Ok(Vec::new()),
+        }
+    };
+    match lines.await {
+        Ok(lines) => {
+            let quote = quote_view(&text, &lines, &query);
+            super::fragment_response(super::fragment(PosQuoteAnswerTemplate { text, quote }))
+        }
+        Err(e) => super::server_error("register quote failed", &e),
+    }
+}
+
+/// Gives cart options stored before their English names were kept
+/// the English names of the registry, for display only: the
+/// stored line is untouched.
+async fn fill_english_options(
+    pool: &PgPool,
+    lines: &mut [crate::models::ordering::CartLineWithOptions],
+) -> Result<(), AppError> {
+    let missing: Vec<i64> = lines
+        .iter()
+        .flat_map(|line| &line.options)
+        .filter(|o| o.option_name_en.is_none() || o.value_name_en.is_none())
+        .map(|o| o.option_value_id)
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let names = options_repository::english_names(pool, &missing).await?;
+    for option in lines.iter_mut().flat_map(|line| &mut line.options) {
+        if let Some((group_en, value_en)) = names.get(&option.option_value_id) {
+            if option.option_name_en.is_none() {
+                option.option_name_en.clone_from(group_en);
+            }
+            if option.value_name_en.is_none() {
+                option.value_name_en.clone_from(value_en);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A table's name on the register. A label that carries the
+/// Japanese word for a table reads with the English one for an
+/// English reader; any other label stays as registered.
+fn table_text(text: &crate::staff_text::StaffText, label: &str) -> String {
+    let number = label
+        .trim()
+        .strip_prefix("テーブル")
+        .map(|rest| rest.trim_start_matches(['-', '\u{2010}', ' ', '\u{3000}']));
+    match number {
+        Some(number) if !text.ja && !number.is_empty() => text.table_name(number),
+        _ => text.table_name(label),
+    }
+}
+
+/// A category's name on the register: its English name for an
+/// English reader when it has one, else its short or full name.
+fn category_name<'a>(
+    text: &crate::staff_text::StaffText,
+    category: &'a crate::models::menu::MenuCategory,
+) -> &'a str {
+    text.own_name(category.display_name(), category.name_en.as_deref())
 }
 
 /// Resolves a register table ID to a table the
@@ -368,7 +571,11 @@ async fn popular_today(
 /// Builds the register's menu: active categories with
 /// their active items (sold-out items stay visible and
 /// marked, as on the customer's menu).
-async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCategory>, AppError> {
+async fn register_menu(
+    pool: &PgPool,
+    branch_id: i64,
+    text: &crate::staff_text::StaffText,
+) -> Result<Vec<RegisterCategory>, AppError> {
     let categories = menu_repository::list_categories(pool, branch_id).await?;
     let items = menu_repository::list_active_items(pool, branch_id).await?;
     let with_options: std::collections::HashSet<i64> =
@@ -390,7 +597,13 @@ async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCate
             .filter(|item| item.category_id == category.id)
             .map(|item| RegisterItem {
                 id: item.id,
-                name: item.name.clone(),
+                name: text
+                    .own_name(&item.name, item.name_en.as_deref())
+                    .to_string(),
+                search_text: match item.name_en.as_deref() {
+                    Some(name_en) => format!("{} {}", item.name, name_en.trim()),
+                    None => item.name.clone(),
+                },
                 price_text: display_price(item.price_yen),
                 sold_out: item.effectively_sold_out(),
                 unavailable: menu_repository::availability_at(item, category, parent, now)
@@ -422,8 +635,8 @@ async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCate
                 child_blocks.push((
                     format!(
                         "{} \u{203a} {}",
-                        category.display_name(),
-                        child.display_name()
+                        category_name(text, category),
+                        category_name(text, child)
                     ),
                     rows,
                 ));
@@ -438,7 +651,7 @@ async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCate
         let color_index = category.effective_color(top_rank);
         top_rank += 1;
         grouped.push(RegisterCategory {
-            name: category.display_name().to_string(),
+            name: category_name(text, category).to_string(),
             color_index,
             items: own,
         });
@@ -455,7 +668,8 @@ async fn register_menu(pool: &PgPool, branch_id: i64) -> Result<Vec<RegisterCate
 
 /// The held-draft summaries shared by the register home's
 /// strip and the drafts page: label or auto-label,
-/// creator, line count, live total and age.
+/// creator, line count, live total and age. A draft without
+/// lines holds nothing and is not a held receipt.
 async fn held_draft_views(
     pool: &PgPool,
     branch_id: i64,
@@ -465,6 +679,9 @@ async fn held_draft_views(
     let mut views: Vec<HeldDraft> = Vec::new();
     for draft in drafts {
         let lines = cart_repository::list_lines(pool, &CartOwner::Draft(draft.id)).await?;
+        let Some(first) = lines.first() else {
+            continue;
+        };
         let (_, total) = ordering_service::cart_totals(&lines);
         let label_text = match draft
             .label
@@ -473,14 +690,12 @@ async fn held_draft_views(
             .filter(|label| !label.is_empty())
         {
             Some(label) => label.to_string(),
-            None => match lines.first() {
-                Some(first) => format!("{} · {}", jst_text(draft.created_at), first.line.item_name),
-                None => format!(
-                    "{} · {}",
-                    jst_text(draft.created_at),
-                    crate::staff_text::current().msg_draft_empty
-                ),
-            },
+            None => format!(
+                "{} · {}",
+                jst_text(draft.created_at),
+                crate::staff_text::current()
+                    .own_name(&first.line.item_name, first.line.item_name_en.as_deref())
+            ),
         };
         views.push(HeldDraft {
             id: draft.id,
@@ -552,14 +767,19 @@ async fn build_home(
         Some((owner, session, draft_id)) => (Some(owner), session, draft_id),
         None => (None, None, None),
     };
-    let lines = match &owner {
+    let mut lines = match &owner {
         Some(owner) => match cart_repository::list_lines(pool, owner).await {
             Ok(lines) => lines,
             Err(e) => return Err(super::server_error("register cart load failed", &e)),
         },
         None => Vec::new(),
     };
-    let categories = match register_menu(pool, branch_id).await {
+    if !staff_text.ja
+        && let Err(e) = fill_english_options(pool, &mut lines).await
+    {
+        return Err(super::server_error("register option names load failed", &e));
+    }
+    let categories = match register_menu(pool, branch_id, &staff_text).await {
         Ok(categories) => categories,
         Err(e) => return Err(super::server_error("register menu load failed", &e)),
     };
@@ -576,7 +796,7 @@ async fn build_home(
         .filter(|table| table.is_active)
         .map(|table| SelectOption {
             value: table.id.to_string(),
-            label: crate::staff_text::current().table_name(&table.label),
+            label: table_text(&staff_text, &table.label),
             selected: query.table_id == Some(table.id),
         })
         .collect();
@@ -599,7 +819,7 @@ async fn build_home(
         tables
             .iter()
             .find(|table| table.id == table_id)
-            .map(|table| crate::staff_text::current().table_name(&table.label))
+            .map(|table| table_text(&staff_text, &table.label))
     });
     let billing_href = session
         .as_ref()
@@ -642,6 +862,13 @@ async fn build_home(
         .find(|branch| branch.id == branch_id)
         .map(|branch| branch.name.clone())
         .unwrap_or_default();
+    let branch_name =
+        match crate::repositories::branch_repository::find_branch(pool, branch_id).await {
+            Ok(Some(branch)) => staff_text
+                .own_name(&branch.name, Some(&branch.name_en))
+                .to_string(),
+            _ => branch_name,
+        };
     let mut rate_counts: Vec<(i32, usize)> = Vec::new();
     for line in &lines {
         let rate = line.effective_tax_rate();
@@ -652,12 +879,25 @@ async fn build_home(
     }
     let tax_summary_text = rate_counts
         .iter()
-        .map(|(rate, count)| format!("{count} lines at {rate}%"))
+        .map(|(rate, count)| staff_text.fill2(staff_text.pos_lines_at_rate, count, rate))
         .collect::<Vec<_>>()
         .join(" · ");
+    let fix = query.fix.clone().unwrap_or_default();
+    let place = PlaceFields {
+        bill_discount_kind: query.bill_discount_kind.clone().unwrap_or_default(),
+        bill_discount_value: query.bill_discount_value.clone().unwrap_or_default(),
+        bill_discount_label: query.bill_discount_label.clone().unwrap_or_default(),
+        pay_now: query.pay.as_deref() == Some("now"),
+        pay_card: query.pay_method.as_deref() == Some("card_external"),
+        tendered_yen: query.tendered_yen.clone().unwrap_or_default(),
+        fix,
+    };
+    let quote = quote_view(&staff_text, &lines, query);
     Ok(CounterEntryTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         change_card,
+        place,
+        quote,
         text: staff_text,
         staff_name: staff.display_name.clone(),
         nav: "counter_entry",
@@ -690,14 +930,23 @@ async fn build_home(
             .iter()
             .map(|line| RegisterLine {
                 id: line.line.id,
-                name: line.line.item_name.clone(),
+                name: crate::staff_text::current()
+                    .own_name(&line.line.item_name, line.line.item_name_en.as_deref())
+                    .to_string(),
                 options_text: if line.options.is_empty() {
                     None
                 } else {
                     Some(
                         line.options
                             .iter()
-                            .map(|o| format!("{}: {}", o.option_name, o.value_name))
+                            .map(|o| {
+                                let text = crate::staff_text::current();
+                                format!(
+                                    "{}: {}",
+                                    text.own_name(&o.option_name, o.option_name_en.as_deref()),
+                                    text.own_name(&o.value_name, o.value_name_en.as_deref())
+                                )
+                            })
                             .collect::<Vec<_>>()
                             .join(", "),
                     )
@@ -709,10 +958,10 @@ async fn build_home(
                 unavailable: line.is_unavailable(),
                 discount_text: if line.line.discount_yen > 0 {
                     Some(match line.line.discount_kind.as_deref() {
-                        Some("percent") => format!(
-                            "{}% off −{}",
+                        Some("percent") => crate::staff_text::current().fill2(
+                            crate::staff_text::current().pos_line_percent_off,
                             line.line.discount_value.unwrap_or_default(),
-                            display_price(line.line.discount_yen)
+                            display_price(line.line.discount_yen),
                         ),
                         _ => crate::staff_text::current().fill1(
                             crate::staff_text::current().msg_discount,
@@ -728,6 +977,7 @@ async fn build_home(
                     .discount_value
                     .map(|value| value.to_string())
                     .unwrap_or_default(),
+                discount_error: None,
                 unit_price_text: display_price(line.unit_price_yen()),
                 is_custom: line.is_custom(),
                 tax_kind: line.line.mode.clone(),
@@ -802,10 +1052,18 @@ pub async fn home(
 /// The slip fragment for a built register page, with
 /// the out-of-band companions every slip swap needs:
 /// the action bar (its buttons depend on the cart),
-/// the item sheet cleared (an add closes it), and —
-/// when the action was refused — the refusal line in
-/// the flash region.
+/// the item sheet cleared (an add closes it), and the flash
+/// region: the action's own line, or nothing, so an earlier
+/// message never outlives the next action.
 fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
+    let mut html = slip_html_keeping_sheet(template, msg);
+    html.push_str("<div id=\"item-sheet\" hx-swap-oob=\"innerHTML\"></div>");
+    html
+}
+
+/// [`slip_html`] without closing the item sheet: a refused add
+/// leaves the chosen options, quantity and note to correct.
+fn slip_html_keeping_sheet(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
     let slip = SlipTemplate {
         mode: template.mode.clone(),
         is_takeout: template.is_takeout,
@@ -829,6 +1087,8 @@ fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
         phone_value: template.phone_value.clone(),
         branch_name: template.branch_name.clone(),
         tax_summary_text: template.tax_summary_text.clone(),
+        place: template.place.clone(),
+        quote: template.quote.clone(),
         text: template.text.clone(),
     };
     let actionbar = PosActionbarTemplate {
@@ -843,13 +1103,12 @@ fn slip_html(template: &CounterEntryTemplate, msg: Option<&str>) -> String {
     };
     let mut html = super::fragment(slip);
     html.push_str(&super::fragment(actionbar));
-    html.push_str("<div id=\"item-sheet\" hx-swap-oob=\"innerHTML\"></div>");
-    if let Some(msg) = msg {
-        html.push_str(&format!(
-            "<div id=\"hx-flash\" hx-swap-oob=\"innerHTML\"><p class=\"admin-flash\">{}</p></div>",
-            escape_fragment_text(msg)
-        ));
-    }
+    let line = msg
+        .map(|msg| format!("<p class=\"admin-flash\">{}</p>", escape_fragment_text(msg)))
+        .unwrap_or_default();
+    html.push_str(&format!(
+        "<div id=\"hx-flash\" hx-swap-oob=\"innerHTML\">{line}</div>"
+    ));
     html
 }
 
@@ -887,13 +1146,9 @@ async fn slip_answer(
         mode: Some(mode.to_string()),
         table_id,
         draft_id,
-        msg: None,
-        placed: None,
         added,
-        pickup: None,
-        name: None,
-        phone: None,
         tax_context: tax_context.map(str::to_string),
+        ..ContextQuery::default()
     };
     match build_home(pool, session, staff, &query).await {
         Ok(template) => super::fragment_response(slip_html(&template, msg.as_deref())),
@@ -986,19 +1241,6 @@ fn home_href_d(
     format!("/admin/counter-entry?{}", params.join("&"))
 }
 
-/// The register URL after a refused takeout
-/// placement: the notice plus the typed name and phone
-/// (CR-24), so a refusal costs a correction, not a
-/// retype.
-fn takeout_retry_href(msg: &str, name: &str, phone: &str, draft_id: Option<i64>) -> String {
-    format!(
-        "{}&name={}&phone={}",
-        home_href_d("takeout", None, draft_id, Some(msg), None, None),
-        urlencoding_component(name),
-        urlencoding_component(phone)
-    )
-}
-
 /// A submitted tax context, validated: only the two
 /// kinds exist; anything else is no context at all.
 fn valid_tax_context(value: Option<&str>) -> Option<&str> {
@@ -1088,10 +1330,17 @@ pub async fn item_page(
         table_id: query.table_id,
         draft_id: query.draft_id,
         item_id: item.id,
-        name: item.name.clone(),
+        name: text
+            .own_name(&item.name, item.name_en.as_deref())
+            .to_string(),
         price_text: display_price(item.price_yen),
         price_yen: item.price_yen,
-        description: item.description.clone().unwrap_or_default(),
+        description: crate::customer_text::display_description(
+            &item.description,
+            &item.description_en,
+            !text.ja,
+        )
+        .to_string(),
         sold_out: item.effectively_sold_out(),
         unavailable,
         option_groups: groups
@@ -1101,7 +1350,9 @@ pub async fn item_page(
                 let multi = group.group.is_multi();
                 RegisterOptionGroup {
                     id: group.group.id,
-                    name: group.group.name.clone(),
+                    name: text
+                        .own_name(&group.group.name, group.group.name_en.as_deref())
+                        .to_string(),
                     multi,
                     required: group.is_required,
                     hint: if multi {
@@ -1116,7 +1367,9 @@ pub async fn item_page(
                         .enumerate()
                         .map(|(index, value)| RegisterOptionValue {
                             id: value.id,
-                            name: value.name.clone(),
+                            name: text
+                                .own_name(&value.name, value.name_en.as_deref())
+                                .to_string(),
                             delta_text: if value.price_delta_yen == 0 {
                                 String::new()
                             } else if value.price_delta_yen > 0 {
@@ -1236,7 +1489,13 @@ pub async fn add(
         Ok(None) => {
             return refuse_answer(
                 hx,
-                home_href(mode, None, Some("Choose a table first."), None, None),
+                home_href(
+                    mode,
+                    None,
+                    Some(crate::staff_text::current().pos_choose_table),
+                    None,
+                    None,
+                ),
             );
         }
         Err(AppError::Conflict(message)) => {
@@ -1247,12 +1506,12 @@ pub async fn add(
         }
         Err(e) => return super::server_error("register session load failed", &e),
     };
-    // The customer's own parsing rule: a non-numeric
-    // quantity becomes 0 and the service's range check
-    // refuses it; a missing field defaults to 1.
+    // The shared number rule: an unreadable quantity becomes
+    // 0 and the service's range check refuses it; a missing
+    // field defaults to 1.
     let quantity: i32 = match form.get("quantity") {
         None => 1,
-        Some(value) => value.parse().unwrap_or(0),
+        Some(value) => typed_quantity(value).unwrap_or(0),
     };
     let chosen: Vec<i64> = form.option_value_ids();
     let note = form.get("note");
@@ -1280,7 +1539,16 @@ pub async fn add(
         }
     }
     match ordering_service::add_to_cart(&pool, &owner, item_id, quantity, note, &chosen).await {
-        Ok(()) => {
+        Ok(done) => {
+            // A line stops at its limit: say what went in.
+            let capped = (done.added < done.requested).then(|| {
+                let text = crate::staff_text::current();
+                if done.added == 0 {
+                    text.pos_add_full.to_string()
+                } else {
+                    text.fill1(text.pos_add_partly, done.added)
+                }
+            });
             // The add either merged into the line carrying
             // the same (item, note, options) triple or
             // created it, so re-listing the cart and
@@ -1346,7 +1614,7 @@ pub async fn add(
                 }
             }
             let mut href = with_tax_context(
-                home_href_d(mode, table_id, draft_id, None, None, None),
+                home_href_d(mode, table_id, draft_id, capped.as_deref(), None, None),
                 tax_context,
             );
             if let Some(line_id) = added_line {
@@ -1361,7 +1629,7 @@ pub async fn add(
                     table_id,
                     draft_id,
                     tax_context,
-                    None,
+                    capped,
                     added_line,
                     href,
                 )
@@ -1376,19 +1644,19 @@ pub async fn add(
                 tax_context,
             );
             if hx {
-                slip_answer(
-                    &pool,
-                    &tower_session,
-                    &staff,
-                    mode,
+                let query = ContextQuery {
+                    mode: Some(mode.to_string()),
                     table_id,
                     draft_id,
-                    tax_context,
-                    Some(message),
-                    None,
-                    href,
-                )
-                .await
+                    tax_context: tax_context.map(str::to_string),
+                    ..ContextQuery::default()
+                };
+                match build_home(&pool, &tower_session, &staff, &query).await {
+                    Ok(template) => {
+                        super::fragment_response(slip_html_keeping_sheet(&template, Some(&message)))
+                    }
+                    Err(_) => super::hx_full_redirect(Redirect::to(&href).into_response()),
+                }
             } else {
                 Redirect::to(&href).into_response()
             }
@@ -1414,9 +1682,8 @@ pub struct PlaceForm {
     pub phone: Option<String>,
     /// Bill discount kind ('yen'/'percent'/empty).
     pub bill_discount_kind: Option<String>,
-    /// Bill discount entered value.
-    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
-    pub bill_discount_value: Option<i64>,
+    /// Bill discount value, as typed: read with its kind.
+    pub bill_discount_value: Option<String>,
     /// Bill discount receipt label.
     pub bill_discount_label: Option<String>,
     /// Takeout payment choice (DV-19): "now" pays at the
@@ -1427,14 +1694,11 @@ pub struct PlaceForm {
     pub pay_method: Option<String>,
     /// Pay-now cash tendered, as typed.
     pub tendered_yen: Option<String>,
-    /// An amount, if a client posts one. Never trusted: it
-    /// must equal the server's total or nothing is recorded.
+    /// The amount the Pay now panel showed. Never trusted: it
+    /// must equal the total being recorded or nothing is.
     pub amount_yen: Option<String>,
 }
 
-/// POST /admin/counter-entry/place — places the working
-/// cart as an order, stamped with the entering staff
-/// member.
 /// The place post's HX answer (the postback build,
 /// B2-13): the register rebuilt for the outcome — the
 /// new slip, the action bar, the held strip and the
@@ -1459,8 +1723,12 @@ async fn place_answer(
                     crate::views::staff::counter_entry::HeldStripTemplate::from_page(&template),
                 ));
                 html.push_str(&format!(
-                    "<a id=\"receipts-link\" hx-swap-oob=\"true\" href=\"/admin/counter-entry/drafts\">Receipts ({})</a>",
-                    template.receipts_count
+                    "<a id=\"receipts-link\" hx-swap-oob=\"true\" href=\"/admin/counter-entry/drafts\">{}</a>",
+                    escape_fragment_text(
+                        &template
+                            .text
+                            .fill1(template.text.ui_receipts, template.receipts_count)
+                    )
                 ));
             }
             // UX-C2: a cash Pay now answers with the change
@@ -1476,23 +1744,61 @@ async fn place_answer(
     }
 }
 
-/// The register context a takeout place retry rebuilds:
-/// the working draft with the typed name/phone kept.
-fn takeout_retry_query(draft_id: Option<i64>, typed_name: &str, typed_phone: &str) -> ContextQuery {
-    ContextQuery {
+/// A refused takeout placement: the slip again with everything
+/// typed still there (CR-24), so a refusal costs a correction,
+/// not a retype. `fix` names the form field to correct, empty
+/// when the refusal is not about one.
+#[allow(clippy::too_many_arguments)]
+async fn takeout_refused(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    hx: bool,
+    form: &PlaceForm,
+    draft_id: Option<i64>,
+    fix: &'static str,
+    msg: String,
+) -> Response {
+    let query = ContextQuery {
         mode: Some("takeout".to_string()),
-        table_id: None,
         draft_id,
-        msg: None,
-        placed: None,
-        added: None,
-        pickup: None,
-        name: Some(typed_name.to_string()),
-        phone: Some(typed_phone.to_string()),
-        tax_context: None,
+        name: form.name.clone(),
+        phone: form.phone.clone(),
+        bill_discount_kind: form.bill_discount_kind.clone(),
+        bill_discount_value: form.bill_discount_value.clone(),
+        bill_discount_label: form.bill_discount_label.clone(),
+        pay: form.pay.clone(),
+        pay_method: form.pay_method.clone(),
+        tendered_yen: form.tendered_yen.clone(),
+        fix: Some(fix.to_string()),
+        ..ContextQuery::default()
+    };
+    let mut href = home_href_d("takeout", None, draft_id, Some(&msg), None, None);
+    for (key, value) in [
+        ("name", &query.name),
+        ("phone", &query.phone),
+        ("bill_discount_kind", &query.bill_discount_kind),
+        ("bill_discount_value", &query.bill_discount_value),
+        ("bill_discount_label", &query.bill_discount_label),
+        ("pay", &query.pay),
+        ("pay_method", &query.pay_method),
+        ("tendered_yen", &query.tendered_yen),
+        ("fix", &query.fix),
+    ] {
+        if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
+            href.push_str(&format!("&{key}={}", urlencoding_component(value)));
+        }
+    }
+    if hx {
+        place_answer(pool, session, staff, query, Some(msg), href).await
+    } else {
+        Redirect::to(&href).into_response()
     }
 }
 
+/// POST /admin/counter-entry/place — places the working
+/// cart as an order, stamped with the entering staff
+/// member.
 pub async fn place(
     State(pool): State<PgPool>,
     session: Session,
@@ -1506,55 +1812,37 @@ pub async fn place(
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     if form.mode == "takeout" {
-        let typed_name = form.name.as_deref().unwrap_or("");
-        let typed_phone = form.phone.as_deref().unwrap_or("");
-        let name = typed_name.trim().to_string();
+        let text = crate::session::staff_text(&session).await;
+        let name = form.name.as_deref().unwrap_or("").trim().to_string();
         if name.is_empty() || name.chars().count() > 50 {
-            let msg = crate::staff_text::current()
-                .msg_enter_the_customer_s_name
-                .to_string();
-            if hx {
-                return place_answer(
-                    &pool,
-                    &session,
-                    &staff,
-                    takeout_retry_query(form.draft_id, typed_name, typed_phone),
-                    Some(msg.clone()),
-                    takeout_retry_href(&msg, typed_name, typed_phone, form.draft_id),
-                )
-                .await;
-            }
-            return Redirect::to(&takeout_retry_href(
-                crate::staff_text::current().msg_enter_the_customer_s_name,
-                typed_name,
-                typed_phone,
+            let msg = text.msg_enter_the_customer_s_name.to_string();
+            return takeout_refused(
+                &pool,
+                &session,
+                &staff,
+                hx,
+                &form,
                 form.draft_id,
-            ))
-            .into_response();
+                "name",
+                msg,
+            )
+            .await;
         }
-        let Some(phone) = crate::controllers::customer::takeout::normalise_phone(typed_phone)
-        else {
-            let msg = crate::staff_text::current()
-                .msg_enter_a_valid_phone_number
-                .to_string();
-            if hx {
-                return place_answer(
-                    &pool,
-                    &session,
-                    &staff,
-                    takeout_retry_query(form.draft_id, typed_name, typed_phone),
-                    Some(msg.clone()),
-                    takeout_retry_href(&msg, typed_name, typed_phone, form.draft_id),
-                )
-                .await;
-            }
-            return Redirect::to(&takeout_retry_href(
-                crate::staff_text::current().msg_enter_a_valid_phone_number,
-                typed_name,
-                typed_phone,
+        let Some(phone) = crate::controllers::customer::takeout::normalise_phone(
+            form.phone.as_deref().unwrap_or(""),
+        ) else {
+            let msg = text.msg_enter_a_valid_phone_number.to_string();
+            return takeout_refused(
+                &pool,
+                &session,
+                &staff,
+                hx,
+                &form,
                 form.draft_id,
-            ))
-            .into_response();
+                "phone",
+                msg,
+            )
+            .await;
         };
         // The working draft: an explicit draft_id recalls
         // it; without one the staff member's current draft
@@ -1568,116 +1856,70 @@ pub async fn place(
         // The bill discount as entered (design section
         // 3.2): validated here, resolved by the placement
         // against the cart's rate groups.
-        let discount_kind = form
-            .bill_discount_kind
-            .as_deref()
-            .map(str::trim)
-            .filter(|kind| !kind.is_empty());
-        let bill_discount = match (discount_kind, form.bill_discount_value) {
-            (Some(kind @ ("yen" | "percent")), Some(value)) if value > 0 => {
-                if kind == "percent" && !(1..=100).contains(&value) {
-                    let msg = crate::staff_text::current()
-                        .msg_a_percent_discount_must_be
-                        .to_string();
-                    if hx {
-                        return place_answer(
-                            &pool,
-                            &session,
-                            &staff,
-                            takeout_retry_query(Some(draft_id), typed_name, typed_phone),
-                            Some(msg.clone()),
-                            takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
-                        )
-                        .await;
-                    }
-                    return Redirect::to(&takeout_retry_href(
-                        crate::staff_text::current().msg_a_percent_discount_must_be,
-                        typed_name,
-                        typed_phone,
-                        Some(draft_id),
-                    ))
-                    .into_response();
-                }
-                Some(crate::services::billing_service::BillDiscountInput {
-                    kind: kind.to_string(),
-                    value,
-                    label: form
-                        .bill_discount_label
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|label| !label.is_empty())
-                        .map(str::to_string),
-                })
+        let typed_discount = match typed_bill_discount(
+            form.bill_discount_kind.as_deref(),
+            form.bill_discount_value.as_deref(),
+        ) {
+            Ok(typed) => typed,
+            Err(problem) => {
+                return takeout_refused(
+                    &pool,
+                    &session,
+                    &staff,
+                    hx,
+                    &form,
+                    Some(draft_id),
+                    "bill_discount_value",
+                    problem.message().to_string(),
+                )
+                .await;
             }
-            (Some(_), _) => {
-                let msg = crate::staff_text::current()
-                    .msg_enter_a_discount_value_over
-                    .to_string();
-                if hx {
-                    return place_answer(
+        };
+        let bill_discount = typed_discount.map(|(kind, value)| {
+            crate::services::billing_service::BillDiscountInput {
+                kind: kind.to_string(),
+                value,
+                label: form
+                    .bill_discount_label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|label| !label.is_empty())
+                    .map(str::to_string),
+            }
+        });
+        // DV-19 Pay now: the tender rides into the placement
+        // transaction. A malformed number is refused here,
+        // before anything is written. An unreadable shown
+        // amount can match no total, so it is refused there.
+        let tender = if form.pay.as_deref() == Some("now") {
+            let method = form.pay_method.clone().unwrap_or_default();
+            let typed = |raw: &Option<String>| {
+                raw.as_deref()
+                    .map(str::trim)
+                    .filter(|raw| !raw.is_empty())
+                    .map(crate::validation::whole_number)
+            };
+            let tendered_yen = match typed(&form.tendered_yen) {
+                Some(None) if method == "cash" => {
+                    return takeout_refused(
                         &pool,
                         &session,
                         &staff,
-                        takeout_retry_query(Some(draft_id), typed_name, typed_phone),
-                        Some(msg.clone()),
-                        takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
+                        hx,
+                        &form,
+                        Some(draft_id),
+                        "tendered_yen",
+                        text.pos_pay_tendered_unreadable.to_string(),
                     )
                     .await;
                 }
-                return Redirect::to(&takeout_retry_href(
-                    crate::staff_text::current().msg_enter_a_discount_value_over,
-                    typed_name,
-                    typed_phone,
-                    Some(draft_id),
-                ))
-                .into_response();
-            }
-            _ => None,
-        };
-        // DV-19 Pay now: the tender rides into the placement
-        // transaction. A malformed number is refused here,
-        // before anything is written.
-        let text = crate::session::staff_text(&session).await;
-        let parse_yen = |raw: Option<&str>| -> Result<Option<i64>, ()> {
-            match raw.map(str::trim) {
-                None | Some("") => Ok(None),
-                Some(value) => value.parse::<i64>().map(Some).map_err(|_| ()),
-            }
-        };
-        let tender = if form.pay.as_deref() == Some("now") {
-            match (
-                parse_yen(form.tendered_yen.as_deref()),
-                parse_yen(form.amount_yen.as_deref()),
-            ) {
-                (Ok(tendered_yen), Ok(claimed_amount_yen)) => {
-                    Some(ordering_service::CounterTender {
-                        method: form.pay_method.clone().unwrap_or_default(),
-                        tendered_yen,
-                        claimed_amount_yen,
-                    })
-                }
-                _ => {
-                    let msg = text.pos_pay_mismatch.to_string();
-                    if hx {
-                        return place_answer(
-                            &pool,
-                            &session,
-                            &staff,
-                            takeout_retry_query(Some(draft_id), typed_name, typed_phone),
-                            Some(msg.clone()),
-                            takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
-                        )
-                        .await;
-                    }
-                    return Redirect::to(&takeout_retry_href(
-                        &msg,
-                        typed_name,
-                        typed_phone,
-                        Some(draft_id),
-                    ))
-                    .into_response();
-                }
-            }
+                tendered => tendered.flatten(),
+            };
+            Some(ordering_service::CounterTender {
+                method,
+                tendered_yen,
+                claimed_amount_yen: typed(&form.amount_yen).map(|amount| amount.unwrap_or(-1)),
+            })
         } else {
             None
         };
@@ -1689,6 +1931,7 @@ pub async fn place(
             Some(staff.id),
             bill_discount.as_ref(),
             tender.as_ref(),
+            &ordering_service::Confirmed::Staff { total_yen: None },
         )
         .await
         {
@@ -1725,15 +1968,9 @@ pub async fn place(
                 if hx {
                     let query = ContextQuery {
                         mode: Some("takeout".to_string()),
-                        table_id: None,
-                        draft_id: None,
-                        msg: None,
                         placed: Some(order_id),
-                        added: None,
                         pickup: Some(pickup_number.clone()),
-                        name: None,
-                        phone: None,
-                        tax_context: None,
+                        ..ContextQuery::default()
                     };
                     return place_answer(
                         &pool,
@@ -1755,26 +1992,29 @@ pub async fn place(
                 .into_response()
             }
             Err(AppError::Conflict(message)) => {
-                let msg =
-                    pay_now_message(&text, &message).unwrap_or_else(|| staff_message(&message));
-                if hx {
-                    return place_answer(
-                        &pool,
-                        &session,
-                        &staff,
-                        takeout_retry_query(Some(draft_id), typed_name, typed_phone),
-                        Some(msg.clone()),
-                        takeout_retry_href(&msg, typed_name, typed_phone, Some(draft_id)),
-                    )
-                    .await;
-                }
-                Redirect::to(&takeout_retry_href(
-                    &msg,
-                    typed_name,
-                    typed_phone,
-                    Some(draft_id),
-                ))
-                .into_response()
+                let fix = if message == ordering_service::PAY_NOW_TENDERED_MISSING
+                    || message.starts_with(ordering_service::PAY_NOW_SHORT_PREFIX)
+                {
+                    "tendered_yen"
+                } else {
+                    ""
+                };
+                let msg = if message == ordering_service::PAY_NOW_MISMATCH {
+                    // Names the total as it is now; the slip
+                    // below asks for the same amount.
+                    match cart_repository::list_lines(&pool, &owner).await {
+                        Ok(lines) => text.fill1(
+                            text.pos_pay_total_changed,
+                            display_price(bill_quote(&lines, typed_discount).0),
+                        ),
+                        Err(e) => {
+                            return super::server_error("register cart load failed", &e);
+                        }
+                    }
+                } else {
+                    pay_now_message(&text, &message).unwrap_or_else(|| staff_message(&message))
+                };
+                takeout_refused(&pool, &session, &staff, hx, &form, Some(draft_id), fix, msg).await
             }
             Err(e) => super::server_error("counter entry placement failed", &e),
         };
@@ -1783,7 +2023,13 @@ pub async fn place(
     let Some(table_id) = form.table_id else {
         return refuse_answer(
             hx,
-            home_href("dine_in", None, Some("Choose a table first."), None, None),
+            home_href(
+                "dine_in",
+                None,
+                Some(crate::staff_text::current().pos_choose_table),
+                None,
+                None,
+            ),
         );
     };
     match register_table(&pool, branch_id, table_id).await {
@@ -1801,7 +2047,14 @@ pub async fn place(
         Ok(session) => session,
         Err(e) => return super::server_error("register session load failed", &e),
     };
-    match ordering_service::place_dine_in_order(&pool, session.id, Some(staff.id), None, None).await
+    match ordering_service::place_dine_in_order(
+        &pool,
+        session.id,
+        Some(staff.id),
+        None,
+        &ordering_service::Confirmed::Staff { total_yen: None },
+    )
+    .await
     {
         Ok(order_id) => {
             super::audit(
@@ -1817,14 +2070,8 @@ pub async fn place(
                 let query = ContextQuery {
                     mode: Some("dine_in".to_string()),
                     table_id: Some(table_id),
-                    draft_id: None,
-                    msg: None,
                     placed: Some(order_id),
-                    added: None,
-                    pickup: None,
-                    name: None,
-                    phone: None,
-                    tax_context: None,
+                    ..ContextQuery::default()
                 };
                 return place_answer(
                     &pool,
@@ -1855,14 +2102,7 @@ pub async fn place(
                     ContextQuery {
                         mode: Some("dine_in".to_string()),
                         table_id: Some(table_id),
-                        draft_id: None,
-                        msg: None,
-                        placed: None,
-                        added: None,
-                        pickup: None,
-                        name: None,
-                        phone: None,
-                        tax_context: None,
+                        ..ContextQuery::default()
                     },
                     Some(msg.clone()),
                     home_href("dine_in", Some(table_id), Some(&msg), None, None),
@@ -1896,12 +2136,17 @@ pub struct LineForm {
     pub draft_id: Option<i64>,
     /// The cart line to change.
     pub line_id: i64,
-    /// The new quantity (0 removes the line).
-    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
-    pub quantity: Option<i32>,
+    /// The new quantity, as typed (0 removes the line).
+    pub quantity: Option<String>,
     /// The slip's tax context for new lines, carried so
     /// the return to the register keeps it.
     pub tax_context: Option<String>,
+}
+
+/// A typed quantity by the shared number rule; None when it
+/// cannot be read.
+fn typed_quantity(raw: &str) -> Option<i32> {
+    crate::validation::whole_number(raw).and_then(|value| i32::try_from(value).ok())
 }
 
 /// POST /admin/counter-entry/line — changes one working
@@ -1949,7 +2194,13 @@ pub async fn update_line(
         Ok(None) => {
             return refuse_answer(
                 hx,
-                home_href(mode, None, Some("Choose a table first."), None, None),
+                home_href(
+                    mode,
+                    None,
+                    Some(crate::staff_text::current().pos_choose_table),
+                    None,
+                    None,
+                ),
             );
         }
         Err(AppError::Conflict(message)) => {
@@ -1982,13 +2233,40 @@ pub async fn update_line(
         }
         return Redirect::to(&href).into_response();
     }
-    let Some(quantity) = form.quantity else {
-        return refuse_answer(
-            hx,
-            home_href(mode, form.table_id, Some("Enter a quantity."), None, None),
+    // An unreadable or negative quantity changes nothing: only a
+    // typed 0 removes the line.
+    let Some(quantity) = form
+        .quantity
+        .as_deref()
+        .and_then(typed_quantity)
+        .filter(|quantity| *quantity >= 0)
+    else {
+        let message = crate::staff_text::current()
+            .msg_quantity_must_be_between_1
+            .to_string();
+        let tax_context = valid_tax_context(form.tax_context.as_deref());
+        let href = with_tax_context(
+            home_href_d(mode, form.table_id, draft_id, Some(&message), None, None),
+            tax_context,
         );
+        if hx {
+            return slip_answer(
+                &pool,
+                &tower_session,
+                &staff,
+                mode,
+                form.table_id,
+                draft_id,
+                tax_context,
+                Some(message),
+                None,
+                href,
+            )
+            .await;
+        }
+        return Redirect::to(&href).into_response();
     };
-    if quantity <= 0 {
+    if quantity == 0 {
         // UX-C8: a removal is answered with the Undo toast.
         let tax_context = valid_tax_context(form.tax_context.as_deref());
         let href = with_tax_context(
@@ -2061,9 +2339,8 @@ pub struct LineDiscountForm {
     pub line_id: i64,
     /// 'yen', 'percent', or empty to clear.
     pub discount_kind: Option<String>,
-    /// The entered value (yen or whole percent).
-    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
-    pub discount_value: Option<i64>,
+    /// The value (yen or whole percent), as typed.
+    pub discount_value: Option<String>,
     /// The slip's tax context for new lines, carried so
     /// the return to the register keeps it.
     pub tax_context: Option<String>,
@@ -2110,7 +2387,13 @@ pub async fn line_discount(
         Ok(None) => {
             return refuse_answer(
                 hx,
-                home_href(mode, None, Some("Choose a table first."), None, None),
+                home_href(
+                    mode,
+                    None,
+                    Some(crate::staff_text::current().pos_choose_table),
+                    None,
+                    None,
+                ),
             );
         }
         Err(AppError::Conflict(message)) => {
@@ -2186,116 +2469,56 @@ pub async fn line_discount(
         .filter(|kind| !kind.is_empty());
     let (kind, value, resolved) = match kind {
         None => (None, None, 0),
-        Some("yen") => {
-            let Some(value) = form.discount_value.filter(|value| *value > 0) else {
-                {
-                    let href = home_href_d(
-                        mode,
-                        form.table_id,
-                        draft_id,
-                        Some(crate::staff_text::current().msg_enter_a_yen_discount_over),
-                        None,
-                        None,
-                    );
-                    if hx {
-                        return slip_answer(
-                            &pool,
-                            &tower_session,
-                            &staff,
-                            mode,
-                            form.table_id,
-                            draft_id,
-                            valid_tax_context(form.tax_context.as_deref()),
-                            Some(
-                                crate::staff_text::current()
-                                    .msg_enter_a_yen_discount_over
-                                    .to_string(),
-                            ),
-                            None,
-                            href,
-                        )
-                        .await;
-                    }
-                    return Redirect::to(&href).into_response();
-                }
+        Some(kind) => {
+            let raw = form.discount_value.as_deref().unwrap_or("");
+            let gross = line.gross_line_total_yen();
+            let text = crate::staff_text::current();
+            let read = match kind {
+                "yen" => crate::validation::whole_number(raw)
+                    .filter(|value| *value > 0)
+                    .map(|value| ("yen", value, value.min(gross)))
+                    .ok_or(text.msg_enter_a_yen_discount_over),
+                "percent" => crate::validation::percent_number(raw)
+                    .filter(|value| (1..=100).contains(value))
+                    .map(|value| ("percent", value, gross * value / 100))
+                    .ok_or(text.msg_enter_a_percent_discount_between),
+                _ => Err(text.msg_unknown_discount_kind),
             };
-            (
-                Some("yen"),
-                Some(value),
-                value.min(line.gross_line_total_yen()),
-            )
-        }
-        Some("percent") => {
-            let Some(value) = form
-                .discount_value
-                .filter(|value| (1..=100).contains(value))
-            else {
-                {
-                    let href = home_href_d(
-                        mode,
-                        form.table_id,
-                        draft_id,
-                        Some(crate::staff_text::current().msg_enter_a_percent_discount_between),
-                        None,
-                        None,
+            match read {
+                Ok((kind, value, resolved)) => (Some(kind), Some(value), resolved),
+                Err(message) => {
+                    let tax_context = valid_tax_context(form.tax_context.as_deref());
+                    let href = with_tax_context(
+                        home_href_d(mode, form.table_id, draft_id, Some(message), None, None),
+                        tax_context,
                     );
-                    if hx {
-                        return slip_answer(
-                            &pool,
-                            &tower_session,
-                            &staff,
-                            mode,
-                            form.table_id,
-                            draft_id,
-                            valid_tax_context(form.tax_context.as_deref()),
-                            Some(
-                                crate::staff_text::current()
-                                    .msg_enter_a_percent_discount_between
-                                    .to_string(),
-                            ),
-                            None,
-                            href,
-                        )
-                        .await;
+                    if !hx {
+                        return Redirect::to(&href).into_response();
                     }
-                    return Redirect::to(&href).into_response();
+                    // The refusal stands beside its field, which
+                    // keeps what was typed.
+                    let query = ContextQuery {
+                        mode: Some(mode.to_string()),
+                        table_id: form.table_id,
+                        draft_id,
+                        tax_context: tax_context.map(str::to_string),
+                        ..ContextQuery::default()
+                    };
+                    return match build_home(&pool, &tower_session, &staff, &query).await {
+                        Ok(mut template) => {
+                            if let Some(shown) =
+                                template.lines.iter_mut().find(|l| l.id == form.line_id)
+                            {
+                                shown.discount_kind = kind.to_string();
+                                shown.discount_value = raw.to_string();
+                                shown.discount_error = Some(message.to_string());
+                            }
+                            super::fragment_response(slip_html(&template, None))
+                        }
+                        Err(_) => super::hx_full_redirect(Redirect::to(&href).into_response()),
+                    };
                 }
-            };
-            (
-                Some("percent"),
-                Some(value),
-                line.gross_line_total_yen() * value / 100,
-            )
-        }
-        Some(_) => {
-            let href = home_href_d(
-                mode,
-                form.table_id,
-                draft_id,
-                Some(crate::staff_text::current().msg_unknown_discount_kind),
-                None,
-                None,
-            );
-            if hx {
-                return slip_answer(
-                    &pool,
-                    &tower_session,
-                    &staff,
-                    mode,
-                    form.table_id,
-                    draft_id,
-                    valid_tax_context(form.tax_context.as_deref()),
-                    Some(
-                        crate::staff_text::current()
-                            .msg_unknown_discount_kind
-                            .to_string(),
-                    ),
-                    None,
-                    href,
-                )
-                .await;
             }
-            return Redirect::to(&href).into_response();
         }
     };
     match cart_repository::set_line_discount(&pool, &owner, form.line_id, kind, value, resolved)
@@ -2629,7 +2852,13 @@ pub async fn line_tax_kind(
         Ok(None) => {
             return refuse_answer(
                 hx,
-                home_href(mode, None, Some("Choose a table first."), None, None),
+                home_href(
+                    mode,
+                    None,
+                    Some(crate::staff_text::current().pos_choose_table),
+                    None,
+                    None,
+                ),
             );
         }
         Err(AppError::Conflict(message)) => {
@@ -2716,19 +2945,60 @@ pub struct CustomItemForm {
     pub draft_id: Option<i64>,
     /// The ad-hoc item's name as it prints.
     pub name: Option<String>,
-    /// Tax-inclusive unit price in yen.
-    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
-    pub price_yen: Option<i64>,
+    /// Tax-inclusive unit price in yen, as typed.
+    pub price_yen: Option<String>,
     /// Tax class: 'standard' or 'reduced'. The rate is
     /// never posted; the server resolves it from the class
     /// and the line's eat-in / takeout mode.
     pub tax_class: Option<String>,
-    /// How many (1-20, the shared line cap).
-    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
-    pub quantity: Option<i32>,
+    /// How many (1-20, the shared line cap), as typed; empty
+    /// is one.
+    pub quantity: Option<String>,
     /// The slip's tax context for new lines, carried so
     /// the return to the register keeps it.
     pub tax_context: Option<String>,
+}
+
+/// A custom item as read from its form.
+struct CustomItem<'a> {
+    name: &'a str,
+    price_yen: i64,
+    tax_class: &'static str,
+    quantity: i32,
+}
+
+/// Reads the custom-item form, or says which entry is wrong.
+fn read_custom_item(form: &CustomItemForm) -> Result<CustomItem<'_>, &'static str> {
+    let text = crate::staff_text::current();
+    let name = form
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && name.chars().count() <= 50)
+        .ok_or(text.msg_enter_a_name_for_the)?;
+    let price_yen = form
+        .price_yen
+        .as_deref()
+        .and_then(crate::validation::whole_number)
+        .filter(|price| (1..=999_999).contains(price))
+        .ok_or(text.msg_enter_a_price_between_1)?;
+    let tax_class = form
+        .tax_class
+        .as_deref()
+        .and_then(crate::models::tax::parse_class)
+        .ok_or(text.msg_choose_the_tax_class)?;
+    let quantity = match form.quantity.as_deref().map(str::trim) {
+        None | Some("") => Some(1),
+        Some(raw) => typed_quantity(raw),
+    }
+    .filter(|quantity| (1..=cart_repository::MAX_LINE_QUANTITY).contains(quantity))
+    .ok_or(text.msg_quantity_must_be_between_1)?;
+    Ok(CustomItem {
+        name,
+        price_yen,
+        tax_class,
+        quantity,
+    })
 }
 
 /// POST /admin/counter-entry/custom -- adds one custom
@@ -2759,41 +3029,46 @@ pub async fn custom_item(
     } else {
         "dine_in"
     };
-    let refuse = |message: &str| {
-        refuse_answer(
-            hx,
-            home_href_d(
-                mode,
-                form.table_id,
-                form.draft_id,
-                Some(message),
-                None,
-                None,
-            ),
-        )
+    let tax_context = valid_tax_context(form.tax_context.as_deref());
+    let CustomItem {
+        name,
+        price_yen,
+        tax_class,
+        quantity,
+    } = match read_custom_item(&form) {
+        Ok(item) => item,
+        // The answer replaces the slip only, so the panel stays
+        // open with everything typed.
+        Err(message) => {
+            let href = with_tax_context(
+                home_href_d(
+                    mode,
+                    form.table_id,
+                    form.draft_id,
+                    Some(message),
+                    None,
+                    None,
+                ),
+                tax_context,
+            );
+            if hx {
+                return slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    form.table_id,
+                    form.draft_id,
+                    tax_context,
+                    Some(message.to_string()),
+                    None,
+                    href,
+                )
+                .await;
+            }
+            return Redirect::to(&href).into_response();
+        }
     };
-    let name = form
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty() && name.chars().count() <= 50);
-    let Some(name) = name else {
-        return refuse(crate::staff_text::current().msg_enter_a_name_for_the);
-    };
-    let Some(price_yen) = form.price_yen.filter(|price| (1..=999_999).contains(price)) else {
-        return refuse(crate::staff_text::current().msg_enter_a_price_between_1);
-    };
-    let Some(tax_class) = form
-        .tax_class
-        .as_deref()
-        .and_then(crate::models::tax::parse_class)
-    else {
-        return refuse(crate::staff_text::current().msg_choose_the_tax_class);
-    };
-    let quantity = form.quantity.unwrap_or(1);
-    if !(1..=cart_repository::MAX_LINE_QUANTITY).contains(&quantity) {
-        return refuse(crate::staff_text::current().msg_quantity_must_be_between_1);
-    }
     let (owner, session, draft_id) = match resolve_owner(
         &pool,
         branch_id,
@@ -2807,10 +3082,24 @@ pub async fn custom_item(
     {
         Ok(Some(pair)) => pair,
         Ok(None) => {
-            return refuse_answer(
-                hx,
-                home_href(mode, None, Some("Choose a table first."), None, None),
-            );
+            let message = crate::staff_text::current().pos_choose_table;
+            let href = home_href(mode, None, Some(message), None, None);
+            if hx {
+                return slip_answer(
+                    &pool,
+                    &tower_session,
+                    &staff,
+                    mode,
+                    None,
+                    None,
+                    tax_context,
+                    Some(message.to_string()),
+                    None,
+                    href,
+                )
+                .await;
+            }
+            return Redirect::to(&href).into_response();
         }
         Err(AppError::Conflict(message)) => {
             return refuse_answer(
@@ -2930,7 +3219,13 @@ pub async fn delete_selected(
         Ok(None) => {
             return refuse_answer(
                 hx,
-                home_href(mode, None, Some("Choose a table first."), None, None),
+                home_href(
+                    mode,
+                    None,
+                    Some(crate::staff_text::current().pos_choose_table),
+                    None,
+                    None,
+                ),
             );
         }
         Err(AppError::Conflict(message)) => {
@@ -3130,13 +3425,8 @@ async fn slip_answer_undo(
         mode: Some(ctx.mode.to_string()),
         table_id: ctx.table_id,
         draft_id: ctx.draft_id,
-        msg: None,
-        placed: None,
-        added: None,
-        pickup: None,
-        name: None,
-        phone: None,
         tax_context: ctx.tax_context.map(str::to_string),
+        ..ContextQuery::default()
     };
     match build_home(pool, session, staff, &query).await {
         Ok(template) => {
@@ -3295,13 +3585,8 @@ pub async fn undo(
         mode: Some(mode.to_string()),
         table_id: form.table_id,
         draft_id,
-        msg: None,
-        placed: None,
-        added: None,
-        pickup: None,
-        name: None,
-        phone: None,
         tax_context: tax_context.map(str::to_string),
+        ..ContextQuery::default()
     };
     match build_home(&pool, &tower_session, &staff, &query).await {
         Ok(template) => {

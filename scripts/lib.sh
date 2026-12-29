@@ -29,6 +29,19 @@ result() {
 # field the middleware injects into every non-GET form.
 csrf() { grep -o 'name="csrf_token" value="[^"]*"' "$1" | head -1 | sed 's/.*value="//; s/"$//'; }
 
+# What sending an order carries besides the token: the total the page
+# showed (CF-D3). Without it the app asks to confirm again and places
+# nothing. Prints curl arguments for /order and /takeout/checkout, and
+# nothing for any other address, so a suite's post helper can always
+# append $(order_confirm "$url" PAGE).
+order_confirm() { # url saved-page
+  local total
+  case "$1" in /order|/takeout/checkout) ;; *) return 0 ;; esac
+  total=$(grep -o 'name="confirmed_total" value="[^"]*"' "$2" | head -1 | sed 's/.*value="//; s/"$//')
+  [ -n "$total" ] && echo "--data-urlencode confirmed_total=$total"
+  return 0
+}
+
 BASE=${BASE:-http://127.0.0.1:3200}
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 

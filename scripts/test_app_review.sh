@@ -22,7 +22,7 @@ spost() { # jar url referrer-page [data args...] -> code; body in /tmp/t1_ar_res
   local ARGS=("$@")
   [ -n "$T" ] && ARGS+=(--data-urlencode "form_ticket=$T")
   curl -s -b "$jar" -c "$jar" -o /tmp/t1_ar_resp.html -D /tmp/t1_ar_hdr.txt -w '%{http_code}' -X POST "$BASE$url" \
-    -H "Referer: $BASE$ref" "${ARGS[@]}" --data-urlencode "$CTF=$C"
+    -H "Referer: $BASE$ref" "${ARGS[@]}" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_ar_spage.html)
 }
 switch_branch() { spost "$1" "/admin/branch" "/admin" --data-urlencode "branch_id=$2" >/dev/null; }
 location() { grep -i '^location:' /tmp/t1_ar_hdr.txt | tr -d '\r' | sed 's/^[Ll]ocation: *//'; }

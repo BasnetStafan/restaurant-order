@@ -7,12 +7,13 @@ use std::collections::HashMap;
 
 use chrono::{NaiveDate, NaiveTime};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 use crate::error::AppError;
 use crate::models::menu::AvailabilityWindow;
 use crate::repositories::menu_repository::{self, CategoryValues, ItemValues};
-use crate::validation::FieldError;
+use crate::validation::{FieldError, whole_number};
 
 /// Longest category or item name, in characters.
 const MAX_NAME_CHARS: usize = 100;
@@ -233,11 +234,18 @@ fn required_text(
 ) -> String {
     let value = raw.trim().to_string();
     if value.is_empty() {
-        errors.push(FieldError::new(field, &format!("{label} is required.")));
+        errors.push(FieldError::new(
+            field,
+            &crate::staff_text::current().fill1(crate::staff_text::current().err_required, label),
+        ));
     } else if value.chars().count() > max_chars {
         errors.push(FieldError::new(
             field,
-            &format!("{label} must be {max_chars} characters or fewer."),
+            &crate::staff_text::current().fill2(
+                crate::staff_text::current().err_too_long,
+                label,
+                max_chars,
+            ),
         ));
     }
     value
@@ -259,7 +267,11 @@ fn optional_text(
     if value.chars().count() > max_chars {
         errors.push(FieldError::new(
             field,
-            &format!("{label} must be {max_chars} characters or fewer."),
+            &crate::staff_text::current().fill2(
+                crate::staff_text::current().err_too_long,
+                label,
+                max_chars,
+            ),
         ));
     }
     Some(value.to_string())
@@ -271,9 +283,9 @@ fn parse_display_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
     if raw.is_empty() {
         return 0;
     }
-    match raw.parse::<i32>() {
-        Ok(value) => value,
-        Err(_) => {
+    match whole_number(raw).and_then(|value| i32::try_from(value).ok()) {
+        Some(value) => value,
+        None => {
             errors.push(FieldError::new(
                 "display_order",
                 crate::staff_text::current().msg_display_order_must_be_a,
@@ -299,7 +311,8 @@ fn parse_window_date(
         Err(_) => {
             errors.push(FieldError::new(
                 field,
-                &format!("{label} must be a date (YYYY-MM-DD)."),
+                &crate::staff_text::current()
+                    .fill1(crate::staff_text::current().err_bad_date, label),
             ));
             None
         }
@@ -322,7 +335,8 @@ fn parse_window_time(
         Err(_) => {
             errors.push(FieldError::new(
                 field,
-                &format!("{label} must be a time (HH:MM)."),
+                &crate::staff_text::current()
+                    .fill1(crate::staff_text::current().err_bad_time, label),
             ));
             None
         }
@@ -690,12 +704,13 @@ fn parse_optional_stock(
     if raw.is_empty() {
         return None;
     }
-    match raw.parse::<i64>() {
-        Ok(value) if value >= 0 => Some(value),
+    match whole_number(raw) {
+        Some(value) if value >= 0 => Some(value),
         _ => {
             errors.push(FieldError::new(
                 field,
-                &format!("{label} must be a whole number (0 or more), or blank."),
+                &crate::staff_text::current()
+                    .fill1(crate::staff_text::current().err_count_or_blank, label),
             ));
             None
         }
@@ -752,8 +767,8 @@ async fn item_input(pool: &PgPool, branch_id: i64, form: &ItemForm) -> Result<It
             &form.description_en,
             MAX_DESCRIPTION_CHARS,
         ),
-        price_yen: match form.price_yen.trim().parse::<i64>() {
-            Ok(value) if value >= 0 => value,
+        price_yen: match whole_number(&form.price_yen) {
+            Some(value) if value >= 0 => value,
             _ => {
                 errors.push(FieldError::new(
                     "price_yen",
@@ -978,10 +993,6 @@ pub async fn update_item(
     Ok(())
 }
 
-/// Reads one field of a multi-row form submission (the
-/// category registration screen and the item quick
-/// register post indexed fields, `row_3_name` style);
-/// a missing key reads as blank.
 /// A checkbox value as the forms submit it: the boxes
 /// carry value="1" (the house form pattern); "on" (a
 /// bare checkbox) and "true" count as checked too.
@@ -989,6 +1000,10 @@ fn bulk_checked(value: &str) -> bool {
     matches!(value.trim(), "1" | "on" | "true")
 }
 
+/// Reads one field of a multi-row form submission (the
+/// category registration screen and the item quick
+/// register post indexed fields, `row_3_name` style);
+/// a missing key reads as blank.
 fn bulk_field<'a>(fields: &'a HashMap<String, String>, key: &str) -> &'a str {
     fields.get(key).map(String::as_str).unwrap_or("")
 }
@@ -1004,201 +1019,401 @@ pub struct CategoryBulkOutcome {
     pub deleted: Vec<(i64, String)>,
 }
 
+/// One row of the category sheet as it was posted: the text
+/// exactly as typed, so a refused save can show it again.
+#[derive(Debug, Clone, Default)]
+pub struct CategorySheetRow {
+    /// The category's ID; `None` for an added row.
+    pub id: Option<i64>,
+    /// Name, as typed.
+    pub name: String,
+    /// English name, as typed.
+    pub name_en: String,
+    /// Short name, as typed.
+    pub short_name: String,
+    /// Category code, as typed.
+    pub code: String,
+    /// Colour select value ("" = rotation).
+    pub color: String,
+    /// Display order, as typed.
+    pub order: String,
+    /// The visible box.
+    pub active: bool,
+    /// Marked for deletion on this save.
+    pub delete: bool,
+    /// The version of the row the sheet was opened with
+    /// (its field digest); "" for an added row.
+    pub was: String,
+}
+
+impl CategorySheetRow {
+    /// A stored category as a sheet row nobody has touched.
+    pub fn stored(category: &crate::models::menu::MenuCategory) -> Self {
+        let mut row = Self {
+            id: Some(category.id),
+            name: category.name.clone(),
+            name_en: category.name_en.clone().unwrap_or_default(),
+            short_name: category.short_name.clone().unwrap_or_default(),
+            code: category.code.clone().unwrap_or_default(),
+            color: category
+                .color_index
+                .map(|color| color.to_string())
+                .unwrap_or_default(),
+            order: category.display_order.to_string(),
+            active: category.is_active,
+            delete: false,
+            was: String::new(),
+        };
+        row.was = row.version();
+        row
+    }
+
+    /// Whether the person changed anything on this row.
+    pub fn touched(&self) -> bool {
+        self.delete || self.id.is_none() || self.version() != self.was
+    }
+
+    /// A digest of the row's own fields. It is the sheet's
+    /// loaded version: equal to the posted `was` means the
+    /// person left the row alone, and a stored row whose digest
+    /// differs from `was` was changed by someone else meanwhile.
+    /// Only fields this sheet edits count, so a change made
+    /// elsewhere (a parent, a window) never refuses it.
+    fn version(&self) -> String {
+        let order = whole_number(&self.order)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| self.order.trim().to_string());
+        let fields = [
+            self.name.trim(),
+            self.name_en.trim(),
+            self.short_name.trim(),
+            self.code.trim(),
+            self.color.trim(),
+            if order.is_empty() { "0" } else { &order },
+            if self.active { "1" } else { "0" },
+        ]
+        .join("\u{1f}");
+        Sha256::digest(fields.as_bytes())
+            .iter()
+            .take(16)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// Where this row and the stored one differ, in words with
+    /// the stored values: what a colleague's change looks like
+    /// to the person whose save it refused.
+    fn stored_differences(&self, stored: &Self) -> String {
+        let text = crate::staff_text::current();
+        let mut parts = Vec::new();
+        for (label, typed, now) in [
+            (text.msg_name, &self.name, &stored.name),
+            (text.msg_english_name, &self.name_en, &stored.name_en),
+            (text.msg_short_name, &self.short_name, &stored.short_name),
+            (text.msg_category_code, &self.code, &stored.code),
+            (text.ui_order, &self.order, &stored.order),
+        ] {
+            if typed.trim() != now.trim() {
+                let now = if now.trim().is_empty() {
+                    text.stale_blank
+                } else {
+                    now.trim()
+                };
+                parts.push(format!("{label}: {now}"));
+            }
+        }
+        if self.color != stored.color {
+            parts.push(text.cat_colour.to_string());
+        }
+        if self.active != stored.active {
+            parts.push(format!(
+                "{}: {}",
+                text.cat_visible,
+                if stored.active {
+                    text.items_status_active
+                } else {
+                    text.items_status_inactive
+                }
+            ));
+        }
+        parts.join(" / ")
+    }
+}
+
+/// The posted sheet's rows, in field-index order. `row_count`
+/// is the sheet's own counter; a crafted number larger than the
+/// posted fields can fill is cut to them.
+pub fn category_sheet_rows(fields: &HashMap<String, String>) -> Vec<CategorySheetRow> {
+    let row_count: usize = bulk_field(fields, "row_count").trim().parse().unwrap_or(0);
+    (0..row_count.min(fields.len()))
+        .map(|i| {
+            let at = |key: &str| bulk_field(fields, &format!("row_{i}_{key}")).to_string();
+            let id = at("id");
+            CategorySheetRow {
+                // An ID that is not one reads as a category that
+                // is gone, never as a new row.
+                id: (!id.trim().is_empty()).then(|| id.trim().parse::<i64>().unwrap_or(0)),
+                name: at("name"),
+                name_en: at("name_en"),
+                short_name: at("short_name"),
+                code: at("code"),
+                color: at("color"),
+                order: at("order"),
+                active: bulk_checked(&at("active")),
+                delete: bulk_checked(&at("delete")),
+                was: at("was"),
+            }
+        })
+        .collect()
+}
+
+/// Why the sheet was not saved. Row numbers are indexes into
+/// the posted rows.
+#[derive(Debug, Default)]
+pub struct CategorySheetRefusal {
+    /// One message per failing row.
+    pub errors: Vec<(usize, String)>,
+    /// The rows someone else changed or deleted after the sheet
+    /// was opened: shown again against the current record, so
+    /// saving once more is a decision, not an accident.
+    pub stale: Vec<usize>,
+}
+
+/// The outcome of a sheet save.
+pub enum CategorySheetSave {
+    /// Everything was written.
+    Saved(CategoryBulkOutcome),
+    /// Nothing was written.
+    Refused(CategorySheetRefusal),
+}
+
+/// The checked values of one row about to be written.
+struct CategorySheetValues {
+    /// Trimmed name.
+    name: String,
+    /// Trimmed English name, when given.
+    name_en: Option<String>,
+    /// Trimmed short name, when given.
+    short_name: Option<String>,
+    /// Trimmed code, when given.
+    code: Option<String>,
+    /// Palette index; None = rotation.
+    color_index: Option<i32>,
+    /// Parsed display order.
+    display_order: i32,
+}
+
+/// Checks one row's typed fields.
+fn category_sheet_values(row: &CategorySheetRow) -> Result<CategorySheetValues, String> {
+    let mut errors: Vec<FieldError> = Vec::new();
+    let text = crate::staff_text::current();
+    let values = CategorySheetValues {
+        name: required_text(
+            &mut errors,
+            "name",
+            text.msg_name,
+            &row.name,
+            MAX_NAME_CHARS,
+        ),
+        name_en: optional_text(
+            &mut errors,
+            "name_en",
+            text.msg_english_name,
+            &row.name_en,
+            MAX_NAME_CHARS,
+        ),
+        short_name: optional_text(
+            &mut errors,
+            "short_name",
+            text.msg_short_name,
+            &row.short_name,
+            50,
+        ),
+        code: optional_text(&mut errors, "code", text.msg_category_code, &row.code, 50),
+        color_index: parse_color_index(&mut errors, &row.color),
+        display_order: parse_display_order(&mut errors, &row.order),
+    };
+    if errors.is_empty() {
+        Ok(values)
+    } else {
+        Err(errors
+            .into_iter()
+            .map(|error| error.message)
+            .collect::<Vec<_>>()
+            .join(" "))
+    }
+}
+
 /// Saves the whole category registration screen at once
-/// (reskin build, Airレジ shape): every row is validated
-/// before anything is written, then deletions run (each
-/// in the repository's own transaction: items land in
-/// the branch's uncategorised category, subcategories
-/// lift to top level), then updates and inserts land in
-/// one transaction. A row's parent and availability
-/// window are NOT this screen's fields — updates keep
-/// the stored ones; the full edit page owns them.
+/// (reskin build): every changed row is checked
+/// before anything is written, then the deletions, updates and
+/// inserts land in one transaction (items of a deleted category
+/// move to the branch's uncategorised one, its subcategories
+/// lift to top level). Only the rows the person changed are
+/// written: a row left alone keeps whatever a colleague saved
+/// meanwhile, and a changed row that a colleague also changed
+/// refuses the save and is named. A row's parent and
+/// availability window are NOT this screen's fields — updates
+/// keep the stored ones; the full edit page owns them.
 pub async fn save_categories_bulk(
     pool: &PgPool,
     branch_id: i64,
-    fields: &HashMap<String, String>,
+    rows: &[CategorySheetRow],
     staff_id: i64,
-) -> Result<CategoryBulkOutcome, AppError> {
+) -> Result<CategorySheetSave, AppError> {
     let existing = menu_repository::list_categories(pool, branch_id).await?;
-    let by_id: HashMap<i64, &crate::models::menu::MenuCategory> =
-        existing.iter().map(|c| (c.id, c)).collect();
-    let row_count: usize = bulk_field(fields, "row_count").trim().parse().unwrap_or(0);
-    let mut errors: Vec<FieldError> = Vec::new();
-    struct Row {
-        id: Option<i64>,
-        delete: bool,
-        name: String,
-        name_en: Option<String>,
-        short_name: Option<String>,
-        code: Option<String>,
-        color_index: Option<i32>,
-        display_order: i32,
-        is_active: bool,
-    }
-    let mut rows: Vec<Row> = Vec::new();
+    let system_ids: Vec<i64> = existing
+        .iter()
+        .filter(|category| category.is_system)
+        .map(|category| category.id)
+        .collect();
+    let is_system = |row: &CategorySheetRow| row.id.is_some_and(|id| system_ids.contains(&id));
+    let mut refusal = CategorySheetRefusal::default();
+    let mut writes: Vec<(usize, &CategorySheetRow, CategorySheetValues)> = Vec::new();
+    let mut deletes: Vec<(usize, &CategorySheetRow)> = Vec::new();
     let mut seen_ids: Vec<i64> = Vec::new();
-    for i in 0..row_count {
-        let at = |key: &str| bulk_field(fields, &format!("row_{i}_{key}"));
-        let label = crate::staff_text::current().fill1(crate::staff_text::current().msg_row, i + 1);
-        let id_raw = at("id").trim();
-        let id = if id_raw.is_empty() {
-            None
-        } else {
-            match id_raw.parse::<i64>() {
-                Ok(id) if by_id.contains_key(&id) => {
-                    if seen_ids.contains(&id) {
-                        errors.push(FieldError::new(
-                            "bulk",
-                            &format!("{label}: the same category appears twice."),
-                        ));
-                    }
-                    seen_ids.push(id);
-                    Some(id)
-                }
-                _ => {
-                    errors.push(FieldError::new(
-                        "bulk",
-                        &format!("{label}: unknown category."),
-                    ));
-                    None
-                }
+    for (i, row) in rows.iter().enumerate() {
+        if let Some(id) = row.id {
+            if seen_ids.contains(&id) {
+                refusal
+                    .errors
+                    .push((i, crate::staff_text::current().cat_sheet_twice.to_string()));
+                continue;
             }
-        };
-        let delete = bulk_checked(at("delete"));
-        if delete {
-            match id.and_then(|id| by_id.get(&id)) {
-                Some(category) if category.is_system => {
-                    errors.push(FieldError::new(
-                        "bulk",
-                        &format!("{label}: the uncategorised category cannot be deleted."),
-                    ));
-                }
-                Some(_) => {}
-                None => {
-                    errors.push(FieldError::new(
-                        "bulk",
-                        &format!("{label}: only an existing category can be deleted."),
-                    ));
-                }
+            seen_ids.push(id);
+        }
+        // The system category's row is display-only on this
+        // screen: a save never renames, reorders, deactivates or
+        // deletes it.
+        if is_system(row) {
+            if row.delete {
+                refusal.errors.push((
+                    i,
+                    crate::staff_text::current()
+                        .cat_system_no_delete
+                        .to_string(),
+                ));
             }
-            rows.push(Row {
-                id,
-                delete: true,
-                name: String::new(),
-                name_en: None,
-                short_name: None,
-                code: None,
-                color_index: None,
-                display_order: 0,
-                is_active: false,
-            });
             continue;
         }
-        let mut row_errors: Vec<FieldError> = Vec::new();
-        let name = required_text(
-            &mut row_errors,
-            "name",
-            crate::staff_text::current().msg_name,
-            at("name"),
-            MAX_NAME_CHARS,
-        );
-        let name_en = optional_text(
-            &mut row_errors,
-            "name_en",
-            crate::staff_text::current().msg_english_name,
-            at("name_en"),
-            MAX_NAME_CHARS,
-        );
-        let short_name = optional_text(
-            &mut row_errors,
-            "short_name",
-            crate::staff_text::current().msg_short_name,
-            at("short_name"),
-            50,
-        );
-        let code = optional_text(
-            &mut row_errors,
-            "code",
-            crate::staff_text::current().msg_category_code,
-            at("code"),
-            50,
-        );
-        let color_index = parse_color_index(&mut row_errors, at("color"));
-        let display_order = parse_display_order(&mut row_errors, at("order"));
-        for error in row_errors {
-            errors.push(FieldError::new(
-                "bulk",
-                &format!("{label}: {}", error.message),
-            ));
+        if !row.touched() {
+            continue;
         }
-        rows.push(Row {
-            id,
-            delete: false,
-            name,
-            name_en,
-            short_name,
-            code,
-            color_index,
-            display_order,
-            is_active: bulk_checked(at("active")),
-        });
+        if row.delete {
+            if row.id.is_some() {
+                deletes.push((i, row));
+            }
+            continue;
+        }
+        match category_sheet_values(row) {
+            Ok(values) => writes.push((i, row, values)),
+            Err(message) => refusal.errors.push((i, message)),
+        }
     }
-    if !errors.is_empty() {
-        return Err(AppError::Validation(errors));
+    if !refusal.errors.is_empty() {
+        return Ok(CategorySheetSave::Refused(refusal));
+    }
+    let mut tx = pool.begin().await?;
+    let mut ids: Vec<i64> = writes
+        .iter()
+        .filter_map(|(_, row, _)| row.id)
+        .chain(deletes.iter().filter_map(|(_, row)| row.id))
+        .collect();
+    ids.sort_unstable();
+    let locked: HashMap<i64, crate::models::menu::MenuCategory> =
+        menu_repository::lock_categories(&mut tx, branch_id, &ids)
+            .await?
+            .into_iter()
+            .map(|category| (category.id, category))
+            .collect();
+    // A category already deleted needs no second deletion.
+    deletes.retain(|(_, row)| row.id.is_some_and(|id| locked.contains_key(&id)));
+    for (i, row) in writes
+        .iter()
+        .map(|(i, row, _)| (*i, *row))
+        .chain(deletes.iter().map(|(i, row)| (*i, *row)))
+    {
+        let Some(id) = row.id else {
+            continue;
+        };
+        let text = crate::staff_text::current();
+        match locked.get(&id).map(CategorySheetRow::stored) {
+            Some(stored) if stored.was == row.was => {}
+            Some(stored) => {
+                let differences = row.stored_differences(&stored);
+                refusal.stale.push(i);
+                refusal.errors.push((
+                    i,
+                    if differences.is_empty() {
+                        text.cat_sheet_changed.to_string()
+                    } else {
+                        text.fill1(text.cat_sheet_changed_to, differences)
+                    },
+                ));
+            }
+            None => {
+                refusal.stale.push(i);
+                refusal.errors.push((i, text.cat_sheet_gone.to_string()));
+            }
+        }
+    }
+    if !refusal.errors.is_empty() {
+        refusal.errors.sort_by_key(|(i, _)| *i);
+        return Ok(CategorySheetSave::Refused(refusal));
     }
     let mut outcome = CategoryBulkOutcome {
         created: Vec::new(),
         updated: Vec::new(),
         deleted: Vec::new(),
     };
-    let mut tx = pool.begin().await?;
-    for row in rows.iter().filter(|row| row.delete) {
-        let id = row.id.unwrap_or(0);
-        let name = by_id.get(&id).map(|c| c.name.clone()).unwrap_or_default();
-        menu_repository::delete_category(&mut tx, branch_id, id, staff_id).await?;
-        outcome.deleted.push((id, name));
-    }
-    for row in rows.iter().filter(|row| !row.delete) {
-        // The system category's row is display-only on
-        // this screen: a save never renames, reorders or
-        // deactivates it.
-        if row
-            .id
-            .and_then(|id| by_id.get(&id))
-            .is_some_and(|category| category.is_system)
-        {
+    let mut deleted_ids: Vec<i64> = Vec::new();
+    for (_, row) in &deletes {
+        let Some(category) = row.id.and_then(|id| locked.get(&id)) else {
             continue;
-        }
-        let (parent_id, window) = match row.id.and_then(|id| by_id.get(&id)) {
-            Some(category) => (category.parent_id, category.window()),
-            None => (None, AvailabilityWindow::default()),
         };
+        menu_repository::delete_category(&mut tx, branch_id, category.id, staff_id).await?;
+        deleted_ids.push(category.id);
+        outcome.deleted.push((category.id, category.name.clone()));
+    }
+    for (_, row, values) in &writes {
+        let stored = row.id.and_then(|id| locked.get(&id));
         let values = CategoryValues {
-            name: &row.name,
-            name_en: row.name_en.as_deref(),
-            display_order: row.display_order,
-            is_active: row.is_active,
-            parent_id,
-            window,
-            short_name: row.short_name.as_deref(),
-            code: row.code.as_deref(),
-            color_index: row.color_index,
+            name: &values.name,
+            name_en: values.name_en.as_deref(),
+            display_order: values.display_order,
+            is_active: row.active,
+            // A parent deleted by this same save has already let
+            // its subcategories go to the top level.
+            parent_id: stored
+                .and_then(|category| category.parent_id)
+                .filter(|parent| !deleted_ids.contains(parent)),
+            window: stored.map(|category| category.window()).unwrap_or_default(),
+            short_name: values.short_name.as_deref(),
+            code: values.code.as_deref(),
+            color_index: values.color_index,
         };
-        match row.id {
-            Some(id) => {
-                menu_repository::update_category(&mut tx, branch_id, id, &values, staff_id, None)
-                    .await?;
-                outcome.updated.push((id, row.name.clone()));
+        match stored {
+            Some(category) => {
+                menu_repository::update_category(
+                    &mut tx,
+                    branch_id,
+                    category.id,
+                    &values,
+                    staff_id,
+                    None,
+                )
+                .await?;
+                outcome.updated.push((category.id, values.name.to_string()));
             }
             None => {
                 let id =
                     menu_repository::insert_category(&mut tx, branch_id, &values, staff_id).await?;
-                outcome.created.push((id, row.name.clone()));
+                outcome.created.push((id, values.name.to_string()));
             }
         }
     }
     tx.commit().await?;
-    Ok(outcome)
+    Ok(CategorySheetSave::Saved(outcome))
 }
 
 /// What the item quick register created (reskin build).
@@ -1207,8 +1422,47 @@ pub struct QuickRegisterOutcome {
     pub created: Vec<(i64, String)>,
 }
 
+/// One quick-register row as it was posted, for the refused
+/// form: everything typed is shown again.
+#[derive(Debug, Clone, Default)]
+pub struct QuickRegisterRow {
+    /// Name, as typed.
+    pub name: String,
+    /// Price, as typed.
+    pub price: String,
+    /// Tax-class select value.
+    pub tax: String,
+    /// Category select value.
+    pub category: String,
+}
+
+/// The posted quick-register rows, in order.
+pub fn quick_register_rows(fields: &HashMap<String, String>) -> Vec<QuickRegisterRow> {
+    let row_count: usize = bulk_field(fields, "qrow_count").trim().parse().unwrap_or(0);
+    (0..row_count.min(fields.len()))
+        .map(|i| {
+            let at = |key: &str| bulk_field(fields, &format!("q_{key}_{i}")).to_string();
+            QuickRegisterRow {
+                name: at("name"),
+                price: at("price"),
+                tax: at("tax"),
+                category: at("category"),
+            }
+        })
+        .collect()
+}
+
+/// The outcome of a quick register.
+pub enum QuickRegisterSave {
+    /// Every filled row was registered.
+    Saved(QuickRegisterOutcome),
+    /// Nothing was registered: one message per failing row, by
+    /// row index; an empty list when no row was filled in.
+    Refused(Vec<(usize, String)>),
+}
+
 /// Registers several items at once (reskin build,
-/// Airレジ shape): rows of name / price / tax class /
+/// spreadsheet shape): rows of name / price / tax class /
 /// category, validated together and inserted in one
 /// transaction with the standard defaults (kitchen
 /// printer, active, no window, untracked stock). Detail
@@ -1223,11 +1477,10 @@ pub struct QuickRegisterOutcome {
 pub async fn quick_register_items(
     pool: &PgPool,
     branch_id: i64,
-    fields: &HashMap<String, String>,
+    posted: &[QuickRegisterRow],
     staff_id: i64,
-) -> Result<QuickRegisterOutcome, AppError> {
-    let row_count: usize = bulk_field(fields, "qrow_count").trim().parse().unwrap_or(0);
-    let mut errors: Vec<FieldError> = Vec::new();
+) -> Result<QuickRegisterSave, AppError> {
+    let mut errors: Vec<(usize, String)> = Vec::new();
     struct Row {
         category_id: i64,
         name: String,
@@ -1235,13 +1488,16 @@ pub async fn quick_register_items(
         tax_class: &'static str,
     }
     let mut rows: Vec<Row> = Vec::new();
-    for i in 0..row_count {
-        let at = |key: &str| bulk_field(fields, &format!("q_{key}_{i}"));
-        let (name, price, tax, category) = (at("name"), at("price"), at("tax"), at("category"));
+    for (i, posted_row) in posted.iter().enumerate() {
+        let QuickRegisterRow {
+            name,
+            price,
+            tax,
+            category,
+        } = posted_row;
         if name.trim().is_empty() && price.trim().is_empty() {
             continue;
         }
-        let label = crate::staff_text::current().fill1(crate::staff_text::current().msg_row, i + 1);
         let mut row_errors: Vec<FieldError> = Vec::new();
         let name = required_text(
             &mut row_errors,
@@ -1250,8 +1506,8 @@ pub async fn quick_register_items(
             name,
             MAX_NAME_CHARS,
         );
-        let price_yen = match price.trim().parse::<i64>() {
-            Ok(value) if value >= 0 => value,
+        let price_yen = match whole_number(price) {
+            Some(value) if value >= 0 => value,
             _ => {
                 row_errors.push(FieldError::new(
                     "price_yen",
@@ -1286,10 +1542,14 @@ pub async fn quick_register_items(
                 0
             }
         };
-        for error in row_errors {
-            errors.push(FieldError::new(
-                "quick",
-                &format!("{label}: {}", error.message),
+        if !row_errors.is_empty() {
+            errors.push((
+                i,
+                row_errors
+                    .into_iter()
+                    .map(|error| error.message)
+                    .collect::<Vec<_>>()
+                    .join(" "),
             ));
         }
         rows.push(Row {
@@ -1299,14 +1559,8 @@ pub async fn quick_register_items(
             tax_class,
         });
     }
-    if rows.is_empty() && errors.is_empty() {
-        errors.push(FieldError::new(
-            "quick",
-            crate::staff_text::current().msg_enter_at_least_one_item,
-        ));
-    }
-    if !errors.is_empty() {
-        return Err(AppError::Validation(errors));
+    if rows.is_empty() || !errors.is_empty() {
+        return Ok(QuickRegisterSave::Refused(errors));
     }
     let mut tx = pool.begin().await?;
     let mut created = Vec::new();
@@ -1335,5 +1589,5 @@ pub async fn quick_register_items(
         created.push((id, row.name.clone()));
     }
     tx.commit().await?;
-    Ok(QuickRegisterOutcome { created })
+    Ok(QuickRegisterSave::Saved(QuickRegisterOutcome { created }))
 }

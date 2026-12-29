@@ -14,7 +14,7 @@ use tower_sessions::Session;
 
 use crate::controllers::render;
 use crate::models::ordering::prep_durations;
-use crate::repositories::order_repository;
+use crate::repositories::{order_repository, print_job_repository};
 use crate::session::CurrentStaff;
 use crate::views::staff::kitchen::{KdsAction, KdsCard, KdsLine, KitchenTemplate};
 
@@ -141,14 +141,7 @@ async fn build_board(
                     .map(|line| KdsLine {
                         // English name, the stored name when
                         // none is set (as on the order slip).
-                        name: line
-                            .item
-                            .name_en
-                            .as_deref()
-                            .map(str::trim)
-                            .filter(|name| !name.is_empty())
-                            .unwrap_or(&line.item.name)
-                            .to_string(),
+                        name: crate::services::all_day::line_name(&line.item, true),
                         quantity: line.item.quantity,
                         options: line.options.iter().map(|o| o.english_text()).collect(),
                         note: line.item.note.clone(),
@@ -182,6 +175,7 @@ async fn build_board(
         };
         let card = KdsCard {
             id: row.id,
+            status: row.status.clone(),
             kind_label: if row.kind == "dine_in" {
                 text.kds_dine_in.to_string()
             } else {
@@ -233,6 +227,24 @@ async fn build_board(
         0
     };
 
+    // The kitchen works from paper too: a printer that is not
+    // printing is said here, where the kitchen looks.
+    let (failed, waiting) = match print_job_repository::kitchen_trouble(pool, branch_id).await {
+        Ok(counts) => counts,
+        Err(e) => return Err(super::server_error("kitchen print check failed", &e)),
+    };
+    let mut print_trouble = Vec::new();
+    match failed {
+        0 => {}
+        1 => print_trouble.push(text.kds_print_failed_one.to_string()),
+        n => print_trouble.push(text.fill1(text.kds_print_failed_many, n)),
+    }
+    match waiting {
+        0 => {}
+        1 => print_trouble.push(text.kds_print_waiting_one.to_string()),
+        n => print_trouble.push(text.fill1(text.kds_print_waiting_many, n)),
+    }
+
     Ok(KitchenTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text,
@@ -245,6 +257,7 @@ async fn build_board(
         leftovers,
         leftovers_hidden,
         all_day,
+        print_trouble,
     })
 }
 
@@ -261,6 +274,7 @@ fn board_html(template: &KitchenTemplate) -> String {
         leftovers: template.leftovers.clone(),
         leftovers_hidden: template.leftovers_hidden,
         all_day: template.all_day.clone(),
+        print_trouble: template.print_trouble.clone(),
     })
 }
 

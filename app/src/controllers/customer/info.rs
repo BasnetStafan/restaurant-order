@@ -46,7 +46,9 @@ pub async fn info_page(
         }
     };
     let body = pick_text(&page.body, page.body_en.as_deref(), en);
+    // Text saved from a browser may carry CRLF line breaks.
     let paragraphs: Vec<String> = body
+        .replace("\r\n", "\n")
         .split("\n\n")
         .map(str::trim)
         .filter(|p| !p.is_empty())

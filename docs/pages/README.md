@@ -407,6 +407,7 @@ Every page in the area files follows this order:
 | C-02 | Info page | `/info/{slug}` | Public | A published content page (access, allergens, etc.) | — | customer-info.md |
 | C-03 | Table entry | `/t/{token}` | Token | Binds the phone to the table's live session, then redirects to the menu | — (redirect) | customer-dine-in.md |
 | C-04 | Table unavailable | (rendered by C-03) | Public | Explains that the QR is invalid, the table inactive or the branch closed | Back to top · Takeout | customer-dine-in.md |
+| C-04b | Scan again | `/scan-again` | Public | Tells a phone that lost its table (phones reset, QR code made anew, table out of use) to scan the QR code again | Back to top · Takeout | customer-dine-in.md |
 | C-05 | Menu (dine-in) | `/menu` | Table session | Browse, search, add to the shared cart, call staff | Add · choose options · call staff | customer-dine-in.md |
 | C-06 | Item (dine-in) | `/item/{id}` (also as a sheet) | Table session | Options, quantity, note for one item | Add to cart | customer-dine-in.md |
 | C-07 | Cart (dine-in) | `/cart` | Table session | The table's shared cart; place the round | Change quantity · place order | customer-dine-in.md |

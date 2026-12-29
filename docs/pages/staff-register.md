@@ -50,11 +50,14 @@ Template `register_cash.html` + `parts/cash_figures.html` +
 | Record cash in / out | Amount > 0; reason required | A movement row; audit | No reason; closed date |
 | Open drawer | Confirm | A bare drawer-kick job to the counter printer; audit `register.drawer` | — |
 
+After a success the form is empty again; a refused one keeps
+what was typed.
+
 A wrong movement is corrected with an opposite movement;
 nothing is edited or deleted (M4).
 
 **States.** No float: a yellow note "No opening float has
-been set for today." Closed date: every form is disabled
+been set for today.", gone as soon as one is set. Closed date: every form is disabled
 with "This business day is already closed."
 
 **Acceptance**
@@ -119,7 +122,7 @@ Template `register_closing.html` + `parts/closing_summary.html`
 |---|---|---|
 | Record check (X) | Stores an X row with the figures and the count; repeatable | Closed date |
 | Close the day (Z) | Confirm sheet ("Close this business day? This cannot be undone.") → stores the Z row with frozen figures, prints the closing report, and with carry-forward sets the next date's float to the counted amount (a drawer counted at ¥0 carries ¥0) | Already closed; open sessions exist and the open-bills tick is not set 🔵 (DV-6) |
-| Print report | Queues a report print job for that row | — |
+| Print report | Queues a report print job for that row; when its report was queued before (a Z always has one), the copy is marked 【再印刷】 | — |
 
 **Online payment line.** "Online payment sales" appears
 only for dates that have historical online-payment sales

@@ -58,7 +58,7 @@ line; status badges; total; action buttons full width).
 | Action | Permission | Result | Refusal |
 |---|---|---|---|
 | Advance (next status) | The area that owns the move (spec §6.2) | Status moves; event written | Not the owner's area; illegal move; stale (already moved) |
-| Picked up (pay-at-pickup takeout) | service / orders | A sheet asks for the method (cash / card) and, for cash, the amount tendered with the change shown; then the payment is recorded and the order moves to picked up, in one transaction. A cash hand-over then shows the change card (UX-C2, README §1.4) 🔵 | Tendered less than due |
+| Picked up (pay-at-pickup takeout) | service / orders | A sheet asks for the method (cash / card) and, for cash, the amount tendered with the change shown; then the payment is recorded and the order moves to picked up, in one transaction. The receipt prints, and cash also opens the drawer (CF-D6). A cash hand-over then shows the change card (UX-C2, README §1.4) 🔵 | Tendered less than due |
 | Cancel | orders / kitchen / service | Placed or cooking only; reason required ("A cancellation needs a reason."). Stock restored; a キャンセル ticket prints if a ticket had printed | Served or ready: no Cancel button (DV-3, use a comp on S-12); has a payment |
 | Mark urgent / Clear urgent | Any board key | Priority toggled; audited | — |
 | Reprint | Any board key | A new job stamped 【再印刷】 | — |
@@ -128,22 +128,32 @@ View: [ All ] [ Kitchen ] [ Service ]          ← segmented control, aria-press
 | Preset | Shows | EN | JA |
 |---|---|---|---|
 | All | Every row and section (today's board) | All | すべて |
-| Kitchen | Rows in **Placed** and **Cooking**; the staff-calls section hidden | Kitchen | キッチン |
-| Service | Rows in **Ready** and dine-in **Cooking** (to serve), and the staff-calls section | Service | サービス |
+| Kitchen | Orders in **Placed** and **Cooking** with at least one kitchen line; the staff-calls section hidden | Kitchen | キッチン |
+| Service | Orders in **Ready**, dine-in **Cooking** (to serve), and orders with nothing for the kitchen from the moment they are placed (CF-D5); and the staff-calls section | Service | サービス |
 
 | Rule | Detail |
 |---|---|
 | Default | The first time on a device, from the account's role (UQ2-3): Kitchen role → Kitchen; Service role → Service; every other role and Custom → All |
-| Remembered | The last preset chosen is kept **per device** (`localStorage`), like the KDS choices; it never follows the account |
-| Client-side | A view over the rendered rows (each row carries its status and kind), like the existing tabs; the Kind / Status / Table / Search filter still narrows what the server sends, and the 30 s refresh keeps the preset |
+| Remembered | The last preset chosen is kept **per device** (the `board_preset` cookie, so the first render already applies it); it never follows the account |
+| Applied by the server | The preset and the tab choose the orders in the query, together with the Kind / Status / Table / Search filter, so a matching order never hides on a later page (CF-KITCHEN-B5). Both are in the address (`preset`, `tab`) |
+| Kept | The filters, search, preset, tab and page survive the 30 s refresh and every action, done or refused (CF-KITCHEN-B9) |
 | Printing problems | The print panel and its banner show under **every** preset: a failure is everyone's problem (UX-K7) |
-| Counts | The tab counts keep counting the whole filtered set across pages (DV-8). A preset is a view over the rendered page and cannot recount other pages, so the counts do not follow it |
+| Counts | The tab counts and the pager cover every order the filters and the preset match, across pages (DV-8). The status chips do not follow the preset |
 | Empty | A preset with nothing to show: "Nothing for {preset} right now." with a link "Show all" |
 
 | ID | Check |
 |---|---|
 | S05-A10 🟢 | A Kitchen account opening the board for the first time sees the Kitchen preset: placed and cooking rows only, no staff calls; choosing All, then reloading, keeps All on that device; another device starts from the role again |
 | S05-A11 🟢 | Under the Service preset an open staff call and a ready takeout show; a placed order does not; the printing banner shows under every preset |
+
+**One tap, one step, and refusals (CF-KITCHEN-B1…B3, CF-TAKEOUT-B8; S-05, S-06 and S-07).**
+
+| Rule | Detail |
+|---|---|
+| The button names its status | Every advance form posts the status it was drawn for. If the order has left it, nothing is written: "Table 5 (#123) is already Ready. Nothing was changed." |
+| Double tap | A tap is dropped while that order's move is being sent, and for 0.8 s after the board was redrawn when another card (or the same order's next step) has come under the finger. The server also refuses a second step by the same person within 0.7 s. Quick taps on other cards that did not move work |
+| Where a refusal shows | On S-05 and S-07 at the order itself, brought into view, with what was typed still in the form; the refresh waits 15 s. On S-06, and when the order is no longer listed, in a red box that stays on screen until dismissed or the next action |
+| Payment | A takeout order with a captured payment reads "Paid"; "Pay at pickup" until then |
 
 **Deviations**
 
@@ -232,6 +242,8 @@ are all counter-station never appear.
 | What triggers it | An order id appears in the **Placed** column that this screen has not shown since it was opened. The first render after opening is the baseline and never alerts. Leftovers never alert | | |
 | Sound | A short two-tone chime (about 0.6 s) made in the browser; no audio file. Several new tickets in one refresh → one chime | | |
 | Flash | Each new card pulses its border in marigold 3 times over 1.5 s, then keeps a marigold outline and a **New** / **新規** tag for 10 s. With `prefers-reduced-motion`, no pulse: the outline and tag only. Whether the flash follows the sound toggle is owner question **UQ-5** (recommended: the flash is always on; the toggle is for sound only) | New | 新規 |
+
+**Kitchen printer warning (CF-KDS-PRINT).** While a kitchen slip of today has failed and awaits a reprint, or a slip waits for the printer (after a failed try, or for over a minute), a red strip above the columns says how many, in both themes. It goes when the slips have printed or were dismissed on S-05.
 
 **Kitchen display legibility (UX-K2).**
 
@@ -324,9 +336,10 @@ Permission: `service`. It refreshes every 30 s.
 
 | Section | Content | Action |
 |---|---|---|
-| Ready for pickup | Takeout orders `ready`, urgent first, then oldest: pickup no., name, time since ready, total, payment state | **Picked up**. For pay-at-pickup, the method and tendered fields are inline, with the change computed live |
-| To serve | Dine-in orders `cooking` or `ready`: table, age, urgent; a ready one carries the "Ready to serve" / 「提供準備完了」 chip | **Mark served** |
-| Just served | The latest 10 dine-in orders served today: table, time, prep duration | — |
+| Ready for pickup | Takeout orders `ready`, and those with nothing for the kitchen from placement ("From the counter", action **Mark ready**; CF-D5), urgent first, then oldest: pickup no., name, time since ready, total, payment state | **Picked up**. For pay-at-pickup, the method and tendered fields are inline, with the change computed live |
+| To serve | Dine-in orders `cooking` or `ready`, and those with nothing for the kitchen from placement ("From the counter" / 「カウンター提供」; CF-D5): table, age, urgent; a ready one carries the "Ready to serve" / 「提供準備完了」 chip | **Mark served** |
+| Leftovers from earlier days | Open dine-in orders of earlier days with nothing for the kitchen (the kitchen display lists the others) | **Mark served** |
+| Just served | The 10 dine-in orders last served today, by the time they were served: table, dishes in the account's language, that time, prep duration | — |
 | Open calls | Unresolved calls: table, time, reason 🟤 (UX-G3, as on S-05) | **On my way** |
 
 Empty sections show "Nothing here right now."
@@ -335,7 +348,7 @@ Empty sections show "Nothing here right now."
 
 | Item | Rule |
 |---|---|
-| Alert sound and flash (UX-K1) | The same sound toggle as S-06, in the top bar of this page, off by default and saved on the device (a separate choice from the KDS). It alerts on a **new open call** a **new order in Ready for pickup** or a **dine-in order the kitchen has just marked ready** that this screen has not shown since it was opened; the first render is the baseline. The new call row or pickup card flashes as on S-06. Refresh is 30 s, so the alert comes within 30 s |
+| Alert sound and flash (UX-K1) | The same sound toggle as S-06, in the top bar of this page, off by default and saved on the device (a separate choice from the KDS). It alerts on a **new open call** a **new order in Ready for pickup** a **dine-in order the kitchen has just marked ready** or a **new order with nothing for the kitchen** that this screen has not shown since it was opened; the first render is the baseline. The new call row or pickup card flashes as on S-06. Refresh is 30 s, so the alert comes within 30 s |
 | Change card (UX-C2) | A cash **Picked up** for a pay-at-pickup order shows the change card (README §1.4) |
 | Status colours (UX-K8) | Section headings for Ready for pickup and To serve carry a bar in the Ready and Cooking chip colours |
 

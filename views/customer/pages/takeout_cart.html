@@ -2,13 +2,16 @@
 {% block title %}{{ t.cart }}{% endblock %}
 {% block content %}
 <h1 class="customer-h1">{{ t.cart }}</h1>
+{% if let Some(message) = notice %}
+<p class="form-notice" role="status">{{ message }}</p>
+{% endif %}
 <div id="takeout-cart-lines">
 {% include "customer/parts/takeout_cart_lines.html" %}
 </div>
 {% if has_lines %}
 <div id="takeout-checkout">
 <h2 class="customer-h2">{{ t.checkout_title }}</h2>
-<form method="post" action="/takeout/checkout" class="customer-form" data-remember-guest>
+<form method="post" action="/takeout/checkout" id="takeout-checkout-form" class="customer-form" data-remember-guest>
   <label>{{ t.name_label }}
     <input type="text" name="name" value="{{ name_value }}" maxlength="50" autocomplete="name">
   </label>

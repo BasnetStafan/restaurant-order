@@ -1037,6 +1037,16 @@
     background-color: var(--accent-tint);
 }
 
+/* At the limit (20) the + reads as unavailable. */
+.customer-body .qty-step-btn:disabled,
+.customer-body .qty-step-btn:disabled:hover {
+    background-color: transparent;
+    border-color: var(--line);
+    color: var(--disabled);
+    box-shadow: none;
+    cursor: default;
+}
+
 .customer-body .qty-input {
     height: 44px;
     box-sizing: border-box;
@@ -1169,6 +1179,70 @@
     box-shadow: var(--shadow-sm);
 }
 
+/* One line of the cart or the bill reads top to bottom, its
+   price always at the right edge. */
+.customer-body .cart-line {
+    display: block;
+}
+
+.customer-body .cart-line-main,
+.customer-body .cart-line-head {
+    width: 100%;
+}
+
+.customer-body .cart-line-name {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.customer-body .cart-line-total {
+    flex: none;
+}
+
+.customer-body .cart-line-form {
+    align-items: center;
+}
+
+.customer-body .cart-line-form .qty-stepper {
+    margin-bottom: 0;
+}
+
+.customer-body .cart-line-form .secondary-button,
+.customer-body .cart-line-problem .secondary-button {
+    min-height: 44px;
+    margin: 0;
+}
+
+/* A line that cannot be ordered right now, with the way out. */
+.customer-body .cart-line.is-unavailable {
+    border-color: var(--danger-line);
+}
+
+.customer-body .cart-line-problem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background-color: var(--danger-bg);
+}
+
+.customer-body .cart-line-problem p {
+    flex: 1 1 180px;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--danger-ink, #9B1C1C);
+}
+
+.customer-body .cart-line-problem form {
+    margin: 0;
+}
+
 .customer-body .cart-total {
     font-size: 20px;
 }
@@ -1239,6 +1313,22 @@
 .customer-body .bill-summary {
     border-color: var(--line);
     border-radius: var(--r-lg);
+}
+
+/* Lines inside an order's card are rows, not cards of their own. */
+.customer-body .bill-order .cart-lines {
+    gap: 0;
+}
+
+.customer-body .bill-order .cart-line {
+    padding: 12px 0;
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+}
+
+.customer-body .bill-order .cart-line:last-child {
+    padding-bottom: 12px;
 }
 
 .customer-body .status-result {
@@ -1644,74 +1734,6 @@ html[lang="en"] .customer-body .hero h1 {
     background-color: var(--tint);
     border-color: var(--tint);
     color: var(--accent-dark);
-}
-
-/* Order tracker: done steps are maroon discs with a cream
-   check, the current step carries a gold ring, and a
-   hairline joins the steps. */
-.customer-body .order-steps {
-    gap: 0;
-    margin: 14px 0 6px;
-}
-
-.customer-body .order-step {
-    position: relative;
-    font-size: 12.5px;
-}
-
-.customer-body .order-step::before {
-    content: "";
-    position: absolute;
-    top: 13px;
-    left: calc(-50% + 16px);
-    right: calc(50% + 16px);
-    height: 2px;
-    background-color: var(--line);
-}
-
-.customer-body .order-step:first-child::before {
-    display: none;
-}
-
-.customer-body .order-step.is-done::before,
-.customer-body .order-step.is-current::before {
-    background-color: var(--accent);
-}
-
-.customer-body .order-step-dot {
-    width: 26px;
-    height: 26px;
-    margin-bottom: 6px;
-    position: relative;
-    z-index: 1;
-}
-
-.customer-body .order-step.is-done .order-step-dot {
-    background-color: var(--accent);
-    border-color: var(--accent);
-}
-
-.customer-body .order-step.is-done .order-step-dot::after {
-    content: "\2713";
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--on-primary);
-    font-size: 13px;
-    font-weight: 700;
-}
-
-.customer-body .order-step.is-current .order-step-dot {
-    background-color: var(--surface);
-    border-color: var(--gold);
-    box-shadow: 0 0 0 3px #FAEBC8;
-}
-
-.customer-body .order-step.is-current {
-    color: var(--ink);
-    font-weight: 700;
 }
 
 /* Tax breakdown: a pale-gold box on the bill and the cart. */
@@ -2149,6 +2171,11 @@ main:has(> .hero) {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
+    /* A long order scrolls behind the two buttons. */
+    position: sticky;
+    bottom: 0;
+    padding: 8px 0;
+    background-color: var(--surface);
 }
 
 .customer-body .review-actions button {
@@ -2242,6 +2269,9 @@ main:has(> .hero) {
     padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
     display: grid;
     gap: 10px;
+    max-height: calc(100dvh - 24px);
+    box-sizing: border-box;
+    overflow-y: auto;
 }
 @media (min-width: 768px) {
     .customer-body .call-sheet-panel {
@@ -3754,9 +3784,14 @@ html[lang="en"] .customer-body .home-dishes-head h3 { font-family: var(--font-di
 
 /* ---- Phone space (GUX-3, GUX-4) ---- */
 .customer-body .menu-tabs { align-items: center; }
-.menu-toolbar { display: flex; align-items: center; gap: 10px; }
-.menu-toolbar .menu-search { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
-.menu-toolbar .table-actions { flex: 0 0 auto; margin: 0; }
+.menu-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.menu-toolbar .menu-search { flex: 1 1 200px; min-width: 0; margin-bottom: 0; }
+.menu-toolbar .table-actions { flex: 0 1 auto; min-width: 0; max-width: 100%; margin: 0; }
+/* The waiting line takes the room it needs: on a phone it goes
+   under the search with its button, and long lists of reasons
+   wrap inside it. */
+.customer-body .table-actions { flex-wrap: wrap; }
+.customer-body .call-staff-active { border-radius: var(--r-lg); min-width: 0; overflow-wrap: anywhere; }
 .menu-toolbar + * { margin-top: 12px; }
 @media (max-width: 767px) {
     .customer-body .menu-page-title {
@@ -3771,13 +3806,17 @@ html[lang="en"] .customer-body .home-dishes-head h3 { font-family: var(--font-di
     .customer-header .site-header-inner { flex-wrap: nowrap; gap: 8px; }
     .customer-body .customer-table { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .customer-body .lang-button { padding: 6px 9px; font-size: 13px; min-height: 36px; }
-    .customer-body .shop-notice[data-notice-clamp]:not(.is-open) {
+    /* The text is clamped inside the padding, so no third line
+       shows through below the ellipsis. */
+    .customer-body .shop-notice[data-notice-clamp]:not(.is-open) { cursor: pointer; }
+    .customer-body .shop-notice[data-notice-clamp]:not(.is-open) .shop-notice-text {
         display: -webkit-box;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
-        cursor: pointer;
     }
+    .menu-toolbar:has(.call-staff-active) .menu-search,
+    .menu-toolbar:has(.call-staff-active) .table-actions { flex-basis: 100%; }
     .customer-body .shop-notice { padding: 8px 12px; margin: 8px 0; }
     .menu-toolbar .call-staff-button { min-height: 44px; padding: 8px 12px; white-space: nowrap; }
     /* The bottom nav's Cart tab is the cart control on a
@@ -3856,7 +3895,6 @@ html[lang="ja"] .customer-body .home-story-tx h2 { font-family: inherit; }
 .customer-body .product-card .price { white-space: normal; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; }
 .customer-body .product-card .price .tax-suffix { white-space: nowrap; }
 @media (max-width: 767px) {
-    .customer-body .shop-notice[data-notice-clamp]:not(.is-open) { max-height: calc(2lh + 16px); }
     .customer-body .menu-category > h2 { margin-top: 14px; }
 }
 @media (max-width: 767px) {

@@ -147,6 +147,30 @@ pub async fn consume(session: &Session, scope: &str, token: &str) -> Option<i64>
     Some(ticket.stamp)
 }
 
+/// Carries this session's open forms over the person's own
+/// side action on the same record (a photo or a stock change
+/// made beside the form): every outstanding ticket of `scope`
+/// taken at `before`, the stamp the action replaced, moves on to
+/// `after`, the stamp it wrote. A ticket taken at any other
+/// stamp is left alone, so a change somebody else saved in
+/// between is still refused as stale.
+pub async fn restamp(session: &Session, scope: &str, before: DateTime<Utc>, after: DateTime<Utc>) {
+    let (before, after) = (before.timestamp_micros(), after.timestamp_micros());
+    let mut tickets = load(session).await;
+    let mut moved = false;
+    for ticket in &mut tickets {
+        if ticket.scope == scope && ticket.stamp == before {
+            ticket.stamp = after;
+            moved = true;
+        }
+    }
+    if moved && let Err(e) = session.insert(SESSION_FORM_TICKETS, tickets).await {
+        // The open form then reads as stale on its next save,
+        // which refuses safely and keeps the typed text.
+        tracing::error!("form ticket restamp failed to record: {e}");
+    }
+}
+
 /// The session's outstanding ticket notes.
 async fn load(session: &Session) -> Vec<FormTicket> {
     session
@@ -158,9 +182,68 @@ async fn load(session: &Session) -> Vec<FormTicket> {
 }
 
 /// The refusal every form-ticket guard raises when the
-/// record moved after the form was rendered: the shared
-/// wording lives in [`crate::messages`]; this
-/// constructor keeps the call sites one line.
+/// record moved after the form was rendered, in the member's
+/// language; this constructor keeps the call sites one line.
 pub fn stale_conflict() -> AppError {
-    AppError::Conflict(crate::messages::STALE_FORM_MESSAGE.to_string())
+    AppError::Conflict(crate::staff_text::current().stale_form.to_string())
+}
+
+/// The stamp for the ticket of a redrawn, refused form. After a
+/// field error the form keeps the stamp it was opened with, so
+/// a colleague's change in between is still noticed on the next
+/// try; once the person has been told the record moved, the form
+/// is taken at the current one.
+pub fn redraw_stamp(expected: Option<i64>, told_stale: bool, current: DateTime<Utc>) -> i64 {
+    match expected {
+        Some(stamp) if !told_stale => stamp,
+        _ => current.timestamp_micros(),
+    }
+}
+
+/// The note under a field of a refused stale form: what is saved
+/// now, when that differs from what the person typed. Line
+/// breaks compare alike whichever way a browser sent them.
+pub fn saved_now_note(
+    field: &'static str,
+    typed: &str,
+    now: &str,
+) -> Option<crate::validation::FieldError> {
+    let now = now.replace("\r\n", "\n");
+    if typed.replace("\r\n", "\n").trim() == now.trim() {
+        return None;
+    }
+    let text = crate::staff_text::current();
+    let shown = if now.trim().is_empty() {
+        text.stale_blank
+    } else {
+        now.trim()
+    };
+    Some(crate::validation::FieldError::new(
+        field,
+        &text.fill1(text.stale_saved_now, shown),
+    ))
+}
+
+/// What a guarded save should show again: the field errors of a
+/// refused form, or the explanation of a save that came too late
+/// (the record moved, or the ticket was spent). Both redraw the
+/// form with everything the person typed. `Err` is a failure
+/// that is neither.
+#[allow(clippy::type_complexity)]
+pub fn refused_form(
+    error: AppError,
+) -> Result<(Vec<crate::validation::FieldError>, Option<String>), AppError> {
+    match error {
+        AppError::Validation(errors) => Ok((errors, None)),
+        AppError::Conflict(message) => {
+            let text = crate::staff_text::current();
+            let message = if message == text.stale_form {
+                text.stale_form_kept.to_string()
+            } else {
+                message
+            };
+            Ok((Vec::new(), Some(message)))
+        }
+        other => Err(other),
+    }
 }

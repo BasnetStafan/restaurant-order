@@ -333,15 +333,48 @@ fn drawn_lines<T: TicketBuilder>(ticket: &mut T, face: SlipFace, lines: &[String
 
 /// The large lines of one dish on the kitchen slip, none wider
 /// than `width` columns: "name xN" when it fits, otherwise the
-/// wrapped name and the quantity on its own line after it.
+/// wrapped name with the quantity after its last word. A
+/// quantity never stands alone: when it does not fit beside the
+/// end of the name, the last word moves down with it.
 fn dish_lines(name: &str, quantity: i32, width: usize) -> Vec<String> {
     let whole = format!("{name} x{quantity}");
     if text_width(&whole) <= width {
         return vec![whole];
     }
+    let count = format!("x{quantity}");
+    let room = width.saturating_sub(text_width(&count) + 1);
     let mut lines = wrap_words(name, width);
-    lines.push(format!("x{quantity}"));
+    let last = lines.pop().unwrap_or_default();
+    let (head, tail) = if text_width(&last) <= room {
+        ("", last.as_str())
+    } else {
+        last.split_at(last_word_start(&last, room))
+    };
+    if !head.is_empty() {
+        lines.push(head.trim_end().to_string());
+    }
+    lines.push(format!("{tail} {count}"));
     lines
+}
+
+/// Where the part of a line that moves down with the quantity
+/// starts: its last word (after a space, `・` or `／`, or from a
+/// bracket) when that fits `room` columns, otherwise its last
+/// two characters.
+fn last_word_start(line: &str, room: usize) -> usize {
+    let mut word = None;
+    let mut previous = None;
+    for (at, c) in line.char_indices() {
+        if previous.is_some_and(|p| matches!(p, ' ' | '・' | '／' | '/'))
+            || (previous.is_some() && matches!(c, '（' | '('))
+        {
+            word = Some(at);
+        }
+        previous = Some(c);
+    }
+    word.filter(|at| text_width(&line[*at..]) <= room)
+        .or_else(|| line.char_indices().rev().nth(1).map(|(at, _)| at))
+        .unwrap_or(0)
 }
 
 /// The lines of a guest's note on the kitchen slip: "Note: …"
@@ -573,7 +606,7 @@ pub const REPRINT_STAMP: &str = "【再印刷】";
 
 /// The reduced (8%) tax rate: its lines carry the
 /// conventional ※ marker (RP-14).
-const REDUCED_TAX_RATE: i32 = 8;
+pub const REDUCED_TAX_RATE: i32 = 8;
 
 /// Renders a customer receipt (Session 5): itemised lines
 /// with prices, the per-rate tax breakdown, the payment
@@ -1376,17 +1409,14 @@ mod tests {
     }
 
     /// KS-11..KS-14: dish and note lines wrap at their own
-    /// widths; the quantity shares the name's line or has its own.
+    /// widths; the quantity stays with the name's last word.
     #[test]
     fn dish_and_note_lines_wrap() {
         use super::{dish_lines, note_lines, text_width};
         let long = "Timmur Momo Sadheko (Veg)";
-        assert_eq!(dish_lines(long, 1, 26), [long, "x1"]);
+        assert_eq!(dish_lines(long, 1, 26), ["Timmur Momo Sadheko", "(Veg) x1"]);
         assert_eq!(dish_lines("Samosa", 2, 26), ["Samosa x2"]);
-        assert_eq!(
-            dish_lines(long, 1, 17),
-            ["Timmur Momo", "Sadheko (Veg)", "x1"]
-        );
+        assert_eq!(dish_lines(long, 1, 17), ["Timmur Momo", "Sadheko (Veg) x1"]);
         // Exactly full, and one column over.
         assert_eq!(
             dish_lines("Momo Sadheko Veg.", 1, 20),
@@ -1394,12 +1424,26 @@ mod tests {
         );
         assert_eq!(
             dish_lines("Momo Sadheko Veg.", 12, 20),
-            ["Momo Sadheko Veg.", "x12"]
+            ["Momo Sadheko", "Veg. x12"]
         );
         // No spaces: broken between characters.
         assert_eq!(
             dish_lines("ティムルモモサデコ野菜", 1, 17),
-            ["ティムルモモサデ", "コ野菜", "x1"]
+            ["ティムルモモサデ", "コ野菜 x1"]
+        );
+        // The end of the line is full: the last word, or two
+        // characters of a name without breaks, moves down.
+        assert_eq!(
+            dish_lines("スチームモモ（野）", 1, 18),
+            ["スチームモモ", "（野） x1"]
+        );
+        assert_eq!(
+            dish_lines("ティムルモモサデ", 1, 17),
+            ["ティムルモモ", "サデ x1"]
+        );
+        assert_eq!(
+            dish_lines("Butterchickenmasala", 1, 19),
+            ["Butterchickenmasa", "la x1"]
         );
         assert_eq!(note_lines("no onion", 36), ["  Note: no onion"]);
         assert_eq!(
@@ -1424,6 +1468,7 @@ mod tests {
                         .all(|line| text_width(line) <= width)
                 );
                 assert_eq!(bare(&dish.concat()), bare(&format!("{text}x99")));
+                assert_ne!(dish.last().map(String::as_str), Some("x99"));
                 assert_eq!(bare(&note.concat()), bare(&format!("Note:{text}")));
             }
         }
@@ -1580,7 +1625,7 @@ mod tests {
             let dish: &[&str] = if columns == 48 {
                 &["Fried chicken set x1"]
             } else {
-                &["Fried chicken set", "x1"]
+                &["Fried chicken", "set x1"]
             };
             push_drawn(&mut box_bytes, ESCPOS, SlipFace::Dish, dish);
             push_line(&mut box_bytes, &"*".repeat(columns));

@@ -4,19 +4,25 @@
   <p class="admin-empty">{{ text.empty_option_values }}</p>
   {% else %}
   <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
+  <table class="admin-table sp-stack option-values-table">
     <thead>
       <tr><th>{{ text.ui_value }}</th><th>{{ text.ui_english_name }}</th><th>{{ text.ui_price_change }}</th><th>{{ text.ui_order }}</th><th>{{ text.ui_status }}</th><th></th></tr>
     </thead>
     <tbody>
       {% for value in values %}
       <tr>
-        <td>{{ value.name }}</td>
-        <td>{{ value.name_en }}</td>
-        <td class="num">{{ value.delta_text }}</td>
-        <td class="num">{{ value.display_order }}</td>
-        <td>{{ value.status_label }}</td>
+        <td><input type="text" name="name" form="option-value-{{ value.id }}" value="{{ value.name }}" maxlength="100" aria-label="{{ text.ui_value }}" aria-required="true">
+          {% for message in value.errors %}<span class="field-error">{{ message }}</span>{% endfor %}
+        </td>
+        <td><input type="text" name="name_en" form="option-value-{{ value.id }}" value="{{ value.name_en }}" maxlength="100" aria-label="{{ text.ui_english_name }}"></td>
+        <td class="num"><input type="text" name="price_delta_yen" form="option-value-{{ value.id }}" value="{{ value.price_delta }}" inputmode="text" autocomplete="off" aria-label="{{ text.ui_price_change_yen }}"></td>
+        <td class="num"><input type="text" name="display_order" form="option-value-{{ value.id }}" value="{{ value.display_order }}" inputmode="numeric" autocomplete="off" aria-label="{{ text.ui_order }}"></td>
+        <td><label class="admin-check"><input type="checkbox" name="is_active" value="1" form="option-value-{{ value.id }}"{% if value.is_active %} checked{% endif %}> {{ text.option_value_on_offer }}</label></td>
         <td>
+          <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}" id="option-value-{{ value.id }}" class="admin-inline-form" hx-post="/admin/options/{{ gid }}/values/{{ value.id }}" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="find button">
+            <input type="hidden" name="stamp" value="{{ value.stamp }}">
+            <button type="submit" class="secondary-button">{{ text.ui_save }}</button>
+          </form>
           <form method="post" action="/admin/options/{{ gid }}/values/{{ value.id }}/delete" class="admin-inline-form" hx-confirm="{{ text.confirm_delete_value }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" hx-post="/admin/options/{{ gid }}/values/{{ value.id }}/delete" hx-target="#option-values" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
             <button type="submit" class="secondary-button danger">{{ text.ui_delete }}</button>
           </form>

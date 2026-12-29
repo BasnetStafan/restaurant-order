@@ -7,7 +7,7 @@
 <p class="flash-message" role="status">{{ message }}</p>
 {% endif %}
 {% for n in notices %}
-<p class="shop-notice" data-notice-clamp>{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</p>
+<p class="shop-notice" data-notice-clamp><span class="shop-notice-text">{% if !n.title.is_empty() %}<strong>{{ n.title }}</strong> {% endif %}{{ n.body }}</span></p>
 {% endfor %}
 <div class="menu-toolbar">
 <div class="menu-search">

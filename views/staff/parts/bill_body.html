@@ -35,7 +35,7 @@
       <tr><th>{{ text.ui_bill_discount }}</th><td>{{ note_text }}</td></tr>
       {% endif %}
       {% for (rate, subtotal, tax) in tax_rows %}
-      <tr><th>{{ text.fill1(text.ui_items, rate) }}</th><td class="num num-phrase">{% for (figure, part) in text.figure_parts2(text.ui_tax_included, subtotal, tax) %}{% if figure %}<span class="fig">{{ part }}</span>{% else %}{{ part }}{% endif %}{% endfor %}</td></tr>
+      <tr><th>{{ text.fill1(text.ui_rate_items, rate) }}</th><td class="num num-phrase">{% for (figure, part) in text.figure_parts2(text.ui_tax_included, subtotal, tax) %}{% if figure %}<span class="fig">{{ part }}</span>{% else %}{{ part }}{% endif %}{% endfor %}</td></tr>
       {% endfor %}
       {% if let Some(note_text) = tendered_text %}
       <tr><th>{{ text.ui_tendered }}</th><td class="num">{{ note_text }}</td></tr>
@@ -51,7 +51,7 @@
   {% if can_discount %}
   {% include "staff/parts/bill_discount_form.html" %}
   {% endif %}
-  <form method="post" action="/admin/billing/{{ session_id }}/start" hx-post="/admin/billing/{{ session_id }}/start" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/billing/{{ session_id }}/start" hx-post="/admin/billing/{{ session_id }}/start" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" data-after-discount="start">
     <button type="submit" class="primary-button">{{ text.ui_start_billing_freeze_ordering }}</button>
   </form>
 </section>
@@ -91,7 +91,11 @@
 <section class="admin-section" aria-label="{{ text.ui_close_session }}">
   <h2 class="admin-h2">{{ text.ui_close_session }}</h2>
   <p class="admin-note">{{ text.ui_nothing_is_due_on_this }}</p>
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  {% if can_discount && bill_discount_text.is_some() %}
+  {% include "staff/parts/bill_discount_form.html" %}
+  {% endif %}
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" data-after-discount="close">
+    <input type="hidden" name="seen_yen" value="0">
     <input type="hidden" name="method" value="cash">
     <input type="hidden" name="tendered_yen" value="0">
     <button type="submit" class="primary-button">{{ text.ui_close_session_nothing_to_pay }}</button>
@@ -116,7 +120,8 @@
     <p class="admin-note">{{ text.square_waiting_note }}</p>
   </div>
   {% else %}
-  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form pay-panel" data-pay-panel data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}" data-split-session="{{ session_id }}" data-split-text="{{ text.split_evenly }}" data-split-people="{{ text.split_people }}" data-split-fewer="{{ text.split_fewer }}" data-split-more="{{ text.split_more }}" data-split-part="{{ text.split_part }}" data-split-paid="{{ text.split_part_paid }}" data-split-cancel="{{ text.split_cancel }}" data-split-hint="{{ text.split_hint }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/billing/{{ session_id }}/pay" class="admin-form counter-payment-form pay-panel" data-pay-panel data-amount="{{ collect_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}" data-collect-yen="{{ collect_yen }}" data-pad-label="{{ text.pay_pad_label }}" data-pad-exact="{{ text.pay_pad_exact }}" data-pad-clear="{{ text.pay_pad_clear }}" data-text-cash="{{ text.pay_method_cash }}" data-text-card="{{ text.pay_method_card }}" data-text-short="{{ text.pay_short }}" data-text-enter="{{ text.pay_enter_tendered }}" data-split-session="{{ session_id }}" data-split-text="{{ text.split_evenly }}" data-split-people="{{ text.split_people }}" data-split-fewer="{{ text.split_fewer }}" data-split-more="{{ text.split_more }}" data-split-part="{{ text.split_part }}" data-split-paid="{{ text.split_part_paid }}" data-split-cancel="{{ text.split_cancel }}" data-split-hint="{{ text.split_hint }}" hx-post="/admin/billing/{{ session_id }}/pay" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" data-after-discount="pay" data-text-invalid="{{ text.pay_tendered_invalid }}">
+    <input type="hidden" name="seen_yen" value="{{ collect_yen }}">
     <p class="pay-panel-collect"><span class="billing-hero-label">{{ text.pay_to_collect }}</span><strong class="pay-panel-amount" data-pay-collect aria-live="polite">{{ collect_text }}</strong></p>
     <label class="pay-panel-method">{{ text.pay_method_label }}
       <select name="method" data-styled-select>
@@ -135,12 +140,14 @@
       <input data-yen type="text" inputmode="numeric" name="tendered_yen" autocomplete="off">
     </label>
     <p class="billing-change pay-panel-change" id="pay-change-{{ session_id }}" data-change-readout data-pay-cash-only data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>{{ change_label }}:</span> <strong data-change-amount></strong></p>
+    <div id="bill-pay-error" aria-live="polite"></div>
     <div class="admin-form-actions">
       <button type="submit" class="primary-button" data-pay-submit aria-describedby="pay-change-{{ session_id }}">{{ text.pay_record_button }}</button>
     </div>
   </form>
   {% if square_configured %}
-  <form method="post" action="/admin/billing/{{ session_id }}/square" class="admin-form square-pay-form" hx-post="/admin/billing/{{ session_id }}/square" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <form method="post" action="/admin/billing/{{ session_id }}/square" class="admin-form square-pay-form" hx-post="/admin/billing/{{ session_id }}/square" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" data-after-discount="square">
+    <input type="hidden" name="seen_yen" value="{{ square_collect_yen }}">
     <label>{{ text.pay_amount_label }}
       <input data-yen type="text" inputmode="numeric" name="amount_yen" value="{{ square_collect_yen }}" autocomplete="off">
     </label>
@@ -291,7 +298,7 @@
   <details class="bill-more">
   <summary>{{ text.bill_more_returns }}</summary>
   <h3 class="admin-h3">{{ text.ui_item_return }}</h3>
-  <form method="post" action="/admin/billing/{{ session_id }}/refund" class="admin-form">
+  <form method="post" action="/admin/billing/{{ session_id }}/refund" class="admin-form bill-return-form" hx-post="/admin/billing/{{ session_id }}/refund" hx-target="#bill-body" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]" data-confirm-return="{{ text.confirm_return }}" data-confirm-detail="{{ text.confirm_return_detail }}" data-confirm-action="{{ text.confirm_return_action }}">
     <label>{{ text.ui_refund_through_payment }}
       <select name="payment_id">
         {% for payment in refund_payments %}
@@ -301,12 +308,13 @@
     </label>
     {% for line in refund_lines %}
     <label>{{ text.fill2(text.ui_up_to, line.text, line.max_quantity) }}
-      <input type="text" autocomplete="off" inputmode="numeric" name="qty_{{ line.order_item_id }}" value="0" min="0" max="{{ line.max_quantity }}">
+      <input type="text" autocomplete="off" inputmode="numeric" name="qty_{{ line.order_item_id }}" value="0">
     </label>
     {% endfor %}
     <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
       <input type="text" name="reason" maxlength="200" aria-required="true">
     </label>
+    <div id="bill-return-error" aria-live="polite"></div>
     <div class="admin-form-actions">
       <button type="submit" class="secondary-button danger">{{ text.ui_record_return_print_refund_slip }}</button>
     </div>

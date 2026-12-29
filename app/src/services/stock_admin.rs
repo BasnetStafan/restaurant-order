@@ -7,6 +7,7 @@
 //! audit row. Sales and restores never pass through
 //! here; they ride their order transactions.
 
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::error::AppError;
@@ -44,6 +45,9 @@ pub struct Adjustment {
     /// untracked): the stop-tracking audit line names
     /// what the count was when tracking ended.
     pub previous_level: Option<i64>,
+    /// The item's stamps before and after the write, so the
+    /// form open beside the stock section stays valid.
+    pub stamps: (DateTime<Utc>, DateTime<Utc>),
 }
 
 /// Applies one adjustment. `quantity` is the form's
@@ -90,7 +94,8 @@ pub async fn adjust_stock(
     let mut tx = pool.begin().await?;
     // The item row, locked: adjustments serialise with
     // placements' conditional decrements on this row.
-    let Some((item_branch, current)) = stock_repository::lock_item_stock(&mut tx, item_id).await?
+    let Some((item_branch, current, before)) =
+        stock_repository::lock_item_stock(&mut tx, item_id).await?
     else {
         return Err(AppError::NotFound);
     };
@@ -99,9 +104,13 @@ pub async fn adjust_stock(
         return Err(AppError::NotFound);
     }
     let (new_level, delta, kind) = match action {
-        StockAction::Set => (Some(quantity), quantity - current.unwrap_or(0), "adjust"),
+        StockAction::Set => (
+            Some(quantity),
+            quantity.saturating_sub(current.unwrap_or(0)),
+            "adjust",
+        ),
         StockAction::Add => match current {
-            Some(level) => (Some(level + quantity), quantity, "adjust"),
+            Some(level) => (Some(level.saturating_add(quantity)), quantity, "adjust"),
             None => {
                 return Err(AppError::Conflict(
                     crate::staff_text::current()
@@ -145,7 +154,7 @@ pub async fn adjust_stock(
     } else {
         reason.to_string()
     };
-    stock_repository::write_stock_level(&mut tx, item_id, new_level).await?;
+    let after = stock_repository::write_stock_level(&mut tx, item_id, new_level).await?;
     stock_repository::insert_movement(
         &mut tx,
         item_id,
@@ -163,5 +172,6 @@ pub async fn adjust_stock(
         kind,
         new_level,
         previous_level: current,
+        stamps: (before, after),
     })
 }

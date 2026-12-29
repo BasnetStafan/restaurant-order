@@ -296,18 +296,34 @@ pub async fn count_active_settings_holders_except(
     Ok(count)
 }
 
-/// Active accounts holding a permission, shop-wide
-/// (HTMX build): the in-shell refusal names who CAN do
-/// the thing instead of dead-ending the operator.
+/// Active accounts that hold a permission and may work in the
+/// branch (HTMX build): the in-shell refusal names who CAN do
+/// the thing instead of dead-ending the operator. The branch
+/// rule is `StaffIdentity::branch_reach`'s, in SQL: owners
+/// reach every branch, an Administrator the assigned ones too,
+/// everyone else the home branch. The branch's own accounts
+/// come first.
 pub async fn list_active_permission_holders(
     pool: &PgPool,
     permission: &str,
+    branch_id: i64,
 ) -> Result<Vec<(String, String)>, AppError> {
+    let every_branch: &[&str] = &[
+        crate::models::staff::ROLE_OWNER,
+        crate::models::staff::ROLE_SUPER_ADMIN,
+    ];
     let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT display_name, email FROM staff \
-         WHERE is_active AND $1 = ANY(permissions) ORDER BY display_name LIMIT 3",
+        "SELECT s.display_name, s.email FROM staff s \
+         WHERE s.is_active AND $1 = ANY(s.permissions) \
+           AND (s.home_branch_id = $2 OR s.role = ANY($3) \
+                OR (s.role = $4 AND EXISTS (SELECT 1 FROM staff_branches b \
+                                            WHERE b.staff_id = s.id AND b.branch_id = $2))) \
+         ORDER BY (s.home_branch_id = $2) DESC, s.display_name LIMIT 3",
     )
     .bind(permission)
+    .bind(branch_id)
+    .bind(every_branch)
+    .bind(crate::models::staff::ROLE_ADMINISTRATOR)
     .fetch_all(pool)
     .await?;
     Ok(rows)

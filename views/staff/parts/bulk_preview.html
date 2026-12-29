@@ -1,5 +1,6 @@
 {% if let Some(preview) = preview %}
 <section class="admin-form-section">
+  {% if preview.moved %}<p class="form-error" role="alert">{{ text.bulk_prices_moved }}</p>{% endif %}
   <h2 class="admin-form-section-title">{{ preview.summary }}</h2>
   <p>{{ text.menu_bulk_count_label }}: {{ preview.count }}</p>
   {% if !preview.names.is_empty() %}
@@ -34,6 +35,7 @@
     <input type="hidden" name="mode" value="{{ preview.mode }}">
     <input type="hidden" name="amount" value="{{ preview.amount }}">
     <input type="hidden" name="confirm" value="1">
+    <input type="hidden" name="seen" value="{{ preview.seen }}">
     <div class="admin-form-actions">
       <button type="submit" class="primary-button">{{ text.menu_bulk_apply_button }}</button>
     </div>

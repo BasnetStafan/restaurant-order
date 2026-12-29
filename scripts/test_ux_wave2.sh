@@ -114,7 +114,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_uw2_cpage.html
   local C=$(csrf /tmp/t1_uw2_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_uw2_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_uw2_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_uw2_cpage.html)
 }
 CUR_SID=""
 new_session() { # label jarfile
@@ -202,22 +202,22 @@ print('\n'.join(re.findall(r'data-name="([^"]*)"',m.group(0))) if m else '')
 PY
 }
 NAMES=$(popular_names)
-IA=$(echo "$NAMES" | grep -n "T1 UW2 Alpha $RUN" | cut -d: -f1)
-IB=$(echo "$NAMES" | grep -n "T1 UW2 Beta $RUN" | cut -d: -f1)
+IA=$(echo "$NAMES" | grep -n "T1 UW2 Alpha EN $RUN" | cut -d: -f1)
+IB=$(echo "$NAMES" | grep -n "T1 UW2 Beta EN $RUN" | cut -d: -f1)
 CNT=$(echo "$NAMES" | grep -c .)
 if [ -n "$IA" ] && [ -n "$IB" ] && [ "$IA" -lt "$IB" ] && [ "$CNT" -le 8 ]; then
   ok "UW2-29/36 Popular today lists Alpha (40) before Beta (30), at most 8 tiles ($CNT)"
 else ng "UW2-29 popular order (Alpha $IA, Beta $IB, $CNT tiles)"; echo "$NAMES" | head -10; fi
 spost "/admin/items/$PA/sold-out" "/admin/items" --data-urlencode "sold_out=true" >/dev/null
 NAMES=$(popular_names)
-if ! echo "$NAMES" | grep -q "T1 UW2 Alpha $RUN" && echo "$NAMES" | grep -q "T1 UW2 Beta $RUN"; then
+if ! echo "$NAMES" | grep -q "T1 UW2 Alpha EN $RUN" && echo "$NAMES" | grep -q "T1 UW2 Beta EN $RUN"; then
   ok "UW2-31 a sold-out item leaves the Popular row"
 else ng "UW2-31 sold-out item still popular"; fi
 # Beta is this run's own item: cancelling every order that holds it
 # leaves it with nothing sold today.
 db "UPDATE orders SET status = 'cancelled' WHERE id IN (SELECT order_id FROM order_items WHERE item_id = $PB)" >/dev/null
 NAMES=$(popular_names)
-! echo "$NAMES" | grep -q "T1 UW2 Beta $RUN" && ok "UW2-30 cancelled orders do not count" || ng "UW2-30 cancelled orders still count"
+! echo "$NAMES" | grep -q "T1 UW2 Beta EN $RUN" && ok "UW2-30 cancelled orders do not count" || ng "UW2-30 cancelled orders still count"
 echo "== Batch B: the rest of Popular today =="
 # UW2-32: an earlier business day does not count. Epsilon sells
 # 60 (more than anything else this run), then its order is moved
@@ -230,7 +230,7 @@ order $JE $PE 20; order $JE $PE 20; order $JE $PE 20
 db "UPDATE orders SET created_at = created_at - interval '2 days' WHERE id IN (SELECT order_id FROM order_items WHERE item_id = $PE)" >/dev/null
 order $JE $PZ 20; order $JE $PZ 20; order $JE $PZ 5
 NAMES=$(popular_names)
-if echo "$NAMES" | grep -q "T1 UW2 Zeta $RUN" && ! echo "$NAMES" | grep -q "T1 UW2 Epsilon $RUN"; then
+if echo "$NAMES" | grep -q "T1 UW2 Zeta EN $RUN" && ! echo "$NAMES" | grep -q "T1 UW2 Epsilon EN $RUN"; then
   ok "UW2-32 an earlier day's sale does not count (Epsilon 60, two days back, absent; Zeta 45 today listed)"
 else ng "UW2-32 earlier day ($NAMES)"; fi
 # UW2-32/33: another branch's sales do not count, and a branch with
@@ -265,7 +265,7 @@ import re, sys
 h = open('/tmp/t1_uw2_reg_opt.html').read()
 m = re.search(r'data-pos-popular.*?</section>', h, re.S)
 sec = m.group(0) if m else ''
-z = re.search(r'<(a|form)[^>]*data-name="T1 UW2 Zeta %s"[^>]*>' % sys.argv[3], sec)
+z = re.search(r'<(a|form)[^>]*data-name="T1 UW2 Zeta EN %s"[^>]*>' % sys.argv[3], sec)
 print(z.group(0) if z else 'NONE')
 PY
 ZT=$(cat /tmp/t1_uw2_tiles.txt)

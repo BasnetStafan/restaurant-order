@@ -1,4 +1,7 @@
-<form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard{% if group_id.is_some() %} hx-post="{{ action }}" hx-target="#option-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
+{% if let Some(note_text) = message %}
+<p class="form-error" role="alert">{{ note_text }}</p>
+{% endif %}
+<form method="post" action="{{ action }}" class="admin-form" data-unsaved-guard{% if !errors.is_empty() || message.is_some() %} data-unsaved-dirty{% endif %}{% if group_id.is_some() %} hx-post="{{ action }}" hx-target="#option-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.ui_group }}</h2>

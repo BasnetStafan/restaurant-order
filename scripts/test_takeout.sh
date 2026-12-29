@@ -19,7 +19,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_to_cpage.html
   local C=$(csrf /tmp/t1_to_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_to_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_to_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_to_cpage.html)
 }
 amount_on_page() { sed 's/,//g' "$1" | grep -q "$2"; }
 today_takeout_count() { db1 "SELECT count(*) FROM orders WHERE kind = 'takeout' AND created_at >= date_trunc('day', now())"; }
@@ -73,7 +73,7 @@ curl -s -b $JC $BASE/takeout/cart -o /tmp/t1_to_cpage.html
 C=$(csrf /tmp/t1_to_cpage.html)
 curl -s -b $JC -c $JC -D /tmp/t1_to_hdr.txt -o /dev/null -X POST $BASE/takeout/checkout \
   --data-urlencode "name=T1 Guest $RUN" --data-urlencode "phone=09011112222" \
-  --data-urlencode "payment_method=pickup" --data-urlencode "$CTF=$C"
+  --data-urlencode "payment_method=pickup" --data-urlencode "$CTF=$C" $(order_confirm /takeout/checkout /tmp/t1_to_cpage.html)
 LOC=$(grep -i '^location:' /tmp/t1_to_hdr.txt | tr -d '\r' | awk '{print $2}')
 curl -s -b $JC "$BASE$LOC" -o /tmp/t1_to_done.html
 OID1=$(order_by_phone 09011112222)
@@ -277,9 +277,9 @@ sys.exit(1)
 ' "$1" "$2" "$3"
 }
 curl -s -b $JA "$BASE/admin/orders?kind=takeout&status=picked_up" -o /tmp/t1_to_board19b.html
-if row_has /tmp/t1_to_board19b.html $OID1 "Pay at pickup"; then
-  ok "TO-19 the pickup takeout row carries the Pay at pickup badge"
-else ng "TO-19 pay-at-pickup badge"; fi
+if row_has /tmp/t1_to_board19b.html $OID1 "<dd>Paid</dd>"; then
+  ok "TO-19 the collected pickup order reads Paid on the board (CF-TAKEOUT-B2)"
+else ng "TO-19 paid badge"; fi
 
 echo "== TO-20: the takeout language toggle returns to the current page (C-05)"
 curl -s -b $JC $BASE/takeout -o /tmp/t1_to_menu_b3a.html
@@ -437,11 +437,11 @@ sf33_add() { # -> headers in /tmp/t1_to_sf33h.txt, body in /tmp/t1_to_sf33b.html
 }
 sf33_add
 SF_JA_OK=0; grep -qi '^hx-trigger: cart-refused' /tmp/t1_to_sf33h.txt && grep -q 'toast-refused' /tmp/t1_to_sf33b.html \
-  && grep -q '申し訳ありません。この商品は現在ご注文いただけません。' /tmp/t1_to_sf33b.html && SF_JA_OK=1
+  && grep -q "申し訳ありません。「T1 SoldLater $RUN」は現在ご注文いただけません。" /tmp/t1_to_sf33b.html && SF_JA_OK=1
 cpost $JSF /takeout/lang /takeout --data-urlencode "lang=en" >/dev/null
 SFC=$(csrf /tmp/t1_to_cpage.html)
 sf33_add
-SF_EN_OK=0; grep -qi '^hx-trigger: cart-refused' /tmp/t1_to_sf33h.txt && grep -q 'Sorry, this item is not available right now.' /tmp/t1_to_sf33b.html && SF_EN_OK=1
+SF_EN_OK=0; grep -qi '^hx-trigger: cart-refused' /tmp/t1_to_sf33h.txt && grep -q "Sorry, “T1 SoldLater EN $RUN” is not available right now." /tmp/t1_to_sf33b.html && SF_EN_OK=1
 SF_LINES=$(db1 "SELECT count(*) FROM cart_lines WHERE item_id = $SFX")
 [ "$SF_JA_OK" = "1" ] && [ "$SF_EN_OK" = "1" ] && [ "$SF_LINES" = "0" ] \
   && ok "SF-33 a sold-out add answers cart-refused with the reason (JA and EN); the cart is unchanged" \

@@ -7,13 +7,7 @@
   {% if takeout_on %}<a class="secondary-button{% if is_takeout %} register-mode-active{% endif %}" href="/admin/counter-entry?mode=takeout">{{ text.kds_takeout }}</a>{% endif %}
 </div>
 {% if let Some(card) = change_card %}{{ card|safe }}{% endif %}
-{% if let Some(note_text) = placed_text %}
-<p class="admin-flash">{{ note_text }}</p>
-{% endif %}
-{% if let Some(note_text) = message %}
-<p class="admin-flash">{{ note_text }}</p>
-{% endif %}
-<div id="hx-flash" aria-live="polite"></div>
+<div id="hx-flash" aria-live="polite">{% if let Some(note_text) = placed_text %}<p class="admin-flash">{{ note_text }}</p>{% endif %}{% if let Some(note_text) = message %}<p class="admin-flash">{{ note_text }}</p>{% endif %}</div>
 <div id="pos-undo" class="pos-undo-slot" aria-live="polite"></div>
 {% if !is_takeout %}
 <form method="get" action="/admin/counter-entry" class="admin-form register-table-form" data-autosubmit>
@@ -104,7 +98,7 @@
       <div class="pos-list-cat" data-pos-panel>
         <h3 class="pos-list-cat-name">{{ category.name }}</h3>
         {% for item in category.items %}
-        <div class="pos-list-row" data-name="{{ item.name }}"{% if !item.barcode.is_empty() %} data-barcode="{{ item.barcode }}"{% endif %}>
+        <div class="pos-list-row" data-name="{{ item.name }}" data-search="{{ item.search_text }}"{% if !item.barcode.is_empty() %} data-barcode="{{ item.barcode }}"{% endif %}>
           <span class="pos-list-name">{{ item.name }}</span>
           <span class="pos-list-price">{{ item.price_text }}</span>
           {% if item.sold_out %}<span class="register-tile-badge">{{ text.home_sold_out }}</span>{% else if item.unavailable %}<span class="register-tile-badge">{{ text.menu_unavailable_badge }}</span>{% else if item.has_options %}<a class="secondary-button" href="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-get="/admin/counter-entry/item/{{ item.id }}?mode={{ mode }}{% if let Some(tid) = table_id %}&table_id={{ tid }}{% endif %}{% if let Some(did) = draft_id %}&draft_id={{ did }}{% endif %}{% if let Some(ctx) = tax_context %}&tax_context={{ ctx }}{% endif %}" hx-target="#item-sheet" hx-swap="innerHTML">{{ text.ui_add }}</a>{% else %}<form method="post" action="/admin/counter-entry/item/{{ item.id }}/add" class="pos-list-add-form" hx-post="/admin/counter-entry/item/{{ item.id }}/add" hx-target="#current-order" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="mode" value="{{ mode }}">{% if let Some(tid) = table_id %}<input type="hidden" name="table_id" value="{{ tid }}">{% endif %}{% if let Some(did) = draft_id %}<input type="hidden" name="draft_id" value="{{ did }}">{% endif %}{% if let Some(ctx) = tax_context %}<input type="hidden" name="tax_context" value="{{ ctx }}">{% endif %}<input type="hidden" name="quantity" value="1"><button type="submit" class="secondary-button">{{ text.ui_add }}</button></form>{% endif %}

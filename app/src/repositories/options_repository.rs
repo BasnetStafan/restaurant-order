@@ -3,6 +3,8 @@
 //! through the attachments, so an item offers exactly the
 //! groups attached to it, in attachment order.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
@@ -268,6 +270,40 @@ pub async fn insert_value(
     Ok(id)
 }
 
+/// Updates one option value as long as it still stands as the
+/// form last saw it; returns how many rows changed. Carts read
+/// the price change live, so open carts reprice; placed orders
+/// keep their own copy.
+#[allow(clippy::too_many_arguments)]
+pub async fn update_value(
+    pool: &PgPool,
+    id: i64,
+    name: &str,
+    name_en: Option<&str>,
+    price_delta_yen: i64,
+    display_order: i32,
+    is_active: bool,
+    updated_by: i64,
+    expected: DateTime<Utc>,
+) -> Result<u64, AppError> {
+    let done = sqlx::query(
+        "UPDATE option_values SET name = $2, name_en = $3, price_delta_yen = $4, \
+         display_order = $5, is_active = $6, updated_by = $7 \
+         WHERE id = $1 AND updated_at = $8",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(name_en)
+    .bind(price_delta_yen)
+    .bind(display_order)
+    .bind(is_active)
+    .bind(updated_by)
+    .bind(expected)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Deletes one option value (the service refuses while a
 /// live cart line references it).
 pub async fn delete_value(pool: &PgPool, id: i64) -> Result<(), AppError> {
@@ -403,4 +439,23 @@ pub async fn is_attached(pool: &PgPool, item_id: i64, group_id: i64) -> Result<b
     .fetch_one(pool)
     .await?;
     Ok(count > 0)
+}
+
+/// The registry's English names behind chosen option values, by
+/// value ID: (group, value).
+pub async fn english_names(
+    pool: &PgPool,
+    value_ids: &[i64],
+) -> Result<HashMap<i64, (Option<String>, Option<String>)>, AppError> {
+    let rows: Vec<(i64, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT v.id, g.name_en, v.name_en FROM option_values v \
+         JOIN option_groups g ON g.id = v.group_id WHERE v.id = ANY($1)",
+    )
+    .bind(value_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, group_en, value_en)| (id, (group_en, value_en)))
+        .collect())
 }

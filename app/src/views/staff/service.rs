@@ -40,6 +40,18 @@ pub struct ServiceRow {
     /// A dine-in order the kitchen has marked ready: the row
     /// carries the chip and raises the alert (UW1-78, 79).
     pub ready_to_serve: bool,
+    /// Nothing for the kitchen: the floor prepares and serves
+    /// the order, so it is listed from placement (CF-D5).
+    pub from_counter: bool,
+    /// The order's status: the button is drawn for it and
+    /// posts it back.
+    pub status: String,
+    /// The status the row's button moves the order to.
+    pub next: &'static str,
+    /// The row raises the new-work alert (UX-K1).
+    pub alert: bool,
+    /// The refusal of the action just tried on this order.
+    pub refusal: super::orders::RowRefusal,
     /// Payment label (takeout): pay at pickup.
     pub payment_label: Option<String>,
     /// A pay-at-pickup order: the hand-over collects the
@@ -80,6 +92,9 @@ pub struct ServiceBoardTemplate {
     /// UX-K5: one card per table (calls and orders to
     /// serve), the oldest unhandled event first.
     pub tables: Vec<TableCard>,
+    /// Dine-in orders of earlier days with nothing for the
+    /// kitchen, still open: only this screen shows them.
+    pub leftovers: Vec<ServiceRow>,
     /// The latest dine-in orders served today.
     pub just_served: Vec<ServiceRow>,
 }
@@ -117,6 +132,9 @@ pub struct ServiceTemplate {
     /// dine-in orders cooking or ready (service marks them served),
     /// the oldest unhandled event first.
     pub tables: Vec<TableCard>,
+    /// Dine-in orders of earlier days with nothing for the
+    /// kitchen, still open: only this screen shows them.
+    pub leftovers: Vec<ServiceRow>,
     /// The latest dine-in orders served today (max 10).
     pub just_served: Vec<ServiceRow>,
 }

@@ -10,18 +10,18 @@
     <input type="hidden" name="from" value="edit">
     <label>{{ text.ui_action }}
       <select name="action">
-        <option value="add">{{ text.ui_add }}</option>
-        <option value="set">{{ text.ui_set }}</option>
-        <option value="subtract">{{ text.ui_subtract }}</option>
-        <option value="waste">{{ text.ui_waste }}</option>
-        <option value="stop">{{ text.ui_stop_tracking }}</option>
+        <option value="add"{% if stock_typed.action == "add" %} selected{% endif %}>{{ text.ui_add }}</option>
+        <option value="set"{% if stock_typed.action == "set" %} selected{% endif %}>{{ text.ui_set }}</option>
+        <option value="subtract"{% if stock_typed.action == "subtract" %} selected{% endif %}>{{ text.ui_subtract }}</option>
+        <option value="waste"{% if stock_typed.action == "waste" %} selected{% endif %}>{{ text.ui_waste }}</option>
+        <option value="stop"{% if stock_typed.action == "stop" %} selected{% endif %}>{{ text.ui_stop_tracking }}</option>
       </select>
     </label>
     <label>{{ text.ui_quantity }}
-      <input type="text" autocomplete="off" inputmode="numeric" name="quantity" min="0" step="1">
+      <input type="text" autocomplete="off" inputmode="numeric" name="quantity" value="{{ stock_typed.quantity }}">
     </label>
     <label>{{ text.ui_reason }}
-      <input type="text" name="reason" placeholder="{{ text.ui_required }}" required>
+      <input type="text" name="reason" value="{{ stock_typed.reason }}" placeholder="{{ text.ui_required }}" required>
     </label>
     <button type="submit" class="secondary-button">{{ text.ui_adjust_stock }}</button>
   </form>

@@ -6,9 +6,6 @@
 <p class="admin-note">{{ text.ui_prices_are_tax_included_yen }}</p>
 {% include "staff/parts/saved_flash.html" %}
 <div id="hx-flash" aria-live="polite"></div>
-{% if let Some(message) = stale_message %}
-<p class="admin-flash">{{ message }}</p>
-{% endif %}
 <div class="item-edit-layout">
 <div id="item-form-region">
 {% include "staff/parts/item_form.html" %}

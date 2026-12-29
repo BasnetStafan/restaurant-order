@@ -50,6 +50,29 @@ pub struct OptionValueForm {
     pub display_order: String,
 }
 
+/// The edit form of one registered value (its table row).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct OptionValueEditForm {
+    /// The value's `updated_at` when the row was shown, as
+    /// epoch microseconds.
+    #[serde(default)]
+    pub stamp: String,
+    /// Value name (Japanese).
+    #[serde(default)]
+    pub name: String,
+    /// Optional English name.
+    #[serde(default)]
+    pub name_en: String,
+    /// Signed price change in yen, as typed; blank means none.
+    #[serde(default)]
+    pub price_delta_yen: String,
+    /// Display order, as typed; blank means 0.
+    #[serde(default)]
+    pub display_order: String,
+    /// Checkbox: present when guests can choose the value.
+    pub is_active: Option<String>,
+}
+
 /// The attach form on an item's options page: one
 /// registered group, chosen from the picker.
 #[derive(Debug, Deserialize)]
@@ -119,9 +142,9 @@ fn parse_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
     if raw.is_empty() {
         return 0;
     }
-    match raw.parse::<i32>() {
-        Ok(value) => value,
-        Err(_) => {
+    match crate::validation::whole_number(raw).and_then(|value| i32::try_from(value).ok()) {
+        Some(value) => value,
+        None => {
             errors.push(FieldError::new(
                 "display_order",
                 crate::staff_text::current().msg_display_order_must_be_a,
@@ -129,6 +152,21 @@ fn parse_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
             0
         }
     }
+}
+
+/// Parses a price-change field: blank means no change, a minus
+/// sign is allowed.
+fn parse_delta(errors: &mut Vec<FieldError>, raw: &str) -> i64 {
+    if raw.trim().is_empty() {
+        return 0;
+    }
+    crate::validation::whole_number(raw).unwrap_or_else(|| {
+        errors.push(FieldError::new(
+            "price_delta_yen",
+            crate::staff_text::current().msg_price_change_must_be_a,
+        ));
+        0
+    })
 }
 
 /// Proves the item exists before option work.
@@ -183,16 +221,16 @@ fn group_rules(
         if raw.is_empty() {
             return None;
         }
-        match raw.parse::<i32>() {
-            Ok(value) => Some(value),
-            Err(_) => {
-                errors.push(FieldError::new(
-                    field,
-                    &format!("{label} must be a whole number."),
-                ));
-                None
-            }
+        let value =
+            crate::validation::whole_number(raw).and_then(|value| i32::try_from(value).ok());
+        if value.is_none() {
+            let text = crate::staff_text::current();
+            errors.push(FieldError::new(
+                field,
+                &text.fill1(text.err_whole_number, label),
+            ));
         }
+        value
     };
     let min_select = parse_limit(
         errors,
@@ -324,19 +362,7 @@ pub async fn create_value(
     require_group(pool, group_id).await?;
     let mut errors = Vec::new();
     let name = required_name(&mut errors, &form.name);
-    let delta = match form.price_delta_yen.trim() {
-        "" => 0,
-        raw => match raw.parse::<i64>() {
-            Ok(value) => value,
-            Err(_) => {
-                errors.push(FieldError::new(
-                    "price_delta_yen",
-                    crate::staff_text::current().msg_price_change_must_be_a,
-                ));
-                0
-            }
-        },
-    };
+    let delta = parse_delta(&mut errors, &form.price_delta_yen);
     let display_order = parse_order(&mut errors, &form.display_order);
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
@@ -351,6 +377,50 @@ pub async fn create_value(
         staff_id,
     )
     .await
+}
+
+/// Updates one value of a registry group; returns the value as
+/// it stood before. Refused as stale when somebody else changed
+/// it after the row was shown.
+pub async fn update_value(
+    pool: &PgPool,
+    group_id: i64,
+    value_id: i64,
+    form: &OptionValueEditForm,
+    staff_id: i64,
+) -> Result<crate::models::options::OptionValue, AppError> {
+    let before = match options_repository::find_value(pool, value_id).await? {
+        Some(value) if value.group_id == group_id => value,
+        _ => return Err(AppError::NotFound),
+    };
+    let mut errors = Vec::new();
+    let name = required_name(&mut errors, &form.name);
+    let delta = parse_delta(&mut errors, &form.price_delta_yen);
+    let display_order = parse_order(&mut errors, &form.display_order);
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    let Some(stamp) =
+        crate::services::form_ticket_service::expected_stamp(form.stamp.trim().parse().ok())?
+    else {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    };
+    let rows = options_repository::update_value(
+        pool,
+        value_id,
+        &name,
+        optional_name(&form.name_en).as_deref(),
+        delta,
+        display_order,
+        form.is_active.is_some(),
+        staff_id,
+        stamp,
+    )
+    .await?;
+    if rows == 0 {
+        return Err(crate::services::form_ticket_service::stale_conflict());
+    }
+    Ok(before)
 }
 
 /// Deletes one value of a registry group. Refused while a

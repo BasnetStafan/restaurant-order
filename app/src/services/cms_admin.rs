@@ -101,6 +101,13 @@ pub struct PageForm {
     pub is_published: Option<String>,
 }
 
+/// Browsers send a text area's line breaks as CRLF. Stored text
+/// uses plain line feeds, so a blank line reads as a paragraph
+/// break wherever the text is split.
+fn unix_breaks(raw: &str) -> String {
+    raw.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// Trims a required text field and records its error, if any.
 fn required_text(
     errors: &mut Vec<FieldError>,
@@ -109,13 +116,18 @@ fn required_text(
     raw: &str,
     max_chars: usize,
 ) -> String {
-    let value = raw.trim().to_string();
+    let value = unix_breaks(raw.trim());
     if value.is_empty() {
-        errors.push(FieldError::new(field, &format!("{label} is required.")));
-    } else if value.chars().count() > max_chars {
+        let text = crate::staff_text::current();
         errors.push(FieldError::new(
             field,
-            &format!("{label} must be {max_chars} characters or fewer."),
+            &text.fill1(text.err_required, label),
+        ));
+    } else if value.chars().count() > max_chars {
+        let text = crate::staff_text::current();
+        errors.push(FieldError::new(
+            field,
+            &text.fill2(text.err_too_long, label, max_chars),
         ));
     }
     value
@@ -131,11 +143,12 @@ fn optional_text(
     raw: &str,
     max_chars: usize,
 ) -> String {
-    let value = raw.trim().to_string();
+    let value = unix_breaks(raw.trim());
     if value.chars().count() > max_chars {
+        let text = crate::staff_text::current();
         errors.push(FieldError::new(
             field,
-            &format!("{label} must be {max_chars} characters or fewer."),
+            &text.fill2(text.err_too_long, label, max_chars),
         ));
     }
     value
@@ -152,9 +165,9 @@ fn parse_display_order(errors: &mut Vec<FieldError>, raw: &str) -> i32 {
     if raw.is_empty() {
         return 0;
     }
-    match raw.parse::<i32>() {
-        Ok(value) => value,
-        Err(_) => {
+    match crate::validation::whole_number(raw).and_then(|value| i32::try_from(value).ok()) {
+        Some(value) => value,
+        None => {
             errors.push(FieldError::new(
                 "display_order",
                 crate::staff_text::current().msg_display_order_must_be_a,
@@ -462,7 +475,7 @@ fn landing_text(
     raw: &str,
     max: usize,
 ) -> String {
-    let value = raw.trim().to_string();
+    let value = unix_breaks(raw.trim());
     if value.chars().count() > max {
         let text = crate::staff_text::current();
         errors.push(FieldError::new(field, &text.fill1(text.hp_too_long, max)));
@@ -661,8 +674,8 @@ fn section_fields(
     let display_order = if raw.is_empty() {
         0
     } else {
-        match raw.parse::<i32>() {
-            Ok(value) if (0..=MAX_SECTION_ORDER).contains(&value) => value,
+        match crate::validation::whole_number(raw).and_then(|value| i32::try_from(value).ok()) {
+            Some(value) if (0..=MAX_SECTION_ORDER).contains(&value) => value,
             _ => {
                 errors.push(FieldError::new(
                     "display_order",

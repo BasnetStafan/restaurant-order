@@ -507,6 +507,12 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
             target(),
             text.fill1(text.audit_quote, detail),
         ),
+        "option_value.update" => text.fill3(
+            text.audit_s_value_update,
+            who,
+            target(),
+            text.fill1(text.audit_quote, detail),
+        ),
         "option_value.delete" => plain(text.audit_s_value_delete, target()),
         "order.advance" => {
             let (_, to) = arrow(detail)?;

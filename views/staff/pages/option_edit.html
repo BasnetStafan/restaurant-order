@@ -5,9 +5,7 @@
 <h1 class="admin-h1">{{ heading }}</h1>
 <p class="admin-note">{{ text.ui_a_group_is_a_single }}</p>
 {% include "staff/parts/saved_flash.html" %}
-{% if let Some(note_text) = message %}
-<p class="admin-flash">{{ note_text }}</p>
-{% endif %}
+<div id="hx-flash" aria-live="polite"></div>
 <div id="option-form-region">
 {% include "staff/parts/option_form.html" %}
 </div>

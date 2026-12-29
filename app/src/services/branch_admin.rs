@@ -44,11 +44,16 @@ fn required_text(
 ) -> String {
     let value = raw.trim().to_string();
     if value.is_empty() {
-        errors.push(FieldError::new(field, &format!("{label} is required.")));
-    } else if value.chars().count() > max_chars {
+        let text = crate::staff_text::current();
         errors.push(FieldError::new(
             field,
-            &format!("{label} must be {max_chars} characters or fewer."),
+            &text.fill1(text.err_required, label),
+        ));
+    } else if value.chars().count() > max_chars {
+        let text = crate::staff_text::current();
+        errors.push(FieldError::new(
+            field,
+            &text.fill2(text.err_too_long, label, max_chars),
         ));
     }
     value
@@ -64,9 +69,10 @@ fn optional_text(
 ) -> String {
     let value = raw.trim().to_string();
     if value.chars().count() > max_chars {
+        let text = crate::staff_text::current();
         errors.push(FieldError::new(
             field,
-            &format!("{label} must be {max_chars} characters or fewer."),
+            &text.fill2(text.err_too_long, label, max_chars),
         ));
     }
     value
@@ -167,16 +173,18 @@ async fn branch_input(
     );
     let display_order = match form.display_order.trim() {
         "" => 0,
-        raw => match raw.parse::<i32>() {
-            Ok(value) => value,
-            Err(_) => {
-                errors.push(FieldError::new(
-                    "display_order",
-                    crate::staff_text::current().msg_display_order_must_be_a,
-                ));
-                0
+        raw => {
+            match crate::validation::whole_number(raw).and_then(|value| i32::try_from(value).ok()) {
+                Some(value) => value,
+                None => {
+                    errors.push(FieldError::new(
+                        "display_order",
+                        crate::staff_text::current().msg_display_order_must_be_a,
+                    ));
+                    0
+                }
             }
-        },
+        }
     };
     let public_code = match &form.public_code {
         Some(raw) => public_code_input(pool, &mut errors, raw, editing_id, text).await?,

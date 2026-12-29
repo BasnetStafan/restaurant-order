@@ -547,8 +547,10 @@ fn validate_station(
             crate::staff_text::current().msg_host_is_required_for_tcp,
         ));
     }
-    let port: Option<i32> = match form.port.trim().parse::<i32>() {
-        Ok(port) if (1..=65535).contains(&port) => Some(port),
+    let port: Option<i32> = match crate::validation::whole_number(&form.port)
+        .and_then(|port| i32::try_from(port).ok())
+    {
+        Some(port) if (1..=65535).contains(&port) => Some(port),
         _ => {
             errors.push(FieldError::new(
                 fields.port,

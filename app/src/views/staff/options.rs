@@ -69,21 +69,25 @@ pub struct OptionsRowsTemplate {
     pub rows: Vec<RegistryRow>,
 }
 
-/// One value row on the group editor.
+/// One value row on the group editor: an edit form in place.
 #[derive(Debug, Clone)]
 pub struct ValueView {
-    /// Value ID (delete form target).
+    /// Value ID (form targets).
     pub id: i64,
-    /// Registered name.
+    /// Registered name, or as typed on a refused save.
     pub name: String,
-    /// English name, or "-" when unset.
+    /// English name; empty when unset.
     pub name_en: String,
-    /// Price-delta text, e.g. "+￥100" or "±0".
-    pub delta_text: String,
-    /// Display order.
-    pub display_order: i32,
-    /// "Active" or "Inactive".
-    pub status_label: String,
+    /// Price change in whole yen, as typed text.
+    pub price_delta: String,
+    /// Display order, as typed text.
+    pub display_order: String,
+    /// Whether guests can choose it.
+    pub is_active: bool,
+    /// The record's stamp when this row was built.
+    pub stamp: i64,
+    /// Why the last save of this row was refused.
+    pub errors: Vec<String>,
 }
 
 /// The registry group create/edit form. On the edit page
@@ -330,6 +334,8 @@ pub struct OptionFormTemplate {
     pub name_en: String,
     /// Per-field validation errors.
     pub errors: Vec<FieldError>,
+    /// A refusal message (guard outcomes), when any.
+    pub message: Option<String>,
     /// The one-time form ticket the group edit form
     /// carries (empty on the create form).
     pub form_ticket: String,
@@ -356,6 +362,7 @@ impl OptionFormTemplate {
             name: t.name.clone(),
             name_en: t.name_en.clone(),
             errors: t.errors.clone(),
+            message: t.message.clone(),
             form_ticket: t.form_ticket.clone(),
             kind_single: t.kind_single,
             kind_multi: t.kind_multi,

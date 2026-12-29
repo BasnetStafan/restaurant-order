@@ -379,7 +379,7 @@ async fn build_stale(
         false,
         Vec::new(),
         fresh_ticket(pool, branch_id, session).await,
-        Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
+        Some(crate::staff_text::current().stale_form.to_string()),
         branch_id,
         branches,
         crate::session::staff_text(session).await,
@@ -485,7 +485,7 @@ pub async fn show(
     let stale_message = query
         .stale
         .is_some()
-        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+        .then(|| crate::staff_text::current().stale_form.to_string());
     page(
         &staff,
         &effective,

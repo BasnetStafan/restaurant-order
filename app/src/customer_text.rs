@@ -425,6 +425,10 @@ pub struct UiText {
     pub pickup_number: &'static str,
     /// Confirmation note under the pickup number.
     pub done_note: &'static str,
+    /// Confirmation page: payment is still due, at pickup.
+    pub done_pay_note: &'static str,
+    /// Order again refused: the order belongs to another branch.
+    pub reorder_other_branch: &'static str,
     /// Confirmation status sentence, before the link.
     pub done_status_before: &'static str,
     /// Confirmation status sentence, after the link.
@@ -496,6 +500,32 @@ pub struct UiText {
     pub main_navigation: &'static str,
     /// The breadcrumb trail's accessible name (UX-X1).
     pub breadcrumb_label: &'static str,
+    /// An add cut short by the limit; the slot is how many went in.
+    pub added_up_to_limit: &'static str,
+    /// An add to a line that already holds the limit.
+    pub cart_line_full: &'static str,
+    /// After Order again: some dishes stopped at the limit.
+    pub reorder_limit_note: &'static str,
+    /// After Order again: added, except the dishes in the slot.
+    pub reorder_left_out: &'static str,
+    /// After Order again: nothing went in; the slot names the
+    /// dishes.
+    pub reorder_none: &'static str,
+    /// Between dish names in a sentence.
+    pub name_separator: &'static str,
+    /// A quantity change made from a number another phone had
+    /// already moved; the slot is the quantity kept.
+    pub cart_line_moved: &'static str,
+    /// The same, when the line is no longer in the cart.
+    pub cart_line_gone: &'static str,
+    /// Under a cart line that cannot be ordered right now.
+    pub cart_line_unavailable: &'static str,
+    /// The bill page and banner of a voided bill (CF-D7).
+    pub bill_voided_title: &'static str,
+    /// What to do about a voided bill.
+    pub bill_voided_guidance: &'static str,
+    /// The heading of the page that asks for a new scan.
+    pub scan_again_title: &'static str,
 }
 
 /// Resolves the string set for the session language.
@@ -652,6 +682,8 @@ pub fn texts(en: bool) -> UiText {
             unit_price: "Unit price",
             pickup_number: "Pickup No.",
             done_note: "When your order is ready, we'll call this number. Please give the number when you pick up your order.",
+            done_pay_note: "Please pay at the counter when you pick up your order, by cash or card.",
+            reorder_other_branch: "That order was placed at another branch, so it can't be added to this cart.",
             done_status_before: "You can check the progress on the ",
             done_status_after: " page with your pickup number and phone number.",
             lookup_button: "Check status",
@@ -673,7 +705,7 @@ pub fn texts(en: bool) -> UiText {
             frozen_title_staff: "Your bill is being prepared",
             frozen_title_closed: "Your bill is complete",
             frozen_guidance: "Please ask staff if you'd like to add more.",
-            frozen_closed_guidance: "Thank you. Please ask staff if you'd like to order again.",
+            frozen_closed_guidance: "Thank you. To order again, scan the QR code on your table, or ask our staff.",
             view_bill: "View bill",
             handoff_lead: "Show this screen to the cashier",
             handoff_amount_label: "Amount to pay",
@@ -687,6 +719,18 @@ pub fn texts(en: bool) -> UiText {
             skip_to_content: "Skip to content",
             main_navigation: "Main navigation",
             breadcrumb_label: "Breadcrumb",
+            added_up_to_limit: "You can have up to 20 of the same dish, so we added {} more.",
+            cart_line_full: "Not added: your cart already has 20 of this dish, which is the most you can order at once.",
+            reorder_limit_note: "You can have up to 20 of the same dish in the cart.",
+            reorder_left_out: "Added to your cart, except these, which can't be ordered right now: {}",
+            reorder_none: "Nothing was added to your cart. These can't be ordered right now: {}",
+            name_separator: ", ",
+            cart_line_moved: "Someone at your table had already changed this to {}, so your change was not made.",
+            cart_line_gone: "That dish is no longer in the cart. Someone at your table removed it or sent the order.",
+            cart_line_unavailable: "Not available right now. Remove it, or lower the quantity, to send your order.",
+            bill_voided_title: "This bill was cancelled",
+            bill_voided_guidance: "Please ask our staff if you have any questions.",
+            scan_again_title: "Please scan the QR code again",
         }
     } else {
         UiText {
@@ -840,6 +884,8 @@ pub fn texts(en: bool) -> UiText {
             unit_price: "単価",
             pickup_number: "受付番号",
             done_note: "出来上がりましたら、この番号でお呼びします。お受け取りの際に番号をお伝えください。",
+            done_pay_note: "お支払いは、お受け取りの際に店頭でお願いいたします（現金・カード）。",
+            reorder_other_branch: "ほかの店舗でのご注文のため、このカートには追加できません。",
             done_status_before: "進行状況は",
             done_status_after: "から、受付番号と電話番号で確認できます。",
             lookup_button: "確認する",
@@ -861,7 +907,7 @@ pub fn texts(en: bool) -> UiText {
             frozen_title_staff: "お会計の準備を進めています",
             frozen_title_closed: "お会計が完了しました",
             frozen_guidance: "追加のご注文はスタッフにお声がけください。",
-            frozen_closed_guidance: "ありがとうございました。追加のご注文はスタッフにお声がけください。",
+            frozen_closed_guidance: "ありがとうございました。追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。",
             view_bill: "お会計を見る",
             handoff_lead: "この画面をレジでお見せください",
             handoff_amount_label: "お支払い金額",
@@ -875,6 +921,18 @@ pub fn texts(en: bool) -> UiText {
             skip_to_content: "メインコンテンツへ移動",
             main_navigation: "メインナビゲーション",
             breadcrumb_label: "現在の位置",
+            added_up_to_limit: "同じ商品は20点までのため、{}点だけ追加しました。",
+            cart_line_full: "追加できませんでした。この商品は、一度にご注文いただける上限の20点がすでにカートに入っています。",
+            reorder_limit_note: "同じ商品は、カートに20点まで入れられます。",
+            reorder_left_out: "カートに追加しました。ただし、次の商品は現在ご注文いただけません：{}",
+            reorder_none: "カートに追加できませんでした。次の商品は現在ご注文いただけません：{}",
+            name_separator: "、",
+            cart_line_moved: "同じテーブルの方が先に数量を{}に変更したため、今回の変更は反映していません。",
+            cart_line_gone: "この商品はカートにありません。同じテーブルの方が削除したか、すでに注文を送信しています。",
+            cart_line_unavailable: "現在ご注文いただけません。削除するか、数量を減らしてから送信してください。",
+            bill_voided_title: "このお会計は取り消されました",
+            bill_voided_guidance: "ご不明な点は、スタッフにお尋ねください。",
+            scan_again_title: "QRコードをもう一度読み取ってください",
         }
     }
 }
@@ -931,14 +989,15 @@ pub fn status_label(status: &str, en: bool) -> &'static str {
     }
 }
 
-/// The status label on a table's own pages. The `ready` words
-/// are about collecting a takeout order; to a seated guest the
-/// food is still on its way, so it reads as cooking until it
-/// is served.
-pub fn dine_in_status_label(status: &str, en: bool) -> &'static str {
+/// The status label on a table's own pages. Staff are too busy at
+/// the tables to keep Received / Cooking / Served current, so a
+/// seated guest is not shown them (owner decision, 2026-12-29);
+/// the staff screens keep every status. Only an order that is no
+/// longer charged says so: cancelled, or voided.
+pub fn dine_in_status_label(status: &str, en: bool) -> Option<&'static str> {
     match status {
-        "ready" => status_label("cooking", en),
-        _ => status_label(status, en),
+        "cancelled" | "voided" => Some(status_label(status, en)),
+        _ => None,
     }
 }
 
@@ -969,20 +1028,55 @@ pub fn display_description<'a>(
     description.as_deref().unwrap_or("")
 }
 
-/// Translates a messages.rs customer string for the English
-/// surface. The service layer speaks the Japanese constants;
+/// Puts a messages.rs customer string into the guest's
+/// language. The service layer speaks the Japanese constants;
 /// the customer fronts (takeout, dine-in, the table-error
 /// page) map the known ones here so an English session
-/// never sees Japanese error text. Unknown strings pass
+/// never sees Japanese error text. A refusal that names a dish
+/// or an option group carries both of its names, so it is
+/// restated here in either language. Unknown strings pass
 /// through unchanged.
 pub fn localize_message(message: &str, en: bool) -> String {
     use crate::messages::*;
+    if let Some(names) = parse_item_unavailable_message(message) {
+        let name = pick_name(names, en);
+        return if en {
+            format!("Sorry, \u{201c}{name}\u{201d} is not available right now.")
+        } else {
+            format!("申し訳ありません。「{name}」は現在ご注文いただけません。")
+        };
+    }
+    if let Some(names) = parse_option_missing_message(message) {
+        let name = pick_name(names, en);
+        return if en {
+            format!("Please choose an option for \u{201c}{name}\u{201d}.")
+        } else {
+            format!("「{name}」を選択してください。")
+        };
+    }
+    // The W5 option-limit refusals compose the group name
+    // with a bound: parse them back and restate them.
+    if let Some((names, bound, kind)) = parse_option_limit_message(message) {
+        let name = pick_name(names, en);
+        return match (kind, en) {
+            (OptionLimitKind::Min, true) => {
+                format!("Please choose at least {bound} options for \u{201c}{name}\u{201d}.")
+            }
+            (OptionLimitKind::Max, true) => {
+                format!("Please choose no more than {bound} options for \u{201c}{name}\u{201d}.")
+            }
+            (OptionLimitKind::Min, false) => customer_option_min_message(name, None, bound),
+            (OptionLimitKind::Max, false) => customer_option_max_message(name, None, bound),
+        };
+    }
     if !en {
         return message.to_string();
     }
     let exact = match message {
         CUSTOMER_NAME_REQUIRED_MESSAGE => "Please enter your name.",
-        CUSTOMER_PHONE_INVALID_MESSAGE => "Please enter a valid phone number (e.g. 090-1234-5678).",
+        CUSTOMER_PHONE_INVALID_MESSAGE => {
+            "Please enter a phone number of 10 or 11 digits that starts with 0 (e.g. 090-1234-5678)."
+        }
         CUSTOMER_TAKEOUT_RATE_LIMITED_MESSAGE => {
             "Many orders have come from this phone recently. Please try again a little later, or contact the shop."
         }
@@ -1021,27 +1115,17 @@ pub fn localize_message(message: &str, en: bool) -> String {
         CUSTOMER_CART_CHANGED_MESSAGE => {
             "Your table changed the cart. Please check it and send again."
         }
+        CUSTOMER_TOTAL_CHANGED_MESSAGE => {
+            "The total has changed, so your order was not sent. Please check the new total and send it again."
+        }
+        CUSTOMER_CONFIRM_TOTAL_MESSAGE => {
+            "Your order has not been sent yet. Please check the dishes and the total, then send it again."
+        }
+        CUSTOMER_ORDER_ALREADY_SENT_MESSAGE => "This order has already been sent.",
         _ => "",
     };
     if !exact.is_empty() {
         return exact.to_string();
-    }
-    // The placement refusal composes "<name>" + the
-    // unavailable constant: keep the name, translate the tail.
-    if let Some(prefix) = message.strip_suffix(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE) {
-        return format!("{prefix} is not available right now.");
-    }
-    // The W5 option-limit refusals compose the group name
-    // with a bound: parse them back and restate in English.
-    if let Some((name, bound, kind)) = crate::messages::parse_option_limit_message(message) {
-        return match kind {
-            crate::messages::OptionLimitKind::Min => {
-                format!("Please choose at least {bound} options for \u{201c}{name}\u{201d}.")
-            }
-            crate::messages::OptionLimitKind::Max => {
-                format!("Please choose no more than {bound} options for \u{201c}{name}\u{201d}.")
-            }
-        };
     }
     message.to_string()
 }

@@ -904,6 +904,21 @@ pub async fn record_close(
         )
         .await?;
     }
+    // The closing report is queued with the close (spec
+    // section 4, day close). Only the paper is left to the
+    // printer: with no counter printer set up nothing is
+    // queued, and the day is closed either way.
+    if let Some(job_id) = crate::services::print_service::queue_in_tx(
+        &mut tx, branch_id, None, None, "counter", "report",
+    )
+    .await?
+    {
+        sqlx::query("UPDATE print_jobs SET closing_id = $2 WHERE id = $1")
+            .bind(job_id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     let closing = register_repository::find_closing(pool, id)
         .await?
@@ -913,7 +928,9 @@ pub async fn record_close(
 
 /// Queues the printed report （精算レシート） for one stored
 /// closing: a 'report' print job at the counter carrying
-/// the closing reference.
+/// the closing reference. A closing whose report was queued
+/// before gets a copy, marked as a reprint like every other
+/// paper's.
 pub async fn queue_report(
     pool: &PgPool,
     branch_id: i64,
@@ -927,8 +944,19 @@ pub async fn queue_report(
         _ => return Err(AppError::NotFound),
     }
     counter_printer_ready(pool, branch_id).await?;
-    let id =
-        register_repository::queue_print_job(pool, branch_id, "report", Some(closing_id)).await?;
+    let first: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM print_jobs WHERE closing_id = $1 AND kind = 'report' ORDER BY id LIMIT 1",
+    )
+    .bind(closing_id)
+    .fetch_optional(pool)
+    .await?;
+    let id = match first {
+        Some(job_id) => crate::services::print_service::queue_reprint(pool, job_id).await?,
+        None => {
+            register_repository::queue_print_job(pool, branch_id, "report", Some(closing_id))
+                .await?
+        }
+    };
     audit(
         pool,
         staff_id,

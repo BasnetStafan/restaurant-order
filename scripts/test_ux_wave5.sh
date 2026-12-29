@@ -28,7 +28,7 @@ spost() { # jar url referrer-page [data args...] -> code; body in /tmp/t1_uw5_re
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_uw5_spage.html
   local C=$(csrf /tmp/t1_uw5_spage.html)
   curl -s -b "$jar" -c "$jar" -o /tmp/t1_uw5_resp.html -w '%{http_code}' -X POST "$BASE$url" \
-    -H "Referer: $BASE$ref" "$@" --data-urlencode "$CTF=$C"
+    -H "Referer: $BASE$ref" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_uw5_spage.html)
 }
 switch_branch() { spost "$1" "/admin/branch" "/admin" --data-urlencode "branch_id=$2" >/dev/null; }
 acct_create() { # name email role home_branch

@@ -38,11 +38,11 @@ Template `tables.html` + `parts/tables_body.html` +
 
 | Element | Rule |
 |---|---|
-| New table | Label required, ≤ 50, unique within the branch → the table is created with a fresh token → the one-time flash with the URL, an inline QR and the sheet link |
+| New table | Label required, ≤ 50, unique within the branch → the table is created with a fresh token → the one-time flash with the URL, an inline QR and the sheet link. The new QR panel scrolls into view and takes the focus |
 | List | Natural sort by label (DV-12), paginated. The token column never shows the token (masked) |
-| Rename | Inline label edit; the token is unchanged |
-| Regenerate token | Confirm ("Regenerate the token for {label}? Every printed QR for this table stops working.") → a new token and a one-time flash; the old link and every phone bound to it stop working at once |
-| Activate / Deactivate | Deactivate asks "Deactivate {label}? Its QR code stops working and the table cannot take orders until it is reactivated." An open session is not closed |
+| Rename | Inline label edit; the token is unchanged. A refusal is shown on the row and keeps what was typed |
+| Regenerate token | Confirm ("Regenerate the token for {label}? Every printed QR for this table stops working.") → a new token and a one-time flash; the old link and every phone bound to it stop working at once. The new QR panel scrolls into view, with a notice naming the table |
+| Activate / Deactivate | Deactivate asks "Deactivate {label}? Its QR code stops working and the table cannot take orders until it is reactivated." With an unpaid visit open, the question names it and the amount left to pay. The visit is not closed: Billing keeps showing the table until it is |
 | Delete | Not offered: tables are never deleted |
 
 | ID | Check |

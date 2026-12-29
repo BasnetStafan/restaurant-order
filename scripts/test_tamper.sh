@@ -40,7 +40,7 @@ cpost() { # jar url referrer-page [data args...] -> http code; body in /tmp/t1_t
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_tm_cpage.html
   local C=$(csrf /tmp/t1_tm_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_tm_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_tm_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_tm_cpage.html)
 }
 rawpost() { # jar url [data args...] -> http code; NO csrf token sent
   local jar=$1 url=$2; shift 2
@@ -780,11 +780,11 @@ for V in -1 10.5 abc 9999999999999999999999 ""; do
   [ -z "$(price_of "TM PriceBad[$V] $RUN")" ] || VFAIL=1
 done
 CODE=$(item_create_raw "TM PriceFW $RUN" "１２３"); not500 $CODE || VFAIL=1
-[ -z "$(price_of "TM PriceFW $RUN")" ] || VFAIL=1
+[ "$(price_of "TM PriceFW $RUN")" = "123" ] || VFAIL=1
 item_create_raw "TM PriceZero $RUN" 0 >/dev/null
 item_create_raw "TM PriceZeros $RUN" 007 >/dev/null
 { [ "$VFAIL" = "0" ] && [ "$(price_of "TM PriceZero $RUN")" = "0" ] && [ "$(price_of "TM PriceZeros $RUN")" = "7" ]; } \
-  && ok "TM-V01 price matrix: -1/10.5/abc/full-width/overflow/empty refused; 0 and 007 accepted as 0 and 7" \
+  && ok "TM-V01 price matrix: -1/10.5/abc/overflow/empty refused; 0, 007 and full-width １２３ accepted as 0, 7 and 123" \
   || ng "TM-V01 price matrix (fail flag $VFAIL, zero=$(price_of "TM PriceZero $RUN"), zeros=$(price_of "TM PriceZeros $RUN"))"
 
 # V02: item name matrix (empty, whitespace, 5000 chars).
@@ -802,18 +802,22 @@ BADN=$(db1 "SELECT count(*) FROM menu_items WHERE trim(name) = '' OR char_length
 TOK6=$(create_table $JA "TM-T6-$RUN"); C4=/tmp/t1_tm_cust4.txt
 curl -s -c $C4 -o /dev/null $BASE/t/$TOK6
 SID5=$(db1 "SELECT s.id FROM table_sessions s JOIN dining_tables t ON t.id = s.table_id WHERE t.label = 'TM-T6-$RUN' ORDER BY s.id DESC LIMIT 1")
-for Q in -1 0 21 9999999999999999999 abc 1.5 １２; do
+for Q in -1 0 21 9999999999999999999 abc 1.5; do
   CODE=$(cust_add $C4 $IA "$Q")
   not500 $CODE || ng "TM-V03 add quantity $Q answered $CODE"
 done
 QS=$(db1 "SELECT COALESCE(sum(quantity),0) FROM cart_lines WHERE table_session_id = $SID5 AND item_id = $IA")
 QBAD=$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SID5 AND (quantity <= 0 OR quantity > 20)")
 { [ "$QS" = "0" ] && [ "$QBAD" = "0" ]; } \
-  && ok "TM-V03 add quantities -1/0/21/overflow/abc/1.5/full-width all refused (no line)" \
+  && ok "TM-V03 add quantities -1/0/21/overflow/abc/1.5 all refused (no line)" \
   || ng "TM-V03 add quantity matrix (sum $QS, bad lines $QBAD)"
 cust_add $C4 $IA 2 >/dev/null
 QS=$(db1 "SELECT COALESCE(sum(quantity),0) FROM cart_lines WHERE table_session_id = $SID5 AND item_id = $IA")
 [ "$QS" = "2" ] && ok "TM-V03 control: quantity 2 accepted" || ng "TM-V03 control add (sum $QS)"
+# CF-F1: full-width digits read as the number they show.
+cust_add $C4 $IA １２ >/dev/null
+QS=$(db1 "SELECT COALESCE(sum(quantity),0) FROM cart_lines WHERE table_session_id = $SID5 AND item_id = $IA")
+[ "$QS" = "14" ] && ok "TM-V03 full-width １２ adds 12" || ng "TM-V03 full-width add (sum $QS, want 14)"
 
 # V04: cart line update quantity matrix on that line.
 # App semantics (cart_repository::set_quantity): a positive
@@ -1086,12 +1090,12 @@ else
 fi
 
 echo "== TM-P: the error backstop themes framework refusals"
-CODE=$(spost $JA "/admin/billing/999999/discount" "/admin/billing" \
-  --data-urlencode "kind=yen" --data-urlencode "value=abc" --data-urlencode "label=TM malformed")
+# A payment post without its method cannot be read as the form.
+CODE=$(spost $JA "/admin/billing/999999/pay" "/admin/billing" --data-urlencode "amount_yen=100")
 { { [ "$CODE" = "400" ] || [ "$CODE" = "422" ]; } && ! grep -q 'Failed to deserialize' /tmp/t1_tm_sresp.html \
   && grep -qE 'That request could not be read|リクエストを読み取れませんでした' /tmp/t1_tm_sresp.html; } \
-  && ok "TM-P1 a malformed discount value renders the styled error page (status kept)" \
-  || ng "TM-P1 malformed discount value (code $CODE)"
+  && ok "TM-P1 a payment post without its method renders the styled error page (status kept)" \
+  || ng "TM-P1 malformed payment post (code $CODE)"
 CODE=$(curl -s -o /tmp/t1_tm_csrf.html -w '%{http_code}' -X POST "$BASE/admin/billing/999999/discount" \
   --data-urlencode "kind=yen" --data-urlencode "value=100")
 { [ "$CODE" = "403" ] && grep -qE 'That request could not be read|リクエストを読み取れませんでした' /tmp/t1_tm_csrf.html; } \

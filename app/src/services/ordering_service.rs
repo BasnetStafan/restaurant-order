@@ -9,10 +9,13 @@ use sqlx::PgPool;
 
 use crate::error::AppError;
 use crate::messages::{
-    CUSTOMER_CART_CHANGED_MESSAGE, CUSTOMER_CART_EMPTY_MESSAGE, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE,
-    CUSTOMER_NOTE_TOO_LONG_MESSAGE, CUSTOMER_OPTION_REQUIRED_MESSAGE,
+    CUSTOMER_CART_CHANGED_MESSAGE, CUSTOMER_CART_EMPTY_MESSAGE, CUSTOMER_CONFIRM_TOTAL_MESSAGE,
+    CUSTOMER_ITEM_UNAVAILABLE_MESSAGE, CUSTOMER_NOTE_TOO_LONG_MESSAGE,
+    CUSTOMER_OPTION_REQUIRED_MESSAGE, CUSTOMER_ORDER_ALREADY_SENT_MESSAGE,
     CUSTOMER_QUANTITY_RANGE_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE,
     CUSTOMER_TABLE_INACTIVE_MESSAGE, CUSTOMER_TABLE_NOT_FOUND_MESSAGE,
+    CUSTOMER_TOTAL_CHANGED_MESSAGE, customer_item_unavailable_message,
+    customer_option_missing_message,
 };
 use crate::models::menu::MenuItem;
 use crate::models::ordering::{CartLineWithOptions, LineOption, TableSession};
@@ -62,10 +65,23 @@ pub async fn open_table_session(pool: &PgPool, table_id: i64) -> Result<TableSes
     table_session_repository::open_for_table(pool, table_id).await
 }
 
+/// What one add-to-cart really did. A line holds at most
+/// [`cart_repository::MAX_LINE_QUANTITY`], so an add that merges
+/// into a line near that number adds less than was asked, or
+/// nothing; the caller must say so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Added {
+    /// The quantity asked for.
+    pub requested: i32,
+    /// The quantity that went into the cart (0 when the line was
+    /// already full).
+    pub added: i32,
+}
+
 /// Validates one add-to-cart and applies it, merging into an
 /// existing line when item, note and the chosen option set all
 /// match (the standard cart rule: identical lines are one line
-/// with a bigger quantity).
+/// with a bigger quantity). Returns how many were really added.
 pub async fn add_to_cart(
     pool: &PgPool,
     owner: &CartOwner,
@@ -73,7 +89,7 @@ pub async fn add_to_cart(
     quantity: i32,
     note: Option<&str>,
     chosen_value_ids: &[i64],
-) -> Result<(), AppError> {
+) -> Result<Added, AppError> {
     if !(1..=MAX_ADD_QUANTITY).contains(&quantity) {
         return Err(AppError::Conflict(
             CUSTOMER_QUANTITY_RANGE_MESSAGE.to_string(),
@@ -138,9 +154,10 @@ pub async fn add_to_cart(
             .map(|line| i64::from(line.line.quantity))
             .sum();
         if held + i64::from(quantity) > stock {
-            return Err(AppError::Conflict(
-                CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string(),
-            ));
+            return Err(AppError::Conflict(customer_item_unavailable_message(
+                &item.name,
+                item.name_en.as_deref(),
+            )));
         }
     }
     let chosen_ids: BTreeSet<i64> = chosen.iter().map(|o| o.option_value_id).collect();
@@ -150,15 +167,26 @@ pub async fn add_to_cart(
             && line.line.note.as_deref() == note
             && line_ids == chosen_ids
         {
-            cart_repository::add_quantity(pool, owner, line.line.id, quantity).await?;
-            return Ok(());
+            // The line can be gone by now (another phone removed
+            // it, or its order went in): then this is a new line.
+            if let Some(added) =
+                cart_repository::add_quantity(pool, owner, line.line.id, quantity).await?
+            {
+                return Ok(Added {
+                    requested: quantity,
+                    added,
+                });
+            }
         }
     }
     let line_id = cart_repository::insert_line(pool, owner, item_id, quantity, note).await?;
     for option in &chosen {
         cart_repository::insert_line_option(pool, line_id, option).await?;
     }
-    Ok(())
+    Ok(Added {
+        requested: quantity,
+        added: quantity,
+    })
 }
 
 /// Loads an item and proves it can be ordered right now.
@@ -167,10 +195,15 @@ async fn orderable_item(pool: &PgPool, branch_id: i64, item_id: i64) -> Result<M
     // predicate (active chain + sold-out + the item's and
     // its category's windows at JST now), so a cart add
     // can never disagree with the menu displays.
-    let unavailable = || AppError::Conflict(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string());
     let item = menu_repository::find_item_in_branch(pool, branch_id, item_id)
         .await?
-        .ok_or_else(unavailable)?;
+        .ok_or_else(|| AppError::Conflict(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE.to_string()))?;
+    let unavailable = || {
+        AppError::Conflict(customer_item_unavailable_message(
+            &item.name,
+            item.name_en.as_deref(),
+        ))
+    };
     let category = menu_repository::find_category(pool, item.category_id)
         .await?
         .ok_or_else(unavailable)?;
@@ -213,25 +246,34 @@ async fn validate_choices(
             .collect();
         // W5 bounds (workbook section 2): an empty pick
         // below the minimum keeps the original "choose one"
-        // refusal; a partial pick states the minimum, an
-        // over-pick states the maximum — each composed with
+        // refusal, naming the group; a partial pick states the
+        // minimum, an over-pick the maximum — each composed with
         // the group name so every surface can localize it.
         let (min, max) = group.group.effective_bounds(group.is_required);
         if picked.len() < min {
             if picked.is_empty() {
-                return Err(AppError::Conflict(
-                    CUSTOMER_OPTION_REQUIRED_MESSAGE.to_string(),
-                ));
+                return Err(AppError::Conflict(customer_option_missing_message(
+                    &group.group.name,
+                    group.group.name_en.as_deref(),
+                )));
             }
             return Err(AppError::Conflict(
-                crate::messages::customer_option_min_message(&group.group.name, min),
+                crate::messages::customer_option_min_message(
+                    &group.group.name,
+                    group.group.name_en.as_deref(),
+                    min,
+                ),
             ));
         }
         if let Some(max) = max
             && picked.len() > max
         {
             return Err(AppError::Conflict(
-                crate::messages::customer_option_max_message(&group.group.name, max),
+                crate::messages::customer_option_max_message(
+                    &group.group.name,
+                    group.group.name_en.as_deref(),
+                    max,
+                ),
             ));
         }
         for value in picked {
@@ -289,19 +331,112 @@ pub fn cart_signature(lines: &[CartLineWithOptions]) -> String {
     format!("{count}.{quantity}.{highest}.{newest}.{weighted}")
 }
 
+/// What the person sending an order confirmed on their screen,
+/// compared with the cart inside the placement transaction
+/// (rule CF-D3): nobody is charged a total they did not see.
+/// `total_yen` is always the cart's total as [`cart_totals`]
+/// gives it, before any bill discount.
+#[derive(Debug, Clone, Copy)]
+pub enum Confirmed<'a> {
+    /// A guest's phone, dine-in or takeout. The page posts the
+    /// total it showed; any difference, up or down, sends nothing
+    /// and asks the guest to confirm again, and so does a post
+    /// without a total (a page from before the rule).
+    Guest {
+        /// The cart signature ([`cart_signature`]) the page was
+        /// rendered with; None where only one phone holds the cart.
+        signature: Option<&'a str>,
+        /// The total the page showed.
+        total_yen: Option<i64>,
+    },
+    /// Staff at the counter: a total is compared when the screen
+    /// posts one, and not required.
+    Staff {
+        /// The total the screen showed, if it posted one.
+        total_yen: Option<i64>,
+    },
+}
+
+impl Confirmed<'_> {
+    /// Refuses the placement when these lines are not what was
+    /// confirmed.
+    fn check(&self, lines: &[CartLineWithOptions]) -> Result<(), AppError> {
+        let refuse = |message: &str| Err(AppError::Conflict(message.to_string()));
+        let (signature, confirmed) = match self {
+            Self::Guest {
+                total_yen: None, ..
+            } => return refuse(CUSTOMER_CONFIRM_TOTAL_MESSAGE),
+            Self::Guest {
+                signature,
+                total_yen,
+            } => (*signature, *total_yen),
+            Self::Staff { total_yen } => (None, *total_yen),
+        };
+        // UQ-3 (a): another phone changed the cart since. Checked
+        // first, because it also explains a different total.
+        if signature.is_some_and(|expected| cart_signature(lines) != expected) {
+            return refuse(CUSTOMER_CART_CHANGED_MESSAGE);
+        }
+        if confirmed.is_some_and(|total| total != cart_totals(lines).1) {
+            return refuse(CUSTOMER_TOTAL_CHANGED_MESSAGE);
+        }
+        Ok(())
+    }
+}
+
+/// The newest line time a [`cart_signature`] carries.
+fn signature_time(signature: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let micros = signature.split('.').nth(3)?.parse::<i64>().ok()?;
+    chrono::DateTime::from_timestamp_micros(micros)
+}
+
+/// The lines of a cart that cannot be ordered right now (sold
+/// out, off the menu, outside their hours, or more than the stock
+/// left), by line ID: the cart page marks them, so the guest sees
+/// which dish to change. Placement re-proves all of it.
+pub async fn unavailable_lines(
+    pool: &PgPool,
+    branch_id: i64,
+    lines: &[CartLineWithOptions],
+) -> Result<BTreeSet<i64>, AppError> {
+    let mut conn = pool.acquire().await?;
+    let now = crate::models::jst::jst_now();
+    let mut unavailable = BTreeSet::new();
+    for line in lines {
+        let Some(item_id) = line.line.item_id else {
+            continue;
+        };
+        let wanted: i64 = lines
+            .iter()
+            .filter(|other| other.line.item_id == Some(item_id))
+            .map(|other| i64::from(other.line.quantity))
+            .sum();
+        let orderable = menu_repository::orderability_on(&mut conn, branch_id, item_id)
+            .await?
+            .is_some_and(|row| {
+                row.availability(now) == menu_repository::Availability::Orderable
+                    && row.stock_quantity.is_none_or(|stock| wanted <= stock)
+            });
+        if !orderable {
+            unavailable.insert(line.line.id);
+        }
+    }
+    Ok(unavailable)
+}
+
 /// Places the dine-in order for a table session: one
 /// transaction locking the session row, re-checking it is
 /// open, snapshotting the cart at current master prices,
 /// inserting the order + lines + one print job per printer
 /// target present, and clearing the cart.
-/// `expected_signature` is the review sheet's cart signature
-/// (UX-G4); None places whatever the cart holds.
+/// `confirmed` is what the sender saw (the review sheet, UX-G4);
+/// a cart or a total that differs from it sends nothing.
 pub async fn place_dine_in_order(
     pool: &PgPool,
     table_session_id: i64,
     entered_by_staff_id: Option<i64>,
     phone_id: Option<i64>,
-    expected_signature: Option<&str>,
+    confirmed: &Confirmed<'_>,
 ) -> Result<i64, AppError> {
     let owner = CartOwner::TableSession(table_session_id);
     let mut tx = pool.begin().await?;
@@ -342,27 +477,40 @@ pub async fn place_dine_in_order(
 
     let lines = cart_repository::list_lines_on(&mut tx, &owner).await?;
     if lines.is_empty() {
+        // Two phones sending at once, or a page sent twice: the
+        // reviewed lines are gone because their order went in.
+        if let Confirmed::Guest {
+            signature: Some(signature),
+            ..
+        } = confirmed
+            && let Some(reviewed) = signature_time(signature)
+        {
+            let sent: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM orders \
+                 WHERE table_session_id = $1 AND created_at >= $2)",
+            )
+            .bind(table_session_id)
+            .bind(reviewed)
+            .fetch_one(&mut *tx)
+            .await?;
+            if sent {
+                return Err(AppError::Conflict(
+                    CUSTOMER_ORDER_ALREADY_SENT_MESSAGE.to_string(),
+                ));
+            }
+        }
         return Err(AppError::Conflict(CUSTOMER_CART_EMPTY_MESSAGE.to_string()));
     }
-    // UQ-3 (a): a placement from the review sheet names the
-    // cart the guest saw. These are the lines this
-    // transaction would place; if another phone changed
-    // them since, nothing is placed.
-    if let Some(expected) = expected_signature
-        && cart_signature(&lines) != expected
-    {
-        return Err(AppError::Conflict(
-            CUSTOMER_CART_CHANGED_MESSAGE.to_string(),
-        ));
-    }
+    // These are the lines this transaction would place, at the
+    // prices it would charge.
+    confirmed.check(&lines)?;
 
     let mut new_items: Vec<NewOrderItem> = Vec::new();
     let mut targets: BTreeSet<String> = BTreeSet::new();
     let mut total: i64 = 0;
     // W6: the tracked lines this placement will
-    // decrement (item, quantity, display name for the
-    // refusal), collected during the re-check below.
-    let mut stock_lines: Vec<(i64, i32, String)> = Vec::new();
+    // decrement, collected during the re-check below.
+    let mut stock_lines: Vec<StockLine> = Vec::new();
     for line in &lines {
         // Re-prove orderability inside the transaction: a
         // sold-out flip between cart and placement must refuse
@@ -380,11 +528,12 @@ pub async fn place_dine_in_order(
                         let orderable = row.availability(crate::models::jst::jst_now())
                             == menu_repository::Availability::Orderable;
                         if orderable && row.stock_quantity.is_some() {
-                            stock_lines.push((
+                            stock_lines.push(StockLine {
                                 item_id,
-                                line.line.quantity,
-                                line.line.item_name.clone(),
-                            ));
+                                quantity: line.line.quantity,
+                                name: line.line.item_name.clone(),
+                                name_en: line.line.item_name_en.clone(),
+                            });
                         }
                         orderable
                     }
@@ -394,9 +543,9 @@ pub async fn place_dine_in_order(
             None => true,
         };
         if !orderable {
-            return Err(AppError::Conflict(format!(
-                "「{}」{}",
-                line.line.item_name, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE
+            return Err(AppError::Conflict(customer_item_unavailable_message(
+                &line.line.item_name,
+                line.line.item_name_en.as_deref(),
             )));
         }
         total += line.line_total_yen();
@@ -466,13 +615,14 @@ pub async fn place_dine_in_order(
 /// assigned under an advisory lock so two phones checking
 /// out at the same moment never share a number. The order
 /// is paid at pickup and its tickets are queued in this
-/// transaction.
+/// transaction. `confirmed` is what the checkout page showed.
 pub async fn place_takeout_order(
     pool: &PgPool,
     cart_key: &str,
     customer_name: &str,
     customer_phone: &str,
     entered_by_staff_id: Option<i64>,
+    confirmed: &Confirmed<'_>,
 ) -> Result<(i64, String), AppError> {
     let (order_id, pickup, _discount_yen) = place_takeout_order_for_owner(
         pool,
@@ -482,6 +632,7 @@ pub async fn place_takeout_order(
         entered_by_staff_id,
         None,
         None,
+        confirmed,
     )
     .await?;
     Ok((order_id, pickup))
@@ -532,6 +683,9 @@ pub const PAY_NOW_DAY_CLOSED: &str = "pay-now:day-closed";
 /// queues the receipt, plus a drawer job for cash. Any
 /// refusal (sold out, stock, short cash, a mismatched
 /// amount) rolls back with no order and no payment.
+/// `confirmed` is what the sender saw; a cart total that differs
+/// from it refuses the placement.
+#[allow(clippy::too_many_arguments)]
 pub async fn place_takeout_order_for_owner(
     pool: &PgPool,
     owner: &CartOwner,
@@ -540,6 +694,7 @@ pub async fn place_takeout_order_for_owner(
     entered_by_staff_id: Option<i64>,
     bill_discount: Option<&crate::services::billing_service::BillDiscountInput>,
     tender: Option<&CounterTender>,
+    confirmed: &Confirmed<'_>,
 ) -> Result<(i64, String, i64), AppError> {
     // The order's branch (W1): a draft's branch for the
     // register, the cart's own branch for a phone cart (DV-5).
@@ -562,6 +717,7 @@ pub async fn place_takeout_order_for_owner(
     if lines.is_empty() {
         return Err(AppError::Conflict(CUSTOMER_CART_EMPTY_MESSAGE.to_string()));
     }
+    confirmed.check(&lines)?;
 
     let mut new_items: Vec<NewOrderItem> = Vec::new();
     let mut targets: BTreeSet<String> = BTreeSet::new();
@@ -569,7 +725,7 @@ pub async fn place_takeout_order_for_owner(
     let mut by_rate: std::collections::BTreeMap<i32, i64> = std::collections::BTreeMap::new();
     // W6: the tracked lines this placement decrements
     // (see the dine-in placement).
-    let mut stock_lines: Vec<(i64, i32, String)> = Vec::new();
+    let mut stock_lines: Vec<StockLine> = Vec::new();
     for line in &lines {
         // Custom (ad-hoc) register lines: no master row
         // to re-prove (see the dine-in placement).
@@ -583,11 +739,12 @@ pub async fn place_takeout_order_for_owner(
                         let orderable = row.availability(crate::models::jst::jst_now())
                             == menu_repository::Availability::Orderable;
                         if orderable && row.stock_quantity.is_some() {
-                            stock_lines.push((
+                            stock_lines.push(StockLine {
                                 item_id,
-                                line.line.quantity,
-                                line.line.item_name.clone(),
-                            ));
+                                quantity: line.line.quantity,
+                                name: line.line.item_name.clone(),
+                                name_en: line.line.item_name_en.clone(),
+                            });
                         }
                         orderable
                     }
@@ -597,9 +754,9 @@ pub async fn place_takeout_order_for_owner(
             None => true,
         };
         if !orderable {
-            return Err(AppError::Conflict(format!(
-                "\u{300c}{}\u{300d}{}",
-                line.line.item_name, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE
+            return Err(AppError::Conflict(customer_item_unavailable_message(
+                &line.line.item_name,
+                line.line.item_name_en.as_deref(),
             )));
         }
         total += line.line_total_yen();
@@ -773,6 +930,15 @@ pub async fn place_takeout_order_for_owner(
     Ok((order_id, pickup_number, resolved_discount))
 }
 
+/// One tracked line a placement decrements, with the names its
+/// refusal shows.
+struct StockLine {
+    item_id: i64,
+    quantity: i32,
+    name: String,
+    name_en: Option<String>,
+}
+
 /// W6: applies the placement's stock decrements inside
 /// its transaction (workbook STOCK section 3). Lines run
 /// in ascending item order — one lock order across every
@@ -788,21 +954,21 @@ async fn decrement_stock_lines(
     branch_id: i64,
     order_id: i64,
     staff_id: Option<i64>,
-    stock_lines: &mut [(i64, i32, String)],
+    stock_lines: &mut [StockLine],
 ) -> Result<(), AppError> {
-    stock_lines.sort_by_key(|(item_id, _, _)| *item_id);
-    for (item_id, quantity, name) in stock_lines {
-        if !stock_repository::try_decrement(tx, *item_id, *quantity).await? {
-            return Err(AppError::Conflict(format!(
-                "\u{300c}{}\u{300d}{}",
-                name, CUSTOMER_ITEM_UNAVAILABLE_MESSAGE
+    stock_lines.sort_by_key(|line| line.item_id);
+    for line in stock_lines.iter() {
+        if !stock_repository::try_decrement(tx, line.item_id, line.quantity).await? {
+            return Err(AppError::Conflict(customer_item_unavailable_message(
+                &line.name,
+                line.name_en.as_deref(),
             )));
         }
         stock_repository::insert_movement(
             tx,
-            *item_id,
+            line.item_id,
             branch_id,
-            -i64::from(*quantity),
+            -i64::from(line.quantity),
             "sale",
             None,
             Some(order_id),
@@ -816,7 +982,7 @@ async fn decrement_stock_lines(
 /// The branch of a phone takeout cart (DV-5): the branch
 /// recorded for its key, else the default branch (carts made
 /// before takeout per branch).
-async fn takeout_cart_branch(pool: &PgPool, key: &str) -> Result<i64, AppError> {
+pub async fn takeout_cart_branch(pool: &PgPool, key: &str) -> Result<i64, AppError> {
     match cart_repository::takeout_cart_branch(pool, key).await? {
         Some(branch_id) => Ok(branch_id),
         None => branch_repository::default_branch_id(pool).await,

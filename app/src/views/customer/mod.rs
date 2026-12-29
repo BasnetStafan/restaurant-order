@@ -60,13 +60,16 @@ pub struct FrozenBanner {
 impl FrozenBanner {
     /// The banner for a table session's state, or None while
     /// the session is open. `bill_started_by` is set when
-    /// staff started the bill (DV-13).
+    /// staff started the bill (DV-13); `voided` when staff
+    /// cancelled it afterwards (CF-D7).
     pub fn for_session(
         status: &str,
+        voided: bool,
         bill_started_by: Option<i64>,
         t: &crate::customer_text::UiText,
     ) -> Option<Self> {
         let (title, guidance) = match status {
+            _ if voided => (t.bill_voided_title, t.bill_voided_guidance),
             "open" => return None,
             "bill_requested" if bill_started_by.is_some() => {
                 (t.frozen_title_staff, t.frozen_guidance)

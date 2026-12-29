@@ -59,6 +59,7 @@ order, tables sort naturally: Table 2 before Table 10
 |---|---|
 | Tap a tile with a session | → S-12 |
 | Tap a free tile | Nothing (no session) |
+| A table deactivated while its visit has orders | Its tile stays, marked Inactive, until the visit is closed; it is left out of rearranging |
 | Long-press → drag → Done | Saves the floor order for the branch, shared by every device ("Floor order saved" / failure message) |
 | Tiles / List | Switches the view (List: Table, Session, State, Total, Paid, Remaining, with a "Show settled (closed today)" toggle and pagination) |
 
@@ -137,12 +138,12 @@ another branch → 404.
 | Action | Key | When | Result | Refusal |
 |---|---|---|---|---|
 | Start billing (freeze ordering) | billing | `open` with orders | Freezes the bill; state Bill started | — |
-| Bill discount | order_update | Frozen and no payment yet | Re-freezes with the discount; discount shares saved (spec §8.3) | A payment exists: "Unlock first" |
-| Record payment | billing | Frozen, remaining > 0 | Cash: tendered ≥ amount and change shown; quick keys **add** (DV-11). Card: the amount is recorded. A payment equal to the remaining balance closes the session and prints the receipt (+ drawer kick for cash). After a cash payment, the **change card** (UX-C2, README §1.4) | Amount > remaining; tendered < amount |
+| Bill discount | order_update | Open or frozen, and no payment yet; also while the discount has brought the bill to ¥0 | Applied 1.8 s after the last key: re-freezes with the discount; discount shares saved (spec §8.3). `1,000`, `10%` and full-width digits are read. Start billing, Record payment and Close session wait for a discount still being typed, and then ask with the new amount | A value that cannot be read or is out of range: the message is beside the field, which keeps it. A payment exists: correct with a return or a void |
+| Record payment | billing | Frozen, remaining > 0 | Cash: tendered ≥ amount and change shown; quick keys **add** (DV-11). Card: the amount is recorded. The post carries the balance the screen showed: if the bill has another one, or a typed discount is not applied, nothing is recorded. A payment equal to the remaining balance closes the session and prints the receipt (+ drawer kick for cash). After a cash payment, the **change card** (UX-C2, README §1.4) | Amount > remaining; tendered < amount; an amount received that is not whole yen or has more than 9 digits; the bill changed; the business day is closed |
 | Close session (nothing to pay) | billing | Total ¥0 | Closes the session | — |
-| Unlock (back to ordering) | register_admin | Frozen and no payment | Back to `open`; the freeze and discount shares are cleared | A payment exists |
+| Unlock (back to ordering) | register_admin | Frozen and no payment | Back to `open`; the freeze, the bill discount and its shares are cleared (the audit log records the discount as removed). The discount is given again on the next bill | A payment exists |
 | Remove order from bill (comp) 🔵 | register_admin | A served or ready order, no payment | Reason required; order → cancelled; re-freeze (DV-3) | A payment exists |
-| Item return | register_admin | A closed or part-paid bill with a refundable payment | Pick the payment, lines and quantities, and a reason → refund row, refund slip prints (spec §8.5) | Over the refundable amount; closed date |
+| Item return | register_admin | A closed or part-paid bill with a refundable payment | Pick the payment, lines and quantities, and a reason; confirm (the sheet says how many items) → refund row, refund slip prints (spec §8.5) | Over the refundable amount; closed date; any quantity that cannot be read refuses the whole return, and the form keeps what was typed |
 | Void bill | register_admin | Any non-voided bill | Reason required; confirm; refunds every payment in full, voids the session and orders | Closed date |
 | Reprint receipt | billing | Closed | A new receipt job stamped 【再印刷】 | — |
 | Receipt | billing | Any | → S-13 | — |
@@ -249,7 +250,9 @@ Template `bill_receipt.html`. Permission: `billing`.
 |---|---|
 | Content | As spec §8.6, in Japanese: the branch shop name, address, phone, invoice number, date and time, table, lines with ※ on 8% lines, discounts, total, tax per rate, payments, tendered and change |
 | Formats | 80mm (default) or A4, for the browser's print dialog. The thermal printer copy is printed by the print job, not by this page |
-| Unpaid | Shows "Remaining ¥{n}" instead of change |
+| Date | When the bill was paid (the newest payment), not when the page is opened |
+| Unpaid | Headed お会計票; shows "Remaining ¥{n}" instead of change |
+| Voided | Marked 取消済み, with no thank-you line and no Print or format buttons |
 
 | ID | Check |
 |---|---|

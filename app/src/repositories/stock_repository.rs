@@ -7,6 +7,7 @@
 //! stock change can never commit without the event that
 //! caused it (or survive its rollback).
 
+use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 
 use crate::error::AppError;
@@ -144,14 +145,14 @@ pub async fn restore_order_in_tx(
 /// point (placements take the same row lock through
 /// their conditional updates, so an adjustment can
 /// never interleave with a decrement). Returns
-/// (branch_id, stock_quantity) or None when the item
-/// does not exist.
+/// (branch_id, stock_quantity, updated_at) or None when
+/// the item does not exist.
 pub async fn lock_item_stock(
     conn: &mut PgConnection,
     item_id: i64,
-) -> Result<Option<(i64, Option<i64>)>, AppError> {
-    let row = sqlx::query_as::<_, (i64, Option<i64>)>(
-        "SELECT branch_id, stock_quantity FROM menu_items WHERE id = $1 FOR UPDATE",
+) -> Result<Option<(i64, Option<i64>, DateTime<Utc>)>, AppError> {
+    let row = sqlx::query_as::<_, (i64, Option<i64>, DateTime<Utc>)>(
+        "SELECT branch_id, stock_quantity, updated_at FROM menu_items WHERE id = $1 FOR UPDATE",
     )
     .bind(item_id)
     .fetch_optional(&mut *conn)
@@ -161,16 +162,19 @@ pub async fn lock_item_stock(
 
 /// Writes one item's stock level directly (the manual
 /// adjustment's write; placements never use this — they
-/// decrement conditionally). None stops tracking.
+/// decrement conditionally). None stops tracking. Returns
+/// the row's new stamp.
 pub async fn write_stock_level(
     conn: &mut PgConnection,
     item_id: i64,
     level: Option<i64>,
-) -> Result<(), AppError> {
-    sqlx::query("UPDATE menu_items SET stock_quantity = $2 WHERE id = $1")
-        .bind(item_id)
-        .bind(level)
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
+) -> Result<DateTime<Utc>, AppError> {
+    let stamp = sqlx::query_scalar::<_, DateTime<Utc>>(
+        "UPDATE menu_items SET stock_quantity = $2 WHERE id = $1 RETURNING updated_at",
+    )
+    .bind(item_id)
+    .bind(level)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(stamp)
 }

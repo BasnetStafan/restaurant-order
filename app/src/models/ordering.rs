@@ -533,6 +533,21 @@ pub fn is_valid_transition(kind: &str, from: &str, to: &str) -> bool {
     next_status(kind, from) == Some(to) || (kind, from, to) == ("dine_in", "cooking", "ready")
 }
 
+/// The next status of an order with nothing for the kitchen,
+/// as the floor moves it: dine-in is served from any open
+/// status, takeout is marked ready and then picked up. Such an
+/// order never reaches the kitchen display, so no kitchen step
+/// is asked for. The caller must have checked that the order
+/// has no kitchen line; [`next_status`] is every other order's.
+pub fn next_floor_status(kind: &str, status: &str) -> Option<&'static str> {
+    match (kind, status) {
+        ("dine_in", "placed" | "cooking" | "ready") => Some("served"),
+        ("takeout", "placed" | "cooking") => Some("ready"),
+        ("takeout", "ready") => Some("picked_up"),
+        _ => None,
+    }
+}
+
 /// Whether an order left open from before the business day
 /// may be closed as served (UW1-73): a dine-in order in any
 /// open kitchen status. It is a tidy-up, not an advance
@@ -689,6 +704,22 @@ mod kitchen_machine_tests {
         assert!(!is_valid_transition("takeout", "cooking", "served"));
         assert!(!is_valid_transition("takeout", "ready", "served"));
         assert!(is_valid_transition("takeout", "cooking", "ready"));
+    }
+
+    /// CF-D5: an order with nothing for the kitchen skips the
+    /// kitchen's steps, and only those.
+    #[test]
+    fn counter_only_orders_are_the_floors() {
+        for status in ["placed", "cooking", "ready"] {
+            assert_eq!(next_floor_status("dine_in", status), Some("served"));
+        }
+        assert_eq!(next_floor_status("takeout", "placed"), Some("ready"));
+        assert_eq!(next_floor_status("takeout", "cooking"), Some("ready"));
+        assert_eq!(next_floor_status("takeout", "ready"), Some("picked_up"));
+        for status in ["served", "picked_up", "cancelled", "awaiting_payment"] {
+            assert_eq!(next_floor_status("dine_in", status), None);
+            assert_eq!(next_floor_status("takeout", status), None);
+        }
     }
 
     #[test]

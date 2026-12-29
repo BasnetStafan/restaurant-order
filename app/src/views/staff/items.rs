@@ -33,7 +33,7 @@ pub struct ItemRow {
     pub price_text: String,
     /// Tax class, short label in the staff language.
     pub tax_label: &'static str,
-    /// Print routing: "kitchen" or "counter".
+    /// Print routing, named in the staff language.
     pub printer_target: String,
     /// Whether the item is currently sold out.
     pub sold_out: bool,
@@ -58,6 +58,28 @@ pub struct ItemRow {
     /// The item photo's thumbnail URL, when it has one
     /// (the Photos toggle's cell).
     pub image_url: Option<String>,
+    /// The stock change just refused on this row, when any.
+    pub stock_refused: Option<StockRefused>,
+}
+
+/// What was typed into a stock form, kept over a refusal.
+#[derive(Debug, Clone, Default)]
+pub struct StockTyped {
+    /// The chosen action.
+    pub action: String,
+    /// The quantity, as typed.
+    pub quantity: String,
+    /// The reason, as typed.
+    pub reason: String,
+}
+
+/// A refused stock change on a list row.
+#[derive(Debug, Clone)]
+pub struct StockRefused {
+    /// Why it was refused.
+    pub message: String,
+    /// What was typed.
+    pub typed: StockTyped,
 }
 
 /// The items list's rows region (HTMX build): the
@@ -142,17 +164,42 @@ pub struct ItemListTemplate {
     /// The list pager (Batch 5).
     pub pager: crate::pagination::Pager,
     /// Quick-register rows (reskin build): blank item
-    /// rows rendered under the list, one save for all.
+    /// rows rendered under the list, one save for all; after a
+    /// refused save, the rows as typed.
     pub quick_rows: Vec<QuickRow>,
+    /// Why the quick register was refused, when it was.
+    pub quick_error: Option<String>,
     /// Whether the quick register just saved (the PRG
     /// redirect back to this page says so).
     pub quick_saved: bool,
 }
 
-/// One blank quick-register row (reskin build).
+/// The quick-register form alone: swapped in place after a
+/// save (blank again) or a refusal (everything typed kept).
+#[derive(Template)]
+#[template(path = "staff/parts/quick_register.html")]
+pub struct QuickRegisterTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The rows.
+    pub quick_rows: Vec<QuickRow>,
+    /// Why the save was refused, when it was.
+    pub quick_error: Option<String>,
+}
+
+/// One quick-register row (reskin build).
+#[derive(Debug, Clone)]
 pub struct QuickRow {
     /// Row position (the submitted field names index it).
     pub index: usize,
+    /// Name, as typed.
+    pub name: String,
+    /// Price, as typed.
+    pub price: String,
+    /// Whether the reduced tax class is chosen.
+    pub reduced: bool,
+    /// Why this row stopped the save, when it did.
+    pub error: Option<String>,
     /// Category options for this row's select.
     pub category_options: Vec<SelectOption>,
 }
@@ -208,6 +255,9 @@ pub struct ItemEditTemplate {
     pub description_en: String,
     /// Price field value, as typed.
     pub price_yen: String,
+    /// The price on record, which the price-change question
+    /// compares with; empty on the create form.
+    pub original_price: String,
     /// Display order field value, as typed.
     pub display_order: String,
     /// Sold-out checkbox state.
@@ -254,6 +304,8 @@ pub struct ItemEditTemplate {
     /// A stock-adjustment refusal from the editor's
     /// stock form (W6), via the redirect query.
     pub stock_error: Option<String>,
+    /// What the refused stock change had typed.
+    pub stock_typed: StockTyped,
     /// Allergen ticks (UX-G2): (code, label, ticked).
     pub allergen_ticks: Vec<(String, String, bool)>,
     /// Dietary ticks (UX-G2): (code, label, ticked).
@@ -283,6 +335,9 @@ pub struct ItemFormTemplate {
     /// The one-time form ticket the edit form carries
     /// (empty on the create form).
     pub form_ticket: String,
+    /// The stale-save explanation, when the form shows a
+    /// refused stale save.
+    pub stale_message: Option<String>,
     /// The item's ID on the edit page; None on the
     /// create form (the hx attributes render only when
     /// this is set).
@@ -305,6 +360,9 @@ pub struct ItemFormTemplate {
     pub description_en: String,
     /// Price field value, as typed.
     pub price_yen: String,
+    /// The price on record, which the price-change question
+    /// compares with; empty on the create form.
+    pub original_price: String,
     /// Display order field value, as typed.
     pub display_order: String,
     /// Sold-out checkbox state.
@@ -341,6 +399,7 @@ impl ItemFormTemplate {
             text: t.text.clone(),
             action: t.action.clone(),
             form_ticket: t.form_ticket.clone(),
+            stale_message: t.stale_message.clone(),
             item_id: t.item_id,
             category_options: t.category_options.clone(),
             tax_options: t.tax_options.clone(),
@@ -351,6 +410,7 @@ impl ItemFormTemplate {
             description: t.description.clone(),
             description_en: t.description_en.clone(),
             price_yen: t.price_yen.clone(),
+            original_price: t.original_price.clone(),
             display_order: t.display_order.clone(),
             is_sold_out: t.is_sold_out,
             is_active: t.is_active,
@@ -380,6 +440,8 @@ pub struct ItemStockBlockTemplate {
     pub item_id: i64,
     /// A stock-adjustment refusal to show, when any.
     pub stock_error: Option<String>,
+    /// What the refused adjustment had typed.
+    pub stock_typed: StockTyped,
     /// The current stock state: the count, or
     /// "Not tracked".
     pub stock_current_text: Option<String>,

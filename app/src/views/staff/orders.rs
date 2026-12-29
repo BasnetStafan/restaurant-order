@@ -30,6 +30,104 @@ pub struct BlockedAttemptView {
     pub count_text: String,
 }
 
+/// What was refused and typed at one order: the message shows
+/// beside that order and the entry stays in its form.
+#[derive(Debug, Clone, Default)]
+pub struct RefusalView {
+    /// The order the action was for.
+    pub order_id: i64,
+    /// The form it came from: "advance", "cancel", "comp",
+    /// "refund", "void" or "priority".
+    pub form: &'static str,
+    /// Why it was refused, in the staff language.
+    pub message: String,
+    /// The pickup payment method chosen.
+    pub method: String,
+    /// The tendered amount as typed.
+    pub tendered: String,
+    /// The reason as typed.
+    pub reason: String,
+    /// The return quantities as typed, by order line.
+    pub quantities: std::collections::HashMap<i64, String>,
+}
+
+/// An order row's refusal, when its last action was refused.
+#[derive(Debug, Clone, Default)]
+pub struct RowRefusal(pub Option<RefusalView>);
+
+impl RowRefusal {
+    /// The message to show at the order.
+    pub fn message(&self) -> Option<&str> {
+        self.0.as_ref().map(|r| r.message.as_str())
+    }
+
+    /// Whether the refused action came from this form.
+    pub fn came_from(&self, form: &str) -> bool {
+        self.0.as_ref().is_some_and(|r| r.form == form)
+    }
+
+    /// Whether this payment method was chosen.
+    pub fn method_is(&self, method: &str) -> bool {
+        self.0.as_ref().is_some_and(|r| r.method == method)
+    }
+
+    /// The tendered amount as typed.
+    pub fn tendered(&self) -> &str {
+        self.0.as_ref().map_or("", |r| r.tendered.as_str())
+    }
+
+    /// The reason typed into this form.
+    pub fn reason(&self, form: &str) -> &str {
+        self.0
+            .as_ref()
+            .filter(|r| r.form == form)
+            .map_or("", |r| r.reason.as_str())
+    }
+
+    /// The return quantity typed for an order line.
+    pub fn quantity(&self, order_item_id: i64) -> &str {
+        self.0
+            .as_ref()
+            .and_then(|r| r.quantities.get(&order_item_id))
+            .map_or("0", String::as_str)
+    }
+}
+
+/// One preset or tab of the board, as the address that lists it.
+#[derive(Debug, Clone)]
+pub struct BoardLink {
+    /// The preset or tab code.
+    pub key: &'static str,
+    /// The button's label.
+    pub label: String,
+    /// The one being shown.
+    pub active: bool,
+    /// The board under it, the filters kept.
+    pub href: String,
+}
+
+/// What the board lists beside its Kind / Status / Table
+/// filters: every form of the board carries it home.
+#[derive(Debug, Clone)]
+pub struct BoardScope {
+    /// The search text; empty when none.
+    pub q: String,
+    /// The list page.
+    pub page: i64,
+    /// The role preset: "all" / "kitchen" / "service".
+    pub preset: &'static str,
+    /// The preset's label.
+    pub preset_label: String,
+    /// The view tab: "all" / "inflight" / "print".
+    pub tab: &'static str,
+    /// The preset the account's role starts from (UX-K6).
+    pub role_preset: &'static str,
+    /// The preset buttons.
+    pub presets: Vec<BoardLink>,
+    /// The tab buttons, with their counts.
+    pub tabs: Vec<BoardLink>,
+}
+
 /// One order row on the floor page.
 pub struct StaffOrderRowView {
     /// ``Staff entry · <name>`` for counter-entered
@@ -75,9 +173,9 @@ pub struct StaffOrderRowView {
     pub next: Option<(String, String)>,
     /// Whether a cancel action is offered.
     pub can_cancel: bool,
-    /// Takeout payment state (RP-08): "Prepaid" for a
-    /// online-paid order, "Pay at pickup" for a pickup order;
-    /// None for dine-in rows, which carry no badge.
+    /// Takeout payment state (RP-08): "Paid" once a payment is
+    /// captured, "Pay at pickup" for a pickup order before
+    /// that; None for dine-in rows, which carry no badge.
     pub payment_label: Option<String>,
     /// Failed print jobs attached to this order (Session 3):
     /// shown as a warning badge with a reprint button.
@@ -99,6 +197,8 @@ pub struct StaffOrderRowView {
     /// Return and void for a paid takeout order (spec
     /// §7.7, FN-8), offered to register_admin holders only.
     pub correction: Option<TakeoutCorrectionView>,
+    /// The refusal of the action just tried on this order.
+    pub refusal: RowRefusal,
 }
 
 /// The return and void controls of a paid takeout order.
@@ -117,6 +217,9 @@ pub struct CorrectionLineView {
     pub text: String,
     /// Units still returnable.
     pub max_quantity: i32,
+    /// The quantity in the field: what was typed before a
+    /// refusal, else 0.
+    pub value: String,
 }
 
 /// The staff orders page: today's orders with kind / status /
@@ -126,9 +229,6 @@ pub struct CorrectionLineView {
 pub struct StaffOrdersTemplate {
     /// Fingerprint query value for first-party CSS/JS URLs.
     pub asset_version: String,
-    /// The board preset a device starts from (UX-K6, UQ2-3):
-    /// kitchen / service by the account's role, else all.
-    pub role_preset: &'static str,
     /// The catalogue's no-change line for the board's
     /// payment readouts (the board part renders inside
     /// this page's context as well as standalone).
@@ -174,13 +274,10 @@ pub struct StaffOrdersTemplate {
     /// UX-K3: the all-day counts above the cards (All and
     /// Kitchen presets); empty hides the strip.
     pub all_day: Vec<crate::services::all_day::AllDayCount>,
-    /// Board tab counts over this page's rendered rows
-    /// (all / in flight / printing problems).
+    /// The preset, tab, search and page being shown.
+    pub scope: BoardScope,
+    /// How many orders the filters and the preset match.
     pub tab_all_count: i64,
-    /// Board tab count: rows still being worked.
-    pub tab_inflight_count: i64,
-    /// Board tab count: rows carrying a failed print job.
-    pub tab_print_count: i64,
     /// A page-level error (e.g. an illegal transition).
     pub page_error: Option<String>,
     /// The board poll URL: this view's filters and
@@ -351,13 +448,10 @@ pub struct OrdersBoardTemplate {
     /// UX-K3: the all-day counts above the cards (All and
     /// Kitchen presets); empty hides the strip.
     pub all_day: Vec<crate::services::all_day::AllDayCount>,
-    /// Board tab counts over this page's rendered rows
-    /// (all / in flight / printing problems).
+    /// The preset, tab, search and page being shown.
+    pub scope: BoardScope,
+    /// How many orders the filters and the preset match.
     pub tab_all_count: i64,
-    /// Board tab count: rows still being worked.
-    pub tab_inflight_count: i64,
-    /// Board tab count: rows carrying a failed print job.
-    pub tab_print_count: i64,
     /// The pager for the filtered list.
     pub pager: crate::pagination::Pager,
     /// The kind filter value the row forms carry home.

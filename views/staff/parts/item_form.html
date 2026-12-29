@@ -1,4 +1,7 @@
-<form method="post" action="{{ action }}" class="admin-form price-change-form" data-unsaved-guard data-confirm-price="{{ text.confirm_price_change }}" data-confirm-price-detail="{{ text.confirm_price_change_detail }}" data-confirm-price-action="{{ text.confirm_price_change_action }}" data-original-price="{{ price_yen }}"{% if item_id.is_some() %} hx-post="{{ action }}" hx-target="#item-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
+{% if let Some(message) = stale_message %}
+<p class="form-error" role="alert">{{ message }}</p>
+{% endif %}
+<form method="post" action="{{ action }}" class="admin-form price-change-form" data-unsaved-guard{% if !errors.is_empty() || stale_message.is_some() %} data-unsaved-dirty{% endif %} data-confirm-price="{{ text.confirm_price_change }}" data-confirm-price-detail="{{ text.confirm_price_change_detail }}" data-confirm-price-action="{{ text.confirm_price_change_action }}" data-original-price="{{ original_price }}"{% if item_id.is_some() %} hx-post="{{ action }}" hx-target="#item-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.ui_basics }}</h2>
@@ -48,9 +51,11 @@
     </label>
     <label class="admin-check">
       <input type="checkbox" name="is_sold_out" value="1"{% if is_sold_out %} checked{% endif %}> {{ text.home_sold_out }}
+      {% for e in errors %}{% if e.field == "is_sold_out" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
     <label class="admin-check">
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> {{ text.ui_active_shown_on_the_menu }}
+      {% for e in errors %}{% if e.field == "is_active" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
     </label>
   </section>
   <section class="admin-form-section item-tags">

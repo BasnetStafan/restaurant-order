@@ -38,7 +38,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_tx_cpage.html
   local C=$(csrf /tmp/t1_tx_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_tx_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_tx_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_tx_cpage.html)
 }
 cap_count() { ls "$CAP"/conn_*.txt 2>/dev/null | wc -l; }
 wait_receipt_cap() { # table_label -> the capture holding that table's receipt (found by content:

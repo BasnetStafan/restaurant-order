@@ -12,9 +12,12 @@ use crate::views::staff::items::SelectOption;
 pub struct RegisterItem {
     /// Master item ID (the item page's target).
     pub id: i64,
-    /// Item name as registered (Japanese — the name the
-    /// kitchen ticket prints).
+    /// Item name in the reader's language (the kitchen ticket
+    /// prints the registered one either way).
     pub name: String,
+    /// What the search looks in: the registered name and the
+    /// English one, whichever language is shown.
+    pub search_text: String,
     /// Formatted tax-inclusive price.
     pub price_text: String,
     /// Sold-out items show but cannot be added.
@@ -32,9 +35,54 @@ pub struct RegisterItem {
     pub barcode: String,
 }
 
+/// The takeout placement form's fields as typed, shown again
+/// after a refusal.
+#[derive(Clone, Default)]
+pub struct PlaceFields {
+    /// Bill discount kind ("yen" / "percent" / "").
+    pub bill_discount_kind: String,
+    /// Bill discount value.
+    pub bill_discount_value: String,
+    /// Bill discount receipt label.
+    pub bill_discount_label: String,
+    /// Whether Pay now was chosen.
+    pub pay_now: bool,
+    /// Whether Pay now is by card.
+    pub pay_card: bool,
+    /// The amount received.
+    pub tendered_yen: String,
+    /// The field the refusal is about, empty for none.
+    pub fix: String,
+}
+
+/// What the takeout order will be recorded at with the bill
+/// discount typed so far, as the server computes it.
+#[derive(Clone, Default)]
+pub struct BillQuoteView {
+    /// Why the typed discount cannot be used.
+    pub error: Option<String>,
+    /// "After discount …" line, when a discount applies.
+    pub after_text: Option<String>,
+    /// The amount to collect in yen.
+    pub collect_yen: i64,
+    /// The amount to collect, formatted.
+    pub collect_text: String,
+}
+
+/// The quote answer: the line under the discount fields and,
+/// out of band, the Pay now panel's amount to collect.
+#[derive(Template)]
+#[template(path = "staff/parts/pos_quote_answer.html")]
+pub struct PosQuoteAnswerTemplate {
+    /// The resolved staff strings.
+    pub text: crate::staff_text::StaffText,
+    /// The quote.
+    pub quote: BillQuoteView,
+}
+
 /// One menu category with its orderable items.
 pub struct RegisterCategory {
-    /// Category name as registered.
+    /// Category name in the reader's language.
     pub name: String,
     /// The category's colour slot (0-5) in the shared
     /// six-colour cycle: the register paints the category
@@ -45,13 +93,13 @@ pub struct RegisterCategory {
     pub items: Vec<RegisterItem>,
 }
 
-/// One cart line on the register.
 /// One cart line on the slip.
 #[derive(Clone)]
 pub struct RegisterLine {
     /// Cart line ID (the line-edit forms' target).
     pub id: i64,
-    /// Item name snapshot (current master name).
+    /// Item name now, in the reader's language; a custom item's
+    /// as typed.
     pub name: String,
     /// The chosen options as "Group: Value" text, when
     /// the line carries any.
@@ -77,6 +125,9 @@ pub struct RegisterLine {
     pub discount_kind: String,
     /// The line's discount entered value for the form.
     pub discount_value: String,
+    /// Why the discount just typed was refused, shown beside the
+    /// field, which then holds what was typed.
+    pub discount_error: Option<String>,
     /// Formatted unit price (options included).
     pub unit_price_text: String,
     /// Whether this is a custom (ad-hoc) line: no master
@@ -204,6 +255,10 @@ pub struct CounterEntryTemplate {
     pub name_value: String,
     /// Takeout phone field echo.
     pub phone_value: String,
+    /// The rest of the placement form as typed.
+    pub place: PlaceFields,
+    /// The amount to collect with the typed bill discount.
+    pub quote: BillQuoteView,
     /// The working draft's ID (takeout mode), carried by
     /// every register form so actions stay on the draft.
     pub draft_id: Option<i64>,
@@ -271,6 +326,10 @@ pub struct SlipTemplate {
     pub name_value: String,
     /// Takeout phone field echo.
     pub phone_value: String,
+    /// The rest of the placement form as typed.
+    pub place: PlaceFields,
+    /// The amount to collect with the typed bill discount.
+    pub quote: BillQuoteView,
     /// The working branch's name (branch chip).
     pub branch_name: String,
     /// The one-line rate summary for the footer.
@@ -320,7 +379,7 @@ pub struct ItemSheetTemplate {
     pub draft_id: Option<i64>,
     /// Master item ID.
     pub item_id: i64,
-    /// Item name as registered.
+    /// Item name in the reader's language.
     pub name: String,
     /// Formatted tax-inclusive price.
     pub price_text: String,
@@ -382,7 +441,7 @@ pub struct DraftsTemplate {
 pub struct RegisterOptionValue {
     /// Master value ID (the submitted value).
     pub id: i64,
-    /// Value name as registered.
+    /// Value name in the reader's language.
     pub name: String,
     /// Formatted signed price delta ("+¥100"), empty
     /// when the delta is zero.
@@ -402,7 +461,7 @@ pub struct RegisterOptionValue {
 pub struct RegisterOptionGroup {
     /// Master group ID (the radio name's suffix).
     pub id: i64,
-    /// Group name as registered.
+    /// Group name in the reader's language.
     pub name: String,
     /// The group's active values.
     pub values: Vec<RegisterOptionValue>,
@@ -456,7 +515,7 @@ pub struct CounterEntryItemTemplate {
     pub draft_id: Option<i64>,
     /// Master item ID.
     pub item_id: i64,
-    /// Item name as registered.
+    /// Item name in the reader's language.
     pub name: String,
     /// Formatted tax-inclusive price.
     pub price_text: String,

@@ -1162,6 +1162,15 @@ a.primary-button {
     line-height: 1.9;
 }
 
+/* A dish's options and note, under its line. */
+.order-line-sub {
+    display: block;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted-strong);
+    overflow-wrap: anywhere;
+}
+
 .order-round-total {
     font-weight: 700;
     text-align: right;
@@ -1451,55 +1460,6 @@ a.primary-button {
 
 .popular-rail .product-card {
     flex: 0 0 168px;
-}
-
-/* Order-round status progression: four stage dots
-   with labels. Done and current stages take the
-   accent; the current stage's label is bold; todo
-   stages stay muted with readable text. */
-.order-steps {
-    display: flex;
-    gap: 4px;
-    list-style: none;
-    margin: 10px 0 4px;
-    padding: 0;
-}
-
-.order-step {
-    flex: 1 1 0;
-    text-align: center;
-    font-size: 12.5px;
-    color: var(--ink-soft, #5A6B76);
-}
-
-.order-step-dot {
-    display: block;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    margin: 0 auto 4px;
-    background-color: var(--line);
-    border: 2px solid var(--line);
-}
-
-.order-step.is-done {
-    color: var(--ink);
-}
-
-.order-step.is-done .order-step-dot {
-    background-color: var(--accent);
-    border-color: var(--accent);
-}
-
-.order-step.is-current {
-    color: var(--ink);
-    font-weight: 700;
-}
-
-.order-step.is-current .order-step-dot {
-    background-color: var(--surface);
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-tint);
 }
 
 /* The takeout previous-order card. */

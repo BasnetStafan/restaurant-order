@@ -1,5 +1,5 @@
 {% if let Some(message) = error %}
-<p class="form-error">{{ message }}</p>
+<p class="form-error" role="alert">{{ message }}</p>
 {% endif %}
 {% if let Some(banner) = banner %}{% include "customer/parts/frozen_banner.html" %}{% endif %}
 <span hidden data-cart-signature="{{ signature }}"></span>
@@ -12,7 +12,7 @@
 {% else %}
 <ul class="cart-lines">
   {% for line in lines %}
-  <li class="cart-line">
+  <li class="cart-line{% if line.unavailable %} is-unavailable{% endif %}">
     <div class="cart-line-main">
       <span class="cart-line-name">{{ line.name }}</span>
       <span class="cart-line-total">{{ line.line_total_text }}</span>
@@ -21,8 +21,19 @@
     {% if !line.note.is_empty() %}<div class="cart-line-note">{{ line.note }}</div>{% endif %}
     <div class="cart-line-unit">{{ line.unit_price_text }} / {{ t.each }}</div>
     {% if !frozen %}
+    {% if line.unavailable %}
+    <div class="cart-line-problem">
+      <p>{{ t.cart_line_unavailable }}</p>
+      <form method="post" action="/cart/line" hx-post="/cart/line" hx-target="#cart-lines" hx-swap="innerHTML" hx-disabled-elt="find button">
+        <input type="hidden" name="line_id" value="{{ line.line_id }}">
+        <input type="hidden" name="quantity" value="0">
+        <button type="submit" class="secondary-button" aria-label="{{ t.remove }}: {{ line.name }}">{{ t.remove }}</button>
+      </form>
+    </div>
+    {% endif %}
     <form method="post" action="/cart/line" class="cart-line-form" hx-post="/cart/line" hx-target="#cart-lines" hx-swap="innerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="line_id" value="{{ line.line_id }}">
+      <input type="hidden" name="shown" value="{{ line.quantity }}">
       <div class="qty-stepper">
         <button type="submit" class="qty-step-btn" data-qty-step="-1" aria-label="{{ t.decrease_quantity }}">−</button>
         <input class="qty-input" type="number" name="quantity" value="{{ line.quantity }}" min="0" max="20" inputmode="numeric" aria-label="{{ t.quantity }}">
@@ -46,11 +57,14 @@
 {% endif %}
 {% if !frozen %}
 <form method="post" action="/order" data-review-open>
+  <input type="hidden" name="cart_signature" value="{{ signature }}">
+  <input type="hidden" name="confirmed_total" value="{{ total_yen }}">
   <button type="submit" class="primary-button">{{ t.place_order }}</button>
 </form>
 <dialog class="review-sheet" data-review-sheet aria-labelledby="review-sheet-title">
   <form method="post" action="/order" class="review-sheet-body">
     <input type="hidden" name="cart_signature" value="{{ signature }}">
+    <input type="hidden" name="confirmed_total" value="{{ total_yen }}">
     <h2 class="review-sheet-title" id="review-sheet-title">{{ review_title }}</h2>
     <ul class="review-lines">
       {% for line in lines %}

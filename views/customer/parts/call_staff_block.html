@@ -1,4 +1,4 @@
-<div class="table-actions" id="call-staff-block"{% if call_oob %} hx-swap-oob="true"{% endif %}>
+<div class="table-actions" id="call-staff-block" data-call-state="{% if call_active %}open:{{ call_reasons|join(",") }}{% endif %}"{% if call_oob %} hx-swap-oob="true"{% endif %}>
   {% if call_active %}
   <span class="call-staff-active" role="status">{{ t.call_waiting_line(call_reasons) }}</span>
   {% endif %}

@@ -19,7 +19,8 @@ use crate::pricing::display_price;
 use crate::repositories::{menu_repository, options_repository};
 use crate::services::form_ticket_service;
 use crate::services::options_admin::{
-    self, AttachForm, AttachmentOrderForm, AttachmentRequiredForm, OptionGroupForm, OptionValueForm,
+    self, AttachForm, AttachmentOrderForm, AttachmentRequiredForm, OptionGroupForm,
+    OptionValueEditForm, OptionValueForm,
 };
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
@@ -43,12 +44,6 @@ pub struct SavedQuery {
 /// form (docs/LOCKING_INVENTORY.md).
 fn group_scope(id: i64) -> String {
     format!("option_group:{id}")
-}
-
-/// The stale-save refusal: back to the edit page, which
-/// reloads the current values under a fresh ticket.
-fn stale_redirect(id: i64) -> Response {
-    Redirect::to(&format!("/admin/options/{id}/edit?stale=1")).into_response()
 }
 
 /// Mints a fresh ticket for one group's edit form from
@@ -307,15 +302,12 @@ async fn group_edit_template(
             .map(|value| ValueView {
                 id: value.id,
                 name: value.name,
-                name_en: value.name_en.unwrap_or_else(|| "-".to_string()),
-                delta_text: delta_text(value.price_delta_yen),
-                display_order: value.display_order,
-                status_label: if value.is_active {
-                    crate::staff_text::current().msg_active
-                } else {
-                    crate::staff_text::current().msg_inactive
-                }
-                .to_string(),
+                name_en: value.name_en.unwrap_or_default(),
+                price_delta: value.price_delta_yen.to_string(),
+                display_order: value.display_order.to_string(),
+                is_active: value.is_active,
+                stamp: value.updated_at.timestamp_micros(),
+                errors: Vec::new(),
             })
             .collect(),
         None => Vec::new(),
@@ -474,7 +466,7 @@ pub async fn registry_edit_page(
     let message = query
         .stale
         .is_some()
-        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+        .then(|| crate::staff_text::current().stale_form.to_string());
     let rules = RulesEcho::from_group(&group);
     render(
         group_edit_template(
@@ -509,19 +501,14 @@ pub async fn registry_update(
     }
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md).
-    let Some(expected) =
-        form_ticket_service::consume(&session, &group_scope(id), &form.form_ticket).await
-    else {
-        // A stale save explains itself on the reloaded
-        // page; an htmx post takes the same full
-        // navigation via the HX-Redirect conversion.
-        if hx {
-            return super::hx_full_redirect(stale_redirect(id));
-        }
-        return stale_redirect(id);
-    };
+    let expected =
+        form_ticket_service::consume(&session, &group_scope(id), &form.form_ticket).await;
     let rules = RulesEcho::from_form(&form);
-    match options_admin::update_group(&pool, id, &form, staff.id, Some(expected)).await {
+    let saved = match expected {
+        Some(_) => options_admin::update_group(&pool, id, &form, staff.id, expected).await,
+        None => Err(form_ticket_service::stale_conflict()),
+    };
+    match saved {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -550,7 +537,40 @@ pub async fn registry_update(
             }
             Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => {
+        Err(AppError::NotFound) => super::not_found(),
+        Err(error) => {
+            // A refusal keeps everything typed.
+            let (mut errors, stale) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("option group update failed", &e),
+            };
+            let group = match options_repository::find_group(&pool, id).await {
+                Ok(Some(group)) => group,
+                Ok(None) => return super::not_found(),
+                Err(e) => return super::server_error("option group load failed", &e),
+            };
+            if stale.is_some() {
+                let now = RulesEcho::from_group(&group);
+                let name_en = group.name_en.clone().unwrap_or_default();
+                errors.extend(
+                    [
+                        ("name", &form.name, &group.name),
+                        ("name_en", &form.name_en, &name_en),
+                        ("min_select", &form.min_select, &now.min_select),
+                        ("max_select", &form.max_select, &now.max_select),
+                    ]
+                    .into_iter()
+                    .filter_map(|(field, typed, now)| {
+                        form_ticket_service::saved_now_note(field, typed, now)
+                    }),
+                );
+            }
+            let form_ticket = form_ticket_service::issue(
+                &session,
+                &group_scope(id),
+                form_ticket_service::redraw_stamp(expected, stale.is_some(), group.updated_at),
+            )
+            .await;
             let template = group_edit_template(
                 &pool,
                 &staff,
@@ -559,10 +579,10 @@ pub async fn registry_update(
                 form.name,
                 form.name_en,
                 false,
-                None,
+                stale,
                 errors,
                 rules,
-                fresh_ticket(&pool, &session, id).await,
+                form_ticket,
             )
             .await;
             if hx {
@@ -571,15 +591,6 @@ pub async fn registry_update(
                 render(template)
             }
         }
-        Err(AppError::Conflict(_)) => {
-            if hx {
-                super::hx_full_redirect(stale_redirect(id))
-            } else {
-                stale_redirect(id)
-            }
-        }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("option group update failed", &e),
     }
 }
 
@@ -620,9 +631,11 @@ pub async fn registry_delete(
 fn values_answer(template: &OptionGroupEditTemplate, flash: Option<(String, bool)>) -> Response {
     let mut html =
         super::fragment(crate::views::staff::options::OptionValuesTemplate::from_edit(template));
-    if let Some((message, is_error)) = flash {
-        html.push_str(&super::oob_flash(&message, is_error));
-    }
+    html.push_str(
+        &flash.map_or_else(super::oob_flash_clear, |(message, is_error)| {
+            super::oob_flash(&message, is_error)
+        }),
+    );
     super::fragment_response(html)
 }
 
@@ -633,9 +646,9 @@ fn form_answer(template: &OptionGroupEditTemplate, flash: Option<String>) -> Res
     let mut html = super::fragment(crate::views::staff::options::OptionFormTemplate::from_edit(
         template,
     ));
-    if let Some(message) = flash {
-        html.push_str(&super::oob_flash(&message, false));
-    }
+    html.push_str(&flash.map_or_else(super::oob_flash_clear, |message| {
+        super::oob_flash(&message, false)
+    }));
     super::fragment_response(html)
 }
 
@@ -760,6 +773,109 @@ pub async fn value_create(
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("option value create failed", &e),
     }
+}
+
+/// POST /admin/options/{id}/values/{vid} — saves one value's
+/// row. A refusal keeps what was typed in that row, with the
+/// message under it.
+pub async fn value_update(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    Path((id, value_id)): Path<(i64, i64)>,
+    Form(form): Form<OptionValueEditForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (messages, stale) = match options_admin::update_value(&pool, id, value_id, &form, staff.id)
+        .await
+    {
+        Ok(before) => {
+            let delta = crate::validation::whole_number(&form.price_delta_yen).unwrap_or(0);
+            let detail = if delta == before.price_delta_yen {
+                form.name.trim().to_string()
+            } else {
+                format!(
+                    "{} {} → {}",
+                    form.name.trim(),
+                    delta_text(before.price_delta_yen),
+                    delta_text(delta)
+                )
+            };
+            super::audit(
+                &pool,
+                Some(staff.id),
+                "option_value.update",
+                Some("option_group"),
+                Some(id),
+                Some(&detail),
+            )
+            .await;
+            if !hx {
+                return Redirect::to(&format!("/admin/options/{id}/edit?saved=1")).into_response();
+            }
+            let Some(template) = rebuild_group_template(&pool, &staff, &session, id).await else {
+                return super::not_found();
+            };
+            let saved = crate::staff_text::current().cat_saved.to_string();
+            return values_answer(&template, Some((saved, false)));
+        }
+        Err(AppError::NotFound) => return super::not_found(),
+        Err(error) => match form_ticket_service::refused_form(error) {
+            Ok((errors, None)) => (
+                errors.into_iter().map(|error| error.message).collect(),
+                false,
+            ),
+            Ok((_, Some(message))) => (vec![message], true),
+            Err(e) => return super::server_error("option value update failed", &e),
+        },
+    };
+    let Some(mut template) = rebuild_group_template(&pool, &staff, &session, id).await else {
+        return super::not_found();
+    };
+    if let Some(row) = template.values.iter_mut().find(|row| row.id == value_id) {
+        refused_value_row(row, form, messages, stale);
+    }
+    if hx {
+        values_answer(&template, None)
+    } else {
+        render(template)
+    }
+}
+
+/// Puts a refused save's typed values back into its row. After a
+/// stale notice the row also names what is saved now and carries
+/// the current stamp, so saving again is a deliberate choice; a
+/// field error keeps the stamp the person was working from.
+fn refused_value_row(
+    row: &mut ValueView,
+    form: OptionValueEditForm,
+    mut messages: Vec<String>,
+    stale: bool,
+) {
+    if stale {
+        let text = crate::staff_text::current();
+        let mut now = row.name.clone();
+        if !row.name_en.is_empty() {
+            now.push_str(&format!(" / {}", row.name_en));
+        }
+        now.push_str(&format!(
+            " / {}",
+            delta_text(row.price_delta.parse().unwrap_or(0))
+        ));
+        messages.push(text.fill1(text.stale_saved_now, now));
+    } else if let Ok(stamp) = form.stamp.trim().parse() {
+        row.stamp = stamp;
+    }
+    row.name = form.name;
+    row.name_en = form.name_en;
+    row.price_delta = form.price_delta_yen;
+    row.display_order = form.display_order;
+    row.is_active = form.is_active.is_some();
+    row.errors = messages;
 }
 
 /// POST /admin/options/{id}/values/{vid}/delete.

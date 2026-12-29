@@ -1,4 +1,7 @@
-{% if let Some(error) = page_error %}<p class="admin-error" role="alert">{{ error }}</p>{% endif %}
+{% if let Some(error) = page_error %}<p class="admin-error" role="alert" data-toast-error>{{ error }}</p>{% endif %}
+{% if !print_trouble.is_empty() %}
+<div class="kds-print-alert" role="status"><strong>{% for line in print_trouble %}<span>{{ line }}</span>{% if !loop.last %} {% endif %}{% endfor %}</strong> <span>{{ text.kds_print_check }}</span></div>
+{% endif %}
 {% include "staff/parts/all_day_strip.html" %}
 {% if !leftovers.is_empty() %}
 <details class="kds-leftovers" data-keep-open="kds-leftovers">

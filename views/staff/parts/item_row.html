@@ -22,6 +22,17 @@
   </td>
   <td>
     <form method="post" action="/admin/items/{{ row.id }}/stock" class="admin-inline-form stock-adjust-form" hx-post="/admin/items/{{ row.id }}/stock" hx-target="#item-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+      {% if let Some(refused) = row.stock_refused %}
+      <select name="action" aria-label="{{ text.items_stock_action_label }}">
+        <option value="add"{% if refused.typed.action == "add" %} selected{% endif %}>{{ text.items_stock_add }}</option>
+        <option value="set"{% if refused.typed.action == "set" %} selected{% endif %}>{{ text.items_stock_set }}</option>
+        <option value="subtract"{% if refused.typed.action == "subtract" %} selected{% endif %}>{{ text.items_stock_subtract }}</option>
+        <option value="waste"{% if refused.typed.action == "waste" %} selected{% endif %}>{{ text.items_stock_waste }}</option>
+        <option value="stop"{% if refused.typed.action == "stop" %} selected{% endif %}>{{ text.items_stock_stop_tracking }}</option>
+      </select>
+      <input type="text" autocomplete="off" inputmode="numeric" name="quantity" size="4" value="{{ refused.typed.quantity }}" aria-label="{{ text.items_stock_quantity_label }}">
+      <input type="text" name="reason" value="{{ refused.typed.reason }}" placeholder="{{ text.items_stock_reason_placeholder }}" aria-label="{{ text.items_stock_reason_label }}" required>
+      {% else %}
       <select name="action" aria-label="{{ text.items_stock_action_label }}">
         <option value="add">{{ text.items_stock_add }}</option>
         <option value="set">{{ text.items_stock_set }}</option>
@@ -31,7 +42,9 @@
       </select>
       <input type="text" autocomplete="off" inputmode="numeric" name="quantity" min="0" step="1" size="4" aria-label="{{ text.items_stock_quantity_label }}">
       <input type="text" name="reason" placeholder="{{ text.items_stock_reason_placeholder }}" aria-label="{{ text.items_stock_reason_label }}" required>
+      {% endif %}
       <button type="submit" class="secondary-button">{{ text.items_stock_adjust_button }}</button>
+      {% if let Some(refused) = row.stock_refused %}<p class="field-error stock-refused" role="alert">{{ refused.message }}</p>{% endif %}
     </form>
   </td>
 </tr>

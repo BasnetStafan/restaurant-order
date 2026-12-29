@@ -3,7 +3,7 @@
 {% block content %}
 <h1 class="admin-h1">{{ text.ui_today_s_orders }}</h1>
 <details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_the_floor_board_for_today }}</p></details>
-<form method="get" action="/admin/orders" class="admin-filters" hx-get="/admin/orders" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">
+<form method="get" action="/admin/orders" id="board-filters" class="admin-filters" hx-get="/admin/orders" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">
   <details class="filters-more" data-open-wide data-remember-open="board-filters"{% if !kind_value.is_empty() || !status_value.is_empty() || !table_value.is_empty() %} open{% endif %}>
   <summary>{{ text.board_filters_toggle }}</summary>
   <div class="filters-more-body">
@@ -35,12 +35,5 @@
   </label>
   <button type="submit" class="secondary-button">{{ text.ui_filter }}</button>
 </form>
-<div class="board-presets" role="group" aria-label="{{ text.board_preset_label }}" data-board-presets data-role-preset="{{ role_preset }}" data-empty-text="{{ text.board_preset_empty }}">
-  <span class="board-presets-label" aria-hidden="true">{{ text.board_preset_label }}</span>
-  <button type="button" class="board-preset" data-board-preset="all" aria-pressed="{% if role_preset == "all" %}true{% else %}false{% endif %}">{{ text.board_preset_all }}</button>
-  <button type="button" class="board-preset" data-board-preset="kitchen" aria-pressed="{% if role_preset == "kitchen" %}true{% else %}false{% endif %}">{{ text.board_preset_kitchen }}</button>
-  <button type="button" class="board-preset" data-board-preset="service" aria-pressed="{% if role_preset == "service" %}true{% else %}false{% endif %}">{{ text.board_preset_service }}</button>
-</div>
-<p class="admin-empty board-preset-empty" data-board-preset-empty hidden><span data-board-preset-empty-text></span> <button type="button" class="secondary-button" data-board-preset="all">{{ text.board_preset_show_all }}</button></p>
 {% include "staff/parts/orders_board.html" %}
 {% endblock %}

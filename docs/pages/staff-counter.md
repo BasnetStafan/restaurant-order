@@ -58,8 +58,9 @@ primary button always visible ("2 lines · ¥3,160 ▲").
 | Element | Rule |
 |---|---|
 | Tile / List toggle | Tiles (default, colour per category) or a compact list. Remembered per device 🔵 (today it resets to Tile on every load) |
-| Search | Filters by name, code or barcode as you type (a barcode scanner typing into this box works) |
-| Category chips | Short name, or the name if none is set |
+| Names | Categories, dishes, option groups and values read in the staff account's language; a name with no English form shows its Japanese one. Display only: the stored order and every printed slip are unchanged. Custom items stay as typed |
+| Search | Filters by Japanese or English name, code or barcode as you type, in either language (a barcode scanner typing into this box works) |
+| Category chips | Japanese account: short name, or the name if none is set. English account: the English name |
 | Item tile | Name, price. Sold out or inactive: greyed, "Unavailable now". Out of window: greyed |
 | Tap an item | No options → adds 1. Has options → the item sheet (S-09) |
 | + Custom item | Name (required, ≤ 50), price incl. tax (≥ 0), tax class (Standard / Reduced-eligible) → adds a custom line |
@@ -70,9 +71,9 @@ primary button always visible ("2 lines · ¥3,160 ▲").
 |---|---|
 | Header | Table label or draft label · "In charge: {staff}" · tabs **Order list** / **Receipt info** |
 | Line | Checkbox (for Delete selected) · name, options, note · unit price · stepper (1–20) · line total |
-| Line discount | Yen or % with **Set discount** / **No discount**; the line shows "−¥{n}" (spec §8.2) |
+| Line discount | Yen or % with **Set discount** / **No discount**; the line shows "−¥{n}" (spec §8.2). `1,000`, `10%` and full-width digits are read; anything unreadable is refused under the field, which keeps what was typed |
 | Line mode | **Eat-in / Takeout** toggle per line; the rate shown follows spec §5.4. New lines take the default for the mode: a table → Eat-in, takeout → Takeout (DV-2). The "As registered" choice is removed |
-| Bill discount (takeout) | Yen off / % off + label · **No bill discount** (spec §8.3) |
+| Bill discount (takeout) | Yen off / % off + label · **No bill discount** (spec §8.3). While it is typed, "After the discount" and To collect follow it, worked out by the server as the order will be recorded |
 | Totals | Tax per rate after discounts · Total |
 | Receipt info tab | Mode, table/session or draft, opened time, staff in charge, line count |
 
@@ -85,8 +86,8 @@ primary button always visible ("2 lines · ¥3,160 ▲").
 | Delete slip | Discards the whole cart or draft (confirm sheet, UX-X2) | — |
 | Hold (takeout) | Saves the draft with an optional label → a new empty draft | **Empty draft: refused** (DV-10). From Wave 1 the button is shown **disabled** on an empty takeout slip, with the reason beside it (UX-C7, below) |
 | Place order (dine-in) | See Modes | Bill frozen: "Ordering is closed while the bill is frozen. Unlock the bill on the Billing screen to enter more orders."; unavailable item; out of stock |
-| Pay at pickup (takeout) | Name (≤ 50) and phone (10–11 digits) required → placed unpaid | Validation errors keep the typed values |
-| Pay now (takeout) 🔵 | Same fields → tender panel: Cash (tendered, change; quick keys add) or Card → **Record payment & place**: the placement and the full payment in one transaction; tickets, receipt and (cash) drawer kick | Tendered below the total; an unavailable item (no order and no payment) |
+| Pay at pickup (takeout) | Name (≤ 50) and phone (10–11 digits) required → placed unpaid | Validation errors keep everything typed and mark the field to correct |
+| Pay now (takeout) 🔵 | Same fields → tender panel: Cash (tendered, change; quick keys add) or Card → **Record payment & place**: the placement and the full payment in one transaction; tickets, receipt and (cash) drawer kick | Tendered below the total; an unavailable item; a To collect that is no longer the amount to be recorded, naming the new one (no order and no payment) |
 | Billing link (dine-in) | → S-12 for this table's session | — |
 
 **Button wording and Hold 🔵 (UX-C7, Wave 1).** The wording
@@ -133,7 +134,7 @@ highlighted. "Receipts ({n})" links to S-10.
 
 | Item | Rule | EN | JA |
 |---|---|---|---|
-| Pay now panel (UX-C1) | Choosing **Pay now** opens the payment panel (README §1.5) in the slip, To collect = the slip total. The panel's Record button is the existing **Record payment & place** submit; the change card follows a cash payment as today | | |
+| Pay now panel (UX-C1) | Choosing **Pay now** opens the payment panel (README §1.5) in the slip, To collect = the slip total less the bill discount. On a phone or tablet the main button stays in the bar while the slip is open; with Pay now chosen it reads **Record payment & place** and waits for enough cash. The panel's Record button is the existing **Record payment & place** submit; the change card follows a cash payment as today | | |
 | Popular today (UX-C6) | A row of up to **8 large tiles** above the category chips: the items sold most today at this branch (quantity, business date, all channels, cancelled and voided orders excluded), most first, ties by name. Only items the register could add now appear (active, not sold out, in their availability window). The row is hidden when nothing has sold today, and while the search box has text. A tile behaves exactly like the item's own tile (options → S-09) | Popular today | 本日の人気 |
 | Number fields (UX-X4) | The stepper's ± are ≥ 44px with names; the discount value, tendered and custom-item price fields are numeric text fields | Increase quantity / Decrease quantity | 数量を増やす / 数量を減らす |
 | Empty slip (UX-X7) | "No items yet — tap a product to add it" | No items yet — tap a product to add it | まだ商品がありません — 商品をタップして追加 |

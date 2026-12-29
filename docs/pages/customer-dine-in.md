@@ -11,7 +11,7 @@ spec §5.1, §5.2, §5.4, §6.1.
 | Tabs | Menu (メニュー) · Orders (注文履歴) · Bill (お会計) |
 | Cart bar | Sticky at the bottom while the cart has lines: "{n} items · ¥{total} · View cart". Hidden at 0 |
 | Footer | Shop phone, address, hours, info-page links (each only if set) |
-| Call staff | A button on Menu, Item and Orders. Once pressed, it shows "Staff has been called" (呼び出し中) until a staff member resolves the call. From Wave 5 🟤 the button opens the **reason sheet** (UX-G3, below) |
+| Call staff | A button on Menu, Item and Orders. Once pressed, it shows "Staff has been called" (呼び出し中) until a staff member resolves the call; the page asks every 15 s (`GET /call-staff`, read-only), so the line and the used reasons clear by themselves. From Wave 5 🟤 the button opens the **reason sheet** (UX-G3, below) |
 
 **Call staff with a reason 🟤 (UX-G3, Wave 5).**
 
@@ -57,7 +57,7 @@ spec §5.1, §5.2, §5.4, §6.1.
 | Token hash matches an active table in an active branch | Phone session bound to the table's live session (opened if none) → redirect to `/menu` |
 | Unknown token, regenerated token, inactive table or inactive branch | Render C-04. No session is created and the reason is not revealed |
 | Phone already bound to another table | Rebound to the new table (the last scan wins). The phone still counts as one of its first visit's phones: back at the first table it keeps its number while that visit is open, and gets C-04c in another party's visit once it is paid (TA-19, TA-20) |
-| Token regenerated while a phone is bound | The phone is evicted at its next request and shown C-04 |
+| Token regenerated, table deactivated or phones reset while a phone is bound | The phone is evicted at its next request and sent to C-04b "scan again" |
 
 **Built 🔒 (KR-1 decision, spec §15.4; approved 2026-12-12, built 2026-12-26).** C-03 changes as follows:
 
@@ -103,6 +103,18 @@ Template `table_error.html`.
 |---|---|
 | Order takeout | C-10 |
 | Back to top | C-01 |
+
+### C-04b Please scan the QR code again (`/scan-again`)
+
+Shown to a phone without a table: it never scanned, or staff
+reset the phones, made the QR code anew or took the table out
+of use. Every action of such a phone lands here as a full page,
+also when the page sent it in the background.
+
+| Element | EN | JA |
+|---|---|---|
+| Title | Please scan the QR code again | QRコードをもう一度読み取ってください |
+| Actions | Order takeout → C-10 (while takeout is on) · Back to top → C-01 | |
 
 ### C-04c Your visit has ended 🔒 (built 2026-12-26, spec §15.4 TA-4; `/visit-ended`)
 
@@ -194,7 +206,7 @@ table's shared cart.
 
 | Action | Result | Refusal |
 |---|---|---|
-| + Add | One unit is added to the shared cart. The cart bar updates (partial update) and a toast shows "Added" | Sold out, out of window or out of stock: toast "「name」 is not available now", and nothing is added |
+| + Add | One unit is added to the shared cart. The cart bar updates (partial update) and a toast shows "Added" | Sold out, out of window or out of stock: a toast names the dish in the guest's language, and nothing is added. A line holds at most 20: the toast says how many were added, or that none were |
 | Add while the bill is frozen | — | No add control is rendered (UX-G1). A crafted add post is still refused with the frozen message |
 | Call staff | A staff call is created and the button changes to "Staff has been called" | A call already open: no duplicate |
 
@@ -220,7 +232,8 @@ are the recommended set.
 |---|---|---|
 | `bill_requested` by the guest | You've asked for the bill / お会計をご依頼いただきました | Please ask staff if you'd like to add more. / 追加のご注文はスタッフにお声がけください。 |
 | `bill_requested`, started by staff | Your bill is being prepared / お会計の準備を進めています | Please ask staff if you'd like to add more. / 追加のご注文はスタッフにお声がけください。 |
-| `closed` | Your bill is complete / お会計が完了しました | Thank you. Please ask staff if you'd like to order again. / ありがとうございました。追加のご注文はスタッフにお声がけください。 |
+| `closed` | Your bill is complete / お会計が完了しました | Thank you. To order again, scan the QR code on your table, or ask our staff. / ありがとうございました。追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。 |
+| Voided by staff | This bill was cancelled / このお会計は取り消されました | Please ask our staff if you have any questions. / ご不明な点は、スタッフにお尋ねください。 |
 
 Link: **View bill** / お会計を見る → C-09 (not shown on
 C-09 itself).
@@ -259,8 +272,8 @@ connection-error toast.
 
 **Built 🔒 (KR-1 decision, spec §15.4, 2026-12-26).** Each round on C-08
 shows "Phone n" (TA-8). A change attempted after the phone's right
-ended (removed, reset, bill closed) answers with C-04c or the
-closed banner, never a silent failure.
+ended (removed, bill closed) answers with C-04c or the closed
+banner, and with C-04b after a reset, never a silent failure.
 
 **Wave 5 additions 🟤 (UX-G2, UX-G10)**
 
@@ -378,7 +391,7 @@ the 8 listed allergens" / 「特定原材料8品目は含まれません」
 
 | ID | Check |
 |---|---|
-| C06-A6 🟤 | The item page lists the tags in words as well as icons, and always shows the note |
+| C06-A6 🟤 | The item page, and the sheet the menu opens, list the tags in words as well as icons, and always show the note |
 
 ---
 
@@ -410,9 +423,9 @@ dine-in lines are all 10% after DV-2) · total · Place order.
 
 | Action | Result | Refusal |
 |---|---|---|
-| – / + | Quantity changes (partial update); at 0 the line is removed | + at 20 is disabled |
+| – / + | Quantity changes (partial update); at 0 the line is removed | + at 20 is disabled. The post carries the quantity the page showed: when another phone changed the line first, its quantity stays and a message says so |
 | Place order | Opens the **review sheet** (UX-G4, below). Without JavaScript the form posts directly, as today | Empty cart: the button is not rendered |
-| Send order (in the sheet) | Runs the O1 transaction → C-08 with an "Order received" banner showing the order number. Tickets print | Bill frozen; an item became unavailable (the whole order is refused, naming the item); out of stock; empty cart; the cart changed since the sheet opened (UQ-3, below) |
+| Send order (in the sheet) | Runs the O1 transaction → C-08 with an "Order received" banner showing the order number. Tickets print | Bill frozen; an item became unavailable (the whole order is refused, naming the item; the cart marks that line and offers Remove); out of stock; empty cart; the cart changed since the sheet opened (UQ-3, below); the total differs from the one shown (CF-D3, below). When the same cart was sent a moment before from another phone → C-08 with "This order has already been sent." |
 
 The cart is **shared**: a change made on one phone shows on
 the others within 15 s (UX-G5, see C-05) or at their next
@@ -465,7 +478,15 @@ cart changed since the sheet opened, nothing is placed; the
 cart re-renders with the message "Your table changed the
 cart. Please check it and send again." / 「同じテーブルの方が
 カートを変更しました。内容をご確認のうえ、もう一度送信してください。」
-Until the owner answers, this refusal is not built.
+Built as recommended (UW1-10).
+
+**The total the guest confirmed (CF-D3).** Both forms post the
+total they showed (`confirmed_total`). When the cart's total is
+another one at that moment, higher or lower, nothing is placed:
+"The total has changed, so your order was not sent. Please check
+the new total and send it again." A post without a readable total
+is answered the same way, asking the guest to check and send
+again. Nobody is charged a total they did not see.
 
 **States**
 
@@ -482,7 +503,7 @@ Until the owner answers, this refusal is not built.
 | C07-A2 | When an item sells out between cart and placement, no order is created and the error names it |
 | C07-A3 | Tax rows match the C-09 bill for the same lines |
 | C07-A4 🔵 | Place order opens the review sheet with the right count, lines and total; Back to cart places nothing; Send order places one order (UW1-07…UW1-09) |
-| C07-A5 🔵 | (If UQ-3 is approved) a change from another phone while the sheet is open → nothing placed, the message shown (UW1-10) |
+| C07-A5 🔵 | A change from another phone while the sheet is open → nothing placed, the message shown (UW1-10) |
 
 ---
 
@@ -496,12 +517,11 @@ refreshes every 30 s.
 │ ✓ Order received · No. 1042 │ ← only after placing
 │ Your orders                 │
 │ Order No. 1042              │
-│  ● Received ─ ● Cooking ─ ○ Served
 │  Butter chicken ×2  ¥2,500  │
 │  Mango lassi ×1       ¥500  │
 │  Total              ¥3,000  │
 │  [ Order again ]            │
-│ Order No. 1038 … Served     │
+│ Order No. 1038 …            │
 │ [ Call staff ]              │
 └─────────────────────────────┘
 ```
@@ -509,8 +529,8 @@ refreshes every 30 s.
 | Block | Rule |
 |---|---|
 | Placed banner | Shown once, after a placement: "Order received" (ご注文を受け付けました) + the number |
-| Rounds | Newest first. Each shows the order number, a status timeline Received → Cooking → Served (注文受付 → 調理中 → 提供済み), the lines and the total. A cancelled or voided round shows "Cancelled" (キャンセル) and no timeline |
-| Order again | Re-adds the round's lines to the cart (re-checked). Unavailable lines are skipped, with the notice "Some items can't be ordered right now." Hidden for rounds containing only custom lines |
+| Rounds | Newest first. Each shows the order number, the lines (with their options and note) and the total. No kitchen progress is shown (owner decision, 2026-12-29); only a cancelled or voided round shows "Cancelled" (キャンセル) |
+| Order again | Re-adds the round's lines to the cart (re-checked). An optional choice left open then stays open. Lines that cannot be ordered are left out and named in the notice, which also says when nothing was added; while the bill is being settled it says that instead. Hidden for rounds containing only custom lines |
 
 Empty state: "No orders yet." + Back to menu.
 
@@ -518,9 +538,9 @@ Empty state: "No orders yet." + Back to menu.
 
 | ID | Check |
 |---|---|
-| C08-A1 | A status change by staff appears within 30 s without a reload |
-| C08-A2 | Order again skips a sold-out item and shows the notice |
-| C08-A3 | Status words match the customer set in spec §6.2 (DV-7) |
+| C08-A1 | A round sent from another phone, or cancelled by staff, appears within 30 s without a reload |
+| C08-A2 | Order again skips a sold-out item and names it |
+| C08-A3 | No Received / Cooking / Served on the orders page or the bill; a cancelled round reads "Cancelled" |
 
 ---
 
@@ -538,6 +558,7 @@ every 30 s.
 | `bill_requested` | The frozen bill and a **Pay at the register** button; after tapping it, the **hand-off card** (UX-G6, below) |
 | Payments recorded | Each payment listed (method, amount) and the **Remaining** amount |
 | Fully paid / closed | "Thank you — your bill is fully paid." |
+| Voided by staff | "This bill was cancelled" (このお会計は取り消されました); its payments read cancelled; no paid or remaining amount |
 
 ```
 ┌──────────── 390 ────────────┐      after Request the bill:

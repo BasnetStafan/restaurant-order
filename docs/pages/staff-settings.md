@@ -50,7 +50,7 @@ Template `staff_edit.html` + `parts/staff_form.html`.
 | | Language | EN / JA |
 | Role | Role | Super Administrator, Restaurant Owner, Branch Manager, Administrator, Cashier, Kitchen Staff, Service Staff, or Custom. Choosing a role ticks its keys; editing the ticks makes it Custom |
 | Permissions | 11 checkboxes | Counter order entry · Billing · Orders board · Kitchen display · Service (floor) · Menu management · Tables & QR · Shop content · Sales reports · Register closing, cash & refunds · Settings & staff accounts |
-| Access | Home branch | Required (combobox) |
+| Access | Home branch | Required (combobox). A new account starts at the branch being worked in |
 | | Additional branches 🔵 | Checklist, shown for Administrator (DV-4) |
 | | Active | |
 

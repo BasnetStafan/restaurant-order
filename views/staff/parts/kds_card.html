@@ -1,7 +1,8 @@
     <article class="kds-card{% if card.urgent %} kds-card-urgent{% endif %}"{% if card.alert %} data-alert-id="o{{ card.id }}"{% endif %}>
       {% if let Some(action) = card.action %}
-      <form method="post" action="/admin/orders/{{ card.id }}/advance" class="kds-head-form" hx-post="/admin/orders/{{ card.id }}/advance" hx-target="#kds-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+      <form method="post" action="/admin/orders/{{ card.id }}/advance" class="kds-head-form" data-advance="{{ card.id }}:{{ card.status }}" hx-post="/admin/orders/{{ card.id }}/advance" hx-target="#kds-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
         <input type="hidden" name="to" value="{{ action.to }}">
+        <input type="hidden" name="from" value="{{ card.status }}">
         <input type="hidden" name="ret" value="kitchen">
         <button type="submit" class="kds-card-head kds-head-button" data-kds-head="{{ action.to }}">
           <span class="kds-kind">{{ card.kind_label }}</span>
@@ -33,8 +34,9 @@
       </ul>
       {% if let Some(prep) = card.prep_text %}<p class="kds-prep">{{ text.kds_prep }}: {{ prep }}</p>{% endif %}
       {% if card.can_mark_served %}
-      <form method="post" action="/admin/orders/{{ card.id }}/advance" class="kds-served-form" hx-post="/admin/orders/{{ card.id }}/advance" hx-target="#kds-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+      <form method="post" action="/admin/orders/{{ card.id }}/advance" class="kds-served-form" data-advance="{{ card.id }}:{{ card.status }}" hx-post="/admin/orders/{{ card.id }}/advance" hx-target="#kds-board" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
         <input type="hidden" name="to" value="served">
+        <input type="hidden" name="from" value="{{ card.status }}">
         <input type="hidden" name="ret" value="kitchen">
         <button type="submit" class="secondary-button kds-btn">{{ text.svc_mark_served }}</button>
       </form>

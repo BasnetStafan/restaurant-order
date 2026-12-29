@@ -174,6 +174,7 @@ fn blank_form() -> BulkForm {
         mode: String::new(),
         amount: String::new(),
         confirm: String::new(),
+        seen: String::new(),
     }
 }
 
@@ -242,6 +243,17 @@ fn preview_view(form: &BulkForm, plan: &BulkPlan) -> BulkPreviewView {
         op: form.op.clone(),
         mode: form.mode.clone(),
         amount: form.amount.clone(),
+        seen: if plan.op == "price" {
+            menu_bulk::seen_prices(
+                plan.items
+                    .iter()
+                    .map(|(id, _, price)| (*id, *price))
+                    .collect(),
+            )
+        } else {
+            String::new()
+        },
+        moved: false,
         summary,
         count: plan.items.len(),
         names: plan
@@ -369,8 +381,41 @@ pub async fn bulk_apply(
         )
         .await;
     }
-    match menu_bulk::apply_bulk(&pool, branch_id, &plan, staff.id).await {
-        Ok(changed) => {
+    match menu_bulk::apply_bulk(&pool, branch_id, &plan, &form.seen, staff.id).await {
+        Ok(None) => {
+            // A price moved after the preview: nothing is
+            // written, and the preview comes back with the
+            // prices as they are now.
+            let mut preview = match menu_bulk::plan_bulk(&pool, branch_id, &form).await {
+                Ok(plan) => preview_view(&form, &plan),
+                Err(e) => return super::server_error("bulk plan failed", &e),
+            };
+            preview.moved = true;
+            if hx {
+                bulk_answer(
+                    &pool,
+                    &session,
+                    &staff,
+                    &form,
+                    Vec::new(),
+                    None,
+                    Some(preview),
+                )
+                .await
+            } else {
+                render_bulk(
+                    &pool,
+                    &session,
+                    &staff,
+                    &form,
+                    Vec::new(),
+                    None,
+                    Some(preview),
+                )
+                .await
+            }
+        }
+        Ok(Some(changed)) => {
             let (action, detail) = match plan.op.as_str() {
                 "activate" => ("menu_item.bulk_activate", format!("{changed} item(s)")),
                 "deactivate" => ("menu_item.bulk_deactivate", format!("{changed} item(s)")),
@@ -505,8 +550,10 @@ pub async fn import_upload(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
+    let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
@@ -520,6 +567,8 @@ pub async fn import_upload(
                     kind = field.text().await.unwrap_or_default();
                 }
                 Some("file") => match field.bytes().await {
+                    // An empty file field: no file was chosen.
+                    Ok(bytes) if bytes.is_empty() => {}
                     Ok(bytes) => file_bytes = Some(bytes.to_vec()),
                     Err(e) => {
                         tracing::warn!("import file read failed: {e}");
@@ -565,7 +614,15 @@ pub async fn import_upload(
         )
         .await;
     }
-    let text = menu_bulk::decode_csv(&bytes);
+    let Some(text) = menu_bulk::decode_csv(&bytes) else {
+        return render_import(
+            &pool,
+            &session,
+            &staff,
+            Some(crate::staff_text::current().csv_not_text.to_string()),
+        )
+        .await;
+    };
     let validated = if kind == "categories" {
         menu_bulk::validate_categories(&pool, branch_id, &text)
             .await
@@ -590,7 +647,14 @@ pub async fn import_upload(
     )
     .await
     {
-        Ok(id) => Redirect::to(&format!("/admin/items/import/{id}")).into_response(),
+        Ok(id) => {
+            let response = Redirect::to(&format!("/admin/items/import/{id}")).into_response();
+            if hx {
+                super::hx_full_redirect(response)
+            } else {
+                response
+            }
+        }
         Err(e) => super::server_error("import batch store failed", &e),
     }
 }

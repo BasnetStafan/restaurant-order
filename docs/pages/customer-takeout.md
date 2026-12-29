@@ -57,8 +57,8 @@ Template `takeout_menu.html`.
 
 | Action | Result | Refusal |
 |---|---|---|
-| + Add | Adds 1 to the phone's takeout cart | Unavailable: toast naming the item |
-| Order again | Re-adds the last order's lines (re-checked) → C-12 | Skipped lines noted |
+| + Add | Adds 1 to the phone's takeout cart. A line holds 20 at most: the toast says when fewer were added than asked | Unavailable: toast naming the item. Already 20 in the cart: says so, nothing added |
+| Order again | Re-adds the last order's lines (re-checked), a cancelled order's too → C-12, which names the dishes left out | Nothing could be added: C-12 says so |
 
 **States.** Empty menu: "The menu is being prepared."
 Inactive branch code 🔵: a "Takeout is not available at
@@ -114,7 +114,7 @@ Template `takeout_cart.html` + `parts/takeout_cart_lines.html`.
 | Field | Type | Rule | Error |
 |---|---|---|---|
 | Name | Text, ≤ 50 | Required, trimmed | "Please enter your name." |
-| Phone number | Tel | 10 or 11 digits after removing hyphens and spaces; stored as digits | "Please enter a valid phone number (e.g. 090-1234-5678)." |
+| Phone number | Tel | 10 or 11 digits starting with 0, after removing hyphens, spaces, dots and brackets; full-width digits accepted; stored as half-width digits | "Please enter a phone number of 10 or 11 digits that starts with 0 (e.g. 090-1234-5678)." |
 
 **Payment.** There is no choice: the page states that
 payment is made at pickup, by cash or card at the counter.
@@ -125,7 +125,7 @@ The payment-method radio is removed (DV-18).
 | Action | Result | Refusal |
 |---|---|---|
 | – / + | As C-07 | — |
-| Place order | Placement transaction: pickup number assigned, tickets print → C-13 | Validation errors (the typed values are kept); unavailable or out-of-stock item (the whole order is refused, naming the item); empty cart |
+| Place order | Placement transaction: pickup number assigned, tickets print → C-13 | Validation errors (the typed values are kept); unavailable or out-of-stock item (the whole order is refused, naming the item); empty cart; the total is no longer the one the page showed (CF-D3: nothing is placed, the new total is shown, the next press places it) |
 
 **States.** Empty cart: "Your cart is empty." + View the
 menu. The checkout block is hidden.
@@ -167,8 +167,9 @@ Template `takeout_done.html`.
 
 | Rule | Detail |
 |---|---|
-| Content | The order this phone just placed: pickup number, lines, total, and a pay-at-pickup reminder |
+| Content | The order this phone just placed: pickup number, lines, total, and, while it is unpaid, a pay-at-pickup reminder (cash or card) |
 | Reload | Shows the same order (it is kept in the phone session) |
+| Language switch | The same page with the same number |
 | No order in session | Redirect to C-10 |
 
 | ID | Check |
@@ -233,8 +234,9 @@ G7 card replaces it).
 
 | Action | Result | Refusal |
 |---|---|---|
-| Check status | Shows the order, and today's other orders for the phone | A wrong phone number or an unknown number gives the same message: "No order found. Please check your pickup number and phone number." Nothing reveals whether the number exists |
-| Order again | Re-adds the lines → C-12 | Skipped lines noted |
+| Check status | Shows the order, and today's other orders for the phone | A wrong phone number or an unknown number gives the same message: "No order found. Please check your pickup number and phone number." Nothing reveals whether the number exists. A phone number that cannot be one is refused with the rule of C-12, without counting as a try |
+| Order again | Re-adds the lines, a cancelled order's too → C-12, which names the dishes left out | Nothing could be added: C-12 says so |
+| Language switch | The same result in the other language, without a second lookup. Any other visit starts with an empty result | — |
 
 **Ready state 🔵 (UX-G7, Wave 1).** When the order shown is
 `ready`, the result block becomes a marigold card so the

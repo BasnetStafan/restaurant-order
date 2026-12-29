@@ -1506,6 +1506,24 @@ button.danger,
     font-size: 12.5px;
     color: #444;
 }
+.receipt-heading {
+    text-align: center;
+    margin: 8px 0 4px;
+    font-size: 17px;
+    font-weight: 700;
+}
+/* A voided bill is never a receipt: the mark is part of the
+   sheet, so it stays on any copy the browser makes. */
+.receipt-void {
+    margin: 0 auto 8px;
+    padding: 4px 14px;
+    width: fit-content;
+    border: 2px solid var(--primary);
+    border-radius: 6px;
+    color: var(--primary);
+    font-size: 18px;
+    font-weight: 700;
+}
 .receipt-total {
     font-size: 17px;
     font-weight: 700;
@@ -3067,6 +3085,8 @@ th:has(> .sr-only) {
     margin-left: 6px;
 }
 
+.stock-adjust-form .stock-refused { order: 5; flex: 1 1 100%; margin: 0; white-space: normal; }
+
 /* W6: the inline stock adjustment form on item rows
    and the editor's stock section. */
 .stock-adjust-form {
@@ -3571,10 +3591,39 @@ th:has(> .sr-only) {
 .home-op:hover { border-color: var(--accent); }.home-op-icon { display: inline-flex; }
 .home-op-icon svg { width: 19px; height: 19px; }
 /* ---- Category registration screen ---- */
-.cat-bulk-table input[type="text"] { width: 100%; min-width: 90px; box-sizing: border-box; }
+.cat-bulk-table input[type="text"] { width: 100%; min-width: 90px; }
+.cat-bulk-table input[type="text"],
+.cat-bulk-table select,
+.quick-table input[type="text"],
+.quick-table select,
+.stock-adjust-form input[type="text"],
+.stock-adjust-form select {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    font: inherit;
+    font-weight: 400;
+}
+.cat-bulk-table input[readonly] { background: transparent; border-color: var(--line); color: var(--muted-strong); }
+.cat-bulk-table input[type="checkbox"] { width: 22px; height: 22px; margin: 11px 0; accent-color: var(--accent); }
 .cat-bulk-table td { vertical-align: middle; }
+.cat-bulk-table td > a { display: inline-flex; align-items: center; min-height: 44px; }
 .cat-row-child td:nth-child(2) { padding-left: 22px; }
 .cat-row-system { background: var(--tint); }
+.cat-order { display: flex; align-items: center; gap: 6px; }
+.cat-order input[type="text"] { flex: 1 1 56px; min-width: 56px; width: auto; }
+.cat-order .cat-move { flex: 0 0 44px; min-width: 44px; padding: 0; }
+.cat-delete-pending { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--danger-ink); font-weight: 600; }
+.cat-delete-pending[hidden] { display: none; }
+.cat-bulk-table tr.is-delete-marked { background: var(--danger-bg); }
+.is-delete-marked input[type="text"] { text-decoration: line-through; }
+.cat-row-error td:nth-child(2) input,
+.quick-row-error td:first-child input { border-color: var(--danger); }
+.cat-bulk-table .field-error,
+.quick-table .field-error { display: block; margin-top: 4px; font-weight: 400; white-space: normal; }
 .cat-palette-field .cat-swatch-option {
     display: inline-flex;
     align-items: center;
@@ -3884,7 +3933,7 @@ form.htmx-request button[type="submit"] { opacity: 0.62; }
     border-bottom: 3px solid transparent;
     margin-bottom: -2px;
 }
-.report-tabs a.active { color: var(--ink); border-bottom-color: var(--accent); }
+.report-tabs a.is-active { color: var(--ink); border-bottom-color: var(--accent); }
 
 /* ---- Tap-target floor on rush surfaces (N5) ---- */
 .kds-card button, .pos-actionbar button, .service-board button[type="submit"] { min-height: 48px; }
@@ -4367,9 +4416,6 @@ a.register-tile.pos-tile { height: 100%; box-sizing: border-box; }
     border-color: var(--pos-accent);
     color: #fff;
 }
-.board-table tr.board-row-off { display: none; }
-.board-tab-empty { display: none; }
-.board-tab-empty.is-shown { display: block; }
 .board-badges {
     display: inline-flex;
     flex-wrap: wrap;
@@ -5133,9 +5179,15 @@ summary.board-ghost::-webkit-details-marker { display: none; }
         margin-bottom: 2px;
     }
     .sp-wide td .admin-inline-form { flex-wrap: wrap; }
-    /* The category sheet's cells are inputs, not
-       label/value pairs: a plain stack, as on phones. */
-    .cat-bulk-table.sp-wide tr { display: block; }
+    /* The category sheet's cells are inputs: names take the
+       card's full width on a phone, the short fields pair up,
+       and the order buttons sit beside their field. */
+    .cat-bulk-table.sp-wide tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+    .cat-bulk-table.sp-wide td { padding: 0; }
+    .cat-bulk-table.sp-wide td:first-child { font-size: inherit; font-weight: 400; }
+    .cat-bulk-table.sp-wide td:nth-child(2),
+    .cat-bulk-table.sp-wide td:nth-child(3) { grid-column: 1 / -1; padding-left: 0; }
+    .cat-bulk-table.sp-wide td:empty { display: none; }
     /* Dining tables: the rename field and its button take
        the card's full width, so no button sits on top of
        another (Rename was under Regenerate at 390). */
@@ -5189,7 +5241,12 @@ summary.board-ghost::-webkit-details-marker { display: none; }
     .sp-stack.sp-items .stock-adjust-form input[type="number"] { order: 2; width: 64px; }
     .sp-stack.sp-items .stock-adjust-form button { order: 3; white-space: nowrap; }
     .sp-stack.sp-items .stock-adjust-form input[type="text"] { order: 4; flex: 1 1 100%; min-width: 0; }
+    .sp-stack.sp-items .stock-adjust-form input[name="quantity"] { order: 2; flex: 0 0 72px; }
     .sp-stack.sp-items td:nth-child(11) button { white-space: nowrap; }
+}
+@media (min-width: 640px) and (max-width: 1024px) {
+    .cat-bulk-table.sp-wide td:nth-child(2) { grid-column: 1; }
+    .cat-bulk-table.sp-wide td:nth-child(3) { grid-column: 2; }
 }
 
 /* ---- U-14 (D-A2): inline forms inside a phone card wrap
@@ -5213,6 +5270,30 @@ summary.board-ghost::-webkit-details-marker { display: none; }
    phones it keeps only its icon (the label stays as its
    accessible name). ---- */
 .admin-topbar .admin-brand { flex: 0 0 auto; overflow: visible; }
+/* The branch switcher is the one control that gives way: the
+   others keep their size, so none ever sits on its neighbour.
+   With a switcher on a phone the Counter Entry pill keeps only
+   its icon. */
+@media (max-width: 1180px) {
+    .admin-topbar #branch-switcher { flex: 0 1 auto; min-width: 0; }
+    .admin-topbar .admin-account,
+    .admin-topbar .admin-logout-form { flex: 0 0 auto; }
+}
+@media (max-width: 480px) {
+    .admin-topbar-right:has(.admin-branch-form) .admin-new-order {
+        width: 44px;
+        padding: 0;
+        justify-content: center;
+    }
+    .admin-topbar-right:has(.admin-branch-form) .admin-new-order-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+}
 @media (max-width: 420px) {
     .admin-topbar .admin-new-order { padding: 6px 11px; font-size: 0.8rem; gap: 4px; }
     /* The account menu keeps its chevron; its name stays the
@@ -5358,6 +5439,12 @@ summary.board-ghost::-webkit-details-marker { display: none; }
 }
 .confirm-sheet::backdrop {
     background: rgb(42 26 30 / 0.48);
+}
+/* The first moment after it opens, the sheet takes no taps:
+   the second tap of a double tap would answer the question
+   unseen. The keyboard works at once. */
+.confirm-sheet.is-arming .confirm-sheet-body {
+    pointer-events: none;
 }
 .confirm-sheet-body {
     background: var(--surface);
@@ -6280,10 +6367,6 @@ tr.alert-new {
     border-color: var(--primary);
     color: var(--on-primary);
 }
-.board-preset-empty[hidden],
-[data-board-section="calls"][hidden] {
-    display: none;
-}
 
 /* ---- UX Wave 2 · M1 grouped Home with live badges ---- */
 .home-group {
@@ -6762,7 +6845,6 @@ html {
         "strip pay"
         "strip more";
 }
-.rail-card.board-row-off { display: none; }
 .rail-card[data-status="placed"] { --rail: var(--chip-placed-border, #E8A317); }
 .rail-card[data-status="cooking"] { --rail: #D9A21B; }
 .rail-card[data-status="ready"] { --rail: #4E9A58; }
@@ -6852,7 +6934,7 @@ html {
 .admin-body .rail-advance:hover { background: var(--accent-dark); }
 .admin-body .rail-advance:focus-visible { outline: 3px solid #fff; outline-offset: -6px; }
 .admin-body .rail-advance:disabled { opacity: 0.6; cursor: progress; }
-.rail-details { grid-area: more; border-top: 1px dashed var(--line-strong); margin: 0 18px; }
+.rail-details { grid-area: more; border-top: 1px dashed var(--line-strong); margin: 0 18px; min-width: 0; }
 .rail-details > summary {
     min-height: 44px;
     display: flex;
@@ -6881,6 +6963,41 @@ html {
 .rail-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding-bottom: 12px; }
 .rail-detail-actions .admin-inline-form { background: transparent; padding: 0; margin: 0; }
 .admin-body .rail-detail-actions .board-ghost { min-height: 44px; }
+/* An open Cancel, Return or Void takes the whole row, and its
+   fields wrap inside the card's body: they never reach the
+   big button beside it. */
+.rail-detail-actions > * { min-width: 0; max-width: 100%; }
+.rail-detail-actions > .board-cancel[open] { flex: 1 1 100%; }
+.rail-detail-actions .board-cancel .admin-inline-form { flex-wrap: wrap; margin-top: 8px; }
+.admin-body .rail-detail-actions .board-cancel input[type="text"] { flex: 1 1 120px; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
+.rail-detail-actions .board-cancel button[type="submit"] { flex: 0 1 auto; min-height: 44px; }
+
+/* A refusal beside the order it is about (Orders, Service). */
+.order-refusal {
+    flex: 1 1 100%;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border: 2px solid var(--danger);
+    border-radius: 10px;
+    background: var(--danger-tint);
+    color: var(--danger-ink);
+    font-weight: 700;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+/* The same box for a refusal that leads a board. */
+#board > .form-error,
+#service-board > .admin-error,
+.kds-board > .admin-error {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 2px solid var(--danger);
+    border-radius: 10px;
+    background: var(--danger-tint);
+    color: var(--danger-ink);
+    font-weight: 700;
+    text-align: start;
+}
 
 /* ---------------------------------------------------------
    UX-K3 all-day strip (kitchen display; orders board under
@@ -6903,7 +7020,7 @@ html {
 }
 .all-day-strip[hidden] { display: none; }
 .all-day-label { font-size: 0.8125rem; font-weight: 700; color: var(--muted); margin-right: 2px; }
-.all-day-item { white-space: nowrap; }
+.all-day-item { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .all-day-item strong { font-weight: 800; font-variant-numeric: tabular-nums; }
 .all-day-sep { color: var(--muted); }
 .kds-body .all-day-strip { font-size: 1.25rem; }
@@ -6911,6 +7028,27 @@ html {
 .kds-body.kds-dark .all-day-strip { background: var(--kd-card); border-color: var(--kd-rule); color: var(--kd-text); }
 .kds-body.kds-dark .all-day-label,
 .kds-body.kds-dark .all-day-sep { color: var(--kd-muted); }
+
+/* The kitchen printer is not printing: said on the kitchen
+   display itself, in both themes. */
+.kds-print-alert {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 2px solid var(--danger);
+    border-radius: 10px;
+    background: var(--danger-tint);
+    color: var(--danger-ink);
+    font-size: 1.125rem;
+    line-height: 1.4;
+}
+.kds-dark .kds-print-alert {
+    background: #3A1F22;
+    border-color: var(--kd-late);
+    color: var(--kd-text);
+}
 
 /* ---------------------------------------------------------
    UX-K5 service view by table: one card per table holding
@@ -6934,7 +7072,35 @@ html {
 .svc-table-order { display: grid; gap: 2px; min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; }
 .svc-table-time { font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .svc-table-card .primary-button,
-.svc-table-card .secondary-button { min-height: 44px; }
+.svc-table-card .secondary-button,
+.svc-table-orders .primary-button { min-height: 44px; }
+.svc-table-orders .order-refusal { margin: 0; }
+/* Pickup table: the names keep whole words and the payment
+   form wraps in its own column instead of squeezing them. */
+@media (min-width: 768px) {
+    .service-pickup-table th { white-space: nowrap; }
+    .service-pickup-table td:first-child { min-width: 14em; overflow-wrap: break-word; }
+    .service-pickup-table td:nth-child(3) { white-space: nowrap; }
+    .service-pickup-table td:last-child { width: 300px; }
+    .service-pickup-form { flex-wrap: wrap; }
+    .service-pickup-form select,
+    .service-pickup-form input[type="text"] { flex: 1 1 120px; min-width: 0; min-height: 44px; }
+    .service-pickup-form .billing-change { flex: 1 1 100%; margin: 0; }
+    .service-pickup-form button[type="submit"] { flex: 1 1 100%; white-space: nowrap; }
+    .service-comp .admin-inline-form { flex-wrap: wrap; }
+    .service-comp input[type="text"] { flex: 1 1 140px; min-width: 0; }
+}
+/* Print job tables: Japanese may break between any two
+   characters, so only the error column wraps. */
+@media (min-width: 768px) {
+    .print-table th,
+    .print-table td,
+    .print-table button { white-space: nowrap; }
+    .print-table td[data-label] { overflow-wrap: normal; }
+    .print-panel .print-table td:nth-child(6) { white-space: normal; min-width: 9em; overflow-wrap: anywhere; }
+    .print-table td:last-child .admin-inline-form { margin: 0 0 6px; }
+    .print-dismiss-form input[type="text"] { width: 9em; min-width: 0; }
+}
 
 /* ---------------------------------------------------------
    UX-C8 Undo toast on the counter slip: "Removed n lines ·
@@ -7198,6 +7364,28 @@ html {
 .admin-logo { width: 46px; height: 46px; border-radius: 50%; display: block; margin-bottom: 8px; }
 .admin-login-logo { width: 84px; height: 84px; border-radius: 50%; display: block; margin: 0 auto 12px; }
 
+/* The new QR code scrolls to below the sticky top bar. */
+.table-qr-panel { scroll-margin-top: 84px; }
+.table-qr-panel:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Option values edit in place: the fields fill their cells. */
+.option-values-table input[type="text"] {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 84px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    font: inherit;
+    font-weight: 400;
+}
+.option-values-table .admin-check { display: inline-flex; min-height: 44px; white-space: nowrap; }
+.option-values-table td:last-child { white-space: nowrap; }
+.option-values-table td:last-child form { display: inline-flex; margin: 0 6px 0 0; }
+.option-values-table .field-error { display: block; margin-top: 4px; white-space: normal; }
+
 /* Table QR on the shop printer: station select + button,
    one row on wide screens, wrapping on a phone. */
 .qr-print-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 12px 0; }
@@ -7386,6 +7574,21 @@ html {
     .board-status-chips .dash-status-chip { flex: 0 0 auto; white-space: nowrap; }
 }
 
+/* ---- Counter entry above 900px: the slip can be longer than
+   the menu beside it, and Place order must stay in reach ---- */
+@media (min-width: 901px) {
+    .pos-menu { align-self: stretch; display: flex; flex-direction: column; }
+    .pos-menu > .pos-actionbar {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        margin-top: auto;
+        padding: 12px 0;
+        background: var(--surface);
+        border-top: 1px solid var(--pos-line);
+    }
+}
+
 /* ---- Counter entry at <=900px: one fixed bar, slip as a sheet (UX-4) ---- */
 .pos-slip-toggle { display: none; }
 @media (max-width: 900px) {
@@ -7431,7 +7634,13 @@ html {
     .pos-btn-billing { display: none; }
     body.pos-slip-open .pos-btn-delete,
     body.pos-slip-open .pos-btn-billing { display: inline-flex; }
-    body.pos-slip-open .pos-btn-primary { display: none; }
+    /* The open slip keeps Place order in reach: a second row
+       takes Delete, Hold and Billing where one is too narrow. */
+    body.pos-slip-open .pos-actionbar { flex-wrap: wrap; }
+    body.pos-slip-open .pos-btn-primary { order: 1; flex: 1 1 55%; }
+    body.pos-slip-open .pos-btn-delete,
+    body.pos-slip-open .pos-btn-hold,
+    body.pos-slip-open .pos-btn-billing { order: 2; flex: 1 1 30%; min-width: 0; }
     .pos-hold-reason {
         position: absolute;
         width: 1px;
@@ -7446,8 +7655,9 @@ html {
         position: fixed;
         left: 0;
         right: 0;
-        bottom: calc(69px + env(safe-area-inset-bottom, 0px));
-        max-height: calc(100dvh - 140px);
+        /* admin.js measures the bar (it already holds the inset). */
+        bottom: var(--pos-bar-h, calc(69px + env(safe-area-inset-bottom, 0px)));
+        max-height: calc(100dvh - 71px - var(--pos-bar-h, 69px));
         overflow-y: auto;
         z-index: 45;
         margin: 0;
@@ -7462,6 +7672,19 @@ html {
         background: rgba(42, 26, 30, 0.32);
     }
 }
+
+/* ---- Counter entry: refusals and long names ---- */
+#current-order [aria-invalid="true"] { border-color: var(--danger); }
+.pos-line-discount .field-error { display: block; margin: 6px 0 0; }
+.pos-bill-quote { margin: 0; }
+.pos-bill-quote:not(:has(span)) { display: none; }
+.pos-quote-after { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* A refused add leaves its sheet open; the reason shows above it. */
+body:has(#item-sheet .item-sheet-backdrop) #hx-flash { z-index: 95; }
+.register-tile-name,
+.pos-tile-add,
+.pos-list-name,
+.pos-line-name { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---- Item sheet: total and Add stay in reach (UX-4) ---- */
 .item-sheet-foot {

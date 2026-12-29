@@ -313,7 +313,9 @@ decision 2026-12-06, Q2).
   registered. The first visit follows the phone's language
   (L4, UX-G10 🟤).
 - History and reorder. Reorder skips deleted items and
-  custom register lines, and re-checks every line.
+  custom register lines, and re-checks every line. A dish
+  whose optional choice was left open is kept; whatever is
+  left out is named, and "nothing was added" is said.
 
 ### 5.2 Dine-in
 
@@ -321,9 +323,9 @@ decision 2026-12-06, Q2).
 |---|---|---|
 | 1 | Scan the table QR | The token hash finds the table and the phone joins its single live session (or opens one). Inactive tables and branches refuse. **Built 🔒 (§15.4, approved 2026-12-12, built 2026-12-26):** each phone gets a right to the visit it joined; when the bill closes every right ends. To order again that phone scans again, which starts a new visit, or joins one its own party started; it never joins another party's (changed 2026-12-28). |
 | 2 | Build the order | Every phone at the table edits one **shared cart**. Each phone sees another phone's change within 15 s (UX-G5, Wave 1 🔵). |
-| 3 | Place the order | The guest reviews the cart in a summary sheet first (UX-G4, Wave 1 🔵). The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. **Pending owner question UQ-3:** whether a placement is refused when the cart changed after the summary was shown. |
-| 4 | Follow status | Placed (注文済) → Cooking (調理中) → Served (提供済) |
-| 5 | Call staff | The guest picks a reason from the fixed list **Water · Cutlery · Question · Other** (お水 · カトラリー · 質問 · その他) (UX-G3, Wave 5 🟤; owner decision 2026-12-06, Q3). The reason is stored on the call as a code (no free text) and shown, in the staff member's language, on the service view and the board until a staff member resolves it. A second reason while a call is open is **added to that call** (the call keeps its first time) and staff are alerted again (UQ5-5). Each new call, and each new reason on an open call, also prints a slip at the counter (2026-12-28, §9). |
+| 3 | Place the order | The guest reviews the cart in a summary sheet first (UX-G4, Wave 1 🔵). The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. A cart or a total that changed after the summary was shown places nothing: the guest sees the new total and confirms again, so nobody is charged another amount than the one confirmed (CF-D3, 2026-12-29, `WORKBOOK_CAMPAIGN_FIXES.md`; takeout checkout alike). |
+| 4 | See what was ordered | The orders page and the bill list every round with its lines and total. They show **no** kitchen progress (Received / Cooking / Served): staff are too busy to keep it current for guests (owner decision, 2026-12-29). Only a cancelled round says so. The staff screens keep every status |
+| 5 | Call staff | The guest picks a reason from the fixed list **Water · Cutlery · Question · Other** (お水 · カトラリー · 質問 · その他) (UX-G3, Wave 5 🟤; owner decision 2026-12-06, Q3). The reason is stored on the call as a code (no free text) and shown, in the staff member's language, on the service view and the board until a staff member resolves it; the guest's own notice then clears by itself within about 15 s. A second reason while a call is open is **added to that call** (the call keeps its first time) and staff are alerted again (UQ5-5). Each new call, and each new reason on an open call, also prints a slip at the counter (2026-12-28, §9). |
 | 6 | Request the bill | The session freezes (M6). New orders are refused from phones **and** the register. The itemised bill shows tax per rate. Phones stop offering add controls and say why (UX-G1, Wave 1 🔵). |
 | 7 | Pay | **At the register.** The guest taps "Pay at register"; the intent and the balance at that moment are shown to staff. Staff take the payment (§7.7). |
 | 8 | Session closes | When recorded payments equal the frozen total, the session closes, the receipt queues, and a drawer kick queues if cash was paid. |
@@ -390,8 +392,8 @@ fixed number on the item.
 |---|---|
 | Freeze | In `bill_requested`, no cart changes or placements are accepted from any source. |
 | Phone rights 🔒 | Approved 2026-12-12, built 2026-12-26 (§15.4): a phone may change the session only while it holds a phone right for it (TA-2); `closed` ends every right of the session, and a phone whose visit to the table ended today can open a new session there or join one its own party opened, never another party's (TA-4). |
-| Unlock | Needs `register_admin` and a reason (kept in the audit, 2026-12-25). Allowed only while no payment exists. Clears the frozen total. |
-| Bill discount | Allowed only while no payment exists. Re-freezes the total. |
+| Unlock | Needs `register_admin` and a reason (kept in the audit, 2026-12-25). Allowed only while no payment exists. Clears the frozen total and the bill discount (CF-D1, 2026-12-29, `WORKBOOK_CAMPAIGN_FIXES.md`). |
+| Bill discount | Allowed on an open or frozen bill while no payment exists. Re-freezes a frozen total. Unlock removes it. |
 | Void | Only on a `closed` (settled) bill, checked under the session's row lock (2026-12-25): an open or bill-requested bill is cancelled or comped instead. Stamps the session voided, voids its orders, and refunds its payments (§8.5). A voided session takes no orders, payments, formal receipt or receipt reprint. |
 
 ### 6.2 Order status machine
@@ -429,9 +431,9 @@ page of that audience (DV-7; decided 2026-12-05).
 | `cancelled` | Cancelled | 取消 | Cancelled | キャンセル |
 | `voided` | Voided | 無効 | Cancelled | キャンセル |
 
-On a table's own pages a dine-in order in `ready` reads as
-`cooking` until it is served: the customer `ready` words are
-about collecting a takeout order (2026-12-28).
+A table's own pages show none of these but "Cancelled"
+(owner decision, 2026-12-29, §5.2 step 4); the other customer
+words are for takeout.
 
 `awaiting_payment` belonged to online prepayment. New
 orders never enter it. Existing historical rows keep
@@ -583,12 +585,13 @@ Each badge uses the same query as the screen it opens.
   A call made before Wave 5 has no reason and shows only
   "Call".
 - **Role presets 🟢** (UX-K6, Wave 2): All / Kitchen
-  (placed + cooking, no calls) / Service (ready, dine-in
-  cooking, calls). The first default comes from the
+  (placed + cooking with a kitchen line, no calls) /
+  Service (ready, dine-in cooking, orders with nothing for
+  the kitchen from placement, calls). The first default comes from the
   account's role (Kitchen → Kitchen, Service → Service,
   every other role → All). After that the last choice is
-  kept per device. A preset is a client-side view; the
-  printing problems always show (`docs/pages/staff-orders.md`
+  kept per device. A preset is applied by the server, so tab counts
+  and pages follow it; the printing problems always show (`docs/pages/staff-orders.md`
   S-05).
 
 ### 7.4 Kitchen display (KDS)
@@ -600,6 +603,8 @@ Each badge uses the same query as the screen it opens.
 | Language | English for every account (owner decision 2026-12-12): labels, and each line by its English name (the registered name when none is set). Actions sent from the screen answer in English too |
 | Age | Normal under 5 min, amber at 5 min, red at 10 min |
 | Sort | Urgent first, then oldest first |
+| Second taps | A second tap never moves another order, nor the same order a further step: each button carries the status it was drawn for, and the server refuses a mismatch |
+| Printer warning | A strip shows while a kitchen slip has failed or is waiting for the printer |
 | Actions | Start cooking · Mark ready · Urgent · Reject (placed/cooking, reason required) · Mark served on a dine-in leftover from an earlier business day |
 | Alerts 🔵 | A sound and a flash when a new ticket reaches Placed (UX-K1, Wave 1). The sound is **off by default on every device** and is switched on or muted from the KDS top bar. The flash rule is pending owner question UQ-5 |
 | Allergens 🟤 | Each line whose snapshot carries allergen tags shows a boxed ⚠ row "Allergens: Egg, Wheat" in the line-note style (UX-G2, UQ5-2) |
@@ -610,11 +615,12 @@ Each badge uses the same query as the screen it opens.
 
 | Section | Content and action |
 |---|---|
-| Ready for pickup | Takeout orders that are ready. Hand over, taking payment if due. |
-| To serve | Dine-in orders cooking or ready; a ready one is marked "Ready to serve". Mark served. |
-| Just served | The last 10 dine-in orders served today, with prep time |
+| Ready for pickup | Takeout orders that are ready, and those with nothing for the kitchen from placement. Hand over, taking payment if due: the receipt prints, and cash opens the drawer. |
+| To serve | Dine-in orders cooking or ready, and those with nothing for the kitchen from placement (CF-D5); a ready one is marked "Ready to serve". Mark served. |
+| Leftovers from earlier days | Unserved dine-in orders with nothing for the kitchen. Mark served. |
+| Just served | The last 10 dine-in orders served today, by the time served, with prep time |
 | Open calls | Staff calls. Resolve. Each call shows its reason 🟤 (UX-G3, Wave 5), as on the board |
-| Alerts 🔵 | A sound and a flash for a new open call, a new order ready for pickup or a dine-in order marked ready (UX-K1, Wave 1). Off by default on every device; switched from this page's top bar; a separate device choice from the KDS |
+| Alerts 🔵 | A sound and a flash for a new open call, a new order ready for pickup, a dine-in order marked ready or a new order with nothing for the kitchen (UX-K1, Wave 1). Off by default on every device; switched from this page's top bar; a separate device choice from the KDS |
 
 ### 7.6 Counter entry (register)
 
@@ -624,7 +630,7 @@ phone**; there is no separate one.
 | Mode | Behaviour |
 |---|---|
 | Dine-in | Pick a table. Lines go into the table's shared cart and live session. A frozen bill refuses new lines. |
-| Takeout | A draft receipt. It can be **held** and **recalled** by any cashier. Hold refuses an empty draft (DV-10). Placing it records the name and phone, and the cashier chooses per order: **Pay at pickup** (placed unpaid; paid at hand-over) or **Pay now** (cash or card taken at the register; the payment is recorded in the same transaction as the placement, the receipt prints, and the drawer opens for cash) (DV-19). |
+| Takeout | A draft receipt. It can be **held** and **recalled** by any cashier. Hold refuses an empty draft (DV-10). Placing it records the name and phone, and the cashier chooses per order: **Pay at pickup** (placed unpaid; paid at hand-over) or **Pay now** (cash or card taken at the register; the payment is recorded in the same transaction as the placement, the receipt prints, and the drawer opens for cash) (DV-19). "To collect" is the total less the bill discount, worked out by the server; a payment for any other amount is refused and nothing is placed. |
 
 **Line tools.**
 - Quantity
@@ -646,6 +652,11 @@ branch (by quantity, this business date, cancelled and
 voided orders excluded). Only items the register could add
 now are shown. The row is hidden when nothing has sold
 today.
+
+**Language.** Categories, dishes, options and messages follow
+the staff account's language; a name with no English form
+shows its Japanese one. This is display only: stored lines
+and printed slips do not change. Search finds either name.
 
 **Audit.** Counter orders store the staff member who
 entered them and show a "Staff entry" label.
@@ -687,7 +698,7 @@ entered them and show a "Staff entry" label.
 | Action | Permission | Rule |
 |---|---|---|
 | Start bill | `billing` | Same freeze as a guest request, labelled as started by staff |
-| Bill discount | `order_update` | Yen or %, with an optional label; only before any payment exists |
+| Bill discount | `order_update` | Yen or %, with an optional label; only before any payment exists. `1,000`, `10%` and full-width digits are accepted. A payment waits for a typed discount that is not applied yet |
 | Record payment | `billing` | Cash (tendered and change) or external card (record only); repeat until covered |
 | Receipt view / reprint | `billing` | Not on a voided bill. A reprint is stamped 【再印刷】 and never opens the drawer |
 | Unlock, void, return, comp | `register_admin` | Reason required; see §8.5. Void only on a closed bill (§6.1) |
@@ -726,10 +737,10 @@ A Z-closed date is read-only.
 
 | Area | Functions |
 |---|---|
-| Categories | Create, edit, bulk save (order, active, colour), CSV export. A subcategory's parent must be a top-level category. **Delete** moves the items to the branch's "Uncategorised" category (which cannot be deleted) and lifts subcategories to top level. |
-| Items | Search by name, code or barcode; filter by category; paginated. Create, quick register, edit, image upload and remove, sold-out toggle, stock adjust, availability window, option attachments. Items are deactivated, never deleted. **Sold-outs list 🟢** (UX-M6, Wave 2): one checklist of every active item sets the sold-out flags in one save, each change audited like the single toggle. It is a bulk editor of the existing flag; flags do not reset by themselves (UQ2-5 (a)). |
-| Options | Global registry: groups (single or multi, minimum and maximum picks) and values (JA/EN, signed price delta, active) |
-| Bulk / CSV | Bulk edit. CSV import runs upload → validate → preview → confirm; a batch applies at most once, to the branch it was uploaded in. CSV export. |
+| Categories | Create, edit, bulk save (order, active, colour), CSV export. A subcategory's parent must be a top-level category. **Delete** moves the items to the branch's "Uncategorised" category (which cannot be deleted) and lifts subcategories to top level; it marks the row and takes effect with "Save all". Saving a row that someone else changed meanwhile is refused, naming the row. |
+| Items | Search by name, code or barcode; filter by category; paginated. Create, quick register, edit, image upload and remove, sold-out toggle, stock adjust, availability window, option attachments. Items are deactivated, never deleted. A refusal is shown at the dish and keeps what was typed. A photo may be up to 20 MB and 64 megapixels. **Sold-outs list 🟢** (UX-M6, Wave 2): one checklist of every active item sets the sold-out flags in one save, each change audited like the single toggle. It is a bulk editor of the existing flag; flags do not reset by themselves (UQ2-5 (a)). |
+| Options | Global registry: groups (single or multi, minimum and maximum picks) and values (JA/EN, signed price delta, on offer). A value's name, price and "on offer" can be edited; a cart holding it is priced as at sending. |
+| Bulk / CSV | Bulk edit. A price change is refused, and the preview shown again, when a price moved after the preview. CSV import runs upload → validate → preview → confirm; a batch applies at most once, to the branch it was uploaded in. CSV export. |
 
 Every long selection list has a search box.
 
@@ -747,7 +758,7 @@ export and import carry `tags` (codes joined with `;`) and
 | Create | The QR link is shown once |
 | Rename | — |
 | Regenerate token | The old QR stops working immediately; the new link is shown once |
-| Activate / deactivate | Inactive tables refuse new sessions |
+| Activate / deactivate | Inactive tables refuse new sessions. The question names an open visit and its unpaid amount; Billing keeps the table until that visit is closed |
 | Delete | **Not offered**: tables are never deleted |
 | QR sheet | Table label, plus the branch name when there is more than one branch |
 | Permanent QR | **A table's QR is printed once and kept** (owner, 2026-12-12). Each party scanning it joins the table's live session or, when none is open, starts a new one (§5.2 step 1, §6.1); the session closes when the bill is paid, so the next party gets a fresh session from the same code. Normal service never regenerates a token |
@@ -773,7 +784,7 @@ export and import carry `tags` (codes joined with `;`) and
 
 | Area | Functions |
 |---|---|
-| Staff accounts | Paginated list (DV-14). Create and edit: role or custom keys, home branch, allowed branches, language. Activate, deactivate, active sessions, revoke. |
+| Staff accounts | Paginated list (DV-14). Create and edit: role or custom keys, home branch (starts at the working branch), allowed branches, language. Activate, deactivate, active sessions, revoke. |
 | Branches | Create, edit, activate, deactivate. At least one branch must stay active. A new branch gets its own "Uncategorised" category, shop profile and printer settings. |
 | Printers | Per station (kitchen, counter): channel (TCP or CloudPRNT), host and port or MAC, format. Values saved here override `config.toml`; empty fields fall back to it. A change applies to the next job, with no restart. The CloudPRNT credential is write-only. |
 
@@ -850,9 +861,15 @@ All require `register_admin` and a reason.
 | Section | Content |
 |---|---|
 | Header | Branch shop name, address, phone, invoice registration number |
-| Body | Date, lines, with ※ marking 8% lines and a footnote (※は軽減税率対象です) |
+| Body | Date, lines, with ※ marking 8% lines and a footnote (※は軽減税率対象です). An item row is drawn by the app and sent as a picture (2026-12-29, `WORKBOOK_PRINTING.md` RW): the name in smaller letters, at most 10 full-width characters to a line, a longer name continuing underneath; the quantity and the amount on the first line. An amount never splits across lines |
 | Totals | Discounts, total, and per rate the taxable amount and the tax it contains (内消費税) |
 | Payment | Payment methods, amount tendered, change |
+
+- The formal receipt's rate rows are net of returns and add
+  up to its amount (CF-D2, 2026-12-29, `WORKBOOK_CAMPAIGN_FIXES.md`).
+- The receipt screen shows the same data as the printed
+  receipt, with the payment date. A voided bill's screen is
+  marked 取消済み and cannot be printed (CF-D7).
 
 ---
 
@@ -864,9 +881,9 @@ All require `register_admin` and a reason.
 | Channels | **TCP**: the server pushes ESC/POS (Shift_JIS, cut, drawer kick) to port 9100. **CloudPRNT**: the printer polls the server and takes only its own branch's jobs. |
 | Worker | One job at a time per station. Connect timeout 5 s, write timeout 10 s. Retries after 10, 20, 40, 80 and 120 s. A job fails after 8 attempts and is shown to staff. |
 | Kitchen ticket allergens 🟤 | (UX-G2, Wave 5; UQ5-2.) Each kitchen line whose item carried allergen tags **at placement** (snapshotted on the order line, M3) prints a boxed row under the line: a rule of `*`, bold `ALLERGENS: EGG, WHEAT`, a rule of `*`. Vegetarian and spicy are not printed. The kitchen display shows the same boxed ⚠ row (§7.4) |
-| Kitchen ticket | English (2026-12-12): "Table 5" or "TAKEOUT  Pickup n"; "Order #id" and time; lines by English name with ×n written "xn", bold at 1.8x, long names wrapped and the quantity on its own line when it does not fit beside the name; options; "Note:" lines at 1.3x, wrapped (dish and note lines are drawn by the app and sent as pictures, 2026-12-28); "** REPRINT **" / "CANCELLED" / "VOID (SERVED)" marks. Laid out to the station's paper (config `*_printer_paper_mm`: 80mm = 48 columns, the default; 58mm = 32) |
+| Kitchen ticket | English (2026-12-12): "Table 5" or "TAKEOUT  Pickup n"; "Order #id" and time; lines by English name with ×n written "xn", bold at 1.8x, long names wrapped and the quantity always beside the name's last word; options; "Note:" lines at 1.3x, wrapped (dish and note lines are drawn by the app and sent as pictures, 2026-12-28); "** REPRINT **" / "CANCELLED" / "VOID (SERVED)" marks. Laid out to the station's paper (config `*_printer_paper_mm`: 80mm = 48 columns, the default; 58mm = 32) |
 | Staff call slip | (2026-12-28, `WORKBOOK_CALL_SLIP.md`.) A guest's call prints at the **counter**, queued in the transaction that saves the call: the table at 3x (the largest text), the reason at 2x in Japanese and English, the time. A new reason on an open call prints one follow-up slip (the added reason large, the earlier ones below); a repeated reason prints nothing, so an open call prints at most 4 slips. Retries, failure and reprint are those of every job; a counter with no printer queues nothing |
-| Other jobs | Receipt, refund slip, drawer kick, closing report |
+| Other jobs | Receipt, refund slip, drawer kick, closing report (queued by the Z-close itself; a later print is marked 【再印刷】) |
 | Test print 🔵 | (UX-M3, Wave 1; UQ-4 answered (a) 2026-12-07; built in 944907c.) A staff member with `settings` can print a test slip to a station of the working branch from the Printers page. Rule: a job kind `test`, one attempt only (no retry schedule), shown inline on the Printers page and **never** counted as a printing problem (board, dashboard alert, Printing tab). Audited as `print.test`. One migration widened the job-kind check (54). A repeat tap while a test is pending, or claimed for under 60 s, reuses that job; a test unanswered after 60 s fails with "no answer" |
 
 ---
@@ -1059,7 +1076,7 @@ too).
 | TA-2 | **Phone right.** Joining records a row for the phone against the session; the phone's customer session holds that row's id. Every dine-in action that changes something (add, change a line, place, reorder, call staff, request the bill, pay at register, the cart poll) checks the right on the server first. Reading the menu does not need it |
 | TA-3 | **Rights end with the visit.** When the session is **closed** (paid, voided, or closed by the day rollover) every phone right of it ends at once. A phone bound to a closed session can change nothing (today it can already change nothing while frozen; this makes "closed" final for its phones too) |
 | TA-4 | **The finished visit is remembered on the phone.** At close, each phone of the session keeps a note in its customer session: "visit to Table 5 ended, business date D". D is the business date the visit was billed or voided on, under the branch cutoff, also when it opened before the day start (corrected 2026-12-28). An empty visit the day rollover closed keeps the date it opened on, so it blocks nothing on the new date. For the rest of D, that phone opening Table 5's link **opens a new visit if the table is free**, **joins one its own party started again** (`returned_from` on the phone row names the visit it came from; a visit that a new phone also joined does not link the parties before and after it), and **never joins another party's**: there it sees "Your visit to this table has ended. Thank you!". A visit only returning phones joined, unused for 15 minutes, closes when another party scans, so a link opened from elsewhere does not put a past guest in the next party's visit. The check, the open and the join are one step per table, so simultaneous scans cannot mix parties. Scanning another table changes none of this: the phone keeps every visit it joined until that visit closes, and then keeps its note (TA-19). A phone staff removed stays out of the table for the rest of D |
-| TA-5 | **Refused, never silent.** An add or an order from a phone without a right is refused **before** the order transaction: no line, no order, no print job. The guest sees the TA-4 page or the closed banner. The attempt is recorded (append-only) and shows on the orders board and the table's tile as "Blocked attempt · Table 5 · 19:05" for the rest of the business date |
+| TA-5 | **Refused, never silent.** An add or an order from a phone without a right is refused **before** the order transaction: no line, no order, no print job. The guest sees the TA-4 page or the closed banner; a phone that lost its table (phones reset, a new QR code, a deactivated table) gets the "scan again" page. The attempt is recorded (append-only) and shows on the orders board and the table's tile as "Blocked attempt · Table 5 · 19:05" for the rest of the business date |
 | TA-6 | **Visible to staff, without asking anything of them.** Every phone round shows "Phone n" on the board and the bill. A phone joining more than 15 minutes after the session opened shows on the tile as "New phone · 19:40" (a notice only). Staff *may* **Remove phone n** or **Reset phones** (tools for a dispute, never a required step); `service` or `billing`, branch-scoped, audited. Built on the bill page (S-12, "Phones at this table"): the S-11 tile is a link that refreshes every 30 s, so it carries the notices but not the tools |
 
 **What the billed-out guest's phone can do.**

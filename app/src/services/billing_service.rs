@@ -381,8 +381,8 @@ async fn live_rate_groups(
 /// session with nothing paid and no pending payment, the
 /// freeze is recomputed and overwritten atomically
 /// (refreeze); once any payment exists the change is
-/// refused — the only path then is unlock, adjust,
-/// re-request. Returns the resolved discount in yen.
+/// refused — the money taken is corrected by a return or a
+/// void. Returns the resolved discount in yen.
 pub async fn set_session_bill_discount(
     pool: &PgPool,
     table_session_id: i64,
@@ -853,20 +853,28 @@ pub async fn queue_bill_slip(
 }
 
 /// Staff unlock: bill_requested → open (ordering resumes);
-/// the freeze snapshot and the session's saved discount
-/// shares are cleared together, so a later request
-/// re-freezes and re-splits from the then-current orders.
+/// the freeze snapshot, the bill discount and its saved
+/// shares are cleared together, so a later request freezes
+/// the then-current orders at their full price until a
+/// discount is given again. A cleared discount is audited as
+/// removed, in the same transaction.
 /// Unlock refusal (DV-20): a part payment is already
 /// recorded; the controller shows the catalogue text.
 pub const UNLOCK_HAS_PAYMENT: &str = "unlock:has-payment";
 
-pub async fn unlock_bill(pool: &PgPool, table_session_id: i64) -> Result<(), AppError> {
+pub async fn unlock_bill(
+    pool: &PgPool,
+    table_session_id: i64,
+    staff_id: i64,
+) -> Result<(), AppError> {
     let mut tx = pool.begin().await?;
     // DV-20: with split payments a bill can hold a recorded
     // part while still bill_requested. Unlocking it would let
     // the orders (and so the total) change under money already
     // taken, so it is refused once any part exists.
-    table_session_repository::lock_status_in_tx(&mut tx, table_session_id).await?;
+    let locked = table_session_repository::find_by_id_in_tx(&mut tx, table_session_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let has_payment: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM payments WHERE table_session_id = $1 \
          AND status IN ('captured', 'pending'))",
@@ -887,6 +895,17 @@ pub async fn unlock_bill(pool: &PgPool, table_session_id: i64) -> Result<(), App
         ));
     }
     crate::services::discount_shares::clear_for_session_in_tx(&mut tx, table_session_id).await?;
+    if locked.bill_discount_kind.is_some() {
+        crate::repositories::audit_repository::record(
+            &mut *tx,
+            Some(staff_id),
+            "billing.discount",
+            Some("table_session"),
+            Some(table_session_id),
+            Some("discount cleared"),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -921,6 +940,51 @@ pub enum PayRefusal {
         /// The balance due at the moment of the refusal.
         remaining: i64,
     },
+    /// The balance is no longer the one the cashier's screen
+    /// showed (a discount, a comp or another part since).
+    BillChanged {
+        /// The balance due at the moment of the refusal.
+        remaining: i64,
+    },
+    /// The screen held a discount that was never saved.
+    DiscountNotSaved,
+}
+
+/// What the cashier's screen showed when it sent a payment.
+/// The payment is recorded only when the bill still says the
+/// same, so a discount typed but not saved, or a bill that
+/// moved meanwhile, is never paid at the wrong amount.
+/// Absent parts are not checked.
+#[derive(Debug, Clone, Default)]
+pub struct SeenBill {
+    /// The balance to collect, as shown.
+    pub balance: Option<i64>,
+    /// The discount form as it stood: its kind (None = no
+    /// discount) and value (None = not a readable number).
+    pub discount: Option<(Option<String>, Option<i64>)>,
+}
+
+impl SeenBill {
+    /// Compares the screen with the locked bill: its saved
+    /// discount and the balance still collectable.
+    pub fn check(
+        &self,
+        saved_kind: Option<&str>,
+        saved_value: Option<i64>,
+        collectable: i64,
+    ) -> Result<(), PayRefusal> {
+        if let Some((kind, value)) = &self.discount
+            && (kind.as_deref() != saved_kind || (kind.is_some() && *value != saved_value))
+        {
+            return Err(PayRefusal::DiscountNotSaved);
+        }
+        if self.balance.is_some_and(|seen| seen != collectable) {
+            return Err(PayRefusal::BillChanged {
+                remaining: collectable,
+            });
+        }
+        Ok(())
+    }
 }
 
 pub async fn record_counter_payment(
@@ -930,6 +994,7 @@ pub async fn record_counter_payment(
     method: &str,
     tendered_yen: Option<i64>,
     amount_yen: Option<i64>,
+    seen: &SeenBill,
 ) -> Result<Result<CounterOutcome, PayRefusal>, AppError> {
     let session = table_session_repository::find_by_id(pool, table_session_id)
         .await?
@@ -983,7 +1048,7 @@ pub async fn record_counter_payment(
     {
         return Err(AppError::Conflict(
             crate::staff_text::current()
-                .msg_that_business_day_is_already
+                .msg_day_closed_no_payment
                 .to_string(),
         ));
     }
@@ -999,6 +1064,13 @@ pub async fn record_counter_payment(
     let collectable = (uncovered - in_flight).max(0);
     if in_flight > 0 && collectable == 0 {
         return Ok(Err(PayRefusal::AmountOutOfRange { remaining: 0 }));
+    }
+    if let Err(refusal) = seen.check(
+        locked.bill_discount_kind.as_deref(),
+        locked.bill_discount_value,
+        collectable,
+    ) {
+        return Ok(Err(refusal));
     }
 
     if uncovered == 0 {
@@ -1145,27 +1217,6 @@ pub async fn render_receipt_job(
     };
     let bill = compute_bill(pool, session_id).await?;
     let paper = session_paper(pool, session_id, &bill).await?;
-    let payment_rows: Vec<(String, i64)> = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .map(|p| (payment_label(p.method.as_str()).to_string(), p.amount_yen))
-        .collect();
-    let change: i64 = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .filter_map(|p| p.change_yen)
-        .sum();
-    // What the customer handed over (RP-14): the sum of
-    // the captured payments' tendered amounts; the
-    // receipt prints it as お預かり ahead of the change.
-    let tendered: i64 = bill
-        .payments
-        .iter()
-        .filter(|p| p.status == PaymentStatus::Captured)
-        .filter_map(|p| p.tendered_yen)
-        .sum();
     // DQ-4-1: the receipt opens the drawer when the part
     // that closed the bill was cash; an earlier cash part of
     // a split already opened it with its own drawer job.
@@ -1199,9 +1250,9 @@ pub async fn render_receipt_job(
             &paper.lines,
             &bill.tax_rows,
             bill.total,
-            &payment_rows,
-            tendered,
-            change,
+            &paper.payment_rows,
+            paper.tendered,
+            paper.change,
             kick,
             paper.subtotal_gross,
             paper.bill_discount(),
@@ -1215,9 +1266,9 @@ pub async fn render_receipt_job(
                 &paper.lines,
                 &bill.tax_rows,
                 bill.total,
-                &payment_rows,
-                tendered,
-                change,
+                &paper.payment_rows,
+                paper.tendered,
+                paper.change,
                 kick,
                 paper.subtotal_gross,
                 paper.bill_discount(),
@@ -1227,15 +1278,29 @@ pub async fn render_receipt_job(
     }
 }
 
-/// The itemised half of a session's paper, shared by the
-/// receipt and the bill slip: the place line, the lines
-/// (GROSS, each item discount under its amount) and the
-/// discount presentation of design section 3.6.
-struct SessionPaper {
-    place: String,
-    lines: Vec<crate::escpos::ReceiptLine>,
-    subtotal_gross: Option<i64>,
-    bill_discount: Option<(String, i64)>,
+/// What a session's paper says, shared by the receipt, the
+/// bill slip and the Receipt screen, so the three can never
+/// differ.
+pub struct SessionPaper {
+    /// The place line ("テーブル 5").
+    pub place: String,
+    /// The lines, GROSS, each item discount under its amount
+    /// (design section 3.6).
+    pub lines: Vec<crate::escpos::ReceiptLine>,
+    /// The subtotal before discounts; None when nothing was
+    /// discounted (the total is then the subtotal).
+    pub subtotal_gross: Option<i64>,
+    /// The bill discount: its label ("" when none) and yen.
+    pub bill_discount: Option<(String, i64)>,
+    /// The captured payments: the method in words and yen.
+    pub payment_rows: Vec<(String, i64)>,
+    /// What the customer handed over (RP-14), all cash parts
+    /// together; prints as お預かり ahead of the change.
+    pub tendered: i64,
+    /// The change handed back.
+    pub change: i64,
+    /// When the newest captured payment was taken.
+    pub paid_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl SessionPaper {
@@ -1246,7 +1311,8 @@ impl SessionPaper {
     }
 }
 
-async fn session_paper(
+/// Builds a session's paper from its bill.
+pub async fn session_paper(
     pool: &PgPool,
     session_id: i64,
     bill: &Bill,
@@ -1260,8 +1326,29 @@ async fn session_paper(
         None => "店内".to_string(),
     };
     let mut lines: Vec<crate::escpos::ReceiptLine> = Vec::new();
-    for order in &bill.orders {
-        for line in &order.items {
+    // Voiding a bill voids its orders, which leaves the live bill
+    // without any: its paper still says what had been sold.
+    let voided_items: BTreeMap<i64, _> = if session.voided_at.is_some() {
+        let ids: Vec<i64> = order_repository::list_for_table_session(pool, session_id)
+            .await?
+            .iter()
+            .filter(|order| order.status == "voided")
+            .map(|order| order.id)
+            .collect();
+        order_repository::list_items_for_orders(pool, &ids)
+            .await?
+            .into_iter()
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+    let sold = bill
+        .orders
+        .iter()
+        .map(|order| &order.items)
+        .chain(voided_items.values());
+    for items in sold {
+        for line in items {
             // Receipt lines print GROSS (design section
             // 3.6); the item discount prints as its own
             // line under the amount.
@@ -1294,6 +1381,11 @@ async fn session_paper(
             });
         }
     }
+    let captured: Vec<&Payment> = bill
+        .payments
+        .iter()
+        .filter(|p| p.status == PaymentStatus::Captured)
+        .collect();
     let has_discount = bill.discount_total > 0 || bill.item_discount_total > 0;
     let receipt_subtotal = if has_discount {
         Some(bill.gross_total)
@@ -1313,6 +1405,13 @@ async fn session_paper(
         lines,
         subtotal_gross: receipt_subtotal,
         bill_discount: receipt_bill_discount,
+        payment_rows: captured
+            .iter()
+            .map(|p| (payment_label(p.method.as_str()).to_string(), p.amount_yen))
+            .collect(),
+        tendered: captured.iter().filter_map(|p| p.tendered_yen).sum(),
+        change: captured.iter().filter_map(|p| p.change_yen).sum(),
+        paid_at: captured.iter().map(|p| p.created_at).max(),
     })
 }
 
@@ -1508,6 +1607,87 @@ pub async fn formal_receipt_count(pool: &PgPool, table_session_id: i64) -> Resul
     Ok(count)
 }
 
+/// A session's refunds in ledger order: each one's amount and
+/// what it returned at each tax rate (the refund lines are
+/// already the discounted amounts the guest paid).
+async fn refunds_by_rate(
+    pool: &PgPool,
+    table_session_id: i64,
+) -> Result<Vec<(i64, BTreeMap<i32, i64>)>, AppError> {
+    let rows: Vec<(i64, i64, Option<i32>, i64)> = sqlx::query_as(
+        "SELECT r.id, r.amount_yen, oi.tax_rate, COALESCE(SUM(ri.amount_yen), 0)::bigint \
+         FROM refunds r \
+         LEFT JOIN refund_items ri ON ri.refund_id = r.id \
+         LEFT JOIN order_items oi ON oi.id = ri.order_item_id \
+         WHERE r.table_session_id = $1 \
+         GROUP BY r.id, r.amount_yen, oi.tax_rate ORDER BY r.id",
+    )
+    .bind(table_session_id)
+    .fetch_all(pool)
+    .await?;
+    let mut refunds: BTreeMap<i64, (i64, BTreeMap<i32, i64>)> = BTreeMap::new();
+    for (refund_id, amount, rate, returned) in rows {
+        let entry = refunds
+            .entry(refund_id)
+            .or_insert_with(|| (amount, BTreeMap::new()));
+        if let Some(rate) = rate {
+            *entry.1.entry(rate).or_default() += returned;
+        }
+    }
+    Ok(refunds.into_values().collect())
+}
+
+/// The rate rows of a formal receipt for `amount_yen` (what
+/// the shop had kept when it was issued): each rate's
+/// taxable amount less what was returned at that rate, and
+/// the tax contained in the net. `refunds` is in ledger
+/// order; only the ones that lead from the bill's total to
+/// the receipt's amount count, so a copy printed after a
+/// later refund still carries the rows of its own day. The
+/// rows always add up to `amount_yen`.
+fn net_tax_rows(
+    rows: &[(i32, i64, i64)],
+    refunds: &[(i64, BTreeMap<i32, i64>)],
+    amount_yen: i64,
+    rounding: TaxRounding,
+) -> Vec<(i32, i64, i64)> {
+    let mut kept: i64 = rows.iter().map(|(_, base, _)| base).sum();
+    if kept == amount_yen {
+        return rows.to_vec();
+    }
+    let mut net: BTreeMap<i32, i64> = rows.iter().map(|(rate, base, _)| (*rate, *base)).collect();
+    for (refunded, by_rate) in refunds {
+        if kept <= amount_yen {
+            break;
+        }
+        kept -= refunded;
+        for (rate, returned) in by_rate {
+            if let Some(base) = net.get_mut(rate) {
+                *base = (*base - returned).max(0);
+            }
+        }
+    }
+    if net.values().sum::<i64>() != amount_yen {
+        // Money that went back with no line of its own: the
+        // amount is spread over what is left at each rate.
+        if net.values().sum::<i64>() < amount_yen {
+            net = rows.iter().map(|(rate, base, _)| (*rate, *base)).collect();
+        }
+        net = crate::services::refund_service::apportion_by_rate(amount_yen, &net);
+    }
+    net.into_iter()
+        .filter(|(_, base)| *base > 0)
+        .map(|(rate, base)| {
+            let tax = rows
+                .iter()
+                .find(|(r, b, _)| *r == rate && *b == base)
+                .map(|(_, _, tax)| *tax)
+                .unwrap_or_else(|| tax_from_inclusive(base, rate, rounding));
+            (rate, base, tax)
+        })
+        .collect()
+}
+
 /// Renders one formal-receipt job from its issuance
 /// record. The date on the paper is the day the money
 /// was received (the newest captured payment), not the
@@ -1542,6 +1722,13 @@ pub async fn render_formal_job(
     .fetch_one(pool)
     .await?;
     let bill = compute_bill(pool, record.table_session_id).await?;
+    let refunds = refunds_by_rate(pool, record.table_session_id).await?;
+    let tax_rows = net_tax_rows(
+        &bill.tax_rows,
+        &refunds,
+        record.amount_yen,
+        TaxRounding::configured(),
+    );
     let paid_at: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
         "SELECT MAX(created_at) FROM payments WHERE table_session_id = $1 AND status = 'captured'",
     )
@@ -1564,7 +1751,7 @@ pub async fn render_formal_job(
                 &record.recipient_name,
                 &record.description,
                 record.amount_yen,
-                &bill.tax_rows,
+                &tax_rows,
                 reissue,
                 crate::escpos::starprnt_columns(station.paper_mm),
             )
@@ -1576,7 +1763,7 @@ pub async fn render_formal_job(
                 &record.recipient_name,
                 &record.description,
                 record.amount_yen,
-                &bill.tax_rows,
+                &tax_rows,
                 reissue,
                 crate::escpos::paper_columns(station.paper_mm),
             )
@@ -1766,8 +1953,83 @@ async fn render_order_receipt_job(
 
 #[cfg(test)]
 mod tests {
-    use super::distribute_bill_discount;
+    use super::{PayRefusal, SeenBill, distribute_bill_discount, net_tax_rows};
     use crate::models::tax::{TaxRounding, tax_from_inclusive};
+    use std::collections::BTreeMap;
+
+    /// CF-COUNTER-B2: everything at 10% went back, so the
+    /// receipt has the 8% row alone.
+    #[test]
+    fn formal_rows_drop_a_returned_rate() {
+        let rows = [(8, 1080, 80), (10, 2200, 200)];
+        let refunds = [(2200, BTreeMap::from([(10, 2200)]))];
+        assert_eq!(
+            net_tax_rows(&rows, &refunds, 1080, TaxRounding::Floor),
+            vec![(8, 1080, 80)]
+        );
+    }
+
+    /// CF-COUNTER-B2: half of a single-rate bill returned
+    /// (3,500 paid, 1,750 kept): the tax is that of the net.
+    #[test]
+    fn formal_rows_net_within_a_rate() {
+        let rows = [(10, 3500, 318)];
+        let refunds = [(1750, BTreeMap::from([(10, 1750)]))];
+        assert_eq!(
+            net_tax_rows(&rows, &refunds, 1750, TaxRounding::Floor),
+            vec![(10, 1750, 159)]
+        );
+    }
+
+    /// CF-COUNTER-B2: several refunds add up, and a receipt
+    /// issued between them keeps the rows of its own day.
+    #[test]
+    fn formal_rows_follow_the_issue_time() {
+        let rows = [(8, 1000, 74), (10, 3000, 272)];
+        let refunds = [
+            (700, BTreeMap::from([(8, 200), (10, 500)])),
+            (300, BTreeMap::from([(8, 300)])),
+        ];
+        let at = |amount| net_tax_rows(&rows, &refunds, amount, TaxRounding::Floor);
+        assert_eq!(at(4000), rows.to_vec());
+        assert_eq!(at(3300), vec![(8, 800, 59), (10, 2500, 227)]);
+        assert_eq!(at(3000), vec![(8, 500, 37), (10, 2500, 227)]);
+    }
+
+    /// CF-COUNTER-B2: a refund with no lines still leaves rows
+    /// that add up to the printed amount.
+    #[test]
+    fn formal_rows_always_add_up() {
+        let rows = [(8, 1000, 74), (10, 3000, 272)];
+        let refunds = [(999, BTreeMap::new())];
+        let net = net_tax_rows(&rows, &refunds, 3001, TaxRounding::Floor);
+        assert_eq!(net.iter().map(|(_, base, _)| base).sum::<i64>(), 3001);
+    }
+
+    /// CF-COUNTER-B3: the payment is taken only on the bill
+    /// the cashier saw.
+    #[test]
+    fn a_payment_needs_the_bill_the_cashier_saw() {
+        let seen = |balance, discount| SeenBill { balance, discount };
+        let ten = || Some("percent".to_string());
+        let check = |s: SeenBill| s.check(Some("percent"), Some(10), 1980);
+        assert_eq!(check(seen(None, None)), Ok(()));
+        assert_eq!(check(seen(Some(1980), Some((ten(), Some(10))))), Ok(()));
+        assert_eq!(
+            check(seen(Some(2200), None)),
+            Err(PayRefusal::BillChanged { remaining: 1980 })
+        );
+        for unsaved in [(ten(), Some(20)), (ten(), None), (None, None)] {
+            assert_eq!(
+                check(seen(Some(1980), Some(unsaved))),
+                Err(PayRefusal::DiscountNotSaved)
+            );
+        }
+        assert_eq!(
+            seen(Some(2200), Some((None, None))).check(None, None, 2200),
+            Ok(())
+        );
+    }
 
     /// The pinned NTA invoice Q&A Q69 example (design
     /// section 3.4): goods 3300 at 10% and 2160 at 8%, a

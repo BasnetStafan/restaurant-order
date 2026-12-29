@@ -110,6 +110,44 @@ pub fn return_amount(
     }
 }
 
+/// Reads a return form's `qty_<order line id>` fields. An
+/// empty or zero quantity means the line stays. One quantity
+/// that cannot be read (or is negative) refuses the whole
+/// form: refunding only the readable lines would return less
+/// than the person asked for without saying so.
+pub fn return_lines_from_form(
+    form: &std::collections::HashMap<String, String>,
+) -> Result<Vec<ReturnLine>, AppError> {
+    let mut lines = Vec::new();
+    for (key, value) in form {
+        let Some(rest) = key.strip_prefix("qty_") else {
+            continue;
+        };
+        if value.trim().is_empty() {
+            continue;
+        }
+        let line = rest.parse::<i64>().ok().zip(
+            crate::validation::whole_number(value)
+                .filter(|quantity| *quantity >= 0)
+                .and_then(|quantity| i32::try_from(quantity).ok()),
+        );
+        let Some((order_item_id, quantity)) = line else {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_return_quantity_unreadable
+                    .to_string(),
+            ));
+        };
+        if quantity > 0 {
+            lines.push(ReturnLine {
+                order_item_id,
+                quantity,
+            });
+        }
+    }
+    Ok(lines)
+}
+
 /// Each line's discounted amount `L'`: its net total minus
 /// its part of the order's saved bill-discount share at
 /// its tax rate (spec §8.3 shares, owner ruling
@@ -1008,6 +1046,12 @@ pub async fn void_bill(
     Ok(refund_ids)
 }
 
+/// The units a void takes back from a line: what was sold
+/// less what was already returned.
+fn quantity_left(sold: i32, returned: i64) -> i32 {
+    sold - i32::try_from(returned).unwrap_or(sold).clamp(0, sold)
+}
+
 /// Renders a refund print job (the print service's
 /// 'refund' dispatch arm): the Japanese refund slip of
 /// design section 2.3, in the same signature shape as
@@ -1051,8 +1095,10 @@ pub async fn render_refund_job(
         owner_orders.sort_unstable();
         let mut conn = pool.acquire().await?;
         let discounted = discounted_amounts_for_orders_in_tx(&mut conn, &owner_orders).await?;
-        let returned: BTreeMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>(
-            "SELECT ri.order_item_id, COALESCE(SUM(ri.amount_yen), 0)::bigint \
+        // Units and yen already returned, per line.
+        let returned: BTreeMap<i64, (i64, i64)> = sqlx::query_as::<_, (i64, i64, i64)>(
+            "SELECT ri.order_item_id, COALESCE(SUM(ri.quantity), 0)::bigint, \
+                    COALESCE(SUM(ri.amount_yen), 0)::bigint \
              FROM refund_items ri JOIN order_items oi ON oi.id = ri.order_item_id \
              WHERE oi.order_id = ANY($1) GROUP BY ri.order_item_id",
         )
@@ -1060,23 +1106,26 @@ pub async fn render_refund_job(
         .fetch_all(&mut *conn)
         .await?
         .into_iter()
+        .map(|(line_id, quantity, yen)| (line_id, (quantity, yen)))
         .collect();
         drop(conn);
         let items_by_order = order_repository::list_items_for_orders(pool, &owner_orders).await?;
         let mut rows: Vec<(i64, i64, String, i32, i32, i64)> = Vec::new();
         for (order_id, order_items) in items_by_order {
             for line in order_items {
+                let (returned_quantity, returned_yen) =
+                    returned.get(&line.item.id).copied().unwrap_or((0, 0));
                 let left = discounted
                     .get(&line.item.id)
                     .copied()
                     .unwrap_or(line.item.line_total_yen)
-                    - returned.get(&line.item.id).copied().unwrap_or(0);
+                    - returned_yen;
                 if left > 0 {
                     rows.push((
                         order_id,
                         line.item.id,
                         line.item.name.clone(),
-                        line.item.quantity,
+                        quantity_left(line.item.quantity, returned_quantity),
                         line.item.tax_rate,
                         left,
                     ));
@@ -1197,7 +1246,48 @@ async fn refund_slip_station_ready(
 
 #[cfg(test)]
 mod tests {
-    use super::{apportion_by_rate, discounted_line_amounts, return_amount};
+    use super::{apportion_by_rate, discounted_line_amounts, quantity_left, return_amount};
+
+    /// CF-COUNTER-B5: one unreadable quantity refuses the
+    /// whole form; full-width digits and stray spaces read.
+    #[test]
+    fn a_return_form_is_read_whole_or_not_at_all() {
+        let form = |pairs: &[(&str, &str)]| {
+            let form: std::collections::HashMap<String, String> = pairs
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect();
+            super::return_lines_from_form(&form).map(|mut lines| {
+                lines.sort_by_key(|line| line.order_item_id);
+                lines
+                    .iter()
+                    .map(|line| (line.order_item_id, line.quantity))
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            form(&[
+                ("qty_7", "１"),
+                ("qty_8", "2 "),
+                ("qty_9", "0"),
+                ("reason", "x")
+            ])
+            .unwrap(),
+            vec![(7, 1), (8, 2)]
+        );
+        for bad in ["x", "-1", "1.5"] {
+            assert!(form(&[("qty_7", "1"), ("qty_8", bad)]).is_err(), "{bad}");
+        }
+    }
+
+    /// CF-COUNTER-B11: 12 sold, 5 returned, then a void: the
+    /// slip lists the 7 that were left.
+    #[test]
+    fn void_slip_lists_the_units_left() {
+        assert_eq!(quantity_left(12, 5), 7);
+        assert_eq!(quantity_left(3, 0), 3);
+        assert_eq!(quantity_left(2, 9), 0);
+    }
 
     /// MONEY-12: one payment's part of a split void spreads
     /// over the rates and sums exactly to the refund.

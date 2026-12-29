@@ -19,13 +19,13 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_mn_cpage.html
   local C=$(csrf /tmp/t1_mn_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_mn_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_mn_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_mn_cpage.html)
 }
 cpostl() { # like cpost but follows redirects (error pages land readable)
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_mn_cpage.html
   local C=$(csrf /tmp/t1_mn_cpage.html)
-  curl -s -L -b "$jar" -c "$jar" -o /tmp/t1_mn_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -L -b "$jar" -c "$jar" -o /tmp/t1_mn_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_mn_cpage.html)
 }
 mkcat() { # name parent_id -> id (direct admin POST)
   curl -s -b $JA $BASE/admin/categories -o /tmp/t1_mn_page.html
@@ -147,9 +147,9 @@ VA=$(mkvalue "$GID" "Top A" 0 1); VB=$(mkvalue "$GID" "Top B" 100 2); VC=$(mkval
 attach "$MITEM" "$GID" 1
 BASE_LINES=$(cart_lines)
 cpostl $JC "/item/$MITEM/add" "/item/$MITEM" --data-urlencode "quantity=1" >/dev/null
-if [ "$(cart_lines)" = "$BASE_LINES" ] && grep -q "オプションを選択してください" /tmp/t1_mn_cresp.html; then
+if [ "$(cart_lines)" = "$BASE_LINES" ] && grep -q "「T1M Multi $RUN」を選択してください" /tmp/t1_mn_cresp.html; then
   ok "M-04 zero picks refused with the required message"
-else ng "M-04 zero picks refused (lines $(cart_lines), page: $(grep -o 'オプション[^<]*' /tmp/t1_mn_cresp.html | head -1))"; fi
+else ng "M-04 zero picks refused (lines $(cart_lines), page: $(grep -o '「[^<]*選択[^<]*' /tmp/t1_mn_cresp.html | head -1))"; fi
 cpost $JC "/item/$MITEM/add" "/item/$MITEM" --data-urlencode "quantity=1" --data-urlencode "opt_$GID=$VB" >/dev/null
 [ "$(line_total)" = "600" ] && ok "M-04 one pick accepted, line = 500 + 100" || ng "M-04 one pick (total $(line_total))"
 cpost $JC "/item/$MITEM/add" "/item/$MITEM" --data-urlencode "quantity=1" --data-urlencode "opt_$GID=$VA" --data-urlencode "opt_$GID=$VB" >/dev/null
@@ -248,9 +248,11 @@ B2=$(create_item $JA "$BCAT" "T1M Bulk500 $RUN" "T1M Bulk500 EN $RUN" 500 10 kit
 B3=$(create_item $JA "$BCAT" "T1M Bulk300 $RUN" "T1M Bulk300 EN $RUN" 300 10 kitchen)
 bulk_post() { # path [args...]
   local path=$1; shift
+  # A price change carries the prices its preview showed.
+  local SEEN=$(grep -oP 'name="seen" value="\K[^"]*' /tmp/t1_mn_bresp.html 2>/dev/null | head -1)
   curl -s -b $JA $BASE/admin/items/bulk -o /tmp/t1_mn_page.html
   local C=$(csrf /tmp/t1_mn_page.html)
-  curl -s -b $JA -c $JA -o /tmp/t1_mn_bresp.html -X POST "$BASE$path" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b $JA -c $JA -o /tmp/t1_mn_bresp.html -X POST "$BASE$path" "$@" --data-urlencode "seen=$SEEN" --data-urlencode "$CTF=$C"
 }
 bulk_post /admin/items/bulk/preview --data-urlencode "op=deactivate" --data-urlencode "scope=$BCAT"
 grep -q "Affected items: 3" /tmp/t1_mn_bresp.html \

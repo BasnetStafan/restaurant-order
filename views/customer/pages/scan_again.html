@@ -1,0 +1,27 @@
+{% extends "customer/layouts/base.html" %}
+{% block title %}{{ t.scan_again_title }}{% endblock %}
+{% block content %}
+<main id="main-content" class="visit-ended">
+  <div class="visit-ended-head">
+    {% if !shop_name.is_empty() %}<p class="error-shop-name">{{ shop_name }}</p>{% endif %}
+    <div class="lang-toggle">
+      <form method="post" action="/lang">
+        <input type="hidden" name="lang" value="ja">
+        <input type="hidden" name="next" value="/scan-again">
+        <button type="submit" class="lang-button{% if !en %} lang-active{% endif %}"{% if !en %} aria-current="true"{% endif %}>日本語</button>
+      </form>
+      <form method="post" action="/lang">
+        <input type="hidden" name="lang" value="en">
+        <input type="hidden" name="next" value="/scan-again">
+        <button type="submit" class="lang-button{% if en %} lang-active{% endif %}"{% if en %} aria-current="true"{% endif %}>English</button>
+      </form>
+    </div>
+  </div>
+  <h1>{{ t.scan_again_title }}</h1>
+  <p>{{ message }}</p>
+  <nav class="visit-ended-exits" aria-label="{{ t.scan_again_title }}">
+    {% if takeout_on %}<a class="primary-button" href="/takeout">{{ t.landing_takeout_cta }}</a>{% endif %}
+    <a class="visit-ended-top" href="/">{{ t.back_to_top }}</a>
+  </nav>
+</main>
+{% endblock %}

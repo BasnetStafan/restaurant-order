@@ -1,8 +1,8 @@
 {% include "staff/parts/saved_flash.html" %}
 {% if let Some(note_text) = message %}
-<p class="admin-flash">{{ note_text }}</p>
+<p class="form-error" role="alert">{{ note_text }}</p>
 {% endif %}
-<form method="post" action="{{ action }}" class="admin-form staff-status-form" data-unsaved-guard data-was-active="{{ is_active }}" data-confirm-deactivate="{{ deactivate_confirm.0 }}" data-confirm-deactivate-detail="{{ deactivate_confirm.1 }}" data-confirm-deactivate-action="{{ deactivate_confirm.2 }}"{% if show_active %} hx-post="{{ action }}" hx-target="#staff-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
+<form method="post" action="{{ action }}" class="admin-form staff-status-form" data-unsaved-guard{% if !errors.is_empty() || message.is_some() %} data-unsaved-dirty{% endif %} data-was-active="{{ was_active }}" data-confirm-deactivate="{{ deactivate_confirm.0 }}" data-confirm-deactivate-detail="{{ deactivate_confirm.1 }}" data-confirm-deactivate-action="{{ deactivate_confirm.2 }}"{% if show_active %} hx-post="{{ action }}" hx-target="#staff-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]"{% endif %}>
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.ui_account }}</h2>
@@ -49,7 +49,6 @@
     {% endfor %}
     <p class="admin-field-help">{{ text.ui_permissions_are_granted_per_account }}</p>
   </section>
-  {% if show_active %}
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.ui_access }}</h2>
     <label>{{ text.ui_home_branch }}
@@ -60,13 +59,6 @@
       </select>
       <span class="admin-field-help">{{ text.ui_the_branch_this_account_starts }}</span>
       {% for e in errors %}{% if e.field == "home_branch_id" %}<span class="field-error">{{ e.message }}</span>{% endif %}{% endfor %}
-    </label>
-    <label>{{ lang_label }}
-      <select name="lang">
-        <option value="en"{% if lang_value != "ja" %} selected{% endif %}>{{ text.ui_english }}</option>
-        <option value="ja"{% if lang_value == "ja" %} selected{% endif %} lang="ja">日本語</option>
-      </select>
-      <span class="admin-field-help">{{ lang_help }}</span>
     </label>
     {% if !extra_branches.rows.is_empty() %}
     <fieldset class="option-group" data-extra-branches>
@@ -79,12 +71,20 @@
       <p class="admin-field-help">{{ extra_branches.hint }}</p>
     </fieldset>
     {% endif %}
+    {% if show_active %}
+    <label>{{ lang_label }}
+      <select name="lang">
+        <option value="en"{% if lang_value != "ja" %} selected{% endif %}>{{ text.ui_english }}</option>
+        <option value="ja"{% if lang_value == "ja" %} selected{% endif %} lang="ja">日本語</option>
+      </select>
+      <span class="admin-field-help">{{ lang_help }}</span>
+    </label>
     <label class="admin-check">
       <input type="checkbox" name="is_active" value="1"{% if is_active %} checked{% endif %}> {{ text.ui_active_can_sign_in }}
     </label>
     <p class="admin-field-help">{{ text.ui_you_cannot_deactivate_your_own }}</p>
+    {% endif %}
   </section>
-  {% endif %}
   <div class="admin-form-actions sticky-save">
     <p class="admin-unsaved-note" data-unsaved-note hidden>{{ text.ui_unsaved_changes }}</p>
     <button type="submit" class="primary-button">{{ text.ui_save }}</button>

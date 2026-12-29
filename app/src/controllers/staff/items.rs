@@ -9,14 +9,12 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use tower_sessions::Session;
 
-use crate::config::CONFIG;
 use crate::controllers::render;
 use crate::error::AppError;
-use crate::messages::{IMAGE_FILE_REQUIRED_MESSAGE, IMAGE_STORE_FAILED_MESSAGE};
 use crate::models::menu::MenuCategory;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::menu_repository;
-use crate::services::catalog_admin::{self, ItemForm};
+use crate::services::catalog_admin::{self, ItemForm, QuickRegisterRow, QuickRegisterSave};
 use crate::services::form_ticket_service;
 use crate::services::image_upload::{self, UploadError};
 use crate::session::CurrentStaff;
@@ -24,7 +22,7 @@ use crate::validation::FieldError;
 use std::collections::HashMap;
 
 use crate::views::staff::items::{
-    ItemEditTemplate, ItemListTemplate, ItemRow, QuickRow, SelectOption,
+    ItemEditTemplate, ItemListTemplate, ItemRow, QuickRow, SelectOption, StockTyped,
 };
 
 /// Query of the list page: the category filter.
@@ -71,13 +69,6 @@ pub struct SavedQuery {
 /// (docs/LOCKING_INVENTORY.md).
 fn item_scope(id: i64) -> String {
     format!("item:{id}")
-}
-
-/// The stale-save refusal: back to the edit page, which
-/// reloads the current values under a fresh ticket and
-/// shows the shared explanation.
-fn stale_redirect(id: i64) -> Response {
-    Redirect::to(&format!("/admin/items/{id}/edit?stale=1")).into_response()
 }
 
 /// The sold-out toggle form.
@@ -220,11 +211,16 @@ fn form_template(
         name_en: form_values.name_en,
         description: form_values.description,
         description_en: form_values.description_en,
-        price_yen: form_values.price_yen,
         display_order: form_values.display_order,
         is_sold_out: form_values.is_sold_out,
         is_active: form_values.is_active,
         errors,
+        // A new dish has no price to compare with.
+        original_price: match form_values.item_id {
+            Some(_) => form_values.price_yen.clone(),
+            None => String::new(),
+        },
+        price_yen: form_values.price_yen,
         item_id: form_values.item_id,
         image_thumb: form_values
             .image_path
@@ -242,6 +238,7 @@ fn form_template(
         initial_stock_value: form_values.initial_stock_value,
         stock_current_text: form_values.stock_current_text,
         stock_error: form_values.stock_error,
+        stock_typed: StockTyped::default(),
     }
 }
 
@@ -474,13 +471,13 @@ fn item_row(
             None => item.category_name,
         },
         name: item.name,
-        price_text: format!("{}{}", CONFIG.yen_symbol, item.price_yen),
+        price_text: crate::pricing::display_price(item.price_yen),
         tax_label: if item.tax_class == crate::models::tax::CLASS_REDUCED {
             text.tax_class_reduced_short
         } else {
             text.tax_class_standard_short
         },
-        printer_target: item.printer_target,
+        printer_target: text.print_target_label(&item.printer_target).to_string(),
         sold_out: item.is_sold_out,
         status_label: if item.is_active {
             text.items_status_active
@@ -502,6 +499,7 @@ fn item_row(
             .image_path
             .as_deref()
             .map(crate::image_paths::thumb_path),
+        stock_refused: None,
     }
 }
 
@@ -651,21 +649,47 @@ async fn build_list(
         stat_option_groups: counts.option_groups,
         rows,
         pager,
-        quick_rows: (0..3)
-            .map(|index| QuickRow {
-                index,
-                category_options: category_options(&categories, ""),
-            })
-            .collect(),
+        quick_rows: quick_rows(&categories, &[], &[]),
+        quick_error: None,
         quick_saved: query.quick.is_some(),
     })
 }
 
+/// How many rows the quick register offers.
+const QUICK_ROWS: usize = 3;
+
+/// The quick-register rows: blank, or everything typed on a
+/// refused save, with the message on each row that failed.
+fn quick_rows(
+    categories: &[MenuCategory],
+    typed: &[QuickRegisterRow],
+    errors: &[(usize, String)],
+) -> Vec<QuickRow> {
+    let blank = QuickRegisterRow::default();
+    (0..QUICK_ROWS.max(typed.len()))
+        .map(|index| {
+            let row = typed.get(index).unwrap_or(&blank);
+            QuickRow {
+                index,
+                name: row.name.clone(),
+                price: row.price.clone(),
+                reduced: crate::models::tax::parse_class(&row.tax)
+                    == Some(crate::models::tax::CLASS_REDUCED),
+                error: errors
+                    .iter()
+                    .find(|(failed, _)| *failed == index)
+                    .map(|(_, message)| message.clone()),
+                category_options: category_options(categories, &row.category),
+            }
+        })
+        .collect()
+}
+
 /// The quick register's one-save POST (reskin build):
 /// the service validates every row before writing; the
-/// outcome returns to the list — saved notice on success,
-/// the refusal banner on a validation failure (the list's
-/// established error channel).
+/// outcome returns to the list — saved notice on success; on
+/// a refusal nothing is registered and the form comes back with
+/// every typed row and the message on the row that failed.
 pub async fn quick_register(
     State(pool): State<PgPool>,
     session: Session,
@@ -678,8 +702,9 @@ pub async fn quick_register(
         return response;
     }
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    match catalog_admin::quick_register_items(&pool, branch_id, &form, staff.id).await {
-        Ok(outcome) => {
+    let typed = catalog_admin::quick_register_rows(&form);
+    match catalog_admin::quick_register_items(&pool, branch_id, &typed, staff.id).await {
+        Ok(QuickRegisterSave::Saved(outcome)) => {
             let names = outcome
                 .created
                 .iter()
@@ -698,9 +723,8 @@ pub async fn quick_register(
             if hx {
                 // The rows region rebuilt unfiltered (the
                 // plain path lands on the same unfiltered
-                // list), plus the saved line out-of-band;
-                // the quick form itself resets client-side
-                // on a successful request.
+                // list) out-of-band beside the fresh quick
+                // form, plus the saved line.
                 let query = ListQuery {
                     category: None,
                     page: None,
@@ -711,14 +735,17 @@ pub async fn quick_register(
                 };
                 return match build_list(&pool, &session, &staff, &query).await {
                     Ok(template) => {
-                        let mut html =
-                            super::fragment(crate::views::staff::items::ItemsRowsTemplate {
-                                text: template.text.clone(),
-                                low_label: template.low_label.clone(),
-                                error: template.error.clone(),
-                                rows: template.rows.clone(),
-                                pager: template.pager.clone(),
-                            });
+                        let rows = super::fragment(crate::views::staff::items::ItemsRowsTemplate {
+                            text: template.text.clone(),
+                            low_label: template.low_label.clone(),
+                            error: template.error.clone(),
+                            rows: template.rows.clone(),
+                            pager: template.pager.clone(),
+                        });
+                        let mut html = quick_form(&template);
+                        html.push_str(&format!(
+                            "<div id=\"items-rows\" hx-swap-oob=\"innerHTML\">{rows}</div>"
+                        ));
                         html.push_str(&super::oob_flash(template.text.cat_saved, false));
                         super::fragment_response(html)
                     }
@@ -727,44 +754,49 @@ pub async fn quick_register(
             }
             Redirect::to("/admin/items?quick=1").into_response()
         }
-        Err(AppError::Validation(errors)) => {
-            let message = errors
-                .iter()
-                .map(|e| e.message.clone())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if hx {
-                // The refusal banner rides the rows region,
-                // the list's established error channel.
-                let query = ListQuery {
-                    category: None,
-                    page: None,
-                    q: None,
-                    stock: None,
-                    error: Some(message),
-                    quick: None,
-                };
-                return match build_list(&pool, &session, &staff, &query).await {
-                    Ok(template) => super::fragment_response(super::fragment(
-                        crate::views::staff::items::ItemsRowsTemplate {
-                            text: template.text.clone(),
-                            low_label: template.low_label.clone(),
-                            error: template.error.clone(),
-                            rows: template.rows.clone(),
-                            pager: template.pager.clone(),
-                        },
-                    )),
-                    Err(response) => super::hx_full_redirect(response),
-                };
+        Ok(QuickRegisterSave::Refused(errors)) => {
+            let categories = match load_categories(&pool, branch_id).await {
+                Ok(categories) => categories,
+                Err(e) => return super::server_error("item screen category load failed", &e),
+            };
+            let query = ListQuery {
+                category: None,
+                page: None,
+                q: None,
+                stock: None,
+                error: None,
+                quick: None,
+            };
+            match build_list(&pool, &session, &staff, &query).await {
+                Ok(mut template) => {
+                    template.quick_rows = quick_rows(&categories, &typed, &errors);
+                    template.quick_error = Some(if errors.is_empty() {
+                        template.text.msg_enter_at_least_one_item.to_string()
+                    } else {
+                        template.text.item_quick_refused.to_string()
+                    });
+                    if hx {
+                        let mut html = quick_form(&template);
+                        html.push_str(&super::oob_flash_clear());
+                        super::fragment_response(html)
+                    } else {
+                        render(template)
+                    }
+                }
+                Err(response) => super::hx_full_redirect(response),
             }
-            Redirect::to(&format!(
-                "/admin/items?error={}",
-                super::urlencoding_component(&message)
-            ))
-            .into_response()
         }
         Err(e) => super::server_error("quick register failed", &e),
     }
+}
+
+/// The quick-register form alone, from a built list page.
+fn quick_form(template: &ItemListTemplate) -> String {
+    super::fragment(crate::views::staff::items::QuickRegisterTemplate {
+        text: template.text.clone(),
+        quick_rows: template.quick_rows.clone(),
+        quick_error: template.quick_error.clone(),
+    })
 }
 
 /// The blank create form. New items start active and on sale,
@@ -892,7 +924,7 @@ pub async fn edit_page(
     let stale_message = query
         .stale
         .is_some()
-        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+        .then(|| crate::staff_text::current().stale_form.to_string());
     render_edit(
         &pool,
         &staff,
@@ -1030,9 +1062,9 @@ fn edit_form_answer(
     let mut html = super::fragment(crate::views::staff::items::ItemFormTemplate::from_edit(
         template,
     ));
-    if let Some(message) = flash {
-        html.push_str(&super::oob_flash(&message, false));
-    }
+    html.push_str(&flash.map_or_else(super::oob_flash_clear, |message| {
+        super::oob_flash(&message, false)
+    }));
     super::fragment_response(html)
 }
 
@@ -1060,9 +1092,9 @@ async fn image_block_answer(
             .as_deref()
             .map(crate::image_paths::thumb_path),
     });
-    if let Some(message) = flash {
-        html.push_str(&super::oob_flash(&message, false));
-    }
+    html.push_str(&flash.map_or_else(super::oob_flash_clear, |message| {
+        super::oob_flash(&message, false)
+    }));
     super::fragment_response(html)
 }
 
@@ -1074,9 +1106,13 @@ async fn stock_block_answer(
     pool: &PgPool,
     branch_id: i64,
     id: i64,
-    stock_error: Option<String>,
+    refused: Option<(String, StockTyped)>,
     flash: Option<String>,
 ) -> Response {
+    let (stock_error, stock_typed) = match refused {
+        Some((message, typed)) => (Some(message), typed),
+        None => (None, StockTyped::default()),
+    };
     let item = match menu_repository::find_item(pool, id).await {
         Ok(Some(item)) if item.branch_id == branch_id => item,
         Ok(_) => return super::not_found(),
@@ -1086,14 +1122,15 @@ async fn stock_block_answer(
         text: crate::staff_text::current(),
         item_id: id,
         stock_error,
+        stock_typed,
         stock_current_text: Some(match item.stock_quantity {
             Some(quantity) => quantity.to_string(),
             None => crate::staff_text::current().msg_not_tracked.to_string(),
         }),
     });
-    if let Some(message) = flash {
-        html.push_str(&super::oob_flash(&message, false));
-    }
+    html.push_str(&flash.map_or_else(super::oob_flash_clear, |message| {
+        super::oob_flash(&message, false)
+    }));
     super::fragment_response(html)
 }
 
@@ -1121,34 +1158,37 @@ pub async fn upload_image(
         Err(e) => return super::server_error("image upload load failed", &e),
     };
     let mut upload: Option<(Option<String>, Vec<u8>)> = None;
+    // Why nothing usable arrived: no file chosen, a file over the
+    // size limit, or an upload cut off on the way.
+    let mut problem = crate::staff_text::current().msg_image_file_required;
     loop {
         match multipart.next_field().await {
-            Ok(Some(field)) => {
+            Ok(Some(mut field)) => {
                 if field.name() == Some("image") {
                     let name = field.file_name().map(str::to_string);
-                    match field.bytes().await {
-                        Ok(bytes) => upload = Some((name, bytes.to_vec())),
-                        Err(e) => tracing::warn!("image field read failed: {e}"),
+                    match super::content::read_image_field(&mut field).await {
+                        Ok(Some(bytes)) if !bytes.is_empty() => upload = Some((name, bytes)),
+                        Ok(Some(_)) => {}
+                        Ok(None) => problem = crate::staff_text::current().shop_map_too_large,
+                        Err(e) => {
+                            tracing::warn!("image field read failed: {e}");
+                            problem = crate::staff_text::current().shop_map_store_failed;
+                            break;
+                        }
                     }
                 }
             }
             Ok(None) => break,
             Err(e) => {
                 tracing::warn!("multipart read failed: {e}");
+                problem = crate::staff_text::current().shop_map_store_failed;
                 break;
             }
         }
     }
     let Some((original_name, bytes)) = upload else {
         if hx {
-            return image_block_answer(
-                &pool,
-                branch_id,
-                id,
-                Some(IMAGE_FILE_REQUIRED_MESSAGE.to_string()),
-                None,
-            )
-            .await;
+            return image_block_answer(&pool, branch_id, id, Some(problem.to_string()), None).await;
         }
         return render_edit(
             &pool,
@@ -1157,14 +1197,14 @@ pub async fn upload_image(
             id,
             false,
             None,
-            Some(IMAGE_FILE_REQUIRED_MESSAGE.to_string()),
+            Some(problem.to_string()),
             None,
         )
         .await;
     };
     match image_upload::store_image(original_name.as_deref(), &bytes).await {
         Ok(stored) => {
-            if let Err(e) = menu_repository::update_item_image(
+            match menu_repository::update_item_image(
                 &pool,
                 branch_id,
                 id,
@@ -1173,8 +1213,19 @@ pub async fn upload_image(
             )
             .await
             {
-                image_upload::delete_stored_image(&stored.path);
-                return super::server_error("image attach failed", &e);
+                // The person's own photo must not make their open
+                // form stale.
+                Ok(Some((before, after))) => {
+                    form_ticket_service::restamp(&session, &item_scope(id), before, after).await;
+                }
+                Ok(None) => {
+                    image_upload::delete_stored_image(&stored.path);
+                    return super::not_found();
+                }
+                Err(e) => {
+                    image_upload::delete_stored_image(&stored.path);
+                    return super::server_error("image attach failed", &e);
+                }
             }
             if let Some(old) = item.image_path.as_deref() {
                 image_upload::delete_stored_image(old);
@@ -1228,7 +1279,11 @@ pub async fn upload_image(
                     &pool,
                     branch_id,
                     id,
-                    Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
+                    Some(
+                        crate::staff_text::current()
+                            .shop_map_store_failed
+                            .to_string(),
+                    ),
                     None,
                 )
                 .await
@@ -1240,7 +1295,11 @@ pub async fn upload_image(
                     id,
                     false,
                     None,
-                    Some(IMAGE_STORE_FAILED_MESSAGE.to_string()),
+                    Some(
+                        crate::staff_text::current()
+                            .shop_map_store_failed
+                            .to_string(),
+                    ),
                     None,
                 )
                 .await
@@ -1268,8 +1327,12 @@ pub async fn remove_image(
         Ok(_) => return super::not_found(),
         Err(e) => return super::server_error("image remove load failed", &e),
     };
-    if let Err(e) = menu_repository::update_item_image(&pool, branch_id, id, None, staff.id).await {
-        return super::server_error("image remove failed", &e);
+    match menu_repository::update_item_image(&pool, branch_id, id, None, staff.id).await {
+        Ok(Some((before, after))) => {
+            form_ticket_service::restamp(&session, &item_scope(id), before, after).await;
+        }
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("image remove failed", &e),
     }
     if let Some(old) = item.image_path.as_deref() {
         image_upload::delete_stored_image(old);
@@ -1318,24 +1381,20 @@ pub async fn update(
     // (docs/LOCKING_INVENTORY.md): a submit without a
     // valid ticket was not rendered from the current
     // record, so it is refused as stale.
-    let Some(expected) =
-        form_ticket_service::consume(&session, &item_scope(id), &form.form_ticket).await
-    else {
-        // A stale save explains itself on the reloaded
-        // page; an htmx post takes the same full
-        // navigation via the HX-Redirect conversion.
-        if hx {
-            return super::hx_full_redirect(stale_redirect(id));
-        }
-        return stale_redirect(id);
-    };
+    let expected = form_ticket_service::consume(&session, &item_scope(id), &form.form_ticket).await;
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let before = menu_repository::find_item_in_branch(&pool, branch_id, id)
         .await
         .ok()
         .flatten()
         .map(|item| (item.diet_tags, item.allergens_checked));
-    match catalog_admin::update_item(&pool, branch_id, id, &form, staff.id, Some(expected)).await {
+    let saved = match expected {
+        Some(expected) => {
+            catalog_admin::update_item(&pool, branch_id, id, &form, staff.id, Some(expected)).await
+        }
+        None => Err(form_ticket_service::stale_conflict()),
+    };
+    match saved {
         Ok(()) => {
             if let Some((tags, checked)) = before {
                 audit_tags(&pool, staff.id, id, &tags, checked, &form).await;
@@ -1366,31 +1425,47 @@ pub async fn update(
             }
             Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => {
+        Err(AppError::NotFound) => super::not_found(),
+        Err(error) => {
+            // A refusal keeps everything typed: field errors, or
+            // the explanation that the record moved, with what is
+            // saved now beside each field that differs.
+            let (mut errors, stale_message) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("item update failed", &e),
+            };
             let categories = match load_categories(&pool, branch_id).await {
                 Ok(categories) => categories,
                 Err(e) => return super::server_error("item screen category load failed", &e),
             };
-            let mut values = FormValues::from(&form);
-            let mut form_ticket = String::new();
-            if let Ok(Some(item)) = menu_repository::find_item(&pool, id).await {
-                values.item_id = Some(id);
-                values.image_path = item.image_path.clone();
-                values.stock_current_text = Some(match item.stock_quantity {
-                    Some(quantity) => quantity.to_string(),
-                    None => crate::staff_text::current().msg_not_tracked.to_string(),
-                });
-                // The spent ticket is gone; the
-                // re-rendered form carries a fresh one
-                // minted from the record's current stamp.
-                form_ticket = form_ticket_service::issue(
-                    &session,
-                    &item_scope(id),
-                    item.updated_at.timestamp_micros(),
-                )
-                .await;
+            let item = match menu_repository::find_item_in_branch(&pool, branch_id, id).await {
+                Ok(Some(item)) => item,
+                Ok(None) => return super::not_found(),
+                Err(e) => return super::server_error("item load failed", &e),
+            };
+            if stale_message.is_some() {
+                errors.extend(saved_now_notes(&form, &item, &categories));
             }
-            let template = form_template(
+            let mut values = FormValues::from(&form);
+            values.item_id = Some(id);
+            values.image_path = item.image_path.clone();
+            values.stock_current_text = Some(match item.stock_quantity {
+                Some(quantity) => quantity.to_string(),
+                None => crate::staff_text::current().msg_not_tracked.to_string(),
+            });
+            // The spent ticket is gone; the re-rendered form
+            // carries a fresh one.
+            let form_ticket = form_ticket_service::issue(
+                &session,
+                &item_scope(id),
+                form_ticket_service::redraw_stamp(
+                    expected,
+                    stale_message.is_some(),
+                    item.updated_at,
+                ),
+            )
+            .await;
+            let mut template = form_template(
                 &staff,
                 &categories,
                 crate::staff_text::current().msg_edit_item,
@@ -1400,41 +1475,146 @@ pub async fn update(
                 errors,
                 None,
                 form_ticket,
-                None,
+                stale_message,
                 branch_id,
                 branches,
                 crate::session::staff_text(&session).await,
             );
+            // The price question compares with the price on
+            // record, not with the one typed before the refusal.
+            template.original_price = item.price_yen.to_string();
             if hx {
                 edit_form_answer(&template, None)
             } else {
                 render(template)
             }
         }
-        Err(AppError::Conflict(_)) => {
-            if hx {
-                super::hx_full_redirect(stale_redirect(id))
-            } else {
-                stale_redirect(id)
-            }
-        }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("item update failed", &e),
     }
+}
+
+/// What the record holds now, under each field where a refused
+/// stale form differs from it: the person sees what the other
+/// change was before replacing it.
+fn saved_now_notes(
+    form: &ItemForm,
+    item: &crate::models::menu::MenuItem,
+    categories: &[MenuCategory],
+) -> Vec<FieldError> {
+    let text = crate::staff_text::current();
+    let number = |value: Option<i64>| value.map(|n| n.to_string()).unwrap_or_default();
+    let same_number = |typed: &str, stored: &str| {
+        crate::validation::whole_number(typed).map(|n| n.to_string()) == Some(stored.to_string())
+    };
+    let on_off = |on: bool| -> String {
+        let word = if on {
+            text.stale_box_on
+        } else {
+            text.stale_box_off
+        };
+        word.to_string()
+    };
+    let stored_category = categories
+        .iter()
+        .find(|category| category.id == item.category_id)
+        .map(|category| category.name.clone())
+        .unwrap_or_default();
+    let mut notes = Vec::new();
+    let mut note = |field: &'static str, differs: bool, now: String| {
+        if differs {
+            let now = if now.trim().is_empty() {
+                text.stale_blank.to_string()
+            } else {
+                now
+            };
+            notes.push(FieldError::new(
+                field,
+                &text.fill1(text.stale_saved_now, now),
+            ));
+        }
+    };
+    note(
+        "category_id",
+        form.category_id.trim() != item.category_id.to_string(),
+        stored_category,
+    );
+    for (field, typed, now) in [
+        ("name", &form.name, Some(&item.name)),
+        ("name_en", &form.name_en, item.name_en.as_ref()),
+        ("description", &form.description, item.description.as_ref()),
+        (
+            "description_en",
+            &form.description_en,
+            item.description_en.as_ref(),
+        ),
+        ("code", &form.code, item.code.as_ref()),
+        ("barcode", &form.barcode, item.barcode.as_ref()),
+    ] {
+        let now = now.map(String::as_str).unwrap_or_default();
+        // A browser sends line breaks as CRLF.
+        let differs = typed.replace("\r\n", "\n").trim() != now.replace("\r\n", "\n").trim();
+        note(field, differs, now.to_string());
+    }
+    for (field, typed, now) in [
+        ("price_yen", &form.price_yen, item.price_yen.to_string()),
+        (
+            "cost_price_yen",
+            &form.cost_price_yen,
+            number(item.cost_price_yen),
+        ),
+        (
+            "low_stock_threshold",
+            &form.low_stock_threshold,
+            number(item.low_stock_threshold),
+        ),
+        (
+            "display_order",
+            &form.display_order,
+            item.display_order.to_string(),
+        ),
+    ] {
+        let differs = typed.trim() != now && !same_number(typed, &now);
+        note(field, differs, now);
+    }
+    note(
+        "tax_class",
+        crate::models::tax::parse_class(&form.tax_class) != Some(item.tax_class.as_str()),
+        if item.tax_class == crate::models::tax::CLASS_REDUCED {
+            text.tax_class_reduced
+        } else {
+            text.tax_class_standard
+        }
+        .to_string(),
+    );
+    note(
+        "printer_target",
+        form.printer_target.trim() != item.printer_target,
+        text.print_target_label(&item.printer_target).to_string(),
+    );
+    note(
+        "is_sold_out",
+        form.is_sold_out.is_some() != item.is_sold_out,
+        on_off(item.is_sold_out),
+    );
+    note(
+        "is_active",
+        form.is_active.is_some() != item.is_active,
+        on_off(item.is_active),
+    );
+    notes
 }
 
 /// The sold-out quick toggle: flips the flag and returns to
 /// the list, still filtered to the item's category (the
 /// back-office list rule).
-/// The HX answer for a row action: the rebuilt row,
-/// plus an optional flash line out-of-band.
+/// The HX answer for a row action: the rebuilt row; a refused
+/// stock change shows its message on the row and keeps what was
+/// typed.
 async fn row_answer(
     pool: &PgPool,
     session: &Session,
     branch_id: i64,
     id: i64,
-    flash: Option<String>,
-    is_error: bool,
+    refused: Option<crate::views::staff::items::StockRefused>,
 ) -> Response {
     let categories = match load_categories(pool, branch_id).await {
         Ok(categories) => categories,
@@ -1446,19 +1626,19 @@ async fn row_answer(
         .map(|(rank, category)| (category.id, category.effective_color(rank)))
         .collect();
     let text = crate::session::staff_text(session).await;
-    let row = match menu_repository::find_item_list_row(pool, branch_id, id).await {
+    let mut row = match menu_repository::find_item_list_row(pool, branch_id, id).await {
         Ok(Some(row)) => item_row(row, &category_colors, &text),
         Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("item row load failed", &e),
     };
+    row.stock_refused = refused;
     let mut html = super::fragment(crate::views::staff::items::ItemRowTemplate {
         text: text.clone(),
         low_label: text.menu_stock_badge_low.to_string(),
         row,
     });
-    if let Some(message) = flash {
-        html.push_str(&super::oob_flash(&message, is_error));
-    }
+    // A message from an earlier action never outlives it.
+    html.push_str(&super::oob_flash_clear());
     super::fragment_response(html)
 }
 
@@ -1495,7 +1675,7 @@ pub async fn toggle_sold_out(
     )
     .await;
     if super::is_hx(&headers) {
-        row_answer(&pool, &session, branch_id, id, None, false).await
+        row_answer(&pool, &session, branch_id, id, None).await
     } else {
         Redirect::to(&format!("/admin/items?category={}", item.category_id)).into_response()
     }
@@ -1521,12 +1701,56 @@ pub struct StockAdjustForm {
     pub from: String,
 }
 
+/// Answers a refused stock change where the person is looking:
+/// on the list row or in the editor's stock section, with the
+/// action, quantity and reason still filled in. Without htmx the
+/// message rides the redirect back.
+async fn stock_refusal(
+    pool: &PgPool,
+    session: &Session,
+    branch_id: i64,
+    id: i64,
+    hx: bool,
+    form: &StockAdjustForm,
+    message: &str,
+) -> Response {
+    let from_edit = form.from == "edit";
+    if !hx {
+        let encoded = super::urlencoding_component(message);
+        return if from_edit {
+            Redirect::to(&format!("/admin/items/{id}/edit?stock_error={encoded}")).into_response()
+        } else {
+            Redirect::to(&format!("/admin/items?error={encoded}")).into_response()
+        };
+    }
+    let typed = StockTyped {
+        action: form.action.clone(),
+        quantity: form.quantity.clone(),
+        reason: form.reason.clone(),
+    };
+    if from_edit {
+        stock_block_answer(
+            pool,
+            branch_id,
+            id,
+            Some((message.to_string(), typed)),
+            None,
+        )
+        .await
+    } else {
+        let refused = crate::views::staff::items::StockRefused {
+            message: message.to_string(),
+            typed,
+        };
+        row_answer(pool, session, branch_id, id, Some(refused)).await
+    }
+}
+
 /// POST /admin/items/{id}/stock — one manual stock
 /// adjustment (W6, workbook STOCK section 5): the menu
 /// gate, the session branch, the ledger movement and
-/// the audit row in one service call. A refusal rides
-/// the redirect back as a banner, the orders-board
-/// pattern, so a failed adjustment is never a dead end.
+/// the audit row in one service call. A refusal answers
+/// where the form is, with everything typed kept.
 pub async fn adjust_stock(
     State(pool): State<PgPool>,
     session: Session,
@@ -1542,14 +1766,6 @@ pub async fn adjust_stock(
     let (branch_id, _branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let from_edit = form.from == "edit";
     let hx_list = hx && !from_edit;
-    let fail = |message: &str| -> Response {
-        let encoded = super::urlencoding_component(message);
-        if from_edit {
-            Redirect::to(&format!("/admin/items/{id}/edit?stock_error={encoded}")).into_response()
-        } else {
-            Redirect::to(&format!("/admin/items?error={encoded}")).into_response()
-        }
-    };
     let action = match form.action.as_str() {
         "set" => crate::services::stock_admin::StockAction::Set,
         "add" => crate::services::stock_admin::StockAction::Add,
@@ -1557,43 +1773,19 @@ pub async fn adjust_stock(
         "waste" => crate::services::stock_admin::StockAction::Waste,
         "stop" => crate::services::stock_admin::StockAction::Stop,
         _ => {
-            if hx && from_edit {
-                return stock_block_answer(
-                    &pool,
-                    branch_id,
-                    id,
-                    Some(
-                        crate::staff_text::current()
-                            .msg_choose_a_stock_action
-                            .to_string(),
-                    ),
-                    None,
-                )
-                .await;
-            }
-            return fail(crate::staff_text::current().msg_choose_a_stock_action);
+            let message = crate::staff_text::current().msg_choose_a_stock_action;
+            return stock_refusal(&pool, &session, branch_id, id, hx, &form, message).await;
         }
     };
     let quantity = match form.quantity.trim() {
-        "" => 0,
-        raw => match raw.parse::<i64>() {
-            Ok(value) => value,
-            Err(_) => {
-                if hx && from_edit {
-                    return stock_block_answer(
-                        &pool,
-                        branch_id,
-                        id,
-                        Some(
-                            crate::staff_text::current()
-                                .msg_quantity_must_be_a_whole
-                                .to_string(),
-                        ),
-                        None,
-                    )
-                    .await;
-                }
-                return fail(crate::staff_text::current().msg_quantity_must_be_a_whole);
+        // Stop tracking takes no quantity; every other action
+        // needs one (a blank "set to" is not zero).
+        _ if action == crate::services::stock_admin::StockAction::Stop => 0,
+        raw => match crate::validation::whole_number(raw) {
+            Some(value) => value,
+            None => {
+                let message = crate::staff_text::current().msg_quantity_must_be_a_whole;
+                return stock_refusal(&pool, &session, branch_id, id, hx, &form, message).await;
             }
         },
     };
@@ -1609,6 +1801,10 @@ pub async fn adjust_stock(
     .await
     {
         Ok(adjustment) => {
+            // The person's own stock change must not make their
+            // open form stale.
+            let (before, after) = adjustment.stamps;
+            form_ticket_service::restamp(&session, &item_scope(id), before, after).await;
             let reason = form.reason.trim();
             let detail = match action {
                 crate::services::stock_admin::StockAction::Set => format!(
@@ -1660,19 +1856,13 @@ pub async fn adjust_stock(
                     Redirect::to(&format!("/admin/items/{id}/edit?saved=1")).into_response()
                 }
             } else if hx_list {
-                row_answer(&pool, &session, branch_id, id, None, false).await
+                row_answer(&pool, &session, branch_id, id, None).await
             } else {
                 Redirect::to("/admin/items").into_response()
             }
         }
         Err(AppError::Conflict(message)) => {
-            if hx_list {
-                row_answer(&pool, &session, branch_id, id, Some(message), true).await
-            } else if hx && from_edit {
-                stock_block_answer(&pool, branch_id, id, Some(message), None).await
-            } else {
-                fail(&message)
-            }
+            stock_refusal(&pool, &session, branch_id, id, hx, &form, &message).await
         }
         Err(AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("stock adjustment failed", &e),

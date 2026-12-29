@@ -83,13 +83,21 @@ has /tmp/t1_rs_home.html '>Products<' "RS-04 side menu group: Products"
 has /tmp/t1_rs_home.html '>Settings<' "RS-04 side menu group: Settings"
 has /tmp/t1_rs_home.html 'data-icons-toggle' "RS-04 icons-only toggle present"
 
+# The state a sheet row was opened with (its `was` stamp): a
+# changed row without it is refused as stale.
+cat_was() { # category id
+  curl -s -b $JA "$BASE/admin/categories" -o /tmp/t1_rs_was.html
+  grep -o "value=\"$1\"><input type=\"hidden\" name=\"row_[0-9]*_was\" value=\"[^\"]*\"" /tmp/t1_rs_was.html \
+    | head -1 | sed 's/.*value="//; s/"$//'
+}
+
 # RS-05: bulk save renames + sets the short name on one
 # row and creates a second category in the same POST.
 SYSID=$(db1 "SELECT id FROM menu_categories WHERE is_system AND branch_id = (SELECT branch_id FROM menu_categories WHERE id = $CID) ORDER BY id LIMIT 1")
 BID=$(db1 "SELECT branch_id FROM menu_categories WHERE id = $CID")
 cpost $JA "/admin/categories/bulk-save" "/admin/categories" \
   --data-urlencode "row_count=2" \
-  --data-urlencode "row_0_id=$CID" --data-urlencode "row_0_name=$CAT Renamed" \
+  --data-urlencode "row_0_id=$CID" --data-urlencode "row_0_was=$(cat_was "$CID")" --data-urlencode "row_0_name=$CAT Renamed" \
   --data-urlencode "row_0_name_en=" --data-urlencode "row_0_short_name=$SHORT" \
   --data-urlencode "row_0_code=" --data-urlencode "row_0_color=3" \
   --data-urlencode "row_0_order=0" --data-urlencode "row_0_active=1" \
@@ -115,7 +123,7 @@ has /tmp/t1_rs_reg.html "$SHORT" "RS-06 register category tile uses the short na
 # system category; the item survives.
 cpost $JA "/admin/categories/bulk-save" "/admin/categories" \
   --data-urlencode "row_count=1" \
-  --data-urlencode "row_0_id=$CID" --data-urlencode "row_0_name=$CAT Renamed" \
+  --data-urlencode "row_0_id=$CID" --data-urlencode "row_0_was=$(cat_was "$CID")" --data-urlencode "row_0_name=$CAT Renamed" \
   --data-urlencode "row_0_name_en=" --data-urlencode "row_0_short_name=$SHORT" \
   --data-urlencode "row_0_code=" --data-urlencode "row_0_color=" \
   --data-urlencode "row_0_order=0" --data-urlencode "row_0_active=1" \
@@ -137,7 +145,7 @@ cpost $JA "/admin/categories/bulk-save" "/admin/categories" \
   --data-urlencode "row_0_code=" --data-urlencode "row_0_color=" \
   --data-urlencode "row_0_order=999999" --data-urlencode "row_0_active=1" \
   --data-urlencode "row_0_delete=1" \
-  --data-urlencode "row_1_id=$CID2" --data-urlencode "row_1_name=$CAT2 Renamed" \
+  --data-urlencode "row_1_id=$CID2" --data-urlencode "row_1_was=$(cat_was "$CID2")" --data-urlencode "row_1_name=$CAT2 Renamed" \
   --data-urlencode "row_1_name_en=" --data-urlencode "row_1_short_name=" \
   --data-urlencode "row_1_code=" --data-urlencode "row_1_color=" \
   --data-urlencode "row_1_order=5" --data-urlencode "row_1_active=1" >/dev/null
@@ -184,18 +192,18 @@ QITEM3="RS QuickC $RUN"
 BEFORE=$(db1 "SELECT COUNT(*) FROM menu_items")
 curl -s -b $JA "$BASE/admin/items" -o /tmp/t1_rs_page.html
 C=$(csrf /tmp/t1_rs_page.html)
-LOC=$(curl -s -b $JA -c $JA -o /dev/null -D - -X POST "$BASE/admin/items/quick-register" \
+curl -s -b $JA -c $JA -o /tmp/t1_rs_quick.html -X POST "$BASE/admin/items/quick-register" \
   --data-urlencode "qrow_count=2" \
   --data-urlencode "q_name_0=$QITEM3" --data-urlencode "q_price_0=900" \
   --data-urlencode "q_tax_0=10" --data-urlencode "q_category_0=$CID2" \
   --data-urlencode "q_name_1=" --data-urlencode "q_price_1=500" \
   --data-urlencode "q_tax_1=standard" --data-urlencode "q_category_1=$CID2" \
-  --data-urlencode "$CTF=$C" | grep -i '^location:' | tr -d '\r')
+  --data-urlencode "$CTF=$C"
 AFTER=$(db1 "SELECT COUNT(*) FROM menu_items")
 [ "$AFTER" = "$BEFORE" ] && [ -z "$(db1 "SELECT id FROM menu_items WHERE name = '$QITEM3'")" ] \
   && ok "RS-09C half-filled row refuses the save, nothing written" || ng "RS-09C half-filled row refuses the save, nothing written"
-echo "$LOC" | grep -q 'Row%202' \
-  && ok "RS-09C refusal names the half-filled row" || ng "RS-09C refusal names the half-filled row"
+grep -q "quick-row-error" /tmp/t1_rs_quick.html && grep -q "value=\"$QITEM3\"" /tmp/t1_rs_quick.html \
+  && ok "RS-09C refusal marks the half-filled row and keeps what was typed" || ng "RS-09C refusal marks the half-filled row and keeps what was typed"
 
 # RS-10: code/barcode land via the full editor and the
 # items search finds the item by either.

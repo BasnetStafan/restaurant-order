@@ -42,7 +42,9 @@ pub struct Branch {
 pub struct BranchOption {
     /// Branch ID.
     pub id: i64,
-    /// Display name (the Japanese name).
+    /// Display name in the staff member's language: the English
+    /// name for an English account when the branch has one, the
+    /// registered name otherwise.
     pub name: String,
 }
 
@@ -50,7 +52,9 @@ impl From<&Branch> for BranchOption {
     fn from(branch: &Branch) -> Self {
         Self {
             id: branch.id,
-            name: branch.name.clone(),
+            name: crate::staff_text::current()
+                .own_name(&branch.name, Some(&branch.name_en))
+                .to_string(),
         }
     }
 }

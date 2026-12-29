@@ -15,11 +15,11 @@ use axum::Form;
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tower_sessions::Session;
 
-use super::dine_in::{LangForm, cart_bar, menu_card, option_group_views};
+use super::dine_in::{LangForm, added_message, cart_bar, menu_card, option_group_views};
 use super::{
     error_response_chrome, fragment, fragment_response, is_en, is_hx, reorder_lines,
     set_flash_message, take_flash_message, tax_summary_rows, toggle_return,
@@ -36,7 +36,9 @@ use crate::messages::{
 };
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
-use crate::repositories::{menu_repository, options_repository, order_repository};
+use crate::repositories::{
+    menu_repository, options_repository, order_repository, payment_repository,
+};
 use crate::services::ordering_service;
 use crate::session::{SESSION_CART_KEY, SESSION_LANG, SESSION_TAKEOUT_BRANCH_ID};
 use crate::views::customer::dinein::{
@@ -378,7 +380,11 @@ pub async fn menu(State(pool): State<PgPool>, session: Session) -> Response {
 pub async fn set_lang(session: Session, Form(form): Form<LangForm>) -> Response {
     let lang = if form.lang == "en" { "en" } else { "ja" };
     let _ = session.insert(SESSION_LANG, lang).await;
-    let mut response = Redirect::to(&toggle_return(form.next.as_deref(), true)).into_response();
+    let next = toggle_return(form.next.as_deref(), true);
+    if next.starts_with(STATUS_PATH) {
+        keep_status(&session).await;
+    }
+    let mut response = Redirect::to(&next).into_response();
     crate::guest_lang::remember(&mut response, lang == "en");
     response
 }
@@ -510,51 +516,47 @@ async fn render_item(
     })
 }
 
-/// The quick-add answer for htmx submits (the EC
-/// pattern, shared with dine-in): toast on growth, badge
-/// and bottom-bar swaps.
+/// The quick-add answer for htmx submits (shared shape with
+/// dine-in): the toast that says what went in, or why nothing
+/// did, and the badge and bottom-bar swaps. A refused add
+/// (GBUG-4), or one the quantity limit left at nothing, tells the
+/// page script to keep the modal open.
 async fn add_answer(
     pool: &PgPool,
     key: &str,
     item_id: i64,
-    prev_count: i32,
-    refusal: Option<&str>,
+    outcome: Result<ordering_service::Added, &str>,
     en: bool,
 ) -> Response {
-    let added = refusal.is_none();
-    let lines = cart_repository::list_lines(pool, &CartOwner::Key(key.to_string()))
-        .await
-        .unwrap_or_default();
+    let lines = match cart_repository::list_lines(pool, &CartOwner::Key(key.to_string())).await {
+        Ok(lines) => lines,
+        Err(e) => return server_error("takeout cart load failed", &e, en),
+    };
     let (count, total) = ordering_service::cart_totals(&lines);
     let t = texts(en);
-    let mut body = String::new();
-    if added
-        && count > prev_count
-        && let Ok(Some(item)) = menu_repository::find_item(pool, item_id).await
-    {
-        body.push_str(&fragment(CartToastTemplate {
-            close_label: t.close_label.to_string(),
-            message: t
-                .added_to_cart
-                .replace("{}", display_name(&item.name, &item.name_en, en)),
-            refused: false,
-        }));
-    }
-    // GBUG-4: a refused add says why, in the toast's refusal
-    // form, and tells the page script to keep the modal open.
-    if let Some(message) = refusal {
-        body.push_str(&fragment(CartToastTemplate {
-            close_label: t.close_label.to_string(),
-            message: crate::customer_text::localize_message(message, en).to_string(),
-            refused: true,
-        }));
-    }
+    let (message, refused) = match outcome {
+        Ok(added) => added_message(added, &item_name(pool, item_id, en).await, &t),
+        Err(message) => (localize_message(message, en), true),
+    };
+    let mut body = fragment(CartToastTemplate {
+        close_label: t.close_label.to_string(),
+        message,
+        refused,
+    });
     body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
     body.push_str(&fragment(CartBarTemplate {
         bar: cart_bar(count, total, "/takeout/cart", &t),
         oob: true,
     }));
-    super::refused_add_header(fragment_response(body), refusal.is_some())
+    super::refused_add_header(fragment_response(body), refused)
+}
+
+/// A dish's name in the guest's language; empty when it is gone.
+async fn item_name(pool: &PgPool, item_id: i64, en: bool) -> String {
+    match menu_repository::find_item(pool, item_id).await {
+        Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
+        _ => String::new(),
+    }
 }
 
 /// POST /takeout/item/{id}/add (form fields: quantity, note,
@@ -576,7 +578,9 @@ pub async fn add_to_cart(
     // message. A missing field defaults to 1.
     let quantity: i32 = match form.get("quantity") {
         None => 1,
-        Some(v) => v.parse().unwrap_or(0),
+        Some(v) => crate::validation::whole_number(v)
+            .and_then(|value| i32::try_from(value).ok())
+            .unwrap_or(0),
     };
     let note = form.get("note");
     let choices: Vec<i64> = form.option_value_ids();
@@ -586,7 +590,6 @@ pub async fn add_to_cart(
         note: note.unwrap_or_default().to_string(),
         chosen: choices.clone(),
     };
-    let prev_count = cart_count(&pool, &key).await;
     match ordering_service::add_to_cart(
         &pool,
         &CartOwner::Key(key.clone()),
@@ -597,24 +600,24 @@ pub async fn add_to_cart(
     )
     .await
     {
-        Ok(()) => {
+        Ok(added) => {
             if is_hx(&headers) {
-                add_answer(&pool, &key, id, prev_count, None, en).await
-            } else {
-                // Basnet's call, same as dine-in: the detail-page
-                // add returns to the item cards, not the cart;
-                // the confirmation rides the flash slot.
-                let name = match menu_repository::find_item(&pool, id).await {
-                    Ok(Some(item)) => display_name(&item.name, &item.name_en, en).to_string(),
-                    _ => String::new(),
-                };
-                set_flash_message(&session, texts(en).added_to_cart.replace("{}", &name)).await;
-                Redirect::to("/takeout").into_response()
+                return add_answer(&pool, &key, id, Ok(added), en).await;
             }
+            let (message, refused) =
+                added_message(added, &item_name(&pool, id, en).await, &texts(en));
+            if refused {
+                return render_item(&pool, &session, id, Some(message), Some(echo)).await;
+            }
+            // Basnet's call, same as dine-in: the detail-page
+            // add returns to the item cards, not the cart;
+            // the confirmation rides the flash slot.
+            set_flash_message(&session, message).await;
+            Redirect::to("/takeout").into_response()
         }
         Err(AppError::Conflict(message)) => {
             if is_hx(&headers) {
-                add_answer(&pool, &key, id, prev_count, Some(&message), en).await
+                add_answer(&pool, &key, id, Err(&message), en).await
             } else {
                 render_item(&pool, &session, id, Some(message), Some(echo)).await
             }
@@ -627,7 +630,13 @@ pub async fn add_to_cart(
 pub async fn cart_page(State(pool): State<PgPool>, session: Session) -> Response {
     let en = is_en(&session).await;
     let key = cart_key(&pool, &session).await;
-    render_cart(&pool, &key, String::new(), String::new(), None, en).await
+    match build_cart(&pool, &key, String::new(), String::new(), None, en).await {
+        Ok(mut template) => {
+            template.notice = take_flash_message(&session).await;
+            render(template)
+        }
+        Err(response) => response,
+    }
 }
 
 /// Builds the cart page (shared by the page and checkout
@@ -647,6 +656,22 @@ async fn build_cart(
         Err(e) => return Err(server_error("takeout cart load failed", &e, en)),
     };
     let (count, total) = ordering_service::cart_totals(&lines);
+    // Lines that cannot be ordered right now are marked, as on the
+    // dine-in cart.
+    let unavailable = async {
+        let branch_id = ordering_service::takeout_cart_branch(pool, key).await?;
+        ordering_service::unavailable_lines(pool, branch_id, &lines).await
+    };
+    let unavailable = match unavailable.await {
+        Ok(unavailable) => unavailable,
+        Err(e) => {
+            return Err(server_error(
+                "takeout cart availability load failed",
+                &e,
+                en,
+            ));
+        }
+    };
     let views: Vec<CartLineView> = lines
         .iter()
         .map(|line| CartLineView {
@@ -668,6 +693,7 @@ async fn build_cart(
             quantity: line.line.quantity,
             line_total_text: display_price(line.line_total_yen()),
             note: line.line.note.clone().unwrap_or_default(),
+            unavailable: unavailable.contains(&line.line.id),
         })
         .collect();
     Ok(TakeoutCartTemplate {
@@ -679,10 +705,12 @@ async fn build_cart(
         has_lines: !views.is_empty(),
         lines: views,
         total_text: display_price(total),
+        total_yen: total,
         tax_rows: tax_summary_rows(&lines),
         name_value,
         phone_value,
         error,
+        notice: None,
     })
 }
 
@@ -703,24 +731,16 @@ async fn render_cart(
 
 /// The HX answer for a takeout cart line update (the
 /// postback build): the rebuilt lines region plus the
-/// header badge and cart bar out of band. The checkout
+/// header badge out of band (this page has no cart bar). The checkout
 /// form is NOT part of the swap (its typed name/phone
 /// survive); when the update empties the cart, the
 /// checkout block is cleared out of band instead.
 async fn takeout_lines_answer(pool: &PgPool, key: &str, en: bool) -> Response {
     match build_cart(pool, key, String::new(), String::new(), None, en).await {
         Ok(template) => {
-            let t = texts(en);
-            let lines = cart_repository::list_lines(pool, &CartOwner::Key(key.to_string()))
-                .await
-                .unwrap_or_default();
-            let (count, total) = ordering_service::cart_totals(&lines);
+            let count = i32::try_from(template.cart_count).unwrap_or(i32::MAX);
             let mut body = fragment(TakeoutCartLinesTemplate::from_page(&template));
             body.push_str(&fragment(CartBadgeTemplate { count, oob: true }));
-            body.push_str(&fragment(CartBarTemplate {
-                bar: super::dine_in::cart_bar(count, total, "/takeout/cart", &t),
-                oob: true,
-            }));
             if !template.has_lines {
                 body.push_str("<div id=\"takeout-checkout\" hx-swap-oob=\"innerHTML\"></div>");
             }
@@ -736,11 +756,12 @@ pub struct LineForm {
     /// Cart line ID.
     pub line_id: i64,
     /// New quantity; 0 removes the line.
-    #[serde(default, deserialize_with = "super::empty_as_none_i32")]
-    pub quantity: Option<i32>,
+    #[serde(default)]
+    pub quantity: Option<String>,
 }
 
-/// POST /takeout/cart/line.
+/// POST /takeout/cart/line. An empty or unreadable quantity changes
+/// nothing: the lines come back as they are.
 pub async fn update_line(
     State(pool): State<PgPool>,
     session: Session,
@@ -750,12 +771,20 @@ pub async fn update_line(
     let hx = is_hx(&headers);
     let en = is_en(&session).await;
     let key = cart_key(&pool, &session).await;
-    let Some(quantity) = form.quantity else {
-        return Redirect::to("/takeout/cart").into_response();
-    };
-    if let Err(e) =
-        cart_repository::set_quantity(&pool, &CartOwner::Key(key.clone()), form.line_id, quantity)
-            .await
+    let quantity = form
+        .quantity
+        .as_deref()
+        .and_then(crate::validation::whole_number)
+        .and_then(|value| i32::try_from(value).ok())
+        .filter(|value| *value >= 0);
+    if let Some(quantity) = quantity
+        && let Err(e) = cart_repository::set_quantity(
+            &pool,
+            &CartOwner::Key(key.clone()),
+            form.line_id,
+            quantity,
+        )
+        .await
     {
         return server_error("takeout cart update failed", &e, en);
     }
@@ -771,6 +800,9 @@ pub async fn update_line(
 pub struct CheckoutForm {
     /// Customer name.
     pub name: String,
+    /// The total the page showed (rule CF-D3): the order is
+    /// placed at exactly this total or not at all.
+    pub confirmed_total: Option<String>,
     /// Customer phone (hyphens allowed; stored as digits).
     /// Any other posted field (an old page's payment choice
     /// included) is ignored: takeout is always paid at
@@ -778,10 +810,20 @@ pub struct CheckoutForm {
     pub phone: String,
 }
 
-/// Normalises a phone number to digits; None when the shape
-/// is not a plausible Japanese number (0…, 10–11 digits).
+/// Normalises a typed phone number to digits: full-width digits
+/// and the usual separators (hyphens of any kind, spaces, dots,
+/// brackets) are accepted. None when anything else stands in it or
+/// when the shape is not a plausible Japanese number (0…, 10–11
+/// digits).
 pub fn normalise_phone(raw: &str) -> Option<String> {
-    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    let mut digits = String::new();
+    for c in crate::validation::half_width(raw).chars() {
+        match c {
+            '0'..='9' => digits.push(c),
+            '-' | ' ' | '.' | '(' | ')' | '\u{2010}'..='\u{2015}' | '\u{30FC}' | '\u{FF70}' => {}
+            _ => return None,
+        }
+    }
     if (10..=11).contains(&digits.len()) && digits.starts_with('0') {
         Some(digits)
     } else {
@@ -836,7 +878,15 @@ pub async fn checkout(
         )
         .await;
     }
-    match ordering_service::place_takeout_order(&pool, &key, &name, &phone, None).await {
+    let confirmed = ordering_service::Confirmed::Guest {
+        signature: None,
+        total_yen: form
+            .confirmed_total
+            .as_deref()
+            .and_then(crate::validation::whole_number),
+    };
+    match ordering_service::place_takeout_order(&pool, &key, &name, &phone, None, &confirmed).await
+    {
         Ok((order_id, pickup_number)) => {
             crate::auth_throttle::takeout_record_placement(&phone, &ip);
             // Remember the order as this phone's own: the
@@ -855,10 +905,11 @@ pub async fn checkout(
     }
 }
 
-/// The confirmation query.
+/// The confirmation query, and the status page's: the link there
+/// carries the number, to fill the form in.
 #[derive(Deserialize)]
 pub struct DoneQuery {
-    /// The pickup number just issued.
+    /// The pickup number.
     pub pickup: Option<String>,
 }
 
@@ -906,6 +957,10 @@ pub async fn done(
         Ok(items) => items,
         Err(e) => return server_error("takeout confirmation items failed", &e, en),
     };
+    let paid = match payment_repository::paid_order_ids(&pool, &[order.id]).await {
+        Ok(paid) => paid.contains(&order.id),
+        Err(e) => return server_error("takeout confirmation payment check failed", &e, en),
+    };
     let lines = items
         .iter()
         .map(|line| {
@@ -926,6 +981,7 @@ pub async fn done(
         pickup_number: order.pickup_number.clone().unwrap_or_default(),
         lines,
         total_text: display_price(order.total_yen),
+        pay_at_pickup: order.total_yen > 0 && order.status != "cancelled" && !paid,
         wait_line: crate::services::takeout_wait::wait_line(
             &pool,
             order.branch_id,
@@ -936,26 +992,173 @@ pub async fn done(
     })
 }
 
-/// GET /takeout/status — the lookup form.
-pub async fn status_page(State(pool): State<PgPool>, session: Session) -> Response {
-    let en = is_en(&session).await;
-    let key = cart_key(&pool, &session).await;
-    let count = cart_count(&pool, &key).await;
-    render(TakeoutStatusTemplate {
+/// The status page's address.
+const STATUS_PATH: &str = "/takeout/status";
+/// The phone-session key of the last lookup's outcome.
+const STATUS_VIEW_KEY: &str = "takeout_status_view";
+/// Set for the one visit that may show that outcome again.
+const STATUS_KEEP_KEY: &str = "takeout_status_keep";
+
+/// A lookup's outcome, kept in the phone's own session so the
+/// language toggle can show it again: the pair was proven (or
+/// refused) in this session already, so nothing is looked up or
+/// counted a second time.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct StatusView {
+    /// The order the pair matched.
+    order_id: Option<i64>,
+    /// The refusal, as its messages.rs constant.
+    error: Option<String>,
+    /// The pickup number as typed.
+    pickup: String,
+    /// The phone: normalised, or as typed when it is no number.
+    phone: String,
+}
+
+/// Lets the next visit to the status page show the last outcome.
+async fn keep_status(session: &Session) {
+    let _ = session.insert(STATUS_KEEP_KEY, true).await;
+}
+
+/// Sends the phone to the status page with a refusal on it, the
+/// typed pair kept.
+async fn status_refusal(session: &Session, error: &str, pickup: String, phone: String) -> Response {
+    let view = StatusView {
+        order_id: None,
+        error: Some(error.to_string()),
+        pickup,
+        phone,
+    };
+    let _ = session.insert(STATUS_VIEW_KEY, view).await;
+    keep_status(session).await;
+    Redirect::to(STATUS_PATH).into_response()
+}
+
+/// A pickup number as typed or linked, in the shape it is issued.
+fn typed_pickup(raw: &str) -> String {
+    crate::validation::half_width(raw)
+        .to_uppercase()
+        .chars()
+        .take(20)
+        .collect()
+}
+
+/// Builds the status page for an outcome: the order as it is now,
+/// in the phone's language.
+#[allow(clippy::result_large_err)]
+async fn status_template(
+    pool: &PgPool,
+    session: &Session,
+    en: bool,
+    view: &StatusView,
+) -> Result<TakeoutStatusTemplate, Response> {
+    let key = cart_key(pool, session).await;
+    let count = cart_count(pool, &key).await;
+    let order = match view.order_id {
+        Some(id) => match order_repository::find(pool, id).await {
+            Ok(order) => order,
+            Err(e) => return Err(server_error("takeout status load failed", &e, en)),
+        },
+        None => None,
+    };
+    // The returning regular's history: today's other
+    // orders under the same phone number. Shown ONLY after
+    // the pair matched: a phone number alone must never
+    // disclose today's orders - their pickup numbers are
+    // the other half of the credential.
+    let phone_orders = match &order {
+        None => Vec::new(),
+        Some(order) => {
+            match order_repository::list_today_by_phone(pool, order.branch_id, &view.phone).await {
+                Ok(orders) => orders
+                    .iter()
+                    .filter(|o| o.id != order.id)
+                    .map(|o| PhoneOrderView {
+                        pickup_number: o.pickup_number.clone().unwrap_or_default(),
+                        status_label: status_label(&o.status, en).to_string(),
+                        total_text: display_price(o.total_yen),
+                    })
+                    .collect(),
+                Err(e) => return Err(server_error("takeout phone history load failed", &e, en)),
+            }
+        }
+    };
+    let wait_line = match &order {
+        Some(order) => {
+            crate::services::takeout_wait::wait_line(
+                pool,
+                order.branch_id,
+                &order.status,
+                &texts(en),
+            )
+            .await
+        }
+        None => None,
+    };
+    Ok(TakeoutStatusTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         en,
         t: texts(en),
         cart_count: i64::from(count),
-        chrome: super::customer_chrome(&pool, en).await,
-        found: None,
-        error: None,
-        found_order_id: None,
-        found_status: None,
-        wait_line: None,
-        phone_orders: Vec::new(),
-        phone_value: String::new(),
-        pickup_value: String::new(),
+        chrome: super::customer_chrome(pool, en).await,
+        found: order.as_ref().map(|order| {
+            (
+                order.pickup_number.clone().unwrap_or_default(),
+                status_label(&order.status, en).to_string(),
+                display_price(order.total_yen),
+            )
+        }),
+        error: view
+            .error
+            .as_deref()
+            .map(|message| localize_message(message, en)),
+        found_order_id: order.as_ref().map(|order| order.id),
+        found_status: order.as_ref().map(|order| order.status.clone()),
+        wait_line,
+        phone_orders,
+        phone_value: view.phone.clone(),
+        pickup_value: view.pickup.clone(),
     })
+}
+
+/// GET /takeout/status — the lookup form, with the pickup number
+/// of a link filled in. Right after the language toggle (or a
+/// refused Order again) it shows the last lookup's outcome; any
+/// other visit starts afresh and forgets it.
+pub async fn status_page(
+    State(pool): State<PgPool>,
+    session: Session,
+    Query(query): Query<DoneQuery>,
+) -> Response {
+    let en = is_en(&session).await;
+    let keep = session
+        .remove::<bool>(STATUS_KEEP_KEY)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false);
+    let kept = if keep {
+        session
+            .get::<StatusView>(STATUS_VIEW_KEY)
+            .await
+            .ok()
+            .flatten()
+    } else {
+        let _ = session.remove::<StatusView>(STATUS_VIEW_KEY).await;
+        None
+    };
+    let view = kept.unwrap_or_else(|| StatusView {
+        pickup: query
+            .pickup
+            .as_deref()
+            .map(typed_pickup)
+            .unwrap_or_default(),
+        ..StatusView::default()
+    });
+    match status_template(&pool, &session, en, &view).await {
+        Ok(template) => render(template),
+        Err(response) => response,
+    }
 }
 
 /// The status lookup form.
@@ -976,10 +1179,7 @@ pub async fn status_lookup(
     Form(form): Form<StatusForm>,
 ) -> Response {
     let en = is_en(&session).await;
-    let key = cart_key(&pool, &session).await;
-    let count = cart_count(&pool, &key).await;
-    let pickup = form.pickup.trim().to_uppercase();
-    let phone = normalise_phone(&form.phone).unwrap_or_default();
+    let pickup = typed_pickup(&form.pickup);
     // DV-5: the lookup searches the phone's takeout branch
     // only; pickup numbers are per branch.
     let status_branch = match takeout_branch(&pool, &session).await {
@@ -993,87 +1193,51 @@ pub async fn status_lookup(
     // here, and pickup numbers are sequential within a day:
     // failed lookups are throttled per phone + IP, on the
     // same counters as the staff login.
-    let throttled = crate::auth_throttle::lookup_is_blocked(&phone, &ip);
-    let found_order = if throttled {
-        None
-    } else {
-        match order_repository::find_takeout_for_status(&pool, status_branch, &pickup, &phone).await
-        {
-            Ok(order) => {
-                if order.is_some() {
-                    crate::auth_throttle::lookup_record_success(&phone, &ip);
-                } else {
-                    crate::auth_throttle::lookup_record_failure(&phone, &ip);
-                }
-                order
-            }
-            Err(e) => return server_error("takeout status lookup failed", &e, en),
-        }
-    };
-    let (found, found_order_id) = match &found_order {
-        Some(order) => (
-            Some((
-                order.pickup_number.clone().unwrap_or_default(),
-                status_label(&order.status, en).to_string(),
-                display_price(order.total_yen),
-            )),
-            Some(order.id),
-        ),
-        None => (None, None),
-    };
-    // The returning regular's history: today's other
-    // orders under the same phone number. Shown ONLY after
-    // the pair matched: a phone number alone must never
-    // disclose today's orders - their pickup numbers are
-    // the other half of the credential.
-    let phone_orders = if found_order.is_none() {
-        Vec::new()
-    } else {
-        match order_repository::list_today_by_phone(&pool, status_branch, &phone).await {
-            Ok(orders) => orders
-                .iter()
-                .filter(|o| Some(o.id) != found_order_id)
-                .map(|o| PhoneOrderView {
-                    pickup_number: o.pickup_number.clone().unwrap_or_default(),
-                    status_label: status_label(&o.status, en).to_string(),
-                    total_text: display_price(o.total_yen),
-                })
-                .collect(),
-            Err(e) => return server_error("takeout phone history load failed", &e, en),
-        }
-    };
-    let wait_line = match &found_order {
-        Some(order) => {
-            crate::services::takeout_wait::wait_line(
+    let view = match normalise_phone(&form.phone) {
+        // No lookup ran, so nothing is counted against the phone.
+        None => StatusView {
+            order_id: None,
+            error: Some(CUSTOMER_PHONE_INVALID_MESSAGE.to_string()),
+            pickup,
+            phone: form.phone.chars().take(40).collect(),
+        },
+        Some(phone) if crate::auth_throttle::lookup_is_blocked(&phone, &ip) => StatusView {
+            order_id: None,
+            error: Some(CUSTOMER_STATUS_THROTTLED_MESSAGE.to_string()),
+            pickup,
+            phone,
+        },
+        Some(phone) => {
+            let found = match order_repository::find_takeout_for_status(
                 &pool,
-                order.branch_id,
-                &order.status,
-                &texts(en),
+                status_branch,
+                &pickup,
+                &phone,
             )
             .await
+            {
+                Ok(order) => order,
+                Err(e) => return server_error("takeout status lookup failed", &e, en),
+            };
+            if found.is_some() {
+                crate::auth_throttle::lookup_record_success(&phone, &ip);
+            } else {
+                crate::auth_throttle::lookup_record_failure(&phone, &ip);
+            }
+            StatusView {
+                order_id: found.as_ref().map(|order| order.id),
+                error: found
+                    .is_none()
+                    .then(|| CUSTOMER_STATUS_NOT_FOUND_MESSAGE.to_string()),
+                pickup,
+                phone,
+            }
         }
-        None => None,
     };
-    let template = TakeoutStatusTemplate {
-        asset_version: crate::asset_fingerprint().to_string(),
-        en,
-        t: texts(en),
-        cart_count: i64::from(count),
-        chrome: super::customer_chrome(&pool, en).await,
-        error: if throttled {
-            Some(localize_message(CUSTOMER_STATUS_THROTTLED_MESSAGE, en))
-        } else if found.is_none() {
-            Some(localize_message(CUSTOMER_STATUS_NOT_FOUND_MESSAGE, en))
-        } else {
-            None
-        },
-        found,
-        found_order_id,
-        found_status: found_order.as_ref().map(|order| order.status.clone()),
-        wait_line,
-        phone_orders,
-        phone_value: phone,
-        pickup_value: pickup,
+    let _ = session.insert(STATUS_VIEW_KEY, view.clone()).await;
+    let template = match status_template(&pool, &session, en, &view).await {
+        Ok(template) => template,
+        Err(response) => return response,
     };
     if is_hx(&headers) {
         fragment_response(fragment(StatusResultTemplate::from_page(&template)))
@@ -1100,8 +1264,9 @@ pub struct ReorderForm {
 /// allowed for the phone session's own order, or for an
 /// order whose pickup number AND phone were proven at the
 /// status lookup, through the lookup throttle (app review
-/// M2: a phone number alone never loads anyone's order).
-/// Lands on the cart with what resolved.
+/// M2: a phone number alone never loads anyone's order). A
+/// cancelled order can be ordered again like any other. Lands on
+/// the cart, which says what went in and what was left out.
 pub async fn reorder(
     State(pool): State<PgPool>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -1112,14 +1277,15 @@ pub async fn reorder(
 ) -> Response {
     let en = is_en(&session).await;
     let order = match order_repository::find(&pool, order_id).await {
-        Ok(Some(order))
-            if order.kind == "takeout"
-                && order.status != "cancelled"
-                && order.status != "awaiting_payment" =>
-        {
-            order
+        Ok(Some(order)) if order.kind == "takeout" && order.status != "awaiting_payment" => order,
+        Ok(_) => {
+            set_flash_message(
+                &session,
+                localize_message(CUSTOMER_STATUS_NOT_FOUND_MESSAGE, en),
+            )
+            .await;
+            return Redirect::to("/takeout").into_response();
         }
-        Ok(_) => return Redirect::to("/takeout").into_response(),
         Err(e) => return server_error("takeout reorder load failed", &e, en),
     };
     let own = session
@@ -1130,10 +1296,11 @@ pub async fn reorder(
         == Some(order_id);
     if !own {
         let phone = normalise_phone(&form.phone).unwrap_or_default();
-        let pickup = form.pickup.trim().to_uppercase();
+        let pickup = typed_pickup(&form.pickup);
         let ip = crate::staff_ip_guard::throttle_source(&addr, &headers);
         if crate::auth_throttle::lookup_is_blocked(&phone, &ip) {
-            return Redirect::to("/takeout/status").into_response();
+            return status_refusal(&session, CUSTOMER_STATUS_THROTTLED_MESSAGE, pickup, phone)
+                .await;
         }
         let proven = !phone.is_empty()
             && !pickup.is_empty()
@@ -1141,14 +1308,18 @@ pub async fn reorder(
             && order.pickup_number.as_deref() == Some(pickup.as_str());
         if !proven {
             crate::auth_throttle::lookup_record_failure(&phone, &ip);
-            return Redirect::to("/takeout/status").into_response();
+            return status_refusal(&session, CUSTOMER_STATUS_NOT_FOUND_MESSAGE, pickup, phone)
+                .await;
         }
     }
     // DV-5: an order from another branch cannot be reordered
     // into this branch's cart.
     match takeout_branch(&pool, &session).await {
         Ok((branch, _)) if branch == order.branch_id => {}
-        Ok(_) => return Redirect::to("/takeout").into_response(),
+        Ok(_) => {
+            set_flash_message(&session, texts(en).reorder_other_branch.to_string()).await;
+            return Redirect::to("/takeout").into_response();
+        }
         Err(e) => return server_error("takeout branch resolution failed", &e, en),
     }
     let key = cart_key(&pool, &session).await;
@@ -1157,7 +1328,13 @@ pub async fn reorder(
         Err(e) => return server_error("takeout reorder lines load failed", &e, en),
     };
     match reorder_lines(&pool, &CartOwner::Key(key), &lines).await {
-        Ok(_) => Redirect::to("/takeout/cart").into_response(),
+        Ok(outcome) => {
+            let message = outcome.message(en);
+            if !message.is_empty() {
+                set_flash_message(&session, message).await;
+            }
+            Redirect::to("/takeout/cart").into_response()
+        }
         Err(e) => server_error("takeout reorder failed", &e, en),
     }
 }

@@ -204,7 +204,7 @@ curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/item/$ITEM_I/add \
   --data-urlencode "quantity=1" --data-urlencode "$CTF=$CI"
 curl -s -b $JT $BASE/cart -o /tmp/t1_i18n_cart.html
 CI=$(csrf /tmp/t1_i18n_cart.html)
-curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/order --data-urlencode "$CTF=$CI"
+curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/order --data-urlencode "$CTF=$CI" $(order_confirm /order /tmp/t1_i18n_cart.html)
 curl -s -b $JT $BASE/bill -o /tmp/t1_i18n_bill.html
 CI=$(csrf /tmp/t1_i18n_bill.html)
 curl -s -b $JT -c $JT -o /dev/null -X POST $BASE/bill/request --data-urlencode "$CTF=$CI"

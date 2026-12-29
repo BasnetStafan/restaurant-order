@@ -2,10 +2,10 @@
 <p class="admin-flash" role="status" data-toast>{{ text.cat_saved }}</p>
 {% endif %}
 {% if let Some(message) = stale_message %}
-<p class="admin-flash">{{ message }}</p>
+<p class="form-error" role="alert">{{ message }}</p>
 {% endif %}
 {% if !errors.is_empty() %}
-<p class="admin-flash">{{ text.ui_the_settings_were_not_saved }}</p>
+<p class="form-error" role="alert">{{ text.ui_the_settings_were_not_saved }}</p>
 {% endif %}
 <section class="admin-form-section">
   <h2 class="admin-form-section-title">{{ text.ui_cloudprnt_connection }}</h2>

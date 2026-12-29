@@ -11,10 +11,11 @@
   {% for tile in tiles %}
   {% if let Some(sid) = tile.session_id %}
   {% if tile.status == "bill" %}
-  <div class="billing-tile tile-{{ tile.status }} has-pay" data-table-id="{{ tile.table_id }}">
+  <div class="billing-tile tile-{{ tile.status }} has-pay"{% if tile.inactive_text.is_none() %} data-table-id="{{ tile.table_id }}"{% endif %}>
     <a class="billing-tile-body" href="/admin/billing/{{ sid }}">
       <span class="billing-tile-label">{{ tile.table_label }}{% if let Some(seats) = tile.seats_text %}<span class="billing-tile-seats"> · {{ seats }}</span>{% endif %}</span>
       <span class="billing-tile-status">{{ tile.status_label }}</span>
+      {% if let Some(note_text) = tile.inactive_text %}<span class="billing-tile-note">{{ note_text }}</span>{% endif %}
       {% if let Some(total) = tile.total_text %}<span class="billing-tile-total">{{ total }}</span>{% endif %}
       {% if let Some(elapsed) = tile.elapsed_text %}<span class="billing-tile-elapsed">{{ elapsed }}</span>{% endif %}
       {% if let Some(phones) = tile.phones_text %}<span class="billing-tile-note">{{ phones }}</span>{% endif %}
@@ -24,9 +25,10 @@
     <a class="billing-tile-pay" href="/admin/billing/{{ sid }}#bill-pay">{{ text.billing_take_payment }}</a>
   </div>
   {% else %}
-  <a class="billing-tile tile-{{ tile.status }}" href="/admin/billing/{{ sid }}" data-table-id="{{ tile.table_id }}">
+  <a class="billing-tile tile-{{ tile.status }}" href="/admin/billing/{{ sid }}"{% if tile.inactive_text.is_none() %} data-table-id="{{ tile.table_id }}"{% endif %}>
     <span class="billing-tile-label">{{ tile.table_label }}{% if let Some(seats) = tile.seats_text %}<span class="billing-tile-seats"> · {{ seats }}</span>{% endif %}</span>
     <span class="billing-tile-status">{{ tile.status_label }}</span>
+    {% if let Some(note_text) = tile.inactive_text %}<span class="billing-tile-note">{{ note_text }}</span>{% endif %}
     {% if let Some(total) = tile.total_text %}<span class="billing-tile-total">{{ total }}</span>{% endif %}
     {% if let Some(elapsed) = tile.elapsed_text %}<span class="billing-tile-elapsed">{{ elapsed }}</span>{% endif %}
       {% if let Some(phones) = tile.phones_text %}<span class="billing-tile-note">{{ phones }}</span>{% endif %}

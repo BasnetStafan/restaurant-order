@@ -588,13 +588,16 @@ pub async fn list_open_bills(
 }
 
 /// Held register drafts still open right now (the other
-/// closing warning count).
+/// closing warning count). A draft without lines is not a held
+/// receipt, as on the held-receipts list.
 pub async fn count_open_drafts(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM register_drafts WHERE branch_id = $1")
-            .bind(branch_id)
-            .fetch_one(pool)
-            .await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM register_drafts d WHERE d.branch_id = $1 \
+         AND EXISTS (SELECT 1 FROM cart_lines cl WHERE cl.draft_id = d.id)",
+    )
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
     Ok(count)
 }
 

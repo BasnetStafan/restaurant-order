@@ -27,7 +27,7 @@
         </div>
         <div class="hp-section-foot">
           <label class="hp-section-order">{{ text.ui_display_order }}
-            <input type="number" name="display_order" value="{{ f.display_order }}" min="0" max="9999" step="1" inputmode="numeric"{% if row_error(row.id, "display_order").is_some() %} aria-invalid="true"{% endif %}>
+            <input type="text" name="display_order" value="{{ f.display_order }}" maxlength="5" inputmode="numeric"{% if row_error(row.id, "display_order").is_some() %} aria-invalid="true"{% endif %}>
             {% if let Some(message) = row_error(row.id, "display_order") %}<span class="field-error">{{ message }}</span>{% endif %}
           </label>
           <button type="submit" class="primary-button">{{ text.ui_save }}</button>
@@ -73,7 +73,7 @@
     <p class="admin-field-help">{{ text.hp_sections_story_help }}</p>
     <div class="hp-section-foot">
       <label class="hp-section-order">{{ text.ui_display_order }}
-        <input type="number" name="display_order" value="{{ add.display_order }}" min="0" max="9999" step="1" inputmode="numeric"{% if add_error("display_order").is_some() %} aria-invalid="true"{% endif %}>
+        <input type="text" name="display_order" value="{{ add.display_order }}" maxlength="5" inputmode="numeric"{% if add_error("display_order").is_some() %} aria-invalid="true"{% endif %}>
         <span class="admin-field-help">{{ text.hp_sections_order_help }}</span>
         {% if let Some(message) = add_error("display_order") %}<span class="field-error">{{ message }}</span>{% endif %}
       </label>

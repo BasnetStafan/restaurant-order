@@ -192,6 +192,27 @@ pub async fn reprint_today_in_tx(
     Ok(pairs)
 }
 
+/// Whether the kitchen printer is printing, for the kitchen
+/// display's warning strip: (today's failed kitchen slips still
+/// awaiting a reprint, slips not printing). A slip is not
+/// printing once a try has failed, or a minute after it was
+/// queued: a slip on its way to a working printer is neither.
+pub async fn kitchen_trouble(pool: &PgPool, branch_id: i64) -> Result<(i64, i64), AppError> {
+    let failed_today = failed_today(branch_id);
+    let counts: (i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(*) FILTER (WHERE {UNRESOLVED_FAILED} AND {failed_today} AND NOT {REPRINT_QUEUED}), \
+                count(*) FILTER (WHERE j.status IN ('pending', 'claimed') \
+                                 AND (j.attempts > 0 OR j.created_at < now() - interval '1 minute')) \
+         FROM print_jobs j \
+         WHERE j.branch_id = $1 AND j.target = 'kitchen' AND j.kind <> 'test' \
+           AND j.status IN ('failed', 'pending', 'claimed')"
+    ))
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(counts)
+}
+
 /// In-flight jobs (pending or claimed), oldest first:
 /// the staff board's visibility into paper that has not
 /// landed yet (Batch 3b, platform P3). Oldest first

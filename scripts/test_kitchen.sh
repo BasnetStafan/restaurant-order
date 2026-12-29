@@ -40,7 +40,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_k_cpage.html
   local C=$(csrf /tmp/t1_k_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_k_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_k_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_k_cpage.html)
 }
 acct_create() { # name email pw role
   curl -s -b $JA $BASE/admin/staff/new -o /tmp/t1_k_form.html
@@ -470,18 +470,18 @@ if [ "$INCOL" = "1" ] && [ "$NR1" = "$((NR0 + 1))" ] && ! echo "$CARD" | grep -q
   ok "UW1-68 the ready dine-in card is in the Ready column and count ($NR0 -> $NR1), With service, no further action"
 else ng "UW1-68 ready dine-in card (in column $INCOL, count $NR0 -> $NR1)"; fi
 
-# Guest pages while the order is ready, in both languages.
+# Guest pages carry no kitchen progress (owner decision
+# 2026-12-29); the order itself is there, in both languages.
 G72=ok
 for L in en ja; do
-  [ "$L" = "en" ] && COOK="Cooking" || COOK="調理中"
   cpost /tmp/t1_k_udr.txt /lang /orders --data-urlencode "lang=$L" >/dev/null
   for P in orders bill; do
     curl -s -b /tmp/t1_k_udr.txt "$BASE/$P" | tr -d '\n' > /tmp/t1_k_uw72_${P}_$L.html
-    grep -q "$COOK" /tmp/t1_k_uw72_${P}_$L.html && ! grep -q 'Ready for pickup\|できあがりました' /tmp/t1_k_uw72_${P}_$L.html || G72="ng ($P $L)"
+    grep -q ": $D_R\b" /tmp/t1_k_uw72_${P}_$L.html || G72="ng ($P $L: order missing)"
+    grep -q 'Received\|Cooking\|Served\|Ready for pickup\|注文受付\|調理中\|提供済み\|できあがりました\|order-step' /tmp/t1_k_uw72_${P}_$L.html && G72="ng ($P $L: progress shown)"
   done
-  grep -q "order-step is-current\"><span class=\"order-step-dot\"></span>$COOK<" /tmp/t1_k_uw72_orders_$L.html || G72="ng (steps $L)"
 done
-[ "$G72" = "ok" ] && ok "UW1-72 the guest's order page and bill show a ready dine-in order as Cooking / 調理中, progress included" || ng "UW1-72 guest status $G72"
+[ "$G72" = "ok" ] && ok "UW1-72 the guest's order page and bill list a ready order without any kitchen progress" || ng "UW1-72 guest status $G72"
 
 EV0=$(events_of $D_R)
 spost $JK "/admin/orders/$D_R/advance" "/admin/kitchen" --data-urlencode "to=served" --data-urlencode "ret=kitchen" >/dev/null

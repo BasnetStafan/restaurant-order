@@ -29,6 +29,12 @@ pub struct BulkPreviewView {
     pub mode: String,
     /// Amount echo, as typed.
     pub amount: String,
+    /// The prices this preview was computed from, for the
+    /// apply form (price operation only).
+    pub seen: String,
+    /// Whether an apply was just refused because prices moved
+    /// after the preview; this one shows the current prices.
+    pub moved: bool,
     /// Operation summary line.
     pub summary: String,
     /// How many items the scope holds.

@@ -1,0 +1,24 @@
+{% if let Some(message) = quick_error %}
+<p class="form-error" role="alert">{{ message }}</p>
+{% endif %}
+<form method="post" action="/admin/items/quick-register" id="quick-register-form" hx-post="/admin/items/quick-register" hx-target="#quick-register-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+  <input type="hidden" name="qrow_count" value="{{ quick_rows.len() }}">
+  <div class="table-scroll" tabindex="0">
+  <table class="admin-table quick-table">
+    <thead><tr><th>{{ text.menu_item_name }}</th><th>{{ text.menu_price }}</th><th>{{ text.tax_class_label }}</th><th>{{ text.nav_categories }}</th></tr></thead>
+    <tbody>
+    {% for row in quick_rows %}
+      <tr{% if row.error.is_some() %} class="quick-row-error"{% endif %}>
+        <td><input type="text" name="q_name_{{ row.index }}" value="{{ row.name }}" aria-label="{{ text.menu_item_name }}">{% if let Some(message) = row.error %}<span class="field-error">{{ message }}</span>{% endif %}</td>
+        <td><input data-yen type="text" name="q_price_{{ row.index }}" value="{{ row.price }}" inputmode="numeric" aria-label="{{ text.menu_price }}"></td>
+        <td><select name="q_tax_{{ row.index }}" aria-label="{{ text.tax_class_label }}"><option value="standard">{{ text.tax_class_standard_short }}</option><option value="reduced"{% if row.reduced %} selected{% endif %}>{{ text.tax_class_reduced_short }}</option></select></td>
+        <td><select name="q_category_{{ row.index }}" aria-label="{{ text.nav_categories }}">{% for option in row.category_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}</select></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="admin-form-actions">
+    <button type="submit" class="primary-button">{{ text.item_quick_submit }}</button>
+  </div>
+</form>

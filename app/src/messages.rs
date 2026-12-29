@@ -15,11 +15,6 @@ pub const STALE_FORM_MESSAGE: &str = "This record was changed after you opened t
 pub const GENERIC_FAILURE_MESSAGE: &str =
     "処理に失敗しました。時間をおいてもう一度お試しください。";
 
-/// Staff surface: password hashing itself failed (an internal
-/// error, never a user mistake).
-pub const PASSWORD_PROCESSING_FAILED_MESSAGE: &str =
-    "Password processing failed. Please try again.";
-
 /// Staff login failure. Deliberately generic: it never says
 /// whether the email exists or the password was wrong.
 pub const STAFF_LOGIN_FAILED_MESSAGE: &str = "Email or password is incorrect.";
@@ -87,6 +82,19 @@ pub const CUSTOMER_VISIT_ENDED_MESSAGE: &str =
 pub const CUSTOMER_CART_CHANGED_MESSAGE: &str =
     "同じテーブルの方がカートを変更しました。内容をご確認のうえ、もう一度送信してください。";
 
+/// Order placement: a price moved after the guest saw the
+/// total, so nothing was sent; the guest confirms the new one.
+pub const CUSTOMER_TOTAL_CHANGED_MESSAGE: &str = "合計金額が変わったため、ご注文はまだ送信していません。新しい合計金額をご確認のうえ、もう一度送信してください。";
+
+/// Order placement: the post did not say which total the guest
+/// confirmed (a page from before the rule), so nothing was sent.
+pub const CUSTOMER_CONFIRM_TOTAL_MESSAGE: &str =
+    "ご注文はまだ送信していません。内容と合計金額をご確認のうえ、もう一度送信してください。";
+
+/// Order placement: the reviewed cart is gone because its order
+/// already went in (two phones, or the same page sent twice).
+pub const CUSTOMER_ORDER_ALREADY_SENT_MESSAGE: &str = "このご注文は、すでに送信済みです。";
+
 /// Customer surface (Japanese): a takeout code that names
 /// no active branch (DV-5).
 pub const CUSTOMER_BRANCH_UNAVAILABLE_MESSAGE: &str =
@@ -120,7 +128,7 @@ pub const CUSTOMER_STATUS_THROTTLED_MESSAGE: &str =
 pub const CUSTOMER_NAME_REQUIRED_MESSAGE: &str = "お名前を入力してください。";
 /// Takeout checkout: the phone number does not parse.
 pub const CUSTOMER_PHONE_INVALID_MESSAGE: &str =
-    "電話番号を正しく入力してください（例: 090-1234-5678）。";
+    "電話番号は、0から始まる10桁または11桁の数字で入力してください（例: 090-1234-5678）。";
 /// Takeout checkout: the phone or address placed too many
 /// orders in the last half hour (phase 6, SEC-7).
 pub const CUSTOMER_TAKEOUT_RATE_LIMITED_MESSAGE: &str = "短時間に多くのご注文をいただいています。しばらくしてから再度お試しいただくか、お店にお問い合わせください。";
@@ -128,20 +136,83 @@ pub const CUSTOMER_TAKEOUT_RATE_LIMITED_MESSAGE: &str = "短時間に多くの�
 pub const CUSTOMER_STATUS_NOT_FOUND_MESSAGE: &str =
     "該当するご注文が見つかりませんでした。受付番号と電話番号をご確認ください。";
 
-/// Staff item image upload: no file was submitted.
-pub const IMAGE_FILE_REQUIRED_MESSAGE: &str = "Choose an image file to upload.";
-
 /// Staff item image upload: the file exceeds the size cap
 /// (the cap itself lives with the upload service).
 pub const IMAGE_TOO_LARGE_MESSAGE: &str = "The image must be 20 MB or smaller.";
 
 /// Staff item image upload: the bytes are not one of the
 /// accepted raster types.
-pub const IMAGE_UNSUPPORTED_MESSAGE: &str = "Unsupported image format. Use PNG, JPEG, WebP or GIF.";
+pub const IMAGE_UNSUPPORTED_MESSAGE: &str = "Unsupported image format. Use PNG, JPEG or WebP.";
 
 /// Staff item image upload: storing the file failed on the
 /// server side.
 pub const IMAGE_STORE_FAILED_MESSAGE: &str = "The image could not be stored. Please try again.";
+
+/// Separates the registered and the English name inside a
+/// composed refusal, so each surface shows the reader's own.
+/// A control character: no name a person types can hold it.
+const NAME_SEPARATOR: char = '\u{1f}';
+
+/// Both names of a dish or option group, as one string for a
+/// composed refusal; [`pick_name`] takes the right one out.
+fn both_names(name: &str, name_en: Option<&str>) -> String {
+    match name_en.map(str::trim).filter(|text| !text.is_empty()) {
+        Some(name_en) => format!("{name}{NAME_SEPARATOR}{name_en}"),
+        None => name.to_string(),
+    }
+}
+
+/// The name to show out of a composed refusal's names: the
+/// English one for an English reader when there is one.
+pub fn pick_name(names: &str, en: bool) -> &str {
+    match names.split_once(NAME_SEPARATOR) {
+        Some((_, name_en)) if en => name_en,
+        Some((name, _)) => name,
+        None => names,
+    }
+}
+
+/// Splits a composed refusal, `「names」tail`, into its names and
+/// its tail. The last closing bracket counts: a name may hold one.
+fn split_named(message: &str) -> Option<(&str, &str)> {
+    message.strip_prefix('「')?.rsplit_once('」')
+}
+
+/// The refusal that names the dish that cannot be ordered.
+pub fn customer_item_unavailable_message(name: &str, name_en: Option<&str>) -> String {
+    format!(
+        "「{}」{CUSTOMER_ITEM_UNAVAILABLE_MESSAGE}",
+        both_names(name, name_en)
+    )
+}
+
+/// The names in a [`customer_item_unavailable_message`]
+/// ([`pick_name`] chooses one); None for any other message.
+pub fn parse_item_unavailable_message(message: &str) -> Option<&str> {
+    split_named(message)
+        .filter(|(_, tail)| *tail == CUSTOMER_ITEM_UNAVAILABLE_MESSAGE)
+        .map(|(names, _)| names)
+}
+
+/// The end of the refusal that names an unchosen option group.
+const OPTION_MISSING_TAIL: &str = "を選択してください。";
+
+/// The refusal that names the required option group left
+/// unchosen.
+pub fn customer_option_missing_message(group_name: &str, group_name_en: Option<&str>) -> String {
+    format!(
+        "「{}」{OPTION_MISSING_TAIL}",
+        both_names(group_name, group_name_en)
+    )
+}
+
+/// The names in a [`customer_option_missing_message`]
+/// ([`pick_name`] chooses one); None for any other message.
+pub fn parse_option_missing_message(message: &str) -> Option<&str> {
+    split_named(message)
+        .filter(|(_, tail)| *tail == OPTION_MISSING_TAIL)
+        .map(|(names, _)| names)
+}
 
 /// Customer surface (Japanese): too few picks in a
 /// multi-select option group (W5). Composed with the group
@@ -150,14 +221,24 @@ pub const IMAGE_STORE_FAILED_MESSAGE: &str = "The image could not be stored. Ple
 /// surface's localizer parses it back with
 /// [`parse_option_limit_message`] and renders its own
 /// wording.
-pub fn customer_option_min_message(group_name: &str, min: usize) -> String {
+pub fn customer_option_min_message(
+    group_name: &str,
+    group_name_en: Option<&str>,
+    min: usize,
+) -> String {
+    let group_name = both_names(group_name, group_name_en);
     format!("「{group_name}」は{min}つ以上選択してください。")
 }
 
 /// Customer surface (Japanese): too many picks in a
 /// multi-select option group (W5). See
 /// [`customer_option_min_message`].
-pub fn customer_option_max_message(group_name: &str, max: usize) -> String {
+pub fn customer_option_max_message(
+    group_name: &str,
+    group_name_en: Option<&str>,
+    max: usize,
+) -> String {
+    let group_name = both_names(group_name, group_name_en);
     format!("「{group_name}」は{max}つまで選択できます。")
 }
 
@@ -171,12 +252,12 @@ pub enum OptionLimitKind {
 }
 
 /// Parses a composed option-limit message back into
-/// (group name, bound, kind) so the customer localizer and
+/// (group names, bound, kind) so the customer localizer and
 /// the register's staff wording can each render their own
-/// version. Returns None for any other message.
-pub fn parse_option_limit_message(message: &str) -> Option<(String, usize, OptionLimitKind)> {
-    let rest = message.strip_prefix('「')?;
-    let (name, tail) = rest.split_once('」')?;
+/// version ([`pick_name`] chooses the name). Returns None for
+/// any other message.
+pub fn parse_option_limit_message(message: &str) -> Option<(&str, usize, OptionLimitKind)> {
+    let (names, tail) = split_named(message)?;
     let tail = tail.strip_prefix('は')?;
     for (suffix, kind) in [
         ("つ以上選択してください。", OptionLimitKind::Min),
@@ -185,8 +266,40 @@ pub fn parse_option_limit_message(message: &str) -> Option<(String, usize, Optio
         if let Some(num) = tail.strip_suffix(suffix)
             && let Ok(n) = num.parse::<usize>()
         {
-            return Some((name.to_string(), n, kind));
+            return Some((names, n, kind));
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_refusals_carry_both_names() {
+        let dish = customer_item_unavailable_message("クルフィ", Some("Kulfi"));
+        let names = parse_item_unavailable_message(&dish).unwrap();
+        assert_eq!(pick_name(names, true), "Kulfi");
+        assert_eq!(pick_name(names, false), "クルフィ");
+        assert_eq!(parse_option_missing_message(&dish), None);
+
+        let no_english = customer_item_unavailable_message("季節の「特選」", Some("  "));
+        let names = parse_item_unavailable_message(&no_english).unwrap();
+        assert_eq!(pick_name(names, true), "季節の「特選」");
+
+        let group = customer_option_missing_message("辛さ", Some("Spice level"));
+        let names = parse_option_missing_message(&group).unwrap();
+        assert_eq!(pick_name(names, true), "Spice level");
+        assert_eq!(parse_option_limit_message(&group), None);
+
+        let limit = customer_option_max_message("トッピング", Some("Toppings"), 2);
+        let (names, bound, kind) = parse_option_limit_message(&limit).unwrap();
+        assert_eq!((pick_name(names, true), bound), ("Toppings", 2));
+        assert_eq!(kind, OptionLimitKind::Max);
+        assert_eq!(
+            parse_item_unavailable_message(CUSTOMER_ITEM_UNAVAILABLE_MESSAGE),
+            None
+        );
+    }
 }

@@ -35,7 +35,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_br_cpage.html
   local C=$(csrf /tmp/t1_br_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_br_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_br_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_br_cpage.html)
 }
 switch_branch() { # jar branch_id
   spost "$1" "/admin/branch" "/admin" --data-urlencode "branch_id=$2" >/dev/null
@@ -59,7 +59,7 @@ db "UPDATE shop_profile SET takeout_enabled = true WHERE branch_id = $BID" >/dev
 curl -s -b $JA $BASE/admin/branches/$BID/edit -o /tmp/t1_br_edit.html
 grep -q "BR Annex $RUN" /tmp/t1_br_edit.html && ok "BR-01 edit page loads" || ng "BR-01 edit page loads"
 spost $JA "/admin/branches/$BID" "/admin/branches/$BID/edit" \
-  --data-urlencode "name=BR Annex2 $RUN" --data-urlencode "name_en=BR Annex $RUN" \
+  --data-urlencode "name=BR Annex2 $RUN" --data-urlencode "name_en=BR Annex2 $RUN" \
   --data-urlencode "address=1-1 Annex" --data-urlencode "phone=03-0000-0000" \
   --data-urlencode "display_order=5" >/dev/null
 [ "$(db1 "SELECT name FROM branches WHERE id = $BID")" = "BR Annex2 $RUN" ] \
@@ -265,7 +265,7 @@ rm -f $JT $JT2 $JT3
 TPHONE="0907${RUN: -6}1"
 branch_edit() { # code -> http code of the branch edit save
   spost $JA "/admin/branches/$BID" "/admin/branches/$BID/edit" \
-    --data-urlencode "name=BR Annex2 $RUN" --data-urlencode "name_en=BR Annex $RUN" \
+    --data-urlencode "name=BR Annex2 $RUN" --data-urlencode "name_en=BR Annex2 $RUN" \
     --data-urlencode "address=1-1 Annex" --data-urlencode "phone=03-0000-0000" \
     --data-urlencode "display_order=5" --data-urlencode "public_code=$1"
 }
@@ -322,7 +322,7 @@ curl -s -b $JT -c $JT $BASE/takeout/cart -o /tmp/t1_br_to_cart.html
 ACODE=$(curl -s -b $JT -o /dev/null -w '%{http_code}' $BASE/takeout/item/$AITEM)
 cpost $JT "/takeout/item/$MITEM/add" "/takeout/item/$MITEM" --data-urlencode "quantity=1" >/dev/null
 curl -s -b $JT -c $JT $BASE/takeout/cart -o /tmp/t1_br_to_cart2.html
-! grep -q "BR Annex Item $RUN" /tmp/t1_br_to_cart.html && [ "$ACODE" = "404" ] && grep -q "BR Main Item $RUN" /tmp/t1_br_to_cart2.html \
+! grep -q "cart-line-name\">BR Annex Item $RUN" /tmp/t1_br_to_cart.html && [ "$ACODE" = "404" ] && grep -q "cart-line-name\">BR Main Item $RUN" /tmp/t1_br_to_cart2.html \
   && ok "SA-5-08 opening another branch's code empties the old cart; the new cart takes only that branch's items" \
   || ng "SA-5-08 cart switch (annex item page $ACODE)"
 # SA-5-09: an annex order cannot be reordered into the main cart.

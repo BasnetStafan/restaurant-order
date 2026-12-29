@@ -4,25 +4,39 @@
 //!
 //! The type is read from the file's magic bytes, never from
 //! the client-supplied name or content-type header: PNG,
-//! JPEG, WebP and GIF rasters only - SVG is refused, because
+//! JPEG and WebP rasters only - SVG is refused, because
 //! it is active content that would be served from the app's
 //! own origin. The stored name is a fresh UUID with the
 //! canonical extension for the detected type, prefixed with
 //! the first five kept characters of the client's file stem
 //! so the operator can recognise the image in pickers.
-//! Derivatives (thumbnail / medium, sized by config) are
-//! generated best-effort beside the original; every surface
-//! falls back to the original when a derivative is missing.
+//! Derivatives (thumbnail / medium / small, sized by config)
+//! are written before the original: the pages ask for the
+//! smaller copies, so a picture whose copies cannot be made
+//! is refused instead of stored and never shown.
 
+use image::ImageDecoder;
 use uuid::Uuid;
 
 use crate::config::CONFIG;
-use crate::messages::{
-    IMAGE_FILE_REQUIRED_MESSAGE, IMAGE_TOO_LARGE_MESSAGE, IMAGE_UNSUPPORTED_MESSAGE,
-};
 
 /// Upload size cap: 20 MB, the EC store's cap.
 pub const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+
+/// The largest picture accepted, in pixels (8000 x 8000): it
+/// covers a 48-megapixel phone photo in either orientation. The
+/// area decides, not one side, because the area is what the
+/// decoded picture costs in memory.
+const MAX_IMAGE_PIXELS: u64 = 64_000_000;
+
+/// The most memory one decoded picture may take (64 megapixels
+/// with transparency fit).
+const MAX_DECODED_BYTES: u64 = 256 << 20;
+
+/// One picture is worked on at a time: a decoded photo takes up
+/// to [`MAX_DECODED_BYTES`], and several at once could exhaust a
+/// small server.
+static IMAGE_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// Why storing an uploaded image failed: a refusal whose
 /// message the operator can act on, or an internal failure
@@ -56,65 +70,77 @@ pub async fn store_image(
     original_name: Option<&str>,
     bytes: &[u8],
 ) -> Result<StoredImage, UploadError> {
+    let refused = |message: &'static str| Err(UploadError::Refused(message.to_string()));
     if bytes.is_empty() {
-        return Err(UploadError::Refused(
-            IMAGE_FILE_REQUIRED_MESSAGE.to_string(),
-        ));
+        return refused(crate::staff_text::current().msg_image_file_required);
     }
     if bytes.len() > MAX_IMAGE_BYTES {
-        return Err(UploadError::Refused(IMAGE_TOO_LARGE_MESSAGE.to_string()));
+        return refused(crate::staff_text::current().shop_map_too_large);
     }
     // Type comes from the magic bytes alone: a renamed file
     // keeps the type its bytes declare, and anything that is
-    // not one of the four rasters is refused here.
+    // not one of the accepted rasters is refused here.
     let Some(ext) = uploaded_image_extension(bytes) else {
-        return Err(UploadError::Refused(IMAGE_UNSUPPORTED_MESSAGE.to_string()));
+        return refused(crate::staff_text::current().shop_map_unsupported);
     };
-    // Magic bytes alone are not proof: the bytes must also
-    // decode as an image, so a corrupt file wearing a valid
-    // header is refused here instead of stored and served.
-    if !image_decodes(bytes) {
-        return Err(UploadError::Refused(IMAGE_UNSUPPORTED_MESSAGE.to_string()));
-    }
     let filename = stored_image_filename(original_name, ext);
     let uploads = crate::routes::uploads_dir();
     if let Err(e) = tokio::fs::create_dir_all(&uploads).await {
         tracing::error!("create uploads dir: {e}");
         return Err(UploadError::Internal);
     }
-    let stored = uploads.join(&filename);
-    if let Err(e) = tokio::fs::write(&stored, bytes).await {
-        tracing::error!("write uploaded image: {e}");
+    let path = format!("/assets/images/uploads/{filename}");
+    // Magic bytes alone are not proof: the bytes must also
+    // decode as an image, so a corrupt file wearing a valid
+    // header is refused here instead of stored and served. The
+    // one decode also feeds the smaller copies.
+    let Ok(permit) = IMAGE_WORK.acquire().await else {
         return Err(UploadError::Internal);
-    }
-    // Derivatives are best-effort: the resized copies the
-    // customer front serves are generated off the async
-    // workers, and a failure is only logged - the original
-    // is stored, and every surface falls back to it when a
-    // derivative is missing. GIFs are skipped: a still copy
-    // would freeze the animation.
-    if ext != "gif" {
-        let stem = filename
-            .rsplit_once('.')
-            .map_or(filename.as_str(), |(stem, _)| stem)
-            .to_string();
-        let job = {
-            let bytes = bytes.to_vec();
-            let dir = uploads.clone();
-            tokio::task::spawn_blocking(move || {
-                generate_derivatives(&bytes, &dir, &stem, &DerivativeSpec::from_config())
-            })
-        };
-        match job.await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => tracing::warn!("image derivatives for {filename}: {e}"),
-            Err(e) => tracing::warn!("image derivative task for {filename}: {e}"),
+    };
+    let job = {
+        let bytes = bytes.to_vec();
+        let dir = uploads.clone();
+        let filename = filename.clone();
+        tokio::task::spawn_blocking(move || {
+            // Held by the work itself: a visitor who leaves does
+            // not free the turn while the picture is in memory.
+            let _permit = permit;
+            let (img, format) = decode_image(&bytes)?;
+            let stem = filename
+                .rsplit_once('.')
+                .map_or(filename.as_str(), |(stem, _)| stem);
+            write_derivatives(img, format, &dir, stem, &DerivativeSpec::from_config())
+                .and_then(|()| {
+                    std::fs::write(dir.join(&filename), &bytes)
+                        .map_err(|e| format!("write {filename} failed: {e}"))
+                })
+                .map_err(ImageProblem::Failed)
+        })
+    };
+    match job.await {
+        Ok(Ok(())) => Ok(StoredImage { path, filename }),
+        Ok(Err(ImageProblem::TooLarge)) => {
+            let text = crate::staff_text::current();
+            Err(UploadError::Refused(text.fill1(
+                text.msg_image_too_many_pixels,
+                MAX_IMAGE_PIXELS / 1_000_000,
+            )))
+        }
+        Ok(Err(ImageProblem::Unreadable(e))) => {
+            tracing::warn!("uploaded image refused: {e}");
+            refused(crate::staff_text::current().shop_map_unsupported)
+        }
+        Ok(Err(ImageProblem::Failed(e))) => {
+            tracing::error!("store uploaded image {filename}: {e}");
+            delete_stored_image(&path);
+            Err(UploadError::Internal)
+        }
+        Err(e) => {
+            tracing::error!("image task for {filename}: {e}");
+            delete_stored_image(&path);
+            Err(UploadError::Internal)
         }
     }
-    Ok(StoredImage {
-        path: format!("/assets/images/uploads/{filename}"),
-        filename,
-    })
 }
 
 /// Removes a stored upload and its derivatives, best-effort:
@@ -161,11 +187,13 @@ pub fn card_srcset(served_path: &str) -> String {
     )
 }
 
-/// Writes the small card derivative for every stored upload
-/// that lacks one (GUX-17), one file at a time; returns how
-/// many it made. Idempotent: a second run makes none. Runs
-/// at `server --provision` and at dev boot, never on a
-/// request path. Failures are logged and skipped.
+/// Writes the resized copies for every stored upload that
+/// lacks one (the small card copy, GUX-17; or any copy of a
+/// photo stored before large pictures were scaled), one file
+/// at a time; returns how many uploads it completed.
+/// Idempotent: a second run makes none. Runs at `server
+/// --provision` and at dev boot, never on a request path.
+/// Failures are logged and skipped.
 pub fn backfill_small_derivatives(uploads_dir: &std::path::Path) -> usize {
     let Ok(entries) = std::fs::read_dir(uploads_dir) else {
         return 0;
@@ -183,40 +211,31 @@ pub fn backfill_small_derivatives(uploads_dir: &std::path::Path) -> usize {
         {
             continue;
         }
-        let small = format!(
-            "{stem}{}.{}",
-            crate::image_paths::SMALL_SUFFIX,
-            crate::image_paths::derivative_ext_for(&ext)
-        );
-        if uploads_dir.join(&small).is_file() {
+        let dext = crate::image_paths::derivative_ext_for(&ext);
+        let complete = [
+            (crate::image_paths::THUMB_SUFFIX, spec.thumb_max_px),
+            (crate::image_paths::MEDIUM_SUFFIX, spec.medium_max_px),
+            (
+                crate::image_paths::SMALL_SUFFIX,
+                crate::image_paths::SMALL_MAX_PX,
+            ),
+        ]
+        .iter()
+        .all(|(suffix, max_px)| {
+            *max_px == 0 || uploads_dir.join(format!("{stem}{suffix}.{dext}")).is_file()
+        });
+        if complete {
             continue;
         }
         let Ok(bytes) = std::fs::read(entry.path()) else {
             continue;
         };
-        match generate_small_derivative(&bytes, uploads_dir, stem, &spec) {
+        match generate_derivatives(&bytes, uploads_dir, stem, &spec) {
             Ok(()) => made += 1,
-            Err(e) => tracing::warn!("small derivative for {name} skipped: {e}"),
+            Err(e) => tracing::warn!("smaller copies for {name} skipped: {e}"),
         }
     }
     made
-}
-
-/// Writes only the small derivative of one upload (the
-/// backfill's step; new uploads get it from
-/// `generate_derivatives`).
-fn generate_small_derivative(
-    bytes: &[u8],
-    uploads_dir: &std::path::Path,
-    stem: &str,
-    spec: &DerivativeSpec,
-) -> Result<(), String> {
-    let only_small = DerivativeSpec {
-        thumb_max_px: 0,
-        medium_max_px: 0,
-        jpeg_quality: spec.jpeg_quality,
-    };
-    generate_derivatives(bytes, uploads_dir, stem, &only_small)
 }
 
 /// Whether a served upload path names a file that is on disk
@@ -280,23 +299,84 @@ pub fn generate_derivatives(
     stem: &str,
     spec: &DerivativeSpec,
 ) -> Result<(), String> {
-    let format = image::guess_format(bytes).map_err(|e| format!("sniff format failed: {e}"))?;
-    let dext = crate::image_paths::derivative_ext_for(match format {
-        image::ImageFormat::Jpeg => "jpg",
-        image::ImageFormat::Png => "png",
-        image::ImageFormat::WebP => "webp",
-        _ => return Err(format!("unsupported source format: {format:?}")),
-    });
-    // App review L4: a small file can declare an enormous
-    // canvas; decoding is capped well below what would
-    // exhaust memory (a product photo never needs more).
+    let (img, format) = decode_image(bytes).map_err(|problem| match problem {
+        ImageProblem::TooLarge => "the picture has too many pixels".to_string(),
+        ImageProblem::Unreadable(e) | ImageProblem::Failed(e) => e,
+    })?;
+    write_derivatives(img, format, uploads_dir, stem, spec)
+}
+
+/// Why a picture could not be turned into its stored copies.
+enum ImageProblem {
+    /// More pixels than the limits allow.
+    TooLarge,
+    /// The bytes do not decode as an accepted picture.
+    Unreadable(String),
+    /// Encoding or writing a copy failed.
+    Failed(String),
+}
+
+/// Decodes one picture, upright: a phone writes the turn into
+/// the file's metadata, which the re-encoded copies lose. The
+/// size is read from the header first, because a small file can
+/// declare an enormous canvas (App review L4).
+fn decode_image(bytes: &[u8]) -> Result<(image::DynamicImage, image::ImageFormat), ImageProblem> {
+    let unreadable = |e: image::ImageError| match e {
+        image::ImageError::Limits(_) => ImageProblem::TooLarge,
+        other => ImageProblem::Unreadable(format!("decode failed: {other}")),
+    };
+    let format = image::guess_format(bytes).map_err(unreadable)?;
+    if !matches!(
+        format,
+        image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP
+    ) {
+        return Err(ImageProblem::Unreadable(format!(
+            "unsupported source format: {format:?}"
+        )));
+    }
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8000);
-    limits.max_image_height = Some(8000);
-    limits.max_alloc = Some(256 << 20);
+    limits.max_alloc = Some(MAX_DECODED_BYTES);
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
     reader.limits(limits);
-    let img = reader.decode().map_err(|e| format!("decode failed: {e}"))?;
+    let mut decoder = reader.into_decoder().map_err(unreadable)?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS
+        || decoder.total_bytes() > MAX_DECODED_BYTES
+    {
+        return Err(ImageProblem::TooLarge);
+    }
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(unreadable)?;
+    // A photo far larger than any copy is brought down first by
+    // the cheap whole-pixel average, so the fine resize never
+    // needs its working memory on top of the full picture.
+    let working_edge = CONFIG
+        .image_medium_max_px
+        .max(CONFIG.image_thumb_max_px)
+        .max(crate::image_paths::SMALL_MAX_PX)
+        .saturating_mul(2);
+    if img.width().max(img.height()) > working_edge.saturating_mul(2) {
+        img = img.thumbnail(working_edge, working_edge);
+    }
+    img.apply_orientation(orientation);
+    Ok((img, format))
+}
+
+/// Writes the resized copies of one decoded picture.
+fn write_derivatives(
+    img: image::DynamicImage,
+    format: image::ImageFormat,
+    uploads_dir: &std::path::Path,
+    stem: &str,
+    spec: &DerivativeSpec,
+) -> Result<(), String> {
+    let dext = crate::image_paths::derivative_ext_for(if format == image::ImageFormat::Jpeg {
+        "jpg"
+    } else {
+        "png"
+    });
     for (suffix, max_px) in [
         (crate::image_paths::THUMB_SUFFIX, spec.thumb_max_px),
         (crate::image_paths::MEDIUM_SUFFIX, spec.medium_max_px),
@@ -377,14 +457,6 @@ fn stored_image_filename(original_name: Option<&str>, ext: &str) -> String {
 /// detected type, read from its magic bytes: PNG, JPEG, WebP
 /// or GIF. `None` for anything else - including SVG, which is
 /// markup, not a raster, and is never accepted as an upload.
-/// Whether the bytes fully decode as an image, in any
-/// format the image crate reads. The store-side gate behind
-/// the magic-byte check: a corrupt file with a valid header
-/// fails here.
-fn image_decodes(bytes: &[u8]) -> bool {
-    image::load_from_memory(bytes).is_ok()
-}
-
 fn uploaded_image_extension(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
         Some("png")
@@ -401,7 +473,7 @@ fn uploaded_image_extension(bytes: &[u8]) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{image_decodes, stored_image_filename, uploaded_image_extension};
+    use super::{decode_image, stored_image_filename, uploaded_image_extension};
 
     #[test]
     fn filename_keeps_first_five_safe_characters() {
@@ -424,7 +496,7 @@ mod tests {
         let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         bytes.extend_from_slice(b"not-a-real-png-body-at-all");
         assert!(uploaded_image_extension(&bytes).is_some());
-        assert!(!image_decodes(&bytes));
+        assert!(decode_image(&bytes).is_err());
     }
 
     #[test]
@@ -434,7 +506,29 @@ mod tests {
         image::DynamicImage::ImageRgb8(img)
             .write_to(&mut buf, image::ImageFormat::Png)
             .expect("encode test png");
-        assert!(image_decodes(&buf.into_inner()));
+        assert!(decode_image(&buf.into_inner()).is_ok());
+    }
+
+    #[test]
+    fn a_picture_over_the_pixel_limit_is_refused_before_decoding() {
+        // A valid header declaring 12000 x 9000 on a tiny body:
+        // the refusal must come from the declared size.
+        let img = image::RgbImage::new(2, 2);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut buf, image::ImageFormat::Jpeg)
+            .expect("encode test jpeg");
+        let mut bytes = buf.into_inner();
+        let frame = bytes
+            .windows(2)
+            .position(|pair| pair == [0xFF, 0xC0])
+            .expect("baseline frame header");
+        bytes[frame + 5..frame + 7].copy_from_slice(&9000_u16.to_be_bytes());
+        bytes[frame + 7..frame + 9].copy_from_slice(&12000_u16.to_be_bytes());
+        assert!(matches!(
+            decode_image(&bytes),
+            Err(super::ImageProblem::TooLarge)
+        ));
     }
 
     #[test]

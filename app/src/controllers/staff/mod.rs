@@ -39,8 +39,8 @@ const FLASH_TABLE_URLS: &str = "flash_table_urls";
 /// Deserialises an optional numeric query field: the list
 /// forms' "All" options submit an empty value, which must
 /// read as None (unset) — never as a parse failure that
-/// rejects the whole page with a 400. Real values parse
-/// exactly as serde's own i64 reading did.
+/// rejects the whole page with a 400. A typed number reads
+/// by the shared rule ([`crate::validation::whole_number`]).
 pub fn empty_as_none_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -49,15 +49,17 @@ where
     match raw {
         None => Ok(None),
         Some(text) if text.trim().is_empty() => Ok(None),
-        Some(text) => text.parse::<i64>().map(Some).map_err(D::Error::custom),
+        Some(text) => crate::validation::whole_number(&text)
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("not a whole number")),
     }
 }
 
 /// Deserialises an optional numeric field: an empty
 /// submitted value reads as None (unset) — never as a
 /// parse failure that rejects the whole request with a
-/// raw framework error page. Real values parse exactly
-/// as serde's own reading did.
+/// raw framework error page. A typed number reads by the
+/// shared rule ([`crate::validation::whole_number`]).
 pub fn empty_as_none_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -67,7 +69,10 @@ where
     match raw {
         None => Ok(None),
         Some(text) if text.trim().is_empty() => Ok(None),
-        Some(text) => text.parse::<i32>().map(Some).map_err(D::Error::custom),
+        Some(text) => crate::validation::whole_number(&text)
+            .and_then(|value| i32::try_from(value).ok())
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("not a whole number")),
     }
 }
 
@@ -265,6 +270,13 @@ pub fn oob_flash(message: &str, is_error: bool) -> String {
     }
 }
 
+/// Empties the page's flash line out of band: the answer of an
+/// action that has nothing of its own to say there, so an
+/// earlier refusal never stands beside a later success.
+pub fn oob_flash_clear() -> String {
+    "<div id=\"hx-flash\" hx-swap-oob=\"true\" aria-live=\"polite\"></div>".to_string()
+}
+
 /// The in-shell permission refusal (HTMX build, P1):
 /// renders the refusal INSIDE the staff layout, naming
 /// the permission and the active accounts that hold it,
@@ -280,10 +292,11 @@ pub async fn forbidden_in_shell(
     message: &str,
 ) -> Response {
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
-    let holders =
-        crate::repositories::staff_repository::list_active_permission_holders(pool, permission)
-            .await
-            .unwrap_or_default();
+    let holders = crate::repositories::staff_repository::list_active_permission_holders(
+        pool, permission, branch_id,
+    )
+    .await
+    .unwrap_or_default();
     let mut response =
         crate::controllers::render(crate::views::staff::error::ForbiddenShellTemplate {
             asset_version: crate::asset_fingerprint().to_string(),

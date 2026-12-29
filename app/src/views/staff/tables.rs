@@ -27,6 +27,14 @@ pub struct TableRow {
     pub form_ticket: String,
     /// "N seats", or "—" when not recorded (Part B).
     pub seats_text: String,
+    /// Why the last action on this row was refused.
+    pub errors: Vec<String>,
+    /// The deactivation question's second line: the open visit
+    /// and what is left to pay, or what deactivating does.
+    pub deactivate_detail: String,
+    /// The open visit the question names (its session ID; empty
+    /// for none).
+    pub visit: String,
     /// The seats input's value ("" when not recorded).
     pub seats_value: String,
     /// The seats field's label (catalogue).

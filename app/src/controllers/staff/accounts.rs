@@ -129,32 +129,15 @@ async fn current_edit_template(
     }
 }
 
-/// Re-renders the edit form from the account's CURRENT
-/// stored values with a refusal message and a fresh
-/// ticket: the stale save's landing (nothing the stale
-/// form typed is applied or kept).
-async fn render_current_edit(
-    pool: &PgPool,
-    staff: &StaffIdentity,
-    session: &Session,
-    id: i64,
-    message: String,
-) -> Response {
-    match current_edit_template(pool, staff, session, id, Some(message)).await {
-        Some(template) => render(template),
-        None => super::not_found(),
-    }
-}
-
 /// The HX answer for the staff edit save: the rebuilt
 /// form region, plus an optional out-of-band flash.
 fn form_answer(template: &StaffEditTemplate, flash: Option<String>) -> Response {
     let mut html = super::fragment(crate::views::staff::accounts::StaffFormTemplate::from_edit(
         template,
     ));
-    if let Some(message) = flash {
-        html.push_str(&super::oob_flash(&message, false));
-    }
+    html.push_str(&flash.map_or_else(super::oob_flash_clear, |message| {
+        super::oob_flash(&message, false)
+    }));
     super::fragment_response(html)
 }
 
@@ -233,6 +216,7 @@ fn edit_template(
         display_name,
         email,
         is_active,
+        was_active: is_active,
         show_active,
         message,
         errors,
@@ -497,9 +481,6 @@ pub async fn new_page(
     }
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let home_branches = active_branch_options(&pool).await;
-    let default_branch = crate::repositories::branch_repository::default_branch_id(&pool)
-        .await
-        .unwrap_or(1);
     render(edit_template(
         &staff,
         crate::staff_text::current().msg_register_staff,
@@ -516,7 +497,8 @@ pub async fn new_page(
         String::new(),
         branch_id,
         branches,
-        default_branch,
+        // The branch being worked in is the likely home.
+        branch_id,
         home_branches,
         &[],
         crate::session::staff_text(&session).await,
@@ -533,6 +515,17 @@ pub async fn create(
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
+    let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
+    // The form names the home branch; a post without it means
+    // the branch being worked in.
+    let mut form = form;
+    if form
+        .home_branch_id
+        .as_deref()
+        .is_none_or(|raw| raw.trim().is_empty())
+    {
+        form.home_branch_id = Some(branch_id.to_string());
+    }
     match staff_admin::create_staff(&pool, &form, staff.id).await {
         Ok(id) => {
             super::audit(
@@ -548,13 +541,8 @@ pub async fn create(
         }
         Err(AppError::Validation(errors)) => {
             let submitted = form.permissions();
-            let (branch_id, branches) =
-                crate::session::branch_context(&pool, &session, &staff).await;
             let home_branches = active_branch_options(&pool).await;
-            let default_branch = crate::repositories::branch_repository::default_branch_id(&pool)
-                .await
-                .unwrap_or(1);
-            let home = submitted_home_branch(&form.home_branch_id, default_branch);
+            let home = submitted_home_branch(&form.home_branch_id, branch_id);
             render(edit_template(
                 &staff,
                 crate::staff_text::current().msg_register_staff,
@@ -604,7 +592,7 @@ pub async fn edit_page(
     let message = query
         .stale
         .is_some()
-        .then(|| crate::messages::STALE_FORM_MESSAGE.to_string());
+        .then(|| crate::staff_text::current().stale_form.to_string());
     let assigned = match staff_repository::assigned_branches(&pool, id).await {
         Ok(ids) => ids,
         Err(e) => return super::server_error("staff load failed", &e),
@@ -651,32 +639,14 @@ pub async fn update(
     }
     // Spend the form ticket first
     // (docs/LOCKING_INVENTORY.md): without a valid
-    // ticket the save is refused as stale and the form
-    // re-renders from the current stored values.
-    let Some(expected) =
-        form_ticket_service::consume(&session, &staff_scope(id), &form.form_ticket).await
-    else {
-        if hx {
-            return current_edit_answer(
-                &pool,
-                &staff,
-                &session,
-                id,
-                Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
-                None,
-            )
-            .await;
-        }
-        return render_current_edit(
-            &pool,
-            &staff,
-            &session,
-            id,
-            crate::messages::STALE_FORM_MESSAGE.to_string(),
-        )
-        .await;
+    // ticket the save is refused as stale.
+    let expected =
+        form_ticket_service::consume(&session, &staff_scope(id), &form.form_ticket).await;
+    let saved = match expected {
+        Some(_) => staff_admin::update_staff(&pool, id, &form, staff.id, expected).await,
+        None => Err(form_ticket_service::stale_conflict()),
     };
-    match staff_admin::update_staff(&pool, id, &form, staff.id, Some(expected)).await {
+    match saved {
         Ok(outcome) => {
             let action = if outcome.deactivated {
                 "staff.deactivate"
@@ -753,13 +723,48 @@ pub async fn update(
             }
             Redirect::to(&format!("/admin/staff/{id}/edit?saved=1")).into_response()
         }
-        Err(AppError::Validation(errors)) => {
+        Err(AppError::NotFound) => super::not_found(),
+        Err(error) => {
+            // A refusal keeps everything typed (a password is
+            // never sent back).
+            let (mut errors, message) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("staff update failed", &e),
+            };
+            let target = match staff_repository::find_identity_by_id(&pool, id).await {
+                Ok(Some(target)) => target,
+                Ok(None) => return super::not_found(),
+                Err(e) => return super::server_error("staff load failed", &e),
+            };
+            let stamp = match staff_repository::find_updated_at(&pool, id).await {
+                Ok(Some(stamp)) => stamp,
+                Ok(None) => return super::not_found(),
+                Err(e) => return super::server_error("staff load failed", &e),
+            };
+            if message.is_some() {
+                errors.extend(
+                    [
+                        ("display_name", &form.display_name, &target.display_name),
+                        ("email", &form.email, &target.email),
+                    ]
+                    .into_iter()
+                    .filter_map(|(field, typed, now)| {
+                        form_ticket_service::saved_now_note(field, typed, now)
+                    }),
+                );
+            }
+            let form_ticket = form_ticket_service::issue(
+                &session,
+                &staff_scope(id),
+                form_ticket_service::redraw_stamp(expected, message.is_some(), stamp),
+            )
+            .await;
             let submitted = form.permissions();
             let (branch_id, branches) =
                 crate::session::branch_context(&pool, &session, &staff).await;
             let home_branches = active_branch_options(&pool).await;
-            let home = submitted_home_branch(&form.home_branch_id, staff.home_branch_id);
-            let template = edit_template(
+            let home = submitted_home_branch(&form.home_branch_id, target.home_branch_id);
+            let mut template = edit_template(
                 &staff,
                 crate::staff_text::current().msg_edit_staff,
                 format!("/admin/staff/{id}"),
@@ -768,11 +773,11 @@ pub async fn update(
                 form.email.clone(),
                 form.is_active.is_some(),
                 true,
-                None,
+                message,
                 errors,
                 &submitted,
                 form.role.clone(),
-                fresh_ticket(&pool, &session, id).await,
+                form_ticket,
                 branch_id,
                 branches,
                 home,
@@ -780,7 +785,7 @@ pub async fn update(
                 &crate::services::staff_admin::submitted_extra_branches(&form.extra),
                 crate::session::staff_text(&session).await,
             );
-            let mut template = template;
+            template.was_active = target.is_active;
             template.lang_value = form.lang.clone().unwrap_or_default();
             if hx {
                 form_answer(&template, None)
@@ -788,15 +793,6 @@ pub async fn update(
                 render(template)
             }
         }
-        Err(AppError::Conflict(message)) => {
-            if hx {
-                current_edit_answer(&pool, &staff, &session, id, Some(message), None).await
-            } else {
-                render_current_edit(&pool, &staff, &session, id, message).await
-            }
-        }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("staff update failed", &e),
     }
 }
 

@@ -13,7 +13,7 @@
 {% include "staff/parts/cash_figures.html" %}
 <section class="admin-section" aria-label="{{ text.ui_float }}">
   <h2 class="admin-form-section-title">{{ text.ui_opening_float }}</h2>
-  {% if !float_set %}<p class="admin-note">{{ text.ui_no_float_has_been_set }}</p>{% endif %}
+  <div id="float-note">{% if !float_set %}<p class="admin-note">{{ text.ui_no_float_has_been_set }}</p>{% endif %}</div>
   <form method="post" action="/admin/register/cash/float" class="admin-form" hx-post="/admin/register/cash/float" hx-target="#cash-movements" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
     <label>{{ text.ui_float_amount_yen }}
       <input data-yen type="text" name="amount_yen" inputmode="numeric" autocomplete="off" required{% if is_closed %} disabled{% endif %}>

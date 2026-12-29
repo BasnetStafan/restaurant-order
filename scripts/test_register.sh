@@ -46,7 +46,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_rg_cpage.html
   local C=$(csrf /tmp/t1_rg_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rg_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_rg_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_rg_cpage.html)
 }
 
 echo "== setup: fixtures and a register_admin manager"
@@ -126,7 +126,7 @@ if [ -n "$D1" ] && [ "$D2" != "$D1" ] && [ "$HELD_LINES" = "1" ] && [ "$HELD_LAB
   ok "RG-01 hold keeps the lines under the label, starts a fresh draft, lists on the drafts page"
 else ng "RG-01 hold (d1=$D1 d2=$D2 lines=$HELD_LINES label=$HELD_LABEL)"; fi
 curl -s -b $JM "$BASE/admin/counter-entry?mode=takeout&draft_id=$D1" -o /tmp/t1_rg_recall.html
-grep -q "RG A $RUN" /tmp/t1_rg_recall.html \
+grep -q "RG A EN $RUN" /tmp/t1_rg_recall.html \
   && ok "RG-01 recall reopens the held draft with its lines" || ng "RG-01 recall shows the held lines"
 spost $JM "/admin/counter-entry/discard" "/admin/counter-entry?mode=takeout&draft_id=$D1" \
   --data-urlencode "mode=takeout" --data-urlencode "draft_id=$D1" >/dev/null

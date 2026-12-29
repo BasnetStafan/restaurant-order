@@ -1,8 +1,8 @@
 {% include "staff/parts/saved_flash.html" %}
 {% if let Some(message) = stale_message %}
-<p class="admin-flash">{{ message }}</p>
+<p class="form-error" role="alert">{{ message }}</p>
 {% endif %}
-<form method="post" action="/admin/content/shop" class="admin-form" data-unsaved-guard hx-post="/admin/content/shop" hx-target="#shop-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+<form method="post" action="/admin/content/shop" class="admin-form" data-unsaved-guard{% if !errors.is_empty() || stale_message.is_some() %} data-unsaved-dirty{% endif %} hx-post="/admin/content/shop" hx-target="#shop-form-region" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
   <input type="hidden" name="form_ticket" value="{{ form_ticket }}">
   <section class="admin-form-section">
     <h2 class="admin-form-section-title">{{ text.ui_shop_information }}</h2>

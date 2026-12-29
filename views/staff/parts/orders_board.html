@@ -1,20 +1,28 @@
 <div id="board" hx-get="{{ board_poll_url }}" hx-trigger="every 30s" data-poll hx-target="#board" hx-swap="outerHTML">
 {% if let Some(message) = page_error %}
-<p class="form-error" role="alert">{{ message }}</p>
+<p class="form-error" role="alert" data-toast-error>{{ message }}</p>
 {% endif %}
 
 {% if let Some(message) = page_notice %}
 <p class="admin-flash" role="status" data-toast>{{ message }}</p>
 {% endif %}
 
-{% if !print_panel.is_empty() %}
+<div class="board-presets" role="group" aria-label="{{ text.board_preset_label }}" data-board-presets data-role-preset="{{ scope.role_preset }}">
+  <span class="board-presets-label" aria-hidden="true">{{ text.board_preset_label }}</span>
+  {% for link in scope.presets %}<button type="button" class="board-preset" data-board-preset="{{ link.key }}" aria-pressed="{% if link.active %}true{% else %}false{% endif %}" id="board-preset-{{ link.key }}" hx-get="{{ link.href }}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">{{ link.label }}</button>
+  {% endfor %}
+</div>
+{# The filter form keeps the preset and the tab. #}
+<input type="hidden" name="preset" value="{{ scope.preset }}" form="board-filters"><input type="hidden" name="tab" value="{{ scope.tab }}" form="board-filters">
+
+{% if !print_panel.is_empty() && scope.tab != "inflight" %}
 <section class="print-panel" data-board-section="print" aria-labelledby="print-panel-title">
   {% if !print_panel.today.is_empty() %}
   <div class="print-today{% if print_panel.banner.is_some() %} is-alert{% endif %}">
     <div class="print-today-head">
       {% if let Some(banner) = print_panel.banner %}
       <h2 class="print-today-title" id="print-panel-title">{{ banner }}</h2>
-      <form method="post" action="/admin/print-jobs/reprint-today" class="admin-inline-form print-reprint-all" hx-post="/admin/print-jobs/reprint-today" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+      <form method="post" action="/admin/print-jobs/reprint-today" class="admin-inline-form print-reprint-all" hx-post="/admin/print-jobs/reprint-today" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
         <button type="submit" class="primary-button">{{ text.print_reprint_all }}</button>
       </form>
       {% else %}
@@ -57,17 +65,16 @@
 </div>
 
 <div class="board-tabs" role="tablist" aria-label="{{ text.board_tabs_label }}">
-  <button type="button" data-board-tab-button="all" class="is-active" role="tab" aria-selected="true">{{ text.board_tab_all }} ({{ tab_all_count }})</button>
-  <button type="button" data-board-tab-button="inflight" role="tab" aria-selected="false">{{ text.board_tab_inflight }} ({{ tab_inflight_count }})</button>
-  <button type="button" data-board-tab-button="print" role="tab" aria-selected="false">{{ text.board_tab_print }} ({{ tab_print_count }})</button>
+  {% for link in scope.tabs %}<button type="button" data-board-tab-button="{{ link.key }}" class="{% if link.active %}is-active{% endif %}" role="tab" aria-selected="{% if link.active %}true{% else %}false{% endif %}" id="board-tab-{{ link.key }}" hx-get="{{ link.href }}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">{{ link.label }}</button>
+  {% endfor %}
 </div>
 
-{% if !inflight_print_jobs.is_empty() %}
+{% if !inflight_print_jobs.is_empty() && scope.tab != "print" %}
 <section class="admin-section" data-board-section="inflight">
   <h2 class="admin-h2">{{ text.print_inflight_heading }}</h2>
   <p class="admin-note">{{ text.print_inflight_note }}</p>
   <div class="table-scroll sp-scroll" tabindex="0">
-  <table class="admin-table sp-stack">
+  <table class="admin-table sp-stack print-table">
     <thead><tr><th>{{ text.print_col_job }}</th><th>{{ text.print_col_station }}</th><th>{{ text.print_col_kind }}</th><th>{{ text.print_col_order }}</th><th>{{ text.print_col_status }}</th><th>{{ text.print_col_attempts }}</th><th>{{ text.print_col_queued }}</th></tr></thead>
     <tbody>
       {% for job in inflight_print_jobs %}
@@ -76,7 +83,7 @@
         <td data-label="{{ text.print_col_station }}">{{ text.print_target_label(job.target.as_str()) }}</td>
         <td data-label="{{ text.print_col_kind }}">{{ text.print_kind_label(job.kind.as_str()) }}</td>
         <td data-label="{{ text.print_col_order }}">{{ job.order_text }}</td>
-        <td data-label="{{ text.print_col_status }}"><span class="admin-badge job-{{ job.status }}">{{ job.status }}</span></td>
+        <td data-label="{{ text.print_col_status }}"><span class="admin-badge job-{{ job.status }}">{{ text.print_status_label(job.status.as_str()) }}</span></td>
         <td class="num" data-label="{{ text.print_col_attempts }}">{{ job.attempts }}</td>
         <td data-label="{{ text.print_col_queued }}">{{ job.queued_text }}</td>
       </tr>
@@ -87,7 +94,7 @@
 </section>
 {% endif %}
 
-{% if !open_calls.is_empty() %}
+{% if !open_calls.is_empty() && scope.preset != "kitchen" %}
 <section class="admin-section" data-board-section="calls">
   <h2 class="admin-h2">{{ text.ui_staff_calls }}</h2>
   <div class="table-scroll sp-scroll" tabindex="0">
@@ -100,7 +107,7 @@
         <td data-label="{{ text.ui_call_reason }}"><span class="call-reason-chip">{% for code in call.reasons %}<span class="call-reason-icon call-reason-{{ code }}" aria-hidden="true"></span>{% endfor %}{{ call.reasons_text }}</span></td>
         <td data-label="{{ text.ui_called_at }}">{{ call.time_text }}</td>
         <td>
-          <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form" hx-post="/admin/calls/{{ call.id }}/resolve" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+          <form method="post" action="/admin/calls/{{ call.id }}/resolve" class="admin-inline-form" hx-post="/admin/calls/{{ call.id }}/resolve" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
             <button type="submit" class="secondary-button">{{ text.ui_on_my_way }}</button>
           </form>
         </td>
@@ -123,10 +130,14 @@
 </section>
 {% endif %}
 
-{% if rows.is_empty() %}
+{% if rows.is_empty() && tab_all_count > 0 %}
+<p class="admin-empty">{{ text.board_tab_empty }}</p>
+{% else if rows.is_empty() && scope.preset != "all" %}
+{% if open_calls.is_empty() || scope.preset == "kitchen" %}<p class="admin-empty board-preset-empty">{{ text.fill1(text.board_preset_empty, scope.preset_label) }} <button type="button" class="secondary-button" data-board-preset="all" hx-get="{{ scope.presets[0].href }}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">{{ text.board_preset_show_all }}</button></p>{% endif %}
+{% else if rows.is_empty() %}
 <p class="admin-empty">{{ text.empty_orders }}{% if !kind_value.is_empty() || !status_value.is_empty() || !table_value.is_empty() %} <a href="/admin/orders">{{ text.empty_orders_clear }}</a>{% endif %}</p>
 {% else %}
-{% include "staff/parts/all_day_strip.html" %}
+{% if scope.preset != "service" %}{% include "staff/parts/all_day_strip.html" %}{% endif %}
 <ul class="rail-list" role="list">
   {% for row in rows %}
   <li class="rail-card{% if row.next.is_none() %} rail-card-final{% endif %}" data-board-row data-status="{{ row.status }}" data-kind="{{ row.kind }}"{% if row.in_flight %} data-board-inflight{% endif %}{% if !row.failed_jobs.is_empty() %} data-board-print-failed{% endif %}>
@@ -144,7 +155,7 @@
         <span class="rail-alert-text">{{ text.board_card_print_failed }}</span>
         <span class="rail-reprints">
         {% for job_id in row.failed_jobs %}
-        <form method="post" action="/admin/print-jobs/{{ job_id }}/reprint" class="admin-inline-form" hx-post="/admin/print-jobs/{{ job_id }}/reprint" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+        <form method="post" action="/admin/print-jobs/{{ job_id }}/reprint" class="admin-inline-form" hx-post="/admin/print-jobs/{{ job_id }}/reprint" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
           <button type="submit" class="rail-reprint" aria-label="{{ text.fill1(text.ui_reprint, job_id) }}">{% if row.failed_jobs.len() == 1 %}{{ text.board_card_reprint }}{% else %}{{ text.fill1(text.ui_reprint, job_id) }}{% endif %}</button>
         </form>
         {% endfor %}
@@ -152,24 +163,26 @@
       </div>
       {% endif %}
       <p class="rail-meta"><span class="rail-chips"><span class="admin-badge {{ row.status_class }}">{{ row.status_label }}</span>{% if row.urgent %}<span class="admin-badge status-urgent">{{ text.kds_urgent }}</span>{% endif %}</span><span class="rail-time">{{ row.time_hm }}</span><span class="rail-total">{{ row.total_text }}</span></p>
+      {% if let Some(message) = row.refusal.message() %}<p class="order-refusal" role="alert" data-refusal>{{ message }}</p>{% endif %}
     </div>
     {% if let Some((to, label)) = row.next %}
-    <form method="post" action="/admin/orders/{{ row.id }}/advance" class="rail-advance-form admin-inline-form{% if row.needs_pickup_payment %} counter-payment-form{% endif %}"{% if row.needs_pickup_payment %} data-collect-yen="{{ row.total_yen }}" data-amount="{{ row.total_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}"{% endif %} hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+    <form method="post" action="/admin/orders/{{ row.id }}/advance" class="rail-advance-form admin-inline-form{% if row.needs_pickup_payment %} counter-payment-form{% endif %}"{% if row.needs_pickup_payment %} data-collect-yen="{{ row.total_yen }}" data-amount="{{ row.total_text }}" data-confirm-cash="{{ text.confirm_pay_cash }}" data-confirm-card="{{ text.confirm_pay_card }}" data-confirm-pay-action="{{ text.pay_record_button }}"{% endif %} data-advance="{{ row.id }}:{{ row.status }}" hx-post="/admin/orders/{{ row.id }}/advance" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
       <input type="hidden" name="to" value="{{ to }}">
+      <input type="hidden" name="from" value="{{ row.status }}">
       {% if row.needs_pickup_payment %}
       <div class="rail-pay">
         <select name="method" aria-label="{{ text.ui_pickup_payment_method }}">
           <option value="cash">{{ text.ui_cash }}</option>
-          <option value="card_external">{{ text.ui_card_external_terminal }}</option>
+          <option value="card_external"{% if row.refusal.method_is("card_external") %} selected{% endif %}>{{ text.ui_card_external_terminal }}</option>
         </select>
-        <input data-yen type="text" inputmode="numeric" name="tendered_yen" placeholder="{{ text.ui_tendered_cash }}" aria-label="{{ text.ui_tendered_cash }}">
+        <input data-yen type="text" inputmode="numeric" name="tendered_yen" value="{{ row.refusal.tendered() }}" placeholder="{{ text.ui_tendered_cash }}" aria-label="{{ text.ui_tendered_cash }}">
         <p class="billing-change" data-change-readout data-no-change-text="{{ no_change_label }}" hidden aria-live="polite"><span data-change-prefix>{{ text.ui_change_to_return }}</span> <strong data-change-amount></strong></p>
       </div>
       {% endif %}
       <button type="submit" class="primary-button rail-advance" aria-describedby="rail-head-{{ row.id }}">{{ label }}</button>
     </form>
     {% endif %}
-    <details class="rail-details" data-keep-open="order-{{ row.id }}">
+    <details class="rail-details" data-keep-open="order-{{ row.id }}"{% if row.refusal.came_from("cancel") || row.refusal.came_from("refund") || row.refusal.came_from("void") %} open{% endif %}>
       <summary>{{ text.board_card_details }}</summary>
       <dl class="rail-facts">
         <div><dt>{{ text.ui_time_jst }}</dt><dd>{{ row.time_text }}</dd></div>
@@ -180,40 +193,40 @@
         <div><dt>{{ text.board_card_order_id }}</dt><dd>{{ row.id }}</dd></div>
       </dl>
       <div class="rail-detail-actions">
-        <form method="post" action="/admin/orders/{{ row.id }}/priority" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/priority" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+        <form method="post" action="/admin/orders/{{ row.id }}/priority" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/priority" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
           {% if row.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button board-ghost">{{ text.ui_clear_urgent }}</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button board-ghost">{{ text.ui_mark_urgent }}</button>{% endif %}
         </form>
         {% if row.can_cancel %}
-        <details class="board-cancel">
+        <details class="board-cancel"{% if row.refusal.came_from("cancel") %} open{% endif %}>
           <summary class="board-ghost">{{ text.ui_cancel }}</summary>
-          <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" hx-confirm="{{ text.confirm_cancel_order }}" data-confirm-detail="{{ text.confirm_cancel_order_detail }}" data-confirm-action="{{ text.confirm_cancel_order_action }}" data-confirm-tone="danger" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
-            <input type="text" name="reason" placeholder="{{ text.ui_reason }}" aria-label="{{ text.ui_reason }}">
+          <form method="post" action="/admin/orders/{{ row.id }}/cancel" class="admin-inline-form" hx-confirm="{{ text.confirm_cancel_order }}" data-confirm-detail="{{ text.confirm_cancel_order_detail }}" data-confirm-action="{{ text.confirm_cancel_order_action }}" data-confirm-tone="danger" hx-post="/admin/orders/{{ row.id }}/cancel" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
+            <input type="text" name="reason" value="{{ row.refusal.reason("cancel") }}" placeholder="{{ text.ui_reason }}" aria-label="{{ text.ui_reason }}">
             <button type="submit" class="secondary-button danger">{{ text.ui_cancel }}</button>
           </form>
         </details>
         {% endif %}
         {% if let Some(fix) = row.correction %}
         {% if !fix.lines.is_empty() %}
-        <details class="board-cancel">
+        <details class="board-cancel"{% if row.refusal.came_from("refund") %} open{% endif %}>
           <summary class="board-ghost">{{ text.board_takeout_return }}</summary>
-          <form method="post" action="/admin/orders/{{ row.id }}/refund" class="admin-form" hx-post="/admin/orders/{{ row.id }}/refund" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}"><input type="hidden" name="payment_id" value="{{ fix.payment_id }}">
+          <form method="post" action="/admin/orders/{{ row.id }}/refund" class="admin-form" hx-post="/admin/orders/{{ row.id }}/refund" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}<input type="hidden" name="payment_id" value="{{ fix.payment_id }}">
             {% for line in fix.lines %}
             <label>{{ text.fill2(text.ui_up_to, line.text, line.max_quantity) }}
-              <input type="text" autocomplete="off" inputmode="numeric" name="qty_{{ line.order_item_id }}" value="0">
+              <input type="text" autocomplete="off" inputmode="numeric" name="qty_{{ line.order_item_id }}" value="{{ line.value }}">
             </label>
             {% endfor %}
             <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
-              <input type="text" name="reason" maxlength="200" aria-required="true" required>
+              <input type="text" name="reason" maxlength="200" aria-required="true" required value="{{ row.refusal.reason("refund") }}">
             </label>
             <button type="submit" class="secondary-button">{{ text.ui_record_return_print_refund_slip }}</button>
           </form>
         </details>
         {% endif %}
-        <details class="board-cancel">
+        <details class="board-cancel"{% if row.refusal.came_from("void") %} open{% endif %}>
           <summary class="board-ghost">{{ text.board_takeout_void }}</summary>
-          <form method="post" action="/admin/orders/{{ row.id }}/void" class="admin-form" hx-confirm="{{ text.confirm_void_takeout }}" data-confirm-detail="{{ text.confirm_void_takeout_detail }}" data-confirm-action="{{ text.board_takeout_void }}" data-confirm-tone="danger" hx-post="/admin/orders/{{ row.id }}/void" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]"><input type="hidden" name="f_kind" value="{{ kind_value }}"><input type="hidden" name="f_status" value="{{ status_value }}"><input type="hidden" name="f_table" value="{{ table_value }}">
+          <form method="post" action="/admin/orders/{{ row.id }}/void" class="admin-form" hx-confirm="{{ text.confirm_void_takeout }}" data-confirm-detail="{{ text.confirm_void_takeout_detail }}" data-confirm-action="{{ text.board_takeout_void }}" data-confirm-tone="danger" hx-post="/admin/orders/{{ row.id }}/void" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
             <label>{{ text.ui_reason }} <span class="badge-required">{{ text.ui_required }}</span>
-              <input type="text" name="reason" maxlength="200" aria-required="true" required>
+              <input type="text" name="reason" maxlength="200" aria-required="true" required value="{{ row.refusal.reason("void") }}">
             </label>
             <button type="submit" class="secondary-button danger">{{ text.board_takeout_void }}</button>
           </form>
@@ -224,7 +237,6 @@
   </li>
   {% endfor %}
 </ul>
-<p class="admin-empty board-tab-empty" data-board-tab-empty>{{ text.board_tab_empty }}</p>
 {% endif %}
 {% if pager.total_pages > 1 %}
 <nav class="admin-pager">

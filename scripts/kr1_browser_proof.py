@@ -71,6 +71,9 @@ def post(page, path, form, referer="/menu"):
     page.goto(BASE + referer)
     data = dict(form)
     data["csrf_token"] = csrf_of(page)
+    total = page.query_selector("input[name=confirmed_total]")
+    if total and path == "/order":
+        data["confirmed_total"] = total.get_attribute("value")
     resp = page.context.request.post(BASE + path, form=data, max_redirects=0)
     return resp.status, resp.headers.get("location", "")
 

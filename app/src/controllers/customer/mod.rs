@@ -185,8 +185,8 @@ async fn bound_context(
 /// Deserialises an optional numeric field: an empty
 /// submitted value reads as None (unset) — never as a
 /// parse failure that rejects the whole request with a
-/// raw framework error page. Real values parse exactly
-/// as serde's own reading did.
+/// raw framework error page. A typed number reads by the
+/// shared rule ([`crate::validation::whole_number`]).
 pub fn empty_as_none_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -197,14 +197,16 @@ where
     match raw {
         None => Ok(None),
         Some(text) if text.trim().is_empty() => Ok(None),
-        Some(text) => text.parse::<i64>().map(Some).map_err(D::Error::custom),
+        Some(text) => crate::validation::whole_number(&text)
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("not a whole number")),
     }
 }
 /// Deserialises an optional numeric field: an empty
 /// submitted value reads as None (unset) — never as a
 /// parse failure that rejects the whole request with a
-/// raw framework error page. Real values parse exactly
-/// as serde's own reading did.
+/// raw framework error page. A typed number reads by the
+/// shared rule ([`crate::validation::whole_number`]).
 pub fn empty_as_none_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -215,7 +217,10 @@ where
     match raw {
         None => Ok(None),
         Some(text) if text.trim().is_empty() => Ok(None),
-        Some(text) => text.parse::<i32>().map(Some).map_err(D::Error::custom),
+        Some(text) => crate::validation::whole_number(&text)
+            .and_then(|value| i32::try_from(value).ok())
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("not a whole number")),
     }
 }
 
@@ -232,41 +237,103 @@ pub fn error_page(message: String, en: bool) -> Response {
     error_response(message, en, axum::http::StatusCode::OK)
 }
 
-/// Where the language toggle returns to (C-05): the page
-/// the customer was on, when the posted `next` names a
-/// page of the SAME front (or a shared info page, or the
-/// top page); the front's menu otherwise. The posted
-/// value is never trusted beyond this allow-list - an
-/// external URL, a protocol-relative path or a
-/// cross-front target falls back exactly like a missing
-/// one, so the toggle can never become an open redirect.
+/// Where the language toggle returns to (C-05): the page the
+/// customer was on, when the posted `next` names a page of the
+/// SAME front (or a shared info page, or the top page); the
+/// front's menu otherwise. The answer to a post (a refused add, a
+/// refused order) stands at an address that only takes posts, so
+/// it maps to the page the post was sent from. The posted value is
+/// never sent back: each page's address is rebuilt from its known
+/// parts, so an external URL, a protocol-relative path or a
+/// cross-front target falls back exactly like a missing one and
+/// the toggle can never become an open redirect. The one query
+/// kept is the takeout pickup number, which its two pages need.
 pub fn toggle_return(next: Option<&str>, takeout: bool) -> String {
-    let home = if takeout { "/takeout" } else { "/menu" };
-    let Some(raw) = next else {
-        return home.to_string();
+    next.and_then(|raw| known_page(raw, takeout))
+        .unwrap_or_else(|| if takeout { "/takeout" } else { "/menu" }.to_string())
+}
+
+/// The page of this front a posted address belongs to.
+fn known_page(raw: &str, takeout: bool) -> Option<String> {
+    let raw = raw.split('#').next().unwrap_or("");
+    let (path, query) = raw.split_once('?').unwrap_or((raw, ""));
+    let is_id = |text: &str| {
+        (1..=18).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
     };
-    let path = raw.split(['?', '#']).next().unwrap_or("");
-    let prefixes: &[&str] = if takeout {
-        &["/takeout", "/info"]
-    } else {
-        &[
-            "/menu",
-            "/item",
-            "/cart",
-            "/orders",
-            "/bill",
-            "/info",
-            "/visit-ended",
-        ]
+    let parts: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
+    let page = match (takeout, parts.as_slice()) {
+        (_, [""]) => "/".to_string(),
+        (_, ["info", slug]) if crate::validation::is_valid_slug(slug) => format!("/info/{slug}"),
+        (false, [page @ ("menu" | "cart" | "orders" | "bill" | "visit-ended" | "scan-again")]) => {
+            format!("/{page}")
+        }
+        (false, ["item", id] | ["item", id, "add"]) if is_id(id) => format!("/item/{id}"),
+        (false, ["order"] | ["cart", "line"]) => "/cart".to_string(),
+        (false, ["orders", id, "reorder"]) if is_id(id) => "/orders".to_string(),
+        (false, ["bill", "request" | "pay-at-register"]) => "/bill".to_string(),
+        (true, ["takeout"]) => "/takeout".to_string(),
+        (true, ["takeout", "item", id] | ["takeout", "item", id, "add"]) if is_id(id) => {
+            format!("/takeout/item/{id}")
+        }
+        (true, ["takeout", "cart" | "checkout"] | ["takeout", "cart", "line"]) => {
+            "/takeout/cart".to_string()
+        }
+        (true, ["takeout", page @ ("done" | "status")]) => match pickup_query(query) {
+            Some(pickup) => format!("/takeout/{page}?pickup={pickup}"),
+            None => format!("/takeout/{page}"),
+        },
+        _ => return None,
     };
-    let allowed = path == "/"
-        || prefixes
-            .iter()
-            .any(|p| path == *p || path.starts_with(&format!("{p}/")));
-    if allowed {
-        path.to_string()
-    } else {
-        home.to_string()
+    Some(page)
+}
+
+/// The pickup number in a takeout page's query, when it looks like
+/// one (letters, digits and hyphens only, so it needs no escaping).
+fn pickup_query(query: &str) -> Option<String> {
+    form_urlencoded::parse(query.as_bytes())
+        .find(|(name, _)| name == "pickup")
+        .map(|(_, value)| value.into_owned())
+        .filter(|value| {
+            (1..=20).contains(&value.len())
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
+/// The shop's own name as last read from the shop settings, for
+/// the error pages built without a database ([`error_response`]):
+/// a guest who has seen the shop's name must not meet another one.
+static KNOWN_SHOP_NAME: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Keeps the name for [`known_shop_name`].
+fn remember_shop_name(name: &str) {
+    let same = KNOWN_SHOP_NAME
+        .read()
+        .is_ok_and(|known| known.as_deref() == Some(name));
+    if !same && let Ok(mut known) = KNOWN_SHOP_NAME.write() {
+        *known = Some(name.to_string());
+    }
+}
+
+/// The remembered shop name; the configured one until the settings
+/// have been read once.
+fn known_shop_name() -> String {
+    KNOWN_SHOP_NAME
+        .read()
+        .ok()
+        .and_then(|known| known.clone())
+        .unwrap_or_else(|| crate::config::CONFIG.shop_name.clone())
+}
+
+/// Reads the shop's name once at start, so the first error page
+/// after a restart already carries it.
+pub async fn warm_shop_name(pool: PgPool) {
+    if let Ok(branch_id) = crate::repositories::branch_repository::default_branch_id(&pool).await
+        && let Ok(profile) = cms_repository::get_profile(&pool, branch_id).await
+        && !profile.shop_name.trim().is_empty()
+    {
+        remember_shop_name(&profile.shop_name);
     }
 }
 
@@ -279,7 +346,7 @@ pub fn error_response(message: String, en: bool, status: axum::http::StatusCode)
         en,
         t: crate::customer_text::texts(en),
         message: crate::customer_text::localize_message(&message, en),
-        shop_name: crate::config::CONFIG.shop_name.clone(),
+        shop_name: known_shop_name(),
         // A failure path may not reach the database: no
         // takeout link rather than one that may lead nowhere.
         takeout_on: false,
@@ -294,8 +361,7 @@ pub fn error_response(message: String, en: bool, status: axum::http::StatusCode)
 /// binding, an unavailable item, an unknown info page).
 /// The plain error_response remains for the failure
 /// paths where the database itself may be the problem -
-/// there the name degrades to the config fallback, the
-/// same fallback customer_chrome itself uses.
+/// there the name is the last one read from the settings.
 pub async fn error_response_chrome(
     pool: &PgPool,
     message: String,
@@ -355,6 +421,7 @@ pub async fn customer_chrome(pool: &PgPool, en: bool) -> CustomerChrome {
             shop_name: if profile.shop_name.trim().is_empty() {
                 crate::config::CONFIG.shop_name.clone()
             } else {
+                remember_shop_name(&profile.shop_name);
                 profile.shop_name
             },
             phone: profile.phone,
@@ -364,7 +431,7 @@ pub async fn customer_chrome(pool: &PgPool, en: bool) -> CustomerChrome {
             takeout_on,
         },
         None => CustomerChrome {
-            shop_name: crate::config::CONFIG.shop_name.clone(),
+            shop_name: known_shop_name(),
             phone: String::new(),
             address: String::new(),
             opening_hours: String::new(),
@@ -422,6 +489,34 @@ pub fn hx_navigate(path: &str) -> axum::response::Response {
         response.headers_mut().insert("hx-redirect", value);
     }
     response
+}
+
+/// The page that tells a phone without a table to scan the QR
+/// code again.
+pub const SCAN_AGAIN_PATH: &str = "/scan-again";
+
+/// The answer to an action of a phone that lost its table (staff
+/// reset the phones, the QR code was made anew, or the table was
+/// taken out of use): the scan-again page, in full. An htmx
+/// request is sent there, so the notice never lands inside
+/// another page and the tap never goes unanswered.
+pub async fn scan_again(pool: &PgPool, session: &Session, hx: bool) -> Response {
+    if hx {
+        return hx_navigate(SCAN_AGAIN_PATH);
+    }
+    let en = is_en(session).await;
+    let chrome = customer_chrome(pool, en).await;
+    render(crate::views::customer::dinein::ScanAgainTemplate {
+        asset_version: crate::asset_fingerprint().to_string(),
+        en,
+        t: crate::customer_text::texts(en),
+        message: crate::customer_text::localize_message(
+            crate::messages::CUSTOMER_NO_TABLE_SESSION_MESSAGE,
+            en,
+        ),
+        shop_name: chrome.shop_name,
+        takeout_on: chrome.takeout_on,
+    })
 }
 
 /// Renders one Askama template to a string (the fragment
@@ -495,49 +590,115 @@ pub fn tax_summary_rows(lines: &[CartLineWithOptions]) -> Vec<(String, String, S
         .collect()
 }
 
+/// What "Order again" did with a past order's lines.
+#[derive(Debug, Default)]
+pub struct Reordered {
+    /// How many dishes went into the cart.
+    pub added: i32,
+    /// The dishes left out, each name once: (registered, English).
+    pub left_out: Vec<(String, Option<String>)>,
+    /// Whether a line stopped at the quantity limit.
+    pub limited: bool,
+    /// Whether the bill was being settled, so nothing more went in.
+    pub frozen: bool,
+}
+
+impl Reordered {
+    /// The outcome in one word, for the page address.
+    pub fn outcome(&self) -> &'static str {
+        if self.frozen {
+            "frozen"
+        } else if self.added == 0 {
+            "none"
+        } else if self.left_out.is_empty() && !self.limited {
+            "added"
+        } else {
+            "partial"
+        }
+    }
+
+    /// What to tell the guest: what was left out by name, and why.
+    pub fn message(&self, en: bool) -> String {
+        let t = crate::customer_text::texts(en);
+        if self.frozen {
+            return crate::customer_text::localize_message(
+                crate::messages::CUSTOMER_SESSION_FROZEN_MESSAGE,
+                en,
+            );
+        }
+        let mut sentences: Vec<String> = Vec::new();
+        if !self.left_out.is_empty() {
+            let names = self
+                .left_out
+                .iter()
+                .map(|(name, name_en)| crate::customer_text::display_name(name, name_en, en))
+                .collect::<Vec<_>>()
+                .join(t.name_separator);
+            let template = if self.added == 0 {
+                t.reorder_none
+            } else {
+                t.reorder_left_out
+            };
+            sentences.push(template.replacen("{}", &names, 1));
+        } else if self.added > 0 {
+            sentences.push(t.reorder_notice.to_string());
+        }
+        if self.limited {
+            sentences.push(t.reorder_limit_note.to_string());
+        }
+        sentences.join(if en { " " } else { "" })
+    }
+
+    fn leave_out(&mut self, line: &OrderItemWithOptions) {
+        if !self
+            .left_out
+            .iter()
+            .any(|(name, _)| *name == line.item.name)
+        {
+            self.left_out
+                .push((line.item.name.clone(), line.item.name_en.clone()));
+        }
+    }
+}
+
 /// Puts a placed order's lines back into a cart (the
 /// session-based reorder: the restaurant form of the EC
-/// reorder-from-history, without an account). Each line's
-/// snapshot options are resolved against the item's
-/// current option groups by name; a line that no longer
-/// resolves (item gone, sold out, group renamed or added)
-/// is skipped. Returns true when anything was skipped.
+/// reorder-from-history, without an account). Each choice the
+/// guest made then is looked up by name in the item's current
+/// option groups; an optional group left unchosen stays
+/// unchosen. A line is left out when the dish is gone or sold
+/// out, when a choice made then no longer exists, or when a
+/// choice that is required now was not made then. The answer
+/// names what was left out, and the caller must show it.
 pub async fn reorder_lines(
     pool: &PgPool,
     owner: &crate::repositories::cart_repository::CartOwner,
     lines: &[OrderItemWithOptions],
-) -> Result<bool, AppError> {
-    let mut skipped = false;
+) -> Result<Reordered, AppError> {
+    let mut outcome = Reordered::default();
     for line in lines {
         let Some(item_id) = line.item.item_id else {
-            skipped = true;
+            outcome.leave_out(line);
             continue;
         };
         let groups =
             crate::repositories::options_repository::list_for_item(pool, item_id, true).await?;
-        let mut chosen: Vec<i64> = Vec::new();
-        let mut resolved = true;
-        for group in &groups {
-            if group.values.is_empty() {
-                continue;
-            }
-            let value = line
-                .options
-                .iter()
-                .find(|o| o.option_name == group.group.name)
-                .and_then(|snap| group.values.iter().find(|v| v.name == snap.value_name));
-            match value {
-                Some(value) => chosen.push(value.id),
-                None => {
-                    resolved = false;
-                    break;
-                }
-            }
-        }
-        if !resolved {
-            skipped = true;
+        let chosen: Option<Vec<i64>> = line
+            .options
+            .iter()
+            .map(|snapshot| {
+                groups
+                    .iter()
+                    .filter(|group| group.group.name == snapshot.option_name)
+                    .flat_map(|group| &group.values)
+                    .find(|value| value.name == snapshot.value_name)
+                    .map(|value| value.id)
+            })
+            .collect();
+        let Some(chosen) = chosen else {
+            outcome.leave_out(line);
             continue;
-        }
+        };
         match crate::services::ordering_service::add_to_cart(
             pool,
             owner,
@@ -548,10 +709,94 @@ pub async fn reorder_lines(
         )
         .await
         {
-            Ok(()) => {}
-            Err(AppError::Conflict(_)) => skipped = true,
+            Ok(done) => {
+                outcome.added += done.added;
+                outcome.limited |= done.added < done.requested;
+            }
+            Err(AppError::Conflict(message))
+                if message == crate::messages::CUSTOMER_SESSION_FROZEN_MESSAGE =>
+            {
+                outcome.frozen = true;
+                break;
+            }
+            Err(AppError::Conflict(_)) => outcome.leave_out(line),
             Err(error) => return Err(error),
         }
     }
-    Ok(skipped)
+    Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_toggle_returns_to_a_page_that_can_be_opened() {
+        for (next, back) in [
+            ("/menu", "/menu"),
+            ("/item/12", "/item/12"),
+            ("/item/12/add", "/item/12"),
+            ("/order", "/cart"),
+            ("/cart/line", "/cart"),
+            ("/orders/7/reorder", "/orders"),
+            ("/orders?placed=7", "/orders"),
+            ("/bill/request", "/bill"),
+            ("/info/about-us", "/info/about-us"),
+            ("/", "/"),
+        ] {
+            assert_eq!(toggle_return(Some(next), false), back, "{next}");
+        }
+        for (next, back) in [
+            ("/takeout/item/3/add", "/takeout/item/3"),
+            ("/takeout/checkout", "/takeout/cart"),
+            ("/takeout/done?pickup=T-012", "/takeout/done?pickup=T-012"),
+            (
+                "/takeout/done?x=1&pickup=T-012#a",
+                "/takeout/done?pickup=T-012",
+            ),
+            ("/takeout/status", "/takeout/status"),
+        ] {
+            assert_eq!(toggle_return(Some(next), true), back, "{next}");
+        }
+    }
+
+    #[test]
+    fn language_toggle_never_leaves_the_front() {
+        for next in [
+            "https://example.com",
+            "//example.com",
+            "/\\example.com",
+            "/menu/../admin",
+            "/item/12/../../admin",
+            "/item/abc",
+            "/admin",
+            "/takeout/cart",
+            "",
+        ] {
+            assert_eq!(toggle_return(Some(next), false), "/menu", "{next}");
+        }
+        assert_eq!(toggle_return(None, true), "/takeout");
+        assert_eq!(toggle_return(Some("/cart"), true), "/takeout");
+        assert_eq!(
+            toggle_return(Some("/takeout/done?pickup=T-1%0d%0aX:1"), true),
+            "/takeout/done"
+        );
+    }
+
+    #[test]
+    fn reorder_says_what_was_left_out() {
+        let mut outcome = Reordered {
+            added: 2,
+            ..Reordered::default()
+        };
+        assert_eq!(outcome.outcome(), "added");
+        outcome.left_out = vec![("クルフィ".to_string(), Some("Kulfi".to_string()))];
+        assert_eq!(outcome.outcome(), "partial");
+        assert!(outcome.message(true).contains("Kulfi"));
+        assert!(outcome.message(false).contains("クルフィ"));
+        outcome.added = 0;
+        assert_eq!(outcome.outcome(), "none");
+        outcome.frozen = true;
+        assert_eq!(outcome.outcome(), "frozen");
+    }
 }

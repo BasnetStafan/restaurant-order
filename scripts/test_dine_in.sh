@@ -23,7 +23,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_di_cpage.html
   local C=$(csrf /tmp/t1_di_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_di_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_di_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_di_cpage.html)
 }
 # KR-1: a customer post's status and redirect path ("303 /visit-ended"),
 # its CSRF token read from the read-only menu page (which a phone whose
@@ -502,12 +502,13 @@ uw_orders() { db1 "SELECT count(*) FROM orders WHERE table_session_id = $SU"; }
 curl -s -b $JU1 $BASE/cart/summary -o /tmp/t1_di_uw11a.html
 SIG0=$(sig_of /tmp/t1_di_uw11a.html)
 curl -s -b $JU1 $BASE/cart/summary -o /tmp/t1_di_uw11b.html
-curl -s -o /tmp/t1_di_uw11c.html $BASE/cart/summary
+rm -f /tmp/t1_di_uw11c.html
+UW11C=$(curl -s -o /tmp/t1_di_uw11c.html -w '%{http_code}' $BASE/cart/summary)
 if [ "$SIG0" = "0.0.0.0.0" ] && [ "$(sig_of /tmp/t1_di_uw11b.html)" = "$SIG0" ] \
    && grep -q 'id="cart-bar" data-cart-signature="0.0.0.0.0"' /tmp/t1_di_uw11a.html \
    && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SU")" = "0" ] \
-   && grep -q "テーブル情報が確認できません" /tmp/t1_di_uw11c.html && ! grep -q 'data-cart-summary' /tmp/t1_di_uw11c.html; then
-  ok "UW1-11 /cart/summary returns the bar and signature, writes nothing, and refuses a phone without a table like /cart"
+   && [ "$UW11C" = "286" ] && [ ! -s /tmp/t1_di_uw11c.html ]; then
+  ok "UW1-11 /cart/summary returns the bar and signature, writes nothing, and tells a phone without a table to stop asking"
 else ng "UW1-11 cart summary (sig '$SIG0')"; fi
 
 cpost $JU2 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1" >/dev/null
@@ -552,7 +553,7 @@ else ng "UW1-10 stale signature (orders $(uw_orders))"; fi
 curl -s -b $JU1 $BASE/cart -o /tmp/t1_di_uw09p.html
 C=$(csrf /tmp/t1_di_uw09p.html)
 for i in 1 2; do
-  curl -s -b $JU1 -o /dev/null -X POST $BASE/order --data-urlencode "cart_signature=$SIG2" --data-urlencode "$CTF=$C" &
+  curl -s -b $JU1 -o /dev/null -X POST $BASE/order --data-urlencode "cart_signature=$SIG2" --data-urlencode "$CTF=$C" $(order_confirm /order /tmp/t1_di_uw09p.html) &
 done
 wait
 [ "$(uw_orders)" = "1" ] && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SU")" = "0" ] \
@@ -614,7 +615,7 @@ curl -s -b $JU3 $BASE/menu | tr -d '\n' > /tmp/t1_di_uw05.html
 CODE=$(cpost $JU3 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1")
 if [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SV")" = "closed" ] \
    && grep -q '<p class="frozen-banner-title">お会計が完了しました</p>' /tmp/t1_di_uw05.html \
-   && grep -q '<p class="frozen-banner-guidance">ありがとうございました。追加のご注文はスタッフにお声がけください。</p>' /tmp/t1_di_uw05.html \
+   && grep -q '<p class="frozen-banner-guidance">ありがとうございました。追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。</p>' /tmp/t1_di_uw05.html \
    && ! grep -q 'class="card-add-form"' /tmp/t1_di_uw05.html \
    && [ "$CODE" = "303" ] && [ "$(kr_loc_of "$JU3" "/item/$IB/add" --data-urlencode "quantity=1")" = "303 /visit-ended" ] \
    && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SV")" = "0" ]; then

@@ -15,7 +15,7 @@ use tower_sessions::Session;
 use crate::controllers::render;
 use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
-use crate::repositories::table_repository;
+use crate::repositories::{table_repository, table_session_repository};
 use crate::services::form_ticket_service;
 use crate::services::tables_admin::{self, LabelForm, TableForm};
 use crate::session::CurrentStaff;
@@ -39,10 +39,85 @@ pub struct ListQuery {
 pub struct ActiveForm {
     /// The state to set: "true" or "false".
     pub active: String,
+    /// The open visit the question named (its session ID; empty
+    /// for none). Absent in a post without the question.
+    #[serde(default)]
+    pub visit: Option<String>,
     /// The list page the row was on, so the redirect
     /// returns there (RP-17).
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
+}
+
+/// What a refused rename puts back into its row.
+struct RowRefusal {
+    /// The table's ID.
+    id: i64,
+    /// The label, as typed.
+    label: String,
+    /// The seats, as typed; None when the post had no field.
+    seats: Option<String>,
+    /// The stamp the next save is held to; None for the current
+    /// one (after a stale notice).
+    stamp: Option<i64>,
+    /// The messages shown on the row.
+    messages: Vec<String>,
+}
+
+/// The visit still open on a table: its session ID and what is
+/// left to pay. A visit without orders does not count, as on
+/// the Billing screen.
+async fn open_visit(pool: &PgPool, table_id: i64) -> Result<Option<(i64, i64)>, AppError> {
+    let Some(session) = table_session_repository::find_live_by_table(pool, table_id).await? else {
+        return Ok(None);
+    };
+    let bill = crate::services::billing_service::compute_bill(pool, session.id).await?;
+    Ok((!bill.orders.is_empty()).then_some((session.id, bill.remaining)))
+}
+
+/// One list row, from the record, its open visit and any
+/// refused rename.
+fn table_row(
+    table: crate::models::table::DiningTable,
+    form_ticket: String,
+    visit: Option<(i64, i64)>,
+    refused: Option<&RowRefusal>,
+) -> TableRow {
+    let text = crate::staff_text::current();
+    let seats = table.seats.map(|n| n.to_string()).unwrap_or_default();
+    TableRow {
+        rename_value: refused.map_or_else(|| table.label.clone(), |r| r.label.clone()),
+        seats_value: refused.and_then(|r| r.seats.clone()).unwrap_or(seats),
+        errors: refused.map(|r| r.messages.clone()).unwrap_or_default(),
+        deactivate_detail: match visit {
+            Some((_, remaining)) => text.fill1(
+                text.confirm_table_deactivate_visit,
+                crate::pricing::display_price(remaining),
+            ),
+            None => text.confirm_table_deactivate_detail.to_string(),
+        },
+        visit: visit.map(|(id, _)| id.to_string()).unwrap_or_default(),
+        id: table.id,
+        label: table.label,
+        is_active: table.is_active,
+        status_label: if table.is_active {
+            text.msg_active
+        } else {
+            text.msg_inactive
+        }
+        .to_string(),
+        state_class: if table.is_active {
+            "status-public"
+        } else {
+            "status-archived"
+        },
+        updated_text: jst_text(table.updated_at),
+        form_ticket,
+        seats_text: crate::staff_text::seats_text(&text, table.seats)
+            .unwrap_or_else(|| "—".to_string()),
+        seats_label: text.table_seats_label,
+        save_label: text.table_save,
+    }
 }
 
 /// The regenerate form: it carries only the list page
@@ -129,7 +204,7 @@ async fn build_list_template(
     page_error: Option<String>,
     form_label: String,
     errors: Vec<FieldError>,
-    rename_echo: Option<(i64, String)>,
+    refused: Option<RowRefusal>,
     page: i64,
 ) -> Result<TableListTemplate, Response> {
     // One page of tables (RP-17): the unpaginated list
@@ -156,41 +231,30 @@ async fn build_list_template(
     let current_page = page.clamp(1, crate::pagination::total_pages(total, per_page).max(1));
     // One form ticket per row's rename form
     // (docs/LOCKING_INVENTORY.md).
+    let live = match table_session_repository::live_table_ids(pool, branch_id).await {
+        Ok(ids) => ids,
+        Err(e) => return Err(super::server_error("table visits load failed", &e)),
+    };
     let mut rows = Vec::new();
     for table in tables {
+        let refused = refused.as_ref().filter(|refusal| refusal.id == table.id);
         let form_ticket = form_ticket_service::issue(
             session,
             &format!("table:{}", table.id),
-            table.updated_at.timestamp_micros(),
+            refused
+                .and_then(|refusal| refusal.stamp)
+                .unwrap_or_else(|| table.updated_at.timestamp_micros()),
         )
         .await;
-        rows.push(TableRow {
-            rename_value: match &rename_echo {
-                Some((echo_id, typed)) if *echo_id == table.id => typed.clone(),
-                _ => table.label.clone(),
-            },
-            id: table.id,
-            label: table.label,
-            is_active: table.is_active,
-            status_label: if table.is_active {
-                crate::staff_text::current().msg_active
-            } else {
-                crate::staff_text::current().msg_inactive
+        let visit = if live.contains(&table.id) {
+            match open_visit(pool, table.id).await {
+                Ok(visit) => visit,
+                Err(e) => return Err(super::server_error("table visit load failed", &e)),
             }
-            .to_string(),
-            state_class: if table.is_active {
-                "status-public"
-            } else {
-                "status-archived"
-            },
-            updated_text: jst_text(table.updated_at),
-            form_ticket,
-            seats_text: crate::staff_text::seats_text(&text, table.seats)
-                .unwrap_or_else(|| "—".to_string()),
-            seats_value: table.seats.map(|n| n.to_string()).unwrap_or_default(),
-            seats_label: text.table_seats_label,
-            save_label: text.table_save,
-        });
+        } else {
+            None
+        };
+        rows.push(table_row(table, form_ticket, visit, refused));
     }
     // UX-M7: the regenerate-all panel, only for an account
     // holding `qr_reset` as well (this page is `tables`-gated).
@@ -199,7 +263,10 @@ async fn build_list_template(
             .await
             .ok()
             .flatten()
-            .map(|branch| branch.name)
+            .map(|branch| {
+                text.own_name(&branch.name, Some(&branch.name_en))
+                    .to_string()
+            })
             .unwrap_or_default();
         let open = table_repository::count_tables_with_open_session(pool, branch_id)
             .await
@@ -245,19 +312,11 @@ async fn render_list(
     page_error: Option<String>,
     form_label: String,
     errors: Vec<FieldError>,
-    rename_echo: Option<(i64, String)>,
+    refused: Option<RowRefusal>,
     page: i64,
 ) -> Response {
     match build_list_template(
-        pool,
-        staff,
-        session,
-        flash,
-        page_error,
-        form_label,
-        errors,
-        rename_echo,
-        page,
+        pool, staff, session, flash, page_error, form_label, errors, refused, page,
     )
     .await
     {
@@ -285,9 +344,13 @@ async fn body_answer(
     )
     .await
     {
-        Ok(template) => super::fragment_response(super::fragment(
-            crate::views::staff::tables::TablesBodyTemplate::from_page(&template),
-        )),
+        Ok(template) => {
+            let mut html = super::fragment(
+                crate::views::staff::tables::TablesBodyTemplate::from_page(&template),
+            );
+            html.push_str(&super::oob_flash_clear());
+            super::fragment_response(html)
+        }
         Err(response) => super::hx_full_redirect(response),
     }
 }
@@ -300,62 +363,43 @@ async fn row_view(
     session: &Session,
     branch_id: i64,
     id: i64,
-    rename_echo: Option<String>,
+    refused: Option<RowRefusal>,
 ) -> Result<TableRow, Response> {
     let table = match table_repository::find_table(pool, id).await {
         Ok(Some(table)) if table.branch_id == branch_id => table,
         Ok(_) => return Err(super::not_found()),
         Err(e) => return Err(super::server_error("table row load failed", &e)),
     };
-    let text = crate::session::staff_text(session).await;
+    let visit = match open_visit(pool, id).await {
+        Ok(visit) => visit,
+        Err(e) => return Err(super::server_error("table visit load failed", &e)),
+    };
     let form_ticket = form_ticket_service::issue(
         session,
         &format!("table:{}", table.id),
-        table.updated_at.timestamp_micros(),
+        refused
+            .as_ref()
+            .and_then(|refusal| refusal.stamp)
+            .unwrap_or_else(|| table.updated_at.timestamp_micros()),
     )
     .await;
-    Ok(TableRow {
-        rename_value: rename_echo.unwrap_or_else(|| table.label.clone()),
-        id: table.id,
-        label: table.label,
-        is_active: table.is_active,
-        status_label: if table.is_active {
-            crate::staff_text::current().msg_active
-        } else {
-            crate::staff_text::current().msg_inactive
-        }
-        .to_string(),
-        state_class: if table.is_active {
-            "status-public"
-        } else {
-            "status-archived"
-        },
-        updated_text: jst_text(table.updated_at),
-        form_ticket,
-        seats_text: crate::staff_text::seats_text(&text, table.seats)
-            .unwrap_or_else(|| "—".to_string()),
-        seats_value: table.seats.map(|n| n.to_string()).unwrap_or_default(),
-        seats_label: text.table_seats_label,
-        save_label: text.table_save,
-    })
+    Ok(table_row(table, form_ticket, visit, refused.as_ref()))
 }
 
-/// The HX answer for a per-row action: the rebuilt row,
-/// plus an optional out-of-band flash line and an
-/// optional one-time URL block (a regeneration mints a
-/// URL worth showing once).
-#[allow(clippy::too_many_arguments)]
+/// The HX answer for a per-row action: the rebuilt row (with
+/// the message of a refused rename on it) and, after a
+/// regeneration, the one-time URL block. The page's flash line
+/// is emptied, so an earlier message never outlives the action.
 async fn row_answer(
     pool: &PgPool,
     session: &Session,
     branch_id: i64,
     id: i64,
     page: i64,
-    rename_echo: Option<String>,
-    flash_error: Option<String>,
+    refused: Option<RowRefusal>,
     url_flash: Option<TableFlashView>,
 ) -> Response {
-    let row = match row_view(pool, session, branch_id, id, rename_echo).await {
+    let row = match row_view(pool, session, branch_id, id, refused).await {
         Ok(row) => row,
         Err(response) => return super::hx_full_redirect(response),
     };
@@ -364,9 +408,14 @@ async fn row_answer(
         row,
         current_page: page,
     });
-    if let Some(message) = flash_error {
-        html.push_str(&super::oob_flash(&message, true));
-    }
+    html.push_str(
+        &url_flash
+            .as_ref()
+            .map_or_else(super::oob_flash_clear, |flash| {
+                let text = crate::staff_text::current();
+                super::oob_flash(&text.fill1(text.table_qr_ready, &flash.label), false)
+            }),
+    );
     if let Some(flash) = url_flash {
         // The answer opens with a bare `<tr>`, so what follows
         // it is parsed by table rules, which close a `<form>`
@@ -382,6 +431,30 @@ async fn row_answer(
         ));
     }
     super::fragment_response(html)
+}
+
+/// The HX answer for a deactivation asked about an earlier
+/// state: the row as it is now, with the message on it.
+async fn table_message_answer(
+    pool: &PgPool,
+    session: &Session,
+    branch_id: i64,
+    id: i64,
+    page: i64,
+    message: String,
+) -> Response {
+    let mut row = match row_view(pool, session, branch_id, id, None).await {
+        Ok(row) => row,
+        Err(response) => return super::hx_full_redirect(response),
+    };
+    row.errors.push(message);
+    super::fragment_response(super::fragment(
+        crate::views::staff::tables::TableRowTemplate {
+            text: crate::session::staff_text(session).await,
+            row,
+            current_page: page,
+        },
+    ))
 }
 
 /// The table page.
@@ -543,39 +616,16 @@ pub async fn rename(
     }
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
     // Spend the row's form ticket first
-    // (docs/LOCKING_INVENTORY.md): a stale list tab is
-    // refused with the explanation at the top of the
-    // freshly rendered list.
-    let Some(expected) =
-        form_ticket_service::consume(&session, &format!("table:{id}"), &form.form_ticket).await
-    else {
-        if hx {
-            return row_answer(
-                &pool,
-                &session,
-                branch_id,
-                id,
-                form.page.unwrap_or(1),
-                None,
-                Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
-                None,
-            )
-            .await;
+    // (docs/LOCKING_INVENTORY.md).
+    let expected =
+        form_ticket_service::consume(&session, &format!("table:{id}"), &form.form_ticket).await;
+    let saved = match expected {
+        Some(_) => {
+            tables_admin::rename_table(&pool, branch_id, id, &form, staff.id, expected).await
         }
-        return render_list(
-            &pool,
-            &staff,
-            &session,
-            None,
-            Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
-            String::new(),
-            Vec::new(),
-            None,
-            form.page.unwrap_or(1),
-        )
-        .await;
+        None => Err(form_ticket_service::stale_conflict()),
     };
-    match tables_admin::rename_table(&pool, branch_id, id, &form, staff.id, Some(expected)).await {
+    match saved {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -595,80 +645,68 @@ pub async fn rename(
                     form.page.unwrap_or(1),
                     None,
                     None,
-                    None,
                 )
                 .await;
             }
             Redirect::to(&list_href(form.page)).into_response()
         }
-        Err(AppError::Validation(errors)) => {
-            let text = crate::session::staff_text(&session).await;
-            let message = errors
+        Err(AppError::NotFound) => super::not_found(),
+        Err(error) => {
+            // A refusal stays on the row, with the label and the
+            // seats as typed.
+            let (errors, stale) = match form_ticket_service::refused_form(error) {
+                Ok(refused) => refused,
+                Err(e) => return super::server_error("table rename failed", &e),
+            };
+            let mut messages: Vec<String> = errors
                 .into_iter()
-                .next()
                 .map(|error| {
                     if error.field == "seats" {
-                        text.table_seats_error.to_string()
+                        crate::staff_text::current().table_seats_error.to_string()
                     } else {
                         error.message
                     }
                 })
-                .unwrap_or_default();
+                .collect();
+            let stamp = if let Some(message) = stale {
+                messages.push(message);
+                if let Ok(Some(table)) = table_repository::find_table(&pool, id).await {
+                    let text = crate::staff_text::current();
+                    let mut now = table.label;
+                    if let Some(seats) = crate::staff_text::seats_text(&text, table.seats) {
+                        now.push_str(&format!(" / {seats}"));
+                    }
+                    messages.push(text.fill1(text.stale_saved_now, now));
+                }
+                None
+            } else {
+                expected
+            };
+            let refused = Some(RowRefusal {
+                id,
+                label: form.label.clone(),
+                seats: form.seats.clone(),
+                stamp,
+                messages,
+            });
+            let page = form.page.unwrap_or(1);
             if hx {
-                return row_answer(
+                row_answer(&pool, &session, branch_id, id, page, refused, None).await
+            } else {
+                render_list(
                     &pool,
+                    &staff,
                     &session,
-                    branch_id,
-                    id,
-                    form.page.unwrap_or(1),
-                    Some(form.label.clone()),
-                    Some(message),
                     None,
+                    None,
+                    String::new(),
+                    Vec::new(),
+                    refused,
+                    page,
                 )
-                .await;
+                .await
             }
-            render_list(
-                &pool,
-                &staff,
-                &session,
-                None,
-                Some(message),
-                String::new(),
-                Vec::new(),
-                Some((id, form.label.clone())),
-                form.page.unwrap_or(1),
-            )
-            .await
         }
-        Err(AppError::Conflict(_)) => {
-            if hx {
-                return row_answer(
-                    &pool,
-                    &session,
-                    branch_id,
-                    id,
-                    form.page.unwrap_or(1),
-                    None,
-                    Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
-                    None,
-                )
-                .await;
-            }
-            render_list(
-                &pool,
-                &staff,
-                &session,
-                None,
-                Some(crate::messages::STALE_FORM_MESSAGE.to_string()),
-                String::new(),
-                Vec::new(),
-                None,
-                form.page.unwrap_or(1),
-            )
-            .await
-        }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("table rename failed", &e),
     }
 }
 
@@ -728,7 +766,6 @@ pub async fn regenerate(
                     id,
                     form.page.unwrap_or(1),
                     None,
-                    None,
                     Some(flash_view),
                 )
                 .await;
@@ -760,6 +797,37 @@ pub async fn set_active(
         Err(e) => return super::server_error("table activation load failed", &e),
     }
     let active = form.active == "true";
+    // The question names the visit still open on the table. When
+    // that changed since the page was shown, ask again with the
+    // current state instead of acting on the old question.
+    if !active && let Some(asked) = form.visit.as_deref() {
+        let visit = match open_visit(&pool, id).await {
+            Ok(visit) => visit,
+            Err(e) => return super::server_error("table visit load failed", &e),
+        };
+        let now = visit
+            .map(|(session_id, _)| session_id.to_string())
+            .unwrap_or_default();
+        if now != asked.trim() && !now.is_empty() {
+            let message = crate::staff_text::current().table_visit_changed.to_string();
+            let page = form.page.unwrap_or(1);
+            if hx {
+                return table_message_answer(&pool, &session, branch_id, id, page, message).await;
+            }
+            return render_list(
+                &pool,
+                &staff,
+                &session,
+                None,
+                Some(message),
+                String::new(),
+                Vec::new(),
+                None,
+                page,
+            )
+            .await;
+        }
+    }
     if let Err(e) = table_repository::set_table_active(&pool, branch_id, id, active, staff.id).await
     {
         return super::server_error("table activation failed", &e);
@@ -784,7 +852,6 @@ pub async fn set_active(
             branch_id,
             id,
             form.page.unwrap_or(1),
-            None,
             None,
             None,
         )
@@ -869,13 +936,16 @@ pub async fn regenerate_all(
         )
         .await;
     }
-    let branch_name =
+    // The page shows the name in the reader's language; either
+    // registered name confirms.
+    let branch_names =
         match crate::repositories::branch_repository::find_branch(&pool, branch_id).await {
-            Ok(Some(branch)) => branch.name,
+            Ok(Some(branch)) => [branch.name, branch.name_en],
             Ok(None) => return super::not_found(),
             Err(e) => return super::server_error("branch load failed", &e),
         };
-    if form.confirm_name.trim() != branch_name.trim() || branch_name.trim().is_empty() {
+    let typed_name = form.confirm_name.trim();
+    if typed_name.is_empty() || !branch_names.iter().any(|name| name.trim() == typed_name) {
         return render_list(
             &pool,
             &staff,

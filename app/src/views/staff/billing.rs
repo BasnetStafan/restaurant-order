@@ -129,6 +129,9 @@ pub struct BillingTile {
     /// "Blocked attempt · 19:05": a refused attempt at this table
     /// today (TA-10), free tables included.
     pub blocked_text: Option<String>,
+    /// The "Inactive" mark of a table deactivated while its
+    /// visit is still to be paid; None on every other tile.
+    pub inactive_text: Option<String>,
 }
 
 /// The billing floor tiles (HTMX build): the fragment
@@ -524,14 +527,28 @@ pub struct BillReceiptTemplate {
     pub invoice_number: String,
     /// Table label for the session.
     pub table_label: String,
-    /// When this preview was rendered (JST).
+    /// When the bill was paid (JST); the present time while
+    /// it is not.
     pub issued_text: String,
+    /// Whether the bill is paid: headed as a receipt, before
+    /// that as a bill slip.
+    pub settled: bool,
+    /// Whether the bill was voided: marked so, with no thanks
+    /// and nothing to print or save.
+    pub voided: bool,
+    /// Whether any line is at the reduced rate (the ※ note).
+    pub has_reduced: bool,
+    /// Units on the bill, for the subtotal row.
+    pub pieces: i64,
+    /// Formatted subtotal before the bill discount.
+    pub subtotal_text: String,
     /// The itemised lines.
     pub lines: Vec<ReceiptLine>,
     /// (rate, base, tax) formatted tax rows.
     pub tax_rows: Vec<(String, String, String)>,
-    /// The bill-level discount note; empty when none.
-    pub discount_note: String,
+    /// The bill discount row (name with its label, amount);
+    /// None when there is none.
+    pub bill_discount: Option<(String, String)>,
     /// Formatted grand total.
     pub total_text: String,
     /// (method label, amount) captured payment rows.

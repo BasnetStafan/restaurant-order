@@ -46,7 +46,7 @@ cpost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
   curl -s -b "$jar" "$BASE$ref" -o /tmp/t1_pr_cpage.html
   local C=$(csrf /tmp/t1_pr_cpage.html)
-  curl -s -b "$jar" -c "$jar" -o /tmp/t1_pr_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C"
+  curl -s -b "$jar" -c "$jar" -o /tmp/t1_pr_cresp.html -w '%{http_code}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" $(order_confirm "$url" /tmp/t1_pr_cpage.html)
 }
 cap_count() { ls "$CAP"/conn_*.txt 2>/dev/null | wc -l; }
 wait_cap() { # text timeout -> 0 when some capture contains text
@@ -109,8 +109,8 @@ KF=""; CF=""
 # items by their English name, English labels.
 if wait_cap "Order #$OID " 25; then KF=$(cap_find "Order #$OID "); fi
 if wait_cap "Order #$OID2 " 25; then CF=$(cap_find "Order #$OID2 "); fi
-if [ -n "$KF" ] && grep -q "Table T1PR1-$RUN" "$KF" && cap_drawn "$KF" dish "T1 PrintKitchen EN" "$RUN" x1 \
-   && ! cap_drawn "$KF" dish "T1 PrintKitchen" "$RUN" x1; then
+if [ -n "$KF" ] && grep -q "Table T1PR1-$RUN" "$KF" && cap_drawn "$KF" dish "T1 PrintKitchen EN" "$RUN x1" \
+   && ! cap_drawn "$KF" dish "T1 PrintKitchen" "$RUN x1"; then
   ok "P-01 kitchen slip delivered in English: table label, English item name and quantity"
 else ng "P-01 kitchen slip content (file: $KF)"; fi
 # The slip runs the full 80mm width: 48-column rules (the
@@ -121,7 +121,7 @@ else ng "P-31 slip width (file: $KF)"; fi
 if [ -n "$KF" ] && ! LC_ALL=C grep -qP '[\x80-\xFF]' <(cap_plain "$KF" | grep -v '^$'); then
   ok "P-32 the slip's labels carry no Japanese text"
 else ng "P-32 slip labels in English (file: $KF)"; fi
-if [ -n "$CF" ] && [ -n "$KF" ] && cap_drawn "$CF" dish "T1 PrintCounter EN" "$RUN" x1 && ! cap_drawn "$KF" dish "T1 PrintCounter EN" "$RUN" x1 && ! cap_drawn "$CF" dish "T1 PrintKitchen EN" "$RUN" x1; then
+if [ -n "$CF" ] && [ -n "$KF" ] && cap_drawn "$CF" dish "T1 PrintCounter EN" "$RUN x1" && ! cap_drawn "$KF" dish "T1 PrintCounter EN" "$RUN x1" && ! cap_drawn "$CF" dish "T1 PrintKitchen EN" "$RUN x1"; then
   ok "P-02 counter ticket delivered; tickets carry only their own target's items"
 else ng "P-02 counter ticket separation"; fi
 wait_db "SELECT count(*) FROM print_jobs WHERE order_id IN ($OID,$OID2) AND status = 'printed'" 2 25 >/dev/null \
@@ -292,11 +292,11 @@ for FMT in escpos starprnt; do
   wait_cap "Table KS-$FMT-$RUN" 25; KSF=$(cap_find "Table KS-$FMT-$RUN")
   [ -n "$KSF" ] && cp "${KSF%.txt}.bin" /tmp/t1_pr_ks_$FMT.bin
   FEED=$([ "$FMT" = "escpos" ] && echo 1d5000cb1b4a2d1d564200 || echo 1b4a141b6403)
-  if [ -n "$KSF" ] && cap_drawn "$KSF" dish "Timmur Momo Sadheko (Veg)" x1 && cap_drawn "$KSF" dish "Samosa x2" \
+  if [ -n "$KSF" ] && cap_drawn "$KSF" dish "Timmur Momo Sadheko" "(Veg) x1" && cap_drawn "$KSF" dish "Samosa x2" \
      && cap_drawn "$KSF" note "  Note: No onion, no garlic," "  玉ねぎ抜きでお願いします" \
      && [ "$(cap_plain "$KSF" | grep -acE -- '-{48}$')" = "3" ] && ! cap_plain "$KSF" | grep -qaE "Samosa|Note" \
      && [ "$(tail -c $((${#FEED} / 2)) "${KSF%.txt}.bin" | od -An -tx1 | tr -d ' \n')" = "$FEED" ]; then
-    ok "KS-11..17 $FMT: 'Timmur Momo Sadheko (Veg)' / 'x1', 'Samosa x2' and the wrapped note are drawn at their sizes; the rest is printer text; half the feed before the cut"
+    ok "KS-11..17 $FMT: 'Timmur Momo Sadheko' / '(Veg) x1', 'Samosa x2' and the wrapped note are drawn at their sizes; the rest is printer text; half the feed before the cut"
   else ng "KS-11 $FMT kitchen slip (${KSF:-no capture})"; fi
 done
 pin_fake_printer

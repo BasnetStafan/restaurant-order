@@ -13,12 +13,11 @@ use sqlx::PgPool;
 use tower_sessions::Session;
 
 use crate::controllers::customer::{
-    customer_chrome, error_response_chrome, is_en, set_flash_message, take_flash_message,
+    customer_chrome, is_en, scan_again, set_flash_message, take_flash_message,
 };
 use crate::controllers::render;
 use crate::customer_text::{dine_in_status_label, display_name, texts};
 use crate::error::AppError;
-use crate::messages::CUSTOMER_NO_TABLE_SESSION_MESSAGE;
 use crate::pricing::display_price;
 use crate::repositories::cart_repository::{self, CartOwner};
 use crate::repositories::{table_repository, table_session_repository};
@@ -34,6 +33,8 @@ struct BillContext {
     table_label: String,
     session_id: i64,
     status: String,
+    /// Staff cancelled the bill (CF-D7).
+    voided: bool,
     /// The pay-at-the-register intent, once chosen.
     register_pay_at: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -65,6 +66,7 @@ async fn bill_context(pool: &PgPool, session: &Session) -> Result<Option<BillCon
     Ok(Some(BillContext {
         table_label: table.label,
         session_id: table_session.id,
+        voided: table_session.voided_at.is_some(),
         status: table_session.status,
         register_pay_at: table_session.register_pay_at,
     }))
@@ -81,15 +83,7 @@ async fn action_refused(pool: &PgPool, session: &Session, hx: bool) -> Option<Re
     match access::table_right(pool, session, Attempt::Action).await {
         Ok(Right::Allowed(_)) => None,
         Ok(Right::Ended) => Some(access::ended_response(hx)),
-        Ok(Right::Rescan) => Some(
-            error_response_chrome(
-                pool,
-                CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
-                is_en(session).await,
-                axum::http::StatusCode::OK,
-            )
-            .await,
-        ),
+        Ok(Right::Rescan) => Some(scan_again(pool, session, hx).await),
         Err(e) => Some(super::context_failed(session, &e).await),
     }
 }
@@ -124,20 +118,9 @@ pub async fn bill_page(
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,
     }) else {
-        if hx {
-            // A refresh poll whose binding is gone: send
-            // the browser to the full page, which renders
-            // the proper refusal, instead of swapping a
-            // whole page into the bill region.
-            return super::hx_navigate("/bill");
-        }
-        return error_response_chrome(
-            &pool,
-            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
-            is_en(&session).await,
-            axum::http::StatusCode::OK,
-        )
-        .await;
+        // A refresh poll whose binding is gone goes to the full
+        // page too, never into the bill region.
+        return scan_again(&pool, &session, hx).await;
     };
     if hx {
         // The periodic refresh (the verification build):
@@ -178,7 +161,7 @@ async fn build_bill(
         .iter()
         .map(|order| BillOrderView {
             id: order.order.id,
-            status_label: dine_in_status_label(&order.order.status, en).to_string(),
+            status_label: dine_in_status_label(&order.order.status, en).map(str::to_string),
             lines: order
                 .items
                 .iter()
@@ -227,7 +210,12 @@ async fn build_bill(
         .map(|payment| PaymentView {
             method_label: t.payment_method_label(payment.method.as_str()).to_string(),
             amount_text: display_price(payment.amount_yen),
-            status_label: t.payment_status_label(payment.status.as_str()).to_string(),
+            // The money of a cancelled bill is not "paid".
+            status_label: if ctx.voided {
+                t.pay_status_cancelled.to_string()
+            } else {
+                t.payment_status_label(payment.status.as_str()).to_string()
+            },
         })
         .collect();
     Ok(BillTemplate {
@@ -237,7 +225,11 @@ async fn build_bill(
         table_label: ctx.table_label.clone(),
         cart_count: i64::from(cart_count),
         chrome: customer_chrome(pool, en).await,
-        state: ctx.status.clone(),
+        state: if ctx.voided {
+            "voided".to_string()
+        } else {
+            ctx.status.clone()
+        },
         orders,
         tax_rows: bill
             .tax_rows
@@ -330,13 +322,7 @@ pub async fn pay_at_register(
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,
     }) else {
-        return error_response_chrome(
-            &pool,
-            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
-            is_en(&session).await,
-            axum::http::StatusCode::OK,
-        )
-        .await;
+        return scan_again(&pool, &session, hx).await;
     };
     if ctx.status != "bill_requested" {
         return Redirect::to("/bill").into_response();
@@ -384,13 +370,7 @@ pub async fn request_bill(
         Ok(ctx) => ctx,
         Err(e) => return super::context_failed(&session, &e).await,
     }) else {
-        return error_response_chrome(
-            &pool,
-            CUSTOMER_NO_TABLE_SESSION_MESSAGE.to_string(),
-            is_en(&session).await,
-            axum::http::StatusCode::OK,
-        )
-        .await;
+        return scan_again(&pool, &session, hx).await;
     };
     let outcome = match billing_service::request_bill(&pool, ctx.session_id, None).await {
         Ok(Err(refusal)) => {

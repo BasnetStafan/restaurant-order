@@ -9,7 +9,7 @@
 {% else %}
 <ul class="cart-lines">
   {% for line in lines %}
-  <li class="cart-line">
+  <li class="cart-line{% if line.unavailable %} is-unavailable{% endif %}">
     <div class="cart-line-head">
       <span class="cart-line-name">{{ line.name }}</span>
       <span class="cart-line-total">{{ line.line_total_text }}</span>
@@ -21,6 +21,16 @@
     <div class="cart-line-note">{{ t.note_prefix }}{{ line.note }}</div>
     {% endif %}
     <div class="cart-line-meta">{{ t.unit_price }} {{ line.unit_price_text }}</div>
+    {% if line.unavailable %}
+    <div class="cart-line-problem">
+      <p>{{ t.cart_line_unavailable }}</p>
+      <form method="post" action="/takeout/cart/line" hx-post="/takeout/cart/line" hx-target="#takeout-cart-lines" hx-swap="innerHTML" hx-disabled-elt="find button">
+        <input type="hidden" name="line_id" value="{{ line.line_id }}">
+        <input type="hidden" name="quantity" value="0">
+        <button type="submit" class="secondary-button" aria-label="{{ t.remove }}: {{ line.name }}">{{ t.remove }}</button>
+      </form>
+    </div>
+    {% endif %}
     <form method="post" action="/takeout/cart/line" class="cart-line-form" hx-post="/takeout/cart/line" hx-target="#takeout-cart-lines" hx-swap="innerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="line_id" value="{{ line.line_id }}">
       <div class="qty-stepper">
@@ -33,6 +43,7 @@
   </li>
   {% endfor %}
 </ul>
+<input type="hidden" name="confirmed_total" value="{{ total_yen }}" form="takeout-checkout-form">
 <p class="cart-total">{{ t.total }} <strong class="fig">{{ total_text }}</strong></p>
 {% if !tax_rows.is_empty() %}
 <div class="cart-tax-summary">

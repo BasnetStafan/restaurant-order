@@ -37,6 +37,9 @@ pub struct KdsAction {
 pub struct KdsCard {
     /// Order ID.
     pub id: i64,
+    /// The order's status: the advance buttons are drawn for it
+    /// and post it back.
+    pub status: String,
     /// Kind badge (catalogue: dine-in / takeout).
     pub kind_label: String,
     /// Table label or pickup number.
@@ -104,6 +107,9 @@ pub struct KitchenTemplate {
     /// kitchen lines per item, most first); empty hides the
     /// strip.
     pub all_day: Vec<crate::services::all_day::AllDayCount>,
+    /// The warnings while the kitchen printer is not printing;
+    /// empty otherwise.
+    pub print_trouble: Vec<String>,
 }
 
 /// The KDS board fragment (HTMX build): the columns,
@@ -133,4 +139,7 @@ pub struct KdsBoardTemplate {
     /// kitchen lines per item, most first); empty hides the
     /// strip.
     pub all_day: Vec<crate::services::all_day::AllDayCount>,
+    /// The warnings while the kitchen printer is not printing;
+    /// empty otherwise.
+    pub print_trouble: Vec<String>,
 }

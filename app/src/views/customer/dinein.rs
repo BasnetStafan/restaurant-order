@@ -262,6 +262,9 @@ pub struct CartLineView {
     pub line_total_text: String,
     /// The free-text note, when given.
     pub note: String,
+    /// Whether the line cannot be ordered right now: the page
+    /// marks it and offers to remove it.
+    pub unavailable: bool,
 }
 
 /// The shared cart page.
@@ -284,6 +287,9 @@ pub struct CartTemplate {
     pub lines: Vec<CartLineView>,
     /// Formatted cart total.
     pub total_text: String,
+    /// The same total in yen, posted with the order as the total
+    /// the guest confirmed (CF-D3).
+    pub total_yen: i64,
     /// Per-tax-class rows: (rate label, subtotal, included
     /// tax) - the EC cart's 内消費税 summary.
     pub tax_rows: Vec<(String, String, String)>,
@@ -300,6 +306,17 @@ pub struct CartTemplate {
     pub review_title: String,
 }
 
+/// One dish of a placed round.
+#[derive(Debug, Clone)]
+pub struct RoundLineView {
+    /// "name ×2 — total".
+    pub text: String,
+    /// The chosen options, "Group: Value / …"; empty when none.
+    pub options_text: String,
+    /// The guest's note; empty when none.
+    pub note: String,
+}
+
 /// One placed round on the history page.
 #[derive(Clone)]
 pub struct RoundView {
@@ -308,29 +325,16 @@ pub struct RoundView {
     pub who_text: Option<String>,
     /// Order ID.
     pub id: i64,
-    /// Status label (language-resolved).
-    pub status_label: String,
+    /// "Cancelled" for a round that is not charged, else None.
+    pub status_label: Option<String>,
     /// Placement time as JST text.
     pub time_text: String,
-    /// Formatted line summaries ("name ×2 — total").
-    pub lines: Vec<String>,
+    /// Its dishes.
+    pub lines: Vec<RoundLineView>,
     /// Formatted round total.
     pub total_text: String,
     /// Whether the round can be reordered into the cart.
     pub reorderable: bool,
-    /// The status progression steps; empty for rounds
-    /// without a progression (cancelled / voided).
-    pub steps: Vec<RoundStep>,
-}
-
-/// One step of a round's status progression
-/// (Received → Cooking → Served — the dine-in path).
-#[derive(Debug, Clone)]
-pub struct RoundStep {
-    /// The step's status label (language-resolved).
-    pub label: String,
-    /// "done", "current" or "todo".
-    pub state: String,
 }
 
 /// The table session's order history page.
@@ -358,7 +362,7 @@ pub struct OrdersTemplate {
     pub placed_id: Option<i64>,
     /// A reorder outcome notice, when a reorder just ran.
     pub reorder_notice: Option<String>,
-    /// All rounds of the sitting, oldest first.
+    /// All rounds of the sitting, newest first.
     pub rounds: Vec<RoundView>,
     /// Formatted grand total of all rounds.
     pub grand_total_text: String,
@@ -375,7 +379,7 @@ pub struct OrdersTemplate {
 pub struct OrdersRoundsTemplate {
     /// Resolved UI strings.
     pub t: UiText,
-    /// All rounds of the sitting, oldest first.
+    /// All rounds of the sitting, newest first.
     pub rounds: Vec<RoundView>,
     /// Formatted grand total of all rounds.
     pub grand_total_text: String,
@@ -410,8 +414,28 @@ pub struct VisitEndedTemplate {
     pub takeout_on: bool,
 }
 
-/// The polite refusal page (bad QR, inactive table, lost
-/// binding): a single message on the plain customer layout.
+/// The notice for a phone without a table (never scanned, or it
+/// lost the table: phones reset, QR code made anew, table out of
+/// use): scan the code again.
+#[derive(Template)]
+#[template(path = "customer/pages/scan_again.html")]
+pub struct ScanAgainTemplate {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// Whether English is the active language.
+    pub en: bool,
+    /// Resolved UI strings.
+    pub t: UiText,
+    /// The message to show (from messages.rs, localized).
+    pub message: String,
+    /// The shop's name, shown above the heading.
+    pub shop_name: String,
+    /// Whether the takeout exit shows (the takeout switch).
+    pub takeout_on: bool,
+}
+
+/// The polite refusal page (bad QR, inactive table): a single
+/// message on the plain customer layout.
 #[derive(Template)]
 #[template(path = "customer/pages/table_error.html")]
 pub struct TableErrorTemplate {
@@ -504,6 +528,8 @@ pub struct CartLinesTemplate {
     pub lines: Vec<CartLineView>,
     /// Formatted cart total.
     pub total_text: String,
+    /// The same total in yen (CF-D3).
+    pub total_yen: i64,
     /// Per-tax-class rows.
     pub tax_rows: Vec<(String, String, String)>,
     /// A refusal message, when any.
@@ -525,6 +551,7 @@ impl CartLinesTemplate {
             t: page.t.clone(),
             lines: page.lines.clone(),
             total_text: page.total_text.clone(),
+            total_yen: page.total_yen,
             tax_rows: page.tax_rows.clone(),
             error: page.error.clone(),
             frozen: page.frozen,

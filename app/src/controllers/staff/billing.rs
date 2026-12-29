@@ -401,11 +401,19 @@ async fn build_tiles(
         let full = jst_text(at);
         full.get(11..16).unwrap_or(&full).to_string()
     };
+    let live_tables = match table_session_repository::live_table_ids(pool, branch_id).await {
+        Ok(ids) => ids,
+        Err(e) => return Err(super::server_error("billing tile sessions failed", &e)),
+    };
     let mut tiles: Vec<BillingTile> = Vec::new();
     for table in tables {
-        if !table.is_active {
+        // A deactivated table takes no new guests, but the
+        // visit still on it has to be paid: its tile stays
+        // until that visit is closed.
+        if !table.is_active && !live_tables.contains(&table.id) {
             continue;
         }
+        let inactive_text = (!table.is_active).then(|| text.msg_inactive.to_string());
         let blocked_text = blocked_at
             .get(&table.id)
             .map(|at| text.fill1(text.tile_blocked, hm(*at)));
@@ -419,6 +427,9 @@ async fn build_tiles(
                     Ok(bill) => bill,
                     Err(e) => return Err(super::server_error("billing tile bill failed", &e)),
                 };
+                if !table.is_active && bill.orders.is_empty() {
+                    continue;
+                }
                 // The shared age format (KDS / service).
                 let (elapsed_text, _) = crate::views::staff::age_badge(text, session.opened_at);
                 let bill_requested = session.status == "bill_requested";
@@ -454,8 +465,11 @@ async fn build_tiles(
                         .and_then(|a| a.late_join_at)
                         .map(|at| text.fill1(text.tile_new_phone, hm(at))),
                     blocked_text,
+                    inactive_text,
                 });
             }
+            // The visit ended between the two reads.
+            None if !table.is_active => {}
             None => tiles.push(BillingTile {
                 table_id: table.id,
                 table_label: table.label.clone(),
@@ -468,6 +482,7 @@ async fn build_tiles(
                 phones_text: None,
                 new_phone_text: None,
                 blocked_text,
+                inactive_text: None,
             }),
         }
     }
@@ -567,83 +582,54 @@ pub async fn receipt(
         .await
         .map(|t| t.map(|t| t.label).unwrap_or_default())
         .unwrap_or_default();
-    let mut lines: Vec<crate::views::staff::billing::ReceiptLine> = Vec::new();
-    for order in &bill.orders {
-        for line in &order.items {
-            let options_text = if line.options.is_empty() {
-                String::new()
-            } else {
-                line.options
-                    .iter()
-                    .map(|o| format!("{}: {}", o.option_name, o.value_name))
-                    .collect::<Vec<String>>()
-                    .join(" / ")
-            };
-            let discount_text = if line.item.discount_yen > 0 {
-                match line.item.discount_kind.as_deref() {
-                    Some("percent") => format!(
-                        "\u{5272}\u{5f15}({}%) \u{2212}{}",
-                        line.item.discount_value.unwrap_or_default(),
-                        display_price(line.item.discount_yen)
-                    ),
-                    _ => format!(
-                        "\u{5272}\u{5f15} \u{2212}{}",
-                        display_price(line.item.discount_yen)
-                    ),
-                }
-            } else {
-                String::new()
-            };
-            lines.push(crate::views::staff::billing::ReceiptLine {
-                title: format!("{} \u{d7}{}", line.item.name, line.item.quantity),
-                options_text,
-                discount_text,
-                amount_text: display_price(line.item.line_total_yen + line.item.discount_yen),
-            });
-        }
-    }
-    let discount_note = if bill.discount_total > 0 {
-        format!(
-            "\u{4f1d}\u{7968}\u{5272}\u{5f15} \u{2212}{}",
-            display_price(bill.discount_total)
-        )
-    } else {
-        String::new()
+    // The printed receipt's own data, so the screen (and what
+    // the browser prints or saves from it) says the same.
+    let paper = match billing_service::session_paper(&pool, id, &bill).await {
+        Ok(paper) => paper,
+        Err(e) => return super::server_error("receipt load failed", &e),
     };
-    let payments: Vec<(String, String)> = bill
-        .payments
+    let pieces: i64 = paper
+        .lines
         .iter()
-        .filter(|payment| payment.status == PaymentStatus::Captured)
-        .map(|payment| {
-            let label = match payment.method.as_str() {
-                "cash" => "\u{73fe}\u{91d1}".to_string(),
-                "card" => "\u{30ab}\u{30fc}\u{30c9}".to_string(),
-                "komoju" => "\u{30aa}\u{30f3}\u{30e9}\u{30a4}\u{30f3}\u{6c7a}\u{6e08}".to_string(),
-                other => other.to_string(),
-            };
-            (label, display_price(payment.amount_yen))
+        .map(|line| i64::from(line.quantity))
+        .sum();
+    let reduced = crate::escpos::REDUCED_TAX_RATE;
+    let lines: Vec<crate::views::staff::billing::ReceiptLine> = paper
+        .lines
+        .iter()
+        .map(|line| crate::views::staff::billing::ReceiptLine {
+            title: format!(
+                "{} \u{d7}{}{}",
+                line.name,
+                line.quantity,
+                if line.tax_rate == reduced { " ※" } else { "" }
+            ),
+            options_text: line
+                .options
+                .iter()
+                .map(|(name, value)| format!("{name}: {value}"))
+                .collect::<Vec<String>>()
+                .join(" / "),
+            discount_text: line
+                .discount_text
+                .as_deref()
+                .map(|text| text.trim().to_string())
+                .unwrap_or_default(),
+            amount_text: display_price(line.line_total_yen),
         })
         .collect();
-    let tendered_text = match bill
-        .payments
-        .iter()
-        .filter(|payment| payment.status == PaymentStatus::Captured)
-        .filter_map(|payment| payment.tendered_yen)
-        .sum::<i64>()
-    {
-        0 => None,
-        sum => Some(display_price(sum)),
-    };
-    let change_text = match bill
-        .payments
-        .iter()
-        .filter(|payment| payment.status == PaymentStatus::Captured)
-        .filter_map(|payment| payment.change_yen)
-        .sum::<i64>()
-    {
-        0 => None,
-        sum => Some(display_price(sum)),
-    };
+    let bill_discount = paper.bill_discount.as_ref().map(|(label, yen)| {
+        (
+            format!("お会計値引き {label}").trim_end().to_string(),
+            display_price(-yen),
+        )
+    });
+    // The day the money was taken, not the day the screen is
+    // opened; an unpaid bill has no such time yet.
+    let issued_at = paper
+        .paid_at
+        .or(table_session.closed_at)
+        .unwrap_or_else(chrono::Utc::now);
     render(crate::views::staff::billing::BillReceiptTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(&session).await,
@@ -660,8 +646,13 @@ pub async fn receipt(
         shop_phone: profile.phone.clone(),
         invoice_number: profile.invoice_registration_number.clone(),
         table_label,
-        issued_text: jst_text(chrono::Utc::now()),
+        issued_text: jst_text(issued_at),
+        settled: table_session.status == "closed",
+        voided: table_session.voided_at.is_some(),
+        has_reduced: paper.lines.iter().any(|line| line.tax_rate == reduced),
         lines,
+        pieces,
+        subtotal_text: display_price(paper.subtotal_gross.unwrap_or(bill.total)),
         tax_rows: bill
             .tax_rows
             .iter()
@@ -673,11 +664,15 @@ pub async fn receipt(
                 )
             })
             .collect(),
-        discount_note,
+        bill_discount,
         total_text: display_price(bill.total),
-        payments,
-        tendered_text,
-        change_text,
+        payments: paper
+            .payment_rows
+            .iter()
+            .map(|(label, amount)| (label.clone(), display_price(*amount)))
+            .collect(),
+        tendered_text: (paper.tendered > 0).then(|| display_price(paper.tendered)),
+        change_text: (paper.change > 0).then(|| display_price(paper.change)),
         paid_text: display_price(bill.paid),
         remaining_text: display_price(bill.remaining),
         remaining_yen: bill.remaining,
@@ -1029,9 +1024,13 @@ async fn build_detail(
                     text
                 });
                 (
-                    p.method.to_string(),
+                    crate::staff_text::current()
+                        .method_word(p.method.as_str())
+                        .to_string(),
                     display_price(p.amount_yen),
-                    p.status.to_string(),
+                    crate::staff_text::current()
+                        .pay_status_word(p.status.as_str())
+                        .to_string(),
                     jst_text(p.created_at),
                     detail,
                 )
@@ -1628,7 +1627,8 @@ fn flash_only(message: &str, is_error: bool) -> Response {
 
 /// The HX answer for the detail page's in-place actions
 /// (pay, discount): the rebuilt bill body plus an
-/// out-of-band flash line. Falls back to the full-page
+/// out-of-band flash line, emptied when there is nothing to
+/// say so an older message never stays. Falls back to the full-page
 /// redirect conversion when the rebuild itself fails.
 async fn bill_body_answer(
     pool: &PgPool,
@@ -1650,12 +1650,82 @@ async fn bill_body_answer(
             let mut html = super::fragment(
                 crate::views::staff::billing::BillingBodyTemplate::from_detail(&template),
             );
-            if let Some(message) = flash {
-                html.push_str(&super::oob_flash(&message, is_error));
+            match flash {
+                Some(message) => html.push_str(&super::oob_flash(&message, is_error)),
+                None => html.push_str(&super::oob_flash_clear()),
             }
             super::fragment_response(html)
         }
         Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// The HX answer for a typed value that cannot be taken: the
+/// message goes into the form's own `slot`, the rest of the
+/// page (and everything typed on it) stays as it is, and an
+/// older page message is cleared.
+fn field_refusal(slot: &str, message: &str) -> Response {
+    let mut response = super::fragment_response(format!(
+        "<div id=\"{slot}\" hx-swap-oob=\"true\" aria-live=\"polite\"><p class=\"form-error\" role=\"alert\">{}</p></div>{}",
+        super::escape_html_text(message),
+        super::oob_flash_clear()
+    ));
+    response
+        .headers_mut()
+        .insert("HX-Reswap", axum::http::HeaderValue::from_static("none"));
+    response
+}
+
+/// The most a cashier can enter as received: nine digits, as
+/// the key pad allows.
+const MAX_TENDERED_YEN: i64 = 999_999_999;
+
+/// What the cashier's screen showed, read from a payment
+/// form: the balance it was drawn with and, when a discount
+/// was typed but not yet applied, that discount.
+fn seen_bill(
+    seen_yen: Option<&str>,
+    discount_kind: Option<&str>,
+    discount_value: Option<&str>,
+) -> billing_service::SeenBill {
+    billing_service::SeenBill {
+        balance: seen_yen
+            .filter(|raw| !raw.trim().is_empty())
+            // An unreadable balance matches no bill.
+            .map(|raw| crate::validation::whole_number(raw).unwrap_or(-1)),
+        discount: discount_kind.map(|kind| {
+            let kind = Some(kind.trim())
+                .filter(|kind| !kind.is_empty())
+                .map(str::to_string);
+            let value = discount_number(kind.as_deref(), discount_value.unwrap_or(""));
+            (kind, value)
+        }),
+    }
+}
+
+/// A typed discount value by its kind: a percent may carry
+/// its sign, a yen amount its commas.
+fn discount_number(kind: Option<&str>, raw: &str) -> Option<i64> {
+    if kind == Some("percent") {
+        crate::validation::percent_number(raw)
+    } else {
+        crate::validation::whole_number(raw)
+    }
+}
+
+/// The words for a payment that was not recorded.
+fn pay_refusal_text(
+    text: &crate::staff_text::StaffText,
+    refusal: &billing_service::PayRefusal,
+) -> String {
+    match refusal {
+        billing_service::PayRefusal::AmountOutOfRange { remaining } => {
+            text.fill1(text.pay_amount_invalid, display_price(*remaining))
+        }
+        billing_service::PayRefusal::BillChanged { remaining } => {
+            text.fill1(text.msg_bill_balance_changed, display_price(*remaining))
+        }
+        billing_service::PayRefusal::DiscountNotSaved => text.msg_discount_not_saved.to_string(),
     }
 }
 
@@ -1664,14 +1734,25 @@ async fn bill_body_answer(
 pub struct CounterPayForm {
     /// cash / card_external.
     pub method: String,
-    /// Tendered amount for cash (yen).
-    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
-    pub tendered_yen: Option<i64>,
+    /// Tendered amount for cash (yen), as typed.
+    #[serde(default)]
+    pub tendered_yen: Option<String>,
     /// The part to record (DV-20), as typed. Empty or absent
     /// means the whole balance due; anything that is not a
     /// whole yen amount of at least 1 is refused.
     #[serde(default)]
     pub amount_yen: Option<String>,
+    /// The balance the screen showed; another balance on the
+    /// bill refuses the payment.
+    #[serde(default)]
+    pub seen_yen: Option<String>,
+    /// A discount typed on the screen but not applied yet:
+    /// its kind...
+    #[serde(default)]
+    pub unsaved_discount_kind: Option<String>,
+    /// ...and its value, as typed.
+    #[serde(default)]
+    pub unsaved_discount_value: Option<String>,
 }
 
 /// POST /admin/billing/{id}/pay — records one counter
@@ -1703,8 +1784,8 @@ pub async fn pay(
     };
     let amount = match form.amount_yen.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(raw) => match raw.parse::<i64>() {
-            Ok(value) if value >= 1 => Some(value),
+        Some(raw) => match crate::validation::whole_number(raw) {
+            Some(value) if value >= 1 => Some(value),
             _ => {
                 let remaining = billing_service::compute_bill(&pool, id)
                     .await
@@ -1718,24 +1799,34 @@ pub async fn pay(
             }
         },
     };
+    let tendered = match form.tendered_yen.as_deref().map(str::trim) {
+        // A card payment has no cash handed over.
+        _ if form.method != "cash" => None,
+        None | Some("") => None,
+        Some(raw) => match crate::validation::whole_number(raw) {
+            Some(value) if (0..=MAX_TENDERED_YEN).contains(&value) => Some(value),
+            _ if hx => return field_refusal("bill-pay-error", text.pay_tendered_invalid),
+            _ => return refuse(text.pay_tendered_invalid.to_string()).await,
+        },
+    };
+    let seen = seen_bill(
+        form.seen_yen.as_deref(),
+        form.unsaved_discount_kind.as_deref(),
+        form.unsaved_discount_value.as_deref(),
+    );
     let outcome = match billing_service::record_counter_payment(
         &pool,
         staff.id,
         id,
         &form.method,
-        form.tendered_yen,
+        tendered,
         amount,
+        &seen,
     )
     .await
     {
         Ok(Ok(outcome)) => Ok(outcome),
-        Ok(Err(billing_service::PayRefusal::AmountOutOfRange { remaining })) => {
-            return refuse(
-                text.pay_amount_invalid
-                    .replace("{}", &display_price(remaining)),
-            )
-            .await;
-        }
+        Ok(Err(refusal)) => return refuse(pay_refusal_text(&text, &refusal)).await,
         Err(e) => Err(e),
     };
     match outcome {
@@ -1859,7 +1950,7 @@ pub async fn unlock(
         };
     }
     let reason: String = reason.chars().take(200).collect();
-    match billing_service::unlock_bill(&pool, id).await {
+    match billing_service::unlock_bill(&pool, id, staff.id).await {
         Ok(()) => {
             super::audit(
                 &pool,
@@ -1906,9 +1997,9 @@ fn collect_yen(bill: &billing_service::Bill) -> i64 {
 pub struct DiscountForm {
     /// 'yen', 'percent', or empty to clear.
     pub kind: Option<String>,
-    /// The entered value (yen or whole percent).
-    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
-    pub value: Option<i64>,
+    /// The entered value (yen or whole percent), as typed.
+    #[serde(default)]
+    pub value: Option<String>,
     /// The receipt label.
     pub label: Option<String>,
 }
@@ -1939,7 +2030,8 @@ async fn refund_gate(pool: &PgPool, staff_id: i64) -> Result<(), String> {
 /// session's bill discount (order_update gate). On a
 /// bill_requested session with no payments, the billing
 /// service re-freezes with the discount; after a payment
-/// exists it refuses with the unlock-first explanation.
+/// exists it refuses. A value that cannot be read, or is out
+/// of range, is refused beside its field.
 pub async fn discount(
     State(pool): State<PgPool>,
     session: Session,
@@ -1949,9 +2041,10 @@ pub async fn discount(
     Form(form): Form<DiscountForm>,
 ) -> Response {
     let hx = super::is_hx(&headers);
-    if let Err(response) = guard_session(&pool, &session, &staff, id).await {
-        return response;
-    }
+    let table_session = match guard_session(&pool, &session, &staff, id).await {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
     let permitted = crate::services::staff_auth::has_permission(
         &pool,
         staff.id,
@@ -1976,9 +2069,28 @@ pub async fn discount(
         .as_deref()
         .map(str::trim)
         .filter(|kind| !kind.is_empty());
+    let typed = form.value.as_deref().unwrap_or("").trim();
+    let value = discount_number(kind, typed);
+    let refusal = match kind {
+        // Choosing no discount removes the saved one; with none
+        // saved, a value alone says a kind is still missing.
+        None if !typed.is_empty() && table_session.bill_discount_kind.is_none() => {
+            Some(crate::staff_text::current().msg_choose_discount_kind)
+        }
+        None => None,
+        Some("percent") if value.is_some_and(|value| (1..=100).contains(&value)) => None,
+        Some("yen") if value.is_some_and(|value| value > 0) => None,
+        Some(_) => Some(crate::staff_text::current().msg_enter_a_yen_amount_over),
+    };
+    if let Some(message) = refusal {
+        if hx {
+            return field_refusal("bill-discount-error", message);
+        }
+        return back(&format!("/admin/billing/{id}"), Some(message.to_string()));
+    }
     let input = kind.map(|kind| billing_service::BillDiscountInput {
         kind: kind.to_string(),
-        value: form.value.unwrap_or(0),
+        value: value.unwrap_or(0),
         label: form
             .label
             .as_deref()
@@ -2164,48 +2276,46 @@ pub async fn void_bill(
 /// POST /admin/billing/{id}/refund — an item return
 /// against one of the session's payments
 /// (register_admin). The form carries payment_id,
-/// reason, and qty_{order_item_id} fields.
+/// reason, and qty_{order_item_id} fields. A refusal is shown
+/// in the form, which keeps what was typed.
 pub async fn refund(
     State(pool): State<PgPool>,
     session: Session,
     CurrentStaff(staff): CurrentStaff,
+    headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
     Form(form): Form<std::collections::HashMap<String, String>>,
 ) -> Response {
     if let Err(response) = guard_session(&pool, &session, &staff, id).await {
         return response;
     }
+    let hx = super::is_hx(&headers);
+    let refuse = |message: String| {
+        if hx {
+            field_refusal("bill-return-error", &message)
+        } else {
+            back(&format!("/admin/billing/{id}"), Some(message))
+        }
+    };
     if let Err(message) = refund_gate(&pool, staff.id).await {
-        return back(&format!("/admin/billing/{id}"), Some(message));
+        return refuse(message);
     }
     let Some(payment_id) = form
         .get("payment_id")
         .and_then(|value| value.parse::<i64>().ok())
     else {
-        return back(
-            &format!("/admin/billing/{id}"),
-            Some(
-                crate::staff_text::current()
-                    .msg_choose_the_payment_the_money
-                    .to_string(),
-            ),
+        return refuse(
+            crate::staff_text::current()
+                .msg_choose_the_payment_the_money
+                .to_string(),
         );
     };
     let reason = form.get("reason").map(String::as_str).unwrap_or("");
-    let mut lines: Vec<crate::services::refund_service::ReturnLine> = Vec::new();
-    for (key, value) in &form {
-        if let Some(item_id) = key
-            .strip_prefix("qty_")
-            .and_then(|rest| rest.parse::<i64>().ok())
-            && let Ok(quantity) = value.parse::<i32>()
-            && quantity > 0
-        {
-            lines.push(crate::services::refund_service::ReturnLine {
-                order_item_id: item_id,
-                quantity,
-            });
-        }
-    }
+    let lines = match crate::services::refund_service::return_lines_from_form(&form) {
+        Ok(lines) => lines,
+        Err(crate::error::AppError::Conflict(message)) => return refuse(message),
+        Err(e) => return super::server_error("billing refund failed", &e),
+    };
     match crate::services::refund_service::create_item_return(
         &pool,
         staff.id,
@@ -2216,13 +2326,21 @@ pub async fn refund(
     )
     .await
     {
-        Ok(_refund_id) => {
+        Ok(refund_id) => {
             // The return audited itself in its transaction (app review M3).
-            back(&format!("/admin/billing/{id}"), None)
+            if !hx {
+                return back(&format!("/admin/billing/{id}"), None);
+            }
+            let text = crate::staff_text::current();
+            let flash = match crate::repositories::refund_repository::find(&pool, refund_id).await {
+                Ok(Some(refund)) => {
+                    Some(text.fill1(text.msg_return_recorded, display_price(refund.amount_yen)))
+                }
+                _ => None,
+            };
+            bill_body_answer(&pool, &session, &staff, id, flash, false).await
         }
-        Err(crate::error::AppError::Conflict(message)) => {
-            back(&format!("/admin/billing/{id}"), Some(message))
-        }
+        Err(crate::error::AppError::Conflict(message)) => refuse(message),
         Err(crate::error::AppError::NotFound) => super::not_found(),
         Err(e) => super::server_error("billing refund failed", &e),
     }
@@ -2237,6 +2355,15 @@ pub struct SquarePayForm {
     /// least 1 is refused.
     #[serde(default)]
     pub amount_yen: Option<String>,
+    /// The balance the screen showed (as on the counter form).
+    #[serde(default)]
+    pub seen_yen: Option<String>,
+    /// A typed discount not applied yet: its kind...
+    #[serde(default)]
+    pub unsaved_discount_kind: Option<String>,
+    /// ...and its value, as typed.
+    #[serde(default)]
+    pub unsaved_discount_value: Option<String>,
 }
 
 /// POST /admin/billing/{id}/square — sends a payment to
@@ -2274,8 +2401,8 @@ pub async fn square_start(
     };
     let amount = match form.amount_yen.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(raw) => match raw.parse::<i64>() {
-            Ok(value) if value >= 1 => Some(value),
+        Some(raw) => match crate::validation::whole_number(raw) {
+            Some(value) if value >= 1 => Some(value),
             _ => {
                 let remaining = billing_service::compute_bill(&pool, id)
                     .await
@@ -2289,7 +2416,13 @@ pub async fn square_start(
             }
         },
     };
-    match crate::services::square_service::start_session_payment(&pool, staff.id, id, amount).await
+    let seen = seen_bill(
+        form.seen_yen.as_deref(),
+        form.unsaved_discount_kind.as_deref(),
+        form.unsaved_discount_value.as_deref(),
+    );
+    match crate::services::square_service::start_session_payment(&pool, staff.id, id, amount, &seen)
+        .await
     {
         Ok(
             crate::services::square_service::SquareStart::Started { .. }
@@ -2307,6 +2440,9 @@ pub async fn square_start(
                     .replace("{}", &display_price(remaining)),
             )
             .await
+        }
+        Ok(crate::services::square_service::SquareStart::BillMoved(refusal)) => {
+            refuse(pay_refusal_text(&text, &refusal)).await
         }
         Ok(crate::services::square_service::SquareStart::TerminalUnreachable) => {
             refuse(text.square_unreachable.to_string()).await

@@ -1,6 +1,12 @@
 {% if let Some(text) = message %}
 <p class="form-notice">{{ text }}</p>
 {% endif %}
+{% if state == "voided" %}
+<section class="frozen-banner" role="status">
+  <p class="frozen-banner-title">{{ t.bill_voided_title }}</p>
+  <p class="frozen-banner-guidance">{{ t.bill_voided_guidance }}</p>
+</section>
+{% endif %}
 {% if state == "bill_requested" && register_intent %}
 <section class="handoff-card" aria-labelledby="handoff-lead">
   <p class="handoff-lead" id="handoff-lead">{{ t.handoff_lead }}</p>
@@ -13,7 +19,7 @@
 
 {% for order in orders %}
 <section class="bill-order">
-  <h2 class="customer-h2">{{ t.order_number }}: {{ order.id }}{% if en %} ({{ order.status_label }}){% else %}（{{ order.status_label }}）{% endif %}</h2>
+  <h2 class="customer-h2">{{ t.order_number }}: {{ order.id }}{% if let Some(label) = order.status_label %}{% if en %} ({{ label }}){% else %}（{{ label }}）{% endif %}{% endif %}</h2>
   <ul class="cart-lines">
     {% for line in order.lines %}
     <li class="cart-line">
@@ -55,7 +61,9 @@
     <li>{{ payment.method_label }}: {{ payment.amount_text }}{% if en %} ({{ payment.status_label }}){% else %}（{{ payment.status_label }}）{% endif %}</li>
     {% endfor %}
   </ul>
+  {% if state != "voided" %}
   <p>{{ t.paid }}: {{ paid_text }} / {{ t.remaining }}: <strong>{{ remaining_text }}</strong></p>
+  {% endif %}
   {% endif %}
 </section>
 
@@ -75,6 +83,6 @@
   <button type="submit" class="primary-button">{{ t.pay_at_register }}</button>
 </form>
 {% endif %}
-{% else %}
+{% else if state == "closed" %}
 <p class="bill-done">{{ t.bill_complete }}</p>
 {% endif %}

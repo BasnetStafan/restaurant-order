@@ -78,10 +78,10 @@ fn back_to(page: &str, notice: &str) -> Response {
     Redirect::to(&format!("{page}?notice={}", urlencoding_component(notice))).into_response()
 }
 
-/// Parses a typed yen amount; empty or non-numeric input
-/// reads as the refusal message.
+/// Parses a typed yen amount by the shared number rule;
+/// empty or unreadable input reads as the refusal message.
 fn parse_amount(raw: &str) -> Result<i64, String> {
-    raw.trim().replace(',', "").parse::<i64>().map_err(|_| {
+    crate::validation::whole_number(raw).ok_or_else(|| {
         crate::staff_text::current()
             .msg_enter_the_amount_as_a
             .to_string()
@@ -256,6 +256,18 @@ fn cash_fragments(
         cash_refunds_text: template.cash_refunds_text.clone(),
         expected_text: template.expected_text.clone(),
     }));
+    // The "no float yet" line goes once a float is set.
+    let float_note = if template.float_set {
+        String::new()
+    } else {
+        format!(
+            "<p class=\"admin-note\">{}</p>",
+            super::escape_html_text(template.text.ui_no_float_has_been_set)
+        )
+    };
+    html.push_str(&format!(
+        "<div id=\"float-note\" hx-swap-oob=\"true\">{float_note}</div>"
+    ));
     if let Some(message) = flash {
         html.push_str(&super::oob_flash(&message, is_error));
     }
@@ -289,7 +301,19 @@ async fn cash_outcome(
         Err(e) => return super::server_error("register action failed", e),
     };
     match build_cash(pool, session, staff, None).await {
-        Ok(template) => super::fragment_response(cash_fragments(&template, Some(flash), is_error)),
+        Ok(template) => {
+            let mut response =
+                super::fragment_response(cash_fragments(&template, Some(flash), is_error));
+            if !is_error {
+                // admin.js empties the form that was recorded; a
+                // refused one keeps what was typed.
+                response.headers_mut().insert(
+                    "HX-Trigger",
+                    axum::http::HeaderValue::from_static("cash-recorded"),
+                );
+            }
+            response
+        }
         Err(response) => super::hx_full_redirect(response),
     }
 }
@@ -531,7 +555,7 @@ impl ClosingForm {
                 let count: i64 = if text.trim().is_empty() {
                     0
                 } else {
-                    text.trim().parse().map_err(|_| {
+                    crate::validation::whole_number(text).ok_or_else(|| {
                         crate::staff_text::current()
                             .msg_denomination_counts_must_be_whole
                             .to_string()

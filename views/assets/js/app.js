@@ -315,12 +315,13 @@ document.addEventListener("DOMContentLoaded", function () {
 // Language toggle return path (C-05): the layouts render a
 // hidden "next" field in each language form; fill it with the
 // page the customer is actually on so switching language keeps
-// their place. The server validates the value against the
+// their place (with its query: the takeout confirmation needs
+// its pickup number). The server validates the value against the
 // front's own pages and falls back to the front's menu, so a
 // crafted value can never bounce the customer off-site.
 document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll("[data-lang-next]").forEach(function (input) {
-        input.value = location.pathname;
+        input.value = location.pathname + location.search;
     });
 });
 
@@ -477,8 +478,11 @@ document.addEventListener("DOMContentLoaded", function () {
         sheet.showModal();
         var back = sheet.querySelector("[data-review-back]");
         if (back) {
-            back.focus();
+            back.focus({ preventScroll: true });
         }
+        // Focus moves to the buttons at the end; the guest starts
+        // reading at the first dish.
+        sheet.scrollTop = 0;
     }, true);
     document.addEventListener("click", function (event) {
         var target = event.target;
@@ -701,6 +705,65 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 })();
 
+// The call block keeps itself true: every 15 s (and when the
+// guest comes back to the page) it asks /call-staff how the
+// table's call stands, so "Staff has been called" and the used
+// reasons clear once staff resolve it, and a call from another
+// phone at the table shows here too. The block is redrawn only
+// when that differs, never while the reason sheet is open or a
+// reason is being sent; it stops for good when the server says
+// this phone no longer has the table. A failed ask is silent.
+(() => {
+    if (!window.fetch || !window.DOMParser) {
+        return;
+    }
+    let stopped = false;
+    let asking = false;
+    const block = () => document.getElementById("call-staff-block");
+    const state = () => {
+        const el = block();
+        return el ? el.getAttribute("data-call-state") : null;
+    };
+    const busy = () => {
+        const el = block();
+        return !el || !!el.querySelector("[data-call-sheet][open], .htmx-request, [data-guard-disabled]");
+    };
+    const ask = () => {
+        if (stopped || asking || document.hidden || busy()) {
+            return;
+        }
+        const seen = state();
+        asking = true;
+        fetch("/call-staff", { credentials: "same-origin", headers: { "HX-Request": "true" } })
+            .then((response) => {
+                // 286: htmx's own "stop polling" answer.
+                if (response.status === 286) {
+                    stopped = true;
+                    return null;
+                }
+                return response.ok ? response.text() : null;
+            })
+            .then((html) => {
+                if (!html || busy() || state() !== seen) {
+                    return;
+                }
+                const fresh = new DOMParser().parseFromString(html, "text/html").getElementById("call-staff-block");
+                if (!fresh || fresh.getAttribute("data-call-state") === seen) {
+                    return;
+                }
+                const node = document.importNode(fresh, true);
+                block().replaceWith(node);
+                if (window.htmx) {
+                    window.htmx.process(node);
+                }
+            })
+            .catch(() => {})
+            .then(() => { asking = false; });
+    };
+    setInterval(ask, 15000);
+    document.addEventListener("visibilitychange", ask);
+})();
+
 // UX-G8: takeout name and phone remembered on this phone only
 // (W4-R5, UQ4-10). The values typed at checkout wait in this
 // tab's sessionStorage and move to localStorage only when the
@@ -818,7 +881,8 @@ document.addEventListener("DOMContentLoaded", function () {
 /* Comfort pass (GUX-4): a shop notice shows two lines on a
    phone; a tap (or Enter) shows the rest. */
 document.querySelectorAll("[data-notice-clamp]").forEach(function (notice) {
-    if (notice.scrollHeight <= notice.clientHeight + 1) {
+    var text = notice.querySelector(".shop-notice-text") || notice;
+    if (text.scrollHeight <= text.clientHeight + 1) {
         return;
     }
     notice.setAttribute("tabindex", "0");
