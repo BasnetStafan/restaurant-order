@@ -20,7 +20,6 @@ JN=/tmp/t1_br_noperm.txt
 JH=/tmp/t1_br_home.txt
 JM=/tmp/t1_br_regmgr.txt
 JC=/tmp/t1_br_customer.txt
-TODAY=$(TZ=Asia/Tokyo date +%F)
 
 spost() { # jar url referrer-page [data args...]
   local jar=$1 url=$2 ref=$3; shift 3
@@ -50,6 +49,7 @@ CODE=$(spost $JA "/admin/branches" "/admin/branches/new" \
   --data-urlencode "address=1-1 Annex" --data-urlencode "phone=03-0000-0000" \
   --data-urlencode "display_order=5")
 BID=$(db1 "SELECT id FROM branches WHERE name = 'BR Annex $RUN'")
+TODAY=$(biz_today $BID)
 # Takeout ships switched off (first-release scope): the annex fixture
 # branch, a throwaway like the suite branch, switches it on for SA-5.
 db "UPDATE shop_profile SET takeout_enabled = true WHERE branch_id = $BID" >/dev/null

@@ -644,7 +644,7 @@ if grep -q 'data-confirm="' /tmp/t1_rg_pd06.html && ! grep -qi 'onclick="[^"]*co
 else ng "SA-PD-06 confirm pattern (G5 findings $LINT)"; fi
 
 echo "== SA-PD-10: item and category reports carry the bill-discount row (PD-31)"
-TD=$(TZ=Asia/Tokyo date +%F)
+TD=$(biz_today $SUITE_BID)
 yen() { echo "$1" | sed 's/[^0-9−-]//g; s/−/-/'; }
 curl -s -b $JA "$BASE/admin/reports/items?from=$TD&to=$TD" | tr -d '\n' > /tmp/t1_rg_pd10i.html
 curl -s -b $JA "$BASE/admin/reports/categories?from=$TD&to=$TD" | tr -d '\n' > /tmp/t1_rg_pd10c.html
@@ -655,7 +655,7 @@ IBD=$(yen "$(foot /tmp/t1_rg_pd10i.html | grep -o 'data-report-bill-discounts>.\
 IAFT=$(yen "$(foot /tmp/t1_rg_pd10i.html | grep -o 'data-report-net-after>.\{0,200\}' | grep -o 'class="num">[^<]*' | head -1)")
 CAFT=$(yen "$(foot /tmp/t1_rg_pd10c.html | grep -o 'data-report-net-after>.\{0,200\}' | grep -o 'class="num">[^<]*' | head -1)")
 RNET=$(yen "$(foot /tmp/t1_rg_pd10r.html | grep -o '<th class="num">[^<]*</th></tr>' | tail -1)")
-SHARES=$(db1 "SELECT COALESCE(SUM(s.discount_yen),0) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.branch_id = $SUITE_BID AND (o.created_at AT TIME ZONE 'Asia/Tokyo')::date = '$TD' AND o.status NOT IN ('cancelled','voided')")
+SHARES=$(db1 "SELECT COALESCE(SUM(s.discount_yen),0) FROM order_discount_shares s JOIN orders o ON o.id = s.order_id WHERE o.branch_id = $SUITE_BID AND $(biz_date_of o.created_at $SUITE_BID) = '$TD' AND o.status NOT IN ('cancelled','voided')")
 # Range Net deducts returns only (voids leave gross instead,
 # DV-22), and returns are itemised: the identity is exact.
 if [ -n "$INET" ] && [ "$IBD" = "-$SHARES" -o \( "$SHARES" = "0" -a "$IBD" = "0" \) ] && [ "$IAFT" = "$((INET - SHARES))" ] \

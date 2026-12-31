@@ -7288,6 +7288,18 @@ html {
    UX-M4 guided day-end: the four-step progress row and the
    "can't count" reason.
    --------------------------------------------------------- */
+.table-delete { margin-top: 8px; }
+.closing-day {
+    margin: 0 0 14px;
+    padding: 16px 20px;
+    border: 2px solid var(--accent);
+    border-radius: 12px;
+    background: var(--tint);
+}
+.closing-day.is-past { border-color: var(--line); }
+.closing-day-label { margin: 0; font-weight: 700; color: var(--muted-strong); }
+.closing-day-date { margin: 2px 0 0; font-size: clamp(1.5rem, 5.5vw, 2.6rem); font-weight: 800; line-height: 1.2; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.closing-day-note { margin: 8px 0 0; font-weight: 600; color: var(--ink); }
 .closing-steps {
     list-style: none;
     margin: 16px 0 20px;

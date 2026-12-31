@@ -1,0 +1,805 @@
+{
+ "about": "Drinks menu, 2026-12-31. Load with `server --seed-menu <this folder>`: it only adds, and never changes existing items.",
+ "categories": [
+  {
+   "name": "ビール",
+   "name_en": "Beer",
+   "items": [
+    {
+     "key": "drink-premium-malts",
+     "name": "プレミアム・モルツ",
+     "name_en": "Premium Malt's",
+     "price_yen": 500,
+     "photo": "premium-malts",
+     "description": "国産プレミアムビール",
+     "description_en": "Japanese premium pilsner",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-carlsberg",
+     "name": "カールスバーグ",
+     "name_en": "Carlsberg",
+     "price_yen": 500,
+     "photo": "carlsberg",
+     "description": "デンマーク生まれの爽やかなビール",
+     "description_en": "Danish pilsner, light and crisp",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-nepal-ice",
+     "name": "ネパールアイス",
+     "name_en": "Nepal Ice",
+     "price_yen": 600,
+     "photo": "nepal-ice",
+     "description": "ネパールのラガービール",
+     "description_en": "Nepali lager",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-corona",
+     "name": "コロナ",
+     "name_en": "Corona",
+     "price_yen": 600,
+     "photo": "corona",
+     "description": "メキシコのビール、ライム添え",
+     "description_en": "Mexican lager, with lime",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-all-free",
+     "name": "オールフリー",
+     "name_en": "All Free",
+     "price_yen": 400,
+     "photo": "all-free",
+     "description": "ノンアルコールビール",
+     "description_en": "Non-alcoholic beer",
+     "tax_class": "reduced"
+    }
+   ]
+  },
+  {
+   "name": "ウイスキー",
+   "name_en": "Whiskey",
+   "items": [
+    {
+     "key": "drink-old-durbar-glass",
+     "name": "オールドダルバール（グラス）",
+     "name_en": "Old Durbar (Glass)",
+     "price_yen": 500,
+     "photo": "old-durbar",
+     "description": "ネパールのウイスキー",
+     "description_en": "Nepali whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-old-durbar-bottle",
+     "name": "オールドダルバール（ボトル）",
+     "name_en": "Old Durbar (Bottle)",
+     "price_yen": 6000,
+     "photo": "old-durbar",
+     "description": "ネパールのウイスキー",
+     "description_en": "Nepali whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-od-black-chimney-glass",
+     "name": "オールドダルバール ブラックチムニー（グラス）",
+     "name_en": "Old Durbar Black Chimney (Glass)",
+     "price_yen": 500,
+     "photo": "od-black-chimney",
+     "description": "ネパールのウイスキー",
+     "description_en": "Nepali whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-od-black-chimney-bottle",
+     "name": "オールドダルバール ブラックチムニー（ボトル）",
+     "name_en": "Old Durbar Black Chimney (Bottle)",
+     "price_yen": 6000,
+     "photo": "od-black-chimney",
+     "description": "ネパールのウイスキー",
+     "description_en": "Nepali whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-jack-daniels-glass",
+     "name": "ジャックダニエル（グラス）",
+     "name_en": "Jack Daniel's (Glass)",
+     "price_yen": 500,
+     "photo": "jack-daniels",
+     "description": "テネシーウイスキー",
+     "description_en": "Tennessee whiskey",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-jack-daniels-bottle",
+     "name": "ジャックダニエル（ボトル）",
+     "name_en": "Jack Daniel's (Bottle)",
+     "price_yen": 5000,
+     "photo": "jack-daniels",
+     "description": "テネシーウイスキー",
+     "description_en": "Tennessee whiskey",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-jw-red-glass",
+     "name": "ジョニーウォーカー レッドラベル（グラス）",
+     "name_en": "Johnnie Walker Red Label (Glass)",
+     "price_yen": 450,
+     "photo": "jw-red",
+     "description": "ブレンデッドスコッチ",
+     "description_en": "Blended Scotch whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-jw-red-bottle",
+     "name": "ジョニーウォーカー レッドラベル（ボトル）",
+     "name_en": "Johnnie Walker Red Label (Bottle)",
+     "price_yen": 4000,
+     "photo": "jw-red",
+     "description": "ブレンデッドスコッチ",
+     "description_en": "Blended Scotch whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-jw-black-glass",
+     "name": "ジョニーウォーカー ブラックラベル（グラス）",
+     "name_en": "Johnnie Walker Black Label (Glass)",
+     "price_yen": 500,
+     "photo": "jw-black",
+     "description": "ブレンデッドスコッチ",
+     "description_en": "Blended Scotch whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-jw-black-bottle",
+     "name": "ジョニーウォーカー ブラックラベル（ボトル）",
+     "name_en": "Johnnie Walker Black Label (Bottle)",
+     "price_yen": 5000,
+     "photo": "jw-black",
+     "description": "ブレンデッドスコッチ",
+     "description_en": "Blended Scotch whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-chivas-glass",
+     "name": "シーバスリーガル（グラス）",
+     "name_en": "Chivas (Glass)",
+     "price_yen": 550,
+     "photo": "chivas",
+     "description": "ブレンデッドスコッチ",
+     "description_en": "Blended Scotch whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-chivas-bottle",
+     "name": "シーバスリーガル（ボトル）",
+     "name_en": "Chivas (Bottle)",
+     "price_yen": 6000,
+     "photo": "chivas",
+     "description": "ブレンデッドスコッチ",
+     "description_en": "Blended Scotch whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-makers-mark-glass",
+     "name": "メーカーズマーク（グラス）",
+     "name_en": "Maker's Mark (Glass)",
+     "price_yen": 550,
+     "photo": "makers-mark",
+     "description": "ケンタッキーバーボン",
+     "description_en": "Kentucky bourbon",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-makers-mark-bottle",
+     "name": "メーカーズマーク（ボトル）",
+     "name_en": "Maker's Mark (Bottle)",
+     "price_yen": 6000,
+     "photo": "makers-mark",
+     "description": "ケンタッキーバーボン",
+     "description_en": "Kentucky bourbon",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-hibiki",
+     "name": "響（ボトル）",
+     "name_en": "Hibiki (Bottle)",
+     "price_yen": 22000,
+     "photo": "hibiki",
+     "description": "ブレンデッドウイスキー",
+     "description_en": "Blended Japanese whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-chita",
+     "name": "知多（ボトル）",
+     "name_en": "Chita (Bottle)",
+     "price_yen": 22000,
+     "photo": "chita",
+     "description": "グレーンウイスキー",
+     "description_en": "Japanese grain whisky",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-yamazaki",
+     "name": "山崎（ボトル）",
+     "name_en": "Yamazaki (Bottle)",
+     "price_yen": 22000,
+     "photo": "yamazaki",
+     "description": "シングルモルトウイスキー",
+     "description_en": "Japanese single malt whisky",
+     "tax_class": "standard"
+    }
+   ]
+  },
+  {
+   "name": "ラム",
+   "name_en": "Rum",
+   "items": [
+    {
+     "key": "drink-khukuri-rum-glass",
+     "name": "ククリラム（グラス）",
+     "name_en": "Khukuri Rum (Glass)",
+     "price_yen": 500,
+     "photo": "khukuri-rum",
+     "description": "ネパールのダークラム",
+     "description_en": "Nepali dark rum",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-khukuri-rum-bottle",
+     "name": "ククリラム（ボトル）",
+     "name_en": "Khukuri Rum (Bottle)",
+     "price_yen": 4000,
+     "photo": "khukuri-rum",
+     "description": "ネパールのダークラム",
+     "description_en": "Nepali dark rum",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-khukuri-spiced-glass",
+     "name": "ククリ スパイスラム（グラス）",
+     "name_en": "Khukuri Spiced Rum (Glass)",
+     "price_yen": 550,
+     "photo": "khukuri-spiced",
+     "description": "スパイス香るネパールのラム",
+     "description_en": "Nepali rum with spices",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-khukuri-spiced-bottle",
+     "name": "ククリ スパイスラム（ボトル）",
+     "name_en": "Khukuri Spiced Rum (Bottle)",
+     "price_yen": 4500,
+     "photo": "khukuri-spiced",
+     "description": "スパイス香るネパールのラム",
+     "description_en": "Nepali rum with spices",
+     "tax_class": "standard"
+    }
+   ]
+  },
+  {
+   "name": "焼酎・梅酒",
+   "name_en": "Shochu",
+   "items": [
+    {
+     "key": "drink-iichiko-glass",
+     "name": "いいちこ（グラス）",
+     "name_en": "Iichiko (Glass)",
+     "price_yen": 400,
+     "photo": "iichiko",
+     "description": "麦焼酎",
+     "description_en": "Barley shochu",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-iichiko-bottle",
+     "name": "いいちこ（ボトル）",
+     "name_en": "Iichiko (Bottle)",
+     "price_yen": 2000,
+     "photo": "iichiko",
+     "description": "麦焼酎",
+     "description_en": "Barley shochu",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-umeshu",
+     "name": "梅酒",
+     "name_en": "Umeshu",
+     "price_yen": 450,
+     "photo": "umeshu",
+     "description": "梅のお酒",
+     "description_en": "Japanese plum wine",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-osumi",
+     "name": "大隅",
+     "name_en": "Osumi",
+     "price_yen": 450,
+     "photo": "osumi",
+     "description": "本格焼酎",
+     "description_en": "Japanese shochu",
+     "tax_class": "standard"
+    }
+   ]
+  },
+  {
+   "name": "酎ハイ＆サワー",
+   "name_en": "Chu-hai & Sour",
+   "items": [
+    {
+     "key": "drink-lemon-sour",
+     "name": "レモンサワー",
+     "name_en": "Lemon Sour",
+     "price_yen": 400,
+     "photo": "lemon-sour",
+     "description": "焼酎、レモン、ソーダ",
+     "description_en": "Shochu, lemon, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-grapefruit-sour",
+     "name": "グレープフルーツサワー",
+     "name_en": "Grapefruit Sour",
+     "price_yen": 400,
+     "photo": "grapefruit-sour",
+     "description": "焼酎、グレープフルーツ、ソーダ",
+     "description_en": "Shochu, grapefruit, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-peach-sour",
+     "name": "ピーチサワー",
+     "name_en": "Peach Sour",
+     "price_yen": 400,
+     "photo": "peach-sour",
+     "description": "焼酎、ピーチ、ソーダ",
+     "description_en": "Shochu, peach, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-ume-sour",
+     "name": "梅サワー",
+     "name_en": "Ume Sour",
+     "price_yen": 400,
+     "photo": "ume-sour",
+     "description": "焼酎、梅、ソーダ",
+     "description_en": "Shochu, Japanese plum, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-green-tea-hai",
+     "name": "緑茶ハイ",
+     "name_en": "Green Tea Hai",
+     "price_yen": 400,
+     "photo": "green-tea-hai",
+     "description": "焼酎、緑茶",
+     "description_en": "Shochu, green tea",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-oolong-tea-hai",
+     "name": "ウーロンハイ",
+     "name_en": "Oolong Tea Hai",
+     "price_yen": 400,
+     "photo": "oolong-tea-hai",
+     "description": "焼酎、ウーロン茶",
+     "description_en": "Shochu, oolong tea",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-lassi-sour",
+     "name": "ラッシーサワー",
+     "name_en": "Lassi Sour",
+     "price_yen": 400,
+     "photo": "lassi-sour",
+     "description": "焼酎、ラッシー、ソーダ",
+     "description_en": "Shochu, yogurt lassi, soda",
+     "tax_class": "standard"
+    }
+   ]
+  },
+  {
+   "name": "ハイボール",
+   "name_en": "Highball",
+   "items": [
+    {
+     "key": "drink-kaku-highball",
+     "name": "角ハイボール",
+     "name_en": "Kaku Highball",
+     "price_yen": 400,
+     "photo": "kaku-highball",
+     "description": "角ウイスキー、ソーダ",
+     "description_en": "Suntory Kaku whisky, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-cola-highball",
+     "name": "コーラハイボール",
+     "name_en": "Cola Highball",
+     "price_yen": 400,
+     "photo": "cola-highball",
+     "description": "ウイスキー、コーラ",
+     "description_en": "Whisky, cola",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-ginger-highball",
+     "name": "ジンジャーハイボール",
+     "name_en": "Ginger Highball",
+     "price_yen": 400,
+     "photo": "ginger-highball",
+     "description": "ウイスキー、ジンジャーエール",
+     "description_en": "Whisky, ginger ale",
+     "tax_class": "standard"
+    }
+   ]
+  },
+  {
+   "name": "カクテル",
+   "name_en": "Cocktails",
+   "items": [
+    {
+     "key": "drink-cassis-orange",
+     "name": "カシスオレンジ",
+     "name_en": "Cassis Orange",
+     "price_yen": 400,
+     "photo": "cassis-orange",
+     "description": "カシスリキュール、オレンジジュース",
+     "description_en": "Cassis liqueur, orange juice",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-cassis-soda",
+     "name": "カシスソーダ",
+     "name_en": "Cassis Soda",
+     "price_yen": 400,
+     "photo": "cassis-soda",
+     "description": "カシスリキュール、ソーダ",
+     "description_en": "Cassis liqueur, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-cassis-oolong",
+     "name": "カシスウーロン",
+     "name_en": "Cassis Oolong",
+     "price_yen": 400,
+     "photo": "cassis-oolong",
+     "description": "カシスリキュール、ウーロン茶",
+     "description_en": "Cassis liqueur, oolong tea",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-cassis-lassi",
+     "name": "カシスラッシー",
+     "name_en": "Cassis Lassi",
+     "price_yen": 400,
+     "photo": "cassis-lassi",
+     "description": "カシスリキュール、ラッシー",
+     "description_en": "Cassis liqueur, yogurt lassi",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-peach-orange",
+     "name": "ピーチオレンジ",
+     "name_en": "Peach Orange",
+     "price_yen": 400,
+     "photo": "peach-orange",
+     "description": "ピーチリキュール、オレンジジュース",
+     "description_en": "Peach liqueur, orange juice",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-peach-soda",
+     "name": "ピーチソーダ",
+     "name_en": "Peach Soda",
+     "price_yen": 400,
+     "photo": "peach-soda",
+     "description": "ピーチリキュール、ソーダ",
+     "description_en": "Peach liqueur, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-peach-oolong",
+     "name": "ピーチウーロン",
+     "name_en": "Peach Oolong",
+     "price_yen": 400,
+     "photo": "peach-oolong",
+     "description": "ピーチリキュール、ウーロン茶",
+     "description_en": "Peach liqueur, oolong tea",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-bulldog",
+     "name": "ブルドッグ",
+     "name_en": "Bulldog",
+     "price_yen": 400,
+     "photo": "bulldog",
+     "description": "ウォッカ、グレープフルーツジュース",
+     "description_en": "Vodka, grapefruit juice",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-salty-dog",
+     "name": "ソルティドッグ",
+     "name_en": "Salty Dog",
+     "price_yen": 400,
+     "photo": "salty-dog",
+     "description": "ウォッカ、グレープフルーツジュース、塩",
+     "description_en": "Vodka, grapefruit juice, salted rim",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-moscow-mule",
+     "name": "モスコミュール",
+     "name_en": "Moscow Mule",
+     "price_yen": 400,
+     "photo": "moscow-mule",
+     "description": "ウォッカ、ジンジャーエール、ライム",
+     "description_en": "Vodka, ginger ale, lime",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-gin-buck",
+     "name": "ジンバック",
+     "name_en": "Gin Buck",
+     "price_yen": 400,
+     "photo": "gin-buck",
+     "description": "ジン、ジンジャーエール、レモン",
+     "description_en": "Gin, ginger ale, lemon",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-gin-lime",
+     "name": "ジンライム",
+     "name_en": "Gin Lime",
+     "price_yen": 400,
+     "photo": "gin-lime",
+     "description": "ジン、ライム",
+     "description_en": "Gin, lime",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-gin-soda",
+     "name": "ジンソーダ",
+     "name_en": "Gin Soda",
+     "price_yen": 400,
+     "photo": "gin-soda",
+     "description": "ジン、ソーダ",
+     "description_en": "Gin, soda",
+     "tax_class": "standard"
+    }
+   ]
+  },
+  {
+   "name": "スタンダードカクテル",
+   "name_en": "Standard Cocktails",
+   "items": [
+    {
+     "key": "drink-mojito",
+     "name": "モヒート",
+     "name_en": "Mojito",
+     "price_yen": 600,
+     "photo": "mojito",
+     "description": "ホワイトラム、ミント、ライム、ソーダ",
+     "description_en": "White rum, mint, lime, soda",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-blue-lagoon",
+     "name": "ブルーラグーン",
+     "name_en": "Blue Lagoon",
+     "price_yen": 600,
+     "photo": "blue-lagoon",
+     "description": "ウォッカ、ブルーキュラソー、レモン",
+     "description_en": "Vodka, blue curaçao, lemon",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-cosmopolitan",
+     "name": "コスモポリタン",
+     "name_en": "Cosmopolitan",
+     "price_yen": 600,
+     "photo": "cosmopolitan",
+     "description": "ウォッカ、オレンジリキュール、クランベリー、ライム",
+     "description_en": "Vodka, orange liqueur, cranberry, lime",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-tequila-sunrise",
+     "name": "テキーラサンライズ",
+     "name_en": "Tequila Sunrise",
+     "price_yen": 600,
+     "photo": "tequila-sunrise",
+     "description": "テキーラ、オレンジジュース、グレナデン",
+     "description_en": "Tequila, orange juice, grenadine",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-margarita",
+     "name": "クラシックマルガリータ",
+     "name_en": "Classic Margarita",
+     "price_yen": 600,
+     "photo": "margarita",
+     "description": "テキーラ、オレンジリキュール、ライム、塩",
+     "description_en": "Tequila, orange liqueur, lime, salt",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-white-lady",
+     "name": "ホワイトレディ",
+     "name_en": "White Lady",
+     "price_yen": 600,
+     "photo": "white-lady",
+     "description": "ジン、オレンジリキュール、レモン",
+     "description_en": "Gin, orange liqueur, lemon",
+     "tax_class": "standard"
+    },
+    {
+     "key": "drink-tetaura-punch",
+     "name": "テタウラパンチ",
+     "name_en": "Tetaura Punch",
+     "price_yen": 600,
+     "photo": "tetaura-punch",
+     "description": "",
+     "description_en": "",
+     "tax_class": "standard"
+    }
+   ]
+  },
+  {
+   "name": "ノンアルコールカクテル",
+   "name_en": "Non-Alcoholic Cocktails",
+   "items": [
+    {
+     "key": "drink-virgin-mojito",
+     "name": "バージンモヒート",
+     "name_en": "Virgin Mojito",
+     "price_yen": 500,
+     "photo": "virgin-mojito",
+     "description": "ミント、ライム、ソーダ",
+     "description_en": "Mint, lime, soda",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-virgin-blue-lagoon",
+     "name": "バージンブルーラグーン",
+     "name_en": "Virgin Blue Lagoon",
+     "price_yen": 500,
+     "photo": "virgin-blue-lagoon",
+     "description": "ブルーシトラスシロップ、レモン、ソーダ",
+     "description_en": "Blue citrus syrup, lemon, soda",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-virgin-strawberry-mojito",
+     "name": "バージンストロベリーモヒート",
+     "name_en": "Virgin Strawberry Mojito",
+     "price_yen": 500,
+     "photo": "virgin-strawberry-mojito",
+     "description": "いちご、ミント、ライム、ソーダ",
+     "description_en": "Strawberry, mint, lime, soda",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-virgin-tetaura-punch",
+     "name": "バージンテタウラパンチ",
+     "name_en": "Virgin Tetaura Punch",
+     "price_yen": 500,
+     "photo": "virgin-tetaura-punch",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    }
+   ]
+  },
+  {
+   "name": "ソフトドリンク",
+   "name_en": "Soft Drinks",
+   "items": [
+    {
+     "key": "drink-lassi",
+     "name": "ラッシー",
+     "name_en": "Lassi",
+     "price_yen": 350,
+     "photo": "lassi",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-mango-lassi",
+     "name": "マンゴーラッシー",
+     "name_en": "Mango Lassi",
+     "price_yen": 350,
+     "photo": "mango-lassi",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-orange-lassi",
+     "name": "オレンジラッシー",
+     "name_en": "Orange Lassi",
+     "price_yen": 350,
+     "photo": "orange-lassi",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-cola",
+     "name": "コーラ",
+     "name_en": "Cola",
+     "price_yen": 350,
+     "photo": "cola",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-ginger-ale",
+     "name": "ジンジャーエール",
+     "name_en": "Ginger Ale",
+     "price_yen": 350,
+     "photo": "ginger-ale",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-orange-juice",
+     "name": "オレンジジュース",
+     "name_en": "Orange Juice",
+     "price_yen": 350,
+     "photo": "orange-juice",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-calpis",
+     "name": "カルピス",
+     "name_en": "Calpis",
+     "price_yen": 350,
+     "photo": "calpis",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-oolong-tea",
+     "name": "ウーロン茶",
+     "name_en": "Oolong Tea",
+     "price_yen": 350,
+     "photo": "oolong-tea",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-coffee",
+     "name": "コーヒー",
+     "name_en": "Coffee",
+     "price_yen": 350,
+     "photo": "coffee",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    },
+    {
+     "key": "drink-hot-chha",
+     "name": "ホットチャ",
+     "name_en": "Hot Chha",
+     "price_yen": 350,
+     "photo": "hot-chha",
+     "description": "",
+     "description_en": "",
+     "tax_class": "reduced"
+    }
+   ]
+  }
+ ]
+}

@@ -374,7 +374,8 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
         "content_page.delete"
         | "menu_category.delete"
         | "notice.delete"
-        | "option_group.delete" => plain(text.audit_s_deleted, named()),
+        | "option_group.delete"
+        | "table.delete" => plain(text.audit_s_deleted, named()),
         "branch.activate" | "table.activate" | "staff.activate" => {
             plain(text.audit_s_activated, target())
         }

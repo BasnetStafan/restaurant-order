@@ -241,6 +241,9 @@ QB=$(db1 "SELECT b.id FROM branches b WHERE b.id <> 1 AND b.is_active AND NOT EX
 if [ -z "$QB" ]; then
   QB=$(db1 "INSERT INTO branches (name, public_code) VALUES ('UW2-Quiet-$RUN', 'tmp-$RUN') RETURNING id")
   db "UPDATE branches SET public_code = 'b' || id WHERE id = $QB" >/dev/null
+  # Takeout is off by default, and the register needs it on here.
+  db "INSERT INTO shop_profile (id, branch_id, shop_name, takeout_enabled) SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM shop_profile), $QB, 'UW2-Quiet', true;
+      INSERT INTO printer_settings (id, branch_id) SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM printer_settings), $QB" >/dev/null
 fi
 if [ -n "$QB" ]; then
   spost /admin/branch /admin --data-urlencode "branch_id=$QB" >/dev/null
@@ -336,7 +339,7 @@ echo "== M1 grouped Home with badges =="
 curl -s -b $J "$BASE/admin" -o /tmp/t1_uw2_home2.html
 HEADS=$(grep -o 'class="home-group-title" id="home-group-[0-9]*">[^<]*' /tmp/t1_uw2_home2.html | sed 's/.*">//' | paste -sd'|')
 [ "$HEADS" = "Register|Sales|Products|Settings" ] && ok "UW2-45 Home groups follow the sidebar: $HEADS" || ng "UW2-45 groups: $HEADS"
-TODAY="o.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo' AND o.branch_id = $SUITE_BID"
+TODAY="$(biz_date_of o.created_at $SUITE_BID) = $(biz_date_of 'now()' $SUITE_BID) AND o.branch_id = $SUITE_BID"
 INFL=$(db1 "SELECT count(*) FROM orders o WHERE $TODAY AND o.status IN ('placed','cooking','ready')")
 PLACED=$(db1 "SELECT count(*) FROM orders o WHERE $TODAY AND o.status = 'placed'")
 if has "$INFL in flight</span>" /tmp/t1_uw2_home2.html && has "$PLACED new</span>" /tmp/t1_uw2_home2.html; then

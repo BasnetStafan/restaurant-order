@@ -48,8 +48,17 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The suite database handle: the dev Postgres in the shared
 # container, restaurant_order database, superuser role (the
 # same handle every live proof in this project has used).
-db() { docker exec agentic-db psql -U agentic -d restaurant_order -t -A -c "$1"; }
+# DB_CONTAINER names another container (test_rollover.sh runs
+# against its own, whose clock it can move).
+db() { docker exec "${DB_CONTAINER:-agentic-db}" psql -U agentic -d restaurant_order -t -A -c "$1"; }
 db1() { db "$1" | head -1; }
+# The business date of a timestamp in one branch, as SQL: the
+# app's rule (the branch's business_day_start, JST). Suites date
+# by this, never by the calendar date. biz_today prints today's.
+biz_date_of() { # timestamp-sql branch_id
+  echo "((($1) AT TIME ZONE 'Asia/Tokyo') - COALESCE((SELECT business_day_start FROM shop_profile WHERE branch_id = $2), '00:00'::time)::interval)::date"
+}
+biz_today() { db1 "SELECT $(biz_date_of 'now()' "$1")"; }
 # A captured ticket as one line: the kitchen slip wraps dish names
 # (KS-01), so a name is looked for with its line breaks as spaces.
 cap_text() { tr '\n' ' ' < "$1"; }

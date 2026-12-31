@@ -42,6 +42,18 @@ fn scope_condition(n: usize) -> String {
     )
 }
 
+/// The business-date filter (the central range rule), or the
+/// unfiltered condition, which still names the parameter so
+/// both forms bind alike.
+fn date_condition(param: &str, date: Option<(chrono::NaiveDate, i64)>) -> String {
+    match date {
+        Some((_, branch_id)) => {
+            crate::models::jst::business_day_sql("a.created_at", branch_id, param)
+        }
+        None => format!("{param}::DATE IS NULL"),
+    }
+}
+
 /// The filter pattern for the audit log page: the typed
 /// text wrapped in `%`, matched against the action and
 /// the target type (F-8). None when not filtering.
@@ -53,27 +65,31 @@ fn filter_pattern(filter: Option<&str>) -> Option<String> {
 /// page's pager total). `scope_branch` (phase 6, SEC-4)
 /// keeps only entries made by staff of that branch (home or
 /// assigned); None is every entry (owner / super admin).
+/// `date` is a business date and the branch whose day start
+/// it runs by: the day report links here for its date, so an
+/// action at 00:20 is found under the day it belongs to.
 pub async fn count_filtered(
     pool: &PgPool,
     filter: Option<&str>,
     staff_id: Option<i64>,
     family: Option<&str>,
-    date: Option<chrono::NaiveDate>,
+    date: Option<(chrono::NaiveDate, i64)>,
     scope_branch: Option<i64>,
 ) -> Result<i64, AppError> {
+    let day = date_condition("$4", date);
     let count: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM staff_audit_logs a
           WHERE ($1::TEXT IS NULL OR a.action ILIKE $1 OR a.target_type ILIKE $1)
             AND ($2::BIGINT IS NULL OR a.staff_id = $2)
             AND ($3::TEXT IS NULL OR a.action LIKE $3)
-            AND ($4::DATE IS NULL OR (a.created_at AT TIME ZONE 'Asia/Tokyo')::date = $4)
-            AND {}",
-        scope_condition(5)
+            AND {day}
+            AND {scope}",
+        scope = scope_condition(5)
     ))
     .bind(filter_pattern(filter))
     .bind(staff_id)
     .bind(family.map(|family| format!("{family}.%")))
-    .bind(date)
+    .bind(date.map(|(day, _)| day))
     .bind(scope_branch)
     .fetch_one(pool)
     .await?;
@@ -89,11 +105,12 @@ pub async fn list_page(
     filter: Option<&str>,
     staff_id: Option<i64>,
     family: Option<&str>,
-    date: Option<chrono::NaiveDate>,
+    date: Option<(chrono::NaiveDate, i64)>,
     limit: i64,
     offset: i64,
     scope_branch: Option<i64>,
 ) -> Result<Vec<AuditEntry>, AppError> {
+    let day = date_condition("$6", date);
     let entries = sqlx::query_as::<_, AuditEntry>(&format!(
         "SELECT a.id, a.staff_id, s.display_name AS staff_name, a.action, \
          a.target_type, a.target_id, a.detail, a.created_at \
@@ -101,17 +118,17 @@ pub async fn list_page(
          WHERE ($1::TEXT IS NULL OR a.action ILIKE $1 OR a.target_type ILIKE $1) \
            AND ($4::BIGINT IS NULL OR a.staff_id = $4) \
            AND ($5::TEXT IS NULL OR a.action LIKE $5) \
-           AND ($6::DATE IS NULL OR (a.created_at AT TIME ZONE 'Asia/Tokyo')::date = $6) \
-           AND {} \
+           AND {day} \
+           AND {scope} \
          ORDER BY a.id DESC LIMIT $2 OFFSET $3",
-        scope_condition(7)
+        scope = scope_condition(7)
     ))
     .bind(filter_pattern(filter))
     .bind(limit)
     .bind(offset)
     .bind(staff_id)
     .bind(family.map(|family| format!("{family}.%")))
-    .bind(date)
+    .bind(date.map(|(day, _)| day))
     .bind(scope_branch)
     .fetch_all(pool)
     .await?;

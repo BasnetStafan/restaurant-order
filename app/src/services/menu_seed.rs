@@ -76,6 +76,24 @@ struct SeedItem {
     description: String,
     #[serde(default)]
     description_en: String,
+    /// `standard` for alcohol (10% eaten in or taken out);
+    /// left out, the item is `reduced`: food and non-alcoholic
+    /// drink (MH-41).
+    #[serde(default)]
+    tax_class: Option<String>,
+}
+
+impl SeedItem {
+    /// The item's tax class, or None when the file names one
+    /// the seed does not know.
+    fn class(&self) -> Option<&'static str> {
+        use crate::models::tax::{CLASS_REDUCED, CLASS_STANDARD};
+        match self.tax_class.as_deref() {
+            None | Some(CLASS_REDUCED) => Some(CLASS_REDUCED),
+            Some(CLASS_STANDARD) => Some(CLASS_STANDARD),
+            Some(_) => None,
+        }
+    }
 }
 
 /// What one run did.
@@ -164,6 +182,11 @@ fn load(dir: &Path) -> Result<SeedFile, String> {
             }
             if item.price_yen.is_some_and(|p| p < 0) {
                 problems.push(format!("item {label}: negative price"));
+            }
+            if item.class().is_none() {
+                problems.push(format!(
+                    "item {label}: tax_class must be standard or reduced"
+                ));
             }
             if let Some(photo) = &item.photo
                 && let Err(problem) = check_photo(dir, photo)
@@ -380,7 +403,9 @@ pub async fn seed_menu(pool: &PgPool, dir: &Path) -> Result<SeedReport, String> 
                 None => None,
             };
             let visible = item.price_yen.is_some();
-            let class = crate::models::tax::CLASS_REDUCED;
+            let class = item
+                .class()
+                .ok_or_else(|| format!("item {}: unknown tax_class", item.key))?;
             sqlx::query(
                 "INSERT INTO menu_items (category_id, name, name_en, description, \
                  description_en, price_yen, tax_rate, tax_class, printer_target, \
@@ -435,7 +460,7 @@ mod tests {
             &dir,
             &format!(
                 r#"{{"categories":[{{"name":"A","name_en":"A","story_en":"{story}","section_order":10000,"items":[
-                {{"key":"one","name":"{long}","name_en":"One","price_yen":-5,"photo":"missing"}},
+                {{"key":"one","name":"{long}","name_en":"One","price_yen":-5,"photo":"missing","tax_class":"alcohol"}},
                 {{"key":"one","name":"B","name_en":"one","price_yen":100}},
                 {{"key":"Bad Key","name":"C","name_en":"C","price_yen":100,"photo":"../x"}}]}}]}}"#
             ),
@@ -444,6 +469,7 @@ mod tests {
         for expected in [
             "name too long",
             "negative price",
+            "tax_class must be standard or reduced",
             "photo missing has no file",
             "key repeated",
             "English name repeated",
@@ -457,6 +483,31 @@ mod tests {
                 "{expected} missing in {message}"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// MH-41: alcohol is standard-rated; an item that names no
+    /// class stays food.
+    #[test]
+    fn an_item_takes_its_tax_class_and_defaults_to_food() {
+        let dir = scratch("tax");
+        write_seed(
+            &dir,
+            r#"{"categories":[{"name":"A","name_en":"A","items":[
+            {"key":"beer","name":"B","name_en":"Beer","price_yen":500,"tax_class":"standard"},
+            {"key":"cola","name":"C","name_en":"Cola","price_yen":350,"tax_class":"reduced"},
+            {"key":"momo","name":"M","name_en":"Momo","price_yen":550}]}]}"#,
+        );
+        let seed = load(&dir).unwrap();
+        let classes: Vec<_> = seed.categories[0]
+            .items
+            .iter()
+            .map(SeedItem::class)
+            .collect();
+        assert_eq!(
+            classes,
+            [Some("standard"), Some("reduced"), Some("reduced")]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

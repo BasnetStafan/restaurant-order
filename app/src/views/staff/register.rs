@@ -165,8 +165,12 @@ pub struct RegisterClosingTemplate {
     pub branches: Vec<crate::models::branch::BranchOption>,
     /// The viewed business date (the date input's value).
     pub business_date: String,
-    /// The viewed business date, as a display label.
+    /// The viewed business date with its day of the week.
     pub business_date_text: String,
+    /// The close's question, naming the date.
+    pub close_confirm_text: String,
+    /// Between midnight and the day start: which date this is.
+    pub after_midnight_text: Option<String>,
     /// Whether the viewed date is the current business
     /// date (only it accepts a check or a close).
     pub is_current: bool,

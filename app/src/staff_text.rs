@@ -827,6 +827,15 @@ pub struct StaffText {
     pub drafts_deleted: &'static str,
     /// Closing: the Z-close confirmation (PD-16).
     pub closing_close_confirm: &'static str,
+    /// Closing page: label over the date being closed.
+    pub closing_day_label: &'static str,
+    /// Closing page: the label once that date is closed.
+    pub closing_day_closed_label: &'static str,
+    /// Closing page: the label over an earlier date.
+    pub closing_day_past_label: &'static str,
+    /// Closing page, between midnight and the day start; {1}
+    /// is the day start, {2} the business date.
+    pub closing_after_midnight: &'static str,
     /// Confirm: delete an option group (PD-16).
     pub confirm_delete_option_group: &'static str,
     /// Confirm: void a bill (PD-16).
@@ -2554,6 +2563,16 @@ pub struct StaffText {
     pub confirm_table_deactivate_visit: &'static str,
     /// Tables: the visit changed since the question was asked.
     pub table_visit_changed: &'static str,
+    /// Confirm: delete an inactive table; {} is the table.
+    pub confirm_table_delete: &'static str,
+    /// Confirm: what deleting a table does.
+    pub confirm_table_delete_detail: &'static str,
+    /// Tables: {} was deleted.
+    pub table_deleted: &'static str,
+    /// Tables: an active table cannot be deleted.
+    pub table_delete_active: &'static str,
+    /// Tables: a table with an unsettled visit cannot be deleted.
+    pub table_delete_visit_open: &'static str,
     /// Tables: a new QR code was made; {} is the table.
     pub table_qr_ready: &'static str,
     /// CSV import: the file is not text.
@@ -2998,8 +3017,6 @@ pub struct StaffText {
     pub ui_go_to_day_closing: &'static str,
     /// UX-X1: Day Closing
     pub ui_day_closing: &'static str,
-    /// UX-X1: Business day {1}. {2}
-    pub ui_business_day: &'static str,
     /// UX-X1: Business date
     pub ui_business_date: &'static str,
     /// UX-X1: View date
@@ -4812,7 +4829,14 @@ pub fn texts(locale: Locale) -> StaffText {
         drafts_delete: p("Delete", "削除"),
         drafts_delete_confirm: p("Delete this held receipt?", "この保留伝票を削除しますか？"),
         drafts_deleted: p("Held receipt deleted.", "保留伝票を削除しました。"),
-        closing_close_confirm: p("Close this business day?", "この営業日を精算しますか？"),
+        closing_close_confirm: p("Close {}?", "{}の営業日を精算しますか？"),
+        closing_day_label: p("Business day to close", "精算する営業日"),
+        closing_day_closed_label: p("Business day (closed)", "営業日（精算済み）"),
+        closing_day_past_label: p("Past business day", "過去の営業日"),
+        closing_after_midnight: p(
+            "It is after midnight, but the business day changes at {1}. Until then you are closing {2}.",
+            "日付は変わりましたが、営業日は {1} に切り替わります。それまでは {2} の精算です。",
+        ),
         confirm_delete_option_group: p(
             "Delete this option group?",
             "このオプショングループを削除しますか？",
@@ -6677,6 +6701,20 @@ pub fn texts(locale: Locale) -> StaffText {
             "A visit is still open on this table, with {} left to pay. Its QR code stops working now; Billing keeps showing the table until the visit is closed.",
             "このテーブルには会計が済んでいないお客様がいます（未払い {}）。QRコードはすぐに使えなくなります。会計が終わるまで、会計画面には表示されます。",
         ),
+        confirm_table_delete: p("Delete {}?", "{}を削除しますか？"),
+        confirm_table_delete_detail: p(
+            "This cannot be undone. The table leaves the list and its printed QR code never works again. Past orders and sales stay.",
+            "この操作は取り消せません。テーブルは一覧から消え、印刷済みのQRコードは二度と使えません。過去の注文と売上は残ります。",
+        ),
+        table_deleted: p("{} was deleted.", "{}を削除しました。"),
+        table_delete_active: p(
+            "This table is active. Deactivate it before deleting it.",
+            "このテーブルは有効です。無効にしてから削除してください。",
+        ),
+        table_delete_visit_open: p(
+            "This table has an open bill. Settle it in Billing, then delete the table.",
+            "このテーブルには会計が済んでいないお客様がいます。会計を済ませてから削除してください。",
+        ),
         table_visit_changed: p(
             "A visit started on this table after you opened this page. Press Deactivate again to see what is open.",
             "この画面を開いたあとに、このテーブルのご利用が始まりました。もう一度「無効にする」を押すと、現在の状況を確認できます。",
@@ -7203,7 +7241,6 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_record_cash_out: p("Record cash out", "出金を記録"),
         ui_go_to_day_closing: p("Go to day closing →", "点検・精算へ →"),
         ui_day_closing: p("Day Closing", "点検・精算"),
-        ui_business_day: p("Business day {1}. {2}", "営業日 {1}。{2}"),
         ui_business_date: p("Business date", "営業日"),
         ui_view_date: p("View date", "表示する日付"),
         ui_this_is_a_past_business: p(
@@ -8760,6 +8797,10 @@ mod tests {
             ja.drafts_delete_confirm,
             ja.drafts_deleted,
             ja.closing_close_confirm,
+            ja.closing_day_label,
+            ja.closing_day_closed_label,
+            ja.closing_day_past_label,
+            ja.closing_after_midnight,
             ja.confirm_delete_option_group,
             ja.confirm_void_bill,
             ja.confirm_delete_notice,
@@ -9671,6 +9712,11 @@ mod tests {
             ja.option_value_on_offer,
             ja.audit_s_value_update,
             ja.confirm_table_deactivate_visit,
+            ja.confirm_table_delete,
+            ja.confirm_table_delete_detail,
+            ja.table_deleted,
+            ja.table_delete_active,
+            ja.table_delete_visit_open,
             ja.table_visit_changed,
             ja.table_qr_ready,
             ja.csv_not_text,
@@ -9894,7 +9940,6 @@ mod tests {
             ja.ui_record_cash_out,
             ja.ui_go_to_day_closing,
             ja.ui_day_closing,
-            ja.ui_business_day,
             ja.ui_business_date,
             ja.ui_view_date,
             ja.ui_this_is_a_past_business,

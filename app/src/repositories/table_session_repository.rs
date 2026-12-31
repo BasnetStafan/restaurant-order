@@ -35,6 +35,17 @@ pub async fn live_table_ids(pool: &PgPool, branch_id: i64) -> Result<Vec<i64>, A
     .await?)
 }
 
+/// Whether a visit has a payment in progress.
+pub async fn has_pending_payment(conn: &mut sqlx::PgConnection, id: i64) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payments \
+          WHERE table_session_id = $1 AND status = 'pending')",
+    )
+    .bind(id)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// One table session by ID.
 pub async fn find_by_id(
     db: impl sqlx::PgExecutor<'_>,
@@ -71,9 +82,12 @@ pub async fn insert_unless_live(
     // The session inherits its branch from the table
     // row itself (W1): the token -> table -> branch
     // chain is resolved in SQL, never from a request.
+    // The row lock waits for a deletion in progress and
+    // then finds no table to open.
     let done = sqlx::query(
         "INSERT INTO table_sessions (table_id, branch_id) \
-         SELECT id, branch_id FROM dining_tables WHERE id = $1 \
+         SELECT id, branch_id FROM dining_tables \
+          WHERE id = $1 AND deleted_at IS NULL FOR KEY SHARE \
          ON CONFLICT (table_id) WHERE status IN ('open', 'bill_requested') DO NOTHING",
     )
     .bind(table_id)

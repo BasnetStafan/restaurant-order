@@ -729,7 +729,7 @@ as a round number re-spreads the rest (UQ5-4).
 | Screen | Functions |
 |---|---|
 | Cash | Set float · Cash in / out (reason required) · Open drawer (audited) · Live expected drawer |
-| Closing | Sales by payment method · Tax per rate (after discounts, net of refunds) · Order counts (dine-in / takeout / counter) · Open sessions · X-check · Z-close · Print |
+| Closing | The business date being closed, large and with its weekday, named again in the close question; between midnight and the day start a line says which day it still is · Sales by payment method · Tax per rate (after discounts, net of refunds) · Order counts (dine-in / takeout / counter) · Open sessions · X-check · Z-close · Print |
 
 A Z-closed date is read-only.
 
@@ -759,10 +759,10 @@ export and import carry `tags` (codes joined with `;`) and
 | Rename | — |
 | Regenerate token | The old QR stops working immediately; the new link is shown once |
 | Activate / deactivate | Inactive tables refuse new sessions. The question names an open visit and its unpaid amount; Billing keeps the table until that visit is closed |
-| Delete | **Not offered**: tables are never deleted |
+| Delete | **Inactive tables only** (owner, 2026-12-31; replaces "never deleted"). Refused while the table's visit has live orders or a payment in progress. The table leaves every list, its QR stops for good and its label can be used again; the row is kept (`deleted_at`) so past orders, payments and reports are unchanged. No undo. Audited as `table.delete` |
 | QR sheet | Table label, plus the branch name when there is more than one branch |
 | Permanent QR | **A table's QR is printed once and kept** (owner, 2026-12-12). Each party scanning it joins the table's live session or, when none is open, starts a new one (§5.2 step 1, §6.1); the session closes when the bill is paid, so the next party gets a fresh session from the same code. Normal service never regenerates a token |
-| Regenerate and print all 🟤 | (UX-M7, Wave 5; owner decision 2026-12-06, Q7.) A rare tool, for the first print of a new setup or replacing every sticker (for example after a link was leaked): one action regenerates the token of every table of the working branch in **one transaction** and opens a print sheet of all of them (one table per A4 page). **Owner only**: it needs `tables` **and** the permission `qr_reset` (§7.1), held only by the Owner and Super Administrator presets (UQ5-9). Behind a warning ("Every printed QR code for this branch stops working, now") and a **typed confirmation of the branch name**, checked on the server as well as in the page. The one-time rule (A2) is unchanged: only the hashes are stored, the readable links exist once, on that sheet, and opening it uses them up. Audited as `tables.regenerate_all` with the table count. It covers **every table of the branch, active and inactive**, and is allowed while guests are seated: the warning shows how many tables have an open session, whose phones must scan the new code (UQ5-10) |
+| Regenerate and print all 🟤 | (UX-M7, Wave 5; owner decision 2026-12-06, Q7.) A rare tool, for the first print of a new setup or replacing every sticker (for example after a link was leaked): one action regenerates the token of every table of the working branch in **one transaction** and opens a print sheet of all of them (one table per A4 page). **Owner only**: it needs `tables` **and** the permission `qr_reset` (§7.1), held only by the Owner and Super Administrator presets (UQ5-9). Behind a warning ("Every printed QR code for this branch stops working, now") and a **typed confirmation of the branch name**, checked on the server as well as in the page. The one-time rule (A2) is unchanged: only the hashes are stored, the readable links exist once, on that sheet, and opening it uses them up. Audited as `tables.regenerate_all` with the table count. It covers **every table of the branch, active and inactive** (not deleted ones), and is allowed while guests are seated: the warning shows how many tables have an open session, whose phones must scan the new code (UQ5-10) |
 
 ### 7.11 Content
 
@@ -778,7 +778,7 @@ export and import carry `tags` (codes joined with `;`) and
 |---|---|
 | Dashboard | Today's sales and order counts, status counts, open sessions, failed print jobs, open calls, low stock, recent audit entries |
 | Reports | Day, items, categories, date range. Every figure is after discounts and net of refunds, and must match receipts and the closing (M5, DV-1). Each headline figure has an ⓘ with its definition; a Z-closed date shows ✓ "Matches the closing" or ⚠ with each figure that changed after the close (UX-M9, Wave 3, UQ3-6 (a)) |
-| Audit | Paged log and CSV export. Each row reads as one sentence in the account's language (who, what, which table or order, amount, reason), with the action code on a second line (UX-M8, Wave 3, UQ3-5 (a)) |
+| Audit | Paged log and CSV export. The date filter is the business date of the working branch. Each row reads as one sentence in the account's language (who, what, which table or order, amount, reason), with the action code on a second line (UX-M8, Wave 3, UQ3-5 (a)) |
 
 ### 7.13 Settings
 

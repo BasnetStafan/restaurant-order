@@ -170,13 +170,14 @@ pub async fn export(
         return response;
     }
     let scope = audit_scope(&pool, &session, &staff).await;
+    let branch_id = crate::session::working_branch(&pool, &session, &staff).await;
     let filters = parse_filters(&query);
     let entries = match audit_repository::list_page(
         &pool,
         filters.filter,
         query.staff,
         filters.family,
-        filters.date,
+        filters.date.map(|day| (day, branch_id)),
         EXPORT_LIMIT,
         0,
         scope,
@@ -232,7 +233,7 @@ async fn build_list(
         filter,
         query.staff,
         family,
-        date,
+        date.map(|day| (day, branch_id)),
         scope,
     )
     .await
@@ -246,7 +247,7 @@ async fn build_list(
         filter,
         query.staff,
         family,
-        date,
+        date.map(|day| (day, branch_id)),
         limit,
         offset,
         scope,

@@ -521,6 +521,7 @@ pub fn create_router(
             post(staff::tables::regenerate),
         )
         .route("/admin/tables/{id}/active", post(staff::tables::set_active))
+        .route("/admin/tables/{id}/delete", post(staff::tables::delete))
         .route("/admin/orders", get(staff::orders::list))
         .route(
             "/admin/printers",

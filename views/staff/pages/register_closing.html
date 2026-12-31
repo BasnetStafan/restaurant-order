@@ -2,7 +2,12 @@
 {% block title %}{{ text.ui_day_closing }}{% endblock %}
 {% block content %}
 <h1 class="admin-h1">{{ text.ui_day_closing }}</h1>
-<p class="admin-note">{{ text.fill2(text.ui_business_day, business_date_text, text.closing_intro) }}</p>
+<div class="closing-day{% if !is_current %} is-past{% endif %}" id="closing-day">
+  <p class="closing-day-label">{% if is_closed %}{{ text.closing_day_closed_label }}{% else if is_current %}{{ text.closing_day_label }}{% else %}{{ text.closing_day_past_label }}{% endif %}</p>
+  <p class="closing-day-date"><time datetime="{{ business_date }}">{{ business_date_text }}</time></p>
+  {% if let Some(message) = after_midnight_text %}<p class="closing-day-note">{{ message }}</p>{% endif %}
+</div>
+<p class="admin-note">{{ text.closing_intro }}</p>
 {% if let Some(message) = notice %}
 <p class="admin-flash">{{ message }}</p>
 {% endif %}
@@ -92,7 +97,7 @@
     <p class="billing-change" id="closing-diff" aria-live="polite" hidden>{{ text.ui_counted }} <strong data-counted-amount></strong> {{ text.ui_difference }} <strong data-diff-amount></strong></p>
     <div class="admin-form-actions">
       <button type="submit" class="secondary-button" formaction="/admin/register/closing/check" hx-post="/admin/register/closing/check" hx-target="#closing-summary" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{{ text.ui_record_check_x }}</button>
-      <button type="submit" class="primary-button" formaction="/admin/register/closing/close" data-confirm="{{ text.closing_close_confirm }}" data-confirm-detail="{{ text.closing_close_confirm_detail }}" data-confirm-action="{{ text.closing_close_action }}" data-confirm-tone="danger">{{ text.ui_close_the_day_z }}</button>
+      <button type="submit" class="primary-button" formaction="/admin/register/closing/close" data-confirm="{{ close_confirm_text }}" data-confirm-detail="{{ text.closing_close_confirm_detail }}" data-confirm-action="{{ text.closing_close_action }}" data-confirm-tone="danger">{{ text.ui_close_the_day_z }}</button>
     </div>
   </form>
 </section>

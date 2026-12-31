@@ -12,7 +12,7 @@ use sqlx::PgPool;
 
 use crate::error::AppError;
 use crate::hmac_util::hex_encode;
-use crate::repositories::table_repository;
+use crate::repositories::{table_repository, table_session_repository};
 use crate::session::generate_token;
 use crate::validation::FieldError;
 
@@ -163,10 +163,9 @@ pub async fn rename_table(
     expected: Option<i64>,
 ) -> Result<(), AppError> {
     // A table of another branch reads as absent (W1).
-    let current = match table_repository::find_table(pool, id).await? {
-        Some(table) if table.branch_id == branch_id => table,
-        _ => return Err(AppError::NotFound),
-    };
+    let current = table_repository::find_listed_table(pool, branch_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let label = validate_label(&form.label)?;
     // A post without the seats field (an older form) keeps
     // the table's seats; a blank field clears them.
@@ -232,12 +231,59 @@ pub async fn regenerate_token(
     id: i64,
     staff_id: i64,
 ) -> Result<String, AppError> {
-    match table_repository::find_table(pool, id).await? {
-        Some(table) if table.branch_id == branch_id => {}
-        _ => return Err(AppError::NotFound),
-    }
+    table_repository::find_listed_table(pool, branch_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let raw_token = generate_token();
     table_repository::update_token_hash(pool, branch_id, id, &token_hash(&raw_token), staff_id)
         .await?;
     Ok(order_url(&raw_token))
+}
+
+/// What a request to delete a table came to.
+pub enum DeleteOutcome {
+    /// Deleted; the label it had.
+    Deleted(String),
+    /// Refused: the table is active.
+    Active,
+    /// Refused: its visit has orders or a payment in progress.
+    VisitOpen,
+}
+
+/// Deletes one inactive table (WORKBOOK_TABLE_DELETE): it leaves
+/// every list and its QR code stops for good, while the row stays
+/// for the visits, orders and payments that refer to it. A visit
+/// still to be settled refuses it; one nobody ordered on is
+/// closed with the table.
+pub async fn delete_table(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+    staff_id: i64,
+) -> Result<DeleteOutcome, AppError> {
+    let mut tx = pool.begin().await?;
+    let (label, is_active) = table_repository::lock_listed_table(&mut tx, branch_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if is_active {
+        return Ok(DeleteOutcome::Active);
+    }
+    if let Some(visit) = table_session_repository::find_live_by_table(&mut *tx, id).await? {
+        // The visit's lock comes before its bill is read: an
+        // order or a payment under way is then either counted
+        // or finds the visit closed.
+        let status = table_session_repository::lock_status_in_tx(&mut tx, visit.id).await?;
+        if status.is_some_and(|status| status != "closed") {
+            let bill = super::billing_service::compute_bill_on(&mut tx, visit.id).await?;
+            if !bill.orders.is_empty()
+                || table_session_repository::has_pending_payment(&mut tx, visit.id).await?
+            {
+                return Ok(DeleteOutcome::VisitOpen);
+            }
+            table_session_repository::set_status_in_tx(&mut tx, visit.id, "closed").await?;
+        }
+    }
+    table_repository::mark_deleted(&mut tx, id, staff_id).await?;
+    tx.commit().await?;
+    Ok(DeleteOutcome::Deleted(label))
 }

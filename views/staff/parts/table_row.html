@@ -33,6 +33,14 @@
           <input type="hidden" name="page" value="{{ current_page }}">
           <button type="submit" class="secondary-button">{{ text.ui_activate }}</button>
         </form>
+        {% if row.visit.is_empty() %}
+        <form method="post" action="/admin/tables/{{ row.id }}/delete" class="admin-inline-form table-delete" hx-confirm="{{ text.fill(text.confirm_table_delete, row.label.as_str()) }}" data-confirm-detail="{{ text.confirm_table_delete_detail }}" data-confirm-action="{{ text.confirm_delete }}" data-confirm-tone="danger" hx-post="/admin/tables/{{ row.id }}/delete" hx-target="#tables-list" hx-swap="innerHTML" hx-disabled-elt="button[type=submit]">
+          <input type="hidden" name="page" value="{{ current_page }}">
+          <button type="submit" class="secondary-button danger">{{ text.ui_delete }}</button>
+        </form>
+        {% else %}
+        <p class="admin-field-help table-delete">{{ text.table_delete_visit_open }}</p>
+        {% endif %}
         {% endif %}
       </td>
     </tr>

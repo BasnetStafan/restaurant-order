@@ -724,6 +724,21 @@ async fn build_closing(
         summary.void_count,
         summary.refunds_yen == live_returns_yen,
     );
+    let business_date_text =
+        crate::staff_text::format_date(crate::session::staff_locale(session).await, date);
+    let cutoff = match register_repository::business_day_start(pool, branch_id).await {
+        Ok(cutoff) => cutoff,
+        Err(e) => return Err(super::server_error("business day start load failed", &e)),
+    };
+    let close_confirm_text = text.fill1(text.closing_close_confirm, &business_date_text);
+    let after_midnight_text =
+        (date == current && crate::models::jst::jst_today() != date).then(|| {
+            text.fill2(
+                text.closing_after_midnight,
+                cutoff.format("%H:%M"),
+                &business_date_text,
+            )
+        });
     let (asset_version, staff_name, can_counter_entry, can_settings) = layout(staff);
     Ok(RegisterClosingTemplate {
         text,
@@ -736,7 +751,9 @@ async fn build_closing(
         branch_id,
         branches,
         business_date: date.format("%Y-%m-%d").to_string(),
-        business_date_text: date.format("%Y/%m/%d").to_string(),
+        close_confirm_text,
+        after_midnight_text,
+        business_date_text,
         is_current: date == current,
         is_closed: closings.iter().any(|closing| closing.kind == "close"),
         has_check: closings.iter().any(|closing| closing.kind == "check"),

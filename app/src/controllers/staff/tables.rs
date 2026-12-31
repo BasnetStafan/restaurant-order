@@ -17,7 +17,7 @@ use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::{table_repository, table_session_repository};
 use crate::services::form_ticket_service;
-use crate::services::tables_admin::{self, LabelForm, TableForm};
+use crate::services::tables_admin::{self, DeleteOutcome, LabelForm, TableForm};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
 use crate::views::staff::jst_text;
@@ -120,8 +120,8 @@ fn table_row(
     }
 }
 
-/// The regenerate form: it carries only the list page
-/// the row was on (RP-17).
+/// The regenerate and delete forms: they carry only the list
+/// page the row was on (RP-17).
 #[derive(Deserialize)]
 pub struct PageForm {
     /// The list page (1-based).
@@ -365,9 +365,9 @@ async fn row_view(
     id: i64,
     refused: Option<RowRefusal>,
 ) -> Result<TableRow, Response> {
-    let table = match table_repository::find_table(pool, id).await {
-        Ok(Some(table)) if table.branch_id == branch_id => table,
-        Ok(_) => return Err(super::not_found()),
+    let table = match table_repository::find_listed_table(pool, branch_id, id).await {
+        Ok(Some(table)) => table,
+        Ok(None) => return Err(super::not_found()),
         Err(e) => return Err(super::server_error("table row load failed", &e)),
     };
     let visit = match open_visit(pool, id).await {
@@ -791,9 +791,9 @@ pub async fn set_active(
         return response;
     }
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
-    match table_repository::find_table(&pool, id).await {
-        Ok(Some(table)) if table.branch_id == branch_id => {}
-        Ok(_) => return super::not_found(),
+    match table_repository::find_listed_table(&pool, branch_id, id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return super::not_found(),
         Err(e) => return super::server_error("table activation load failed", &e),
     }
     let active = form.active == "true";
@@ -858,6 +858,96 @@ pub async fn set_active(
         .await;
     }
     Redirect::to(&list_href(form.page)).into_response()
+}
+
+/// POST /admin/tables/{id}/delete: deletes one inactive table
+/// (WORKBOOK_TABLE_DELETE). A refusal stays on the row.
+pub async fn delete(
+    State(pool): State<PgPool>,
+    CurrentStaff(staff): CurrentStaff,
+    session: Session,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<i64>,
+    Form(form): Form<PageForm>,
+) -> Response {
+    let hx = super::is_hx(&headers);
+    if let Some(response) = gate(&pool, staff.id).await {
+        return response;
+    }
+    let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
+    let text = crate::session::staff_text(&session).await;
+    let outcome = match tables_admin::delete_table(&pool, branch_id, id, staff.id).await {
+        Ok(outcome) => outcome,
+        Err(AppError::NotFound) => return super::not_found(),
+        Err(e) => return super::server_error("table delete failed", &e),
+    };
+    let (deleted, refusal) = match outcome {
+        DeleteOutcome::Deleted(label) => (Some(label), None),
+        DeleteOutcome::Active => (None, Some(text.table_delete_active)),
+        DeleteOutcome::VisitOpen => (None, Some(text.table_delete_visit_open)),
+    };
+    // The one-time link of a deleted table no longer opens
+    // anything: it leaves the page with the table.
+    let mut link_gone = false;
+    if let Some(label) = &deleted {
+        super::audit(
+            &pool,
+            Some(staff.id),
+            "table.delete",
+            Some("dining_table"),
+            Some(id),
+            Some(label),
+        )
+        .await;
+        link_gone = super::peek_flash_table_url(&session)
+            .await
+            .is_some_and(|flash| &flash.label == label);
+        if link_gone {
+            super::take_flash_table_url(&session).await;
+        }
+        if !hx {
+            return Redirect::to(&list_href(form.page)).into_response();
+        }
+    }
+    let mut template = match build_list_template(
+        &pool,
+        &staff,
+        &session,
+        None,
+        None,
+        String::new(),
+        Vec::new(),
+        None,
+        form.page.unwrap_or(1),
+    )
+    .await
+    {
+        Ok(template) => template,
+        Err(response) if hx => return super::hx_full_redirect(response),
+        Err(response) => return response,
+    };
+    if let Some(message) = refusal
+        && let Some(row) = template.rows.iter_mut().find(|row| row.id == id)
+    {
+        row.errors.push(message.to_string());
+    }
+    if !hx {
+        return render(template);
+    }
+    let mut html = super::fragment(crate::views::staff::tables::TablesListTemplate {
+        text: template.text,
+        rows: template.rows,
+        pager: template.pager,
+        current_page: template.current_page,
+    });
+    html.push_str(&match &deleted {
+        Some(label) => super::oob_flash(&text.fill1(text.table_deleted, label), false),
+        None => super::oob_flash_clear(),
+    });
+    if link_gone {
+        html.push_str("<div id=\"table-flash\" hx-swap-oob=\"innerHTML\"></div>");
+    }
+    super::fragment_response(html)
 }
 
 /// The regenerate-all form ticket's scope (UX-M7).

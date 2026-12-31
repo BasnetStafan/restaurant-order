@@ -14,7 +14,8 @@ use crate::models::table::DiningTable;
 pub async fn list_tables(pool: &PgPool, branch_id: i64) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
         "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE branch_id = $1 ORDER BY floor_order, label COLLATE natural_sort, id",
+         FROM dining_tables WHERE branch_id = $1 AND deleted_at IS NULL \
+         ORDER BY floor_order, label COLLATE natural_sort, id",
     )
     .bind(branch_id)
     .fetch_all(pool)
@@ -35,7 +36,8 @@ pub async fn list_tables_paged(
 ) -> Result<Vec<DiningTable>, AppError> {
     let tables = sqlx::query_as::<_, DiningTable>(
         "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE branch_id = $3 ORDER BY label COLLATE natural_sort, id LIMIT $1 OFFSET $2",
+         FROM dining_tables WHERE branch_id = $3 AND deleted_at IS NULL \
+         ORDER BY label COLLATE natural_sort, id LIMIT $1 OFFSET $2",
     )
     .bind(limit)
     .bind(offset)
@@ -47,14 +49,18 @@ pub async fn list_tables_paged(
 
 /// Counts dining tables, for the dashboard.
 pub async fn count_tables(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dining_tables WHERE branch_id = $1")
-        .bind(branch_id)
-        .fetch_one(pool)
-        .await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dining_tables WHERE branch_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(branch_id)
+    .fetch_one(pool)
+    .await?;
     Ok(count)
 }
 
-/// One dining table by ID.
+/// One dining table by ID, deleted ones included: a past
+/// visit still names its table. The table screen's own actions
+/// use [`find_listed_table`].
 pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
         "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
@@ -64,6 +70,58 @@ pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, A
     .fetch_optional(pool)
     .await?;
     Ok(table)
+}
+
+/// One table of a branch as the table screen knows it: a table
+/// of another branch (W1) or a deleted one reads as absent.
+pub async fn find_listed_table(
+    pool: &PgPool,
+    branch_id: i64,
+    id: i64,
+) -> Result<Option<DiningTable>, AppError> {
+    let table = sqlx::query_as::<_, DiningTable>(
+        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
+         FROM dining_tables WHERE id = $1 AND branch_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(table)
+}
+
+/// Locks one table that may be about to be deleted, so no visit
+/// opens and nobody activates it meanwhile. Returns its label
+/// and whether it is active; None as in [`find_listed_table`].
+pub async fn lock_listed_table(
+    conn: &mut sqlx::PgConnection,
+    branch_id: i64,
+    id: i64,
+) -> Result<Option<(String, bool)>, AppError> {
+    let table = sqlx::query_as::<_, (String, bool)>(
+        "SELECT label, is_active FROM dining_tables \
+         WHERE id = $1 AND branch_id = $2 AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(table)
+}
+
+/// Marks one table deleted. The row stays: past visits, orders
+/// and payments refer to it.
+pub async fn mark_deleted(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    updated_by: i64,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE dining_tables SET deleted_at = now(), updated_by = $2 WHERE id = $1")
+        .bind(id)
+        .bind(updated_by)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Inserts one table with its token hash; returns its new ID.
@@ -105,7 +163,7 @@ pub async fn update_label(
     // no-row refusal.
     let rows = sqlx::query(
         "UPDATE dining_tables SET label = $2, updated_by = $3, seats = $6 \
-         WHERE id = $1 AND branch_id = $5 \
+         WHERE id = $1 AND branch_id = $5 AND deleted_at IS NULL \
          AND ($4::timestamptz IS NULL OR updated_at = $4)",
     )
     .bind(id)
@@ -131,7 +189,7 @@ pub async fn update_token_hash(
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE dining_tables SET token_hash = $2, updated_by = $3 \
-         WHERE id = $1 AND branch_id = $4",
+         WHERE id = $1 AND branch_id = $4 AND deleted_at IS NULL",
     )
     .bind(id)
     .bind(token_hash)
@@ -152,7 +210,7 @@ pub async fn set_table_active(
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE dining_tables SET is_active = $2, updated_by = $3 \
-         WHERE id = $1 AND branch_id = $4",
+         WHERE id = $1 AND branch_id = $4 AND deleted_at IS NULL",
     )
     .bind(id)
     .bind(is_active)
@@ -172,7 +230,7 @@ pub async fn find_by_token_hash(
 ) -> Result<Option<DiningTable>, AppError> {
     let table = sqlx::query_as::<_, DiningTable>(
         "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE token_hash = $1",
+         FROM dining_tables WHERE token_hash = $1 AND deleted_at IS NULL",
     )
     .bind(token_hash)
     .fetch_optional(pool)
@@ -237,7 +295,7 @@ pub async fn update_floor_order(
     for (index, id) in ordered_ids.iter().enumerate() {
         sqlx::query(
             "UPDATE dining_tables SET floor_order = $2, updated_by = $3 \
-             WHERE id = $1 AND branch_id = $4",
+             WHERE id = $1 AND branch_id = $4 AND deleted_at IS NULL",
         )
         .bind(id)
         .bind((index + 1) as i32)
@@ -250,14 +308,15 @@ pub async fn update_floor_order(
     Ok(())
 }
 
-/// Every table of a branch, active and inactive, in natural
+/// Every table of a branch, active and inactive (never a
+/// deleted one), in natural
 /// label order, locked for the regenerate-all run (UX-M7).
 pub async fn lock_branch_tables(
     conn: &mut sqlx::PgConnection,
     branch_id: i64,
 ) -> Result<Vec<(i64, String)>, AppError> {
     let rows = sqlx::query_as::<_, (i64, String)>(
-        "SELECT id, label FROM dining_tables WHERE branch_id = $1 \
+        "SELECT id, label FROM dining_tables WHERE branch_id = $1 AND deleted_at IS NULL \
          ORDER BY label COLLATE natural_sort, id FOR UPDATE",
     )
     .bind(branch_id)
@@ -277,7 +336,7 @@ pub async fn set_token_hash_on(
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE dining_tables SET token_hash = $2, updated_by = $3 \
-         WHERE id = $1 AND branch_id = $4",
+         WHERE id = $1 AND branch_id = $4 AND deleted_at IS NULL",
     )
     .bind(id)
     .bind(token_hash)
