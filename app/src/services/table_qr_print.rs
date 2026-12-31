@@ -32,7 +32,8 @@ pub const HOLD_SECONDS: u64 = 15 * 60;
 /// The failure text of a job whose link is no longer held
 /// (recorded as the job's last error; staff see it on the
 /// failed-jobs panel).
-pub const NOT_HELD: &str = "QR link no longer held: regenerate the table's QR to print it";
+pub const NOT_HELD: &str =
+    "QR link no longer held: press Print QR on the Tables page to make a new one";
 
 /// One table's held link.
 #[derive(Clone)]

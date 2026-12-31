@@ -43,11 +43,12 @@
     {% if let Some(note_text) = tile.blocked_text %}<span class="billing-tile-note tile-note-blocked">{{ note_text }}</span>{% endif %}
     {% if tile.qr_used %}
     <span class="billing-tile-note">{{ text.table_qr_used }}</span>
+    {% endif %}
     {% if nav_access.tables %}
-    <form method="post" action="/admin/tables/{{ tile.table_id }}/regenerate" class="billing-tile-qr">
+    <form method="post" action="/admin/tables/{{ tile.table_id }}/regenerate" class="billing-tile-qr" hx-post="/admin/tables/{{ tile.table_id }}/regenerate" hx-target="#billing-rows" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+      <input type="hidden" name="from" value="billing">
       <button type="submit" class="secondary-button">{{ text.table_qr_new }}</button>
     </form>
-    {% endif %}
     {% endif %}
   </div>
   {% endif %}

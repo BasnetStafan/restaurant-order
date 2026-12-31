@@ -132,7 +132,6 @@ at most one `{}` (lint G4).
 | S-22 | Delete option group | Delete this option group? / このオプショングループを削除しますか？ | All its values are deleted too. / そのすべての選択肢も削除されます。 | Delete / 削除する — destructive |
 | S-22 | Delete value | Delete this value? / この選択肢を削除しますか？ | — | Delete / 削除する — destructive |
 | S-25 | Deactivate table | Deactivate {table}? / {table}を無効にしますか？ | Its QR code stops working and the table cannot take orders until it is reactivated. / QRコードが使えなくなり、再び有効にするまで注文を受け付けません。 | Deactivate / 無効にする — destructive |
-| S-25 | Regenerate token | Regenerate the token for {table}? / {table}のトークンを再発行しますか？ | Every printed QR for this table stops working. / このテーブルの印刷済みQRはすべて使えなくなります。 | Regenerate / 再発行する — destructive |
 | S-28 | Delete notice (list and form) | Delete this notice? / このお知らせを削除しますか？ | Guests will no longer see it. / お客様に表示されなくなります。 | Delete / 削除する — destructive |
 | S-29 | Delete page (list and form) | Delete this page? / このページを削除しますか？ | Its link stops working for guests. / お客様向けのリンクが使えなくなります。 | Delete / 削除する — destructive |
 | S-37 | Deactivate staff account | Deactivate this staff account? / このスタッフアカウントを無効にしますか？ | They will no longer be able to sign in. / このスタッフはサインインできなくなります。 | Deactivate / 無効にする — destructive |
@@ -449,7 +448,7 @@ Every page in the area files follows this order:
 | S-22 | Option edit | `/admin/options/new`, `/{id}/edit` | menu | Group settings and values | staff-menu.md |
 | S-23 | Bulk edit | `/admin/items/bulk` | menu | Edit many items, preview, apply | staff-menu.md |
 | S-24 | CSV import | `/admin/items/import` (+ preview) | menu | Upload → validate → preview → confirm | staff-menu.md |
-| S-25 | Tables | `/admin/tables` | tables | Create, rename, regenerate token, activate | staff-tables.md |
+| S-25 | Tables | `/admin/tables` | tables | Create, rename, print QR, activate | staff-tables.md |
 | S-26 | QR sheet | `/admin/tables/qr` | tables | Printable QR stands | staff-tables.md |
 | S-27 | Shop profile | `/admin/content/shop` | content | Branch name, contact, hours, invoice no., day start | staff-content.md |
 | S-28 | Notices | `/admin/content/notices` (+ new/edit) | content | Customer notices | staff-content.md |

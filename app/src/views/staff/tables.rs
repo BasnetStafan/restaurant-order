@@ -19,6 +19,9 @@ pub struct TableRow {
     /// Whether the QR stopped with a paid bill: the next party
     /// needs a new one.
     pub qr_used: bool,
+    /// Whether a visit is open on the table: a new QR would end
+    /// the one in use, so the button is off.
+    pub seated: bool,
     /// "Active" or "Inactive".
     pub status_label: String,
     /// Badge modifier (the EC state classes).
@@ -64,6 +67,9 @@ pub struct TableFlashView {
     /// The QR print ticket (a key into the in-memory link
     /// hold, never a link); "" hides the print form.
     pub print_ticket: String,
+    /// Whether its slip already went to the printer: the panel
+    /// then leaves the page where it is.
+    pub printed: bool,
 }
 
 /// The printable QR sheet for one table's ordering URL
@@ -71,27 +77,8 @@ pub struct TableFlashView {
 #[derive(Template)]
 #[template(path = "staff/pages/table_qr.html")]
 pub struct TableQrTemplate {
-    /// Fingerprint query value for first-party CSS/JS URLs.
-    pub asset_version: String,
-    /// The resolved staff strings (W3): the shared layout
-    /// renders its chrome from the catalogue.
-    pub text: crate::staff_text::StaffText,
-    /// The signed-in staff member's display name (layout).
-    pub staff_name: String,
-    /// Whether the sidebar shows the Counter Entry link.
-    pub can_counter_entry: bool,
-    /// Whether the sidebar shows the Printers link.
-    pub can_settings: bool,
-    /// Which gated sections the layout shows this member (W2; see NavAccess).
-    pub nav_access: super::NavAccess,
-    /// Sidebar section key for the layout's active nav state.
-    pub nav: &'static str,
-    /// The working branch (W1): the layout switcher's
-    /// current value.
-    pub branch_id: i64,
-    /// The active branches (W1): the layout switcher
-    /// renders only when this holds more than one.
-    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// What the staff layout shows.
+    pub page: super::StaffPage,
     /// The table's label.
     pub label: String,
     /// The full ordering URL.
@@ -113,33 +100,15 @@ pub struct TableQrTemplate {
     /// hold, never a link); "" hides the print form.
     pub print_ticket: String,
 }
+super::shows!(TableQrTemplate, page: super::StaffPage);
 
 /// The dining-table page: create form, the one-time token URL
 /// notice, and the table list with its per-row actions.
 #[derive(Template)]
 #[template(path = "staff/pages/tables.html")]
 pub struct TableListTemplate {
-    /// Fingerprint query value for first-party CSS/JS URLs.
-    pub asset_version: String,
-    /// The resolved staff strings (W3): the shared layout
-    /// renders its chrome from the catalogue.
-    pub text: crate::staff_text::StaffText,
-    /// The signed-in staff member's display name (layout).
-    pub staff_name: String,
-    /// Whether the sidebar shows the Counter Entry link (the signed-in member holds the order_update permission).
-    pub can_counter_entry: bool,
-    /// Whether the sidebar shows the Printers link (the signed-in member holds the settings permission).
-    pub can_settings: bool,
-    /// Which gated sections the layout shows this member (W2; see NavAccess).
-    pub nav_access: super::NavAccess,
-    /// Sidebar section key for the layout's active nav state.
-    pub nav: &'static str,
-    /// The working branch (W1): the layout switcher's
-    /// current value.
-    pub branch_id: i64,
-    /// The active branches (W1): the layout switcher
-    /// renders only when this holds more than one.
-    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// What the staff layout shows.
+    pub page: super::StaffPage,
     /// The one-time ordering URL block, shown after a
     /// creation or regeneration while its flash lives
     /// (peeked, not taken — opening the QR sheet is what
@@ -165,6 +134,7 @@ pub struct TableListTemplate {
     /// account holds `tables` and `qr_reset` (UQ5-9).
     pub regen_all: Option<RegenAllView>,
 }
+super::shows!(TableListTemplate, page: super::StaffPage);
 
 /// One table row (postback conversion): the fragment
 /// the rename, activation and token actions swap in
@@ -180,20 +150,12 @@ pub struct TableRowTemplate {
     pub text: crate::staff_text::StaffText,
 }
 
-/// The table list region (postback conversion): the
-/// rows table and its pager.
+/// The table list region: the rows and the pager of the page it
+/// is part of.
 #[derive(Template)]
 #[template(path = "staff/parts/tables_list.html")]
-pub struct TablesListTemplate {
-    /// The resolved staff strings (the seats column).
-    pub text: crate::staff_text::StaffText,
-    /// All tables on this page, by label.
-    pub rows: Vec<TableRow>,
-    /// The list pager.
-    pub pager: crate::pagination::Pager,
-    /// The page being shown (1-based, clamped).
-    pub current_page: i64,
-}
+pub struct TablesListTemplate(pub TableListTemplate);
+super::shows!(TablesListTemplate, 0: TableListTemplate);
 
 /// The one-time ordering URL block (postback
 /// conversion): swapped out-of-band after a creation or
@@ -208,51 +170,13 @@ pub struct TableFlashTemplate {
     pub flash: TableFlashView,
 }
 
-/// The table page's body region (postback conversion):
-/// the one-time URL block, the page error, the create
-/// form and the list — swapped in place after a table
-/// is created, so the new table and its one-time URL
-/// land without a reload.
+/// The table page's body region: the one-time URL block, the
+/// page error, the create form and the list, swapped in place
+/// after a table is created.
 #[derive(Template)]
 #[template(path = "staff/parts/tables_body.html")]
-pub struct TablesBodyTemplate {
-    /// The resolved staff strings (the seats field).
-    pub text: crate::staff_text::StaffText,
-    /// The one-time ordering URL block, when live.
-    pub flash: Option<TableFlashView>,
-    /// A page-level error from a per-row action.
-    pub page_error: Option<String>,
-    /// Create-form label value (kept after a validation error).
-    pub form_label: String,
-    /// Create-form seats value (kept after a validation error).
-    pub form_seats: String,
-    /// Create-form validation errors.
-    pub errors: Vec<FieldError>,
-    /// All tables on this page, by label.
-    pub rows: Vec<TableRow>,
-    /// The list pager.
-    pub pager: crate::pagination::Pager,
-    /// The page being shown (1-based, clamped).
-    pub current_page: i64,
-}
-
-impl TablesBodyTemplate {
-    /// Builds the body fragment's view from a built
-    /// table list page.
-    pub fn from_page(t: &TableListTemplate) -> Self {
-        Self {
-            text: t.text.clone(),
-            flash: t.flash.clone(),
-            page_error: t.page_error.clone(),
-            form_label: t.form_label.clone(),
-            form_seats: t.form_seats.clone(),
-            errors: t.errors.clone(),
-            rows: t.rows.clone(),
-            pager: t.pager.clone(),
-            current_page: t.current_page,
-        }
-    }
-}
+pub struct TablesBodyTemplate(pub TableListTemplate);
+super::shows!(TablesBodyTemplate, 0: TableListTemplate);
 
 /// The regenerate-all panel's data (UX-M7).
 #[derive(Debug, Clone)]
@@ -284,24 +208,8 @@ pub struct QrPage {
 #[derive(Template)]
 #[template(path = "staff/pages/table_qr_all.html")]
 pub struct TableQrAllTemplate {
-    /// Fingerprint query value for first-party CSS/JS URLs.
-    pub asset_version: String,
-    /// The resolved staff strings.
-    pub text: crate::staff_text::StaffText,
-    /// The signed-in staff member's display name (layout).
-    pub staff_name: String,
-    /// Whether the sidebar shows the Counter Entry link.
-    pub can_counter_entry: bool,
-    /// Whether the sidebar shows the Printers link.
-    pub can_settings: bool,
-    /// Which gated sections the layout shows this member.
-    pub nav_access: super::NavAccess,
-    /// Sidebar section key for the layout's active nav state.
-    pub nav: &'static str,
-    /// The working branch (layout switcher).
-    pub branch_id: i64,
-    /// The active branches (layout switcher).
-    pub branches: Vec<crate::models::branch::BranchOption>,
+    /// What the staff layout shows.
+    pub page: super::StaffPage,
     /// The branch name on each page (multi-branch shops only).
     pub branch_name: String,
     /// The screen-only header line, count filled in.
@@ -316,3 +224,4 @@ pub struct TableQrAllTemplate {
     /// hold, never a link); "" hides the print form.
     pub print_ticket: String,
 }
+super::shows!(TableQrAllTemplate, page: super::StaffPage);

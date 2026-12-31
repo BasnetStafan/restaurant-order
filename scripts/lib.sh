@@ -427,6 +427,13 @@ create_item() { # jar category_id name name_en price tax target
 qr_reissue() { # token
   db "UPDATE dining_tables SET qr_retired_at = NULL WHERE token_hash = '$(printf %s "$1" | sha256sum | cut -d' ' -f1)'" >/dev/null
 }
+# A table's token replaced under its guests (staff cannot: Print QR is
+# off while they sit there), as regenerate-all does. Prints the new one.
+qr_swap() { # table id -> raw token
+  local t; t=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')
+  db "UPDATE dining_tables SET token_hash = '$(printf %s "$t" | sha256sum | cut -d' ' -f1)', qr_retired_at = NULL WHERE id = $1" >/dev/null
+  echo "$t"
+}
 create_table() { # jar label -> raw token on stdout
   curl -s -b "$1" $BASE/admin/tables -o /tmp/lib_page.html
   local C=$(csrf /tmp/lib_page.html)

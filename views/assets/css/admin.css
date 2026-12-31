@@ -7408,6 +7408,8 @@ html {
 
 /* Table QR on the shop printer: station select + button,
    one row on wide screens, wrapping on a phone. */
+.sp-tables form[action$="/regenerate"] button { white-space: nowrap; }
+.sp-tables button:disabled { opacity: 0.5; cursor: not-allowed; }
 .qr-print-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 12px 0; }
 .qr-print-form label { display: flex; flex-direction: column; gap: 4px; }
 .qr-sheet .qr-print-form { justify-content: center; }

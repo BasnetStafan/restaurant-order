@@ -292,3 +292,63 @@ impl ChangeCardTemplate {
         })
     }
 }
+
+/// What the staff layout shows on every page. A page holds one
+/// and `shows!` lets its template read these fields as its own.
+pub struct StaffPage {
+    /// Fingerprint query value for first-party CSS/JS URLs.
+    pub asset_version: String,
+    /// The resolved staff strings (W3).
+    pub text: crate::staff_text::StaffText,
+    /// The signed-in staff member's display name.
+    pub staff_name: String,
+    /// Whether the sidebar shows the Counter Entry link.
+    pub can_counter_entry: bool,
+    /// Whether the sidebar shows the Printers link.
+    pub can_settings: bool,
+    /// Which gated sections the layout shows this member (W2).
+    pub nav_access: NavAccess,
+    /// Sidebar section key for the layout's active nav state.
+    pub nav: &'static str,
+    /// The working branch (W1): the switcher's current value.
+    pub branch_id: i64,
+    /// The active branches (W1): the switcher shows only when
+    /// this holds more than one.
+    pub branches: Vec<crate::models::branch::BranchOption>,
+}
+
+impl StaffPage {
+    /// The layout's data for one member, section and branch.
+    pub fn new(
+        staff: &crate::models::staff::StaffIdentity,
+        text: crate::staff_text::StaffText,
+        nav: &'static str,
+        (branch_id, branches): (i64, Vec<crate::models::branch::BranchOption>),
+    ) -> Self {
+        use crate::models::staff::{PERMISSION_ORDER_UPDATE, PERMISSION_SETTINGS};
+        Self {
+            asset_version: crate::asset_fingerprint().to_string(),
+            text,
+            staff_name: staff.display_name.clone(),
+            can_counter_entry: staff.has_permission(PERMISSION_ORDER_UPDATE),
+            can_settings: staff.has_permission(PERMISSION_SETTINGS),
+            nav_access: NavAccess::from_identity(staff),
+            nav,
+            branch_id,
+            branches,
+        }
+    }
+}
+
+/// Lets a view read the fields of the view it holds as its own.
+macro_rules! shows {
+    ($view:ty, $field:tt: $held:ty) => {
+        impl std::ops::Deref for $view {
+            type Target = $held;
+            fn deref(&self) -> &$held {
+                &self.$field
+            }
+        }
+    };
+}
+use shows;

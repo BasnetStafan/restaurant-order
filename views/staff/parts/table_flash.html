@@ -1,4 +1,4 @@
-<div class="admin-flash table-qr-panel" data-focus-panel tabindex="-1">
+<div class="admin-flash table-qr-panel"{% if !flash.printed %} data-focus-panel tabindex="-1"{% endif %}>
   <p><strong>{{ text.fill1(text.ui_ordering_url_for_shown_once, flash.label) }}</strong></p>
   <p><code class="table-url">{{ flash.url }}</code></p>
   <p class="qr-inline">{{ flash.qr_svg|safe }}</p>

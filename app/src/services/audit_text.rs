@@ -659,6 +659,13 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
         "table.phone_reset" => plain(text.audit_s_phones_reset, target()),
         "table.token_regenerate" => plain(text.audit_s_token_regenerate, target()),
         "tables.regenerate_all" => text.fill3(text.audit_s_regen_all, who, "", detail),
+        // The detail reads "2 to counter".
+        "tables.print_qr" => text.fill3(
+            text.audit_s_print_qr,
+            who,
+            "",
+            detail.split(' ').next().unwrap_or_default(),
+        ),
         "tables.regenerate_all_refused" => plain(text.audit_s_regen_all_refused, target()),
         _ => return None,
     };

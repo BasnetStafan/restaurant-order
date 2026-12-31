@@ -3,6 +3,7 @@
 {% block content %}
 <h1 class="admin-h1">{{ text.nav_billing }}</h1>
 <details class="page-help"><summary>{{ text.page_help }}</summary><p class="admin-note">{{ text.ui_one_row_per_live_table }}</p></details>
+<div id="hx-flash" aria-live="polite">{% if view_tiles %}{% if let Some(message) = page_error %}<p class="form-error" role="alert">{{ message }}</p>{% endif %}{% endif %}</div>
 <div class="admin-cards">
   <div class="admin-stat-card">
     <p class="admin-stat-label">{{ text.bill_open_balance }}</p>

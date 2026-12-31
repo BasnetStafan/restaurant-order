@@ -17,14 +17,15 @@ use crate::error::AppError;
 use crate::models::staff::StaffIdentity;
 use crate::repositories::{table_repository, table_session_repository};
 use crate::services::form_ticket_service;
+use crate::services::table_qr_print::QrPrintRefusal;
 use crate::services::tables_admin::{self, DeleteOutcome, LabelForm, TableForm};
 use crate::session::CurrentStaff;
 use crate::validation::FieldError;
-use crate::views::staff::jst_text;
 use crate::views::staff::tables::{
     QrPage, RegenAllView, TableFlashView, TableListTemplate, TableQrAllTemplate, TableQrTemplate,
     TableRow, TablesBodyTemplate,
 };
+use crate::views::staff::{StaffPage, jst_text};
 
 /// Query of the list page: the pager position.
 #[derive(Deserialize)]
@@ -32,6 +33,9 @@ pub struct ListQuery {
     /// The list page (1-based; clamped by the pager).
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
+    /// "1" after a new QR whose slip could not be sent.
+    #[serde(default)]
+    pub unprinted: String,
 }
 
 /// The activate/deactivate form.
@@ -81,6 +85,7 @@ fn table_row(
     table: crate::models::table::DiningTable,
     form_ticket: String,
     visit: Option<(i64, i64)>,
+    seated: bool,
     refused: Option<&RowRefusal>,
 ) -> TableRow {
     let text = crate::staff_text::current();
@@ -101,6 +106,7 @@ fn table_row(
         label: table.label,
         is_active: table.is_active,
         qr_used: table.qr_retired_at.is_some(),
+        seated,
         status_label: if table.is_active {
             text.msg_active
         } else {
@@ -121,13 +127,24 @@ fn table_row(
     }
 }
 
-/// The regenerate and delete forms: they carry only the list
-/// page the row was on (RP-17).
+/// The delete form: it carries only the list page the row was
+/// on (RP-17).
 #[derive(Deserialize)]
 pub struct PageForm {
     /// The list page (1-based).
     #[serde(default, deserialize_with = "super::empty_as_none_i64")]
     pub page: Option<i64>,
+}
+
+/// The Print QR form of a table row and of a Billing tile.
+#[derive(Deserialize)]
+pub struct NewQrForm {
+    /// The list page (1-based).
+    #[serde(default, deserialize_with = "super::empty_as_none_i64")]
+    pub page: Option<i64>,
+    /// "billing" from the Billing floor.
+    #[serde(default)]
+    pub from: String,
 }
 
 /// The list URL for a page: page 1 keeps the bare URL
@@ -214,6 +231,7 @@ fn flash_view(flash: super::TableUrlFlash, print_ticket: String) -> TableFlashVi
         url: flash.url,
         label: flash.label,
         print_ticket,
+        printed: false,
     }
 }
 
@@ -291,14 +309,15 @@ async fn build_list_template(
                 .unwrap_or_else(|| table.updated_at.timestamp_micros()),
         )
         .await;
-        let visit = if live.contains(&table.id) {
+        let seated = live.contains(&table.id);
+        let visit = if seated {
             open_visit(pool, table.id)
                 .await
                 .map_err(|e| super::server_error("table visit load failed", &e))?
         } else {
             None
         };
-        rows.push(table_row(table, form_ticket, visit, refused));
+        rows.push(table_row(table, form_ticket, visit, seated, refused));
     }
     // UX-M7: the regenerate-all panel, only for an account
     // holding `qr_reset` as well (this page is `tables`-gated).
@@ -326,15 +345,7 @@ async fn build_list_template(
     };
     Ok(TableListTemplate {
         regen_all,
-        asset_version: crate::asset_fingerprint().to_string(),
-        text,
-        staff_name: staff.display_name.clone(),
-        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
-        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(staff),
-        nav: "tables",
-        branch_id,
-        branches,
+        page: StaffPage::new(staff, text, "tables", (branch_id, branches)),
         flash: notices.flash,
         page_error: notices.page_error,
         form_label: notices.form_label,
@@ -360,6 +371,15 @@ async fn render_list(
     }
 }
 
+/// Whether a visit is open on the table, with orders or not.
+#[allow(clippy::result_large_err)]
+async fn is_seated(pool: &PgPool, table_id: i64) -> Result<bool, Response> {
+    table_session_repository::find_live_by_table(pool, table_id)
+        .await
+        .map(|visit| visit.is_some())
+        .map_err(|e| super::server_error("table visit load failed", &e))
+}
+
 /// Rebuilds one table's row (a fresh rename ticket
 /// included), for the per-row fragment answers.
 #[allow(clippy::result_large_err)]
@@ -378,6 +398,7 @@ async fn row_view(
     let visit = open_visit(pool, id)
         .await
         .map_err(|e| super::server_error("table visit load failed", &e))?;
+    let seated = is_seated(pool, id).await?;
     let form_ticket = form_ticket_service::issue(
         session,
         &format!("table:{}", table.id),
@@ -387,7 +408,13 @@ async fn row_view(
             .unwrap_or_else(|| table.updated_at.timestamp_micros()),
     )
     .await;
-    Ok(table_row(table, form_ticket, visit, refused.as_ref()))
+    Ok(table_row(
+        table,
+        form_ticket,
+        visit,
+        seated,
+        refused.as_ref(),
+    ))
 }
 
 /// The HX answer for a per-row action: the rebuilt row (with
@@ -417,7 +444,12 @@ async fn row_answer(
             .as_ref()
             .map_or_else(super::oob_flash_clear, |flash| {
                 let text = crate::staff_text::current();
-                super::oob_flash(&text.fill1(text.table_qr_ready, &flash.label), false)
+                let message = if flash.printed {
+                    text.table_qr_sent
+                } else {
+                    text.table_qr_not_sent
+                };
+                super::oob_flash(&text.fill1(message, &flash.label), !flash.printed)
             }),
     );
     if let Some(flash) = url_flash {
@@ -500,6 +532,13 @@ pub async fn list(
     let flash = super::peek_flash_table_url(&session)
         .await
         .map(|flash| flash_view(flash, ticket));
+    let page_error = flash
+        .as_ref()
+        .filter(|_| query.unprinted == "1")
+        .map(|flash| {
+            let text = crate::staff_text::current();
+            text.fill1(text.table_qr_not_sent, &flash.label)
+        });
     render_list(
         &pool,
         &staff,
@@ -507,6 +546,7 @@ pub async fn list(
         query.page.unwrap_or(1),
         Notices {
             flash,
+            page_error,
             ..Notices::default()
         },
     )
@@ -550,7 +590,7 @@ pub async fn create(
             };
             match build_list_template(&pool, &staff, &session, 1, notices).await {
                 Ok(template) => {
-                    let mut html = super::fragment(TablesBodyTemplate::from_page(&template));
+                    let mut html = super::fragment(TablesBodyTemplate(template));
                     html.push_str(&super::oob_flash_clear());
                     super::fragment_response(html)
                 }
@@ -571,9 +611,9 @@ pub async fn create(
                 ..Notices::default()
             };
             match build_list_template(&pool, &staff, &session, 1, notices).await {
-                Ok(template) if hx => super::fragment_response(super::fragment(
-                    TablesBodyTemplate::from_page(&template),
-                )),
+                Ok(template) if hx => {
+                    super::fragment_response(super::fragment(TablesBodyTemplate(template)))
+                }
                 Ok(template) => render(template),
                 Err(response) => response,
             }
@@ -620,16 +660,8 @@ pub async fn rename(
             )
             .await;
             if hx {
-                return row_answer(
-                    &pool,
-                    &session,
-                    branch_id,
-                    id,
-                    form.page.unwrap_or(1),
-                    None,
-                    None,
-                )
-                .await;
+                let page = form.page.unwrap_or(1);
+                return row_answer(&pool, &session, branch_id, id, page, None, None).await;
             }
             Redirect::to(&list_href(form.page)).into_response()
         }
@@ -692,54 +724,96 @@ pub async fn rename(
     }
 }
 
-/// Regenerates one table's token and shows the new one-time
-/// ordering URL. Every previously printed QR for the table
-/// stops working at this moment.
+/// Print QR: gives the table a new token and sends its slip to
+/// the receipt printer. Every earlier QR of the table, and every
+/// phone on it, stops at this moment, so a table with guests on
+/// it is refused.
 pub async fn regenerate(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
     session: Session,
     headers: axum::http::HeaderMap,
     Path(id): Path<i64>,
-    Form(form): Form<PageForm>,
+    Form(form): Form<NewQrForm>,
 ) -> Response {
     let hx = super::is_hx(&headers);
     if let Some(response) = gate(&pool, staff.id).await {
         return response;
     }
     let (branch_id, _b) = crate::session::branch_context(&pool, &session, &staff).await;
-    match tables_admin::regenerate_token(&pool, branch_id, id, staff.id).await {
-        Ok(order_url) => {
-            super::audit(
-                &pool,
-                Some(staff.id),
-                "table.token_regenerate",
-                Some("dining_table"),
-                Some(id),
-                None,
-            )
-            .await;
-            let label = match table_repository::find_table(&pool, id).await {
-                Ok(Some(table)) => table.label,
-                _ => String::new(),
-            };
-            let flash = show_link(&session, &headers, branch_id, label, &order_url).await;
-            if hx {
-                return row_answer(
-                    &pool,
-                    &session,
-                    branch_id,
-                    id,
-                    form.page.unwrap_or(1),
-                    None,
-                    Some(flash),
-                )
-                .await;
+    let text = crate::session::staff_text(&session).await;
+    let billing = form.from == "billing";
+    let page = form.page.unwrap_or(1);
+    let label = match table_repository::find_listed_table(&pool, branch_id, id).await {
+        Ok(Some(table)) => table.label,
+        Ok(None) => return super::not_found(),
+        Err(e) => return super::server_error("table load failed", &e),
+    };
+    match is_seated(&pool, id).await {
+        Ok(false) => {}
+        Ok(true) => {
+            let message = text.fill1(text.table_qr_seated, &label);
+            if billing {
+                return super::billing::floor_answer(&pool, &session, &staff, hx, &message, true)
+                    .await;
             }
-            Redirect::to(&list_href(form.page)).into_response()
+            if hx {
+                return table_message_answer(&pool, &session, branch_id, id, page, message).await;
+            }
+            return render_list(&pool, &staff, &session, page, Notices::error(message)).await;
         }
-        Err(AppError::NotFound) => super::not_found(),
-        Err(e) => super::server_error("token regeneration failed", &e),
+        Err(response) => return response,
+    }
+    let order_url = match tables_admin::regenerate_token(&pool, branch_id, id, staff.id).await {
+        Ok(order_url) => order_url,
+        Err(AppError::NotFound) => return super::not_found(),
+        Err(e) => return super::server_error("token regeneration failed", &e),
+    };
+    super::audit(
+        &pool,
+        Some(staff.id),
+        "table.token_regenerate",
+        Some("dining_table"),
+        Some(id),
+        None,
+    )
+    .await;
+    let mut flash = show_link(&session, &headers, branch_id, label, &order_url).await;
+    // The token has changed either way: a slip that cannot be
+    // queued leaves the QR on the Tables page to print from.
+    flash.printed = match queue_slips(
+        &pool,
+        staff.id,
+        branch_id,
+        &flash.print_ticket,
+        "counter",
+        None,
+    )
+    .await
+    {
+        Ok(queued) => queued.is_ok(),
+        Err(e) => {
+            tracing::error!(error = %e, "table QR print failed");
+            false
+        }
+    };
+    if billing && flash.printed {
+        let message = text.fill1(text.table_qr_sent, &flash.label);
+        return super::billing::floor_answer(&pool, &session, &staff, hx, &message, false).await;
+    }
+    if hx && !billing {
+        return row_answer(&pool, &session, branch_id, id, page, None, Some(flash)).await;
+    }
+    let target = if flash.printed {
+        list_href(form.page)
+    } else {
+        "/admin/tables?unprinted=1".to_string()
+    };
+    let response = Redirect::to(&target).into_response();
+    if hx {
+        super::hx_full_redirect(response)
+    } else {
+        response
     }
 }
 
@@ -801,16 +875,8 @@ pub async fn set_active(
     )
     .await;
     if hx {
-        return row_answer(
-            &pool,
-            &session,
-            branch_id,
-            id,
-            form.page.unwrap_or(1),
-            None,
-            None,
-        )
-        .await;
+        let page = form.page.unwrap_or(1);
+        return row_answer(&pool, &session, branch_id, id, page, None, None).await;
     }
     Redirect::to(&list_href(form.page)).into_response()
 }
@@ -885,12 +951,7 @@ pub async fn delete(
     if !hx {
         return render(template);
     }
-    let mut html = super::fragment(crate::views::staff::tables::TablesListTemplate {
-        text: template.text,
-        rows: template.rows,
-        pager: template.pager,
-        current_page: template.current_page,
-    });
+    let mut html = super::fragment(crate::views::staff::tables::TablesListTemplate(template));
     html.push_str(&match &deleted {
         Some(label) => super::oob_flash(&text.fill1(text.table_deleted, label), false),
         None => super::oob_flash_clear(),
@@ -1051,18 +1112,10 @@ pub async fn qr_sheet(
         let branch_name = sheet_branch(&branches, branch_id);
         let text = crate::session::staff_text(&session).await;
         return render(TableQrAllTemplate {
-            asset_version: crate::asset_fingerprint().to_string(),
             head_text: text
                 .qr_all_sheet_head
                 .replacen("{}", &flashes.len().to_string(), 1),
-            text,
-            staff_name: staff.display_name.clone(),
-            can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
-            can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-            nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-            nav: "tables",
-            branch_id,
-            branches,
+            page: StaffPage::new(&staff, text, "tables", (branch_id, branches)),
             branch_name,
             pages: flashes
                 .into_iter()
@@ -1083,15 +1136,12 @@ pub async fn qr_sheet(
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
     let branch_name = sheet_branch(&branches, branch_id);
     render(TableQrTemplate {
-        asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
-        staff_name: staff.display_name.clone(),
-        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
-        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        nav: "tables",
-        branch_id,
-        branches,
+        page: StaffPage::new(
+            &staff,
+            crate::session::staff_text(&session).await,
+            "tables",
+            (branch_id, branches),
+        ),
         branch_name,
         qr_svg: qr_svg(&flash.url),
         scan_ja: crate::staff_text::QR_SCAN_LINE_JA,
@@ -1118,6 +1168,35 @@ pub struct PrintQrForm {
     pub only: Option<i64>,
 }
 
+/// Queues the slips of a print ticket at a station and records
+/// it: the count and the station, never a link (A2). Returns how
+/// many were queued.
+async fn queue_slips(
+    pool: &PgPool,
+    staff_id: i64,
+    branch_id: i64,
+    ticket: &str,
+    station: &str,
+    only: Option<usize>,
+) -> Result<Result<usize, QrPrintRefusal>, AppError> {
+    let queued =
+        crate::services::table_qr_print::queue_print(pool, branch_id, ticket, station, only)
+            .await?
+            .map(|ids| ids.len());
+    if let Ok(count) = queued {
+        super::audit(
+            pool,
+            Some(staff_id),
+            "tables.print_qr",
+            Some("branch"),
+            Some(branch_id),
+            Some(&format!("{count} to {station}")),
+        )
+        .await;
+    }
+    Ok(queued)
+}
+
 /// POST /admin/tables/print-qr — prints the shown QR(s) on
 /// a shop printer: one `table_qr` slip per held link of the
 /// ticket, at the receipt printer unless the kitchen was
@@ -1140,7 +1219,6 @@ pub async fn print_qr(
         "" => "counter",
         other => other,
     };
-    use crate::services::table_qr_print::{QrPrintRefusal, queue_print};
     let only = match form.only {
         Some(index) => match usize::try_from(index) {
             Ok(index) => Some(index),
@@ -1148,28 +1226,23 @@ pub async fn print_qr(
         },
         None => None,
     };
-    let (message, is_error) =
-        match queue_print(&pool, branch_id, form.ticket.trim(), station, only).await {
-            Ok(Ok(ids)) => {
-                // The audit row carries the count and the
-                // station, never a link (A2).
-                super::audit(
-                    &pool,
-                    Some(staff.id),
-                    "tables.print_qr",
-                    Some("branch"),
-                    Some(branch_id),
-                    Some(&format!("{} to {station}", ids.len())),
-                )
-                .await;
-                (text.fill1(text.msg_qr_print_queued, ids.len()), false)
-            }
-            Ok(Err(QrPrintRefusal::NotHeld)) => (text.msg_qr_link_not_held.to_string(), true),
-            Ok(Err(QrPrintRefusal::NoPrinter | QrPrintRefusal::UnknownStation)) => {
-                (text.msg_station_printer_not_set_up.to_string(), true)
-            }
-            Err(e) => return super::server_error("table QR print failed", &e),
-        };
+    let (message, is_error) = match queue_slips(
+        &pool,
+        staff.id,
+        branch_id,
+        form.ticket.trim(),
+        station,
+        only,
+    )
+    .await
+    {
+        Ok(Ok(count)) => (text.fill1(text.msg_qr_print_queued, count), false),
+        Ok(Err(QrPrintRefusal::NotHeld)) => (text.msg_qr_link_not_held.to_string(), true),
+        Ok(Err(QrPrintRefusal::NoPrinter | QrPrintRefusal::UnknownStation)) => {
+            (text.msg_station_printer_not_set_up.to_string(), true)
+        }
+        Err(e) => return super::server_error("table QR print failed", &e),
+    };
     if hx {
         return super::fragment_response(super::oob_flash(&message, is_error));
     }

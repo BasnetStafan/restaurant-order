@@ -242,8 +242,8 @@ hx "/admin/tables/$T1/active" /admin/tables --data-urlencode "active=false" --da
 
 echo "== CF-ADMIN-B18: the new QR code is announced"
 hx "/admin/tables/$T2/regenerate" /admin/tables >/dev/null
-grep -q "data-focus-panel" $RESP && grep -q "FXA-T2-$RUN is ready" $RESP
-check $? "CF-ADMIN-B18 the answer carries the panel to focus and a notice naming the table" "missing"
+grep -q "table-qr-panel" $RESP && grep -q "The new QR for FXA-T2-$RUN" $RESP
+check $? "CF-ADMIN-B18 the answer carries the QR panel and a notice naming the table" "missing"
 
 echo "== CF-ADMIN-B16: option values"
 hx /admin/options /admin/options/new --data-urlencode "name=FXA Opt $RUN" --data-urlencode "name_en=FXA Opt" >/dev/null

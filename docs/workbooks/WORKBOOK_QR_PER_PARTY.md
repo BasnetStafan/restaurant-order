@@ -65,3 +65,43 @@ What this changes in practice:
 - If guests pay before the food is cooked, the order leaves the kitchen
   screen. The printed kitchen slip stays.
 - Making a QR needs the `tables` permission.
+
+## 4. Print QR in one click (owner request, 2026-12-31)
+
+"Regenerate token" and "Make a new QR" become one button, **Print QR**, on
+Tables and on every free tile of the Billing floor. One click makes the new
+QR and sends its slip to the receipt printer. It needs the `tables`
+permission, as before.
+
+- **Free table:** no question. If guests sat down after the page was
+  loaded, nothing is made: their phones would lose the table.
+- **Table with guests:** only on Tables, and the button is disabled, because
+  the QR and the phones in use would stop working.
+- The slip goes to the counter (receipt) printer.
+- **Slip not sent** (no receipt printer set up): the QR is made and shown on
+  Tables, with the reason, to print from there.
+- Tables still shows the new QR and its link once, for the printable sheet
+  or a second slip.
+
+| ID | Case | Expected | Outcome |
+|---|---|---|---|
+| PQ-01 | Print QR on a free row of Tables | One click: new QR, one slip queued at the receipt printer, a message naming the table; no question | ✓ test_qr_per_party |
+| PQ-02 | Print QR on a free Billing tile, QR used or not | The same, and staff stay on Billing | ✓ test_qr_per_party |
+| PQ-03 | The printed slip | Holds the new link, and that link opens a visit; the old one is dead | ✓ test_printing |
+| PQ-04 | A table with guests | Billing: no button. Tables: the button is disabled and the row says Occupied | ✓ test_qr_per_party; browser |
+| PQ-05 | Guests sat down after the page was loaded | Refused with a message on Tables and on Billing; their QR works; no slip | ✓ test_qr_per_party |
+| PQ-06 | No receipt printer set up | The QR is made and shown on Tables with the reason; no slip | ✓ test_qr_per_party; browser |
+| PQ-07 | Account without `tables` | No button; a direct post is refused | ✓ test_qr_per_party |
+| PQ-08 | Print jobs and the audit log | One audit row for the QR, one for the slip; no link in either | ✓ test_qr_per_party; test_printing TQ-03 |
+| PQ-10 | After any button on Tables is pressed | A disabled Print QR and "Regenerate all and print" stay disabled | ✓ browser |
+| PQ-09 | 390/768/1440, EN and JA | Buttons fit, nothing overflows, no console errors | ✓ browser, 45 checks |
+
+Found and fixed while testing:
+
+- After any button on Tables was pressed, every disabled button on the page
+  came back on, "Regenerate all and print" included: the in-flight rule
+  matched the whole page. It now covers only the form that was pressed.
+- The audit log had no sentence for a printed table QR.
+
+Open: a visit nobody ordered on (guests scanned and left) keeps the table
+Occupied, so its Print QR stays disabled until the 04:00 rollover clears it.

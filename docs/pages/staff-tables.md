@@ -6,7 +6,7 @@ belong to the working branch.
 
 > **Security invariant.** Only the SHA-256 hash of a table
 > token is stored. The ordering URL exists in readable form
-> **once**: in the flash after a create or regenerate, and
+> **once**: in the flash after a create or Print QR, and
 > on the QR sheet opened from that flash. Opening the sheet
 > uses up the one-time display. No page, log or export can
 > show it again. This must never be weakened.
@@ -28,7 +28,7 @@ Template `tables.html` + `parts/tables_body.html` +
 │        │ └──────────────────────────────────────────────────────────────┘  │
 │        │ New table   Table label* [________] [Add table]                   │
 │        │ Label      Status    Token          Updated (JST)   Actions       │
-│        │ Table 1    Active    ••••••••       12-05 09:10     [Rename][Regenerate token][Deactivate] │
+│        │ Table 1    Active    ••••••••       12-05 09:10     [Rename][Print QR][Deactivate] │
 │        │ Table 2    Active    ••••••••       …                                  │
 │        │ Table 10   Inactive  ••••••••       …               [Activate]          │
 │        │ ‹ Prev 1/2 Next ›                                                  │
@@ -41,14 +41,14 @@ Template `tables.html` + `parts/tables_body.html` +
 | New table | Label required, ≤ 50, unique within the branch → the table is created with a fresh token → the one-time flash with the URL, an inline QR and the sheet link. The new QR panel scrolls into view and takes the focus |
 | List | Natural sort by label (DV-12), paginated. The token column never shows the token (masked) |
 | Rename | Inline label edit; the token is unchanged. A refusal is shown on the row and keeps what was typed |
-| Regenerate token | Confirm ("Regenerate the token for {label}? Every printed QR for this table stops working.") → a new token and a one-time flash; the old link and every phone bound to it stop working at once. The new QR panel scrolls into view, with a notice naming the table |
+| Print QR | One click, no question: a new token, and its slip goes to the counter (receipt) printer. The old link stops working at once. A message names the table and the panel with the new QR appears for a second slip or the sheet. With guests at the table the button is disabled ("Occupied") and a post is refused. If the slip cannot be sent, the new QR is shown with the reason and takes the focus. The same button is on every free tile of the Billing floor, where staff stay on Billing |
 | Activate / Deactivate | Deactivate asks "Deactivate {label}? Its QR code stops working and the table cannot take orders until it is reactivated." With an unpaid visit open, the question names it and the amount left to pay. The visit is not closed: Billing keeps showing the table until it is |
 | Delete | Not offered: tables are never deleted |
 
 | ID | Check |
 |---|---|
 | S25-A1 | After the flash is dismissed or the sheet opened, no page shows the URL again |
-| S25-A2 | After a regenerate, the old URL → C-04 (C03-A2) |
+| S25-A2 | After Print QR, the old URL → C-04 (C03-A2) |
 | S25-A3 | A duplicate label in the same branch is refused; the same label in another branch is allowed |
 | S25-A4 | The database holds no raw token (only 64-character hex hashes) |
 

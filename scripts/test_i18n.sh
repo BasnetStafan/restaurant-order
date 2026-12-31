@@ -247,9 +247,8 @@ sweep "bill detail (payment method)" /admin/billing/$SID_I /tmp/t1_i18n_bd.html 
   '現金' '"> cash<' ' cash</td>' 'Tendered amount keypad'
 sweep "orders board" /admin/orders /tmp/t1_i18n_ob.html \
   'すべての状態' '>All statuses<' '>All kinds<' 'Cancel this order?' '>Urgent<' 'Staff entry ·'
-create_table $J "I18N Open Table" >/dev/null # the paid one asks nothing before a new QR
 sweep "tables (confirms)" /admin/tables /tmp/t1_i18n_tb.html \
-  'トークンを再発行しますか' 'Regenerate the token for' 'Its QR code stops working'
+  'を無効にしますか' '>Print QR<' 'Its QR code stops working'
 sweep "notices (confirm)" /admin/content/notices /tmp/t1_i18n_nt.html \
   'lang="ja"' 'Delete this notice?'
 sweep "pages (confirm)" /admin/content/pages /tmp/t1_i18n_pg.html \
@@ -283,7 +282,7 @@ import re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
 pairs = dict((m.group(1), (m.group(2), m.group(3))) for m in re.finditer(
     r'\b([a-z0-9_]+): p\(\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",?\s*\)', src))
-# README §1.4: (title, action) per confirmation, 21 in all.
+# README §1.4: (title, action) per confirmation, 20 in all.
 sheets = [
     ("confirm_logout", "side_log_out"), ("confirm_branch_switch", "confirm_branch_switch_action"),
     ("confirm_cancel_order", "confirm_cancel_order_action"), ("comp_confirm", "confirm_comp_action"),
@@ -293,7 +292,7 @@ sheets = [
     ("closing_close_confirm", "closing_close_action"), ("confirm_delete_category", "confirm_delete"),
     ("confirm_price_change", "confirm_price_change_action"), ("confirm_detach_group", "confirm_detach_action"),
     ("confirm_delete_option_group", "confirm_delete"), ("confirm_delete_value", "confirm_delete"),
-    ("confirm_table_deactivate", "confirm_deactivate"), ("confirm_table_regenerate", "confirm_regenerate"),
+    ("confirm_table_deactivate", "confirm_deactivate"),
     ("confirm_delete_notice", "confirm_delete"), ("confirm_delete_page", "confirm_delete"),
     ("confirm_staff_deactivate", "confirm_deactivate"),
 ]
@@ -305,8 +304,8 @@ for key in [k for pair in sheets for k in pair] + ["confirm_go_back"]:
 print(len(sheets), " ".join(sorted(set(bad))))
 PY
 read N63 BAD63 < /tmp/t1_i18n_uw63.txt
-[ "$N63" = "21" ] && [ -z "$BAD63" ] \
-  && ok "UW1-63 all 21 confirmations (and Go back) have a Japanese title and action that differ from the English" \
+[ "$N63" = "20" ] && [ -z "$BAD63" ] \
+  && ok "UW1-63 all 20 confirmations (and Go back) have a Japanese title and action that differ from the English" \
   || ng "UW1-63 confirm sheet JA ($N63 sheets; missing or same as EN: $BAD63)"
 
 echo "== UW1-06 / UW1-17: the guest Wave 1 texts have Japanese of their own (UX-G1, G4..G7) =="

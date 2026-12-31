@@ -16,13 +16,13 @@ use crate::repositories::{print_job_repository, table_repository, table_session_
 use crate::services::billing_service;
 use crate::session::CurrentStaff;
 use crate::views::staff::billing::{
-    BillPhoneView, BillingDetailTemplate, BillingListTemplate, BillingRow, BillingTile,
-    RefundLineView, RefundPaymentView,
+    BillPhoneView, BillingDetailTemplate, BillingListTemplate, BillingRow, BillingRowsTemplate,
+    BillingTile, BillingTilesTemplate, RefundLineView, RefundPaymentView,
 };
-use crate::views::staff::jst_text;
+use crate::views::staff::{StaffPage, jst_text};
 
 /// The list/detail query (an error carried over a redirect).
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct BillingQuery {
     /// Page error text.
     pub error: Option<String>,
@@ -127,42 +127,41 @@ pub async fn list(
     }
     let hx = super::is_hx(&headers);
     match build_list(&pool, &session, &staff, &query).await {
-        Ok(template) => {
-            if hx {
-                let crate::views::staff::billing::BillingListTemplate {
-                    rows,
-                    page_error,
-                    pager,
-                    show_settled,
-                    settled_href,
-                    view_tiles,
-                    tiles,
-                    text,
-                    nav_access,
-                    ..
-                } = template;
-                if view_tiles {
-                    return super::fragment_response(super::fragment(
-                        crate::views::staff::billing::BillingTilesTemplate {
-                            tiles,
-                            text,
-                            nav_access,
-                        },
-                    ));
-                }
-                super::fragment_response(super::fragment(
-                    crate::views::staff::billing::BillingRowsTemplate {
-                        text,
-                        rows,
-                        page_error,
-                        pager,
-                        show_settled,
-                        settled_href,
-                    },
-                ))
-            } else {
-                render(template)
-            }
+        Ok(page) if !hx => render(page),
+        Ok(page) if page.view_tiles => {
+            super::fragment_response(super::fragment(BillingTilesTemplate(page)))
+        }
+        Ok(page) => super::fragment_response(super::fragment(BillingRowsTemplate(page))),
+        Err(response) => super::hx_full_redirect(response),
+    }
+}
+
+/// The Billing floor's answer to Print QR on a tile: the tiles
+/// as they are now, with the message above them.
+pub(super) async fn floor_answer(
+    pool: &PgPool,
+    session: &Session,
+    staff: &crate::models::staff::StaffIdentity,
+    hx: bool,
+    message: &str,
+    is_error: bool,
+) -> Response {
+    if !hx {
+        let target = if is_error {
+            format!("/admin/billing?error={}", urlencoding(message))
+        } else {
+            "/admin/billing".to_string()
+        };
+        return Redirect::to(&target).into_response();
+    }
+    if let Some(response) = gate(pool, session, staff).await {
+        return super::hx_full_redirect(response);
+    }
+    match build_list(pool, session, staff, &BillingQuery::default()).await {
+        Ok(page) => {
+            let mut html = super::fragment(BillingTilesTemplate(page));
+            html.push_str(&super::oob_flash(message, is_error));
+            super::fragment_response(html)
         }
         Err(response) => super::hx_full_redirect(response),
     }
@@ -306,15 +305,7 @@ async fn build_list(
         Vec::new()
     };
     Ok(BillingListTemplate {
-        asset_version: crate::asset_fingerprint().to_string(),
-        text,
-        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
-        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(staff),
-        staff_name: staff.display_name.clone(),
-        nav: "billing",
-        branch_id,
-        branches,
+        page: StaffPage::new(staff, text, "billing", (branch_id, branches)),
         rows,
         page_error: query.error.clone(),
         sum_open_balance,
@@ -382,78 +373,67 @@ async fn build_tiles(
         if !table.is_active && !live_tables.contains(&table.id) {
             continue;
         }
-        let inactive_text = (!table.is_active).then(|| text.msg_inactive.to_string());
         let blocked_text = blocked_at
             .get(&table.id)
             .map(|at| text.fill1(text.tile_blocked, hm(*at)));
         let live = table_session_repository::find_live_by_table(pool, table.id)
             .await
             .map_err(|e| super::server_error("billing tile session failed", &e))?;
-        match live {
-            Some(session) => {
-                let bill = billing_service::compute_bill(pool, session.id)
-                    .await
-                    .map_err(|e| super::server_error("billing tile bill failed", &e))?;
-                if !table.is_active && bill.orders.is_empty() {
-                    continue;
-                }
-                // The shared age format (KDS / service).
-                let (elapsed_text, _) = crate::views::staff::age_badge(text, session.opened_at);
-                let bill_requested = session.status == "bill_requested";
-                tiles.push(BillingTile {
-                    table_id: table.id,
-                    table_label: table.label.clone(),
-                    seats_text: crate::staff_text::seats_text(text, table.seats),
-                    status: if bill_requested { "bill" } else { "occupied" },
-                    // DV-13: staff starting the bill is not a
-                    // guest request.
-                    // PD-14: a guest who chose the register leads.
-                    status_label: if bill_requested && session.register_pay_at.is_some() {
-                        text.billing_tile_paying_at_register.to_string()
-                    } else if bill_requested && session.bill_started_by.is_some() {
-                        text.billing_state_bill_started.to_string()
-                    } else if bill_requested {
-                        text.billing_tile_bill_requested.to_string()
-                    } else {
-                        text.billing_tile_occupied.to_string()
-                    },
-                    total_text: Some(display_price(bill.total)),
-                    elapsed_text: Some(elapsed_text),
-                    session_id: Some(session.id),
-                    phones_text: access.get(&session.id).map(|a| {
-                        if a.phones == 1 {
-                            text.tile_phones_one.to_string()
-                        } else {
-                            text.fill1(text.tile_phones, a.phones)
-                        }
-                    }),
-                    new_phone_text: access
-                        .get(&session.id)
-                        .and_then(|a| a.late_join_at)
-                        .map(|at| text.fill1(text.tile_new_phone, hm(at))),
-                    blocked_text,
-                    inactive_text,
-                    qr_used: false,
-                });
-            }
-            // The visit ended between the two reads.
-            None if !table.is_active => {}
-            None => tiles.push(BillingTile {
-                table_id: table.id,
-                table_label: table.label.clone(),
-                seats_text: crate::staff_text::seats_text(text, table.seats),
-                status: "free",
-                status_label: text.billing_tile_free.to_string(),
-                total_text: None,
-                elapsed_text: None,
-                session_id: None,
-                phones_text: None,
-                new_phone_text: None,
-                blocked_text,
-                inactive_text: None,
-                qr_used: table.qr_retired_at.is_some(),
-            }),
+        // The visit may have ended between the two reads.
+        if live.is_none() && !table.is_active {
+            continue;
         }
+        let mut tile = BillingTile {
+            table_id: table.id,
+            seats_text: crate::staff_text::seats_text(text, table.seats),
+            table_label: table.label,
+            status: "free",
+            status_label: text.billing_tile_free.to_string(),
+            total_text: None,
+            elapsed_text: None,
+            session_id: None,
+            phones_text: None,
+            new_phone_text: None,
+            blocked_text,
+            inactive_text: (!table.is_active).then(|| text.msg_inactive.to_string()),
+            qr_used: live.is_none() && table.qr_retired_at.is_some(),
+        };
+        if let Some(session) = live {
+            let bill = billing_service::compute_bill(pool, session.id)
+                .await
+                .map_err(|e| super::server_error("billing tile bill failed", &e))?;
+            if !table.is_active && bill.orders.is_empty() {
+                continue;
+            }
+            tile.session_id = Some(session.id);
+            tile.total_text = Some(display_price(bill.total));
+            // The shared age format (KDS / service).
+            tile.elapsed_text = Some(crate::views::staff::age_badge(text, session.opened_at).0);
+            // DV-13: staff starting the bill is not a guest
+            // request. PD-14: a guest who chose the register leads.
+            let (status, label) = if session.status != "bill_requested" {
+                ("occupied", text.billing_tile_occupied)
+            } else if session.register_pay_at.is_some() {
+                ("bill", text.billing_tile_paying_at_register)
+            } else if session.bill_started_by.is_some() {
+                ("bill", text.billing_state_bill_started)
+            } else {
+                ("bill", text.billing_tile_bill_requested)
+            };
+            tile.status = status;
+            tile.status_label = label.to_string();
+            if let Some(access) = access.get(&session.id) {
+                tile.phones_text = Some(if access.phones == 1 {
+                    text.tile_phones_one.to_string()
+                } else {
+                    text.fill1(text.tile_phones, access.phones)
+                });
+                tile.new_phone_text = access
+                    .late_join_at
+                    .map(|at| text.fill1(text.tile_new_phone, hm(at)));
+            }
+        }
+        tiles.push(tile);
     }
     Ok(tiles)
 }
@@ -600,15 +580,12 @@ pub async fn receipt(
         .or(table_session.closed_at)
         .unwrap_or_else(chrono::Utc::now);
     render(crate::views::staff::billing::BillReceiptTemplate {
-        asset_version: crate::asset_fingerprint().to_string(),
-        text: crate::session::staff_text(&session).await,
-        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
-        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(&staff),
-        staff_name: staff.display_name.clone(),
-        nav: "billing",
-        branch_id,
-        branches,
+        page: StaffPage::new(
+            &staff,
+            crate::session::staff_text(&session).await,
+            "billing",
+            (branch_id, branches),
+        ),
         back_href: format!("/admin/billing/{id}"),
         shop_name: profile.shop_name.clone(),
         shop_address: profile.address.clone(),
@@ -666,7 +643,7 @@ pub async fn detail(
         Ok(template) => {
             if hx {
                 super::fragment_response(super::fragment(
-                    crate::views::staff::billing::BillingBodyTemplate::from_detail(&template),
+                    crate::views::staff::billing::BillingBodyTemplate(template),
                 ))
             } else {
                 render(template)
@@ -942,15 +919,7 @@ async fn build_detail(
         }
     };
     Ok(BillingDetailTemplate {
-        asset_version: crate::asset_fingerprint().to_string(),
-        text: staff_text,
-        can_counter_entry: staff.has_permission(crate::models::staff::PERMISSION_ORDER_UPDATE),
-        can_settings: staff.has_permission(crate::models::staff::PERMISSION_SETTINGS),
-        nav_access: crate::views::staff::NavAccess::from_identity(staff),
-        staff_name: staff.display_name.clone(),
-        nav: "billing",
-        branch_id,
-        branches,
+        page: StaffPage::new(staff, staff_text, "billing", (branch_id, branches)),
         session_id: id,
         table_label,
         state: session.status.clone(),
@@ -1604,9 +1573,8 @@ async fn bill_body_answer(
     };
     match build_detail(pool, session, staff, id, &query).await {
         Ok(template) => {
-            let mut html = super::fragment(
-                crate::views::staff::billing::BillingBodyTemplate::from_detail(&template),
-            );
+            let mut html =
+                super::fragment(crate::views::staff::billing::BillingBodyTemplate(template));
             match flash {
                 Some(message) => html.push_str(&super::oob_flash(&message, is_error)),
                 None => html.push_str(&super::oob_flash_clear()),

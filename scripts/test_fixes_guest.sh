@@ -252,7 +252,7 @@ lost() { # name: every action of phone A goes to the scan-again page
 scan $A "$TOK2"; VL=$(visit_of "$L2")
 spost $JA "/admin/table-sessions/$VL/phones/reset" "/admin/billing/$VL" >/dev/null
 lost "phones reset"
-scan $A "$TOK2"; spost $JA "/admin/tables/$(table_of "$L2")/regenerate" /admin/tables >/dev/null
+scan $A "$TOK2"; qr_swap "$(table_of "$L2")" >/dev/null
 lost "QR code made anew"
 scan $A "$TOK3"; VL=$(visit_of "$L3")
 spost $JA "/admin/tables/$(table_of "$L3")/active" /admin/tables --data-urlencode "active=0" >/dev/null

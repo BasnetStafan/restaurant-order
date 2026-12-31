@@ -1,7 +1,8 @@
 #!/bin/bash
 # A paid table clears itself and its QR stops; one QR per party
-# (workbook: docs/workbooks/WORKBOOK_QR_PER_PARTY.md, QP-01..QP-14;
-# QP-11 is in test_square.sh).
+# (workbook: docs/workbooks/WORKBOOK_QR_PER_PARTY.md, QP-01..QP-14
+# and PQ-01..PQ-08; QP-11 is in test_square.sh, the printed slip in
+# test_printing.sh).
 BASE=${BASE:-http://127.0.0.1:3200}
 . "$(dirname "$0")/lib.sh"
 
@@ -75,7 +76,7 @@ check "QP-04 the same in English" 'grep -q "The bill for this QR code has been p
 get "/admin/billing?view=tiles" $W/tiles.html; get /admin/tables $W/tables.html
 tr -d '\n' < $W/tables.html | grep -o "<tr id=\"table-row-$A\".*" | sed 's/<\/tr>.*//' > $W/row.html
 check "QP-05 Billing floor and Tables say a new QR is needed, with a button" \
-  'grep -q "/admin/tables/$A/regenerate" $W/tiles.html && ! grep -q "/admin/tables/$B/regenerate" $W/tiles.html && grep -q "New QR needed" $W/tiles.html && grep -q "New QR needed.*Make a new QR" $W/row.html && ! grep -q "/regenerate\"[^>]*hx-confirm" $W/row.html'
+  'grep -q "/admin/tables/$A/regenerate" $W/tiles.html && ! grep -q "/admin/tables/$B/regenerate" $W/tiles.html && grep -q "New QR needed" $W/tiles.html && grep -q "New QR needed.*Print QR" $W/row.html && ! grep -q "/regenerate\"[^>]*hx-confirm" $W/row.html'
 make_register_admin $JA $JM "qp-$RUN" >/dev/null
 curl -s -b $JM "$BASE/admin/billing?view=tiles" -o $W/mt.html
 check "QP-12 without the tables permission: the mark, no button" 'grep -q "New QR needed" $W/mt.html && ! grep -q "/admin/tables/$A/regenerate" $W/mt.html'
@@ -104,6 +105,36 @@ echo "== QP-10: a zero-yen bill"
 Q3=$(new_qr $A); rm -f $W/p3; scan "$Q3" $W/p3 >/dev/null; S3=$(live $A); order $W/p3 $ZERO >/dev/null; start $S3
 post $JA "/admin/billing/$S3/pay" "/admin/billing/$S3" --data-urlencode "method=cash" --data-urlencode "tendered_yen=0" >/dev/null
 check "QP-10 closes, serves and stops the QR" '[ "$(status $S3)" = served ] && [ "$(retired $A)" = t ] && [ "$(db1 "SELECT count(*) FROM payments WHERE table_session_id = $S3")" = 0 ]' '$(status $S3)'
+
+echo "== PQ: Print QR in one click"
+hx() { post $JA "/admin/tables/$1/regenerate" "$2" -H 'HX-Request: true' -H 'HX-Current-URL: x' "${@:3}"; } # table page [data...]; body in resp.html
+jobs() { db1 "SELECT count(*) FROM print_jobs WHERE branch_id = $SUITE_BID AND kind = 'table_qr'"; }
+hash() { db1 "SELECT token_hash FROM dining_tables WHERE id = $1"; }
+printer() { db "INSERT INTO printer_settings (id, branch_id, kitchen_channel, kitchen_host, kitchen_port, kitchen_format, counter_channel, counter_host, counter_port, counter_format) VALUES ((SELECT max(id) + 1 FROM printer_settings), $SUITE_BID, 'tcp', '', 9100, 'escpos', 'tcp', '$1', 9100, 'escpos') ON CONFLICT (branch_id) DO UPDATE SET counter_channel = 'tcp', counter_host = EXCLUDED.counter_host, counter_port = 9100, counter_format = 'escpos'" >/dev/null; }
+create_table $JA "QPC-$RUN" >/dev/null; C=$(tid "QPC-$RUN")
+printer 127.0.0.1; AM=$(db1 "SELECT max(id) FROM staff_audit_logs"); N0=$(jobs); H0=$(hash $C)
+get /admin/tables $W/tables.html; get "/admin/billing?view=tiles" $W/tiles.html
+row() { tr -d '\n' < $W/tables.html | grep -o "<tr id=\"table-row-$1\".*" | sed 's/<\/tr>.*//'; }
+check "PQ-01, PQ-04 a free row has the button, on a row with guests it is off; neither asks" '! row $C | grep -q "disabled>Print QR" && row $C | grep -q ">Print QR" && row $B | grep -q "disabled>Print QR" && ! row $B | grep -q "/regenerate\"[^>]*hx-confirm"'
+check "PQ-02, PQ-04 Billing: a button on every free tile, none on a table with guests" 'grep -q "/admin/tables/$C/regenerate" $W/tiles.html && grep -q "/admin/tables/$A/regenerate" $W/tiles.html && ! grep -q "/admin/tables/$B/regenerate" $W/tiles.html'
+hx $C /admin/tables >/dev/null
+check "PQ-01 Tables: a new QR and one slip, with a message naming the table" '[ "$(jobs)" = $((N0 + 1)) ] && [ "$(hash $C)" != "$H0" ] && grep -q "new QR for QPC-$RUN was sent" $W/resp.html && grep -q "table-row-$C" $W/resp.html && ! grep -q data-focus-panel $W/resp.html'
+H1=$(hash $C); hx $C /admin/billing --data-urlencode "from=billing" >/dev/null
+check "PQ-02 Billing: the same, answered with the floor" '[ "$(jobs)" = $((N0 + 2)) ] && [ "$(hash $C)" != "$H1" ] && grep -q "new QR for QPC-$RUN was sent" $W/resp.html && grep -q "data-tile-grid" $W/resp.html'
+AUD=$(db1 "SELECT string_agg(action || ':' || coalesce(detail, ''), ' ' ORDER BY id) FROM staff_audit_logs WHERE id > $AM AND action ~ '^tables?[.]'")
+check "PQ-08 the audit log: one row for the QR and one for the slip, each time" '[ "$AUD" = "table.token_regenerate: tables.print_qr:1 to counter table.token_regenerate: tables.print_qr:1 to counter" ]' '$AUD'
+HB=$(hash $B); N1=$(jobs)
+hx $B /admin/tables >/dev/null; cp $W/resp.html $W/r1.html
+hx $B /admin/billing --data-urlencode "from=billing" >/dev/null
+check "PQ-05 a post for a table with guests: refused on both pages, their QR kept, no slip" '[ "$(hash $B)" = "$HB" ] && [ "$(jobs)" = "$N1" ] && grep -q "Guests are at QPB-$RUN" $W/r1.html && grep -q "Guests are at QPB-$RUN" $W/resp.html'
+printer ""; H2=$(hash $C); curl -s -b $JA $BASE/admin/billing -o $W/page.html
+curl -s -b $JA -c $JA -D $W/head.txt -o /dev/null -X POST "$BASE/admin/tables/$C/regenerate" -H 'HX-Request: true' --data-urlencode "from=billing" --data-urlencode "$CTF=$(csrf $W/page.html)"
+get "/admin/tables?unprinted=1" $W/tables.html
+check "PQ-06 no printer: the QR is made and Tables shows it with the reason; no slip" 'grep -qi "^hx-redirect: /admin/tables?unprinted=1" $W/head.txt && [ "$(hash $C)" != "$H2" ] && [ "$(jobs)" = "$N1" ] && grep -q "could not be sent to the receipt printer" $W/tables.html && grep -q "table-qr-panel" $W/tables.html'
+H3=$(hash $C); curl -s -b $JM $BASE/admin/billing -o $W/page.html
+R7=$(curl -s -b $JM -o /dev/null -w '%{http_code}' -X POST "$BASE/admin/tables/$C/regenerate" --data-urlencode "$CTF=$(csrf $W/page.html)")
+check "PQ-07 without the tables permission a direct post is refused" '[ "$R7" = 403 ] && [ "$(hash $C)" = "$H3" ]' '$R7'
+db "DELETE FROM print_jobs WHERE branch_id = $SUITE_BID AND kind = 'table_qr'" >/dev/null
 
 echo "== QP-14: the money"
 M=$(db1 "SELECT concat_ws(' ', (SELECT sum(amount_yen) FROM payments WHERE table_session_id = $SA AND status = 'captured'), (SELECT sum(total_yen) FROM orders WHERE table_session_id = $SA AND status = 'served'), (SELECT count(DISTINCT sales_at) FROM orders WHERE table_session_id = $SA AND status = 'served'))")

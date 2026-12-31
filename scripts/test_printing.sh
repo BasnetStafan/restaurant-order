@@ -604,10 +604,12 @@ echo "== TQ-01..TQ-07: a table's QR on the shop printer"
 # run here: on branch 1 it would void the shop's real table QRs.
 qr_page_ticket() { grep -o 'name="ticket" value="[0-9a-f]*"' "$1" | head -1 | sed 's/.*value="//;s/"$//'; }
 qr_jobs() { db1 "SELECT count(*) FROM print_jobs WHERE kind = 'table_qr' AND id > $QMARK"; }
-QMARK=$(db1 "SELECT coalesce(max(id), 0) FROM print_jobs")
 create_table $JA "T1PRQR-$RUN" >/dev/null
 QTID=$(db1 "SELECT id FROM dining_tables WHERE label = 'T1PRQR-$RUN' ORDER BY id DESC LIMIT 1")
+MARK=$CAP/mark_pq01; touch $MARK
 spost $JA "/admin/tables/$QTID/regenerate" /admin/tables >/dev/null
+PQCAP=$(wait_new_with $MARK "テーブル T1PRQR-$RUN" 25)
+QMARK=$(db1 "SELECT coalesce(max(id), 0) FROM print_jobs")
 curl -s -b $JA $BASE/admin/tables -o /tmp/t1_pr_tq.html
 QWANT=$(db1 "SELECT token_hash FROM dining_tables WHERE id = $QTID")
 QTOK=""
@@ -619,9 +621,11 @@ QBASE=$(grep -E '^public_base_url' "$ROOT/config.toml" | sed 's/.*= *"//;s/"$//;
 QURL="$QBASE/t/$QTOK"
 if [ -n "$QTOK" ] && [ -n "$QTICKET" ] && grep -q 'action="/admin/tables/print-qr"' /tmp/t1_pr_tq.html \
    && grep -q '<option value="counter" selected>' /tmp/t1_pr_tq.html \
-   && grep -q 'action="/admin/tables/print-qr".*hx-disabled-elt="button\[type=submit\]"' /tmp/t1_pr_tq.html; then
+   && grep -q 'action="/admin/tables/print-qr".*hx-disabled-elt="find button\[type=submit\]"' /tmp/t1_pr_tq.html; then
   ok "TQ-00 the one-time panel offers Print on printer, receipt printer selected, disabling in flight"
 else ng "TQ-00 print form on the panel (token ${QTOK:0:8}, ticket ${QTICKET:0:8})"; fi
+[ -n "$QTOK" ] && [ -n "$PQCAP" ] && grep -qaF "$QURL" "$PQCAP" \
+  && ok "PQ-03 Print QR alone printed the slip, holding the new link" || ng "PQ-03 one-click slip (token ${QTOK:0:8}, capture $PQCAP)"
 AMARK=$(db1 "SELECT coalesce(max(id), 0) FROM staff_audit_logs")
 MARK=$CAP/mark_tq01; touch $MARK
 spost $JA /admin/tables/print-qr /admin/tables --data-urlencode "ticket=$QTICKET" >/dev/null
@@ -648,8 +652,8 @@ if grep -q "<tr id=\"table-row-$QTID\"" /tmp/t1_pr_sresp.html \
 else ng "TQ-12 print panel in the row's htmx answer"; fi
 LEAK=$(db1 "SELECT (SELECT count(*) FROM print_jobs p WHERE row_to_json(p)::text LIKE '%$QTOK%') + (SELECT count(*) FROM staff_audit_logs a WHERE row_to_json(a)::text LIKE '%$QTOK%')")
 AUDQ=$(db1 "SELECT string_agg(detail, ',' ORDER BY id) FROM staff_audit_logs WHERE action = 'tables.print_qr' AND id > $AMARK")
-if [ -n "$QTOK" ] && [ "$LEAK" = "0" ] && [ "$AUDQ" = "1 to counter,1 to kitchen" ]; then
-  ok "TQ-03 no print_jobs or audit row holds the token; the two audit rows carry only count and station"
+if [ -n "$QTOK" ] && [ "$LEAK" = "0" ] && [ "$AUDQ" = "1 to counter,1 to kitchen,1 to counter" ]; then
+  ok "TQ-03 no print_jobs or audit row holds the token; the audit rows carry only count and station"
 else ng "TQ-03 token leak check (rows with token $LEAK, audit rows $AUDQ)"; fi
 MARK=$CAP/mark_tq05; touch $MARK
 spost $JA "/admin/print-jobs/${QJ1:-0}/reprint" /admin/orders >/dev/null

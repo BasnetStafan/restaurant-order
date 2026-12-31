@@ -226,18 +226,15 @@ SID3=$(db1 "SELECT id FROM table_sessions WHERE table_id = $TID AND status IN ('
   && ok "DI-23 second phone shares the table's session and orders" || ng "DI-23 second phone shares the session"
 
 echo "== DI-24: token regeneration evicts bound phones (RP-06)"
-# JC is still bound under the ORIGINAL token. Regenerate and
-# recover the new raw token from the list page, the same
-# hash-matching the create helper uses.
+# JC is still bound under the ORIGINAL token. With guests at the
+# table Print QR makes nothing, so the token is replaced directly.
+OLDHASH=$(db1 "SELECT token_hash FROM dining_tables WHERE id = $TID")
 spost $JA "/admin/tables/$TID/regenerate" "/admin/tables" >/dev/null
-NEWHASH=$(db1 "SELECT token_hash FROM dining_tables WHERE id = $TID")
-curl -s -b $JA $BASE/admin/tables -o /tmp/t1_di_tables.html
-NEWTOKEN=""
-for tok in $(grep -o '/t/[a-f0-9]\{64\}' /tmp/t1_di_tables.html | sed 's|/t/||' | sort -u); do
-  if [ "$(printf %s "$tok" | sha256sum | cut -d' ' -f1)" = "$NEWHASH" ]; then NEWTOKEN=$tok; fi
-done
+[ "$(db1 "SELECT token_hash FROM dining_tables WHERE id = $TID")" = "$OLDHASH" ] \
+  && ok "DI-24 Print QR is refused while guests are at the table" || ng "DI-24 Print QR with guests at the table"
+NEWTOKEN=$(qr_swap $TID)
 [ -n "$NEWTOKEN" ] && [ "$NEWTOKEN" != "$TOKEN" ] \
-  && ok "DI-24 regeneration issued a new token" || ng "DI-24 regeneration issued a new token"
+  && ok "DI-24 the table has a new token" || ng "DI-24 the table has a new token"
 curl -s -b $JA $BASE/admin/tables/qr | tr -d '\n' > /tmp/t1_di_qr.html
 grep -q '<p class="qr-scan" lang="ja">スマートフォンで読み取ると、このテーブルの注文ページが開きます。</p>' /tmp/t1_di_qr.html \
   && grep -q '<p class="qr-scan" lang="en">Scan with your phone to open this table&#39;s ordering page.</p>' /tmp/t1_di_qr.html \

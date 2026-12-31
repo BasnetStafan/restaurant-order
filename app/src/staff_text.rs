@@ -890,8 +890,6 @@ pub struct StaffText {
     pub confirm_cancel_order: &'static str,
     /// Confirm: detach an option group from an item (DV-16).
     pub confirm_detach_group: &'static str,
-    /// Confirm: regenerate a table token; {} is the table (DV-16).
-    pub confirm_table_regenerate: &'static str,
     /// Confirm: deactivate a table; {} is the table (DV-16).
     pub confirm_table_deactivate: &'static str,
     /// Billing: the tendered-amount keypad's accessible name (DV-16).
@@ -1498,6 +1496,8 @@ pub struct StaffText {
     pub msg_station_printer_not_set_up: &'static str,
     /// UX-M7 audit: {1} who, {3} the table count.
     pub audit_s_regen_all: &'static str,
+    /// Audit: table QR slips sent to a printer; {1} who, {3} how many.
+    pub audit_s_print_qr: &'static str,
     /// UX-M7 audit: a refused regenerate-all post; {1} who.
     pub audit_s_regen_all_refused: &'static str,
     /// UX-M7: the panel's title.
@@ -2565,12 +2565,16 @@ pub struct StaffText {
     pub table_delete_active: &'static str,
     /// A table whose QR stopped with its paid bill.
     pub table_qr_used: &'static str,
-    /// The button that makes the next party's QR.
+    /// The button that makes a table's new QR and prints it.
     pub table_qr_new: &'static str,
     /// Tables: a table with an unsettled visit cannot be deleted.
     pub table_delete_visit_open: &'static str,
-    /// Tables: a new QR code was made; {} is the table.
-    pub table_qr_ready: &'static str,
+    /// A new QR went to the receipt printer; {} is the table.
+    pub table_qr_sent: &'static str,
+    /// Tables: a new QR was made but not printed; {} is the table.
+    pub table_qr_not_sent: &'static str,
+    /// Print QR refused: guests sat down since; {} is the table.
+    pub table_qr_seated: &'static str,
     /// CSV import: the file is not text.
     pub csv_not_text: &'static str,
     /// CSV import: {} is a true/false column.
@@ -3755,8 +3759,6 @@ pub struct StaffText {
     pub ui_opening_it_ends_this_one: &'static str,
     /// UX-X1: Table label
     pub ui_table_label: &'static str,
-    /// UX-X1: Regenerate token
-    pub ui_regenerate_token: &'static str,
     /// UX-X1: Deactivate
     pub ui_deactivate: &'static str,
     /// UX-X1: Activate
@@ -3995,10 +3997,6 @@ pub struct StaffText {
     pub confirm_table_deactivate_detail: &'static str,
     /// Confirm: the Deactivate action (UX-X2).
     pub confirm_deactivate: &'static str,
-    /// Confirm: regenerate token consequence (UX-X2).
-    pub confirm_table_regenerate_detail: &'static str,
-    /// Confirm: the Regenerate action (UX-X2).
-    pub confirm_regenerate: &'static str,
     /// Confirm: delete notice consequence (UX-X2).
     pub confirm_delete_notice_detail: &'static str,
     /// Confirm: delete page consequence (UX-X2).
@@ -4857,8 +4855,8 @@ pub fn texts(locale: Locale) -> StaffText {
         qr_print: p("Print this sheet", "このシートを印刷"),
         qr_back: p("Back to tables", "テーブル一覧へ戻る"),
         qr_one_time_note: p(
-            "Opening this sheet consumed the URL's one-time display — it is not shown again. Regenerating the table's token replaces the URL, and every printed copy of this sheet stops working.",
-            "このシートを開いたため、URLの一度限りの表示は終了しました。再表示はされません。テーブルのトークンを再発行するとURLが変わり、印刷済みのシートはすべて使えなくなります。",
+            "Opening this sheet consumed the URL's one-time display — it is not shown again. Printing a new QR for the table replaces the URL, and every printed copy of this sheet stops working.",
+            "このシートを開いたため、URLの一度限りの表示は終了しました。再表示はされません。テーブルの新しいQRを印刷するとURLが変わり、印刷済みのシートはすべて使えなくなります。",
         ),
         shop_day_start_warning: p(
             "Change this only after the day is closed. From then on, sales and register movements are dated by the new time, and the day-end tidy-up (empty tables, calls, carts, held receipts) runs at it.",
@@ -4880,10 +4878,6 @@ pub fn texts(locale: Locale) -> StaffText {
         confirm_detach_group: p(
             "Detach this group from the item?",
             "このオプショングループを商品から外しますか？",
-        ),
-        confirm_table_regenerate: p(
-            "Regenerate the token for {}?",
-            "{}のトークンを再発行しますか？",
         ),
         confirm_table_deactivate: p("Deactivate {}?", "{}を無効にしますか？"),
         pay_pad_label: p("Tendered amount keypad", "預かり金額のテンキー"),
@@ -5454,6 +5448,10 @@ pub fn texts(locale: Locale) -> StaffText {
         audit_s_regen_all: p(
             "{1} issued new QR codes for every table ({3} tables)",
             "{1}が全テーブルのQRコードを再発行しました（{3}テーブル）",
+        ),
+        audit_s_print_qr: p(
+            "{1} sent table QR slips to the printer ({3})",
+            "{1}がテーブルのQR票をプリンターに送りました（{3}枚）",
         ),
         audit_s_regen_all_refused: p(
             "{1} was refused regenerating every table QR code (no permission)",
@@ -6061,8 +6059,8 @@ pub fn texts(locale: Locale) -> StaffText {
             "QR票をプリンターに送りました（{}枚）。",
         ),
         msg_qr_link_not_held: p(
-            "This QR link is no longer held for printing. Regenerate the QR to print it.",
-            "このQRのリンクは印刷用に保持されていません。印刷するにはQRを再発行してください。",
+            "This QR link is no longer held for printing. Press Print QR on the Tables page to make a new one.",
+            "このQRのリンクは印刷用に保持されていません。テーブル画面の「QRを印刷」で新しいQRを発行してください。",
         ),
         msg_formal_receipt_queued: p(
             "Formal receipt queued at the counter printer.",
@@ -6694,7 +6692,7 @@ pub fn texts(locale: Locale) -> StaffText {
         ),
         table_deleted: p("{} was deleted.", "{}を削除しました。"),
         table_qr_used: p("New QR needed", "QRの再発行が必要"),
-        table_qr_new: p("Make a new QR", "新しいQRを発行"),
+        table_qr_new: p("Print QR", "QRを印刷"),
         table_delete_active: p(
             "This table is active. Deactivate it before deleting it.",
             "このテーブルは有効です。無効にしてから削除してください。",
@@ -6707,9 +6705,17 @@ pub fn texts(locale: Locale) -> StaffText {
             "A visit started on this table after you opened this page. Press Deactivate again to see what is open.",
             "この画面を開いたあとに、このテーブルのご利用が始まりました。もう一度「無効にする」を押すと、現在の状況を確認できます。",
         ),
-        table_qr_ready: p(
-            "The new QR code for {} is ready. Print it and replace the old one.",
-            "{}の新しいQRコードができました。印刷して、古いものと取り替えてください。",
+        table_qr_sent: p(
+            "The new QR for {} was sent to the receipt printer.",
+            "{}の新しいQRをレシートプリンターに送りました。",
+        ),
+        table_qr_not_sent: p(
+            "The new QR for {} is ready, but it could not be sent to the receipt printer. Print it from this page, and check the Printers page.",
+            "{}の新しいQRはできましたが、レシートプリンターに送れませんでした。この画面から印刷し、プリンター設定を確認してください。",
+        ),
+        table_qr_seated: p(
+            "Guests are at {}, so no new QR was made. Theirs still works.",
+            "{}はご利用中のため、新しいQRは発行していません。今のQRはそのまま使えます。",
         ),
         csv_not_text: p(
             "This file is not a CSV text file. Save it as CSV and choose it again.",
@@ -7294,8 +7300,8 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_tables: p("Tables", "テーブル"),
         ui_dining_tables: p("Dining Tables", "テーブル"),
         ui_each_table_has_one_ordering: p(
-            "Each table has one ordering URL, printed as the QR code on the table. The URL is shown once when a table is created or its token is regenerated — on this page until you open its printable QR sheet — and the server keeps only a hash of it.",
-            "テーブルごとに注文用の URL が1つあり、テーブルの QR コードとして印刷します。URL はテーブルを作成したときやトークンを再発行したときに一度だけ表示され（印刷用の QR シートを開くまでこのページに表示されます）、サーバーにはそのハッシュだけが保存されます。",
+            "Each table has one ordering URL, printed as the QR code on the table. The URL is shown once when a table is created or a new QR is printed — on this page until you open its printable QR sheet — and the server keeps only a hash of it.",
+            "テーブルごとに注文用の URL が1つあり、テーブルの QR コードとして印刷します。URL はテーブルを作成したときや新しいQRを印刷したときに一度だけ表示され（印刷用の QR シートを開くまでこのページに表示されます）、サーバーにはそのハッシュだけが保存されます。",
         ),
         ui_time_jst: p("Time (JST)", "日時（JST）"),
         ui_staff: p("Staff", "スタッフ"),
@@ -7859,11 +7865,10 @@ pub fn texts(locale: Locale) -> StaffText {
             "印刷用の QR シートを開く",
         ),
         ui_opening_it_ends_this_one: p(
-            "— opening it ends this one-time display. It works on this server's address. It will not be shown again after that; regenerating the token replaces it.",
-            "— 開くと、この一度だけの表示は終わります。このサーバーのアドレスで使えます。その後は再表示されません。トークンを再発行すると置き換わります。",
+            "— opening it ends this one-time display. It works on this server's address. It will not be shown again after that; printing a new QR replaces it.",
+            "— 開くと、この一度だけの表示は終わります。このサーバーのアドレスで使えます。その後は再表示されません。新しいQRを印刷すると置き換わります。",
         ),
         ui_table_label: p("Table label", "テーブル名"),
-        ui_regenerate_token: p("Regenerate token", "トークンを再発行"),
         ui_deactivate: p("Deactivate", "無効にする"),
         ui_activate: p("Activate", "有効にする"),
         ui_new_table: p("New table", "新しいテーブル"),
@@ -7874,7 +7879,7 @@ pub fn texts(locale: Locale) -> StaffText {
         ui_add_table: p("Add table", "テーブルを追加"),
         ui_label: p("Label", "名前"),
         ui_rename: p("Rename", "名前を変更"),
-        ui_token: p("Token", "トークン"),
+        ui_token: p("QR", "QR"),
         ui_activation: p("Activation", "有効・無効"),
         soldouts_title: p("Sold-outs", "品切れ"),
         soldouts_intro: p(
@@ -8115,11 +8120,6 @@ pub fn texts(locale: Locale) -> StaffText {
             "QRコードが使えなくなり、再び有効にするまで注文を受け付けません。",
         ),
         confirm_deactivate: p("Deactivate", "無効にする"),
-        confirm_table_regenerate_detail: p(
-            "Every printed QR for this table stops working.",
-            "このテーブルの印刷済みQRはすべて使えなくなります。",
-        ),
-        confirm_regenerate: p("Regenerate", "再発行する"),
         confirm_delete_notice_detail: p(
             "Guests will no longer see it.",
             "お客様に表示されなくなります。",
@@ -8816,7 +8816,6 @@ mod tests {
             ja.confirm_delete_value,
             ja.confirm_cancel_order,
             ja.confirm_detach_group,
-            ja.confirm_table_regenerate,
             ja.confirm_table_deactivate,
             ja.pay_pad_label,
             ja.ce_title,
@@ -9169,6 +9168,7 @@ mod tests {
             ja.msg_counter_printer_not_set_up,
             ja.msg_station_printer_not_set_up,
             ja.audit_s_regen_all,
+            ja.audit_s_print_qr,
             ja.audit_s_regen_all_refused,
             ja.qr_all_title,
             ja.qr_all_warning,
@@ -9704,7 +9704,9 @@ mod tests {
             ja.table_qr_new,
             ja.table_delete_visit_open,
             ja.table_visit_changed,
-            ja.table_qr_ready,
+            ja.table_qr_sent,
+            ja.table_qr_not_sent,
+            ja.table_qr_seated,
             ja.csv_not_text,
             ja.csv_bool,
             ja.csv_dates_order,
@@ -10296,7 +10298,6 @@ mod tests {
             ja.ui_open_the_printable_qr_sheet,
             ja.ui_opening_it_ends_this_one,
             ja.ui_table_label,
-            ja.ui_regenerate_token,
             ja.ui_deactivate,
             ja.ui_activate,
             ja.ui_new_table,
@@ -10399,8 +10400,6 @@ mod tests {
             ja.confirm_delete_option_group_detail,
             ja.confirm_table_deactivate_detail,
             ja.confirm_deactivate,
-            ja.confirm_table_regenerate_detail,
-            ja.confirm_regenerate,
             ja.confirm_delete_notice_detail,
             ja.confirm_delete_page_detail,
             ja.confirm_staff_deactivate,
