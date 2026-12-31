@@ -81,6 +81,10 @@ struct SeedItem {
     /// drink (MH-41).
     #[serde(default)]
     tax_class: Option<String>,
+    /// Where the item's order slip prints: `counter` for
+    /// drinks; left out, the `kitchen` (MH-42).
+    #[serde(default)]
+    printer_target: Option<String>,
 }
 
 impl SeedItem {
@@ -91,6 +95,16 @@ impl SeedItem {
         match self.tax_class.as_deref() {
             None | Some(CLASS_REDUCED) => Some(CLASS_REDUCED),
             Some(CLASS_STANDARD) => Some(CLASS_STANDARD),
+            Some(_) => None,
+        }
+    }
+
+    /// Where the item prints, or None when the file names a
+    /// place the seed does not know.
+    fn prints_at(&self) -> Option<&'static str> {
+        match self.printer_target.as_deref() {
+            None | Some("kitchen") => Some("kitchen"),
+            Some("counter") => Some("counter"),
             Some(_) => None,
         }
     }
@@ -186,6 +200,11 @@ fn load(dir: &Path) -> Result<SeedFile, String> {
             if item.class().is_none() {
                 problems.push(format!(
                     "item {label}: tax_class must be standard or reduced"
+                ));
+            }
+            if item.prints_at().is_none() {
+                problems.push(format!(
+                    "item {label}: printer_target must be kitchen or counter"
                 ));
             }
             if let Some(photo) = &item.photo
@@ -406,12 +425,15 @@ pub async fn seed_menu(pool: &PgPool, dir: &Path) -> Result<SeedReport, String> 
             let class = item
                 .class()
                 .ok_or_else(|| format!("item {}: unknown tax_class", item.key))?;
+            let prints_at = item
+                .prints_at()
+                .ok_or_else(|| format!("item {}: unknown printer_target", item.key))?;
             sqlx::query(
                 "INSERT INTO menu_items (category_id, name, name_en, description, \
                  description_en, price_yen, tax_rate, tax_class, printer_target, \
                  is_active, image_path, display_order, branch_id) \
                  VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, \
-                 'kitchen', $9, $10, $11, $12)",
+                 $13, $9, $10, $11, $12)",
             )
             .bind(category_id)
             .bind(item.name.trim())
@@ -425,6 +447,7 @@ pub async fn seed_menu(pool: &PgPool, dir: &Path) -> Result<SeedReport, String> 
             .bind(image_path)
             .bind(i32::try_from(position + 1).unwrap_or(i32::MAX))
             .bind(branch_id)
+            .bind(prints_at)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -460,7 +483,7 @@ mod tests {
             &dir,
             &format!(
                 r#"{{"categories":[{{"name":"A","name_en":"A","story_en":"{story}","section_order":10000,"items":[
-                {{"key":"one","name":"{long}","name_en":"One","price_yen":-5,"photo":"missing","tax_class":"alcohol"}},
+                {{"key":"one","name":"{long}","name_en":"One","price_yen":-5,"photo":"missing","tax_class":"alcohol","printer_target":"bar"}},
                 {{"key":"one","name":"B","name_en":"one","price_yen":100}},
                 {{"key":"Bad Key","name":"C","name_en":"C","price_yen":100,"photo":"../x"}}]}}]}}"#
             ),
@@ -470,6 +493,7 @@ mod tests {
             "name too long",
             "negative price",
             "tax_class must be standard or reduced",
+            "printer_target must be kitchen or counter",
             "photo missing has no file",
             "key repeated",
             "English name repeated",
@@ -486,16 +510,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// MH-41: alcohol is standard-rated; an item that names no
-    /// class stays food.
+    /// MH-41, MH-42: alcohol is standard-rated and drinks print
+    /// at the counter; an item that names neither is food for
+    /// the kitchen.
     #[test]
-    fn an_item_takes_its_tax_class_and_defaults_to_food() {
+    fn an_item_takes_its_tax_class_and_printer() {
         let dir = scratch("tax");
         write_seed(
             &dir,
             r#"{"categories":[{"name":"A","name_en":"A","items":[
-            {"key":"beer","name":"B","name_en":"Beer","price_yen":500,"tax_class":"standard"},
-            {"key":"cola","name":"C","name_en":"Cola","price_yen":350,"tax_class":"reduced"},
+            {"key":"beer","name":"B","name_en":"Beer","price_yen":500,"tax_class":"standard","printer_target":"counter"},
+            {"key":"cola","name":"C","name_en":"Cola","price_yen":350,"tax_class":"reduced","printer_target":"kitchen"},
             {"key":"momo","name":"M","name_en":"Momo","price_yen":550}]}]}"#,
         );
         let seed = load(&dir).unwrap();
@@ -507,6 +532,15 @@ mod tests {
         assert_eq!(
             classes,
             [Some("standard"), Some("reduced"), Some("reduced")]
+        );
+        let printers: Vec<_> = seed.categories[0]
+            .items
+            .iter()
+            .map(SeedItem::prints_at)
+            .collect();
+        assert_eq!(
+            printers,
+            [Some("counter"), Some("kitchen"), Some("kitchen")]
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

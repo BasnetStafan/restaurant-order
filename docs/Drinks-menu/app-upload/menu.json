@@ -13,6 +13,7 @@
      "photo": "premium-malts",
      "description": "国産プレミアムビール",
      "description_en": "Japanese premium pilsner",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -23,6 +24,7 @@
      "photo": "carlsberg",
      "description": "デンマーク生まれの爽やかなビール",
      "description_en": "Danish pilsner, light and crisp",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -33,6 +35,7 @@
      "photo": "nepal-ice",
      "description": "ネパールのラガービール",
      "description_en": "Nepali lager",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -43,6 +46,7 @@
      "photo": "corona",
      "description": "メキシコのビール、ライム添え",
      "description_en": "Mexican lager, with lime",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -53,6 +57,7 @@
      "photo": "all-free",
      "description": "ノンアルコールビール",
      "description_en": "Non-alcoholic beer",
+     "printer_target": "counter",
      "tax_class": "reduced"
     }
    ]
@@ -69,6 +74,7 @@
      "photo": "old-durbar",
      "description": "ネパールのウイスキー",
      "description_en": "Nepali whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -79,6 +85,7 @@
      "photo": "old-durbar",
      "description": "ネパールのウイスキー",
      "description_en": "Nepali whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -89,6 +96,7 @@
      "photo": "od-black-chimney",
      "description": "ネパールのウイスキー",
      "description_en": "Nepali whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -99,6 +107,7 @@
      "photo": "od-black-chimney",
      "description": "ネパールのウイスキー",
      "description_en": "Nepali whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -109,6 +118,7 @@
      "photo": "jack-daniels",
      "description": "テネシーウイスキー",
      "description_en": "Tennessee whiskey",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -119,6 +129,7 @@
      "photo": "jack-daniels",
      "description": "テネシーウイスキー",
      "description_en": "Tennessee whiskey",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -129,6 +140,7 @@
      "photo": "jw-red",
      "description": "ブレンデッドスコッチ",
      "description_en": "Blended Scotch whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -139,6 +151,7 @@
      "photo": "jw-red",
      "description": "ブレンデッドスコッチ",
      "description_en": "Blended Scotch whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -149,6 +162,7 @@
      "photo": "jw-black",
      "description": "ブレンデッドスコッチ",
      "description_en": "Blended Scotch whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -159,6 +173,7 @@
      "photo": "jw-black",
      "description": "ブレンデッドスコッチ",
      "description_en": "Blended Scotch whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -169,6 +184,7 @@
      "photo": "chivas",
      "description": "ブレンデッドスコッチ",
      "description_en": "Blended Scotch whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -179,6 +195,7 @@
      "photo": "chivas",
      "description": "ブレンデッドスコッチ",
      "description_en": "Blended Scotch whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -189,6 +206,7 @@
      "photo": "makers-mark",
      "description": "ケンタッキーバーボン",
      "description_en": "Kentucky bourbon",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -199,6 +217,7 @@
      "photo": "makers-mark",
      "description": "ケンタッキーバーボン",
      "description_en": "Kentucky bourbon",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -209,6 +228,7 @@
      "photo": "hibiki",
      "description": "ブレンデッドウイスキー",
      "description_en": "Blended Japanese whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -219,6 +239,7 @@
      "photo": "chita",
      "description": "グレーンウイスキー",
      "description_en": "Japanese grain whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -229,6 +250,7 @@
      "photo": "yamazaki",
      "description": "シングルモルトウイスキー",
      "description_en": "Japanese single malt whisky",
+     "printer_target": "counter",
      "tax_class": "standard"
     }
    ]
@@ -245,6 +267,7 @@
      "photo": "khukuri-rum",
      "description": "ネパールのダークラム",
      "description_en": "Nepali dark rum",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -255,6 +278,7 @@
      "photo": "khukuri-rum",
      "description": "ネパールのダークラム",
      "description_en": "Nepali dark rum",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -265,6 +289,7 @@
      "photo": "khukuri-spiced",
      "description": "スパイス香るネパールのラム",
      "description_en": "Nepali rum with spices",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -275,6 +300,7 @@
      "photo": "khukuri-spiced",
      "description": "スパイス香るネパールのラム",
      "description_en": "Nepali rum with spices",
+     "printer_target": "counter",
      "tax_class": "standard"
     }
    ]
@@ -291,6 +317,7 @@
      "photo": "iichiko",
      "description": "麦焼酎",
      "description_en": "Barley shochu",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -301,6 +328,7 @@
      "photo": "iichiko",
      "description": "麦焼酎",
      "description_en": "Barley shochu",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -311,6 +339,7 @@
      "photo": "umeshu",
      "description": "梅のお酒",
      "description_en": "Japanese plum wine",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -321,6 +350,7 @@
      "photo": "osumi",
      "description": "本格焼酎",
      "description_en": "Japanese shochu",
+     "printer_target": "counter",
      "tax_class": "standard"
     }
    ]
@@ -337,6 +367,7 @@
      "photo": "lemon-sour",
      "description": "焼酎、レモン、ソーダ",
      "description_en": "Shochu, lemon, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -347,6 +378,7 @@
      "photo": "grapefruit-sour",
      "description": "焼酎、グレープフルーツ、ソーダ",
      "description_en": "Shochu, grapefruit, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -357,6 +389,7 @@
      "photo": "peach-sour",
      "description": "焼酎、ピーチ、ソーダ",
      "description_en": "Shochu, peach, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -367,6 +400,7 @@
      "photo": "ume-sour",
      "description": "焼酎、梅、ソーダ",
      "description_en": "Shochu, Japanese plum, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -377,6 +411,7 @@
      "photo": "green-tea-hai",
      "description": "焼酎、緑茶",
      "description_en": "Shochu, green tea",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -387,6 +422,7 @@
      "photo": "oolong-tea-hai",
      "description": "焼酎、ウーロン茶",
      "description_en": "Shochu, oolong tea",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -397,6 +433,7 @@
      "photo": "lassi-sour",
      "description": "焼酎、ラッシー、ソーダ",
      "description_en": "Shochu, yogurt lassi, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     }
    ]
@@ -413,6 +450,7 @@
      "photo": "kaku-highball",
      "description": "角ウイスキー、ソーダ",
      "description_en": "Suntory Kaku whisky, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -423,6 +461,7 @@
      "photo": "cola-highball",
      "description": "ウイスキー、コーラ",
      "description_en": "Whisky, cola",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -433,6 +472,7 @@
      "photo": "ginger-highball",
      "description": "ウイスキー、ジンジャーエール",
      "description_en": "Whisky, ginger ale",
+     "printer_target": "counter",
      "tax_class": "standard"
     }
    ]
@@ -449,6 +489,7 @@
      "photo": "cassis-orange",
      "description": "カシスリキュール、オレンジジュース",
      "description_en": "Cassis liqueur, orange juice",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -459,6 +500,7 @@
      "photo": "cassis-soda",
      "description": "カシスリキュール、ソーダ",
      "description_en": "Cassis liqueur, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -469,6 +511,7 @@
      "photo": "cassis-oolong",
      "description": "カシスリキュール、ウーロン茶",
      "description_en": "Cassis liqueur, oolong tea",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -479,6 +522,7 @@
      "photo": "cassis-lassi",
      "description": "カシスリキュール、ラッシー",
      "description_en": "Cassis liqueur, yogurt lassi",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -489,6 +533,7 @@
      "photo": "peach-orange",
      "description": "ピーチリキュール、オレンジジュース",
      "description_en": "Peach liqueur, orange juice",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -499,6 +544,7 @@
      "photo": "peach-soda",
      "description": "ピーチリキュール、ソーダ",
      "description_en": "Peach liqueur, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -509,6 +555,7 @@
      "photo": "peach-oolong",
      "description": "ピーチリキュール、ウーロン茶",
      "description_en": "Peach liqueur, oolong tea",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -519,6 +566,7 @@
      "photo": "bulldog",
      "description": "ウォッカ、グレープフルーツジュース",
      "description_en": "Vodka, grapefruit juice",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -529,6 +577,7 @@
      "photo": "salty-dog",
      "description": "ウォッカ、グレープフルーツジュース、塩",
      "description_en": "Vodka, grapefruit juice, salted rim",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -539,6 +588,7 @@
      "photo": "moscow-mule",
      "description": "ウォッカ、ジンジャーエール、ライム",
      "description_en": "Vodka, ginger ale, lime",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -549,6 +599,7 @@
      "photo": "gin-buck",
      "description": "ジン、ジンジャーエール、レモン",
      "description_en": "Gin, ginger ale, lemon",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -559,6 +610,7 @@
      "photo": "gin-lime",
      "description": "ジン、ライム",
      "description_en": "Gin, lime",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -569,6 +621,7 @@
      "photo": "gin-soda",
      "description": "ジン、ソーダ",
      "description_en": "Gin, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     }
    ]
@@ -585,6 +638,7 @@
      "photo": "mojito",
      "description": "ホワイトラム、ミント、ライム、ソーダ",
      "description_en": "White rum, mint, lime, soda",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -595,6 +649,7 @@
      "photo": "blue-lagoon",
      "description": "ウォッカ、ブルーキュラソー、レモン",
      "description_en": "Vodka, blue curaçao, lemon",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -605,6 +660,7 @@
      "photo": "cosmopolitan",
      "description": "ウォッカ、オレンジリキュール、クランベリー、ライム",
      "description_en": "Vodka, orange liqueur, cranberry, lime",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -615,6 +671,7 @@
      "photo": "tequila-sunrise",
      "description": "テキーラ、オレンジジュース、グレナデン",
      "description_en": "Tequila, orange juice, grenadine",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -625,6 +682,7 @@
      "photo": "margarita",
      "description": "テキーラ、オレンジリキュール、ライム、塩",
      "description_en": "Tequila, orange liqueur, lime, salt",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -635,6 +693,7 @@
      "photo": "white-lady",
      "description": "ジン、オレンジリキュール、レモン",
      "description_en": "Gin, orange liqueur, lemon",
+     "printer_target": "counter",
      "tax_class": "standard"
     },
     {
@@ -645,6 +704,7 @@
      "photo": "tetaura-punch",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "standard"
     }
    ]
@@ -661,6 +721,7 @@
      "photo": "virgin-mojito",
      "description": "ミント、ライム、ソーダ",
      "description_en": "Mint, lime, soda",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -671,6 +732,7 @@
      "photo": "virgin-blue-lagoon",
      "description": "ブルーシトラスシロップ、レモン、ソーダ",
      "description_en": "Blue citrus syrup, lemon, soda",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -681,6 +743,7 @@
      "photo": "virgin-strawberry-mojito",
      "description": "いちご、ミント、ライム、ソーダ",
      "description_en": "Strawberry, mint, lime, soda",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -691,6 +754,7 @@
      "photo": "virgin-tetaura-punch",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     }
    ]
@@ -707,6 +771,7 @@
      "photo": "lassi",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -717,6 +782,7 @@
      "photo": "mango-lassi",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -727,6 +793,7 @@
      "photo": "orange-lassi",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -737,6 +804,7 @@
      "photo": "cola",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -747,6 +815,7 @@
      "photo": "ginger-ale",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -757,6 +826,7 @@
      "photo": "orange-juice",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -767,6 +837,7 @@
      "photo": "calpis",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -777,6 +848,7 @@
      "photo": "oolong-tea",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -787,6 +859,7 @@
      "photo": "coffee",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     },
     {
@@ -797,6 +870,7 @@
      "photo": "hot-chha",
      "description": "",
      "description_en": "",
+     "printer_target": "counter",
      "tax_class": "reduced"
     }
    ]
