@@ -7736,6 +7736,7 @@ html {
         right: 0;
         /* admin.js measures the bar (it already holds the inset). */
         bottom: var(--pos-bar-h, calc(69px + env(safe-area-inset-bottom, 0px)));
+        box-sizing: border-box;
         max-height: calc(100dvh - 71px - var(--pos-bar-h, 69px));
         overflow-y: auto;
         z-index: 45;

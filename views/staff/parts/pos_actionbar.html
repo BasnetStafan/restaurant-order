@@ -10,7 +10,7 @@
       <a class="pos-btn pos-btn-billing" href="{{ href }}">{{ text.nav_billing }}</a>
       {% endif %}
       {% if is_takeout || table_id.is_some() %}
-      <button type="submit" form="register-place-form" class="pos-btn pos-btn-primary"{% if is_takeout %} data-pos-primary data-text-place="{{ text.pos_place_order }}" data-text-pay-now="{{ text.pos_pay_place_button }}"{% if cart_empty %} data-cart-empty{% endif %}{% endif %}{% if cart_empty %} disabled{% endif %}>{{ text.pos_place_order }}</button>
+      <button type="submit" form="register-place-form" class="pos-btn pos-btn-primary"{% if is_takeout %} data-pos-primary data-text-details="{{ text.pos_customer_step }}" data-text-place="{{ text.pos_place_order }}" data-text-pay-now="{{ text.pos_pay_place_button }}"{% if cart_empty %} data-cart-empty{% endif %}{% endif %}{% if cart_empty %} disabled{% endif %}>{{ text.pos_place_order }}</button>
       {% else %}
       <button type="button" class="pos-btn pos-btn-primary" disabled>{{ text.pos_choose_table }}</button>
       {% endif %}

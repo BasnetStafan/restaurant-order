@@ -912,6 +912,9 @@ pub struct StaffText {
     pub pos_hold: &'static str,
     /// Counter entry: place the order; the slip's pay choice decides payment (DV-16).
     pub pos_place_order: &'static str,
+    /// Counter entry on a phone: the closed slip's main button, which
+    /// opens the takeout customer and payment fields.
+    pub pos_customer_step: &'static str,
     /// Counter entry: no table chosen yet (DV-16).
     pub pos_choose_table: &'static str,
     /// Counter entry slip: the mode line (DV-16).
@@ -4908,6 +4911,7 @@ pub fn texts(locale: Locale) -> StaffText {
         pos_delete_slip: p("Delete slip", "伝票を削除"),
         pos_hold: p("Hold", "保留"),
         pos_place_order: p("Place order", "注文する"),
+        pos_customer_step: p("Name & payment", "お名前・お支払い"),
         pos_choose_table: p("Choose a table first", "先にテーブルを選んでください"),
         pos_mode_label: p("Mode", "区分"),
         pos_tax_new_lines: p("Tax for new lines", "新しい明細の税区分"),
@@ -8863,6 +8867,7 @@ mod tests {
             ja.pos_delete_slip,
             ja.pos_hold,
             ja.pos_place_order,
+            ja.pos_customer_step,
             ja.pos_choose_table,
             ja.pos_mode_label,
             ja.pos_tax_new_lines,

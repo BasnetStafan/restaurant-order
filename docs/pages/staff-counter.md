@@ -39,7 +39,9 @@ orders in person or by phone.
 │        │   (takeout: [Hold] [Pay at pickup] [Pay now ▸]) │                          │
 └────────┴─────────────────────────────────────────────┴──────────────────────────┘
 390: product grid on top; the slip is a bottom sheet with the total and the
-primary button always visible ("2 lines · ¥3,160 ▲").
+primary button always visible ("2 lines · ¥3,160 ▲"). Takeout: while the slip
+is closed the primary button reads "Name & payment" and opens the slip at the
+customer fields; Place order is the open slip's button.
 ```
 
 ### Modes

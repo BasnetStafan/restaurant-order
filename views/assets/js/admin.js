@@ -4151,15 +4151,19 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
 /* Comfort pass (UX-4): on narrow screens the counter's order
    slip opens as a bottom sheet from the action bar's count
    button. The open state lives on <body>, so it survives the
-   slip's and the bar's htmx swaps. */
+   slip's and the bar's htmx swaps. A takeout order needs the
+   customer's name and phone, which are in the slip: while it is
+   closed the main button opens it at those fields. */
 (function () {
     if (!document.getElementById("pos-actionbar")) { return; }
     var body = document.body;
+    var narrow = window.matchMedia("(max-width: 900px)");
     function sync() {
         var open = body.classList.contains("pos-slip-open");
         document.querySelectorAll("[data-slip-toggle]").forEach(function (b) {
             b.setAttribute("aria-expanded", open ? "true" : "false");
         });
+        document.dispatchEvent(new CustomEvent("timuru:slip-toggled"));
     }
     function setOpen(open) {
         body.classList.toggle("pos-slip-open", open);
@@ -4172,6 +4176,17 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
     document.addEventListener("click", function (event) {
         var toggle = event.target.closest("[data-slip-toggle]");
         if (toggle) { setOpen(!body.classList.contains("pos-slip-open")); return; }
+        if (narrow.matches && !body.classList.contains("pos-slip-open")
+            && event.target.closest("[data-pos-primary]")) {
+            event.preventDefault();
+            setOpen(true);
+            var opened = document.getElementById("current-order");
+            var fields = document.getElementById("register-place-form");
+            if (opened && fields) {
+                opened.scrollTop += fields.getBoundingClientRect().top - opened.getBoundingClientRect().top;
+            }
+            return;
+        }
         if (body.classList.contains("pos-slip-open")
             && !event.target.closest(".pos-slip")
             && !event.target.closest("#pos-actionbar")
@@ -4187,8 +4202,10 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
             if (t) { t.focus(); }
         }
     });
-    window.matchMedia("(min-width: 901px)").addEventListener("change", function (q) { if (q.matches) { setOpen(false); } });
+    narrow.addEventListener("change", function (q) { if (q.matches) { sync(); } else { setOpen(false); } });
     document.body.addEventListener("htmx:afterSwap", sync);
+    document.addEventListener("timuru:slip-open", function () { if (narrow.matches) { setOpen(true); } });
+    document.addEventListener("timuru:slip-close", function () { setOpen(false); });
     sync();
 })();
 
@@ -4214,10 +4231,11 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
             return;
         }
         answered = true;
-        kept = { scroll: detail.target.scrollTop, values: null };
         const form = placeForm();
         const path = detail.pathInfo ? detail.pathInfo.requestPath || "" : "";
-        if (form && !path.startsWith("/admin/counter-entry/place")) {
+        const placing = path.startsWith("/admin/counter-entry/place");
+        kept = { scroll: detail.target.scrollTop, values: null, placing: placing };
+        if (form && !placing) {
             kept.values = {};
             carried.forEach((name) => {
                 const field = form.elements[name];
@@ -4228,10 +4246,32 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
     });
     // Place order, or the payment's own words while Pay now is
     // chosen; it is off whenever the payment cannot be recorded.
+    // On a phone with the slip closed it leads to the fields first.
+    const narrow = window.matchMedia("(max-width: 900px)");
+    const slipClosed = () => narrow.matches && !document.body.classList.contains("pos-slip-open");
+    // Brings a refused field into view, clear of the message that
+    // stays at the top of the screen, and focuses it.
+    const showWrong = (field) => {
+        if (slipClosed()) {
+            document.dispatchEvent(new CustomEvent("timuru:slip-open"));
+        }
+        if (field.offsetParent === null) {
+            return;
+        }
+        field.focus();
+        if (narrow.matches) {
+            field.scrollIntoView({ block: "center" });
+        }
+    };
     const syncMain = () => {
         const main = document.querySelector("#pos-actionbar [data-pos-primary]");
         const form = placeForm();
         if (!main || !form || form.classList.contains("htmx-request")) {
+            return;
+        }
+        if (slipClosed()) {
+            main.textContent = main.dataset.textDetails;
+            main.disabled = "cartEmpty" in main.dataset;
             return;
         }
         const now = form.elements.pay.value === "now";
@@ -4271,9 +4311,12 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
             }
             if (slip && before) { slip.scrollTop = before.scroll; }
             const wrong = slip && slip.querySelector("[aria-invalid='true']");
-            if (wrong && wrong.offsetParent !== null
-                && !(before && before.values && "yenInvalid" in wrong.dataset)) {
-                wrong.focus();
+            if (wrong && !(before && before.values && "yenInvalid" in wrong.dataset)) {
+                showWrong(wrong);
+            }
+            // Placed: the slip is empty, so the menu shows again.
+            if (slip && before && before.placing && !slip.hasAttribute("data-slip-active")) {
+                document.dispatchEvent(new CustomEvent("timuru:slip-close"));
             }
         }
         syncMain();
@@ -4290,11 +4333,12 @@ document.querySelectorAll("[data-js-hide]").forEach(function (el) { el.hidden = 
         syncMain();
     });
     document.addEventListener("change", syncMain);
+    document.addEventListener("timuru:slip-toggled", () => { syncMain(); measure(); });
     document.addEventListener("click", () => window.setTimeout(() => { syncMain(); measure(); }, 0));
     window.addEventListener("resize", measure);
     // A plain page load after a refusal shows the same marks.
     const wrong = document.querySelector("#current-order [aria-invalid='true']");
-    if (wrong && wrong.offsetParent !== null) { wrong.focus(); }
+    if (wrong) { showWrong(wrong); }
     syncMain();
     measure();
     // A custom item that went in leaves an empty panel for the
