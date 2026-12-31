@@ -1894,6 +1894,24 @@ pub struct StaffText {
     pub audit_s_order_advance: &'static str,
     /// UX-M8 audit: {1} cancelled {2}
     pub audit_s_order_cancel: &'static str,
+    /// The Cancel button beside a dish.
+    pub cancel_dish: &'static str,
+    /// That button's spoken name; {} the dish.
+    pub cancel_dish_label: &'static str,
+    /// Confirm: cancel one dish; {} its name.
+    pub confirm_cancel_dish: &'static str,
+    /// Confirm: what cancelling a dish does.
+    pub confirm_cancel_dish_detail: &'static str,
+    /// Confirm: the button that cancels the dish.
+    pub confirm_cancel_dish_action: &'static str,
+    /// Confirm: how many portions to cancel.
+    pub cancel_how_many: &'static str,
+    /// Confirm: the reason for a dish.
+    pub cancel_reason_optional: &'static str,
+    /// Audit: one dish of an order cancelled; {1} who, {2} the order.
+    pub audit_s_order_line_cancel: &'static str,
+    /// Refusal: the order changed since the page was shown; {} its number.
+    pub msg_order_changed_choose_again: &'static str,
     /// UX-M8 audit: {1} removed {2} from the bill
     pub audit_s_order_comp: &'static str,
     /// UX-M8 audit: {1} marked {2} urgent
@@ -5845,6 +5863,24 @@ pub fn texts(locale: Locale) -> StaffText {
             "{1}が{2}の選択肢を削除しました",
         ),
         audit_s_order_advance: p("{1} moved {2} to {3}", "{1}が{2}を「{3}」にしました"),
+        audit_s_order_line_cancel: p(
+            "{1} cancelled part of {2}",
+            "{1}が{2}の一部をキャンセルしました",
+        ),
+        msg_order_changed_choose_again: p(
+            "Order #{} has changed since this page was shown. Nothing was cancelled; check it and try again.",
+            "注文 #{} はこの画面の表示後に変わりました。何も取り消していません。確認して、もう一度お試しください。",
+        ),
+        cancel_dish: p("Cancel", "取消"),
+        cancel_dish_label: p("Cancel {}", "{}を取消"),
+        confirm_cancel_dish: p("Cancel {}?", "{}を取り消しますか？"),
+        confirm_cancel_dish_detail: p(
+            "It leaves the order and the bill, and a cancel slip prints.",
+            "注文と会計から外れ、キャンセル伝票が印刷されます。",
+        ),
+        confirm_cancel_dish_action: p("Cancel item", "この品を取消"),
+        cancel_how_many: p("How many to cancel", "取り消す数"),
+        cancel_reason_optional: p("Reason (optional)", "理由（任意）"),
         audit_s_order_cancel: p("{1} cancelled {2}", "{1}が{2}をキャンセルしました"),
         audit_s_order_comp: p(
             "{1} removed {2} from the bill",
@@ -9367,6 +9403,15 @@ mod tests {
             ja.audit_s_value_delete,
             ja.audit_s_order_advance,
             ja.audit_s_order_cancel,
+            ja.cancel_dish,
+            ja.cancel_dish_label,
+            ja.confirm_cancel_dish,
+            ja.confirm_cancel_dish_detail,
+            ja.confirm_cancel_dish_action,
+            ja.cancel_how_many,
+            ja.cancel_reason_optional,
+            ja.audit_s_order_line_cancel,
+            ja.msg_order_changed_choose_again,
             ja.audit_s_order_comp,
             ja.audit_s_order_urgent,
             ja.audit_s_order_normal,

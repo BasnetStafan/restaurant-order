@@ -1,0 +1,4 @@
+{# A page opened before an update gets this board from the new
+   version: without the confirm window it would cancel a dish
+   unasked, so it loads itself again. #}
+<script>if (document.readyState !== "loading" && !document.getElementById("confirm-sheet-fields")) { location.reload(); }</script>

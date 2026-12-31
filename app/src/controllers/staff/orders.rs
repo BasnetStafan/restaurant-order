@@ -18,12 +18,13 @@ use crate::repositories::{
     order_repository, payment_repository, print_job_repository, staff_call_repository,
     table_session_repository,
 };
+use crate::services::line_cancel::{self, LinePick};
 use crate::session::CurrentStaff;
 use crate::views::staff::items::SelectOption;
 use crate::views::staff::jst_text;
 use crate::views::staff::orders::{
-    BoardLink, BoardScope, FailedPrintRow, InFlightPrintRow, OpenCallView, OrdersBoardTemplate,
-    RefusalView, RowRefusal, StaffOrderRowView, StaffOrdersTemplate,
+    BoardLineView, BoardLink, BoardScope, FailedPrintRow, InFlightPrintRow, OpenCallView,
+    OrdersBoardTemplate, RefusalView, RowRefusal, StaffOrderRowView, StaffOrdersTemplate,
 };
 
 /// Query of the orders page: the filters.
@@ -81,6 +82,12 @@ pub struct CancelForm {
     /// Why the order is cancelled (goes to the audit log).
     #[serde(default)]
     pub reason: String,
+    /// One dish of the order, as "line:shown" (see
+    /// `line_cancel::LinePick`); absent for the whole order.
+    pub what: Option<String>,
+    /// How many portions of it; empty for all.
+    #[serde(default)]
+    pub quantity: String,
     /// Where to return to.
     #[serde(flatten)]
     pub ret: BoardReturn,
@@ -451,7 +458,7 @@ async fn build_list(
         let counter_only = !items
             .iter()
             .any(|line| line.item.printer_target == "kitchen");
-        let (lines, more_lines) = board_lines(&text, items);
+        let (lines, rest) = board_lines(&text, &row.status, items);
         let time_text = jst_text(row.created_at);
         let who_label = if row.kind == "dine_in" {
             super::billing::who_label(
@@ -489,7 +496,7 @@ async fn build_list(
             time_hm: time_text.get(11..16).unwrap_or(&time_text).to_string(),
             time_text,
             lines,
-            more_lines,
+            rest,
             next: next_status(&row.kind, &row.status, counter_only),
             can_cancel: can_cancel(&row.status),
             payment_label: match (row.kind.as_str(), row.payment_method.as_deref()) {
@@ -1446,10 +1453,11 @@ pub async fn comp(
     }
 }
 
-/// Cancels one order with a reason (audited). A cancellation
-/// ticket is the kitchen's copy of this decision — Session 3
-/// prints it from the audit trail's companion job (see the
-/// print service); here the status and audit are the record.
+/// Cancels one order, or the chosen dish of it, with a reason
+/// (audited). A cancellation ticket is the kitchen's copy of
+/// this decision — Session 3 prints it from the audit trail's
+/// companion job (see the print service); here the status and
+/// audit are the record.
 pub async fn cancel(
     State(pool): State<PgPool>,
     session: Session,
@@ -1465,7 +1473,7 @@ pub async fn cancel(
     let mut ret = form.ret;
     ret.attempted(id, "cancel").reason = form.reason.clone();
     let reason = form.reason.trim();
-    if reason.is_empty() {
+    if reason.is_empty() && form.what.is_none() {
         return back(
             &pool,
             &session,
@@ -1572,7 +1580,10 @@ pub async fn cancel(
     // same transaction: queued after the commit, a failed
     // insert silently lost the kitchen's only notice.
     enum CancelOutcome {
-        Moved,
+        /// Cancelled; the dish, when only one was.
+        Moved(Option<String>),
+        /// The order no longer holds what the page showed.
+        Changed,
         Frozen,
         Closed,
         AlreadyMoved,
@@ -1602,6 +1613,29 @@ pub async fn cancel(
                 _ => {}
             }
         }
+        // One dish: it leaves for an order of its own, and that
+        // one is cancelled below.
+        let split = match form.what.as_deref() {
+            None => None,
+            Some(what) => Some(match LinePick::parse(what, &form.quantity) {
+                Some(pick) => line_cancel::split_in_tx(&mut tx, &order, pick).await?,
+                None => None,
+            }),
+        };
+        let (id, targets, dish) = match split {
+            None => (id, ticket_targets, None),
+            Some(split) => match split {
+                Some(split) => {
+                    let mut targets = ticket_targets;
+                    targets.retain(|target| *target == split.printer_target);
+                    (split.order_id, targets, Some(split.label))
+                }
+                None => {
+                    tx.rollback().await?;
+                    return Ok(CancelOutcome::Changed);
+                }
+            },
+        };
         // Conditional on the status read above (M9): a
         // racing advance wins and this cancel is refused,
         // the transaction rolling back uncommitted.
@@ -1654,15 +1688,19 @@ pub async fn cancel(
             &mut tx,
             order.branch_id,
             id,
-            &ticket_targets,
+            &targets,
         )
         .await?;
         tx.commit().await?;
-        Ok::<CancelOutcome, AppError>(CancelOutcome::Moved)
+        Ok::<CancelOutcome, AppError>(CancelOutcome::Moved(dish))
     }
     .await;
-    match cancelled {
-        Ok(CancelOutcome::Moved) => {}
+    let dish = match cancelled {
+        Ok(CancelOutcome::Moved(dish)) => dish,
+        Ok(CancelOutcome::Changed) => {
+            let message = ret.say(|text| text.fill1(text.msg_order_changed_choose_again, id));
+            return back(&pool, &session, &staff, hx, Some(message), &ret).await;
+        }
         Ok(CancelOutcome::Frozen) => {
             return back(
                 &pool,
@@ -1690,14 +1728,19 @@ pub async fn cancel(
             return back(&pool, &session, &staff, hx, Some(message), &ret).await;
         }
         Err(e) => return super::server_error("order cancel failed", &e),
-    }
+    };
+    let (action, detail) = match dish {
+        Some(dish) if reason.is_empty() => ("order.line_cancel", dish),
+        Some(dish) => ("order.line_cancel", format!("{dish}: {reason}")),
+        None => ("order.cancel", reason.to_string()),
+    };
     super::audit(
         &pool,
         Some(staff.id),
-        "order.cancel",
+        action,
         Some("order"),
         Some(id),
-        Some(reason),
+        Some(&detail),
     )
     .await;
     back(&pool, &session, &staff, hx, None, &ret).await
@@ -2297,19 +2340,19 @@ async fn takeout_correction(
 
 fn board_lines(
     text: &crate::staff_text::StaffText,
+    status: &str,
     items: Vec<crate::models::ordering::OrderItemWithOptions>,
-) -> (Vec<crate::views::staff::orders::BoardLineView>, usize) {
+) -> (Vec<BoardLineView>, Vec<BoardLineView>) {
     let english = |en: &Option<String>, ja: &str| -> String {
         match en.as_deref().map(str::trim) {
             Some(value) if !text.ja && !value.is_empty() => value.to_string(),
             _ => ja.to_string(),
         }
     };
-    let more = items.len().saturating_sub(BOARD_CARD_LINES);
-    let lines = items
+    let mut lines: Vec<BoardLineView> = items
         .into_iter()
-        .take(BOARD_CARD_LINES)
-        .map(|line| crate::views::staff::orders::BoardLineView {
+        .map(|line| BoardLineView {
+            cancel: line_cancel::offer(status, &line.item),
             quantity: line.item.quantity,
             name: english(&line.item.name_en, &line.item.name),
             options_text: line
@@ -2320,5 +2363,6 @@ fn board_lines(
                 .join(" · "),
         })
         .collect();
-    (lines, more)
+    let rest = lines.split_off(lines.len().min(BOARD_CARD_LINES));
+    (lines, rest)
 }

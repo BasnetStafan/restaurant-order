@@ -268,6 +268,8 @@ pub struct Order {
     /// The cancellation reason, when cancelled; a served
     /// order's reason carries the (served) marker prefix.
     pub cancel_reason: Option<String>,
+    /// A cancelled dish's order: the order the dish came from.
+    pub split_from: Option<i64>,
     /// When the order was placed.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.

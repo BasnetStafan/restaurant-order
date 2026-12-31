@@ -411,7 +411,7 @@ fixed number on the item.
 | dine-in cooking or ready → served | Service | `service` or `orders` |
 | dine-in left open from before the business day: placed, cooking or ready → served (KDS leftovers strip only) | Kitchen or Service | `kitchen`, `service` or `orders` |
 | takeout ready → picked_up (with payment if due) | Service | `service` or `orders` |
-| Cancel from placed / cooking (reason required) | Board, KDS | `orders`, `kitchen` or `service` |
+| Cancel from placed / cooking: the whole order (reason required), or one dish or some of its portions from the button beside it (reason optional; 2026-12-31, WORKBOOK_LINE_CANCEL). The dish moves to a linked order (`orders.split_from`) that is cancelled; the rest carries on, the bill drops by the dish and a slip with only that dish prints | Board, KDS | `orders`, `kitchen` or `service` |
 | Remove a served / ready order from an unpaid bill (comp) | Billing | **`register_admin`** (DV-3) |
 | Cancel an order that has a recorded payment | — | **Refused**: use a refund or void |
 | Void the whole bill | Billing | `register_admin` |

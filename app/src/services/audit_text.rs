@@ -525,6 +525,7 @@ pub fn sentence(text: &StaffText, targets: &Targets, entry: &AuditEntry) -> Opti
             )
         }
         "order.cancel" => with_stored(plain(text.audit_s_order_cancel, target())),
+        "order.line_cancel" => with_stored(plain(text.audit_s_order_line_cancel, target())),
         "order.comp" => {
             let reason = detail
                 .split_once("): ")

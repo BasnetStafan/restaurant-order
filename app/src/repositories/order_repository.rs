@@ -12,7 +12,7 @@ use crate::models::ordering::{
 const ORDER_COLUMNS: &str = "id, branch_id, kind, table_session_id, status, total_yen, pickup_number, \
     customer_name, customer_phone, payment_method, entered_by_staff_id, \
     bill_discount_kind, bill_discount_value, bill_discount_yen, bill_discount_label, \
-    voided_at, voided_by, cancel_reason, priority, created_at, updated_at";
+    voided_at, voided_by, cancel_reason, split_from, priority, created_at, updated_at";
 const ITEM_COLUMNS: &str = "id, item_id, name, name_en, unit_price_yen, quantity, \
     tax_rate, printer_target, line_total_yen, note, discount_kind, discount_value, discount_yen, \
     allergen_tags";
@@ -187,7 +187,7 @@ pub async fn find_takeout_for_status(
     let order = sqlx::query_as::<_, Order>(&format!(
         "SELECT {ORDER_COLUMNS} FROM orders
           WHERE kind = 'takeout' AND branch_id = $3
-            AND pickup_number = $1 AND customer_phone = $2
+            AND pickup_number = $1 AND customer_phone = $2 AND split_from IS NULL
             AND {today}
           ORDER BY id DESC LIMIT 1"
     ))
@@ -748,7 +748,7 @@ pub async fn list_today_by_phone(
     let today = since_business_day_start_sql("created_at", branch_id);
     let orders = sqlx::query_as::<_, Order>(&format!(
         "SELECT {ORDER_COLUMNS} FROM orders \
-         WHERE kind = 'takeout' AND branch_id = $2 AND customer_phone = $1 \
+         WHERE kind = 'takeout' AND branch_id = $2 AND customer_phone = $1 AND split_from IS NULL \
          AND {today} \
          ORDER BY id DESC"
     ))
@@ -871,6 +871,80 @@ pub async fn set_status_in_tx(
         return Ok(true);
     }
     Ok(false)
+}
+
+/// Moves `quantity` portions of one line (all of it, options and
+/// note included, when that is the whole line) into a new order
+/// with the same table, guest, status and history. Totals are the
+/// caller's.
+pub async fn split_line_in_tx(
+    conn: &mut sqlx::PgConnection,
+    order_id: i64,
+    line_id: i64,
+    quantity: i32,
+    whole_line: bool,
+) -> Result<i64, AppError> {
+    let new_id: i64 = sqlx::query_scalar(
+        "INSERT INTO orders (kind, table_session_id, status, pickup_number, customer_name, \
+                             customer_phone, payment_method, entered_by_staff_id, branch_id, \
+                             priority, sales_at, phone_id, created_at, split_from) \
+         SELECT kind, table_session_id, status, pickup_number, customer_name, \
+                customer_phone, payment_method, entered_by_staff_id, branch_id, \
+                priority, sales_at, phone_id, created_at, COALESCE(split_from, id) \
+         FROM orders WHERE id = $1 RETURNING id",
+    )
+    .bind(order_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO order_status_events (order_id, branch_id, from_status, to_status, staff_id, created_at) \
+         SELECT $2, branch_id, from_status, to_status, staff_id, created_at \
+         FROM order_status_events WHERE order_id = $1 ORDER BY id",
+    )
+    .bind(order_id)
+    .bind(new_id)
+    .execute(&mut *conn)
+    .await?;
+    if whole_line {
+        sqlx::query("UPDATE order_items SET order_id = $2 WHERE id = $1")
+            .bind(line_id)
+            .bind(new_id)
+            .execute(&mut *conn)
+            .await?;
+        return Ok(new_id);
+    }
+    let new_line: i64 = sqlx::query_scalar(
+        "INSERT INTO order_items (order_id, item_id, name, name_en, unit_price_yen, quantity, \
+                                  tax_rate, line_total_yen, note, printer_target, tax_kind, \
+                                  allergen_tags) \
+         SELECT $2, item_id, name, name_en, unit_price_yen, $3, tax_rate, unit_price_yen * $3, \
+                note, printer_target, tax_kind, allergen_tags \
+         FROM order_items WHERE id = $1 RETURNING id",
+    )
+    .bind(line_id)
+    .bind(new_id)
+    .bind(quantity)
+    .fetch_one(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO order_item_options (order_item_id, option_name, value_name, price_delta_yen, \
+                                         option_name_en, value_name_en) \
+         SELECT $2, option_name, value_name, price_delta_yen, option_name_en, value_name_en \
+         FROM order_item_options WHERE order_item_id = $1 ORDER BY id",
+    )
+    .bind(line_id)
+    .bind(new_line)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE order_items SET quantity = quantity - $2, \
+                line_total_yen = line_total_yen - unit_price_yen * $2 WHERE id = $1",
+    )
+    .bind(line_id)
+    .bind(quantity)
+    .execute(&mut *conn)
+    .await?;
+    Ok(new_id)
 }
 
 /// Persists the cancellation reason on an order inside the

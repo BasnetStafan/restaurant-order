@@ -12,6 +12,7 @@ pub mod day_rollover;
 pub mod discount_shares;
 pub mod form_ticket_service;
 pub mod image_upload;
+pub mod line_cancel;
 pub mod menu_bulk;
 pub mod menu_seed;
 pub mod options_admin;

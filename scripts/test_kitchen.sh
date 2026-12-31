@@ -554,9 +554,9 @@ echo "== UW1-33: Reject is reached through ⋯ and still needs a reason"
 MORE_P=$(echo "$CARD_P" | grep -o '<details class="kds-more">.*</details>')
 if echo "$MORE_P" | grep -q '<div class="kds-more-menu" role="group" aria-label="More actions">' && echo "$MORE_P" | grep -q '<summary class="kds-more-button" aria-label="More actions"' \
    && echo "$MORE_P" | grep -q "action=\"/admin/orders/$C_P/cancel\"" && echo "$MORE_P" | grep -q 'name="reason" required' \
-   && echo "$MORE_P" | grep -q 'Mark urgent' && ! echo "$CARD_P" | sed 's|<details class="kds-more">.*||' | grep -q '/priority\|/cancel' \
+   && echo "$MORE_P" | grep -q 'Mark urgent' && ! echo "$CARD_P" | sed 's|<details class="kds-more">.*||; s|<form[^>]*class="dish-cancel"[^>]*>||g' | grep -q '/priority\|/cancel' \
    && echo "$CARD_R" | grep -q '<details class="kds-more">' && ! echo "$CARD_R" | grep -q '/cancel"'; then
-  ok "UW1-33 Mark urgent and Reject live only in the ⋯ menu; a ready card's menu has no Reject"
+  ok "UW1-33 Mark urgent and Reject (the whole order) live only in the ⋯ menu; a ready card's menu has no Reject"
 else ng "UW1-33 ⋯ menu contents"; fi
 C_J=$(takeout_order /tmp/t1_k_ucj.txt "$(phone 914)" $KW)
 CODE=$(spost $JK "/admin/orders/$C_J/cancel" "/admin/kitchen" --data-urlencode "ret=kitchen" --data-urlencode "reason=")

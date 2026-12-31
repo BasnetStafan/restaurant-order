@@ -102,15 +102,6 @@
 </div>
 <div id="change-card-slot"></div>
 <div class="admin-toast-host" id="toast-host" data-toast-host role="region" aria-label="{{ text.toast_region }}" data-toast-dismiss="{{ text.toast_dismiss }}" data-toast-conn-error="{{ text.toast_conn_error }}" data-toast-action-error="{{ text.toast_action_error }}"></div>
-<dialog class="confirm-sheet" id="confirm-sheet" aria-labelledby="confirm-sheet-title" aria-describedby="confirm-sheet-detail" data-default-action="{{ text.confirm_continue }}">
-    <div class="confirm-sheet-body">
-        <h2 class="confirm-sheet-title" id="confirm-sheet-title"></h2>
-        <p class="confirm-sheet-detail" id="confirm-sheet-detail"></p>
-        <div class="confirm-sheet-actions">
-            <button type="button" class="secondary-button confirm-sheet-back" data-confirm-back>{{ text.confirm_go_back }}</button>
-            <button type="button" class="primary-button confirm-sheet-go" data-confirm-go></button>
-        </div>
-    </div>
-</dialog>
+{% include "staff/parts/confirm_sheet.html" %}
 </body>
 </html>

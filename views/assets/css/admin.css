@@ -5541,6 +5541,56 @@ summary.board-ghost::-webkit-details-marker { display: none; }
     .confirm-sheet[open] .confirm-sheet-body { animation: none; }
 }
 
+.confirm-sheet-fields {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+}
+.confirm-sheet-fields[hidden],
+.confirm-sheet-fields label[hidden] {
+    display: none;
+}
+.confirm-sheet-fields label {
+    display: grid;
+    gap: 6px;
+    font-weight: 600;
+}
+.confirm-sheet-fields select,
+.confirm-sheet-fields input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: 0 12px;
+    background: var(--paper);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
+    color: var(--ink);
+    font-size: 17px;
+}
+
+/* ---- Cancel beside a dish ---- */
+.kds-lines li,
+.rail-lines li {
+    display: flow-root;
+}
+.dish-cancel {
+    float: right;
+    margin: 0 0 4px 10px;
+}
+.dish-cancel button {
+    min-height: 44px;
+    padding: 0 14px;
+    color: var(--danger-ink, #b91c1c);
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.rail-lines .dish-cancel button {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 14px;
+}
+
 /* ---- Change card (UX-C2): over the top of the content,
    never modal; a tap or 5 s closes it. ---- */
 .change-card {
@@ -5913,6 +5963,13 @@ summary.board-ghost::-webkit-details-marker { display: none; }
     font-weight: 600;
 }
 .kds-reject input[name="reason"] {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0 10px;
+    background: var(--paper, #fff);
+    border: 1px solid var(--line-strong, #d1d5db);
+    border-radius: var(--r-md, 8px);
+    color: var(--ink, #1f2937);
     min-height: 44px;
     font-size: 17px;
 }

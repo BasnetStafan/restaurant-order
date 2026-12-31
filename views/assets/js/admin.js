@@ -126,6 +126,11 @@ const confirmSheet = (() => {
     const detail = dialog.querySelector("#confirm-sheet-detail");
     const back = dialog.querySelector("[data-confirm-back]");
     const go = dialog.querySelector("[data-confirm-go]");
+    // How many and why, for a dish's Cancel button. The form that
+    // opened the sheet sends them along (its hx-include).
+    const fields = dialog.querySelector("#confirm-sheet-fields");
+    const count = fields.querySelector("select");
+    const reason = fields.querySelector("input");
     let onGo = null;
     let onBack = null;
     let opener = null;
@@ -135,7 +140,7 @@ const confirmSheet = (() => {
     const ARMING_MS = 400;
     let armTimer = null;
     back.addEventListener("click", () => dialog.close());
-    // Tab and Shift+Tab loop between the two buttons: the
+    // Tab and Shift+Tab loop inside the sheet: the
     // modal keeps the page inert, but Tab could still leave
     // for the browser's own controls (UW1-64).
     dialog.addEventListener("keydown", (event) => {
@@ -143,7 +148,9 @@ const confirmSheet = (() => {
             return;
         }
         event.preventDefault();
-        (document.activeElement === back ? go : back).focus();
+        const stops = [count, reason, back, go].filter((el) => el.offsetParent);
+        const step = event.shiftKey ? stops.length - 1 : 1;
+        stops[(stops.indexOf(document.activeElement) + step) % stops.length].focus();
     });
     // A click on the dialog box itself (not its body) is a
     // click on the backdrop.
@@ -176,7 +183,7 @@ const confirmSheet = (() => {
         }
     });
     return {
-        // spec: { title, detail, action, danger }
+        // spec: { title, detail, action, danger, portions }
         open(spec, from, run, cancel) {
             if (dialog.open) {
                 return;
@@ -189,6 +196,12 @@ const confirmSheet = (() => {
             } else {
                 dialog.removeAttribute("aria-describedby");
             }
+            fields.hidden = spec.portions === undefined;
+            const portions = Number(spec.portions || 0);
+            count.replaceChildren(...Array.from({ length: portions }, (_, i) => new Option(i + 1, i + 1)));
+            count.value = portions || "";
+            count.parentElement.hidden = portions === 0;
+            reason.value = "";
             go.textContent = spec.action || dialog.dataset.defaultAction || "";
             go.classList.toggle("is-danger", !!spec.danger);
             go.disabled = false;
@@ -224,6 +237,7 @@ const sheetSpec = (el, title) => ({
     detail: el.dataset.confirmDetail || "",
     action: el.dataset.confirmAction || "",
     danger: el.dataset.confirmTone === "danger",
+    portions: el.dataset.confirmPortions,
 });
 
 // The confirmations that depend on what was typed: a price
@@ -1590,6 +1604,13 @@ document.addEventListener("click", (event) => {
             working.delete(elt);
         }
     });
+    // A refresh already on its way when the question opened.
+    document.body.addEventListener("htmx:beforeSwap", (event) => {
+        const elt = event.detail.requestConfig && event.detail.requestConfig.elt;
+        if (elt && elt.hasAttribute("data-poll") && document.querySelector(".confirm-sheet[open]")) {
+            event.detail.shouldSwap = false;
+        }
+    });
     document.body.addEventListener("htmx:beforeRequest", (event) => {
         const elt = event.detail.elt;
         if (!elt || !elt.hasAttribute || !elt.hasAttribute("data-poll")) {
@@ -1602,6 +1623,12 @@ document.addEventListener("click", (event) => {
         const targetSelector = elt.getAttribute("hx-target");
         const region = targetSelector ? document.querySelector(targetSelector) : elt;
         if (!region) {
+            return;
+        }
+        // A question on screen belongs to a form in the region: a
+        // refresh would take the form away and the answer with it.
+        if (document.querySelector(".confirm-sheet[open]")) {
+            event.preventDefault();
             return;
         }
         const active = document.activeElement;

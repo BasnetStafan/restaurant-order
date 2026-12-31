@@ -3,6 +3,7 @@
 //! cooking and ready columns of large cards, kitchen
 //! lines only.
 
+use crate::services::line_cancel::DishCancel;
 use askama::Template;
 
 /// One kitchen line on a card: the snapshot name, the
@@ -20,6 +21,8 @@ pub struct KdsLine {
     /// The allergens at placement (UX-G2, UQ5-2), as
     /// "Allergens: Egg, Wheat"; None when the line has none.
     pub allergens: Option<String>,
+    /// Its Cancel button.
+    pub cancel: Option<DishCancel>,
 }
 
 /// The card's one advance action, when the kitchen owns

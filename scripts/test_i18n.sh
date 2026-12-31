@@ -282,10 +282,11 @@ import re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
 pairs = dict((m.group(1), (m.group(2), m.group(3))) for m in re.finditer(
     r'\b([a-z0-9_]+): p\(\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",?\s*\)', src))
-# README §1.4: (title, action) per confirmation, 20 in all.
+# README §1.4: (title, action) per confirmation, 21 in all.
 sheets = [
     ("confirm_logout", "side_log_out"), ("confirm_branch_switch", "confirm_branch_switch_action"),
     ("confirm_cancel_order", "confirm_cancel_order_action"), ("comp_confirm", "confirm_comp_action"),
+    ("confirm_cancel_dish", "confirm_cancel_dish_action"),
     ("confirm_delete_slip", "pos_delete_slip"), ("confirm_delete_selected", "confirm_delete"),
     ("drafts_delete_confirm", "confirm_delete"), ("confirm_pay_cash", "pay_record_button"),
     ("confirm_pay_card", "pay_record_button"), ("confirm_void_bill", "confirm_void_bill_action"),
@@ -304,8 +305,8 @@ for key in [k for pair in sheets for k in pair] + ["confirm_go_back"]:
 print(len(sheets), " ".join(sorted(set(bad))))
 PY
 read N63 BAD63 < /tmp/t1_i18n_uw63.txt
-[ "$N63" = "20" ] && [ -z "$BAD63" ] \
-  && ok "UW1-63 all 20 confirmations (and Go back) have a Japanese title and action that differ from the English" \
+[ "$N63" = "21" ] && [ -z "$BAD63" ] \
+  && ok "UW1-63 all 21 confirmations (and Go back) have a Japanese title and action that differ from the English" \
   || ng "UW1-63 confirm sheet JA ($N63 sheets; missing or same as EN: $BAD63)"
 
 echo "== UW1-06 / UW1-17: the guest Wave 1 texts have Japanese of their own (UX-G1, G4..G7) =="

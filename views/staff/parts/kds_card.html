@@ -25,7 +25,8 @@
       {% if let Some(name) = card.customer_name %}<p class="kds-customer">{{ name }}</p>{% endif %}
       <ul class="kds-lines">
         {% for line in card.lines %}
-        <li><span class="kds-qty">{{ line.quantity }}×</span> <span class="kds-line-name">{{ line.name }}</span>
+        <li>{% if let Some(cancel) = line.cancel %}<form method="post" action="/admin/orders/{{ card.id }}/cancel" class="dish-cancel" hx-post="/admin/orders/{{ card.id }}/cancel" hx-target="#kds-board" hx-swap="innerHTML" hx-include="#confirm-sheet-fields" hx-disabled-elt="find button[type=submit]" hx-confirm="{{ text.fill(text.confirm_cancel_dish, line.name) }}" data-confirm-detail="{{ text.confirm_cancel_dish_detail }}" data-confirm-action="{{ text.confirm_cancel_dish_action }}" data-confirm-tone="danger" data-confirm-portions="{{ cancel.portions }}"><input type="hidden" name="ret" value="kitchen"><input type="hidden" name="what" value="{{ cancel.what }}"><button type="submit" class="secondary-button" aria-label="{{ text.fill(text.cancel_dish_label, line.name) }}">{{ text.cancel_dish }}</button></form>{% endif %}
+          <span class="kds-qty">{{ line.quantity }}×</span> <span class="kds-line-name">{{ line.name }}</span>
           {% if let Some(allergens) = line.allergens %}<span class="kds-note-box kds-allergen-box"><span class="kds-note-icon" aria-hidden="true">⚠</span> <span class="kds-note">{{ allergens }}</span></span>{% endif %}
           {% for opt in line.options %}<span class="kds-opt">{{ opt }}</span>{% endfor %}
           {% if let Some(note) = line.note %}<span class="kds-note-box"><span class="kds-note-icon" aria-hidden="true">⚠</span> <span class="kds-note">{{ note }}</span></span>{% endif %}

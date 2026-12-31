@@ -1,4 +1,5 @@
 <div id="board" hx-get="{{ board_poll_url }}" hx-trigger="every 30s" data-poll hx-target="#board" hx-swap="outerHTML">
+{% include "staff/parts/page_current.html" %}
 {% if let Some(message) = page_error %}
 <p class="form-error" role="alert" data-toast-error>{{ message }}</p>
 {% endif %}
@@ -146,8 +147,8 @@
       <p class="rail-head" id="rail-head-{{ row.id }}"><span class="rail-id">#{{ row.id }}</span> <strong class="rail-place">{{ row.place_label }}</strong>{% if let Some(who) = row.who_label %} <span class="rail-who">{{ who }}</span>{% endif %}</p>
       {% if !row.lines.is_empty() %}
       <ul class="rail-lines" aria-label="{{ text.board_card_items }}">
-        {% for line in row.lines %}<li>{{ line.name }} <span class="rail-qty">×{{ line.quantity }}</span>{% if !line.options_text.is_empty() %} <span class="rail-opts">{{ line.options_text }}</span>{% endif %}</li>{% endfor %}
-        {% if row.more_lines > 0 %}<li class="rail-more-lines">{{ text.fill1(text.board_card_more_lines, row.more_lines) }}</li>{% endif %}
+        {% for line in row.lines %}{% include "staff/parts/rail_line.html" %}{% endfor %}
+        {% if !row.rest.is_empty() %}<li class="rail-more-lines">{{ text.fill1(text.board_card_more_lines, row.rest.len()) }}</li>{% endif %}
       </ul>
       {% endif %}
       {% if !row.failed_jobs.is_empty() %}
@@ -192,6 +193,7 @@
         <div><dt>{{ text.board_card_print }}</dt><dd>{% if row.failed_jobs.is_empty() %}{{ text.board_card_print_ok }}{% else %}{{ text.board_card_print_failed }}{% endif %}</dd></div>
         <div><dt>{{ text.board_card_order_id }}</dt><dd>{{ row.id }}</dd></div>
       </dl>
+      {% if !row.rest.is_empty() %}<ul class="rail-lines" aria-label="{{ text.board_card_items }}">{% for line in row.rest %}{% include "staff/parts/rail_line.html" %}{% endfor %}</ul>{% endif %}
       <div class="rail-detail-actions">
         <form method="post" action="/admin/orders/{{ row.id }}/priority" class="admin-inline-form" hx-post="/admin/orders/{{ row.id }}/priority" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">{% include "staff/parts/board_return.html" %}
           {% if row.urgent %}<input type="hidden" name="priority" value="normal"><button type="submit" class="secondary-button board-ghost">{{ text.ui_clear_urgent }}</button>{% else %}<input type="hidden" name="priority" value="urgent"><button type="submit" class="secondary-button board-ghost">{{ text.ui_mark_urgent }}</button>{% endif %}

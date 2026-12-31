@@ -139,6 +139,7 @@ async fn build_board(
                     .iter()
                     .filter(|line| line.item.printer_target == "kitchen")
                     .map(|line| KdsLine {
+                        cancel: crate::services::line_cancel::offer(&row.status, &line.item),
                         // English name, the stored name when
                         // none is set (as on the order slip).
                         name: crate::services::all_day::line_name(&line.item, true),

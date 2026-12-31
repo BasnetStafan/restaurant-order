@@ -447,7 +447,9 @@ pub fn render_kitchen_ticket<T: TicketBuilder>(
     let mut ticket = T::new();
     ticket.line(&rule);
     ticket.bold(true).line(place_label).bold(false);
-    ticket.line(&format!("Order #{}  {}", order.order.id, time_text));
+    // A cancelled dish goes by the number on the first slip.
+    let number = order.order.split_from.unwrap_or(order.order.id);
+    ticket.line(&format!("Order #{number}  {time_text}"));
     if order.order.status == "cancelled" {
         // A served order's cancellation is a bookkeeping
         // correction, not a stop order (design section
@@ -1200,6 +1202,7 @@ pub(crate) mod test_support {
                 voided_at: None,
                 voided_by: None,
                 cancel_reason: None,
+                split_from: None,
                 branch_id: 1,
                 priority: "normal".to_string(),
             },

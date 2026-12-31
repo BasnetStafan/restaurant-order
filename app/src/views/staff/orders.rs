@@ -1,5 +1,6 @@
 //! Template structs for the staff orders (floor) page.
 
+use crate::services::line_cancel::DishCancel;
 use askama::Template;
 
 use crate::views::staff::items::SelectOption;
@@ -16,6 +17,8 @@ pub struct BoardLineView {
     /// The chosen option values joined with " · ", in the
     /// same language as the name; empty when none.
     pub options_text: String,
+    /// Its Cancel button.
+    pub cancel: Option<DishCancel>,
 }
 
 /// One refused table attempt on the board (KR-1, TA-10).
@@ -166,8 +169,8 @@ pub struct StaffOrderRowView {
     /// The first item lines of the order, as the card shows
     /// them (Rail).
     pub lines: Vec<BoardLineView>,
-    /// How many further lines the card leaves out.
-    pub more_lines: usize,
+    /// The further lines, listed under Details.
+    pub rest: Vec<BoardLineView>,
     /// The next status this order may advance to, with its
     /// button label; None when the order is final.
     pub next: Option<(String, String)>,

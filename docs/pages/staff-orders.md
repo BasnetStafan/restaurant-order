@@ -59,7 +59,7 @@ line; status badges; total; action buttons full width).
 |---|---|---|---|
 | Advance (next status) | The area that owns the move (spec §6.2) | Status moves; event written | Not the owner's area; illegal move; stale (already moved) |
 | Picked up (pay-at-pickup takeout) | service / orders | A sheet asks for the method (cash / card) and, for cash, the amount tendered with the change shown; then the payment is recorded and the order moves to picked up, in one transaction. The receipt prints, and cash also opens the drawer (CF-D6). A cash hand-over then shows the change card (UX-C2, README §1.4) 🔵 | Tendered less than due |
-| Cancel | orders / kitchen / service | Placed or cooking only; reason required ("A cancellation needs a reason."). Stock restored; a キャンセル ticket prints if a ticket had printed | Served or ready: no Cancel button (DV-3, use a comp on S-12); has a payment |
+| Cancel | orders / kitchen / service | Placed or cooking only; the Cancel button beside a dish cancels that dish or some of its portions (confirm window, reason optional); Cancel under Details cancels the whole order, reason required ("A cancellation needs a reason."). Stock restored; a キャンセル ticket prints if a ticket had printed | Served or ready: no Cancel button (DV-3, use a comp on S-12); has a payment |
 | Mark urgent / Clear urgent | Any board key | Priority toggled; audited | — |
 | Reprint | Any board key | A new job stamped 【再印刷】 | — |
 | Dismiss print problem | Any board key | Reason required; the job leaves the panel; audited (DV-9) | No reason |
@@ -207,7 +207,7 @@ prep time once cooking.
 | Leftovers strip | Open orders from earlier business dates ("Leftovers from earlier days — still open" / 前日以前の未完了分) | The same actions, plus **Mark served** on every dine-in card (placed, cooking or ready; any account that can open the board): no other screen shows these orders. The strip stays open across refreshes. Up to 100 shown, then "+{n} more" |
 
 On every card: **Urgent / Clear urgent** · **Reject…**
-(placed and cooking only; reason required; it is a cancel).
+(placed and cooking only; reason required; it cancels the whole order). Beside each dish: **Cancel**, for that dish alone (reason optional).
 Sort: urgent first, then oldest first. Orders whose lines
 are all counter-station never appear.
 
