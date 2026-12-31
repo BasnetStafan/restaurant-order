@@ -407,4 +407,3 @@ pub mod register;
 pub mod reports;
 pub mod service;
 pub mod setup;
-pub mod takeout_gate;

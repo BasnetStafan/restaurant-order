@@ -321,7 +321,7 @@ decision 2026-12-06, Q2).
 
 | Step | Guest action | System behaviour |
 |---|---|---|
-| 1 | Scan the table QR | The token hash finds the table and the phone joins its single live session (or opens one). Inactive tables and branches refuse. **Built 🔒 (§15.4, approved 2026-12-12, built 2026-12-26):** each phone gets a right to the visit it joined; when the bill closes every right ends. To order again that phone scans again, which starts a new visit, or joins one its own party started; it never joins another party's (changed 2026-12-28). |
+| 1 | Scan the table QR | The token hash finds the table and the phone joins its single live session (or opens one). Inactive tables and branches refuse. **Built 🔒 (§15.4, approved 2026-12-12, built 2026-12-26):** each phone gets a right to the visit it joined; when the bill closes every right ends. A paid table's QR stops; to order again the guest scans the new QR staff make (changed 2026-12-31). |
 | 2 | Build the order | Every phone at the table edits one **shared cart**. Each phone sees another phone's change within 15 s (UX-G5, Wave 1 🔵). |
 | 3 | Place the order | The guest reviews the cart in a summary sheet first (UX-G4, Wave 1 🔵). The O1 transaction runs and tickets print: table label (large), time, order id, lines, options, notes. More rounds can follow. A cart or a total that changed after the summary was shown places nothing: the guest sees the new total and confirms again, so nobody is charged another amount than the one confirmed (CF-D3, 2026-12-29, `WORKBOOK_CAMPAIGN_FIXES.md`; takeout checkout alike). |
 | 4 | See what was ordered | The orders page and the bill list every round with its lines and total. They show **no** kitchen progress (Received / Cooking / Served): staff are too busy to keep it current for guests (owner decision, 2026-12-29). Only a cancelled round says so. The staff screens keep every status |
@@ -761,7 +761,7 @@ export and import carry `tags` (codes joined with `;`) and
 | Activate / deactivate | Inactive tables refuse new sessions. The question names an open visit and its unpaid amount; Billing keeps the table until that visit is closed |
 | Delete | **Inactive tables only** (owner, 2026-12-31; replaces "never deleted"). Refused while the table's visit has live orders or a payment in progress. The table leaves every list, its QR stops for good and its label can be used again; the row is kept (`deleted_at`) so past orders, payments and reports are unchanged. No undo. Audited as `table.delete` |
 | QR sheet | Table label, plus the branch name when there is more than one branch |
-| Permanent QR | **A table's QR is printed once and kept** (owner, 2026-12-12). Each party scanning it joins the table's live session or, when none is open, starts a new one (§5.2 step 1, §6.1); the session closes when the bill is paid, so the next party gets a fresh session from the same code. Normal service never regenerates a token |
+| One QR per party | **A table's QR stops when its bill is fully paid** (owner, 2026-12-31, replacing "printed once and kept" of 2026-12-12). Everyone of a party scans the same code and joins the table's live session (§5.2 step 1, §6.1). The payment that closes the bill also marks the visit's waiting orders served, resolves its staff calls and stops the QR. Staff make the next party's QR with one tap, on the table's Billing tile or here, and print it (`WORKBOOK_QR_PER_PARTY.md`). A visit closed without a payment keeps the QR |
 | Regenerate and print all 🟤 | (UX-M7, Wave 5; owner decision 2026-12-06, Q7.) A rare tool, for the first print of a new setup or replacing every sticker (for example after a link was leaked): one action regenerates the token of every table of the working branch in **one transaction** and opens a print sheet of all of them (one table per A4 page). **Owner only**: it needs `tables` **and** the permission `qr_reset` (§7.1), held only by the Owner and Super Administrator presets (UQ5-9). Behind a warning ("Every printed QR code for this branch stops working, now") and a **typed confirmation of the branch name**, checked on the server as well as in the page. The one-time rule (A2) is unchanged: only the hashes are stored, the readable links exist once, on that sheet, and opening it uses them up. Audited as `tables.regenerate_all` with the table count. It covers **every table of the branch, active and inactive** (not deleted ones), and is allowed while guests are seated: the warning shows how many tables have an open session, whose phones must scan the new code (UQ5-10) |
 
 ### 7.11 Content
@@ -1044,7 +1044,7 @@ written in the sections referenced.
 
 | ID | Risk | Status |
 |---|---|---|
-| KR-1 | **Stale table link** (UQ5-11, 2026-12-12). Table QR codes are permanent, so a table's link stays in every past guest's browser history. Reopening it later joins whatever party is seated at that table and can add to their cart and orders. No money is at risk (nothing is paid by phone, M7), but fake orders and a confused bill are possible. How far it reaches depends on whether the server is reachable from outside the shop LAN (§2.5) | Recorded as a known risk by the owner; no fix in Wave 5. **Fix approved 2026-12-12 (§15.4 below, "the visit ends at payment"); built 2026-12-26** (`WORKBOOK_TABLE_ACCESS.md` §9 records the outcomes); the residual risk in §15.4 stands |
+| KR-1 | **Stale table link** (UQ5-11, 2026-12-12). Table QR codes are permanent, so a table's link stays in every past guest's browser history. Reopening it later joins whatever party is seated at that table and can add to their cart and orders. No money is at risk (nothing is paid by phone, M7), but fake orders and a confused bill are possible. How far it reaches depends on whether the server is reachable from outside the shop LAN (§2.5) | Recorded as a known risk by the owner; no fix in Wave 5. **Fix approved 2026-12-12 (§15.4 below, "the visit ends at payment"); built 2026-12-26** (`WORKBOOK_TABLE_ACCESS.md` §9 records the outcomes); the residual risk in §15.4 ended for paid tables on 2026-12-31, when a table's QR began to stop with its bill |
 
 ### 15.4 KR-1 decision: the visit ends at payment 🔒 (approved 2026-12-12)
 
@@ -1083,7 +1083,7 @@ too).
 
 | They reopen the link… | Result |
 |---|---|
-| on the same phone, the same business date, table free | Opens a new visit (TA-4) |
+| on the same phone, the same business date, after paying | Refused: the paid QR has stopped. A new QR from staff opens a new visit (TA-4) |
 | on the same phone, the same business date, another party ordering | Refused (TA-4) |
 | on the same phone, after the business date (or after the customer session ended: 12 h without use) | Treated as a new phone (below) |
 | on another device, a cleared browser, from a photo or a forwarded link | The server cannot tell them from a guest at the table: they join the current visit, or open one at a free table |
@@ -1117,8 +1117,8 @@ Preventing the rest needs a step only people at the table can take
 |---|---|---|
 | A guest arrives late, or a party changes phones mid-meal | Scans and orders (TA-1); after 15 minutes shows as "New phone" on the tile | None |
 | A guest's browser clears cookies mid-meal | Scans again and joins as a new Phone n | None |
-| The billed-out guest reopens the link on the same phone | Table free: a new visit (TA-4). Another party ordering: refused, nothing reaches the kitchen | A tap on a saved link at a free table opens a visit; staff see an order at a table with nobody at it |
-| A same-day returning guest sits at the same table again | Their phone is refused by TA-4; they order by telling staff (counter entry), or from another phone | Only if they ask |
+| The billed-out guest reopens the link, on any phone | Refused until staff make the table a new QR, and the old link never opens the new one's visit | None for a paid table |
+| A same-day returning guest sits at the same table again | Staff hand them the table's new QR | Nothing beyond the new QR every party gets |
 | A stranger with the link on another device | Orders like a guest; visible as Phone n / "New phone" or as a visit at an empty table; staff may remove the phone and cancel or comp | Only when noticed |
 | Ordering after the bill closes | Every right of that visit is gone (TA-3) | None |
 
@@ -1146,6 +1146,9 @@ separate upgrade.
 
 | Date | Decision | Status |
 |---|---|---|
+| 2026-12-31 | **One QR per party** (`WORKBOOK_QR_PER_PARTY.md`, migration 77). A fully paid bill marks the visit's waiting orders served, resolves its calls and stops the table's QR; the table stays, and staff make a fresh QR for the next party. Replaces "a table's QR is printed once and kept" (2026-12-12) and "a guest may order again by scanning again" (2026-12-28), and closes KR-1 for paid tables. Voiding such a bill still returns the stock of dishes that were never served | Asked for by the owner; awaiting review |
+| 2026-12-31 | **Takeout at the counter is always open.** The takeout switch of 2026-12-26 now covers the guests' own takeout pages only; staff enter a takeout order at counter entry without a table, whatever the switch says | Asked for by the owner; awaiting review |
+| 2026-12-31 | **Table QR slip headed like the receipt**: the emblem at half its former size with the shop name beside it, at the left | Asked for by the owner; awaiting review |
 | 2026-12-28 | **Staff calls print at the counter** (`WORKBOOK_CALL_SLIP.md`, migration 75). Staff missed calls because the on-screen alert is brief; the call itself stays until staff resolve it, and that is unchanged. A new call prints a slip; a new reason on an open call prints a follow-up; a repeat prints nothing (at most 4 slips per open call). Dine-in only | Built 2026-12-28 |
 | 2026-12-26 | **MONEY-5, owner decisions OD-1…OD-3** (`openspec/changes/money-5-bill-business-date/`, `WORKBOOK_BILL_BUSINESS_DATE.md`). OD-1: a bill counts on the business date it is paid; bills paid before the change keep their dating. OD-2: the Z-report and the sales and tax reports read that same date. OD-3: a partly-paid bill refuses the Z-close. With it: a bill counting on a Z-closed date takes no void, comp or bill discount (item return instead). Money rule change, owner-approved. Migration 69 (`orders.sales_at`) | Approved by owner; built 2026-12-26 |
 | 2026-12-26 | **Overnight decisions taken on the owner's behalf** (`docs/AUTONOMOUS_DECISIONS_2026-12-26.md`, for the owner's morning review): D1 hosted server (VPS) with CloudPRNT printers, LAN install still supported (§2.5); D2 one installation per shop (§16); D3 TIMuRu is the product name, the shop name is shop-profile data; D4 release with Square off; D5 audit log needs `reports`, scoped to the branch. Phase 2: production never migrates at boot (`server --provision` after a proven backup), release bundle, service units, nightly proven backups, restore runbook (docs/OPERATIONS.md) | Built, awaiting owner review |

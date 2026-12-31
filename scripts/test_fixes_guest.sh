@@ -226,8 +226,8 @@ shows "The bill is being processed" && [ "$(held $V $SAM)" = "0" ] \
   && ok "CF-GUEST-B9b Order again while the bill is settled speaks about the bill" || ng "CF-GUEST-B9b frozen order again"
 spost $JA "/admin/billing/$V/pay" "/admin/billing/$V" --data-urlencode "method=cash" --data-urlencode "tendered_yen=100000" >/dev/null
 page $A /menu
-[ "$(db1 "SELECT status FROM table_sessions WHERE id = $V")" = "closed" ] && shows "To order again, scan the QR code on your table, or ask our staff." \
-  && ok "CF-GUEST-B9c a paid visit's menu says a new scan works" || ng "CF-GUEST-B9c paid menu"
+[ "$(db1 "SELECT status FROM table_sessions WHERE id = $V")" = "closed" ] && shows "To order again, please ask our staff for a new QR code." \
+  && ok "CF-GUEST-B9c a paid visit's menu says to ask for a new QR code" || ng "CF-GUEST-B9c paid menu"
 spost $JA "/admin/billing/$V/void" "/admin/billing/$V" --data-urlencode "reason=FXG $RUN" >/dev/null
 page $A /bill
 if [ -n "$(db1 "SELECT voided_at FROM table_sessions WHERE id = $V")" ] && shows "This bill was cancelled" && ! shows "fully paid"; then

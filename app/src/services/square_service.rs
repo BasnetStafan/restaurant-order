@@ -365,63 +365,16 @@ pub async fn start_session_payment(
     let Some(client) = SquareClient::from_config() else {
         return Ok(SquareStart::TerminalUnreachable);
     };
-    let session = table_session_repository::find_by_id(pool, table_session_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    match session.status.as_str() {
-        "bill_requested" => {}
-        "closed" => {
-            return Err(AppError::Conflict(
-                crate::staff_text::current()
-                    .msg_session_is_already_closed
-                    .to_string(),
-            ));
-        }
-        _ => {
-            return Err(AppError::Conflict(
-                crate::staff_text::current()
-                    .msg_session_is_not_awaiting_payment
-                    .to_string(),
-            ));
-        }
-    }
-
-    let mut tx = pool.begin().await?;
-    let locked = table_session_repository::find_by_id_in_tx(&mut tx, table_session_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    if locked.status != "bill_requested" || locked.voided_at.is_some() {
-        return Err(AppError::Conflict(
-            crate::staff_text::current()
-                .msg_session_is_not_awaiting_payment
-                .to_string(),
-        ));
-    }
-    if crate::services::register_service::open_business_day_in_tx(&mut tx, locked.branch_id)
-        .await?
-        .is_none()
-    {
-        return Err(AppError::Conflict(
-            crate::staff_text::current()
-                .msg_day_closed_no_payment
-                .to_string(),
-        ));
-    }
-    let total = match locked.frozen_total_yen {
-        Some(frozen) => frozen,
-        None => {
-            crate::repositories::order_repository::total_for_session_in_tx(
-                &mut tx,
-                table_session_id,
-            )
-            .await?
-        }
-    };
-    let paid = payment_repository::captured_sum_in_tx(&mut tx, table_session_id).await?;
+    let crate::services::billing_service::PayableBill {
+        mut tx,
+        session: locked,
+        total,
+        paid,
+        in_flight,
+    } = crate::services::billing_service::lock_payable(pool, table_session_id).await?;
     // Pending Square checkouts are money already being
     // collected on the device: a second start must not
     // promise the same yen again (two cashiers, one bill).
-    let in_flight = payment_repository::pending_square_sum_in_tx(&mut tx, table_session_id).await?;
     let uncovered = (total - paid - in_flight).max(0);
     if uncovered == 0 {
         return Ok(SquareStart::Refused { remaining: 0 });
@@ -695,7 +648,7 @@ pub async fn apply_checkout_status(
             };
             let paid = payment_repository::captured_sum_in_tx(&mut tx, session_id).await?;
             if paid >= total {
-                table_session_repository::set_status_in_tx(&mut tx, session_id, "closed").await?;
+                table_session_repository::close_paid_in_tx(&mut tx, session_id, None).await?;
                 crate::services::print_service::queue_in_tx(
                     &mut tx,
                     session.branch_id,

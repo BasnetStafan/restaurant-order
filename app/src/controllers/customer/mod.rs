@@ -166,7 +166,11 @@ async fn bound_context(
     let Some(table) = table_repository::find_table(pool, table_session.table_id).await? else {
         return Ok(None);
     };
-    if !table.is_active || !binding_token_check(pool, session, table.id).await? {
+    // A paid visit is the phone's own to look at, also once the
+    // table has the next party's QR.
+    if table_session.status != "closed"
+        && (!table.is_active || !binding_token_check(pool, session, table.id).await?)
+    {
         return Ok(None);
     }
     Ok(Some(TableContext {
@@ -178,10 +182,6 @@ async fn bound_context(
 
 /// Renders the polite refusal page with a messages.rs
 /// text, localized for the phone session's language (U2).
-/// What a refused add hands back to the item page (U8):
-/// the quantity, note and chosen option values as typed,
-/// so the re-render keeps the customer's input instead of
-/// resetting the form.
 /// Deserialises an optional numeric field: an empty
 /// submitted value reads as None (unset) — never as a
 /// parse failure that rejects the whole request with a
@@ -202,28 +202,23 @@ where
             .ok_or_else(|| D::Error::custom("not a whole number")),
     }
 }
-/// Deserialises an optional numeric field: an empty
-/// submitted value reads as None (unset) — never as a
-/// parse failure that rejects the whole request with a
-/// raw framework error page. A typed number reads by the
-/// shared rule ([`crate::validation::whole_number`]).
+
+/// [`empty_as_none_i64`] for a field that must also fit an i32.
 pub fn empty_as_none_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    use serde::Deserialize;
     use serde::de::Error as _;
-    let raw = Option::<String>::deserialize(deserializer)?;
-    match raw {
-        None => Ok(None),
-        Some(text) if text.trim().is_empty() => Ok(None),
-        Some(text) => crate::validation::whole_number(&text)
-            .and_then(|value| i32::try_from(value).ok())
-            .map(Some)
-            .ok_or_else(|| D::Error::custom("not a whole number")),
-    }
+    empty_as_none_i64(deserializer)?
+        .map(i32::try_from)
+        .transpose()
+        .map_err(|_| D::Error::custom("not a whole number"))
 }
 
+/// What a refused add hands back to the item page (U8):
+/// the quantity, note and chosen option values as typed,
+/// so the re-render keeps the customer's input instead of
+/// resetting the form.
 pub struct ItemEcho {
     /// Quantity as typed.
     pub quantity: i32,

@@ -376,11 +376,7 @@ pub fn create_router(
         .route(
             "/admin/counter-entry/quote",
             get(staff::counter_entry::quote),
-        )
-        .route_layer(axum::middleware::from_fn_with_state(
-            pool.clone(),
-            staff::takeout_gate::counter_entry,
-        ));
+        );
     let staff_routes: Router<PgPool> = Router::new()
         .merge(counter_entry_routes)
         .route("/admin", get(staff::auth::entry).post(staff::auth::login))

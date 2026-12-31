@@ -93,31 +93,31 @@ pub trait TicketBuilder {
     /// nothing for an empty raster.
     fn raster(&mut self, raster: &crate::logo_raster::LogoRaster) -> &mut Self;
 
-    /// The large shop emblem as raster graphics, at the
-    /// current alignment. Prints nothing when the emblem
-    /// asset failed to decode.
-    fn logo(&mut self) -> &mut Self {
-        self.raster(crate::logo_raster::logo_raster())
-    }
-
     /// The small (receipt) shop emblem, at the current
-    /// alignment.
+    /// alignment. Prints nothing when the emblem asset failed
+    /// to decode.
     fn small_logo(&mut self) -> &mut Self {
         self.raster(crate::logo_raster::small_logo_raster())
     }
 
-    /// The receipt header, left-aligned: the small emblem
-    /// with the shop name beside it in the brand serif. A
-    /// name the embedded font cannot draw (a Japanese name,
-    /// for one) prints as the small emblem and then the name
-    /// in bold double-size printer text.
-    fn header(&mut self, name: &str, columns: usize) -> &mut Self {
+    /// The header of a receipt or a table QR slip, left-aligned:
+    /// the emblem (small on a receipt, large on the slip) with
+    /// the shop name beside it in the brand serif. A name the
+    /// embedded font cannot draw (a Japanese name, for one)
+    /// prints as the emblem and then the name in bold
+    /// double-size printer text.
+    fn header(&mut self, name: &str, large: bool, columns: usize) -> &mut Self {
+        use crate::logo_raster as art;
         self.align(0);
-        match crate::logo_raster::header_raster(name, crate::logo_raster::columns_to_dots(columns))
-        {
+        let (dots, emblem) = if large {
+            (art::LOGO_WIDTH_DOTS, art::logo_raster())
+        } else {
+            (art::SMALL_LOGO_DOTS, art::small_logo_raster())
+        };
+        match art::header_raster(name, dots, art::columns_to_dots(columns)) {
             Some(raster) => self.raster(&raster),
             None => self
-                .small_logo()
+                .raster(emblem)
                 .bold(true)
                 .double(true)
                 .line(name.trim())
@@ -832,7 +832,7 @@ fn render_bill_layout<T: TicketBuilder>(
     // The shop block, left-aligned as Japanese shop receipts
     // open: the small emblem with the name beside it, then
     // the address, TEL and registration number.
-    ticket.header(&shop.name, columns);
+    ticket.header(&shop.name, false, columns);
     for part in shop.address.lines() {
         let part = part.trim();
         if !part.is_empty() {
@@ -931,9 +931,10 @@ pub struct ReceiptLine {
     pub discount_text: Option<String>,
 }
 
-/// Renders a table's QR slip: the shop emblem and name,
-/// the table label large (and the branch in a multi-branch
-/// shop), the ordering link as the printer's native QR
+/// Renders a table's QR slip, headed like a receipt: the shop
+/// emblem with the name beside it and the branch (in a
+/// multi-branch shop) at the left, then the table label large
+/// in the centre. Below it the ordering link as the printer's native QR
 /// code, and the guest scan lines in Japanese and English.
 /// No URL text and no drawer kick. `url` is the one-time
 /// ordering link, held in memory only (see
@@ -949,18 +950,17 @@ pub fn render_table_qr<T: TicketBuilder>(
 ) -> Vec<u8> {
     let rule = "-".repeat(columns);
     let mut ticket = T::new();
-    ticket.align(1).logo().line(shop_name);
-    ticket.line(&rule);
-    ticket
-        .double(true)
-        .bold(true)
-        .line(&format!("テーブル {label}"))
-        .bold(false)
-        .double(false);
+    ticket.header(shop_name, true, columns);
     if !branch_name.is_empty() {
         ticket.line(branch_name);
     }
     ticket.blank();
+    ticket
+        .align(1)
+        .double(true)
+        .line(&format!("テーブル {label}"))
+        .double(false);
+    ticket.line(&rule);
     ticket.qr(url);
     ticket.blank();
     ticket.line(scan_ja);
@@ -1825,9 +1825,12 @@ mod tests {
             )
         };
         let timmur = render("Timmur");
-        let raster =
-            crate::logo_raster::header_raster("Timmur", crate::logo_raster::columns_to_dots(42))
-                .unwrap();
+        let raster = crate::logo_raster::header_raster(
+            "Timmur",
+            64,
+            crate::logo_raster::columns_to_dots(42),
+        )
+        .unwrap();
         let mut head = vec![
             0x1B, 0x40, 0x1C, 0x26, 0x1B, 0x61, 0x00, 0x1D, 0x76, 0x30, 0x00,
         ];

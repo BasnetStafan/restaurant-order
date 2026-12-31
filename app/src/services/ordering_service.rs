@@ -14,8 +14,8 @@ use crate::messages::{
     CUSTOMER_OPTION_REQUIRED_MESSAGE, CUSTOMER_ORDER_ALREADY_SENT_MESSAGE,
     CUSTOMER_QUANTITY_RANGE_MESSAGE, CUSTOMER_SESSION_FROZEN_MESSAGE,
     CUSTOMER_TABLE_INACTIVE_MESSAGE, CUSTOMER_TABLE_NOT_FOUND_MESSAGE,
-    CUSTOMER_TOTAL_CHANGED_MESSAGE, customer_item_unavailable_message,
-    customer_option_missing_message,
+    CUSTOMER_TABLE_QR_PAID_MESSAGE, CUSTOMER_TOTAL_CHANGED_MESSAGE,
+    customer_item_unavailable_message, customer_option_missing_message,
 };
 use crate::models::menu::MenuItem;
 use crate::models::ordering::{CartLineWithOptions, LineOption, TableSession};
@@ -45,6 +45,9 @@ pub async fn resolve_table(pool: &PgPool, raw_token: &str) -> Result<DiningTable
         // like an inactive table (W1): the branch is the
         // table's, resolved from the row, never from the
         // request.
+        Some(table) if table.qr_retired_at.is_some() => Err(AppError::Conflict(
+            CUSTOMER_TABLE_QR_PAID_MESSAGE.to_string(),
+        )),
         Some(table)
             if table.is_active && branch_repository::is_active(pool, table.branch_id).await? =>
         {
@@ -505,13 +508,53 @@ pub async fn place_dine_in_order(
     // prices it would charge.
     confirmed.check(&lines)?;
 
-    let mut new_items: Vec<NewOrderItem> = Vec::new();
+    let checked = check_lines(&mut tx, branch_id, &lines).await?;
+    let order_id = order_repository::insert_order(
+        &mut tx,
+        "dine_in",
+        Some(table_session_id),
+        "placed",
+        checked.total,
+        None,
+        entered_by_staff_id,
+        branch_id,
+    )
+    .await?;
+    if let Some(phone_id) = phone_id {
+        crate::repositories::table_phone_repository::set_order_phone(&mut tx, order_id, phone_id)
+            .await?;
+    }
+    write_lines(&mut tx, branch_id, order_id, entered_by_staff_id, checked).await?;
+    cart_repository::clear_in_tx(&mut tx, table_session_id).await?;
+    tx.commit().await?;
+    Ok(order_id)
+}
+
+/// A cart proven orderable, ready to be written as an order.
+struct CheckedLines {
+    items: Vec<NewOrderItem>,
+    /// The stations that get a kitchen ticket.
+    targets: BTreeSet<String>,
+    /// The lines' total, before any bill discount.
+    total: i64,
+    /// The tracked lines the order takes from the stock (W6).
+    stock: Vec<StockLine>,
+}
+
+/// Re-proves every line of a cart inside the placement's
+/// transaction and prices it (dine-in and takeout alike).
+async fn check_lines(
+    tx: &mut sqlx::PgConnection,
+    branch_id: i64,
+    lines: &[crate::models::ordering::CartLineWithOptions],
+) -> Result<CheckedLines, AppError> {
+    let mut items: Vec<NewOrderItem> = Vec::new();
     let mut targets: BTreeSet<String> = BTreeSet::new();
     let mut total: i64 = 0;
     // W6: the tracked lines this placement will
     // decrement, collected during the re-check below.
     let mut stock_lines: Vec<StockLine> = Vec::new();
-    for line in &lines {
+    for line in lines {
         // Re-prove orderability inside the transaction: a
         // sold-out flip between cart and placement must refuse
         // the order, not print a ticket the kitchen cannot fill.
@@ -523,7 +566,7 @@ pub async fn place_dine_in_order(
         // read on this transaction's connection.
         let orderable = match line.line.item_id {
             Some(item_id) => {
-                match menu_repository::orderability_on(&mut tx, branch_id, item_id).await? {
+                match menu_repository::orderability_on(&mut *tx, branch_id, item_id).await? {
                     Some(row) => {
                         let orderable = row.availability(crate::models::jst::jst_now())
                             == menu_repository::Availability::Orderable;
@@ -550,7 +593,7 @@ pub async fn place_dine_in_order(
         }
         total += line.line_total_yen();
         targets.insert(line.line.printer_target.clone());
-        new_items.push(NewOrderItem {
+        items.push(NewOrderItem {
             item_id: line.line.item_id,
             name: line.line.item_name.clone(),
             name_en: line.line.item_name_en.clone(),
@@ -567,36 +610,30 @@ pub async fn place_dine_in_order(
             tax_kind: Some(line.line.mode.clone()),
         });
     }
-
-    let order_id = order_repository::insert_order(
-        &mut tx,
-        "dine_in",
-        Some(table_session_id),
-        "placed",
+    Ok(CheckedLines {
+        items,
+        targets,
         total,
-        None,
-        entered_by_staff_id,
-        branch_id,
-    )
-    .await?;
-    if let Some(phone_id) = phone_id {
-        crate::repositories::table_phone_repository::set_order_phone(&mut tx, order_id, phone_id)
-            .await?;
+        stock: stock_lines,
+    })
+}
+
+/// Writes a placed order's lines, takes them from the stock and
+/// queues its kitchen tickets, in the placement's transaction.
+async fn write_lines(
+    tx: &mut sqlx::PgConnection,
+    branch_id: i64,
+    order_id: i64,
+    staff_id: Option<i64>,
+    mut checked: CheckedLines,
+) -> Result<(), AppError> {
+    for item in &checked.items {
+        order_repository::insert_order_item(&mut *tx, order_id, item).await?;
     }
-    for item in &new_items {
-        order_repository::insert_order_item(&mut tx, order_id, item).await?;
-    }
-    decrement_stock_lines(
-        &mut tx,
-        branch_id,
-        order_id,
-        entered_by_staff_id,
-        &mut stock_lines,
-    )
-    .await?;
-    for target in &targets {
+    decrement_stock_lines(&mut *tx, branch_id, order_id, staff_id, &mut checked.stock).await?;
+    for target in &checked.targets {
         crate::services::print_service::queue_in_tx(
-            &mut tx,
+            &mut *tx,
             branch_id,
             Some(order_id),
             None,
@@ -605,9 +642,7 @@ pub async fn place_dine_in_order(
         )
         .await?;
     }
-    cart_repository::clear_in_tx(&mut tx, table_session_id).await?;
-    tx.commit().await?;
-    Ok(order_id)
+    Ok(())
 }
 
 /// Places a takeout order from a phone-session cart
@@ -719,65 +754,10 @@ pub async fn place_takeout_order_for_owner(
     }
     confirmed.check(&lines)?;
 
-    let mut new_items: Vec<NewOrderItem> = Vec::new();
-    let mut targets: BTreeSet<String> = BTreeSet::new();
-    let mut total: i64 = 0;
+    let checked = check_lines(&mut tx, branch_id, &lines).await?;
     let mut by_rate: std::collections::BTreeMap<i32, i64> = std::collections::BTreeMap::new();
-    // W6: the tracked lines this placement decrements
-    // (see the dine-in placement).
-    let mut stock_lines: Vec<StockLine> = Vec::new();
-    for line in &lines {
-        // Custom (ad-hoc) register lines: no master row
-        // to re-prove (see the dine-in placement).
-        // W5: the re-check is the full availability
-        // predicate (active chain + sold-out + windows),
-        // read on this transaction's connection.
-        let orderable = match line.line.item_id {
-            Some(item_id) => {
-                match menu_repository::orderability_on(&mut tx, branch_id, item_id).await? {
-                    Some(row) => {
-                        let orderable = row.availability(crate::models::jst::jst_now())
-                            == menu_repository::Availability::Orderable;
-                        if orderable && row.stock_quantity.is_some() {
-                            stock_lines.push(StockLine {
-                                item_id,
-                                quantity: line.line.quantity,
-                                name: line.line.item_name.clone(),
-                                name_en: line.line.item_name_en.clone(),
-                            });
-                        }
-                        orderable
-                    }
-                    None => false,
-                }
-            }
-            None => true,
-        };
-        if !orderable {
-            return Err(AppError::Conflict(customer_item_unavailable_message(
-                &line.line.item_name,
-                line.line.item_name_en.as_deref(),
-            )));
-        }
-        total += line.line_total_yen();
-        *by_rate.entry(line.effective_tax_rate()).or_default() += line.line_total_yen();
-        targets.insert(line.line.printer_target.clone());
-        new_items.push(NewOrderItem {
-            item_id: line.line.item_id,
-            name: line.line.item_name.clone(),
-            name_en: line.line.item_name_en.clone(),
-            unit_price_yen: line.unit_price_yen(),
-            quantity: line.line.quantity,
-            tax_rate: line.effective_tax_rate(),
-            line_total_yen: line.line_total_yen(),
-            note: line.line.note.clone(),
-            printer_target: line.line.printer_target.clone(),
-            options: line.options.clone(),
-            discount_kind: line.line.discount_kind.clone(),
-            discount_value: line.line.discount_value,
-            discount_yen: line.line.discount_yen,
-            tax_kind: Some(line.line.mode.clone()),
-        });
+    for item in &checked.items {
+        *by_rate.entry(item.tax_rate).or_default() += item.line_total_yen;
     }
 
     // Bill discount (design section 3.4): resolved against
@@ -805,7 +785,7 @@ pub async fn place_takeout_order_for_owner(
             .filter(|l| !l.is_empty())
             .map(str::to_string),
     });
-    let total = total - resolved_discount;
+    let total = checked.total - resolved_discount;
 
     let sequence = order_repository::next_pickup_sequence(&mut tx, branch_id).await?;
     let pickup_number = format!("T-{sequence:03}");
@@ -826,32 +806,11 @@ pub async fn place_takeout_order_for_owner(
         branch_id,
     )
     .await?;
-    for item in &new_items {
-        order_repository::insert_order_item(&mut tx, order_id, item).await?;
-    }
+    write_lines(&mut tx, branch_id, order_id, entered_by_staff_id, checked).await?;
     // DV-1: a takeout order is its own bill, so each rate's
     // resolved discount is saved as its share.
     crate::services::discount_shares::write_for_order_in_tx(&mut tx, order_id, &discount_by_rate)
         .await?;
-    decrement_stock_lines(
-        &mut tx,
-        branch_id,
-        order_id,
-        entered_by_staff_id,
-        &mut stock_lines,
-    )
-    .await?;
-    for target in &targets {
-        crate::services::print_service::queue_in_tx(
-            &mut tx,
-            branch_id,
-            Some(order_id),
-            None,
-            target,
-            "kitchen",
-        )
-        .await?;
-    }
     if let Some(tender) = tender {
         // DV-19: the amount is the server's total, never a
         // form value; a zero total has nothing to collect and
@@ -950,7 +909,7 @@ struct StockLine {
 /// earlier decrement with the order itself. Each covered
 /// line writes its 'sale' movement against the order.
 async fn decrement_stock_lines(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut sqlx::PgConnection,
     branch_id: i64,
     order_id: i64,
     staff_id: Option<i64>,

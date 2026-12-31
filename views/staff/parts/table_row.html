@@ -1,7 +1,7 @@
     <tr id="table-row-{{ row.id }}">
       <td>{{ row.label }}</td>
       <td data-label="{{ row.seats_label }}">{{ row.seats_text }}</td>
-      <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span></td>
+      <td><span class="admin-badge {{ row.state_class }}">{{ row.status_label }}</span>{% if row.qr_used %} <span class="admin-badge pay-awaiting">{{ text.table_qr_used }}</span>{% endif %}</td>
       <td>{{ row.updated_text }}</td>
       <td>
         <form method="post" action="/admin/tables/{{ row.id }}/rename" class="admin-inline-form" hx-post="/admin/tables/{{ row.id }}/rename" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
@@ -14,9 +14,9 @@
         {% for message in row.errors %}<p class="field-error" role="alert">{{ message }}</p>{% endfor %}
       </td>
       <td>
-        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form" hx-confirm="{{ text.fill(text.confirm_table_regenerate, row.label.as_str()) }}" data-confirm-detail="{{ text.confirm_table_regenerate_detail }}" data-confirm-action="{{ text.confirm_regenerate }}" data-confirm-tone="danger" hx-post="/admin/tables/{{ row.id }}/regenerate" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
+        <form method="post" action="/admin/tables/{{ row.id }}/regenerate" class="admin-inline-form"{% if !row.qr_used %} hx-confirm="{{ text.fill(text.confirm_table_regenerate, row.label.as_str()) }}" data-confirm-detail="{{ text.confirm_table_regenerate_detail }}" data-confirm-action="{{ text.confirm_regenerate }}" data-confirm-tone="danger"{% endif %} hx-post="/admin/tables/{{ row.id }}/regenerate" hx-target="#table-row-{{ row.id }}" hx-swap="outerHTML" hx-disabled-elt="button[type=submit]">
           <input type="hidden" name="page" value="{{ current_page }}">
-          <button type="submit" class="secondary-button">{{ text.ui_regenerate_token }}</button>
+          <button type="submit" class="{% if row.qr_used %}primary-button{% else %}secondary-button{% endif %}">{% if row.qr_used %}{{ text.table_qr_new }}{% else %}{{ text.ui_regenerate_token }}{% endif %}</button>
         </form>
       </td>
       <td>

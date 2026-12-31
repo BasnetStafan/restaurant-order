@@ -10,17 +10,20 @@ use sqlx::PgPool;
 use crate::error::AppError;
 use crate::models::table::DiningTable;
 
+/// What a [`DiningTable`] is read from.
+const COLUMNS: &str =
+    "id, branch_id, label, is_active, floor_order, seats, qr_retired_at, created_at, updated_at";
+
 /// Every dining table, by label.
 pub async fn list_tables(pool: &PgPool, branch_id: i64) -> Result<Vec<DiningTable>, AppError> {
-    let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
+    Ok(sqlx::query_as::<_, DiningTable>(&format!(
+        "SELECT {COLUMNS} \
          FROM dining_tables WHERE branch_id = $1 AND deleted_at IS NULL \
-         ORDER BY floor_order, label COLLATE natural_sort, id",
-    )
+         ORDER BY floor_order, label COLLATE natural_sort, id"
+    ))
     .bind(branch_id)
     .fetch_all(pool)
-    .await?;
-    Ok(tables)
+    .await?)
 }
 
 /// One page of dining tables, by label (the staff
@@ -34,42 +37,39 @@ pub async fn list_tables_paged(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<DiningTable>, AppError> {
-    let tables = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
+    Ok(sqlx::query_as::<_, DiningTable>(&format!(
+        "SELECT {COLUMNS} \
          FROM dining_tables WHERE branch_id = $3 AND deleted_at IS NULL \
-         ORDER BY label COLLATE natural_sort, id LIMIT $1 OFFSET $2",
-    )
+         ORDER BY label COLLATE natural_sort, id LIMIT $1 OFFSET $2"
+    ))
     .bind(limit)
     .bind(offset)
     .bind(branch_id)
     .fetch_all(pool)
-    .await?;
-    Ok(tables)
+    .await?)
 }
 
 /// Counts dining tables, for the dashboard.
 pub async fn count_tables(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
-    let count: i64 = sqlx::query_scalar(
+    Ok(sqlx::query_scalar(
         "SELECT COUNT(*) FROM dining_tables WHERE branch_id = $1 AND deleted_at IS NULL",
     )
     .bind(branch_id)
     .fetch_one(pool)
-    .await?;
-    Ok(count)
+    .await?)
 }
 
 /// One dining table by ID, deleted ones included: a past
 /// visit still names its table. The table screen's own actions
 /// use [`find_listed_table`].
 pub async fn find_table(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
-    let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE id = $1",
-    )
+    Ok(sqlx::query_as::<_, DiningTable>(&format!(
+        "SELECT {COLUMNS} \
+         FROM dining_tables WHERE id = $1"
+    ))
     .bind(id)
     .fetch_optional(pool)
-    .await?;
-    Ok(table)
+    .await?)
 }
 
 /// One table of a branch as the table screen knows it: a table
@@ -79,15 +79,14 @@ pub async fn find_listed_table(
     branch_id: i64,
     id: i64,
 ) -> Result<Option<DiningTable>, AppError> {
-    let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE id = $1 AND branch_id = $2 AND deleted_at IS NULL",
-    )
+    Ok(sqlx::query_as::<_, DiningTable>(&format!(
+        "SELECT {COLUMNS} \
+         FROM dining_tables WHERE id = $1 AND branch_id = $2 AND deleted_at IS NULL"
+    ))
     .bind(id)
     .bind(branch_id)
     .fetch_optional(pool)
-    .await?;
-    Ok(table)
+    .await?)
 }
 
 /// Locks one table that may be about to be deleted, so no visit
@@ -98,15 +97,14 @@ pub async fn lock_listed_table(
     branch_id: i64,
     id: i64,
 ) -> Result<Option<(String, bool)>, AppError> {
-    let table = sqlx::query_as::<_, (String, bool)>(
+    Ok(sqlx::query_as::<_, (String, bool)>(
         "SELECT label, is_active FROM dining_tables \
          WHERE id = $1 AND branch_id = $2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(id)
     .bind(branch_id)
     .fetch_optional(conn)
-    .await?;
-    Ok(table)
+    .await?)
 }
 
 /// Marks one table deleted. The row stays: past visits, orders
@@ -133,7 +131,7 @@ pub async fn insert_table(
     token_hash: &str,
     updated_by: i64,
 ) -> Result<i64, AppError> {
-    let id: i64 = sqlx::query_scalar(
+    Ok(sqlx::query_scalar(
         "INSERT INTO dining_tables (branch_id, label, token_hash, updated_by, seats) \
          VALUES ($4, $1, $2, $3, $5) RETURNING id",
     )
@@ -143,8 +141,7 @@ pub async fn insert_table(
     .bind(branch_id)
     .bind(seats)
     .fetch_one(pool)
-    .await?;
-    Ok(id)
+    .await?)
 }
 
 /// Renames one table and sets its seats.
@@ -161,7 +158,7 @@ pub async fn update_label(
     // with `expected`, the stamp rides the WHERE. The
     // branch predicate keeps a cross-branch write a
     // no-row refusal.
-    let rows = sqlx::query(
+    Ok(sqlx::query(
         "UPDATE dining_tables SET label = $2, updated_by = $3, seats = $6 \
          WHERE id = $1 AND branch_id = $5 AND deleted_at IS NULL \
          AND ($4::timestamptz IS NULL OR updated_at = $4)",
@@ -174,28 +171,27 @@ pub async fn update_label(
     .bind(seats)
     .execute(pool)
     .await?
-    .rows_affected();
-    Ok(rows)
+    .rows_affected())
 }
 
 /// Replaces one table's token hash (QR regeneration: every
 /// previously printed code for the table dies here).
 pub async fn update_token_hash(
-    pool: &PgPool,
+    on: impl sqlx::PgExecutor<'_>,
     branch_id: i64,
     id: i64,
     token_hash: &str,
     updated_by: i64,
 ) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE dining_tables SET token_hash = $2, updated_by = $3 \
+        "UPDATE dining_tables SET token_hash = $2, qr_retired_at = NULL, updated_by = $3 \
          WHERE id = $1 AND branch_id = $4 AND deleted_at IS NULL",
     )
     .bind(id)
     .bind(token_hash)
     .bind(updated_by)
     .bind(branch_id)
-    .execute(pool)
+    .execute(on)
     .await?;
     Ok(())
 }
@@ -228,14 +224,13 @@ pub async fn find_by_token_hash(
     pool: &PgPool,
     token_hash: &str,
 ) -> Result<Option<DiningTable>, AppError> {
-    let table = sqlx::query_as::<_, DiningTable>(
-        "SELECT id, branch_id, label, is_active, floor_order, seats, created_at, updated_at \
-         FROM dining_tables WHERE token_hash = $1 AND deleted_at IS NULL",
-    )
+    Ok(sqlx::query_as::<_, DiningTable>(&format!(
+        "SELECT {COLUMNS} \
+         FROM dining_tables WHERE token_hash = $1 AND deleted_at IS NULL"
+    ))
     .bind(token_hash)
     .fetch_optional(pool)
-    .await?;
-    Ok(table)
+    .await?)
 }
 
 /// The table's current token hash, for the customer
@@ -244,21 +239,23 @@ pub async fn find_by_token_hash(
 /// dies when the stored hash no longer matches it (the
 /// token was regenerated).
 pub async fn token_hash_of(pool: &PgPool, id: i64) -> Result<Option<String>, AppError> {
-    let hash: Option<String> =
+    Ok(
         sqlx::query_scalar("SELECT token_hash FROM dining_tables WHERE id = $1")
             .bind(id)
             .fetch_optional(pool)
-            .await?;
-    Ok(hash)
+            .await?,
+    )
 }
 
-/// Finds one table by ID.
-pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<DiningTable>, AppError> {
-    let table = sqlx::query_as::<_, DiningTable>("SELECT * FROM dining_tables WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await?;
-    Ok(table)
+/// Whether the table's current QR stopped with a paid bill, read
+/// on the caller's connection (the QR entry's transaction).
+pub async fn qr_retired(conn: &mut sqlx::PgConnection, id: i64) -> Result<bool, AppError> {
+    let retired: Option<bool> =
+        sqlx::query_scalar("SELECT qr_retired_at IS NOT NULL FROM dining_tables WHERE id = $1")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(retired.unwrap_or(true))
 }
 
 /// Labels for many tables in one query (the billing list
@@ -315,36 +312,13 @@ pub async fn lock_branch_tables(
     conn: &mut sqlx::PgConnection,
     branch_id: i64,
 ) -> Result<Vec<(i64, String)>, AppError> {
-    let rows = sqlx::query_as::<_, (i64, String)>(
+    Ok(sqlx::query_as::<_, (i64, String)>(
         "SELECT id, label FROM dining_tables WHERE branch_id = $1 AND deleted_at IS NULL \
          ORDER BY label COLLATE natural_sort, id FOR UPDATE",
     )
     .bind(branch_id)
     .fetch_all(conn)
-    .await?;
-    Ok(rows)
-}
-
-/// Replaces one table's token hash on the caller's
-/// connection (the regenerate-all transaction, UX-M7).
-pub async fn set_token_hash_on(
-    conn: &mut sqlx::PgConnection,
-    branch_id: i64,
-    id: i64,
-    token_hash: &str,
-    updated_by: i64,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE dining_tables SET token_hash = $2, updated_by = $3 \
-         WHERE id = $1 AND branch_id = $4 AND deleted_at IS NULL",
-    )
-    .bind(id)
-    .bind(token_hash)
-    .bind(updated_by)
-    .bind(branch_id)
-    .execute(conn)
-    .await?;
-    Ok(())
+    .await?)
 }
 
 /// How many tables of a branch have a live session (UX-M7
@@ -353,13 +327,12 @@ pub async fn count_tables_with_open_session(
     pool: &PgPool,
     branch_id: i64,
 ) -> Result<i64, AppError> {
-    let count = sqlx::query_scalar::<_, i64>(
+    Ok(sqlx::query_scalar::<_, i64>(
         "SELECT count(DISTINCT s.table_id) FROM table_sessions s \
          JOIN dining_tables t ON t.id = s.table_id \
          WHERE t.branch_id = $1 AND s.status IN ('open', 'bill_requested')",
     )
     .bind(branch_id)
     .fetch_one(pool)
-    .await?;
-    Ok(count)
+    .await?)
 }

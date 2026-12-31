@@ -68,6 +68,7 @@ Japanese header, printed in the station's command set:
 | TQ-10 | `public_base_url` is `https://`, and staff open the tables page through the tunnel (plain HTTP to the app, no forwarded scheme trusted) or on any other address | The link shown, sheeted and printed is `public_base_url` + `/t/{token}`, never `http://` | ✓ unit; live on a spare instance set up as behind the tunnel (`http://shop.example/t/…` before, `https://shop.example/t/…` after) |
 | TQ-11 | `public_base_url` is `http://` (development) | The link follows the browsed address, as before | ✓ unit; printing suite |
 | TQ-12 | On the tables list in a browser, press Regenerate on a row, then Print on printer on the panel that appears, without reloading the page | The panel's print form holds its fields and its button; one job is queued and the slip prints the new link | ✓ reproduced in a browser before the fix (the form was empty and Print sent no request); after it, every print at 390/768/1440 in EN and JA queued and printed, and the slip carried the new link; printing suite checks the answer's markup |
+| TQ-13 | The slip's heading (owner, 2026-12-31) | Laid out as on the receipt: the emblem at the left with the shop name beside it, the branch under it in a multi-branch shop, then the table label large in the centre. The emblem is half its former size (128 dots, was 256). Same on 80 and 58 mm, ESC/POS and StarPRNT; a name the font cannot draw prints as text under the emblem | ✓ unit; printing suite; rendered at both widths. Real printer: owner's check |
 
 ## 5. Outcome record
 
@@ -79,7 +80,7 @@ scratch restore).
   `public_base_url` + `/t/{token}`, so a phone camera opens it.
   The on-screen sheet still shows the relative link (DV-21
   stays open there).
-- The slip carries the shop emblem above the name (the owner asked for
+- (Heading replaced 2026-12-31, TQ-13.) The slip carries the shop emblem above the name (the owner asked for
   the logo alongside the QR; a native QR prints on its own line, so the
   emblem sits above it).
 - One table at a time (owner, 2026-12-19): the all-tables sheet

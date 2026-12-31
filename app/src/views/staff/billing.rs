@@ -132,6 +132,8 @@ pub struct BillingTile {
     /// The "Inactive" mark of a table deactivated while its
     /// visit is still to be paid; None on every other tile.
     pub inactive_text: Option<String>,
+    /// A free table whose QR stopped with its paid bill.
+    pub qr_used: bool,
 }
 
 /// The billing floor tiles (HTMX build): the fragment

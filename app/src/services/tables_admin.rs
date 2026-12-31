@@ -66,17 +66,6 @@ fn order_url(raw_token: &str) -> String {
     format!("/t/{raw_token}")
 }
 
-/// Whether an error is a uniqueness violation (duplicate label
-/// or token hash).
-fn is_unique_violation(err: &AppError) -> bool {
-    match err {
-        AppError::Db(sqlx::Error::Database(db)) => {
-            db.kind() == sqlx::error::ErrorKind::UniqueViolation
-        }
-        _ => false,
-    }
-}
-
 /// Validates a label: required, within the cap.
 fn validate_label(raw: &str) -> Result<String, AppError> {
     let label = raw.trim().to_string();
@@ -113,12 +102,19 @@ fn validate_seats(raw: Option<&str>) -> Result<Option<i32>, AppError> {
     }
 }
 
-/// The validation error a duplicate label maps to.
-fn duplicate_label_error() -> AppError {
-    AppError::Validation(vec![FieldError::new(
-        "label",
-        crate::staff_text::current().msg_a_table_with_this_label,
-    )])
+/// Words a uniqueness violation as the label's own error.
+fn duplicate_label(err: AppError) -> AppError {
+    match err {
+        AppError::Db(sqlx::Error::Database(db))
+            if db.kind() == sqlx::error::ErrorKind::UniqueViolation =>
+        {
+            AppError::Validation(vec![FieldError::new(
+                "label",
+                crate::staff_text::current().msg_a_table_with_this_label,
+            )])
+        }
+        err => err,
+    }
 }
 
 /// Creates one table with a fresh token.
@@ -140,13 +136,7 @@ pub async fn create_table(
         staff_id,
     )
     .await
-    .map_err(|e| {
-        if is_unique_violation(&e) {
-            duplicate_label_error()
-        } else {
-            e
-        }
-    })?;
+    .map_err(duplicate_label)?;
     Ok(CreatedTable {
         id,
         order_url: order_url(&raw_token),
@@ -176,26 +166,13 @@ pub async fn rename_table(
     let stamp = crate::services::form_ticket_service::expected_stamp(expected)?;
     let rows = table_repository::update_label(pool, branch_id, id, &label, seats, staff_id, stamp)
         .await
-        .map_err(|e| {
-            if is_unique_violation(&e) {
-                duplicate_label_error()
-            } else {
-                e
-            }
-        })?;
+        .map_err(duplicate_label)?;
     if rows == 0 && expected.is_some() {
         return Err(crate::services::form_ticket_service::stale_conflict());
     }
     Ok(())
 }
 
-/// Regenerates one table's token: every previously printed QR
-/// for the table stops working. Phones already bound under
-/// the old token are evicted at their next request (RP-06 —
-/// their stored fingerprint no longer matches); the table's
-/// open session, its orders and its bill are untouched, and
-/// a scan of the new QR rejoins the same sitting. Returns
-/// the one-time ordering URL for the new token.
 /// Regenerates the token of every table of a branch, active
 /// and inactive, in one transaction (UX-M7, UQ5-10): either
 /// every hash changes or none does. Returns each table's
@@ -211,8 +188,8 @@ pub async fn regenerate_all(
     let mut urls = Vec::with_capacity(tables.len());
     for (id, label) in tables {
         let raw_token = generate_token();
-        table_repository::set_token_hash_on(
-            &mut tx,
+        table_repository::update_token_hash(
+            &mut *tx,
             branch_id,
             id,
             &token_hash(&raw_token),
@@ -225,6 +202,13 @@ pub async fn regenerate_all(
     Ok(urls)
 }
 
+/// Regenerates one table's token: every previously printed QR
+/// for the table stops working. Phones already bound under
+/// the old token are evicted at their next request (RP-06 —
+/// their stored fingerprint no longer matches); the table's
+/// open session, its orders and its bill are untouched, and
+/// a scan of the new QR rejoins the same sitting. Returns
+/// the one-time ordering URL for the new token.
 pub async fn regenerate_token(
     pool: &PgPool,
     branch_id: i64,
@@ -269,11 +253,16 @@ pub async fn delete_table(
         return Ok(DeleteOutcome::Active);
     }
     if let Some(visit) = table_session_repository::find_live_by_table(&mut *tx, id).await? {
-        // The visit's lock comes before its bill is read: an
-        // order or a payment under way is then either counted
-        // or finds the visit closed.
-        let status = table_session_repository::lock_status_in_tx(&mut tx, visit.id).await?;
-        if status.is_some_and(|status| status != "closed") {
+        // The visit's lock comes before its bill is read. A visit
+        // someone is working on right now is not waited for: a
+        // payment closing it needs this table's row next, and the
+        // two would block each other.
+        let Some(status) =
+            table_session_repository::try_lock_status_in_tx(&mut tx, visit.id).await?
+        else {
+            return Ok(DeleteOutcome::VisitOpen);
+        };
+        if status != "closed" {
             let bill = super::billing_service::compute_bill_on(&mut tx, visit.id).await?;
             if !bill.orders.is_empty()
                 || table_session_repository::has_pending_payment(&mut tx, visit.id).await?

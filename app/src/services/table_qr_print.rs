@@ -180,8 +180,8 @@ pub fn absolute_url(base: &str, link: &str) -> String {
     }
 }
 
-/// The base URL of the one-time table links (DV-21). Printed
-/// cards are permanent, so an `https://` `public_base_url` is
+/// The base URL of the one-time table links (DV-21). A printed
+/// QR outlives the request, so an `https://` `public_base_url` is
 /// used as configured, whatever address staff are browsing on
 /// (TQ-10): behind a tunnel the request itself arrives as plain
 /// HTTP. Without one (development) the link carries the address
@@ -388,6 +388,16 @@ mod tests {
                 .count(),
             1
         );
+        // Headed like a receipt: the emblem and the name in one
+        // picture, never the name as text.
+        let head = crate::logo_raster::header_raster(
+            "TIMuRu",
+            crate::logo_raster::LOGO_WIDTH_DOTS,
+            crate::logo_raster::columns_to_dots(48),
+        )
+        .unwrap();
+        assert!(contains(&esc, &head.data));
+        assert!(!contains(&esc, b"TIMuRu"));
         assert!(contains(&esc, &sjis("テーブル A1")));
         assert!(contains(&esc, &sjis("読み取る")));
         assert!(contains(&esc, b"Scan me"));

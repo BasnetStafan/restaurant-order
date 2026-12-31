@@ -213,7 +213,7 @@ async fn place_label(pool: &WorkerPool, order: &crate::models::ordering::Order) 
             let session = table_session_repository::find_by_id(pool, session_id)
                 .await
                 .ok()??;
-            let table = table_repository::find_by_id(pool, session.table_id)
+            let table = table_repository::find_table(pool, session.table_id)
                 .await
                 .ok()??;
             Some(table.label)

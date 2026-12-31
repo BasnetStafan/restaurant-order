@@ -514,21 +514,20 @@ AFTER=$(rs_counts)
 [ "$POSTS_OK" = "1" ] && [ "$BEFORE" = "$AFTER" ] \
   && ok "RS-02 every takeout post is sent to the not-available page (htmx through HX-Redirect); no order, print job or cart line is created" \
   || ng "RS-02 takeout posts while off (counts $BEFORE -> $AFTER)"
-# RS-04: staff counter entry.
+# RS-04 (owner, 2026-12-31): the switch is the guests' only. Staff enter
+# a takeout order at the counter, with no table, whatever it says.
+curl -s -b $JA "$BASE/admin/counter-entry?mode=dine_in" -o /tmp/t1_to_rs_ce_d.html
 curl -s -b $JA $BASE/admin/counter-entry?mode=takeout -o /tmp/t1_to_rs_ce.html
 curl -s -b $JA $BASE/admin/counter-entry/drafts -o /tmp/t1_to_rs_dr.html
-curl -s -b $JA "$BASE/admin/counter-entry?mode=dine_in" -o /tmp/t1_to_rs_ce_d.html
-R1=$(rs_post $JA "/admin/counter-entry/item/$K1/add" "/admin/counter-entry?mode=dine_in" --data-urlencode "mode=takeout" --data-urlencode "quantity=1")
-R2=$(rs_post $JA "/admin/counter-entry/item/$K1/add" "/admin/counter-entry?mode=dine_in" hx --data-urlencode "mode=takeout" --data-urlencode "quantity=1")
-R3=$(rs_post $JA "/admin/counter-entry/hold" "/admin/counter-entry?mode=dine_in")
-R4=$(rs_post $JA "/admin/counter-entry/place" "/admin/counter-entry?mode=dine_in" --data-urlencode "mode=takeout" --data-urlencode "name=RS")
-AFTER2=$(rs_counts)
-if grep -q 'Takeout is switched off for this branch' /tmp/t1_to_rs_ce.html && grep -q 'Takeout is switched off for this branch' /tmp/t1_to_rs_dr.html \
-   && ! grep -q 'counter-entry?mode=takeout' /tmp/t1_to_rs_ce_d.html \
-   && [ "$R1" = "303 /admin/counter-entry?mode=takeout" ] && [ "$R2" = "200 /admin/counter-entry?mode=takeout" ] \
-   && [ "$R3" = "303 /admin/counter-entry?mode=takeout" ] && [ "$R4" = "303 /admin/counter-entry?mode=takeout" ] && [ "$AFTER" = "$AFTER2" ]; then
-  ok "RS-04 counter entry: takeout mode and receipts show the switched-off page, takeout posts go to it, the Takeout button is gone, nothing is written"
-else ng "RS-04 counter entry while off (add $R1, hx $R2, hold $R3, place $R4, counts $AFTER -> $AFTER2)"; fi
+OMAX=$(db1 "SELECT coalesce(max(id), 0) FROM orders")
+R1=$(rs_post $JA "/admin/counter-entry/item/$K1/add" "/admin/counter-entry?mode=takeout" --data-urlencode "mode=takeout" --data-urlencode "quantity=1")
+R2=$(rs_post $JA "/admin/counter-entry/place" "/admin/counter-entry?mode=takeout" --data-urlencode "mode=takeout" --data-urlencode "name=RS Counter" --data-urlencode "phone=09000000004")
+ROW=$(db1 "SELECT kind || '/' || status || '/' || (table_session_id IS NULL) || '/' || (pickup_number IS NOT NULL) FROM orders WHERE id > $OMAX AND branch_id = $SUITE_BID")
+if grep -q 'counter-entry?mode=takeout' /tmp/t1_to_rs_ce_d.html && grep -q 'name="phone"' /tmp/t1_to_rs_ce.html \
+   && ! grep -q 'name="table_id"' /tmp/t1_to_rs_ce.html && grep -q 'admin-h1' /tmp/t1_to_rs_dr.html \
+   && [ "$ROW" = "takeout/placed/true/true" ]; then
+  ok "RS-04 with guest takeout off, the counter still offers Takeout: no table is asked, the order is placed with a pickup number, receipts open"
+else ng "RS-04 counter takeout while guest takeout is off (add $R1, place $R2, order $ROW)"; fi
 # RS-05: no pickup table while off with nothing waiting.
 curl -s -b $JA $BASE/admin/service -o /tmp/t1_to_rs_svc.html
 PICKUPS=$(db1 "SELECT count(*) FROM orders WHERE branch_id = $SUITE_BID AND kind = 'takeout' AND status = 'ready'")
@@ -554,7 +553,7 @@ curl -s -b $JRS -c $JRS -o /tmp/t1_to_rs_on.html "$BASE/takeout"
 curl -s -b $JA "$BASE/admin/counter-entry?mode=dine_in" -o /tmp/t1_to_rs_ce_on.html
 if [ "$AUD3" = "$((AUD2 + 1))" ] && ! grep -q "$OFFT" /tmp/t1_to_rs_on.html && grep -q "T1 Burger $RUN" /tmp/t1_to_rs_on.html \
    && grep -q 'counter-entry?mode=takeout' /tmp/t1_to_rs_ce_on.html; then
-  ok "RS-06 switching on from shop settings (audited) brings back the takeout menu and the counter's Takeout button"
+  ok "RS-06 switching on from shop settings (audited) brings back the takeout menu; the counter's Takeout button stays"
 else ng "RS-06 switch on (audit $AUD2 -> $AUD3)"; fi
 
 result

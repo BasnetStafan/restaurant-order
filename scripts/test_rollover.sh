@@ -158,7 +158,7 @@ check "RO-06 sales and tax: the 00:20 order and payment count to $D" '[ "$FD" = 
 rollover > $W/roll.txt; K=$(kept)
 check "RO-07 00:20: the rollover clears nothing of the evening" '[ "$K" = "open t 1 1 open" ]' '$K'
 check "RO-08 00:20: last evening's open order is not a leftover" '[ "$(leftover $OD)" = 0 ]'
-scan_again() { curl -s -b "$2" -c "$2" -o /dev/null "$BASE/t/$1"; }
+scan_again() { qr_reissue "$1"; curl -s -b "$2" -c "$2" -o /dev/null "$BASE/t/$1"; }
 scan_again ${TOK[A]} $W/a
 check "RO-09 00:20: a phone billed at 23:59 comes back as the same day's guest" '[ "$(sid_of RO-A-$RUN)" != "$SA" ] && [ "$(returned RO-A-$RUN)" = t ]'
 # The incident itself, on the second branch: the owner closes at 00:20.

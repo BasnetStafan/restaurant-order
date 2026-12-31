@@ -1,8 +1,9 @@
 //! Table access (KR-1, spec §15.4, WORKBOOK_TABLE_ACCESS): the
 //! phone-right check every changing dine-in handler runs, the
 //! "visit ended" note a phone keeps for the rest of the business
-//! date, and the refusal answers. A table's QR stays permanent
-//! and hash-only (A2); the right lives in the session layer.
+//! date, and the refusal answers. A table's QR is hash-only (A2)
+//! and stops when a bill is paid (WORKBOOK_QR_PER_PARTY); the
+//! right lives in the session layer.
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
@@ -11,6 +12,7 @@ use tower_sessions::Session;
 
 use super::{TableContext, binding_token_check};
 use crate::error::AppError;
+use crate::messages::CUSTOMER_TABLE_QR_PAID_MESSAGE;
 use crate::models::ordering::TableSession;
 use crate::models::table::DiningTable;
 use crate::repositories::table_phone_repository::{self as phones, Phone, RefusedKind};
@@ -89,13 +91,14 @@ pub async fn table_right(
     let Some(table) = table_repository::find_table(pool, table_session.table_id).await? else {
         return Ok(Right::Rescan);
     };
-    if !table.is_active || !binding_token_check(pool, session, table.id).await? {
-        return Ok(Right::Rescan);
-    }
+    // First: a paid visit has ended whatever QR the table has now.
     if table_session.status == "closed" {
         note_ended_visit(pool, session, &table_session).await?;
         refuse(pool, &table_session, attempt).await;
         return Ok(Right::Ended);
+    }
+    if !table.is_active || !binding_token_check(pool, session, table.id).await? {
+        return Ok(Right::Rescan);
     }
     let phone = match session
         .get::<i64>(SESSION_TABLE_PHONE_ID)
@@ -349,6 +352,13 @@ pub async fn enter(
 
     for _ in 0..ENTRY_ATTEMPTS {
         let live = table_session_repository::find_live_by_table(&mut *tx, table.id).await?;
+        // Read after the visit: a bill paid since the QR was
+        // looked up has retired it by now.
+        if table_repository::qr_retired(&mut tx, table.id).await? {
+            return Err(AppError::Conflict(
+                CUSTOMER_TABLE_QR_PAID_MESSAGE.to_string(),
+            ));
+        }
         if removed_today || live.as_ref().is_some_and(|open| removed_from(open.id)) {
             return Ok(Entry::Refused {
                 open: live.map(|open| open.id),

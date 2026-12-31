@@ -998,23 +998,30 @@ pub async fn void_bill(
             }
         }
         RefundOwner::Session(id) => {
-            let orders: Vec<(i64, String)> = sqlx::query_as(
-                "SELECT id, status FROM orders \
-                 WHERE table_session_id = $1 AND status NOT IN ('cancelled', 'voided')",
+            // An order the payment itself marked served (its
+            // event carries the closing instant) never left
+            // the kitchen: it counts as not served.
+            let unserved: Vec<i64> = sqlx::query_scalar(
+                "SELECT o.id FROM orders o JOIN table_sessions s ON s.id = o.table_session_id \
+                 WHERE s.id = $1 AND (o.status IN ('placed', 'cooking', 'awaiting_payment') \
+                    OR (o.status = 'served' AND EXISTS ( \
+                        SELECT 1 FROM order_status_events e \
+                         WHERE e.order_id = o.id AND e.to_status = 'served' \
+                           AND e.from_status IN ('placed', 'cooking') \
+                           AND e.created_at = s.closed_at))) \
+                 ORDER BY o.id",
             )
             .bind(id)
             .fetch_all(&mut *tx)
             .await?;
-            for (order_id, status) in orders {
-                if matches!(status.as_str(), "placed" | "cooking" | "awaiting_payment") {
-                    crate::repositories::stock_repository::restore_order_in_tx(
-                        &mut tx,
-                        branch_id,
-                        order_id,
-                        Some(staff_id),
-                    )
-                    .await?;
-                }
+            for order_id in unserved {
+                crate::repositories::stock_repository::restore_order_in_tx(
+                    &mut tx,
+                    branch_id,
+                    order_id,
+                    Some(staff_id),
+                )
+                .await?;
             }
         }
     }

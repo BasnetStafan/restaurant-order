@@ -27,6 +27,9 @@ pub struct DiningTable {
     /// How many guests the table seats; None when not
     /// recorded (Part B).
     pub seats: Option<i32>,
+    /// When the current QR stopped working because the visit's
+    /// bill was paid; None while it works.
+    pub qr_retired_at: Option<DateTime<Utc>>,
     /// Row creation time.
     pub created_at: DateTime<Utc>,
     /// Last update time, maintained by the shared trigger.

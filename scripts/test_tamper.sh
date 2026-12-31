@@ -1203,6 +1203,7 @@ if [ "$(db1 "SELECT status FROM table_sessions WHERE id = ${KRS:-0}")" = "closed
    && [ "$(kr_counts)" = "$C0" ] && [ "$(kr_events)" = "$((E0 + 5))" ]; then
   ok "TM-KR-1a stale link, free table: crafted add, place, reorder, line change and pay-at-register are refused; nothing placed or printed; events written"
 else ng "TM-KR-1a stale link at the free table ($P1|$P2|$P3|$P4|$P5 counts $C0 -> $(kr_counts))"; fi
+qr_reissue "$KRT"
 kr_enter $KRQ "$KRT" >/dev/null
 KRS2=$(db1 "SELECT id FROM table_sessions WHERE table_id = $KRTID AND status <> 'closed' ORDER BY id DESC LIMIT 1")
 cust_add $KRQ $IB 1 >/dev/null

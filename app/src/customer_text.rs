@@ -552,7 +552,7 @@ pub fn texts(en: bool) -> UiText {
             order_number: "Order No.",
             round_staff_entry: "Staff entry",
             round_phone: "Phone {1}",
-            visit_ended_guidance: "To order again, scan the QR code on your table, or ask our staff.",
+            visit_ended_guidance: "To order again, please ask our staff for a new QR code.",
             takeout_off_title: "Takeout is not available",
             takeout_off_guidance: "We are not taking takeout orders at the moment. To eat in, please scan the QR code at your table.",
             visit_ended_title: "Your visit to this table has ended. Thank you!",
@@ -705,7 +705,7 @@ pub fn texts(en: bool) -> UiText {
             frozen_title_staff: "Your bill is being prepared",
             frozen_title_closed: "Your bill is complete",
             frozen_guidance: "Please ask staff if you'd like to add more.",
-            frozen_closed_guidance: "Thank you. To order again, scan the QR code on your table, or ask our staff.",
+            frozen_closed_guidance: "Thank you. To order again, please ask our staff for a new QR code.",
             view_bill: "View bill",
             handoff_lead: "Show this screen to the cashier",
             handoff_amount_label: "Amount to pay",
@@ -754,7 +754,7 @@ pub fn texts(en: bool) -> UiText {
             order_number: "注文番号",
             round_staff_entry: "スタッフ入力",
             round_phone: "スマホ {1}",
-            visit_ended_guidance: "追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。",
+            visit_ended_guidance: "追加のご注文は、スタッフに新しいQRコードをお申し付けください。",
             takeout_off_title: "テイクアウトは現在ご利用いただけません",
             takeout_off_guidance: "ただいまテイクアウトのご注文は承っておりません。店内でのご注文は、お席のQRコードからお願いします。",
             visit_ended_title: "このテーブルでのご利用は終了しました。ありがとうございました。",
@@ -907,7 +907,7 @@ pub fn texts(en: bool) -> UiText {
             frozen_title_staff: "お会計の準備を進めています",
             frozen_title_closed: "お会計が完了しました",
             frozen_guidance: "追加のご注文はスタッフにお声がけください。",
-            frozen_closed_guidance: "ありがとうございました。追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。",
+            frozen_closed_guidance: "ありがとうございました。追加のご注文は、スタッフに新しいQRコードをお申し付けください。",
             view_bill: "お会計を見る",
             handoff_lead: "この画面をレジでお見せください",
             handoff_amount_label: "お支払い金額",
@@ -1101,6 +1101,9 @@ pub fn localize_message(message: &str, en: bool) -> String {
         CUSTOMER_SERVER_ERROR_MESSAGE => "Something went wrong. Please try again in a moment.",
         CUSTOMER_TABLE_NOT_FOUND_MESSAGE => {
             "This QR code is invalid. Please ask a member of staff for help."
+        }
+        CUSTOMER_TABLE_QR_PAID_MESSAGE => {
+            "The bill for this QR code has been paid, so it no longer works. Please ask our staff for a new one."
         }
         CUSTOMER_TABLE_INACTIVE_MESSAGE => {
             "This table is not available right now. Please ask a member of staff for help."

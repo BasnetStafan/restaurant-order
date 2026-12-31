@@ -185,29 +185,18 @@ async fn build_list(
     let show_settled = query.settled.as_deref() == Some("1");
     let view_tiles = query.view.as_deref() != Some("list");
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match table_session_repository::count_billable(pool, branch_id, show_settled).await
-    {
-        Ok(total) => total,
-        Err(e) => return Err(super::server_error("billing count failed", &e)),
-    };
+    let total = table_session_repository::count_billable(pool, branch_id, show_settled)
+        .await
+        .map_err(|e| super::server_error("billing count failed", &e))?;
     let (limit, offset) = crate::pagination::page_window(query.page.unwrap_or(1), total, per_page);
-    let sessions = match table_session_repository::list_billable_paged(
-        pool,
-        branch_id,
-        limit,
-        offset,
-        show_settled,
-    )
-    .await
-    {
-        Ok(sessions) => sessions,
-        Err(e) => return Err(super::server_error("billing list load failed", &e)),
-    };
+    let sessions =
+        table_session_repository::list_billable_paged(pool, branch_id, limit, offset, show_settled)
+            .await
+            .map_err(|e| super::server_error("billing list load failed", &e))?;
     let table_ids: Vec<i64> = sessions.iter().map(|s| s.table_id).collect();
-    let labels = match table_repository::labels_by_ids(pool, &table_ids).await {
-        Ok(labels) => labels,
-        Err(e) => return Err(super::server_error("billing labels load failed", &e)),
-    };
+    let labels = table_repository::labels_by_ids(pool, &table_ids)
+        .await
+        .map_err(|e| super::server_error("billing labels load failed", &e))?;
     let pager = crate::pagination::pager(query.page.unwrap_or(1), total, per_page, |page| {
         if show_settled {
             format!("/admin/billing?page={page}&settled=1&view=list")
@@ -218,10 +207,9 @@ async fn build_list(
     let text = crate::session::staff_text(session).await;
     let mut rows: Vec<BillingRow> = Vec::new();
     for session in sessions {
-        let bill = match billing_service::compute_bill(pool, session.id).await {
-            Ok(bill) => bill,
-            Err(e) => return Err(super::server_error("bill load failed", &e)),
-        };
+        let bill = billing_service::compute_bill(pool, session.id)
+            .await
+            .map_err(|e| super::server_error("bill load failed", &e))?;
         let table_label = labels.get(&session.table_id).cloned().unwrap_or_default();
         rows.push(BillingRow {
             session_id: session.id,
@@ -269,40 +257,27 @@ async fn build_list(
     // the money cards show an em dash rather than an
     // approximated figure.
     const SUMMARY_CAP: i64 = 500;
-    let open_count = match table_session_repository::count_billable(pool, branch_id, false).await {
-        Ok(count) => count,
-        Err(e) => return Err(super::server_error("billing summary count failed", &e)),
-    };
-    let requested_count =
-        match table_session_repository::count_bill_requested(pool, branch_id).await {
-            Ok(count) => count,
-            Err(e) => return Err(super::server_error("billing summary count failed", &e)),
-        };
-    let all_count = match table_session_repository::count_billable(pool, branch_id, true).await {
-        Ok(count) => count,
-        Err(e) => return Err(super::server_error("billing summary count failed", &e)),
-    };
+    let open_count = table_session_repository::count_billable(pool, branch_id, false)
+        .await
+        .map_err(|e| super::server_error("billing summary count failed", &e))?;
+    let requested_count = table_session_repository::count_bill_requested(pool, branch_id)
+        .await
+        .map_err(|e| super::server_error("billing summary count failed", &e))?;
+    let all_count = table_session_repository::count_billable(pool, branch_id, true)
+        .await
+        .map_err(|e| super::server_error("billing summary count failed", &e))?;
     let settled_count = all_count - open_count;
     let (sum_open_balance, sum_settled) = if all_count <= SUMMARY_CAP {
-        let all_sessions = match table_session_repository::list_billable_paged(
-            pool,
-            branch_id,
-            SUMMARY_CAP,
-            0,
-            true,
-        )
-        .await
-        {
-            Ok(sessions) => sessions,
-            Err(e) => return Err(super::server_error("billing summary load failed", &e)),
-        };
+        let all_sessions =
+            table_session_repository::list_billable_paged(pool, branch_id, SUMMARY_CAP, 0, true)
+                .await
+                .map_err(|e| super::server_error("billing summary load failed", &e))?;
         let mut open_sum: i64 = 0;
         let mut settled_sum: i64 = 0;
         for entry in &all_sessions {
-            let bill = match billing_service::compute_bill(pool, entry.id).await {
-                Ok(bill) => bill,
-                Err(e) => return Err(super::server_error("billing summary load failed", &e)),
-            };
+            let bill = billing_service::compute_bill(pool, entry.id)
+                .await
+                .map_err(|e| super::server_error("billing summary load failed", &e))?;
             if entry.status == "closed" {
                 settled_sum += bill.total;
             } else {
@@ -376,22 +351,17 @@ async fn build_tiles(
     branch_id: i64,
     text: &crate::staff_text::StaffText,
 ) -> Result<Vec<BillingTile>, Response> {
-    let tables = match table_repository::list_tables(pool, branch_id).await {
-        Ok(tables) => tables,
-        Err(e) => return Err(super::server_error("billing tiles load failed", &e)),
-    };
+    let tables = table_repository::list_tables(pool, branch_id)
+        .await
+        .map_err(|e| super::server_error("billing tiles load failed", &e))?;
     // KR-1: the access notices — live phones and late joins per
     // open visit, and the latest refused attempt per table today.
-    let access =
-        match crate::repositories::table_phone_repository::tile_access(pool, branch_id).await {
-            Ok(access) => access,
-            Err(e) => return Err(super::server_error("billing tile phones failed", &e)),
-        };
-    let blocked =
-        match crate::repositories::table_phone_repository::blocked_today(pool, branch_id).await {
-            Ok(rows) => rows,
-            Err(e) => return Err(super::server_error("billing tile blocked failed", &e)),
-        };
+    let access = crate::repositories::table_phone_repository::tile_access(pool, branch_id)
+        .await
+        .map_err(|e| super::server_error("billing tile phones failed", &e))?;
+    let blocked = crate::repositories::table_phone_repository::blocked_today(pool, branch_id)
+        .await
+        .map_err(|e| super::server_error("billing tile blocked failed", &e))?;
     let mut blocked_at: std::collections::HashMap<i64, chrono::DateTime<chrono::Utc>> =
         std::collections::HashMap::new();
     for row in &blocked {
@@ -401,10 +371,9 @@ async fn build_tiles(
         let full = jst_text(at);
         full.get(11..16).unwrap_or(&full).to_string()
     };
-    let live_tables = match table_session_repository::live_table_ids(pool, branch_id).await {
-        Ok(ids) => ids,
-        Err(e) => return Err(super::server_error("billing tile sessions failed", &e)),
-    };
+    let live_tables = table_session_repository::live_table_ids(pool, branch_id)
+        .await
+        .map_err(|e| super::server_error("billing tile sessions failed", &e))?;
     let mut tiles: Vec<BillingTile> = Vec::new();
     for table in tables {
         // A deactivated table takes no new guests, but the
@@ -417,16 +386,14 @@ async fn build_tiles(
         let blocked_text = blocked_at
             .get(&table.id)
             .map(|at| text.fill1(text.tile_blocked, hm(*at)));
-        let live = match table_session_repository::find_live_by_table(pool, table.id).await {
-            Ok(live) => live,
-            Err(e) => return Err(super::server_error("billing tile session failed", &e)),
-        };
+        let live = table_session_repository::find_live_by_table(pool, table.id)
+            .await
+            .map_err(|e| super::server_error("billing tile session failed", &e))?;
         match live {
             Some(session) => {
-                let bill = match billing_service::compute_bill(pool, session.id).await {
-                    Ok(bill) => bill,
-                    Err(e) => return Err(super::server_error("billing tile bill failed", &e)),
-                };
+                let bill = billing_service::compute_bill(pool, session.id)
+                    .await
+                    .map_err(|e| super::server_error("billing tile bill failed", &e))?;
                 if !table.is_active && bill.orders.is_empty() {
                     continue;
                 }
@@ -466,6 +433,7 @@ async fn build_tiles(
                         .map(|at| text.fill1(text.tile_new_phone, hm(at))),
                     blocked_text,
                     inactive_text,
+                    qr_used: false,
                 });
             }
             // The visit ended between the two reads.
@@ -483,6 +451,7 @@ async fn build_tiles(
                 new_phone_text: None,
                 blocked_text,
                 inactive_text: None,
+                qr_used: table.qr_retired_at.is_some(),
             }),
         }
     }
@@ -727,18 +696,15 @@ async fn build_detail(
         .await
         .map(|t| t.map(|t| t.label).unwrap_or_default())
         .unwrap_or_default();
-    let bill = match billing_service::compute_bill(pool, id).await {
-        Ok(bill) => bill,
-        Err(e) => return Err(super::server_error("bill load failed", &e)),
-    };
+    let bill = billing_service::compute_bill(pool, id)
+        .await
+        .map_err(|e| super::server_error("bill load failed", &e))?;
     // KR-1 (TQ-3): each round says who placed it — "Phone n", or
     // "Staff entry" for a counter round.
     let order_ids: Vec<i64> = bill.orders.iter().map(|order| order.order.id).collect();
-    let round_phones =
-        match crate::repositories::table_phone_repository::round_phones(pool, &order_ids).await {
-            Ok(map) => map,
-            Err(e) => return Err(super::server_error("round phones load failed", &e)),
-        };
+    let round_phones = crate::repositories::table_phone_repository::round_phones(pool, &order_ids)
+        .await
+        .map_err(|e| super::server_error("round phones load failed", &e))?;
     let mut lines: Vec<String> = Vec::new();
     for order in &bill.orders {
         let who = who_label(
@@ -813,11 +779,9 @@ async fn build_detail(
     // refundable remainders — online rows render disabled
     // with the guard's reason — the returnable lines with
     // their not-yet-returned quantities, and the history.
-    let session_refunds =
-        match crate::repositories::refund_repository::list_for_session(pool, id).await {
-            Ok(refunds) => refunds,
-            Err(e) => return Err(super::server_error("refund load failed", &e)),
-        };
+    let session_refunds = crate::repositories::refund_repository::list_for_session(pool, id)
+        .await
+        .map_err(|e| super::server_error("refund load failed", &e))?;
     let mut returned_qty: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     for refund in &session_refunds {
         match crate::repositories::refund_repository::list_items(pool, refund.id).await {
@@ -832,11 +796,9 @@ async fn build_detail(
     }
     let mut refund_payments: Vec<RefundPaymentView> = Vec::new();
     for payment in &bill.payments {
-        let remainder =
-            match crate::services::refund_service::refundable_remainder(pool, payment.id).await {
-                Ok(remainder) => remainder,
-                Err(e) => return Err(super::server_error("refundable load failed", &e)),
-            };
+        let remainder = crate::services::refund_service::refundable_remainder(pool, payment.id)
+            .await
+            .map_err(|e| super::server_error("refundable load failed", &e))?;
         let disabled_reason = if payment.method == PaymentMethod::Komoju {
             Some(
                 crate::staff_text::current()
@@ -1108,16 +1070,13 @@ async fn build_detail(
             // Phase 5: a Square refund Square has not answered
             // yet is listed as being confirmed; one Square
             // later failed is tagged.
-            let requests = match crate::repositories::refund_repository::square_requests_for_owner(
+            let requests = crate::repositories::refund_repository::square_requests_for_owner(
                 pool,
                 None,
                 Some(id),
             )
             .await
-            {
-                Ok(rows) => rows,
-                Err(e) => return Err(super::server_error("square refund request load failed", &e)),
-            };
+            .map_err(|e| super::server_error("square refund request load failed", &e))?;
             let text = crate::staff_text::current();
             let kind_label = |kind: &str| -> String {
                 match kind {
@@ -1496,14 +1455,12 @@ async fn phones_gate(
 ) -> Result<bool, Response> {
     use crate::models::staff::{PERMISSION_BILLING, PERMISSION_SERVICE};
     use crate::services::staff_auth::has_permission;
-    let billing = match has_permission(pool, staff.id, PERMISSION_BILLING).await {
-        Ok(granted) => granted,
-        Err(e) => return Err(super::server_error("permission check failed", &e)),
-    };
-    let service = match has_permission(pool, staff.id, PERMISSION_SERVICE).await {
-        Ok(granted) => granted,
-        Err(e) => return Err(super::server_error("permission check failed", &e)),
-    };
+    let billing = has_permission(pool, staff.id, PERMISSION_BILLING)
+        .await
+        .map_err(|e| super::server_error("permission check failed", &e))?;
+    let service = has_permission(pool, staff.id, PERMISSION_SERVICE)
+        .await
+        .map_err(|e| super::server_error("permission check failed", &e))?;
     if billing || service {
         return Ok(billing);
     }
@@ -1680,6 +1637,27 @@ fn field_refusal(slot: &str, message: &str) -> Response {
 /// the key pad allows.
 const MAX_TENDERED_YEN: i64 = 999_999_999;
 
+/// The amount typed on a payment form: None for the whole
+/// balance, or the message that refuses it.
+async fn typed_amount(
+    pool: &PgPool,
+    id: i64,
+    raw: Option<&str>,
+    text: &crate::staff_text::StaffText,
+) -> Result<Option<i64>, String> {
+    let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
+        return Ok(None);
+    };
+    match crate::validation::whole_number(raw) {
+        Some(value) if value >= 1 => Ok(Some(value)),
+        _ => {
+            let bill = billing_service::compute_bill(pool, id).await;
+            let remaining = display_price(bill.map_or(0, |bill| bill.remaining));
+            Err(text.pay_amount_invalid.replace("{}", &remaining))
+        }
+    }
+}
+
 /// What the cashier's screen showed, read from a payment
 /// form: the balance it was drawn with and, when a discount
 /// was typed but not yet applied, that discount.
@@ -1782,22 +1760,9 @@ pub async fn pay(
             back(&format!("/admin/billing/{id}"), Some(message))
         }
     };
-    let amount = match form.amount_yen.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(raw) => match crate::validation::whole_number(raw) {
-            Some(value) if value >= 1 => Some(value),
-            _ => {
-                let remaining = billing_service::compute_bill(&pool, id)
-                    .await
-                    .map(|bill| bill.remaining)
-                    .unwrap_or(0);
-                return refuse(
-                    text.pay_amount_invalid
-                        .replace("{}", &display_price(remaining)),
-                )
-                .await;
-            }
-        },
+    let amount = match typed_amount(&pool, id, form.amount_yen.as_deref(), &text).await {
+        Ok(amount) => amount,
+        Err(message) => return refuse(message).await,
     };
     let tendered = match form.tendered_yen.as_deref().map(str::trim) {
         // A card payment has no cash handed over.
@@ -2399,22 +2364,9 @@ pub async fn square_start(
             back(&format!("/admin/billing/{id}"), Some(message))
         }
     };
-    let amount = match form.amount_yen.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(raw) => match crate::validation::whole_number(raw) {
-            Some(value) if value >= 1 => Some(value),
-            _ => {
-                let remaining = billing_service::compute_bill(&pool, id)
-                    .await
-                    .map(|bill| bill.remaining)
-                    .unwrap_or(0);
-                return refuse(
-                    text.pay_amount_invalid
-                        .replace("{}", &display_price(remaining)),
-                )
-                .await;
-            }
-        },
+    let amount = match typed_amount(&pool, id, form.amount_yen.as_deref(), &text).await {
+        Ok(amount) => amount,
+        Err(message) => return refuse(message).await,
     };
     let seen = seen_bill(
         form.seen_yen.as_deref(),

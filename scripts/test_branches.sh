@@ -195,6 +195,7 @@ echo "== SA-6-01/02: an open bill needs the confirmation at Z-close (DV-6)"
 # an open bill. The unpaid order moves no cash, so the
 # expected drawer below is unchanged.
 JC6=/tmp/t1_br_jar6.txt; rm -f $JC6
+qr_reissue $ATOKEN
 curl -s -c $JC6 -o /dev/null $BASE/t/$ATOKEN
 cpost $JC6 "/item/$AITEM/add" "/item/$AITEM" --data-urlencode "quantity=1" >/dev/null
 cpost $JC6 /order /cart >/dev/null

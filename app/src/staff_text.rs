@@ -1065,14 +1065,6 @@ pub struct StaffText {
     pub shop_takeout_help: &'static str,
     /// The legal items that reopen with takeout (RS-01; REL-16, REL-17).
     pub shop_takeout_legal_note: &'static str,
-    /// The staff switched-off page heading (RS-04).
-    pub takeout_off_title: &'static str,
-    /// The staff switched-off page explanation (RS-04).
-    pub takeout_off_body: &'static str,
-    /// The switched-off page's way back to dine-in counter entry.
-    pub takeout_off_back: &'static str,
-    /// The switched-off page's link to shop settings.
-    pub takeout_off_settings: &'static str,
     /// Audit sentence: the takeout switch turned on (RS-06).
     pub audit_s_takeout_on: &'static str,
     /// Audit sentence: the takeout switch turned off (RS-06).
@@ -2571,6 +2563,10 @@ pub struct StaffText {
     pub table_deleted: &'static str,
     /// Tables: an active table cannot be deleted.
     pub table_delete_active: &'static str,
+    /// A table whose QR stopped with its paid bill.
+    pub table_qr_used: &'static str,
+    /// The button that makes the next party's QR.
+    pub table_qr_new: &'static str,
     /// Tables: a table with an unsettled visit cannot be deleted.
     pub table_delete_visit_open: &'static str,
     /// Tables: a new QR code was made; {} is the table.
@@ -5271,27 +5267,17 @@ pub fn texts(locale: Locale) -> StaffText {
         msg_invoice_issuer_name: p("Issuer name", "発行事業者名"),
         shop_takeout_heading: p("Takeout", "テイクアウト"),
         shop_takeout_label: p(
-            "Take takeout orders at this branch",
-            "この店舗でテイクアウトの注文を受け付ける",
+            "Guests can order takeout themselves",
+            "お客様からのテイクアウト注文を受け付ける",
         ),
         shop_takeout_help: p(
-            "Off: guests see \"Takeout is not available\" on the takeout pages and the counter's takeout mode is closed. Nothing is deleted; switching on brings them back.",
-            "オフの間は、テイクアウトのページに「現在ご利用いただけません」と表示し、注文入力のテイクアウトも閉じます。データは削除しません。オンにすると元に戻ります。",
+            "Off: guests see \"Takeout is not available\" on the takeout pages. Staff can always enter takeout orders at the counter. Nothing is deleted; switching on brings the pages back.",
+            "オフの間は、テイクアウトのページに「現在ご利用いただけません」と表示します。スタッフは注文入力からいつでもテイクアウトの注文を入力できます。データは削除しません。オンにすると元に戻ります。",
         ),
         shop_takeout_legal_note: p(
             "Before switching takeout on: the privacy notice for customers' names and phone numbers, and the Specified Commercial Transactions Act page, must be reviewed. Both are on hold while takeout is off.",
             "テイクアウトをオンにする前に、お客様の氏名・電話番号に関するプライバシーポリシーと、特定商取引法に基づく表記の確認が必要です。どちらもテイクアウト停止中は保留にしています。",
         ),
-        takeout_off_title: p(
-            "Takeout is switched off for this branch",
-            "この店舗ではテイクアウトを停止しています",
-        ),
-        takeout_off_body: p(
-            "Takeout orders are not taken at this branch. Dine-in counter entry works as usual. Takeout is switched on in shop settings.",
-            "この店舗ではテイクアウトの注文を受け付けていません。店内の注文入力はいつもどおり使えます。テイクアウトは店舗設定でオンにできます。",
-        ),
-        takeout_off_back: p("Dine-in counter entry", "店内の注文入力へ"),
-        takeout_off_settings: p("Open shop settings", "店舗設定を開く"),
         audit_s_takeout_on: p(
             "{1} switched takeout on",
             "{1}がテイクアウトをオンにしました",
@@ -6707,6 +6693,8 @@ pub fn texts(locale: Locale) -> StaffText {
             "この操作は取り消せません。テーブルは一覧から消え、印刷済みのQRコードは二度と使えません。過去の注文と売上は残ります。",
         ),
         table_deleted: p("{} was deleted.", "{}を削除しました。"),
+        table_qr_used: p("New QR needed", "QRの再発行が必要"),
+        table_qr_new: p("Make a new QR", "新しいQRを発行"),
         table_delete_active: p(
             "This table is active. Deactivate it before deleting it.",
             "このテーブルは有効です。無効にしてから削除してください。",
@@ -8920,10 +8908,6 @@ mod tests {
             ja.shop_takeout_label,
             ja.shop_takeout_help,
             ja.shop_takeout_legal_note,
-            ja.takeout_off_title,
-            ja.takeout_off_body,
-            ja.takeout_off_back,
-            ja.takeout_off_settings,
             ja.audit_s_takeout_on,
             ja.audit_s_takeout_off,
             ja.blocked_count,
@@ -9716,6 +9700,8 @@ mod tests {
             ja.confirm_table_delete_detail,
             ja.table_deleted,
             ja.table_delete_active,
+            ja.table_qr_used,
+            ja.table_qr_new,
             ja.table_delete_visit_open,
             ja.table_visit_changed,
             ja.table_qr_ready,

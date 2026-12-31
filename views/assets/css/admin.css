@@ -446,7 +446,11 @@ a.billing-tile:active {
     border-radius: 6px;
     padding: 1px 6px;
 }
-.billing-tile.tile-free:has(.tile-note-blocked) {
+.billing-tile-qr { margin: auto 0 0; }
+.billing-tile-qr button { width: 100%; padding-inline: 4px; white-space: nowrap; }
+.is-rearranging .billing-tile-qr { pointer-events: none; }
+.billing-tile.tile-free:has(.tile-note-blocked),
+.billing-tile.tile-free:has(.billing-tile-qr) {
     opacity: 1;
 }
 
@@ -1748,6 +1752,10 @@ button.danger,
     color: var(--muted-strong);
     min-height: 44px;
     padding: 8px 22px;
+}
+/* The general admin button rule must not fill the tab not chosen. */
+.admin-body .register-mode-tabs .secondary-button:not(.register-mode-active) {
+    background: transparent;
 }
 .register-mode-tabs .register-mode-active {
     background: var(--surface);

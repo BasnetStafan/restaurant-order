@@ -422,6 +422,11 @@ create_item() { # jar category_id name name_en price tax target
 # Creates a dining table through the real admin form and
 # echoes the raw table token (shown exactly once, in the
 # creation response). Args: jar label
+# Stands for staff making the next party's QR while the suite keeps
+# its token: a paid bill retires the QR (WORKBOOK_QR_PER_PARTY).
+qr_reissue() { # token
+  db "UPDATE dining_tables SET qr_retired_at = NULL WHERE token_hash = '$(printf %s "$1" | sha256sum | cut -d' ' -f1)'" >/dev/null
+}
 create_table() { # jar label -> raw token on stdout
   curl -s -b "$1" $BASE/admin/tables -o /tmp/lib_page.html
   local C=$(csrf /tmp/lib_page.html)

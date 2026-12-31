@@ -95,6 +95,8 @@ if [ "$(sq_field status $PID)" = "captured" ] && [ "$(sq_field square_payment_id
    && [ "$(db1 "SELECT count(*) FROM print_jobs WHERE table_session_id = $CUR_SID AND kind = 'receipt'")" -ge 1 ]; then
   ok "SQ-02b webhook settled the payment, closed the session, queued the receipt"
 else ng "SQ-02b settle (status $(sq_field status $PID), session $(session_status))"; fi
+[ "$(db1 "SELECT count(*) FILTER (WHERE o.status IN ('placed','cooking','ready')) || ' ' || count(*) FILTER (WHERE o.status = 'served') || ' ' || bool_and(t.qr_retired_at IS NOT NULL) FROM orders o JOIN table_sessions s ON s.id = o.table_session_id JOIN dining_tables t ON t.id = s.table_id WHERE s.id = $CUR_SID")" = "0 1 true" ] \
+  && ok "QP-11 a Square payment that completes the bill serves its order and stops the table's QR" || ng "QP-11 Square close"
 SQ02_SID=$CUR_SID; SQ02_PID=$PID
 
 echo "== SQ-03: a lost webhook heals through the status poll"
@@ -345,6 +347,10 @@ else ng "SQS-08 refund FAILED ($(reqstatus $R2), alerts $(alerts_of $SQ16_PID re
   && ok "SQS-07 the ledger rows were never rewritten (still 2, append-only)" || ng "SQS-07 ledger rows changed"
 
 echo "== SQ-18 (SQS-06/12): an unanswered refund stays SENDING, blocks Z, then settles"
+# The sweep runs every 30 s from the app's start and settles what hangs:
+# start right after one, so the checks below all fall before the next.
+APP_AGE=$(ps -o etimes= -p "$(fuser "${BASE##*:}/tcp" 2>/dev/null | awk '{print $1}')" | tr -d ' ')
+sleep $(((32 - ${APP_AGE:-2} % 30) % 30))
 stub "refund_mode/hang"
 T0=$(date +%s)
 spostL $JA "/admin/billing/$SQ16_SID/refund" "/admin/billing/$SQ16_SID" \

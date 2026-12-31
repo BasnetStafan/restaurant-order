@@ -13,14 +13,13 @@ pub async fn find_live_by_table(
     db: impl sqlx::PgExecutor<'_>,
     table_id: i64,
 ) -> Result<Option<TableSession>, AppError> {
-    let session = sqlx::query_as::<_, TableSession>(&format!(
+    Ok(sqlx::query_as::<_, TableSession>(&format!(
         "SELECT {COLUMNS} FROM table_sessions \
          WHERE table_id = $1 AND status IN ('open', 'bill_requested') ORDER BY id DESC"
     ))
     .bind(table_id)
     .fetch_optional(db)
-    .await?;
-    Ok(session)
+    .await?)
 }
 
 /// The tables of a branch with a live session (open or
@@ -51,13 +50,12 @@ pub async fn find_by_id(
     db: impl sqlx::PgExecutor<'_>,
     id: i64,
 ) -> Result<Option<TableSession>, AppError> {
-    let session = sqlx::query_as::<_, TableSession>(&format!(
+    Ok(sqlx::query_as::<_, TableSession>(&format!(
         "SELECT {COLUMNS} FROM table_sessions WHERE id = $1"
     ))
     .bind(id)
     .fetch_optional(db)
-    .await?;
-    Ok(session)
+    .await?)
 }
 
 /// Opens a session for the table unless a live one already
@@ -108,7 +106,7 @@ pub async fn freeze_bill(
     tax_json: &str,
     started_by: Option<i64>,
 ) -> Result<u64, AppError> {
-    let affected = sqlx::query(
+    Ok(sqlx::query(
         "UPDATE table_sessions
             SET status = 'bill_requested', frozen_total_yen = $2, frozen_tax_json = $3,
                 bill_started_by = $4
@@ -120,31 +118,7 @@ pub async fn freeze_bill(
     .bind(started_by)
     .execute(&mut *conn)
     .await?
-    .rows_affected();
-    Ok(affected)
-}
-
-/// Unlocks the bill: bill_requested → open and clears the
-/// freeze snapshot, so a later request re-freezes from the
-/// then-current orders. Who started the bill (DV-13) and the
-/// guest's pay-at-register choice belong to that request and
-/// are cleared with it, and so is the bill discount: it was
-/// given on the bill being taken back. Returns the rows
-/// affected.
-pub async fn unlock_bill(pool: &PgPool, id: i64) -> Result<u64, AppError> {
-    let affected = sqlx::query(
-        "UPDATE table_sessions
-            SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL, bill_started_by = NULL,
-                register_pay_at = NULL, register_pay_amount_yen = NULL,
-                bill_discount_kind = NULL, bill_discount_value = NULL, bill_discount_label = NULL,
-                bill_discount_yen = 0
-          WHERE id = $1 AND status = 'bill_requested'",
-    )
-    .bind(id)
-    .execute(pool)
-    .await?
-    .rows_affected();
-    Ok(affected)
+    .rows_affected())
 }
 
 /// One session by ID, locked FOR UPDATE inside the caller's
@@ -154,13 +128,12 @@ pub async fn find_by_id_in_tx(
     tx: &mut sqlx::PgConnection,
     id: i64,
 ) -> Result<Option<TableSession>, AppError> {
-    let session = sqlx::query_as::<_, TableSession>(&format!(
+    Ok(sqlx::query_as::<_, TableSession>(&format!(
         "SELECT {COLUMNS} FROM table_sessions WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
     .fetch_optional(&mut *tx)
-    .await?;
-    Ok(session)
+    .await?)
 }
 
 /// The session move, with MONEY-5's settlement stamp: when the
@@ -176,6 +149,67 @@ const SET_STATUS_SQL: &str = "WITH moved AS ( \
        FROM moved m \
       WHERE m.status = 'closed' AND o.table_session_id = m.id AND o.sales_at IS NULL";
 
+/// Closes a visit whose bill is fully paid, inside the payment's
+/// transaction (WORKBOOK_QR_PER_PARTY): the session closes, its
+/// orders still on the way count as served, its open staff calls
+/// are resolved, and the table's QR stops until staff make a new
+/// one for the next party. `staff_id` is who took the payment;
+/// None for a payment that arrived by itself.
+pub async fn close_paid_in_tx(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    staff_id: Option<i64>,
+) -> Result<(), AppError> {
+    set_status_in_tx(&mut *tx, id, "closed").await?;
+    sqlx::query(
+        "WITH waiting AS ( \
+             SELECT id, branch_id, status FROM orders \
+              WHERE table_session_id = $1 AND status IN ('placed', 'cooking', 'ready') \
+              ORDER BY id FOR UPDATE), \
+         served AS ( \
+             UPDATE orders o SET status = 'served', updated_by = COALESCE($2, o.updated_by) \
+               FROM waiting w WHERE o.id = w.id \
+             RETURNING o.id, w.branch_id, w.status AS from_status) \
+         INSERT INTO order_status_events (order_id, branch_id, from_status, to_status, staff_id) \
+         SELECT id, branch_id, from_status, 'served', $2 FROM served ORDER BY id",
+    )
+    .bind(id)
+    .bind(staff_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE staff_calls SET resolved_at = now() \
+         WHERE table_session_id = $1 AND resolved_at IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE dining_tables t SET qr_retired_at = now() \
+           FROM table_sessions s WHERE s.id = $1 AND t.id = s.table_id",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// One session's status, locked, or None while another
+/// transaction (a payment, an order) holds it.
+pub async fn try_lock_status_in_tx(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+) -> Result<Option<String>, AppError> {
+    Ok(
+        sqlx::query_scalar(
+            "SELECT status FROM table_sessions WHERE id = $1 FOR UPDATE SKIP LOCKED",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?,
+    )
+}
+
 /// Moves a session to a new status inside the caller's
 /// transaction, stamping closed_at (and the orders' sales_at)
 /// when it closes.
@@ -188,17 +222,6 @@ pub async fn set_status_in_tx(
         .bind(id)
         .bind(status)
         .execute(&mut *tx)
-        .await?;
-    Ok(())
-}
-
-/// Moves a session to a new status, stamping closed_at (and
-/// the orders' sales_at) when it closes.
-pub async fn set_status(pool: &PgPool, id: i64, status: &str) -> Result<(), AppError> {
-    sqlx::query(SET_STATUS_SQL)
-        .bind(id)
-        .bind(status)
-        .execute(pool)
         .await?;
     Ok(())
 }
@@ -228,7 +251,7 @@ pub async fn count_billable(
     include_settled: bool,
 ) -> Result<i64, AppError> {
     let billable = billable_where(branch_id);
-    let count: i64 = sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(&format!(
         "SELECT count(*) FROM table_sessions \
          WHERE branch_id = $1 AND {billable} \
          AND ($2 OR status <> 'closed')"
@@ -236,27 +259,25 @@ pub async fn count_billable(
     .bind(branch_id)
     .bind(include_settled)
     .fetch_one(pool)
-    .await?;
-    Ok(count)
+    .await?)
 }
 
-/// One page of the billing list's sessions.
 /// How many of the branch's billable sessions are
 /// waiting on a bill request right now (the billing
 /// list's summary card).
 pub async fn count_bill_requested(pool: &PgPool, branch_id: i64) -> Result<i64, AppError> {
     let billable = billable_where(branch_id);
-    let count: i64 = sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(&format!(
         "SELECT count(*) FROM table_sessions \
          WHERE branch_id = $1 AND {billable} \
          AND status = 'bill_requested'"
     ))
     .bind(branch_id)
     .fetch_one(pool)
-    .await?;
-    Ok(count)
+    .await?)
 }
 
+/// One page of the billing list's sessions.
 pub async fn list_billable_paged(
     pool: &PgPool,
     branch_id: i64,
@@ -265,7 +286,7 @@ pub async fn list_billable_paged(
     include_settled: bool,
 ) -> Result<Vec<TableSession>, AppError> {
     let billable = billable_where(branch_id);
-    let sessions = sqlx::query_as::<_, TableSession>(&format!(
+    Ok(sqlx::query_as::<_, TableSession>(&format!(
         "SELECT {COLUMNS} FROM table_sessions \
          WHERE branch_id = $3 AND {billable}
           AND ($4 OR status <> 'closed')
@@ -276,8 +297,7 @@ pub async fn list_billable_paged(
     .bind(branch_id)
     .bind(include_settled)
     .fetch_all(pool)
-    .await?;
-    Ok(sessions)
+    .await?)
 }
 
 /// Records the customer's pay-at-the-register intent: the
@@ -336,7 +356,7 @@ pub async fn refreeze_bill(
     total_yen: i64,
     tax_json: &str,
 ) -> Result<u64, AppError> {
-    let affected = sqlx::query(
+    Ok(sqlx::query(
         "UPDATE table_sessions
             SET frozen_total_yen = $2, frozen_tax_json = $3
           WHERE id = $1 AND status = 'bill_requested'",
@@ -346,16 +366,19 @@ pub async fn refreeze_bill(
     .bind(tax_json)
     .execute(&mut *conn)
     .await?
-    .rows_affected();
-    Ok(affected)
+    .rows_affected())
 }
 
-/// Unlocks the bill inside the caller's transaction, with
-/// the discount given on it (the billing service clears the
-/// session's discount shares in the same transaction,
-/// workbook §6.3).
+/// Unlocks the bill: bill_requested → open and clears the
+/// freeze snapshot, so a later request re-freezes from the
+/// then-current orders. Who started the bill (DV-13) and the
+/// guest's pay-at-register choice belong to that request and
+/// are cleared with it, and so is the bill discount: it was
+/// given on the bill being taken back (the billing service
+/// clears its shares in the same transaction, workbook §6.3).
+/// Returns the rows affected.
 pub async fn unlock_bill_in_tx(conn: &mut sqlx::PgConnection, id: i64) -> Result<u64, AppError> {
-    let affected = sqlx::query(
+    Ok(sqlx::query(
         "UPDATE table_sessions
             SET status = 'open', frozen_total_yen = NULL, frozen_tax_json = NULL, bill_started_by = NULL,
                 register_pay_at = NULL, register_pay_amount_yen = NULL,
@@ -366,8 +389,7 @@ pub async fn unlock_bill_in_tx(conn: &mut sqlx::PgConnection, id: i64) -> Result
     .bind(id)
     .execute(&mut *conn)
     .await?
-    .rows_affected();
-    Ok(affected)
+    .rows_affected())
 }
 
 /// Locks a session row for the rest of the caller's
@@ -377,10 +399,10 @@ pub async fn lock_status_in_tx(
     conn: &mut sqlx::PgConnection,
     id: i64,
 ) -> Result<Option<String>, AppError> {
-    let status: Option<String> =
+    Ok(
         sqlx::query_scalar("SELECT status FROM table_sessions WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut *conn)
-            .await?;
-    Ok(status)
+            .await?,
+    )
 }

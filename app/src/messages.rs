@@ -59,6 +59,10 @@ pub const CUSTOMER_SERVER_ERROR_MESSAGE: &str =
 pub const CUSTOMER_TABLE_INACTIVE_MESSAGE: &str =
     "このテーブルは現在ご利用いただけません。スタッフにお声がけください。";
 
+/// Customer surface (Japanese): the QR's bill has been paid; the
+/// next party gets a new QR.
+pub const CUSTOMER_TABLE_QR_PAID_MESSAGE: &str = "このQRコードはお会計が済んだため、ご利用いただけません。新しいQRコードをスタッフにお申し付けください。";
+
 /// Customer surface (Japanese): the phone session carries no
 /// table binding (cookie lost, or the link was opened directly).
 pub const CUSTOMER_NO_TABLE_SESSION_MESSAGE: &str =

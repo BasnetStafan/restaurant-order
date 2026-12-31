@@ -199,9 +199,6 @@ pub struct CounterEntryTemplate {
     pub mode: String,
     /// Whether the takeout mode is active.
     pub is_takeout: bool,
-    /// Whether the branch takes takeout (RS-04): off hides
-    /// the Takeout mode button.
-    pub takeout_on: bool,
     /// A refusal or notice to show above the register.
     pub message: Option<String>,
     /// The success line after a placement ("Order #…").

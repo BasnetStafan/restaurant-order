@@ -247,6 +247,7 @@ sweep "bill detail (payment method)" /admin/billing/$SID_I /tmp/t1_i18n_bd.html 
   '現金' '"> cash<' ' cash</td>' 'Tendered amount keypad'
 sweep "orders board" /admin/orders /tmp/t1_i18n_ob.html \
   'すべての状態' '>All statuses<' '>All kinds<' 'Cancel this order?' '>Urgent<' 'Staff entry ·'
+create_table $J "I18N Open Table" >/dev/null # the paid one asks nothing before a new QR
 sweep "tables (confirms)" /admin/tables /tmp/t1_i18n_tb.html \
   'トークンを再発行しますか' 'Regenerate the token for' 'Its QR code stops working'
 sweep "notices (confirm)" /admin/content/notices /tmp/t1_i18n_nt.html \

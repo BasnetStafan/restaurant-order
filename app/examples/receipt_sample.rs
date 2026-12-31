@@ -1,17 +1,21 @@
 //! Writes a bill slip's bytes for one paper, to look at the
 //! layout without a printer: `receipt_sample star|escpos 80|58
-//! OUT.bin`. The lines are real menu names, short and long.
+//! OUT.bin [qr]`, with `qr` a table's QR slip instead. The lines
+//! are real menu names, short and long.
 //! Not part of the server.
 
 use app::escpos::{
-    ReceiptLine, ReceiptShop, Ticket, paper_columns, render_bill_slip, starprnt_columns,
+    ReceiptLine, ReceiptShop, Ticket, paper_columns, render_bill_slip, render_table_qr,
+    starprnt_columns,
 };
 use app::starprnt::StarTicket;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [family, paper, out] = args.as_slice() else {
-        panic!("usage: receipt_sample star|escpos 80|58 OUT.bin");
+    let (family, paper, out, qr) = match args.as_slice() {
+        [family, paper, out] => (family, paper, out, false),
+        [family, paper, out, kind] if kind == "qr" => (family, paper, out, true),
+        _ => panic!("usage: receipt_sample star|escpos 80|58 OUT.bin [qr]"),
     };
     let paper: u16 = paper.parse().expect("the paper width in mm");
     let shop = ReceiptShop {
@@ -51,7 +55,19 @@ fn main() {
     let total: i64 = lines.iter().map(|line| line.line_total_yen).sum();
     let (place, time) = ("テーブル 5", "2026-12-28 21:46");
     let tax = [(10, total, total * 10 / 110)];
-    let bytes = if family == "star" {
+    let bytes = if qr {
+        let url = "https://shop.example/t/0123456789abcdef";
+        let (ja, en) = (
+            app::staff_text::QR_SCAN_LINE_JA,
+            app::staff_text::QR_SCAN_LINE_EN,
+        );
+        if family == "star" {
+            let columns = starprnt_columns(paper);
+            render_table_qr::<StarTicket>(&shop.name, "5", "", url, ja, en, columns)
+        } else {
+            render_table_qr::<Ticket>(&shop.name, "5", "", url, ja, en, paper_columns(paper))
+        }
+    } else if family == "star" {
         let columns = starprnt_columns(paper);
         render_bill_slip::<StarTicket>(&shop, place, time, &lines, &tax, total, None, None, columns)
     } else {

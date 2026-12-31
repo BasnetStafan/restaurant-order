@@ -16,6 +16,9 @@ pub struct TableRow {
     pub rename_value: String,
     /// Whether the table currently accepts sessions.
     pub is_active: bool,
+    /// Whether the QR stopped with a paid bill: the next party
+    /// needs a new one.
+    pub qr_used: bool,
     /// "Active" or "Inactive".
     pub status_label: String,
     /// Badge modifier (the EC state classes).

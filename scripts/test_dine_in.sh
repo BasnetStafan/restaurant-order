@@ -35,6 +35,9 @@ kr_loc_of() { # jar url [data args...]
   curl -s -b "$jar" -c "$jar" -o /tmp/t1_di_krresp.html -w '%{http_code} %{redirect_url}' -X POST "$BASE$url" "$@" --data-urlencode "$CTF=$C" | sed "s|$BASE||"
 }
 kr_scan() { # jar token -> "code path" of the QR entry
+  # These cases are about phones and parties, not about the QR a
+  # paid bill retires: staff made the table's next one.
+  qr_reissue "$2"
   curl -s -b "$1" -c "$1" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/t/$2" | sed "s|$BASE||"
 }
 amount_on_page() { # file amount -> 0 when the amount (commas stripped) appears
@@ -615,7 +618,7 @@ curl -s -b $JU3 $BASE/menu | tr -d '\n' > /tmp/t1_di_uw05.html
 CODE=$(cpost $JU3 "/item/$IB/add" "/item/$IB" --data-urlencode "quantity=1")
 if [ "$(db1 "SELECT status FROM table_sessions WHERE id = $SV")" = "closed" ] \
    && grep -q '<p class="frozen-banner-title">お会計が完了しました</p>' /tmp/t1_di_uw05.html \
-   && grep -q '<p class="frozen-banner-guidance">ありがとうございました。追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。</p>' /tmp/t1_di_uw05.html \
+   && grep -q '<p class="frozen-banner-guidance">ありがとうございました。追加のご注文は、スタッフに新しいQRコードをお申し付けください。</p>' /tmp/t1_di_uw05.html \
    && ! grep -q 'class="card-add-form"' /tmp/t1_di_uw05.html \
    && [ "$CODE" = "303" ] && [ "$(kr_loc_of "$JU3" "/item/$IB/add" --data-urlencode "quantity=1")" = "303 /visit-ended" ] \
    && [ "$(db1 "SELECT count(*) FROM cart_lines WHERE table_session_id = $SV")" = "0" ]; then
@@ -692,7 +695,7 @@ if [ "$R2" = "303 /visit-ended" ] && [ "$L1" = "$((L0 + 1))" ] && [ "$RS2" = "30
 else ng "TA-07 remove (p2 add $R2 rescan $RS2 lines $L0->$L1 audit $AUD events $E0->$(k_events))"; fi
 curl -s -b $KP2 $BASE/visit-ended | tr -d '\n' > /tmp/t1_di_kended.html
 grep -q '<h1>このテーブルでのご利用は終了しました。ありがとうございました。</h1>' /tmp/t1_di_kended.html \
-  && grep -q '追加のご注文は、テーブルのQRコードをもう一度読み取るか、スタッフにお申し付けください。' /tmp/t1_di_kended.html \
+  && grep -q '追加のご注文は、スタッフに新しいQRコードをお申し付けください。' /tmp/t1_di_kended.html \
   && grep -q 'href="/"' /tmp/t1_di_kended.html \
   && { { [ "$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1")" = "f" ] && ! grep -q 'href="/takeout"' /tmp/t1_di_kended.html; } \
        || { [ "$(db1 "SELECT takeout_enabled FROM shop_profile WHERE branch_id = 1")" = "t" ] && grep -q 'href="/takeout"' /tmp/t1_di_kended.html; }; } \

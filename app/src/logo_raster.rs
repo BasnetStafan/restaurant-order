@@ -10,16 +10,16 @@
 //! the gold script knocks out of it.
 //!
 //! Three shapes are built from it:
-//! - the large emblem (`logo_raster`, 256 dots), used on the
-//!   table QR card;
-//! - the small emblem (`small_logo_raster`, 64 dots, a
-//!   quarter of the large one), used on receipts;
-//! - the receipt header (`header_raster`): the small emblem
-//!   with the shop name set beside it in the brand serif,
+//! - the large emblem (`logo_raster`, 128 dots), used on the
+//!   table QR slip;
+//! - the small emblem (`small_logo_raster`, 64 dots,
+//!   half of the large one), used on receipts;
+//! - the header (`header_raster`): either emblem with the
+//!   shop name set beside it in the brand serif,
 //!   left-aligned, the way Japanese shop receipts open. A
 //!   name the embedded Latin font cannot draw (a Japanese
 //!   name, for one) yields `None`, and the caller prints the
-//!   small emblem and the name as printer text instead.
+//!   emblem and the name as printer text instead.
 
 use std::sync::OnceLock;
 
@@ -31,20 +31,19 @@ const LOGO_PNG: &[u8] = include_bytes!("../../views/assets/images/logo.png");
 /// font (same family and licence, see Fraunces-OFL.txt).
 const RECEIPT_FONT: &[u8] = include_bytes!("../../views/assets/fonts/fraunces-receipt-bold.ttf");
 
-/// The large emblem's width. 256 dots is about 32 mm on
-/// the 80 mm roll (576 printable dots) and 256 of 384 dots
-/// on the 58 mm roll: a clear mark for the table QR card.
-pub const LOGO_WIDTH_DOTS: u32 = 256;
+/// The large emblem's width, about 16 mm: the mark of the
+/// table QR slip.
+pub const LOGO_WIDTH_DOTS: u32 = 128;
 
-/// The receipt emblem's width: a quarter of the large one
-/// (about 8 mm), so the mark sits beside the shop name.
+/// The receipt emblem's width, about 8 mm: half of the large
+/// one, so the mark sits beside the shop name.
 pub const SMALL_LOGO_DOTS: u32 = 64;
 
 /// Space between the emblem and the shop name, in dots.
 const HEADER_GAP_DOTS: u32 = 16;
 
-/// The name's starting size in pixels (dots) per em, and the
-/// smallest it may shrink to before a long name falls back
+/// The name's starting size in pixels (dots) per em beside the
+/// small emblem (it grows with the emblem), and the smallest it may shrink to before a long name falls back
 /// to printer text.
 const HEADER_NAME_PX: f32 = 46.0;
 const HEADER_NAME_MIN_PX: f32 = 28.0;
@@ -193,13 +192,13 @@ fn name_width(font: &fontdue::Font, name: &str, px: f32) -> f32 {
     width
 }
 
-/// The receipt header: the small emblem, then the shop name
+/// The header: the emblem `emblem_dots` wide, then the shop name
 /// in the brand serif, vertically centred on the emblem,
 /// within `max_width_dots`. `None` when the name is empty,
 /// holds a character the font cannot draw, or cannot fit
 /// even at the smallest size; the caller then prints the
-/// small emblem and the name as printer text.
-pub fn header_raster(name: &str, max_width_dots: u32) -> Option<LogoRaster> {
+/// emblem and the name as printer text.
+pub fn header_raster(name: &str, emblem_dots: u32, max_width_dots: u32) -> Option<LogoRaster> {
     let name = name.trim();
     if name.is_empty() {
         return None;
@@ -211,9 +210,9 @@ pub fn header_raster(name: &str, max_width_dots: u32) -> Option<LogoRaster> {
     {
         return None;
     }
-    let emblem = emblem_bits(SMALL_LOGO_DOTS)?;
-    let text_x = SMALL_LOGO_DOTS + HEADER_GAP_DOTS;
-    let mut px = HEADER_NAME_PX;
+    let emblem = emblem_bits(emblem_dots)?;
+    let text_x = emblem_dots + HEADER_GAP_DOTS;
+    let mut px = HEADER_NAME_PX * emblem_dots as f32 / SMALL_LOGO_DOTS as f32;
     let mut text_w = name_width(font, name, px);
     while text_x as f32 + text_w + 4.0 > max_width_dots as f32 && px > HEADER_NAME_MIN_PX {
         px -= 2.0;
@@ -264,10 +263,10 @@ mod tests {
     #[test]
     fn raster_shape_matches_the_artwork() {
         let raster = logo_raster();
-        assert_eq!(raster.bytes_per_row, 32);
+        assert_eq!(raster.bytes_per_row, 16);
         // The emblem is square, so the raster is too.
-        assert_eq!(raster.height_dots, 256);
-        assert_eq!(raster.data.len(), 32 * 256);
+        assert_eq!(raster.height_dots, 128);
+        assert_eq!(raster.data.len(), 16 * 128);
     }
 
     #[test]
@@ -276,19 +275,19 @@ mod tests {
         // Top-left corner: transparent in the artwork.
         assert_eq!(raster.data[0], 0);
         // Middle row: the dark disc fills most of the width.
-        let mid = (128 * 32) as usize;
-        let inked: u32 = raster.data[mid..mid + 32]
+        let mid = 64 * 16;
+        let inked: u32 = raster.data[mid..mid + 16]
             .iter()
             .map(|b| b.count_ones())
             .sum();
-        assert!(inked > 100, "centre row should be mostly ink, got {inked}");
+        assert!(inked > 50, "centre row should be mostly ink, got {inked}");
     }
 
     #[test]
-    fn the_receipt_emblem_is_a_quarter_of_the_large_one() {
+    fn the_receipt_emblem_is_half_the_large_one() {
         let small = small_logo_raster();
-        assert_eq!(u32::from(small.bytes_per_row) * 8, LOGO_WIDTH_DOTS / 4);
-        assert_eq!(u32::from(small.height_dots), LOGO_WIDTH_DOTS / 4);
+        assert_eq!(u32::from(small.bytes_per_row) * 8, LOGO_WIDTH_DOTS / 2);
+        assert_eq!(u32::from(small.height_dots), LOGO_WIDTH_DOTS / 2);
         assert_eq!(small.data.len(), 8 * 64);
     }
 
@@ -304,7 +303,8 @@ mod tests {
 
     #[test]
     fn the_header_sets_the_shop_name_beside_the_emblem() {
-        let raster = header_raster("Timmur", columns_to_dots(42)).expect("a Latin name renders");
+        let raster = header_raster("Timmur", SMALL_LOGO_DOTS, columns_to_dots(42))
+            .expect("a Latin name renders");
         assert_eq!(raster.height_dots, 64);
         let width = raster.bytes_per_row as usize * 8;
         assert!(width > 200 && width <= 504, "header width {width}");
@@ -312,19 +312,31 @@ mod tests {
         assert!(inked_columns(&raster, (SMALL_LOGO_DOTS + HEADER_GAP_DOTS) as usize) > 60);
     }
 
+    /// The QR slip's header is the receipt's, twice the size.
+    #[test]
+    fn the_large_header_has_the_same_layout() {
+        for columns in [32, 42, 48] {
+            let raster = header_raster("Timmur", LOGO_WIDTH_DOTS, columns_to_dots(columns))
+                .expect("a Latin name renders");
+            assert_eq!(raster.height_dots, 128);
+            assert!(u32::from(raster.bytes_per_row) * 8 <= columns_to_dots(columns));
+            assert!(inked_columns(&raster, (LOGO_WIDTH_DOTS + HEADER_GAP_DOTS) as usize) > 120);
+        }
+    }
+
     #[test]
     fn the_header_follows_the_name() {
-        let short = header_raster("Ab", 504).unwrap();
-        let long = header_raster("Timmur Kitchen", 504).unwrap();
+        let short = header_raster("Ab", SMALL_LOGO_DOTS, 504).unwrap();
+        let long = header_raster("Timmur Kitchen", SMALL_LOGO_DOTS, 504).unwrap();
         assert!(long.bytes_per_row > short.bytes_per_row);
         assert_ne!(short.data, long.data);
     }
 
     #[test]
     fn names_the_font_cannot_draw_fall_back_to_text() {
-        assert!(header_raster("レストラン", 504).is_none());
-        assert!(header_raster("Café ティムル", 504).is_none());
-        assert!(header_raster("   ", 504).is_none());
+        assert!(header_raster("レストラン", SMALL_LOGO_DOTS, 504).is_none());
+        assert!(header_raster("Café ティムル", SMALL_LOGO_DOTS, 504).is_none());
+        assert!(header_raster("   ", SMALL_LOGO_DOTS, 504).is_none());
     }
 
     /// Writes the header as a PBM picture when
@@ -336,7 +348,7 @@ mod tests {
             return;
         };
         let name = std::env::var("RECEIPT_HEADER_NAME").unwrap_or_else(|_| "Timmur".into());
-        let raster = header_raster(&name, columns_to_dots(42))
+        let raster = header_raster(&name, SMALL_LOGO_DOTS, columns_to_dots(42))
             .unwrap_or_else(|| packed_emblem(SMALL_LOGO_DOTS));
         let mut out = format!(
             "P4\n{} {}\n",
@@ -350,11 +362,11 @@ mod tests {
 
     #[test]
     fn a_long_name_shrinks_to_fit_or_falls_back() {
-        let fits = header_raster("Timmur Kitchen", columns_to_dots(32)).unwrap();
+        let fits = header_raster("Timmur Kitchen", SMALL_LOGO_DOTS, columns_to_dots(32)).unwrap();
         assert!(u32::from(fits.bytes_per_row) * 8 <= columns_to_dots(32));
         // Wider than the 58 mm roll at the starting size, so it shrank.
         assert!(name_width(receipt_font().unwrap(), "Timmur Kitchen", HEADER_NAME_PX) > 304.0);
         let too_long = "Timmur Nepali Kitchen and Momo House of Kathmandu";
-        assert!(header_raster(too_long, columns_to_dots(32)).is_none());
+        assert!(header_raster(too_long, SMALL_LOGO_DOTS, columns_to_dots(32)).is_none());
     }
 }

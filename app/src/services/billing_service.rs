@@ -987,15 +987,24 @@ impl SeenBill {
     }
 }
 
-pub async fn record_counter_payment(
-    pool: &PgPool,
-    staff_id: i64,
-    table_session_id: i64,
-    method: &str,
-    tendered_yen: Option<i64>,
-    amount_yen: Option<i64>,
-    seen: &SeenBill,
-) -> Result<Result<CounterOutcome, PayRefusal>, AppError> {
+/// A bill locked for a payment.
+pub struct PayableBill {
+    /// The payment's transaction, holding the visit's row.
+    pub tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    /// The visit, as locked.
+    pub session: crate::models::ordering::TableSession,
+    /// What the bill comes to.
+    pub total: i64,
+    /// What is already captured.
+    pub paid: i64,
+    /// What Square checkouts are collecting right now.
+    pub in_flight: i64,
+}
+
+/// Opens a payment's transaction and locks the visit, for the
+/// counter and Square alike. Refused unless the bill has been
+/// asked for and today's business date is open.
+pub async fn lock_payable(pool: &PgPool, table_session_id: i64) -> Result<PayableBill, AppError> {
     let session = table_session_repository::find_by_id(pool, table_session_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -1016,17 +1025,6 @@ pub async fn record_counter_payment(
             ));
         }
     }
-    match method {
-        "cash" | "card_external" => {}
-        _ => {
-            return Err(AppError::Conflict(
-                crate::staff_text::current()
-                    .msg_unknown_counter_method
-                    .to_string(),
-            ));
-        }
-    }
-
     let mut tx = pool.begin().await?;
     let locked = table_session_repository::find_by_id_in_tx(&mut tx, table_session_id)
         .await?
@@ -1057,10 +1055,46 @@ pub async fn record_counter_payment(
         None => order_repository::total_for_session_in_tx(&mut tx, table_session_id).await?,
     };
     let paid = payment_repository::captured_sum_in_tx(&mut tx, table_session_id).await?;
-    let uncovered = (total - paid).max(0);
+    let in_flight = payment_repository::pending_square_sum_in_tx(&mut tx, table_session_id).await?;
+    Ok(PayableBill {
+        tx,
+        session: locked,
+        total,
+        paid,
+        in_flight,
+    })
+}
+
+pub async fn record_counter_payment(
+    pool: &PgPool,
+    staff_id: i64,
+    table_session_id: i64,
+    method: &str,
+    tendered_yen: Option<i64>,
+    amount_yen: Option<i64>,
+    seen: &SeenBill,
+) -> Result<Result<CounterOutcome, PayRefusal>, AppError> {
+    let PayableBill {
+        mut tx,
+        session: locked,
+        total,
+        paid,
+        in_flight,
+    } = lock_payable(pool, table_session_id).await?;
+    match method {
+        "cash" | "card_external" => {}
+        _ => {
+            return Err(AppError::Conflict(
+                crate::staff_text::current()
+                    .msg_unknown_counter_method
+                    .to_string(),
+            ));
+        }
+    }
+
     // Phase 5 (MONEY-1): yen a Square checkout is collecting
     // right now cannot be collected again at the counter.
-    let in_flight = payment_repository::pending_square_sum_in_tx(&mut tx, table_session_id).await?;
+    let uncovered = (total - paid).max(0);
     let collectable = (uncovered - in_flight).max(0);
     if in_flight > 0 && collectable == 0 {
         return Ok(Err(PayRefusal::AmountOutOfRange { remaining: 0 }));
@@ -1076,7 +1110,8 @@ pub async fn record_counter_payment(
     if uncovered == 0 {
         // M8: a zero-yen bill closes explicitly, with no
         // payment row (the receipt is the record).
-        table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
+        table_session_repository::close_paid_in_tx(&mut tx, table_session_id, Some(staff_id))
+            .await?;
         crate::services::print_service::queue_in_tx(
             &mut tx,
             locked.branch_id,
@@ -1151,7 +1186,8 @@ pub async fn record_counter_payment(
         // session closes with its receipt in this same
         // transaction. The receipt opens the drawer when
         // this closing part is cash.
-        table_session_repository::set_status_in_tx(&mut tx, table_session_id, "closed").await?;
+        table_session_repository::close_paid_in_tx(&mut tx, table_session_id, Some(staff_id))
+            .await?;
         crate::services::print_service::queue_in_tx(
             &mut tx,
             locked.branch_id,
@@ -1278,6 +1314,34 @@ pub async fn render_receipt_job(
     }
 }
 
+/// One order line as a receipt prints it: GROSS (design section
+/// 3.6), with the item discount as its own line under the amount.
+fn receipt_line(
+    line: &crate::models::ordering::OrderItemWithOptions,
+) -> crate::escpos::ReceiptLine {
+    let item = &line.item;
+    let discount = crate::pricing::display_price(item.discount_yen);
+    let discount_text = (item.discount_yen > 0).then(|| match item.discount_kind.as_deref() {
+        Some("percent") => format!(
+            "\u{3000}割引({}%) −{discount}",
+            item.discount_value.unwrap_or_default()
+        ),
+        _ => format!("\u{3000}値引き −{discount}"),
+    });
+    crate::escpos::ReceiptLine {
+        name: item.name.clone(),
+        quantity: item.quantity,
+        line_total_yen: item.line_total_yen + item.discount_yen,
+        tax_rate: item.tax_rate,
+        options: line
+            .options
+            .iter()
+            .map(|o| (o.option_name.clone(), o.value_name.clone()))
+            .collect(),
+        discount_text,
+    }
+}
+
 /// What a session's paper says, shared by the receipt, the
 /// bill slip and the Receipt screen, so the three can never
 /// differ.
@@ -1320,7 +1384,7 @@ pub async fn session_paper(
     let session = table_session_repository::find_by_id(pool, session_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let table = table_repository::find_by_id(pool, session.table_id).await?;
+    let table = table_repository::find_table(pool, session.table_id).await?;
     let place = match table {
         Some(table) => format!("テーブル {}", table.label),
         None => "店内".to_string(),
@@ -1349,36 +1413,7 @@ pub async fn session_paper(
         .chain(voided_items.values());
     for items in sold {
         for line in items {
-            // Receipt lines print GROSS (design section
-            // 3.6); the item discount prints as its own
-            // line under the amount.
-            let discount_text = if line.item.discount_yen > 0 {
-                Some(match line.item.discount_kind.as_deref() {
-                    Some("percent") => format!(
-                        "\u{3000}割引({}%) −{}",
-                        line.item.discount_value.unwrap_or_default(),
-                        crate::pricing::display_price(line.item.discount_yen)
-                    ),
-                    _ => format!(
-                        "\u{3000}値引き −{}",
-                        crate::pricing::display_price(line.item.discount_yen)
-                    ),
-                })
-            } else {
-                None
-            };
-            lines.push(crate::escpos::ReceiptLine {
-                name: line.item.name.clone(),
-                quantity: line.item.quantity,
-                line_total_yen: line.item.line_total_yen + line.item.discount_yen,
-                tax_rate: line.item.tax_rate,
-                options: line
-                    .options
-                    .iter()
-                    .map(|o| (o.option_name.clone(), o.value_name.clone()))
-                    .collect(),
-                discount_text,
-            });
+            lines.push(receipt_line(line));
         }
     }
     let captured: Vec<&Payment> = bill
@@ -1599,12 +1634,12 @@ pub async fn queue_formal_receipt(
 /// the bill page warns that the next one prints as a
 /// reissue.
 pub async fn formal_receipt_count(pool: &PgPool, table_session_id: i64) -> Result<i64, AppError> {
-    let count: i64 =
+    Ok(
         sqlx::query_scalar("SELECT COUNT(*) FROM formal_receipts WHERE table_session_id = $1")
             .bind(table_session_id)
             .fetch_one(pool)
-            .await?;
-    Ok(count)
+            .await?,
+    )
 }
 
 /// A session's refunds in ledger order: each one's amount and
@@ -1836,35 +1871,9 @@ async fn render_order_receipt_job(
     let mut by_rate: BTreeMap<i32, i64> = BTreeMap::new();
     let mut item_discounts = 0i64;
     for line in &order.items {
-        let discount_text = if line.item.discount_yen > 0 {
-            Some(match line.item.discount_kind.as_deref() {
-                Some("percent") => format!(
-                    "\u{3000}割引({}%) −{}",
-                    line.item.discount_value.unwrap_or_default(),
-                    crate::pricing::display_price(line.item.discount_yen)
-                ),
-                _ => format!(
-                    "\u{3000}値引き −{}",
-                    crate::pricing::display_price(line.item.discount_yen)
-                ),
-            })
-        } else {
-            None
-        };
         item_discounts += line.item.discount_yen;
         *by_rate.entry(line.item.tax_rate).or_default() += line.item.line_total_yen;
-        lines.push(crate::escpos::ReceiptLine {
-            name: line.item.name.clone(),
-            quantity: line.item.quantity,
-            line_total_yen: line.item.line_total_yen + line.item.discount_yen,
-            tax_rate: line.item.tax_rate,
-            options: line
-                .options
-                .iter()
-                .map(|o| (o.option_name.clone(), o.value_name.clone()))
-                .collect(),
-            discount_text,
-        });
+        lines.push(receipt_line(line));
     }
     let groups: Vec<(i32, i64)> = by_rate.into_iter().collect();
     let (distributed, discount_total) = distribute_bill_discount(

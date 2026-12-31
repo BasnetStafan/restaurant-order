@@ -6,8 +6,8 @@ The caller's branch (a throwaway suite branch) has takeout switched off
 and its issuer details filled in. At 390, 768 and 1440, in English and
 Japanese, this opens:
 - shop settings (invoice section, takeout switch and its note);
-- counter entry in takeout mode (the switched-off page);
-- dine-in counter entry (no Takeout button);
+- counter entry in takeout mode (open to staff, no table asked);
+- dine-in counter entry (the Takeout button stays);
 - the guest takeout page for the branch (not available);
 - the homepage (no takeout link; branch 1 has takeout off).
 It checks the texts, the tap sizes and that nothing overflows sideways,
@@ -29,17 +29,15 @@ TEXT = {
     "en": {
         "invoice": "Invoice details",
         "issuer": "Issuer name (registered name)",
-        "switch": "Take takeout orders at this branch",
+        "switch": "Guests can order takeout themselves",
         "note": "Specified Commercial Transactions Act",
-        "staff_off": "Takeout is switched off for this branch",
         "guest_off": "Takeout is not available",
     },
     "ja": {
         "invoice": "インボイス（適格請求書）の記載事項",
         "issuer": "発行事業者の氏名または名称",
-        "switch": "この店舗でテイクアウトの注文を受け付ける",
+        "switch": "お客様からのテイクアウト注文を受け付ける",
         "note": "特定商取引法",
-        "staff_off": "この店舗ではテイクアウトを停止しています",
         "guest_off": "テイクアウトは現在ご利用いただけません",
     },
 }
@@ -117,13 +115,13 @@ with sync_playwright() as play:
             staff.screenshot(path=f"{OUT}/settings-{tag}.png", full_page=True)
 
             staff.goto(f"{BASE}/admin/counter-entry?mode=takeout")
-            ok = t["staff_off"] in staff.content() and min_height(staff, ".switched-off-exits a") >= 44 and no_sideways(staff)
-            report(ok, f"RS-STAFF-{tag}", "counter entry in takeout mode shows the switched-off page; exits ≥44px")
-            staff.screenshot(path=f"{OUT}/staff-off-{tag}.png", full_page=True)
+            ok = staff.locator('select[name="table_id"]').count() == 0 and staff.locator('input[name="phone"]').count() == 1 and no_sideways(staff)
+            report(ok, f"RS-STAFF-{tag}", "counter entry takes a takeout order with no table while guest takeout is off")
+            staff.screenshot(path=f"{OUT}/staff-takeout-{tag}.png", full_page=True)
 
             staff.goto(f"{BASE}/admin/counter-entry?mode=dine_in")
-            ok = staff.locator('a[href="/admin/counter-entry?mode=takeout"]').count() == 0 and no_sideways(staff)
-            report(ok, f"RS-CE-{tag}", "dine-in counter entry shows no Takeout button")
+            ok = staff.locator('a[href="/admin/counter-entry?mode=takeout"]').count() == 1 and no_sideways(staff)
+            report(ok, f"RS-CE-{tag}", "dine-in counter entry keeps the Takeout button")
 
             guest.goto(f"{BASE}/takeout")
             ok = (t["guest_off"] in guest.content() and f'lang="{lang}"' in guest.content()

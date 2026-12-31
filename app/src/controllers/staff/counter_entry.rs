@@ -410,7 +410,7 @@ fn category_name<'a>(
 /// foreign-key 500; an inactive one silently took real,
 /// printing orders).
 async fn register_table(pool: &PgPool, branch_id: i64, table_id: i64) -> Result<(), AppError> {
-    match table_repository::find_by_id(pool, table_id).await? {
+    match table_repository::find_table(pool, table_id).await? {
         // A table of another branch is not this
         // register's table (W1): it reads as missing.
         Some(table) if table.is_active && table.branch_id == branch_id => Ok(()),
@@ -908,7 +908,6 @@ async fn build_home(
         nav_access: crate::views::staff::NavAccess::from_identity(staff),
         mode: mode.to_string(),
         is_takeout: mode == "takeout",
-        takeout_on: crate::repositories::cms_repository::takeout_enabled(pool, branch_id).await,
         message: query.msg.clone(),
         placed_text,
         table_options,

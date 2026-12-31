@@ -23,7 +23,7 @@ use crate::validation::FieldError;
 use crate::views::staff::jst_text;
 use crate::views::staff::tables::{
     QrPage, RegenAllView, TableFlashView, TableListTemplate, TableQrAllTemplate, TableQrTemplate,
-    TableRow,
+    TableRow, TablesBodyTemplate,
 };
 
 /// Query of the list page: the pager position.
@@ -100,6 +100,7 @@ fn table_row(
         id: table.id,
         label: table.label,
         is_active: table.is_active,
+        qr_used: table.qr_retired_at.is_some(),
         status_label: if table.is_active {
             text.msg_active
         } else {
@@ -162,11 +163,6 @@ fn browsed_link(headers: &axum::http::HeaderMap, path: &str) -> String {
     )
 }
 
-/// Builds the table page from explicit pieces: the list
-/// itself plus whichever notices the caller carries.
-/// The fragment answers reuse the same build.
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::result_large_err)]
 /// The session key of the latest QR print ticket: the key
 /// into the in-memory link hold (services::table_qr_print),
 /// never a link itself.
@@ -194,18 +190,67 @@ async fn print_ticket(session: &Session) -> String {
         .unwrap_or_default()
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Keeps a table's new one-time link for this session, on the
+/// page and for printing, and returns it as the page shows it.
+async fn show_link(
+    session: &Session,
+    headers: &axum::http::HeaderMap,
+    branch_id: i64,
+    label: String,
+    path: &str,
+) -> TableFlashView {
+    let url = browsed_link(headers, path);
+    let flash = super::TableUrlFlash { url, label };
+    super::set_flash_table_url(session, flash.clone()).await;
+    let link = (flash.label.clone(), flash.url.clone());
+    let ticket = remember_print_ticket(session, branch_id, vec![link]).await;
+    flash_view(flash, ticket)
+}
+
+/// A one-time link as the page shows it.
+fn flash_view(flash: super::TableUrlFlash, print_ticket: String) -> TableFlashView {
+    TableFlashView {
+        qr_svg: qr_svg(&flash.url),
+        url: flash.url,
+        label: flash.label,
+        print_ticket,
+    }
+}
+
+/// What the table page carries besides the list itself.
+#[derive(Default)]
+struct Notices {
+    /// The one-time link just made.
+    flash: Option<TableFlashView>,
+    /// The message at the top of the page.
+    page_error: Option<String>,
+    /// The create form as typed, and its messages.
+    form_label: String,
+    form_seats: String,
+    errors: Vec<FieldError>,
+    /// A refused rename, on its row.
+    refused: Option<RowRefusal>,
+}
+
+impl Notices {
+    fn error(message: impl Into<String>) -> Self {
+        Notices {
+            page_error: Some(message.into()),
+            ..Notices::default()
+        }
+    }
+}
+
+/// Builds the table page: the list itself plus whichever
+/// notices the caller carries. The fragment answers reuse the
+/// same build.
 #[allow(clippy::result_large_err)]
 async fn build_list_template(
     pool: &PgPool,
     staff: &StaffIdentity,
     session: &Session,
-    flash: Option<TableFlashView>,
-    page_error: Option<String>,
-    form_label: String,
-    errors: Vec<FieldError>,
-    refused: Option<RowRefusal>,
     page: i64,
+    notices: Notices,
 ) -> Result<TableListTemplate, Response> {
     // One page of tables (RP-17): the unpaginated list
     // outgrew the CSRF middleware's HTML rewrite cap at
@@ -217,27 +262,27 @@ async fn build_list_template(
     let (branch_id, branches) = crate::session::branch_context(pool, session, staff).await;
     let text = crate::session::staff_text(session).await;
     let per_page = crate::config::CONFIG.staff_per_page;
-    let total = match table_repository::count_tables(pool, branch_id).await {
-        Ok(total) => total,
-        Err(e) => return Err(super::server_error("table count failed", &e)),
-    };
+    let total = table_repository::count_tables(pool, branch_id)
+        .await
+        .map_err(|e| super::server_error("table count failed", &e))?;
     let (limit, offset) = crate::pagination::page_window(page, total, per_page);
-    let tables = match table_repository::list_tables_paged(pool, branch_id, limit, offset).await {
-        Ok(tables) => tables,
-        Err(e) => return Err(super::server_error("table list load failed", &e)),
-    };
+    let tables = table_repository::list_tables_paged(pool, branch_id, limit, offset)
+        .await
+        .map_err(|e| super::server_error("table list load failed", &e))?;
     let pager =
         crate::pagination::pager(page, total, per_page, |p| format!("/admin/tables?page={p}"));
     let current_page = page.clamp(1, crate::pagination::total_pages(total, per_page).max(1));
     // One form ticket per row's rename form
     // (docs/LOCKING_INVENTORY.md).
-    let live = match table_session_repository::live_table_ids(pool, branch_id).await {
-        Ok(ids) => ids,
-        Err(e) => return Err(super::server_error("table visits load failed", &e)),
-    };
+    let live = table_session_repository::live_table_ids(pool, branch_id)
+        .await
+        .map_err(|e| super::server_error("table visits load failed", &e))?;
     let mut rows = Vec::new();
     for table in tables {
-        let refused = refused.as_ref().filter(|refusal| refusal.id == table.id);
+        let refused = notices
+            .refused
+            .as_ref()
+            .filter(|refusal| refusal.id == table.id);
         let form_ticket = form_ticket_service::issue(
             session,
             &format!("table:{}", table.id),
@@ -247,10 +292,9 @@ async fn build_list_template(
         )
         .await;
         let visit = if live.contains(&table.id) {
-            match open_visit(pool, table.id).await {
-                Ok(visit) => visit,
-                Err(e) => return Err(super::server_error("table visit load failed", &e)),
-            }
+            open_visit(pool, table.id)
+                .await
+                .map_err(|e| super::server_error("table visit load failed", &e))?
         } else {
             None
         };
@@ -291,67 +335,28 @@ async fn build_list_template(
         nav: "tables",
         branch_id,
         branches,
-        flash,
-        page_error,
-        form_label,
-        form_seats: String::new(),
-        errors,
+        flash: notices.flash,
+        page_error: notices.page_error,
+        form_label: notices.form_label,
+        form_seats: notices.form_seats,
+        errors: notices.errors,
         rows,
         pager,
         current_page,
     })
 }
 
-/// Renders the table page from explicit pieces.
-#[allow(clippy::too_many_arguments)]
+/// Renders the table page.
 async fn render_list(
     pool: &PgPool,
     staff: &StaffIdentity,
     session: &Session,
-    flash: Option<TableFlashView>,
-    page_error: Option<String>,
-    form_label: String,
-    errors: Vec<FieldError>,
-    refused: Option<RowRefusal>,
     page: i64,
+    notices: Notices,
 ) -> Response {
-    match build_list_template(
-        pool, staff, session, flash, page_error, form_label, errors, refused, page,
-    )
-    .await
-    {
+    match build_list_template(pool, staff, session, page, notices).await {
         Ok(template) => render(template),
         Err(response) => response,
-    }
-}
-
-/// The HX answer for the create action: the rebuilt
-/// body region (the one-time URL block, the reset
-/// create form, the list).
-#[allow(clippy::too_many_arguments)]
-async fn body_answer(
-    pool: &PgPool,
-    staff: &StaffIdentity,
-    session: &Session,
-    flash: Option<TableFlashView>,
-    page_error: Option<String>,
-    form_label: String,
-    errors: Vec<FieldError>,
-    page: i64,
-) -> Response {
-    match build_list_template(
-        pool, staff, session, flash, page_error, form_label, errors, None, page,
-    )
-    .await
-    {
-        Ok(template) => {
-            let mut html = super::fragment(
-                crate::views::staff::tables::TablesBodyTemplate::from_page(&template),
-            );
-            html.push_str(&super::oob_flash_clear());
-            super::fragment_response(html)
-        }
-        Err(response) => super::hx_full_redirect(response),
     }
 }
 
@@ -370,10 +375,9 @@ async fn row_view(
         Ok(None) => return Err(super::not_found()),
         Err(e) => return Err(super::server_error("table row load failed", &e)),
     };
-    let visit = match open_visit(pool, id).await {
-        Ok(visit) => visit,
-        Err(e) => return Err(super::server_error("table visit load failed", &e)),
-    };
+    let visit = open_visit(pool, id)
+        .await
+        .map_err(|e| super::server_error("table visit load failed", &e))?;
     let form_ticket = form_ticket_service::issue(
         session,
         &format!("table:{}", table.id),
@@ -457,7 +461,6 @@ async fn table_message_answer(
     ))
 }
 
-/// The table page.
 /// The surface's gate (W2): these screens require the
 /// tables & QR permission, read fresh from the account row
 /// on every request — no grant: no page, no save. The
@@ -479,6 +482,7 @@ async fn gate(pool: &PgPool, staff_id: i64) -> Option<Response> {
     }
 }
 
+/// The table page.
 pub async fn list(
     State(pool): State<PgPool>,
     CurrentStaff(staff): CurrentStaff,
@@ -495,22 +499,16 @@ pub async fn list(
     let ticket = print_ticket(&session).await;
     let flash = super::peek_flash_table_url(&session)
         .await
-        .map(|flash| TableFlashView {
-            qr_svg: qr_svg(&flash.url),
-            url: flash.url,
-            label: flash.label,
-            print_ticket: ticket,
-        });
+        .map(|flash| flash_view(flash, ticket));
     render_list(
         &pool,
         &staff,
         &session,
-        flash,
-        None,
-        String::new(),
-        Vec::new(),
-        None,
         query.page.unwrap_or(1),
+        Notices {
+            flash,
+            ..Notices::default()
+        },
     )
     .await
 }
@@ -539,37 +537,25 @@ pub async fn create(
                 Some(form.label.trim()),
             )
             .await;
-            let flash = super::TableUrlFlash {
-                url: browsed_link(&headers, &created.order_url),
-                label: form.label.trim().to_string(),
-            };
-            super::set_flash_table_url(&session, flash.clone()).await;
-            let ticket = remember_print_ticket(
-                &session,
-                branch_id,
-                vec![(flash.label.clone(), flash.url.clone())],
-            )
-            .await;
-            if hx {
-                let flash_view = TableFlashView {
-                    qr_svg: qr_svg(&flash.url),
-                    url: flash.url,
-                    label: flash.label,
-                    print_ticket: ticket,
-                };
-                return body_answer(
-                    &pool,
-                    &staff,
-                    &session,
-                    Some(flash_view),
-                    None,
-                    String::new(),
-                    Vec::new(),
-                    1,
-                )
-                .await;
+            let label = form.label.trim().to_string();
+            let flash = show_link(&session, &headers, branch_id, label, &created.order_url).await;
+            if !hx {
+                return Redirect::to("/admin/tables").into_response();
             }
-            Redirect::to("/admin/tables").into_response()
+            // The rebuilt body region: the one-time link, the
+            // reset create form and the list.
+            let notices = Notices {
+                flash: Some(flash),
+                ..Notices::default()
+            };
+            match build_list_template(&pool, &staff, &session, 1, notices).await {
+                Ok(template) => {
+                    let mut html = super::fragment(TablesBodyTemplate::from_page(&template));
+                    html.push_str(&super::oob_flash_clear());
+                    super::fragment_response(html)
+                }
+                Err(response) => super::hx_full_redirect(response),
+            }
         }
         Err(AppError::Validation(mut errors)) => {
             let text = crate::session::staff_text(&session).await;
@@ -578,21 +564,18 @@ pub async fn create(
                     error.message = text.table_seats_error.to_string();
                 }
             }
-            let mut template = match build_list_template(
-                &pool, &staff, &session, None, None, form.label, errors, None, 1,
-            )
-            .await
-            {
-                Ok(template) => template,
-                Err(response) => return response,
+            let notices = Notices {
+                form_label: form.label,
+                form_seats: form.seats.unwrap_or_default(),
+                errors,
+                ..Notices::default()
             };
-            template.form_seats = form.seats.unwrap_or_default();
-            if hx {
-                super::fragment_response(super::fragment(
-                    crate::views::staff::tables::TablesBodyTemplate::from_page(&template),
-                ))
-            } else {
-                render(template)
+            match build_list_template(&pool, &staff, &session, 1, notices).await {
+                Ok(template) if hx => super::fragment_response(super::fragment(
+                    TablesBodyTemplate::from_page(&template),
+                )),
+                Ok(template) => render(template),
+                Err(response) => response,
             }
         }
         Err(e) => super::server_error("table create failed", &e),
@@ -697,12 +680,11 @@ pub async fn rename(
                     &pool,
                     &staff,
                     &session,
-                    None,
-                    None,
-                    String::new(),
-                    Vec::new(),
-                    refused,
                     page,
+                    Notices {
+                        refused,
+                        ..Notices::default()
+                    },
                 )
                 .await
             }
@@ -741,24 +723,8 @@ pub async fn regenerate(
                 Ok(Some(table)) => table.label,
                 _ => String::new(),
             };
-            let flash = super::TableUrlFlash {
-                url: browsed_link(&headers, &order_url),
-                label,
-            };
-            super::set_flash_table_url(&session, flash.clone()).await;
-            let ticket = remember_print_ticket(
-                &session,
-                branch_id,
-                vec![(flash.label.clone(), flash.url.clone())],
-            )
-            .await;
+            let flash = show_link(&session, &headers, branch_id, label, &order_url).await;
             if hx {
-                let flash_view = TableFlashView {
-                    qr_svg: qr_svg(&flash.url),
-                    url: flash.url,
-                    label: flash.label,
-                    print_ticket: ticket,
-                };
                 return row_answer(
                     &pool,
                     &session,
@@ -766,7 +732,7 @@ pub async fn regenerate(
                     id,
                     form.page.unwrap_or(1),
                     None,
-                    Some(flash_view),
+                    Some(flash),
                 )
                 .await;
             }
@@ -814,18 +780,7 @@ pub async fn set_active(
             if hx {
                 return table_message_answer(&pool, &session, branch_id, id, page, message).await;
             }
-            return render_list(
-                &pool,
-                &staff,
-                &session,
-                None,
-                Some(message),
-                String::new(),
-                Vec::new(),
-                None,
-                page,
-            )
-            .await;
+            return render_list(&pool, &staff, &session, page, Notices::error(message)).await;
         }
     }
     if let Err(e) = table_repository::set_table_active(&pool, branch_id, id, active, staff.id).await
@@ -913,12 +868,8 @@ pub async fn delete(
         &pool,
         &staff,
         &session,
-        None,
-        None,
-        String::new(),
-        Vec::new(),
-        None,
         form.page.unwrap_or(1),
+        Notices::default(),
     )
     .await
     {
@@ -1017,12 +968,8 @@ pub async fn regenerate_all(
             &pool,
             &staff,
             &session,
-            None,
-            Some(text.qr_all_stale.to_string()),
-            String::new(),
-            Vec::new(),
-            None,
             1,
+            Notices::error(text.qr_all_stale),
         )
         .await;
     }
@@ -1040,12 +987,8 @@ pub async fn regenerate_all(
             &pool,
             &staff,
             &session,
-            None,
-            Some(text.qr_all_mismatch.to_string()),
-            String::new(),
-            Vec::new(),
-            None,
             1,
+            Notices::error(text.qr_all_mismatch),
         )
         .await;
     }
@@ -1077,6 +1020,17 @@ pub async fn regenerate_all(
     Redirect::to("/admin/tables/qr").into_response()
 }
 
+/// The branch name a QR sheet carries: only in a multi-branch
+/// shop (W1, workbook D12). The table was just created or
+/// regenerated in the working branch.
+fn sheet_branch(branches: &[crate::models::branch::BranchOption], branch_id: i64) -> String {
+    branches
+        .iter()
+        .find(|branch| branches.len() > 1 && branch.id == branch_id)
+        .map(|branch| branch.name.clone())
+        .unwrap_or_default()
+}
+
 /// GET /admin/tables/qr — the printable QR sheet for the
 /// one-time table URL (F-7). Opening the sheet CONSUMES
 /// the flash: the URL's one-time display ends here. With
@@ -1094,15 +1048,7 @@ pub async fn qr_sheet(
     // filled it, is taken first; opening it uses it up.
     if let Some(flashes) = super::take_flash_table_urls(&session).await {
         let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-        let branch_name = if branches.len() > 1 {
-            branches
-                .iter()
-                .find(|branch| branch.id == branch_id)
-                .map(|branch| branch.name.clone())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
+        let branch_name = sheet_branch(&branches, branch_id);
         let text = crate::session::staff_text(&session).await;
         return render(TableQrAllTemplate {
             asset_version: crate::asset_fingerprint().to_string(),
@@ -1135,19 +1081,7 @@ pub async fn qr_sheet(
         return Redirect::to("/admin/tables").into_response();
     };
     let (branch_id, branches) = crate::session::branch_context(&pool, &session, &staff).await;
-    // The branch name joins the sheet only in a
-    // multi-branch shop (W1, workbook D12): the table
-    // was just created or regenerated in the working
-    // branch.
-    let branch_name = if branches.len() > 1 {
-        branches
-            .iter()
-            .find(|branch| branch.id == branch_id)
-            .map(|branch| branch.name.clone())
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let branch_name = sheet_branch(&branches, branch_id);
     render(TableQrTemplate {
         asset_version: crate::asset_fingerprint().to_string(),
         text: crate::session::staff_text(&session).await,
@@ -1242,18 +1176,7 @@ pub async fn print_qr(
     // Without htmx: a refusal shows on the list page; a
     // queued print returns to the list.
     if is_error {
-        return render_list(
-            &pool,
-            &staff,
-            &session,
-            None,
-            Some(message),
-            String::new(),
-            Vec::new(),
-            None,
-            1,
-        )
-        .await;
+        return render_list(&pool, &staff, &session, 1, Notices::error(message)).await;
     }
     Redirect::to("/admin/tables").into_response()
 }

@@ -54,7 +54,8 @@ Template `tables.html` + `parts/tables_body.html` +
 
 **Wave 5 additions 🟤 (UX-M7 Regenerate and print all)**
 
-The printed QR is permanent (owner, 2026-12-12): every
+A table's QR lasts until its bill is paid (owner, 2026-12-31; the text
+below predates that): every
 party at the table scans the same code and gets its own
 session (C-03, spec §6.1). This panel is only for the first
 print of a setup or replacing every sticker; it is not part
